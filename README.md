@@ -892,6 +892,22 @@ CARLA lower its terrain 3 m under them. On lin5080 (2026-11-27) it lowered 100,5
 over the channel then met the terrain at -1.9 m under water at 1.1 m, and the land stayed as it was. A server without
 the patch ignores the userData.
 
+**Trees that fit the climate.** A tree's family comes from the city's register (Eindhoven's bomen, NYC's street tree
+census and, since 2026-11-28, Amsterdam's bomen register: 366 trees with species and height class around the Dam,
+mostly elms) or OSM's genus/species, but CARLA's catalogue has palms and old town pines whose tufted crowns read as
+palms from a drone (the Eindhoven twin_drones clip showed them on a Dutch square). `coupledcarla/treeclimate.py` takes
+the coldest month at the map's centre (ten years of Open-Meteo/ERA5 daily means, cached in `real/climate.json`):
+palms only from 8 C (the Mediterranean coast, subtropics and tropics; a register's Trachycarpus in a cold place
+becomes a small ornamental tree), the umbrella-crowned pines (0.9.16 `SM_Pine_*_vN`, 1.0 `SM_Pine01_*`) only from 5 C
+(elsewhere the spruce-like `SM_TreePine*` / `SM_Pine02_*`), tropical trees from 15 C; a yew (Taxus) is a cypress, not
+a tall pine. `python tools/tree_check.py maps/*` lists each map's palms and umbrella pines against its climate;
+`--fix` swaps the offending trees in place (same spot, height and turn, so a twin's snapped heights stay). Checked
+2026-11-28 on every copy of the maps (lin4080, lin5080, wsl5090): umbrella pines in Eindhoven centre (75 of 8,575
+trees), its twin (69), the TU/e twin (24-26), the Salamanca twin (13: Salamanca's coldest month is 4.0 C), the
+EhvCity twin (719-788 of 300,007) and Chernihiv (1); one tropical tree each in Auckland and Stellenbosch; no palm
+outside a warm climate. All were swapped in place (the old file stays as `scenery.json.before-treeclimate`); a map
+built from now on gets the rule from the scenery build itself.
+
 **The landscape to the horizon (far ring).** A twin ends at its last tile and a generated map at its scenery's ground
 tiles; aerial and long views used to see a black ground plane (twins) or a grey paving slab to the horizon (generated
 maps). carla-digitaltwins' `tools/far_ring.py` builds the real land around them, open data only: the national terrain

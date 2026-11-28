@@ -58,6 +58,8 @@ SOURCES = {
     "eindhoven": ("Gemeente Eindhoven open data: trees (bomen) and street lights (openbare verlichting)",
                   "public domain"),
     "nyc_trees": ("NYC Parks 2015 Street Tree Census", "NYC Open Data terms of use"),
+    "amsterdam": ("Gemeente Amsterdam open data: bomen (stamgegevens: species, height class), api.data.amsterdam.nl",
+                  "open data (data.amsterdam.nl terms of use)"),
     "canopy": ("Meta and WRI High Resolution Canopy Height Maps (Tolan et al. 2024), AWS open data", "CC BY 4.0"),
     "gtfs": ("GTFS timetables of the local transit agencies, found via the Mobility Database catalogue",
              "per feed (see transit.json)"),
@@ -231,16 +233,63 @@ def _nyc_trees(bbox):
     return out
 
 
+AMS_TREES = "https://api.data.amsterdam.nl/v1/bomen/stamgegevens/"
+
+
+def _ams_height(cls):
+    """'e. 15 tot 18 m.' -> 16.5; None when the class says nothing."""
+    import re
+    nums = [float(v) for v in re.findall(r"\d+(?:[.,]\d+)?", (cls or "").replace(",", "."))]
+    if len(nums) >= 2:
+        return (nums[-2] + nums[-1]) / 2
+    if nums:
+        return nums[-1] + (1.5 if "meer" in (cls or "") or ">" in (cls or "") else -1.5)
+    return None
+
+
+def _ams(bbox):
+    """Gemeente Amsterdam's tree register (stamgegevens: species, height class), via the DSO API in RD New."""
+    from pyproj import Transformer
+    s, w, n, e = bbox
+    to_rd = Transformer.from_crs("EPSG:4326", "EPSG:28992", always_xy=True)
+    to_ll = Transformer.from_crs("EPSG:28992", "EPSG:4326", always_xy=True)
+    xs, ys = to_rd.transform([w, e, e, w], [s, s, n, n])
+    ring = ",".join(f"{x:.1f} {y:.1f}" for x, y in zip(xs + xs[:1], ys + ys[:1]))
+    url, params = AMS_TREES, {"geometrie[intersects]": f"POLYGON(({ring}))", "_pageSize": 5000, "_format": "json",
+                              "_fields": "soortnaam,boomhoogteklasseActueel,geometrie,typeSoortnaam"}
+    hdr = dict(UA, **{"Accept-Crs": "EPSG:28992", "Content-Crs": "EPSG:28992"})
+    out, i = [], 0
+    while url:
+        j = requests.get(url, params=params, headers=hdr, timeout=180).json()
+        for t in (j.get("_embedded") or {}).get("stamgegevens", []):
+            g = t.get("geometrie") or {}
+            if g.get("type") != "Point" or (t.get("typeSoortnaam") or "Bomen") != "Bomen":
+                continue
+            lon, lat = to_ll.transform(*g["coordinates"][:2])
+            latin = (t.get("soortnaam") or "").strip()
+            tags = {"natural": "tree", "genus": latin.split(" ")[0] if latin else "", "species": latin,
+                    "source": "amsterdam-bomen"}
+            h = _ams_height(t.get("boomhoogteklasseActueel"))
+            if h:
+                tags["height"] = f"{h:.1f}"
+            out.append({"type": "node", "id": -4_000_000 - i, "lat": lat, "lon": lon, "tags": tags})
+            i += 1
+        url = ((j.get("_links") or {}).get("next") or {}).get("href")
+        params = None       # the next link carries them
+    return out
+
+
 def _in_box(bbox, s, w, n, e):
     lat, lon = (bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2
     return s <= lat <= n and w <= lon <= e
 
 
-MUNICIPAL_VERSION = 3      # 2: Eindhoven's lamps with their lamp model, lumens, watts, mast and arm; 3: its luminaires,
-                           # benches and bins (streetlook.py)
+MUNICIPAL_VERSION = 4      # 2: Eindhoven's lamps with their lamp model, lumens, watts, mast and arm; 3: its luminaires,
+                           # benches and bins (streetlook.py); 4: Amsterdam's tree register
 MUNICIPAL = [   # (name, area (s, w, n, e) the register covers, fetch, what it has)
     ("eindhoven", (51.38, 5.38, 51.50, 5.57), _ehv, "Gemeente Eindhoven open data: bomen, openbare verlichting"),
     ("nyc_trees", (40.49, -74.27, 40.92, -73.68), _nyc_trees, "NYC Parks 2015 Street Tree Census"),
+    ("amsterdam", (52.27, 4.72, 52.43, 5.08), _ams, "Gemeente Amsterdam open data: bomen (stamgegevens)"),
 ]
 
 
@@ -252,7 +301,8 @@ def municipal_scenery(bbox, path):
         data = json.loads(path.read_text())
         # caches written when the tree census was listed as "nyc", the key of NYC's building footprints
         data["sources"] = ["nyc_trees" if s == "nyc" else s for s in data.get("sources", [])]
-        if data.get("version", 1) >= MUNICIPAL_VERSION or "eindhoven" not in data["sources"]:
+        missing = [nm for nm, area, _, _ in MUNICIPAL if _in_box(bbox, *area) and nm not in data["sources"]]
+        if data.get("version", 1) >= MUNICIPAL_VERSION or ("eindhoven" not in data["sources"] and not missing):
             return data
         old = data      # Eindhoven's lamps without their lamp, flux and mount (before MUNICIPAL_VERSION 2)
     els, used, failed = [], [], False

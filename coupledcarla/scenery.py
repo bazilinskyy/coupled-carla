@@ -36,7 +36,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from . import nightlights, provenance
+from . import nightlights, provenance, treeclimate
 from .compat import left_lane, right_lane
 from .geo import nearest_waypoint
 
@@ -120,7 +120,7 @@ BARE = {"maple": ["SM_Maple_S_v6", "SM_Maple_M_v6", "SM_Maple_L_v6"],
 GENUS = {
     "acer": "maple", "platanus": "maple", "aesculus": "maple", "liquidambar": "maple", "liriodendron": "maple",
     "quercus": "oak", "ulmus": "oak", "zelkova": "oak", "castanea": "oak", "celtis": "oak",
-    "pinus": "pine", "picea": "pine", "abies": "pine", "larix": "pine", "taxus": "pine", "pseudotsuga": "pine",
+    "pinus": "pine", "picea": "pine", "abies": "pine", "larix": "pine", "taxus": "cypress", "pseudotsuga": "pine",
     "cedrus": "pine", "metasequoia": "pine", "sequoia": "pine", "araucaria": "pine",
     "fraxinus": "ash", "gleditsia": "ash", "robinia": "ash", "sophora": "ash", "styphnolobium": "ash",
     "eucalyptus": "ash", "ailanthus": "ash", "sorbus": "ash",
@@ -407,7 +407,14 @@ def fit_building(cat, rect, height, kinds, key, roof=None):
     return near[_h(key) % len(near)][1:]
 
 
+_CLIMATE = [None]      # treeclimate.Climate of the map being built (build sets it): no palms where none grow
+
+
 def _tree_family(tags, lat, genera=None):
+    return treeclimate.family(_tree_family_raw(tags, lat, genera), _CLIMATE[0])
+
+
+def _tree_family_raw(tags, lat, genera=None):
     genus = (tags.get("genus") or tags.get("species") or tags.get("taxon") or "").split(" ")[0].lower()
     fam = (genera or GENUS).get(genus)
     if fam:
@@ -426,7 +433,8 @@ def _tree(cat, fam, height, key):
     if isinstance(fam, list):
         fam = fam[_h(key, "fam") % len(fam)]
     trees = _ms(cat).TREES
-    meshes = [m for m in trees.get(fam, ()) if m in cat] or [m for m in trees["maple"] if m in cat]
+    meshes = [m for m in treeclimate.meshes(fam, trees.get(fam, ()), _CLIMATE[0]) if m in cat] or \
+        [m for m in trees["maple"] if m in cat]
     target = height or (7.0 + (_h(key, "h") % 70) / 10.0)       # 7 to 14 m
     mesh = min(meshes, key=lambda m: abs(math.log(cat.size(m)[2] / target)) + (_h(key, m) % 10) / 100.0)
     return mesh, max(0.5, min(1.6, target / cat.size(mesh)[2]))
@@ -919,6 +927,10 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
     if cmap is None:
         cmap = carla.Map(mc["name"], (mdir / "map.xodr").read_text(encoding="utf-8"))
     lat0 = (mc["bbox"][0] + mc["bbox"][2]) / 2
+    # the place's winter decides palms, umbrella pines and tropical trees (treeclimate.py)
+    _CLIMATE[0] = treeclimate.for_place(lat0, (mc["bbox"][1] + mc["bbox"][3]) / 2, mdir / "real" / "climate.json")
+    log(f"trees: coldest month {_CLIMATE[0].coldest_c} C ({_CLIMATE[0].source}): palms "
+        f"{'yes' if _CLIMATE[0].palms else 'no'}, umbrella pines {'yes' if _CLIMATE[0].stone_pines else 'no'}")
 
     if dem is not None and mc.get("carla_level") and not dem_fits_level(dem, base, geo, cmap, log=log):
         dem = None      # the terrain model is not the level's ground: the level's own road heights instead
@@ -1659,6 +1671,7 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
         out["lamp_specs"] = specs
     if pl.surface is not None and len(pl.surface):      # the ground's top, for signals.py's poles
         out["ground_planes"] = pl.surface.to_list()
+    out["tree_climate"] = _CLIMATE[0].as_dict() if _CLIMATE[0] is not None else None
     if water_out:       # the water bodies (CARLA x, y; level = the water tiles' top): ships.py, placement.carla_xodr
         out["water"] = water_out
     from .ndwsigns import fallbacks
