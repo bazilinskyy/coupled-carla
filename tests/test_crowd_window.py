@@ -7,6 +7,7 @@ from coupledcarla.crowdpeds import Segment
 
 CFG = {k: float(v) for k, v in crowdwindow.DEFAULTS.items() if k != "enabled"}
 CFG["spawn_band_m"] = 100.0       # the geometry below is written for a 100 m band (the default is 180 since 2026-11-29)
+CFG["near_fill"] = 0.0            # ... and for new walkers at the far end only (the near field: its own test below)
 
 
 def test_new_walkers_appear_beyond_a_film_camera_s_picture():
@@ -338,3 +339,26 @@ def test_spawn_zone_ends_where_the_route_ends():
     anchor = {"x": 500.0, "y": 0.0, "yaw": 0.0, "ri": ri, "s": 500.0}
     xs = [smp.items[j][3] for j in crowdwindow.zone(smp, anchor, CFG, 120.0, spawn=True)]
     assert xs and min(xs) >= 600.0 - 2.5 and max(xs) <= 700.0 + CFG["band_m"]   # (+ the street past its end)
+
+
+def test_the_near_field_is_filled_first_where_nobody_sees_it():
+    segs = [street(0, 1000)]
+    sim = _Sim(segs)
+    for x in (900.0, 950.0, 990.0):                    # three walkers far ahead in the window, none near the car
+        sim.add({"xy": (x, 5.0)})
+    car = _Actor(0, 0)
+    cfg = dict(CFG, near_fill=1.0, ahead_m=1000.0)
+    win = crowdwindow.CrowdWindow(sim, segs, ones(segs), PARAMS, [{"actor": car, "route": lambda: [(0, 0), (1000, 0)]}],
+                                  [], cfg, 120.0, 20.0, 600.0, log=lambda m: None)
+    win.step(1.0)
+    alive = [s["pos"][0] for s in sim.state if s["alive"]]
+    assert win.near_filled >= 1 and any(8.0 <= x <= 120.0 + 5.0 for x in alive)
+    # a camera that sees the whole near field: nothing may be moved into it
+    sim2 = _Sim(segs)
+    for x in (900.0, 950.0):
+        sim2.add({"xy": (x, 5.0)})
+    sim2.hidden = lambda x, y, occ=None: x > 130.0
+    win2 = crowdwindow.CrowdWindow(sim2, segs, ones(segs), PARAMS, [{"actor": car, "route": lambda: [(0, 0), (1000, 0)]}],
+                                   [], cfg, 120.0, 20.0, 600.0, log=lambda m: None)
+    win2.step(1.0)
+    assert win2.near_filled == 0 and all(s["pos"][0] > 130.0 for s in sim2.state if s["alive"])

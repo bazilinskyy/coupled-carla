@@ -334,6 +334,7 @@ DEFAULTS = {
                                      # route (no route, e.g. a person at the wheel: radius_m around the car)
                 "spawn_band_m": 180, "spawn_min_m": 60,   # new walkers in the window's last 180 m, unseen, >= 60 m
                 "check_s": 1.0, "route_max_m": 6000,      # from any participant; kerbs prepared along 6 km of route
+                "near_fill": True, "near_m": 120.0,   # the near field (behind_m .. near_m ahead) filled first, unseen
             },
             "perception": {          # how walkers judge gaps at the kerb (coupledcarla/embodiedped.py)
                 "model": "off",      # "off": every car's true position and speed (HCM critical gap); "embodied":

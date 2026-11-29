@@ -34,6 +34,10 @@ DEFAULTS = {
                              # from 120 m, beyond a film camera's picture of 110 m; was 100, i.e. from 200 m)
     "spawn_min_m": 60.0,     # never nearer than this to a participant (and only where nobody sees it)
     "check_s": 1.0,          # s of simulation between checks
+    "near_fill": True,       # fill the near field first (below); false: new walkers only at the window's far end
+    "near_m": 120.0,         # the near field: from behind_m behind to this far ahead (a film camera's picture); when it
+                             # holds fewer walkers than its kerbs call for, walkers from farther away are moved into it
+                             # where no participant or camera sees them (beside or behind the camera, round a corner)
     "route_max_m": 6000.0,   # m of the route the crowd's kerbs are prepared for (more: slower set-up)
 }
 ANCHOR_KINDS = ("driver", "av_passenger")
@@ -195,6 +199,27 @@ def zone(samples, anchor, cfg, radius, spawn=False):
     return out
 
 
+def in_near(x, y, anchor, cfg, radius, slack=0.0):
+    """Whether (x, y) is in the anchor's near field (behind_m behind .. near_m ahead, +slack)."""
+    ri = anchor.get("ri")
+    near_m = cfg.get("near_m", 120.0) + slack
+    if ri is not None and ri.length > 0:
+        s0 = anchor.get("s", 0.0)
+        return math.hypot(x - anchor["x"], y - anchor["y"]) <= cfg["behind_m"] or \
+            ri.inside(x, y, s0 - cfg["behind_m"], s0 + near_m, cfg["band_m"])
+    return math.hypot(x - anchor["x"], y - anchor["y"]) <= min(radius, near_m)
+
+
+def near_zone(samples, anchor, cfg, radius):
+    """Sample indices of the anchor's near field."""
+    ri = anchor.get("ri")
+    if ri is not None and ri.length > 0:
+        s0 = anchor.get("s", 0.0)
+        return samples.along(ri, s0 - cfg["behind_m"], s0 + cfg.get("near_m", 120.0), cfg["band_m"]) | \
+            set(samples.around(anchor["x"], anchor["y"], cfg["behind_m"]))
+    return set(samples.around(anchor["x"], anchor["y"], min(radius, cfg.get("near_m", 120.0))))
+
+
 def in_window(x, y, anchor, cfg, radius):
     """Whether a walker at (x, y) is still in the anchor's window (SLACK_M beyond its edges counts as in)."""
     ri = anchor.get("ri")
@@ -242,7 +267,7 @@ class CrowdWindow:
         self.rng = random.Random(seed + 101)
         self.log = log
         self.last, self.last_log = None, 0.0
-        self.recycled = self.failed = 0
+        self.recycled = self.failed = self.near_filled = 0
         self._routes = {}       # anchor index -> (polyline key, RouteIndex)
 
     # -- poses and windows
@@ -325,7 +350,8 @@ class CrowdWindow:
             if s["alive"] and s.get("follow") is not None:
                 followers.setdefault(s["follow"][0], []).append(k)
         counts = [0] * len(anchors)
-        out = []
+        near = [0] * len(anchors)
+        out, far = [], []
         for k, s in enumerate(st):
             if not s["alive"] or s.get("follow") is not None or s.get("tag", "crowd") != "crowd":
                 continue
@@ -333,19 +359,52 @@ class CrowdWindow:
             inside = [n for n, an in enumerate(anchors) if in_window(x, y, an, self.cfg, self.radius)]
             for n in inside:
                 counts[n] += 1 + len(followers.get(k, ()))
-            if inside or any(math.hypot(x - kx, y - ky) <= self.radius + 30.0 for kx, ky in keep_xy):
-                continue
+                if in_near(x, y, anchors[n], self.cfg, self.radius):
+                    near[n] += 1 + len(followers.get(k, ()))
             if s.get("crossing") or s.get("leaving") is not None:
                 continue
+            if inside and not any(in_near(x, y, anchors[n], self.cfg, self.radius, slack=60.0) for n in inside):
+                far.append(k)                  # in a window but well beyond its near field
+            if inside or any(math.hypot(x - kx, y - ky) <= self.radius + 30.0 for kx, ky in keep_xy):
+                continue
             out.append(k)
+        if self.cfg.get("near_fill", True) and (out or far):
+            self._fill_near(t, out + far, anchors, near, counts, followers, viewers)
+        out = [k for k in out if self.sim.state[k]["alive"]]
         if out:
             self._recycle(t, out, anchors, counts, followers, viewers)
         if t - self.last_log >= 30.0:
             self.last_log = t
             self.log(f"crowd window: t {t:.0f} s, {sum(counts)} walkers in the drivers' windows, "
-                     f"{self.recycled} moved ahead so far" + (f" ({self.failed} could not be placed)"
+                     f"{self.recycled} moved ahead so far ({self.near_filled} into the near field)"
+                     + (f" ({self.failed} could not be placed)"
                                                                if self.failed else "")
                      + (f", {self.added} kerb stretches added along the route" if self.added else ""))
+
+    def _fill_near(self, t, movable, anchors, near, counts, followers, viewers):
+        """The near field of each window to its walkers per kerb-km: walkers out of every window, then those far
+        ahead in one, are moved (unseen, to an unseen spot of it: _place's checks) into the near field that lacks
+        the most."""
+        zones = [near_zone(self.samples, an, self.cfg, self.radius) for an in anchors]
+        want = [self.density * self.samples.km(z) for z in zones]
+        for k in movable:
+            if not self.sim.state[k]["alive"]:
+                continue
+            n = max(range(len(anchors)), key=lambda m: want[m] - near[m])
+            if want[n] - near[n] < 0.5:
+                return
+            group = [k] + followers.get(k, [])
+            if want[n] - near[n] < len(group) - 0.5:
+                continue
+            if not all(self._unseen(*self.sim.state[g]["pos"], viewers) for g in group):
+                continue
+            was_in = any(in_window(*self.sim.state[k]["pos"], an, self.cfg, self.radius) for an in anchors)
+            if self._place(t, group, anchors[n], viewers, cand=list(zones[n]), min_m=8.0):
+                near[n] += len(group)
+                if not was_in:
+                    counts[n] += len(group)
+                self.recycled += len(group)
+                self.near_filled += len(group)
 
     def _recycle(self, t, out, anchors, counts, followers, viewers):
         zones = [zone(self.samples, an, self.cfg, self.radius) for an in anchors]
@@ -366,11 +425,12 @@ class CrowdWindow:
             else:
                 self.failed += 1
 
-    def _place(self, t, group, anchor, viewers, tries=8):
+    def _place(self, t, group, anchor, viewers, tries=8, cand=None, min_m=None):
         """Plans the group's leader anew at the window's far end, spawns it (and its group beside it) and takes the
         old ones off the street. False when no unseen spot took a walker."""
         from .crowdpeds import plan_from
-        cand = list(zone(self.samples, anchor, self.cfg, self.radius, spawn=True))
+        cand = cand if cand is not None else list(zone(self.samples, anchor, self.cfg, self.radius, spawn=True))
+        min_m = self.cfg["spawn_min_m"] if min_m is None else min_m
         if not cand:
             return False
         weights = [self.att[k][side][i] + 1e-9 for k, side, i, _x, _y in (self.samples.items[j] for j in cand)]
@@ -379,7 +439,7 @@ class CrowdWindow:
         for _ in range(tries):
             j = self.rng.choices(cand, weights=weights)[0]
             k, side, i, x, y = self.samples.items[j]
-            if min((math.hypot(x - vx, y - vy) for vx, vy, _ in viewers), default=1e9) < self.cfg["spawn_min_m"]:
+            if min((math.hypot(x - vx, y - vy) for vx, vy, _ in viewers), default=1e9) < min_m:
                 continue
             if not self._unseen(x, y, viewers):
                 continue
