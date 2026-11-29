@@ -83,7 +83,10 @@ def _bikes_applies(mc, sc, place):
 
 
 def _bikes_infer(data, sources):
-    """1 when a file built before stamps has parked bikes (stands, facades, lamp posts: the first version)."""
+    """1 when a file built before stamps has parked bikes (stands, facades, lamp posts: the first version); a
+    CARLA 0.9.16 catalogue has no bike meshes: nothing to add there."""
+    if str(data.get("catalog", "")).startswith("0.9"):
+        return 2
     if any(str(k).startswith("bikes_") for k in data.get("counts") or {}):
         return 1
     return 1 if "parked_bikes" in sources else 0
