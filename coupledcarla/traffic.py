@@ -180,7 +180,8 @@ def prepare(cfg, map_dir, work, duration_s, log=print):
         cars_per_hour = 2400 if cars_per_hour == "auto" else cars_per_hour
     if ct is not None:      # the bike window keeps this ratio around the drivers (bikewindow.py), the place's
         lf = (lp or {}).get("factors") or {"bicycles": 1.0, "motor": 1.0}
-        cfg["traffic"]["_bikes_per_motor"] = round(ct["bikes_per_motor"] * lf["bicycles"] / max(lf["motor"], 0.05), 4)
+        # the motor vehicles there already carry the place's motor factor (counts.class_flows), so x bikes only
+        cfg["traffic"]["_bikes_per_motor"] = round(ct["bikes_per_motor"] * lf["bicycles"], 4)
         # and at least the bikes per km of route that go with the crowd's walkers per km of kerb (2 kerbs, crowdpeds'
         # 14 walkers per km at the world's persons per minute) at CROWD's bicycles per person, x the place's bikes
         wp = crowdtraffic.table()["world"]["per_min"]["persons"] or 17.2

@@ -24,6 +24,7 @@ OSM = {
     "shops": [[LAT + 60 * D + 0.0001 * k, LON] for k in range(20)],
     "arterials": [[[LAT + 80 * D, LON - 5 * D], [LAT + 80 * D, LON + 5 * D]],
                   [[LAT + 39.5 * D, LON - 9 * D], [LAT + 39.5 * D, LON - 8 * D]]],
+    "collectors": [[[LAT + 22 * D, LON - 9 * D], [LAT + 22 * D, LON + 9 * D]]],
 }
 
 
@@ -47,6 +48,7 @@ def test_classify_each_place_type():
     assert L.classify_point(LAT + 60 * D, LON, OSM)[0] == "shopping"
     assert L.classify_point(LAT - 20 * D, LON, OSM)[0] == "industrial"
     assert L.classify_point(LAT + 20 * D, LON, OSM)[0] == "residential"
+    assert L.classify_point(LAT + 22 * D, LON, OSM)[0] == "urban"        # a tertiary through street: the city's mix
     assert L.classify_point(LAT + 80 * D, LON, OSM)[0] == "arterial"
     assert L.classify_point(LAT + 100 * D, LON + 100 * D, OSM)[0] == "urban"
 
@@ -91,7 +93,7 @@ def test_parse_overpass_elements():
 
 def test_plan_from_the_cache_and_fixed_type(tmp_path):
     (tmp_path / "real").mkdir()
-    (tmp_path / "real" / "landuse.json").write_text(json.dumps(OSM))
+    (tmp_path / "real" / "landuse.json").write_text(json.dumps(dict(OSM, version=L.VERSION)))
     cfg = {"traffic": {}, "participants": [{"role": "driver", "spawn": {"lat": LAT, "lon": LON}}]}
     p = L.plan(cfg, tmp_path, [LAT - 0.01, LON - 0.01, LAT + 0.01, LON + 0.01])
     assert p["type"] == "campus" and p["factors"]["bicycles"] == L.factors("campus")["bicycles"]

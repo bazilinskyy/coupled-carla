@@ -2857,6 +2857,54 @@ How they were made (all scripts in `tools/`, rerunnable; assets never in git):
 [MakeHuman](http://www.makehumancommunity.org) / MPFB 2 for Blender (CC0 models) could add East and South Asian
 children the same way; not done yet.
 
+### Road users of the place: CROWD and the street around the route
+
+How many walkers, cyclists and motor vehicles a trial puts around its participants, and in what mix, comes from the
+CROWD dataset ([github.com/crowd-dataset/crowd](https://github.com/crowd-dataset/crowd); data CC BY 4.0), refined by
+the land use of the street the route runs on. Please cite CROWD when you use these numbers:
+
+> Alam, M. S., Bazilinska, O., & Bazilinskyy, P. (2026). A global dataset of continuous urban dashcam driving. arXiv
+> preprint arXiv:2604.01044. Under review. Available at https://arxiv.org/abs/2604.01044 (doi
+> 10.48550/arXiv.2604.01044)
+
+1. **The city.** CROWD counts the unique persons, cars, trucks, buses, motorcycles and bicycles that YOLO tracks in
+   each minute of dashcam footage of each locality, by day and night (`tools/crowd_traffic.py` ->
+   `data/crowd_traffic.json`; pedestrians' speeds, crossings and jaywalking: `data/crowd_pedestrians.json`). A trial
+   takes the nearest locality's rates, shrunk towards its country, continent and the world where footage is short
+   (see "Traffic of the place, from CROWD" above).
+2. **The street.** CROWD's segments carry no position, so they cannot tell a campus from a ring road in the same
+   city. `coupledcarla/landuse.py` therefore looks at OpenStreetMap around the participants' spawns, routes (every
+   80 m) and drone flights (Overpass, cached in `maps/<name>/real/landuse.json`) and gives each point a place type,
+   first match in this order; the trial takes the most common one (`traffic.local.type` fixes one):
+
+   | Place type | OSM evidence | Walkers | Cyclists | Motor vehicles | Buses | Lorries | Basis |
+   |---|---|---|---|---|---|---|---|
+   | campus | inside amenity=university/college, landuse=education | x2.5 | x2.5 | x0.3 | x1.0 | x0.5 | [1], [3], [4] |
+   | pedestrian_zone | highway=pedestrian (area or 30% of the streets within 150 m), place=square | x3.0 | x1.0 | x0.1 | x0.5 | x0.3 | [2], [4] |
+   | station | a railway or metro station within 250 m | x2.5 | x1.5 | x0.9 | x2.0 | x0.6 | [1], [2], [3] |
+   | shopping | 150+ shops per km2 within 150 m, or landuse=retail | x2.0 | x1.2 | x0.8 | x1.0 | x1.0 | [1], [2] |
+   | industrial | landuse=industrial | x0.3 | x0.5 | x0.9 | x0.3 | x2.5 | assumption |
+   | residential | landuse=residential, off main roads | x0.6 | x0.8 | x0.5 | x0.5 | x0.5 | [1] |
+   | arterial | within 30 m of a trunk, primary or secondary road | x0.5 | x0.6 | x1.4 | x1.2 | x1.3 | assumption |
+   | urban | anything else: CROWD's city mix as it is (its footage is mostly of central streets) | x1 | x1 | x1 | x1 | x1 | reference |
+
+   [1] Ewing & Cervero (2010), Travel and the built environment: a meta-analysis, J. Am. Planning Assoc. 76(3);
+   [2] Schneider, Arnold & Ragland (2009), Pilot model for estimating pedestrian intersection crossing volumes,
+   TRR 2140; [3] KiM (2023), Fietsfeiten: nieuwe inzichten; [4] CROW (2016), Ontwerpwijzer fietsverkeer. The
+   multipliers follow the direction and rough size these sources report; they are not measured for each place, so
+   a place's own pedestrian or bike counts (where open: NYC DOT, City of Sydney, the bike counters of cycling.py)
+   win. Table: `coupledcarla/data/landuse_mix.json`.
+3. **Applied.** Walkers: the crowd's walkers per km of kerb (crowdpeds.py, 14 at the world's CROWD rate x the city's
+   rate) x the walkers' multiplier (and its max_count up to twice). Cyclists: the bike window keeps CROWD's bicycles
+   per motor vehicle x the cyclists' multiplier around each driver, and at least the bikes per km of
+   route that go with the crowd's walkers at CROWD's bicycles per person x the cyclists' multiplier. Motor vehicles:
+   the main roads inside a campus or pedestrian zone carry their class flow x the motor multiplier
+   (counts.class_flows); SUMO's demand elsewhere is the city's.
+4. **Near the camera.** The crowd window plans its walkers along the route from 50 m behind to 300 m ahead and puts
+   new ones from 120 m ahead (was 200 m), just beyond what a film camera's picture holds (livingcity's frustum to
+   110 m), so the near field fills as the car drives; the bike window adds bikes wherever neither a participant nor
+   a film camera sees them (livingcity.hidden), from 20 m, on cycle tracks first.
+
 ### Smooth traffic and clip QA
 
 SUMO moves each vehicle's front bumper along its lane's centre line, and netconvert's lanes have kinks, junction lanes
@@ -3469,7 +3517,8 @@ just as much; how to report bugs, propose features and run the tests: [CONTRIBUT
   Pedestrian Counts](https://data.cityofnewyork.us/d/ct66-47at) (NYC Open Data), [TfL Active Travel Counts
   Programme](https://cycling.data.tfl.gov.uk) (TfL Open Data), [AWV fietstellingen](https://opendata.apps.mow.vlaanderen.be/fietstellingen/)
   (Modellicentie Gratis Hergebruik v1.0), [City of Sydney cycling counts](https://data.cityofsydney.nsw.gov.au) (CC BY 4.0).
-- Pedestrian behaviour: CROWD (Alam, Bazilinska & Bazilinskyy 2026, arXiv:2604.01044; CC BY 4.0), with crowd-city
+- Pedestrian behaviour and the road-user mix: CROWD (Alam, Bazilinska & Bazilinskyy 2026, arXiv:2604.01044,
+  https://github.com/crowd-dataset/crowd; CC BY 4.0), with crowd-city
   crossing speeds and crowd-jaywalking crossing checks; [Overture Maps](https://overturemaps.org) places (CDLA
   Permissive 2.0); [NYC DOT Bi-Annual Pedestrian Counts](https://data.cityofnewyork.us/d/cqsj-cfgu); [City of Sydney
   walking counts](https://data.cityofsydney.nsw.gov.au) (CC BY 4.0).

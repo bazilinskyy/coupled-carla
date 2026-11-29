@@ -20,7 +20,8 @@ from functools import lru_cache
 from pathlib import Path
 
 DATA = Path(__file__).resolve().parent / "data" / "landuse_mix.json"
-DEFAULTS = {"enabled": True, "type": "auto"}     # type: "auto" (from OSM) or a place type of landuse_mix.json
+DEFAULTS = {"enabled": True, "type": "auto"}
+VERSION = 2          # of real/landuse.json (2: tertiary roads as collectors)     # type: "auto" (from OSM) or a place type of landuse_mix.json
 
 
 @lru_cache(maxsize=None)
@@ -45,16 +46,19 @@ QUERY = ('[out:json][timeout:{t}];('
          'relation["landuse"~"^(education|university|residential|industrial|retail|commercial)$"]{b};'
          'way["highway"="pedestrian"]{b};way["place"="square"]{b};'
          'node["railway"="station"]{b};node["public_transport"="station"]{b};way["railway"="station"]{b};'
-         'node["shop"]{b};way["highway"~"^(trunk|primary|secondary)$"]{b};'
+         'node["shop"]{b};way["highway"~"^(trunk|primary|secondary|tertiary)$"]{b};'
          ');out geom;')
 
 
 def fetch(map_dir, bbox, timeout=90):
     """OSM features of the box (cached in real/landuse.json): {"polygons": [{"kind", "ring"}], "pedestrian": [lines],
-    "stations": [[lat, lon]], "shops": [[lat, lon]], "arterials": [lines]}; lat/lon lists."""
+    "stations": [[lat, lon]], "shops": [[lat, lon]], "arterials": [lines], "collectors": [tertiary lines]}; lat/lon
+    lists."""
     path = Path(map_dir) / "real" / "landuse.json"
     if path.exists():
-        return json.loads(path.read_text())
+        cached = json.loads(path.read_text())
+        if cached.get("version") == VERSION:
+            return cached
     import requests
     from .realworld import OVERPASS, UA
     s, w, n, e = bbox
@@ -73,6 +77,7 @@ def fetch(map_dir, bbox, timeout=90):
         raise RuntimeError("no Overpass server answered")
     out = parse(data)
     out["source"] = "OpenStreetMap via Overpass (ODbL)"
+    out["version"] = VERSION
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(out))
     return out
@@ -80,7 +85,7 @@ def fetch(map_dir, bbox, timeout=90):
 
 def parse(data):
     """Overpass JSON -> the lists fetch() caches."""
-    out = {"polygons": [], "pedestrian": [], "stations": [], "shops": [], "arterials": []}
+    out = {"polygons": [], "pedestrian": [], "stations": [], "shops": [], "arterials": [], "collectors": []}
 
     def ring(geom):
         return [[g["lat"], g["lon"]] for g in geom or [] if "lat" in g]
@@ -108,6 +113,8 @@ def parse(data):
                 out["pedestrian"].append(g)
             elif tags.get("highway") in ("trunk", "primary", "secondary") and len(g) >= 2:
                 out["arterials"].append(g)
+            elif tags.get("highway") == "tertiary" and len(g) >= 2:
+                out["collectors"].append(g)
             elif kind and len(g) >= 4:
                 out["polygons"].append({"kind": kind, "ring": g})
         elif el["type"] == "relation" and kind:
@@ -167,12 +174,17 @@ def classify_point(lat, lon, osm, rules=None):
         return "shopping", f"{shops} shops within {rad:.0f} m ({density:.0f} per km2)"
     if "industrial" in near:
         return "industrial", "inside an OSM industrial area"
-    on_arterial = any(line(l).distance(p) <= float(r["arterial_m"]) for l in osm.get("arterials", [])
-                      if abs(l[0][0] - lat) < 0.02 and abs(l[0][1] - lon) < 0.03)
-    if "residential" in near and not on_arterial:
-        return "residential", "inside an OSM residential area"
+    def on(kind):
+        return any(line(l).distance(p) <= float(r["arterial_m"]) for l in osm.get(kind, [])
+                   if any(abs(q[0] - lat) < 0.02 and abs(q[1] - lon) < 0.03 for q in (l[0], l[-1], l[len(l) // 2])))
+    on_arterial = on("arterials")
+    on_collector = not on_arterial and on("collectors")
+    if "residential" in near and not on_arterial and not on_collector:
+        return "residential", "inside an OSM residential area, off main roads"
     if on_arterial:
         return "arterial", f"within {float(r['arterial_m']):.0f} m of a trunk, primary or secondary road"
+    if on_collector:
+        return "urban", f"on a tertiary road (a through street of the neighbourhood: the city's mix)"
     return "urban", "none of the above"
 
 

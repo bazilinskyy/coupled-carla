@@ -6,6 +6,12 @@ from coupledcarla import config, crowdpeds, crowdwindow
 from coupledcarla.crowdpeds import Segment
 
 CFG = {k: float(v) for k, v in crowdwindow.DEFAULTS.items() if k != "enabled"}
+CFG["spawn_band_m"] = 100.0       # the geometry below is written for a 100 m band (the default is 180 since 2026-11-29)
+
+
+def test_new_walkers_appear_beyond_a_film_camera_s_picture():
+    from coupledcarla import livingcity
+    assert crowdwindow.DEFAULTS["ahead_m"] - crowdwindow.DEFAULTS["spawn_band_m"] >= livingcity.LivingCity.CAMERA_VIEW_M
 PARAMS = {"crossings_per_km": 2.0, "jaywalk_share": 0.05, "speed_median": 1.35, "speed_sd": 0.15}
 
 
