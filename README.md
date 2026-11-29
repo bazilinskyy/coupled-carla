@@ -2672,6 +2672,19 @@ python -m tools.ship_mesh build/ships                           # the ship meshe
   fall short of CROWD's bicycles per motor vehicle times the motor vehicles there, adds SUMO bikes on the bike lanes
   70-250 m ahead, out of every participant's and camera's sight, cycle tracks three times as often as shared lanes,
   each riding to a bike edge 300-1,500 m away; its bikes are taken off again 320 m from everyone (at most 40).
+- **The real cycle tracks** (`coupledcarla/cycletracks.py`, `map.cycle_tracks: auto`). A twin's net comes from its
+  OpenDRIVE, which has the roads but few of the paths beside them (TUeCampus: 3 lanes for bikes only, EhvCentre:
+  19), so SUMO's cyclists rode the carriageway. Every SUMO net build now adds OSM's cycle network as bike-only edges:
+  highway=cycleway and paths with bicycle=designated (both ways unless oneway), and tracks mapped on their road
+  (cycleway[:left|:right|:both]=track) as one-way edges half the road's width + 2.5 m beside it. An end within 14 m
+  of a junction whose roads let bikes through is joined to it, so tracks meet the roads at junctions and crossings
+  and SUMO's bikes and cars see each other there; netconvert keeps every existing connection of the net (TUeCampus:
+  1,096 of 1,096) and guesses the new edges' own. Heights come from the nearest road lane (a track runs beside its
+  road), so the bridge draws the bikes on the ground. TUeCampus: 297 tracks, 14.9 km, joined at 41 junctions; lanes
+  for bikes only 3 -> 484. A net built without them is rebuilt once at the next trial (its build stamp,
+  `net_source.json`). The Dutch BGT's cycle paths are surfaces (red asphalt in the scenery), not centre lines, so
+  they are not added; OSM maps the Dutch separate cycle paths as their own ways. The bike window and the cycling
+  demand (cycling.py's cycle infrastructure) use them like any lane for bikes only.
 - **Speed limits and driving style** (`coupledcarla/urbanspeeds.py`, `coupledcarla/speeds.py`). Where OSM gives a
   road no `maxspeed`, netconvert would use its rural defaults (100 km/h on trunk, primary and secondary roads, 80 on
   tertiary: 61 edges of Midtown Manhattan, 218 around Taipei Main Station, 189 in Cairo). The map build gives these
@@ -2915,7 +2928,9 @@ the land use of the street the route runs on. Please cite CROWD when you use the
    hidden(): the camera's frustum to 110 m, 45 m around participants), so they walk into the picture from beside or
    behind it or round a corner instead of popping up. Other new walkers appear from 120 m ahead (was 200 m), just
    beyond the picture. The bike window adds its bikes the same way, wherever nobody sees them, from 20 m, on cycle
-   tracks first. Before 2026-11-29 the TU/e clip had its campus crowd 180 m and more ahead of the car.
+   tracks first, and fills its own near field first (`traffic.cycling.window.field_m`): bikes on lanes that run along
+   the route, placed out of sight beside or behind the camera and routed 250-450 m on along it, so they ride past the
+   camera into its picture, as cyclists overtake a car. Before 2026-11-29 the TU/e clip had its campus crowd 180 m and more ahead of the car.
 
    Checked without rendering on lin5080 (CARLA 1.0, `-nullrhi`; 40 s of each clip's drive, its chase camera's
    frustum up to 50 m, unique road users per minute; `tools/traffic_seen.py --max-m 50`), against CROWD's persons and
@@ -2928,8 +2943,12 @@ the land use of the street the route runs on. Please cite CROWD when you use the
    | twin_eindhoven | urban (Kennedylaan and Parklaan are tertiary through streets) | 16 (16.3 x 1), 16.5 -> 18 | 11 (11.3 x 1), 4.5 -> 10.5 |
    | twin_salamanca | pedestrian_zone (2.5 km of pedestrian streets within 150 m) | 64 (21.4 x 3), 12 -> 93 | 1 (1.1 x 1), 0 -> 0 |
 
-   The campus's cyclists stay short of their target near the camera (the twin's net has three bike-only lanes there,
-   so most of its bikes ride the road among the cars); within the camera's whole 300 m picture there are 33 a minute.
+   The campus's cyclists stay short of their target near the camera. With the OSM cycle tracks in SUMO's net (above)
+   and the bike window's near field, TU/e's bikes ride the tracks beside De Zaale (on the ground: their height within
+   0.0 m of the car's, none appearing inside the camera's picture), but a 40 s window still counts 3-7.5 moving cyclists
+   a minute within 50 m (28.5 in the whole picture). CROWD's 28 a minute for a Dutch campus counts every tracked bicycle,
+   parked ones included (a campus has thousands in its racks); moving bikes alone at that rate past one camera would
+   take some 1,700 an hour on one path, a lecture-change peak rather than the hour's mean.
 
 ### Smooth traffic and clip QA
 
