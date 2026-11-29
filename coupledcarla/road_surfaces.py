@@ -1,5 +1,9 @@
 """Paved lanes on generated maps: each car lane of a road whose OSM way is paved with bricks or setts gets an
-OpenDRIVE ``<material surface="clinker|pavers|sett"/>``.
+OpenDRIVE ``<material surface="clinker|pavers|sett"/>``, and with ``map.red_cycle_surface: true`` in the Netherlands
+every cycle lane (lane type biking) ``<material surface="red_asphalt"/>``: Dutch cycle paths are red asphalt, then
+built into the road surface along the lane's own borders instead of red overlay strips (2026-11-29: strips lay as
+slabs at wrong angles on the twins). Off by default until the server's content has MI_Surface_red_asphalt
+(tools/ue_paving.py with carla-digitaltwins' paving_textures red_asphalt, cooked into the package).
 
 CARLA 1.0 with the road-surface change (carla cc fork: MeshFactory names a lane's mesh section "road:<surface>" and
 OpenDriveGenerator gives it /Game/CoupledCarla/Paving/MI_Surface_<surface>, -carla-road-surface-materials) then
@@ -31,7 +35,8 @@ for _k in ("motorway", "trunk", "primary", "secondary", "tertiary"):
 BRICKS = {"paving_stones", "bricks", "brick", "clinker", "paved:bricks"}
 SETT = {"sett", "cobblestone", "unhewn_cobblestone", "cobblestone:flattened"}
 LANE_TYPES = ("driving", "parking", "bidirectional")
-FRICTION = {"clinker": 0.75, "pavers": 0.75, "sett": 0.65}
+FRICTION = {"clinker": 0.75, "pavers": 0.75, "sett": 0.65, "red_asphalt": 0.8}
+RED_CYCLE_REGIONS = {"NL"}      # countries whose cycle paths are red asphalt (streetlook's red_cycle: NL)
 
 
 def _num(v, default=0.0):
@@ -132,16 +137,18 @@ def road_styles(xodr: Path, cmap, classify, step=5.0) -> dict:
     return out
 
 
-def write_materials(xodr: Path, styles: dict, out: Path | None = None) -> int:
-    """Set <material surface=.../> on the car lanes of these roads (and remove it from all others); returns lanes."""
+def write_materials(xodr: Path, styles: dict, out: Path | None = None, bike: str | None = None) -> int:
+    """Set <material surface=.../> on the car lanes of these roads, and ``bike`` (e.g. red_asphalt) on every biking
+    lane, removing it from all other lanes; returns lanes."""
     tree = ET.parse(str(xodr))
     n = 0
     for road in tree.getroot().iter("road"):
-        st = styles.get(int(road.get("id")))
+        st0 = styles.get(int(road.get("id")))
         for lane in road.iter("lane"):
             for m in [m for m in lane.findall("material")]:
                 lane.remove(m)
-            if st is None or lane.get("type") not in LANE_TYPES:
+            st = bike if lane.get("type") == "biking" else st0
+            if st is None or (lane.get("type") not in LANE_TYPES and lane.get("type") != "biking"):
                 continue
             mat = ET.Element("material", {"sOffset": "0", "surface": st, "friction": str(FRICTION[st]),
                                           "roughness": "0.01"})
@@ -154,7 +161,7 @@ def write_materials(xodr: Path, styles: dict, out: Path | None = None) -> int:
     return n
 
 
-def annotate(mdir, region=None, log=print) -> dict:
+def annotate(mdir, region=None, log=print, red_cycle=False) -> dict:
     """Paved lanes in maps/<map>/map.xodr from its map.osm. Returns {style: roads}."""
     import carla
     from .geo import Geo
@@ -173,10 +180,17 @@ def annotate(mdir, region=None, log=print) -> dict:
         region = country_at(*geo.to_latlon(mx, my)) or ""
     roads = osm_roads(osm, geo, region)
     styles = road_styles(xodr, cmap, Classifier(roads))
-    lanes = write_materials(xodr, styles)
+    # red cycle lanes in the surface only when asked (map.red_cycle_surface): a server whose content lacks
+    # MI_Surface_red_asphalt still names those sections RoadSurface_red_asphalt but draws them as asphalt, and the
+    # scenery would then leave its red strips out (packages before the twin-look2 content, 2026-11-29)
+    bike = "red_asphalt" if red_cycle and region in RED_CYCLE_REGIONS else None
+    lanes = write_materials(xodr, styles, bike=bike)
     got = {}
     for st in styles.values():
         got[st] = got.get(st, 0) + 1
+    if bike:
+        from .streetlook import xodr_lanes
+        got[bike] = len(xodr_lanes(xodr, ("biking",)))
     log(f"road surfaces: {lanes} lanes on {len(styles)} roads paved ({got})")
     return got
 

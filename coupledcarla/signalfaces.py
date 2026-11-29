@@ -7,9 +7,13 @@ disc, and a thick line is drawn as a flat quad: the line's length one way, its t
 the Eindhoven twin clip a flat bright-green rectangle with the visor's black edges cut into its corners (the
 user: "traffic lights show an unrealistic rectangle for the lights"). Now:
 
-- a plain lens (car heads) is lit as a round disc: DISC_ANGLES give the union of six thick lines across the face,
-  rectangles whose corners lie on the lens's circle (a 24-cornered disc, LIT_FILL of the lens's diameter, inside
-  the visor), so the lit aspect is as round and as big as the lens (disc_lines);
+- a plain lens (car heads) is lit as a round disc of DISC_ROWS thin horizontal lines stacked across the face, each
+  as long as the circle's chord at its height (LIT_FILL of the lens's diameter, inside the visor), so the lit aspect
+  is as round and as big as the lens (disc_lines). Unreal draws a thick debug line with a square cap of its
+  thickness at each end, facing the camera (FBatchedElements' thick lines): the 2026-11-28 disc of six thick lines
+  (DISC_ANGLES) grew by half a line's thickness at both ends of each, so the lit red of twin_shibuya's JP head was
+  an orange blob 1.6 times wider than tall (2026-11-29). Every line is now shortened by its caps, and the lines are
+  thin, so a cap adds little;
 - a pictogram lens (Dutch cyclist heads: a bicycle; pedestrian heads: a standing red and a walking green figure;
   Dutch bus signals: white bars)
   lights only its pictogram, in thick strokes on the dark lens, as the real heads' LEDs behind a black mask do
@@ -22,7 +26,9 @@ local +y), z up, the lens's centre at (0, 0). A primitive is ("seg", (x0, z0), (
 """
 import math
 
-DISC_ANGLES = (13.0, 26.0, 39.0, 51.0, 64.0, 77.0)  # the lit disc's rectangles' corners (deg from horizontal)
+DISC_ANGLES = (13.0, 26.0, 39.0, 51.0, 64.0, 77.0)  # (until 2026-11-29) the six-rectangle disc's corners
+DISC_ROWS = 9           # lines across a lit disc (more: rounder, a cap's corner smaller; each is one debug line)
+CAP = 0.5               # Unreal's thick line runs this many thicknesses past each end (its square end caps)
 LIT_FILL = 0.92         # the lit disc's diameter / the lens's (the lens's rim and visor stay dark)
 PICTO_FILL = 0.82       # a pictogram's unit circle / the lens's radius (inside the black mask's rim)
 MASK_FRONT = 0.003      # the head mesh's black mask in front of its lens (m), its pictogram 1 mm further
@@ -84,12 +90,30 @@ def _face(centre, yaw):
     return lambda u, v: (x + u * ux, y + u * uy, z + v)
 
 
-def disc_lines(centre, yaw, diameter, angles=DISC_ANGLES):
+def _row_lines(at, cx, cz, radius, rows):
+    """Lines [(a, b, thickness)] of a disc of `radius` at face position (cx, cz): `rows` horizontal lines of
+    thickness 2 radius / rows, each the chord at its height less its caps (a row too short for its caps is drawn as
+    one cap-sized square at the centre)."""
+    t = 2.0 * radius / rows
+    out = []
+    for k in range(rows):
+        z = -radius + (k + 0.5) * t
+        zc = min(radius, abs(z) + 0.25 * t)     # the chord a quarter row outwards: corners stay near the circle
+        chord = math.sqrt(max(radius * radius - zc * zc, 0.0))
+        half = chord - CAP * t
+        if half <= 0.0:
+            if chord < 0.5 * CAP * t:
+                continue                    # the chord is shorter than half a cap: nothing to light here
+            half = 1e-4
+        out.append((at(cx - half, cz + z), at(cx + half, cz + z), t))
+    return out
+
+
+def disc_lines(centre, yaw, diameter, rows=DISC_ROWS):
     """The debug lines [(a, b, thickness)] that draw a lit round lens of `diameter` (m) centred at `centre` on a
-    face turned to `yaw` (the head mesh's yaw: its local +x along the face): horizontal lines across the face, each
-    as thick as its rectangle is tall."""
-    at = _face(centre, yaw)
-    return [(at(-w, 0.0), at(w, 0.0), 2 * h) for w, h in disc_rects(diameter / 2.0, angles)]
+    face turned to `yaw` (the head mesh's yaw: its local +x along the face): DISC_ROWS thin horizontal lines whose
+    ends (with Unreal's square caps) lie on the circle."""
+    return _row_lines(_face(centre, yaw), 0.0, 0.0, diameter / 2.0, rows)
 
 
 def pictogram_lines(centre, yaw, diameter, key, fill=PICTO_FILL):
@@ -100,11 +124,15 @@ def pictogram_lines(centre, yaw, diameter, key, fill=PICTO_FILL):
     for prim in PICTOGRAMS[key]:
         if prim[0] == "seg":
             (x0, z0), (x1, z1), w = prim[1], prim[2], prim[3]
-            out.append((at(x0 * s, z0 * s), at(x1 * s, z1 * s), w * s))
+            # the stroke ends where the pictogram says: its square caps reach past the line's own ends
+            ln = math.hypot(x1 - x0, z1 - z0)
+            k = min(0.5, CAP * w / ln) if ln > 1e-9 else 0.0
+            ax, az = x0 + (x1 - x0) * k, z0 + (z1 - z0) * k
+            bx, bz = x1 - (x1 - x0) * k, z1 - (z1 - z0) * k
+            out.append((at(ax * s, az * s), at(bx * s, bz * s), w * s))
         else:
             (cx, cz), r = prim[1], prim[2]
-            for w, h in disc_rects(r * s, (30.0, 60.0)):
-                out.append((at(cx * s - w, cz * s), at(cx * s + w, cz * s), 2 * h))
+            out.extend(_row_lines(at, cx * s, cz * s, r * s, 3))
     return out
 
 
@@ -115,9 +143,10 @@ def lit_lines(centre, yaw, diameter, face=None):
     return disc_lines(centre, yaw, diameter * LIT_FILL)
 
 
-def covered(lines, centre, yaw, step=0.004):
+def covered(lines, centre, yaw, step=0.004, caps=True):
     """For tests and tools/signal_faces checks: the set of grid cells (u, v indices, `step` m) on the face that the
-    debug lines cover, each line drawn as the quad its thickness gives (across the line, in the face's plane)."""
+    debug lines cover, each line drawn as the quad its thickness gives (across the line, in the face's plane) plus,
+    as Unreal draws them seen head-on, a square cap of its thickness at each end (caps=False: the quad only)."""
     r = math.radians(yaw)
     ux, uy = math.cos(r), math.sin(r)
     cx, cy, cz = centre
@@ -142,5 +171,8 @@ def covered(lines, centre, yaw, step=0.004):
                 along = ((pu - u0) * du + (pv - v0) * dv) / L
                 across = (pu - u0) * nu + (pv - v0) * nv
                 if 0.0 <= along <= L and abs(across) <= t / 2:
+                    cells.add((i, j))
+                elif caps and any(abs(pu - eu) <= CAP * t and abs(pv - ev) <= CAP * t
+                                  for eu, ev in ((u0, v0), (u1, v1))):
                     cells.add((i, j))
     return cells

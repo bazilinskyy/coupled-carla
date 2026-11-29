@@ -36,13 +36,14 @@ from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from coupledcarla import config, parking, scenery  # noqa: E402
+from coupledcarla import config, parking, scenery, sceneryfeatures  # noqa: E402
 
 GROUND = {"terrain", "ground", "sidewalks", "roads", "roadlines"}
 SOFT = {"vegetation", "none", "unlabeled", "other", "sky"}     # leaves, invisible volumes: not in a parked car's way
 SINK = {"tree": 0.1}        # as scenery.build sinks them
 KINDS = ("tree", "bush", "lamp", "furniture")
-ROOF = "roof"               # rooftop units (streetlook.py): onto the level's own roof below them, or left out
+ROOF = "roof"               # rooftop units (streetlook.py), rooftop billboards (signage.py): onto the level's own
+                            # roof below them, or left out
 BUILDING = {"buildings", "building"}
 ROOF_MAX_SHIFT = 25.0       # m: a roof further from the planned one is another building's (or none): left out
 REACH = 300.0               # m: a ray this far up and down that hits nothing at all: no level there
@@ -50,20 +51,7 @@ AREA = 100.0                # m: objects in one such square share a planned-heig
 CELL = 200.0                # the level streams its ground in around the spectator: one cell at a time
 
 
-def drop_items(data, drop):
-    """Take items out of scenery.json and renumber what points at them: lamp_night and leaf rows start with an
-    item index, prov["items"] has one entry per item."""
-    new = {}
-    for i in range(len(data["items"])):
-        if i not in drop:
-            new[i] = len(new)
-    data["items"] = [it for i, it in enumerate(data["items"]) if i not in drop]
-    for key in ("lamp_night", "leaf"):
-        if data.get(key):
-            data[key] = [[new[r[0]]] + list(r[1:]) for r in data[key] if r[0] in new]
-    pv = data.get("prov")
-    if isinstance(pv, dict) and isinstance(pv.get("items"), list):
-        pv["items"] = [v for i, v in enumerate(pv["items"]) if i not in drop]
+drop_items = sceneryfeatures.drop_items     # (moved there: merging a layer drops items too)
 
 
 LAYER_GAP = 2.0             # m: ground hits closer than this are one surface (a kerb, a ramp); further: decks, bridges
@@ -105,7 +93,7 @@ def snap_items(data, cat, ray, stream=lambda cx, cy: None, max_shift=4.0):
     - road surfaces (SURFACE: red asphalt strips) onto the level's road, SURFACE_LIFT over it: they come from the
       OpenDRIVE's lane heights (else the terrain model's), and a twin's baked road lies elsewhere (TUeCampus
       2026-11-24: 413 of 608 strips more than 0.1 m above or in the road, the map's OpenDRIVE being the level's).
-    - rooftop units (ROOF) onto the highest building surface under them, or left out; everything with no level
+    - rooftop units and billboards (ROOF) onto the highest building surface under them, or left out; everything with no level
       above or below it (past the level's edge) is left out; the rest (signs on the OpenDRIVE heights) stays.
     - things on facades (FACADE: screens.py's screens and vertical signs) move by the ground offset of the objects
       around them (their own rays hit the building they hang on), so they keep their height over the street."""

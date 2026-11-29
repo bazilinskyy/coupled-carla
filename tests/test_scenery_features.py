@@ -1,0 +1,166 @@
+"""scenery.json must have the code's scenery features (sceneryfeatures.py): the build's stamp, what an older file
+holds, and bringing one up to date before a trial by merging a rebuilt layer (no CARLA, no network)."""
+import json
+
+import pytest
+
+from coupledcarla import sceneryfeatures as sf
+
+ST = "/Game/CoupledCarla/Street/"
+TREE = "/Game/Carla/Static/Vegetation/00_LegacyAssets/Trees/SM_Oak01_L_A.SM_Oak01_L_A"
+SHOPSIGN = ST + "NL/Static/SM_CC_NL_ShopSign_cafe.SM_CC_NL_ShopSign_cafe"
+FASCIA = ST + "NL/Static/SM_CC_NL_Fascia_cafe_1.SM_CC_NL_Fascia_cafe_1"
+ABOARD = ST + "NL/Static/SM_CC_NL_ABoard_1.SM_CC_NL_ABoard_1"
+TWIN = {"map": {"name": "ehv", "carla_level": "EhvCentre", "bbox": [51.43, 5.47, 51.45, 5.49]}}
+
+
+def _old():
+    """A twin's scenery.json of 24 Nov: snapped (trees 1.0 m above where the build put them), the older generic shop
+    sign, a regional lamp's night stand-in pointing at the item after it, no stamp, no signage."""
+    return {"version": 1, "catalog": "1.0", "cell_m": 100.0, "meshes": [TREE, SHOPSIGN],
+            "items": [[0, 10.0, 10.0, 18.0, 0.0, 1.0, "tree"], [1, 12.0, 10.0, 20.2, 90.0, 1.0, "facade"],
+                      [0, 40.0, 10.0, 18.5, 0.0, 1.0, "tree"]],
+            "prov": {"keys": [["register", "osm"], ["inferred", "shop_signs"]], "items": [0, 1, 0]},
+            "counts": {"tree": 2, "facade": 1, "shop_signs": 1}, "lamp_night": [[2, 0, 0.0, 0.0, 0.0, 0.0]],
+            "snapped": {"level": "EhvCentre", "items": 2}, "tree_climate": {"coldest_month_c": 4.1}}
+
+
+def _new():
+    """The same map rebuilt with today's code: the trees at the terrain model's heights, a fascia and an A-board."""
+    return {"version": 1, "catalog": "1.0", "cell_m": 100.0, "meshes": [TREE, FASCIA, ABOARD],
+            "items": [[0, 10.0, 10.0, 17.0, 0.0, 1.0, "tree"], [0, 40.0, 10.0, 17.5, 0.0, 1.0, "tree"],
+                      [1, 12.0, 10.0, 19.9, 90.0, 1.0, "facade"], [2, 13.0, 11.0, 17.0, 0.0, 1.0, "furniture"]],
+            "prov": {"keys": [["register", "osm"], ["inferred", "signage"]], "items": [0, 0, 1, 1]},
+            "counts": {"tree": 2, "facade": 1, "furniture": 1, "signage_fascia": 1, "signage_aboard": 1},
+            "fallbacks": {ABOARD: "/Game/Carla/Static/Static/SM_Board.SM_Board"},
+            "features": sf.stamp(), "place": {"iso3": "NLD"}}
+
+
+def test_stamp_and_what_an_unstamped_file_has():
+    assert sf.have({"features": {"signage": 1}}) == {"signage": 1}
+    old = _old()
+    assert sf.have(old) == {"signage": 0, "tree_climate": 1}
+    assert sf.have(_new())["signage"] == 1
+    assert sf.have({"items": [], "counts": {"signage_fascia": 3}})["signage"] == 1     # built after d24c15d
+    assert sf.have({"items": []})["tree_climate"] == 1                                 # no trees to get wrong
+    assert sf.have({"items": [[0, 0, 0, 0, 0, 1, "tree"]]})["tree_climate"] == 0
+    assert set(sf.stamp()) == set(sf.FEATURES) and all(v >= 1 for v in sf.stamp().values())
+    for k, f in sf.FEATURES.items():        # every entry says what it is and how to tell / fix it
+        assert f["kind"] in ("layer", "in_place") and f["what"] and f["since"] and callable(f["applies"])
+        assert f["kind"] != "layer" or f["sources"]
+
+
+def test_status_only_where_the_feature_applies(tmp_path):
+    old = dict(_old(), place={"iso3": "NLD"})
+    assert [k for k, _h, _w in sf.status(old, TWIN["map"], tmp_path)] == ["signage"]
+    osm_map = {"name": "lyon", "bbox": [45.7, 4.8, 45.8, 4.9]}        # generated map: signage is for twins
+    assert sf.status(old, osm_map, tmp_path) == []
+    off = dict(TWIN["map"], scenery={"signage": False, "screens": False})
+    assert sf.status(old, off, tmp_path) == []
+    assert sf.status(dict(old, features=sf.stamp()), TWIN["map"], tmp_path) == []
+    older = dict(old, features={"signage": 0, "tree_climate": 1})
+    assert sf.status(older, TWIN["map"], tmp_path) == [("signage", 0, 1)]
+    msg = sf.describe(sf.status(old, TWIN["map"], tmp_path), old)
+    assert "lacks signage" in msg and "2026-11-28" in msg
+
+
+def test_merge_layer_keeps_the_old_file_and_carries_the_snap():
+    old, new = _old(), _new()
+    r = sf.merge_layer(old, new, "signage")
+    assert r["added"] == 2 and r["removed"] == 1
+    names = [old["meshes"][it[0]].rsplit(".", 1)[-1] for it in old["items"]]
+    assert names == ["SM_Oak01_L_A", "SM_Oak01_L_A", "SM_CC_NL_Fascia_cafe_1", "SM_CC_NL_ABoard_1"]
+    assert [it[3] for it in old["items"][:2]] == [18.0, 18.5]                 # the old snapped trees as they were
+    assert old["items"][2][3] == pytest.approx(20.9) and old["items"][3][3] == pytest.approx(18.0)   # +1.0 m
+    assert old["lamp_night"] == [[1, 0, 0.0, 0.0, 0.0, 0.0]]                   # renumbered past the removed sign
+    assert len(old["prov"]["items"]) == len(old["items"])
+    assert [tuple(old["prov"]["keys"][k]) for k in old["prov"]["items"]][2:] == [("inferred", "signage")] * 2
+    c = old["counts"]
+    assert "shop_signs" not in c and c["signage_fascia"] == 1 and c["facade"] == 1 and c["furniture"] == 1
+    assert old["fallbacks"] == {ABOARD: "/Game/Carla/Static/Static/SM_Board.SM_Board"}
+    assert sf.have(old)["signage"] == 1
+
+
+def test_offsets_local_then_area_then_all():
+    o = sf.Offsets([(0.0, 0.0, 1.0, False), (10.0, 0.0, 3.0, False), (500.0, 500.0, -2.0, False),
+                    (0.0, 0.0, 0.2, True)])
+    assert o.at(5.0, 0.0) == pytest.approx(2.0)               # both neighbours within 30 m
+    assert o.at(80.0, 80.0) == pytest.approx(2.0)             # same 100 m square
+    assert o.at(5000.0, 5000.0) == pytest.approx(1.0)         # nothing near: the median of all
+    assert o.at(1.0, 1.0, flat=True) == pytest.approx(0.2)    # flat things have their own
+    assert sf.Offsets([]).at(0, 0) == 0.0
+
+
+def _map(tmp_path, data=None, cached=True):
+    m = tmp_path / "ehv"
+    (m / "real").mkdir(parents=True)
+    (m / "scenery.json").write_text(json.dumps(data or _old()))
+    (m / "meta.json").write_text(json.dumps({"bbox": TWIN["map"]["bbox"], "carla_level": "EhvCentre"}))
+    (m / "real" / "climate.json").write_text(json.dumps({"lat": 51.44, "lon": 5.48, "coldest_month_c": 4.1}))
+    (m / "real" / "crowdpeds_country.json").write_text(json.dumps({"iso2": "NL"}))
+    if cached:
+        (m / "real" / "osm_streetlife.json").write_text(json.dumps({"elements": []}))
+    return m
+
+
+def test_ensure_modes(tmp_path):
+    m = _map(tmp_path)
+    msgs, calls = [], []
+
+    def rebuild(cfg, mdir):
+        calls.append(mdir)
+        return _new()
+    before = (m / "scenery.json").read_text()
+    assert sf.ensure({"map": dict(TWIN["map"], stale_scenery="warn")}, m, 1, msgs.append, rebuild) == "stale"
+    assert not calls and (m / "scenery.json").read_text() == before and "WARNING" in msgs[0]
+    with pytest.raises(SystemExit, match="mapbuild experiments/x.yaml --scenery"):
+        sf.ensure({"map": dict(TWIN["map"], stale_scenery="stop"), "_path": "experiments/x.yaml"}, m, 1,
+                  msgs.append, rebuild)
+    assert sf.ensure(TWIN, m, 1, msgs.append, rebuild) == "updated" and calls == [m]
+    got = json.loads((m / "scenery.json").read_text())
+    assert got["features"] == sf.stamp() and got["place"] == {"iso3": "NLD"} and len(got["items"]) == 4
+    assert got["snapped"]["layers_added"] and (m / "scenery.json.before-signage").read_text() == before
+    assert any("2 items added" in s for s in msgs)
+    assert sf.ensure(TWIN, m, 1, msgs.append, rebuild) == "ok" and len(calls) == 1      # stamped: no second time
+
+
+def test_ensure_without_cached_data_warns_and_keeps_the_file(tmp_path):
+    m = _map(tmp_path, cached=False)
+    msgs = []
+    before = (m / "scenery.json").read_text()
+    assert sf.ensure(TWIN, m, 1, msgs.append, lambda c, d: pytest.fail("no rebuild without cached data")) == "stale"
+    assert (m / "scenery.json").read_text() == before
+    assert any("not cached" in s and "osm_streetlife.json" in s for s in msgs)
+
+
+def test_ensure_fixes_the_tree_climate_in_place(tmp_path):
+    L = "/Game/Carla/Static/Vegetation/00_LegacyAssets/Trees/"
+    data = {"version": 1, "catalog": "1.0", "meshes": [L + "SM_Pine01_M_E.SM_Pine01_M_E", TREE],
+            "items": [[0, 10.0, 20.0, 17.0, 90, 1.0, "tree"], [1, 50.0, 20.0, 17.1, 0, 1.0, "tree"]],
+            "counts": {"signage_fascia": 1}}
+    m = _map(tmp_path, data)
+    msgs = []
+    assert sf.ensure(TWIN, m, 1, msgs.append, lambda c, d: pytest.fail("no layer to rebuild")) == "updated"
+    got = json.loads((m / "scenery.json").read_text())
+    assert "SM_Pine01_" not in got["meshes"][got["items"][0][0]] and got["items"][0][1:5] == [10.0, 20.0, 17.0, 90]
+    assert got["tree_climate"]["coldest_month_c"] == 4.1 and got["features"]["tree_climate"] == 1
+    assert any("1 trees swapped" in s for s in msgs)
+
+
+def test_no_network_inside_only():
+    requests = pytest.importorskip("requests")
+    import urllib.request
+    with sf.no_network():
+        with pytest.raises(requests.ConnectionError, match="offline"):
+            requests.get("http://127.0.0.1:9/never")
+        with pytest.raises(OSError, match="offline"):
+            urllib.request.urlopen("http://127.0.0.1:9/never")
+    assert requests.Session.request.__name__ == "request"
+
+
+def test_scenery_for_server_runs_the_check(tmp_path, monkeypatch):
+    from coupledcarla import mapbuild
+    m = _map(tmp_path)
+    seen = []
+    monkeypatch.setattr(sf, "ensure", lambda cfg, out, major, log: seen.append((out, major)) or "updated")
+    assert mapbuild.scenery_for_server(TWIN, m, 1, lambda s: None) is True and seen == [(m, 1)]

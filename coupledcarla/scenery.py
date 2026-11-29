@@ -29,6 +29,8 @@ tools/mesh_catalog.py); CARLA 1.0 renamed most of them, so its choices are in me
 import json
 import math
 import random
+import re
+import time
 import zlib
 from collections import defaultdict
 from pathlib import Path
@@ -1666,6 +1668,10 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
     out = {"version": 1, "catalog": cat.version, "cell_m": CELL, "meshes": [cat.path(m) for m in meshes],
            "items": pl.items, "counts": dict(pl.counts), "sources": sorted(sources), "leaf": leaf,
            "prov": provenance.encode(pl.items, pl.prov_of)}
+    # what this build had: a trial brings an older file up to date (sceneryfeatures.ensure, map.stale_scenery)
+    from . import sceneryfeatures
+    out["features"], out["place"] = sceneryfeatures.stamp(), {"iso3": iso3}
+    out["built"] = time.strftime("%Y-%m-%d %H:%M")
     specs = nightlights.spec_rows([it for it, _ in pl.lamp_specs], [sp for _, sp in pl.lamp_specs])
     if specs:           # register lamps' colour temperature and lumens (nightlights.py), by position
         out["lamp_specs"] = specs
@@ -1697,6 +1703,23 @@ def _server_major(client):
         return server_major(client)
     except Exception:  # noqa: BLE001 - a test double without a version
         return 0
+
+
+def red_in_surface(world) -> bool:
+    """The level paints its cycle paths red in its own road surface: its OpenDRIVE header lists red_asphalt in
+    twinPaving (a twin baked with carla-digitaltwins tools/cycle_paths.py), or the server built red_asphalt road
+    sections (a generated map, road_surfaces.py; actors RoadSurface_red_asphalt)."""
+    try:
+        head = world.get_map().to_opendrive()[:20000]
+        m = re.search(r'<userData\s+code="twinPaving"\s+value="([^"]*)"', head)
+        if m and "red_asphalt" in m.group(1).split(","):
+            return True
+    except Exception:  # noqa: BLE001 - a stub world, an older server
+        pass
+    try:
+        return any(n.startswith("RoadSurface_red_asphalt") for n in world.get_names_of_all_objects())
+    except Exception:  # noqa: BLE001
+        return False
 
 
 class Scenery:
@@ -1738,6 +1761,15 @@ class Scenery:
                 n = sum(1 for it in items if it is not None and it[0] in strips)
                 items = [None if it is not None and it[0] in strips else it for it in items]
                 log(f"scenery: {n} stone-road overlays left out: the server paves those lanes itself")
+        # red cycle-path strips (streetlook.red_cycle_*) where the level or the server has the red in the road
+        # surface itself: a twin baked with carla-digitaltwins tools/cycle_paths.py (its OpenDRIVE says
+        # twinPaving red_asphalt) or a generated map whose biking lanes carry <material surface="red_asphalt">
+        # (road_surfaces.py). A scenery.json built before the re-bake still lists them (EhvCentre 2026-11-29: slabs)
+        red = {i for i, m in enumerate(self.meshes) if "_RedAsphalt" in m}
+        if red and red_in_surface(world):
+            n = sum(1 for it in items if it is not None and it[0] in red)
+            items = [None if it is not None and it[0] in red else it for it in items]
+            log(f"scenery: {n} red cycle-path strips left out: the level has its red cycle paths in the road surface")
         season = season or {}
         if season.get("state", "leaf") != "leaf":
             from . import season as season_mod

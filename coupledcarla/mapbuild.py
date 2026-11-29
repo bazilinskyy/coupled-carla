@@ -336,7 +336,8 @@ def scenery_for_server(cfg, out, server_major, log=log):
     """True when the map's scenery.json suits a server of this major CARLA version (0 for 0.9.x, 1 for 1.0).
     Scenery built with the other version's mesh catalogue names meshes this server does not have, so it is
     rebuilt first from the cached real-world data (about a minute); with map.scenery.catalog pinned to the other
-    version, or when the rebuild fails, the trial runs without scenery and says why."""
+    version, or when the rebuild fails, the trial runs without scenery and says why. A file of the right version
+    built before one of the code's scenery features gets them first (sceneryfeatures.ensure, map.stale_scenery)."""
     from . import scenery
     f = out / "scenery.json"
     if not f.exists():
@@ -346,6 +347,12 @@ def scenery_for_server(cfg, out, server_major, log=log):
     if cfg["map"].get("carla_level") and "snapped" not in data:
         log("scenery: at terrain-model heights; tools/snap_scenery.py stands it on the level's own ground")
     if scenery.major(built) == server_major:
+        # built before a scenery feature of this code (generated signage, the tree climate, ...)? brought up to
+        # date first (sceneryfeatures.py, map.stale_scenery)
+        from . import sceneryfeatures
+        got = sceneryfeatures.ensure(cfg, out, server_major, log)
+        if got != "ok":
+            log(f"scenery features: {got}")
         return True
     want = (cfg["map"].get("scenery") or {}).get("catalog", "auto")
     if want not in (None, "auto") and scenery.major(want) != server_major:
@@ -766,7 +773,7 @@ def build(cfg, force=False, scenery_only=False, transit_only=False, refetch=Fals
     if mc.get("road_surfaces", True):       # brick and sett lanes as OpenDRIVE lane materials (road_surfaces.py)
         try:
             from . import road_surfaces
-            road_surfaces.annotate(out, log=log)
+            road_surfaces.annotate(out, log=log, red_cycle=bool(mc.get("red_cycle_surface", False)))
         except Exception as err:  # noqa: BLE001 - plain asphalt lanes still drive
             log(f"road surfaces not set ({type(err).__name__}: {err})")
     meta = {"name": mc["name"], "lefthand": bool(mc.get("lefthand")), "buildings": 0, "bbox": mc["bbox"],

@@ -397,10 +397,14 @@ def red_cycle_lanes(pl, cat, cmap, xodr, skip=()):
     return n
 
 
-def red_cycle_paths(pl, cat, cmap, carla, geo, bgt_data, seg_m=12.0):
+def red_cycle_paths(pl, cat, cmap, carla, geo, bgt_data, seg_m=12.0, max_w=3.0, min_inside=0.65):
     """Red asphalt over the BGT's cycle paths (wegdeel fietspad, gesloten verharding: Dutch cycle paths are red
-    asphalt), on OSM maps and twins alike: each polygon cut into pieces about seg_m long along its main direction,
-    each piece covered by strips of its width (the 1 x 6 m strip scaled to the width, one per 5.7 widths) at the
+    asphalt) as overlay strips, for levels and servers without red in their road surface (a baked twin's own
+    cycle paths come from carla-digitaltwins tools/cycle_paths.py, a generated map's from road_surfaces.py: then
+    the scenery leaves these out). Each polygon is cut into pieces about seg_m long along its main direction; each
+    piece is covered by strips turned to the piece's own direction (until 2026-11-29 to the whole polygon's: an L-
+    or S-shaped path got slabs at wrong angles across the road), at most max_w wide (the 1 x 6 m strip scaled to the
+    width, one per 5.7 widths), and a strip that would lie less than min_inside within the path is left out. At the
     surface's height (the lane there, else the ground). Returns (strips, the cycle path polygons)."""
     from shapely.geometry import Polygon, box
     from shapely import affinity
@@ -413,6 +417,11 @@ def red_cycle_paths(pl, cat, cmap, carla, geo, bgt_data, seg_m=12.0):
     def height(x, y):
         wp = cmap.get_waypoint(carla.Location(x=x, y=y), project_to_road=False, lane_type=any_lane)
         return wp.transform.location.z if wp is not None else pl.ground(x, y)
+
+    def main_dir(geom):
+        rect = list(geom.minimum_rotated_rectangle.exterior.coords)
+        e = max(((rect[i], rect[i + 1]) for i in range(4)), key=lambda p: math.dist(*p))
+        return math.degrees(math.atan2(e[1][1] - e[0][1], e[1][0] - e[0][0]))
     for srf in bgt_data.get("surfaces", []):
         if srf.get("c") != "wegdeel" or srf.get("f") != "fietspad" or srf.get("v") != "gesloten verharding":
             continue
@@ -424,31 +433,36 @@ def red_cycle_paths(pl, cat, cmap, carla, geo, bgt_data, seg_m=12.0):
             if poly.is_empty or poly.area < 4:
                 continue
             polys.append(poly)
-            rect = list(poly.minimum_rotated_rectangle.exterior.coords)
-            e = max(((rect[i], rect[i + 1]) for i in range(4)), key=lambda p: math.dist(*p))
-            ang = math.degrees(math.atan2(e[1][1] - e[0][1], e[1][0] - e[0][0]))
+            ang = main_dir(poly)
             c = poly.centroid
             flat_ = affinity.rotate(poly, -ang, origin=c)        # main direction along x
             minx, miny, maxx, maxy = flat_.bounds
             x0 = minx
             while x0 < maxx - 0.3:
-                piece = flat_.intersection(box(x0, miny - 1, min(maxx, x0 + seg_m), maxy + 1))
+                cut = flat_.intersection(box(x0, miny - 1, min(maxx, x0 + seg_m), maxy + 1))
                 x0 += seg_m
-                if piece.is_empty or piece.area < 1.0:
+                if cut.is_empty or cut.area < 1.0:
                     continue
-                for part in getattr(piece, "geoms", [piece]):
+                for part in getattr(cut, "geoms", [cut]):
                     if part.area < 1.0:
                         continue
-                    px0, py0, px1, py1 = part.bounds
-                    w = max(0.8, min(5.0, part.area / max(0.5, px1 - px0)))
+                    part = affinity.rotate(part, ang, origin=c)     # back to the map; then the piece's own direction
+                    pa = main_dir(part)
+                    pc = part.centroid
+                    pf = affinity.rotate(part, -pa, origin=pc)
+                    px0, py0, px1, py1 = pf.bounds
+                    w = max(0.8, min(max_w, part.area / max(0.5, px1 - px0)))
                     step = 5.7 * w
                     k = max(1, math.ceil((px1 - px0) / step))
                     for i in range(k):
                         cx_ = px0 + (i + 0.5) * (px1 - px0) / k
-                        mid = part.intersection(box(cx_ - 0.05, py0 - 1, cx_ + 0.05, py1 + 1))
+                        mid = pf.intersection(box(cx_ - 0.05, py0 - 1, cx_ + 0.05, py1 + 1))
                         cy_ = mid.centroid.y if not mid.is_empty else (py0 + py1) / 2
-                        p = affinity.rotate(Point_(cx_, cy_), ang, origin=c)
-                        pl.add("surface", name, p.x, p.y, ang, w, z=height(p.x, p.y))
+                        strip = box(cx_ - 3.0 * w, cy_ - 0.5 * w, cx_ + 3.0 * w, cy_ + 0.5 * w)
+                        if strip.intersection(pf).area < min_inside * strip.area:
+                            continue        # would stick out over the road or the pavement
+                        p = affinity.rotate(Point_(cx_, cy_), pa, origin=pc)
+                        pl.add("surface", name, p.x, p.y, pa, w, z=height(p.x, p.y))
                         n += 1
     return n, polys
 
@@ -688,7 +702,16 @@ def add_to_scenery(pl, cat, cmap, carla, geo, mc, sc, mdir, els, blds, look, log
         n = shark_teeth(pl, cat, cmap, carla, pts, lefthand, log)
         pl.counts["marking_shark_teeth"] = n
         said.append(f"{n} shark-teeth rows at {len(pts)} give-way points")
-    if look.region == "NL" and _on(sc, "red_cycle"):
+    built_in = set()
+    if xodr.exists():
+        from .streetlife import level_paving
+        built_in = level_paving(xodr)
+    if look.region == "NL" and _on(sc, "red_cycle") and "red_asphalt" in built_in:
+        # a twin baked with its red cycle paths in its own surface (carla-digitaltwins tools/cycle_paths.py): no
+        # overlay strips on top (2026-11-29: on EhvCentre they lay as big slabs at wrong angles)
+        pl.counts["surface_red_cycle"] = 0
+        said.append("red cycle paths in the level itself")
+    elif look.region == "NL" and _on(sc, "red_cycle"):
         m, polys = red_cycle_paths(pl, cat, cmap, carla, geo, bgt_data)
         n = red_cycle_lanes(pl, cat, cmap, xodr, polys) if xodr.exists() else 0
         pl.counts["surface_red_cycle"] = n + m

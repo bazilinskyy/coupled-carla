@@ -661,7 +661,15 @@ and bins in the register's colours (places with their own furniture use theirs, 
 the TU/e campus's anthracite post bins), flagpoles where OSM maps them, steel bollards (Amsterdammertjes in
 Amsterdam), rows of bike stands by capacity,
 shark-teeth give-way lines at NDW B6 signs, red asphalt on BGT cycle paths and cycle lanes, and grey concrete pavers
-on BGT open paving. The UK and Japan get their own lamp columns, and the UK cast litter bins. Everywhere there are
+on BGT open paving. **Red cycle paths are part of the road surface wherever the level can have them there**
+(2026-11-29; the overlay strips lay as big flat slabs at wrong angles across the carriageway of the Eindhoven twin
+and, from a drone, as a jagged staircase): a twin baked with carla-digitaltwins `tools/cycle_paths.py` has its BGT
+cycle paths and OpenDRIVE biking lanes cut into its own surface meshes, flush, and its OpenDRIVE says
+`twinPaving ... red_asphalt`; the scenery then lays no strips (at build time, and at spawn time for a scenery.json
+built before the re-bake: `scenery.red_in_surface` reads the server's OpenDRIVE). Generated maps get
+`<material surface="red_asphalt">` on their Dutch biking lanes with `map.red_cycle_surface: true` (off until the
+server's content has `MI_Surface_red_asphalt`, `tools/ue_paving.py`). Elsewhere the strips stay as a fallback, now
+turned with each piece of a path, at most 3 m wide and only where they lie within it. The UK and Japan get their own lamp columns, and the UK cast litter bins. Everywhere there are
 cracks, repair patches, potholes (more where OSM tags a bad smoothness), oil spots in parking, autumn leaves under
 deciduous trees, and AC units and bulkheads on flat measured roofs of baked twins. OSM give-way and speed signs in
 Vienna-convention countries show the Dutch faces (the same design). Options in `map.scenery`: `street_props`,
@@ -727,7 +735,11 @@ a street read as a place, so every twin gets them in its own language and style;
   subsets in `unreal/StreetProps/fonts`, made by `tools/signage_fonts.py`, must cover every character drawn).
 - Placement: `coupledcarla/signage.py` (option `map.scenery.signage`: `auto` on baked twins, `true`, `false`); the
   props (254 meshes, their faces drawn at build time, nothing large in git) come with `tools/street_props.py` and
-  are imported by `tools/ue_street_props.py`; a server without them keeps the older generic Dutch boards.
+  are imported by `tools/ue_street_props.py`; a server without them keeps the older generic Dutch boards. Rooftop
+  billboards are items of kind `roof`, so `tools/snap_scenery.py` stands them on the level's own roofs like the
+  rooftop units (Shibuya 2026-11-29: as facade items they kept the record's roof height, 17 m in the roof to 28 m
+  above it). A map built before generated signage gets it at its next trial
+  ([older scenery](#scenery-on-carla-10-and-on-baked-levels): `map.stale_scenery`).
 
 ### Road signs and number plates of the place
 
@@ -912,6 +924,27 @@ trees), its twin (69), the TU/e twin (24-26), the Salamanca twin (13: Salamanca'
 EhvCity twin (719-788 of 300,007) and Chernihiv (1); one tropical tree each in Auckland and Stellenbosch; no palm
 outside a warm climate. All were swapped in place (the old file stays as `scenery.json.before-treeclimate`); a map
 built from now on gets the rule from the scenery build itself.
+
+**Scenery built with older code is brought up to date before each trial** (`coupledcarla/sceneryfeatures.py`,
+`map.stale_scenery`). `scenery.json` is written once, when the map is built, and travels with the map folder; on
+2026-11-29 the re-filmed Shibuya, Salamanca and Eindhoven twins showed plain facades although the package had the
+generated signs cooked in, because their `scenery.json` dated from 24 Nov, four days before generated signage, and
+nothing said so. Now every scenery build stamps the features it ran (`"features"`, with the map's country under
+`"place"` and the build time); before each trial the run compares that stamp with the code's list (a file built
+before stamps is judged by what it holds: signage counts, the tree-climate record) and, for each feature the map
+lacks and would get, by default adds it in place from an offline rebuild of the scenery: only the map's cached data
+in `real/`, no downloads (a layer whose data is not cached is left out with a WARNING and the command that fixes
+it). A placement layer (generated signage: the signs, screens and vertical signs, which replace the older generic
+Dutch shop boards) is taken from the rebuild and put into the old file, which keeps everything else as it was
+(snapped heights, the tree-climate swap, corrections, parked cars); the new items take the height offset that their
+unchanged neighbours were snapped by. Checked on the three twins: 2,713 signs added in Shibuya, 1,129 in Salamanca and
+660 in Eindhoven (542 old boards out) in 4-32 s, their heights within 0.9 m (95 %) of a full rebuild snapped on the
+export (median 0.0 m); for exact heights of the pavement items and rooftop billboards run `tools/snap_scenery.py`
+again. The tree climate is fixed in place (`treeclimate.fix_items`). The old file stays as
+`scenery.json.before-<features>`; `"warn"` only logs, `"stop"` stops with the fix (`mapbuild --scenery`, then
+`tools/snap_scenery.py`). `python tools/scenery_features.py maps/*` lists every map folder's missing features
+without CARLA (`--fix` adds them as a trial would). When a scenery change needs every built map to get it, add or
+bump its entry in `sceneryfeatures.FEATURES`.
 
 **The landscape to the horizon (far ring).** A twin ends at its last tile and a generated map at its scenery's ground
 tiles; aerial and long views used to see a black ground plane (twins) or a grey paving slab to the horizon (generated
@@ -1678,6 +1711,8 @@ stopped a retake on edge -85); lines and stops of a `transit.json` on edges the 
 warning instead of failing the trial. Nets and `map.xodr` lose any `+geoidgrids=`/`+vunits=` in their PROJ string
 (a hand-copied twin OpenDRIVE names `egm96_15.gtx`, which pyproj lacks offline; x, y do not need the vertical datum).
 The SUMO driver's detour warning (route over twice the distance between its points) names a stale net as a cause.
+The same holds for `scenery.json`: one built before a scenery feature of the code (generated signage, 2026-11-28)
+gets it before the trial (`map.stale_scenery`, [Scenery on CARLA 1.0](#scenery-on-carla-10-and-on-baked-levels)).
 Checked on wsl5090's stale copies: the TU/e route 2,219 m / 37 edges -> 335 m / 4 edges; all four twins' nets and
 transit rebuilt in under a minute each.
 
@@ -1828,6 +1863,10 @@ CARLA reads a profile from `Content/Carla/Config/PostProcess/<name>.json` and, w
 camera's built-in settings without a warning: until 2026-11-25 win5090's server had neither `CoupledReal` nor
 `CoupledClean`, so cameras that asked for them rendered with no profile. A run that uses one of ours says so in its
 log. Film cameras (demo videos) take `film.camera_profile`, not `simulation.camera_profile` (default Dashcam).
+Our profiles let Lumen converge four times faster (scene lighting and final gather update speed 4) and leak 15 % of
+the sky light into occluded corners (2026-11-29: after each turn of the camera the shaded facades of
+twin_salamanca's narrow streets stayed near-black for about a second, until Lumen's surface cache caught up). The
+package reads them as loose files: `install_profiles.py --package` is enough, no rebuild.
 
 **Camera look per place (provisional).** `simulation.camera_profile: auto` picks the profile fitted to the
 place's real photos (`coupledcarla/data/postprocess/places.json`, by level, then country, else Dashcam); it is
@@ -2859,9 +2898,10 @@ in a world built from OpenDRIVE: they have no OpenDRIVE id, so they cannot be li
   sees it. On CARLA 1.0 with the street content (`map.scenery.street_props`), the heads are the country's: in the
   Netherlands the black-and-white banded pole with a car head (200 mm lenses on a yellow back plate) or, over a cycle
   lane, the cyclist head (200 mm lenses with a bicycle in each); the UK's car head (200 mm) and Japan's (300 mm,
-  horizontal) on their own poles. The lit aspect is drawn on the mesh's own lens: a **round** lens (six thick debug
-  lines whose rectangles' corners lie on its circle; until 2026-11-28 one square line, which showed as a flat
-  rectangle), and on a cyclist or pedestrian lens only the **pictogram**, lit on the black mask over the lens as the
+  horizontal) on their own poles. The lit aspect is drawn on the mesh's own lens: a **round** lens (nine thin
+  horizontal debug lines whose ends lie on its circle; until 2026-11-28 one square line, which showed as a flat
+  rectangle; until 2026-11-29 six thick lines, which Unreal draws with a square cap of their thickness at each end,
+  so Shibuya's red lens was an orange blob 1.6 times wider than tall), and on a cyclist or pedestrian lens only the **pictogram**, lit on the black mask over the lens as the
   real LED heads do (`coupledcarla/signalfaces.py`; the meshes carry the same pictograms, faint when unlit). A server
   whose content predates the 200 mm car heads spawns the older 300 mm ones with their own lens positions. On
   eindhoven_centre all 148 heads were Dutch (70 for cyclists; lin5080, CARLA 1.0 -nullrhi). CARLA 0.9.16 and servers

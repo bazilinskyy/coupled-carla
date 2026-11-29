@@ -1,0 +1,476 @@
+"""Which scenery features a map's scenery.json was built with, and bringing an older one up to date before a trial.
+
+scenery.json is written once, at map build time (`mapbuild --scenery`), and copied between machines with the map.
+Placement code that came later never reaches it unless someone rebuilds it: on 2026-11-29 the re-filmed Shibuya,
+Salamanca and Eindhoven twins showed plain facades although 162 generated signs had been cooked into the package
+the night before, because their scenery.json files dated from 24 Nov, four days before generated signage
+(signage.py, 2026-11-28). Nothing said so.
+
+Now every scenery build stamps the features it ran (scenery.json "features": {name: version}, FEATURES below) and the
+map's country ("place"), and before each trial `ensure()` (via mapbuild.scenery_for_server) compares the stamp with
+the code's FEATURES. A file built before stamps existed is judged by what it holds (a feature's `infer`). A feature
+the map lacks and would get (its `applies`) is, by `map.stale_scenery`:
+
+- "rebuild" (default): added in place from an offline rebuild of the scenery (no network: only the map's cached
+  real-world data in real/; a layer whose data is not cached is left out with a warning). A *layer* feature (items
+  added by one build step, told apart by their provenance source) takes the rebuild's items of that layer only and
+  keeps the rest of the old file as it is (snapped heights, the tree-climate swap, realism_check corrections, parked
+  cars); the new items take the height offset their unchanged neighbours were snapped by (as tools/snap_scenery.py
+  moves facade items), so tools/snap_scenery.py is needed again only for exact heights of pavement items and
+  rooftop billboards (checked on three twins: within 0.9 m of a full rebuild snapped on the export, 95 %). An
+  *in-place* feature (the tree climate) fixes the old items where they stand. The old file is kept as
+  scenery.json.before-<features>.
+- "warn": a WARNING line and the trial goes on with what the file has.
+- "stop": the run stops and names the fix (`mapbuild --scenery`, then tools/snap_scenery.py on a baked level).
+
+`python tools/scenery_features.py maps/*` (or experiment files) lists every map's missing features without CARLA;
+`--fix` adds them as the trial would.
+
+When a change to the scenery code needs every built map to get it (new placements, not a tweak), add or bump its
+entry in FEATURES: name, version, since (the date of the change), what (one line for the log), how to tell its items
+(sources: provenance sources, provenance.py; replaces: the older items it takes the place of), the cached data it
+needs offline (needs), where it applies and how to recognise it in a file built before stamps (infer).
+"""
+from __future__ import annotations
+
+import json
+import statistics
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+LOCAL = 30.0        # m: unchanged items this close give a new item its height offset (as tools/snap_scenery.py)
+AREA = 100.0        # m: else the median of its AREA m square
+FLAT = ("wear", "puddle", "leaves", "marking", "surface")     # flat things have their own offsets (snap_scenery)
+STANDING = ("tree", "bush", "lamp", "furniture")    # stood on the ground by snap_scenery: their shift is the ground's
+# (not rooftop units, which go onto roofs, nor signs, which stay on the OpenDRIVE's heights)
+
+
+def _on(sc, key):
+    return sc.get(key, "auto") not in (False, "off", "false", None)
+
+
+def _signage_applies(mc, sc, place):
+    """Generated signage, screens and vertical signs: on baked twins (map.carla_level) unless both are off, or
+    anywhere one of them is true."""
+    if sc.get("signage") is True or sc.get("screens") is True:
+        return True
+    return bool(mc.get("carla_level")) and (_on(sc, "signage") or _on(sc, "screens"))
+
+
+def _signage_infer(data, sources):
+    """1 when a file built before stamps has generated signage (counts signage_*, or items of source signage)."""
+    if any(str(k).startswith("signage_") for k in data.get("counts") or {}):
+        return 1
+    return 1 if "signage" in sources else 0
+
+
+def _tree_infer(data, sources):
+    """1 when a file built before stamps records the tree climate (built or fixed since treeclimate.py), or has no
+    trees to get wrong."""
+    if data.get("tree_climate") is not None:
+        return 1
+    return 0 if any(isinstance(it, list) and len(it) > 6 and it[6] == "tree" for it in data.get("items") or ()) else 1
+
+
+FEATURES = {
+    "signage": {
+        "version": 1, "since": "2026-11-28", "kind": "layer",
+        "what": "generated shop signage and advertising (signage.py), screens and vertical signs (screens.py)",
+        "sources": ("signage", "screens"), "replaces": ("shop_signs",),
+        "counts": ("signage_", "screens_", "signs_vertical", "shop_signs"),
+        "needs": ("real/osm_streetlife.json",),
+        "applies": _signage_applies, "infer": _signage_infer,
+    },
+    "tree_climate": {
+        "version": 1, "since": "2026-11-28", "kind": "in_place",
+        "what": "trees that fit the climate: no palms or umbrella pines where winters are cold (treeclimate.py)",
+        "applies": lambda mc, sc, place: True, "infer": _tree_infer,
+    },
+}
+
+
+def stamp():
+    """scenery.json "features" of a build with this code."""
+    return {k: f["version"] for k, f in FEATURES.items()}
+
+
+def _sources(data):
+    from . import provenance
+    return {t[1] for t in provenance.of_items(data) if t and len(t) > 1}
+
+
+def have(data):
+    """{feature: version} a scenery.json has: its stamp, else what its contents show (files built before stamps)."""
+    if isinstance(data.get("features"), dict):
+        return {k: int(v) for k, v in data["features"].items()}
+    src = _sources(data)
+    return {k: f["infer"](data, src) for k, f in FEATURES.items()}
+
+
+def place_of(data, mc, mdir):
+    """{"iso3": ...} of the map, offline: the build's stamp, else the cached country lookup, else the nearest CROWD
+    locality within 150 km (crowdpeds.locate without its network step)."""
+    if isinstance(data.get("place"), dict):
+        return data["place"]
+    try:
+        from . import crowdpeds
+        named = crowdpeds.country_code(((mc.get("_cfg") or {}).get("city") or {}).get("country"))
+        if named:
+            return {"iso3": named}
+        cache = Path(mdir) / "real" / "crowdpeds_country.json"
+        if cache.exists():
+            iso2 = json.loads(cache.read_text()).get("iso2")
+            if iso2 and crowdpeds.country_code(iso2):
+                return {"iso3": crowdpeds.country_code(iso2)}
+        bbox = mc.get("bbox")
+        if bbox:
+            iso3, km = crowdpeds.nearest_place((bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2)
+            if iso3 and km <= 150:
+                return {"iso3": iso3}
+    except Exception:  # noqa: BLE001 - unknown country: the features that need one say so
+        pass
+    return {"iso3": None}
+
+
+def status(data, mc, mdir):
+    """[(feature, have, want)] of the features the file lacks (or has in an older version) that would apply to the
+    map."""
+    sc = mc.get("scenery") or {}
+    got = have(data)
+    place = place_of(data, mc, mdir)
+    out = []
+    for k, f in FEATURES.items():
+        if got.get(k, 0) >= f["version"]:
+            continue
+        try:
+            applies = f["applies"](mc, sc, place)
+        except Exception:  # noqa: BLE001
+            applies = True
+        if applies:
+            out.append((k, got.get(k, 0), f["version"]))
+    return out
+
+
+def describe(missing, data):
+    built = data.get("built") or "before feature stamps (2026-11-29)"
+    parts = [f"{k} (since {FEATURES[k]['since']}: {FEATURES[k]['what']})" for k, _h, _w in missing]
+    return f"scenery.json (built {built}) lacks " + "; ".join(parts)
+
+
+@contextmanager
+def no_network():
+    """requests and urllib refuse to connect inside: a rebuild at trial start uses only the cached data."""
+    import urllib.request
+    orig_open = urllib.request.urlopen
+
+    def refuse(*a, **k):
+        raise OSError("offline: no downloads while bringing the scenery up to date before a trial")
+    urllib.request.urlopen = refuse
+    try:
+        import requests
+    except ImportError:     # pragma: no cover - requests is a dependency
+        requests = None
+    orig_req = requests.Session.request if requests is not None else None
+    if requests is not None:
+        def refuse_req(self, method, url, *a, **k):
+            raise requests.ConnectionError(f"offline: {method} {url} not fetched while bringing the scenery up "
+                                           f"to date before a trial")
+        requests.Session.request = refuse_req
+    try:
+        yield
+    finally:
+        urllib.request.urlopen = orig_open
+        if requests is not None:
+            requests.Session.request = orig_req
+
+
+# --- merging a layer -------------------------------------------------------------------------------------------
+
+def drop_items(data, drop):
+    """Take items out of scenery.json and renumber what points at them: lamp_night and leaf rows start with an
+    item index, prov["items"] has one entry per item."""
+    drop = set(drop)
+    if not drop:
+        return
+    new = {}
+    for i in range(len(data["items"])):
+        if i not in drop:
+            new[i] = len(new)
+    data["items"] = [it for i, it in enumerate(data["items"]) if i not in drop]
+    for key in ("lamp_night", "leaf"):
+        if data.get(key):
+            data[key] = [[new[r[0]]] + list(r[1:]) for r in data[key] if r[0] in new]
+    pv = data.get("prov")
+    if isinstance(pv, dict) and isinstance(pv.get("items"), list):
+        pv["items"] = [v for i, v in enumerate(pv["items"]) if i not in drop]
+
+
+def _name(data, it):
+    return data["meshes"][it[0]].rsplit(".", 1)[-1]
+
+
+def _key(data, it):
+    return (it[6], _name(data, it), round(float(it[1]), 1), round(float(it[2]), 1))
+
+
+def height_offsets(old, new, skip):
+    """Where the old file's items were moved in height after the build (tools/snap_scenery.py on a baked level):
+    old z - rebuilt z of the items both have (same kind, mesh and spot) that stand or lie on the ground,
+    [(x, y, dz, flat)]. skip: sources of the layers being replaced (not compared)."""
+    from . import provenance
+    otags, ntags = provenance.of_items(old), provenance.of_items(new)
+    z_of = {}
+    for it, t in zip(old["items"], otags):
+        if it is not None and (len(t) < 2 or t[1] not in skip):
+            z_of.setdefault(_key(old, it), float(it[3]))
+    out = []
+    for it, t in zip(new["items"], ntags):
+        if it is None or (len(t) > 1 and t[1] in skip) or it[6] not in STANDING + FLAT:
+            continue
+        z = z_of.get(_key(new, it))
+        if z is not None:
+            out.append((float(it[1]), float(it[2]), z - float(it[3]), it[6] in FLAT))
+    return out
+
+
+class Offsets:
+    """The height offset at a point: the median of the compared items within LOCAL m (same flat group), else of its
+    AREA m square, else of all, else 0."""
+
+    def __init__(self, pts):
+        self.local, self.area, self.all = {}, {}, {}
+        for x, y, d, flat in pts:
+            self.local.setdefault((flat, int(x // LOCAL), int(y // LOCAL)), []).append((x, y, d))
+            self.area.setdefault((flat, int(x // AREA), int(y // AREA)), []).append(d)
+            self.all.setdefault(flat, []).append(d)
+        self.area = {k: statistics.median(v) for k, v in self.area.items()}
+        self.all = {k: statistics.median(v) for k, v in self.all.items()}
+
+    def at(self, x, y, flat=False):
+        kx, ky = int(x // LOCAL), int(y // LOCAL)
+        ds = [d for dx in (-1, 0, 1) for dy in (-1, 0, 1) for px, py, d in self.local.get((flat, kx + dx, ky + dy), ())
+              if (px - x) ** 2 + (py - y) ** 2 <= LOCAL ** 2]
+        if ds:
+            return statistics.median(ds)
+        a = self.area.get((flat, int(x // AREA), int(y // AREA)))
+        if a is not None:
+            return a
+        return self.all.get(flat, self.all.get(not flat, 0.0))
+
+
+def merge_layer(old, new, feature):
+    """Put the rebuilt file's items of a layer feature into the old file (in place): the old items of that layer
+    and the ones it replaces go, the rebuilt ones come with the height offset of their unchanged neighbours.
+    Returns a summary {added, removed, by_mesh_family, offset_median_m, compared}."""
+    from . import provenance
+    f = FEATURES[feature]
+    layer, gone = set(f["sources"]), set(f["sources"]) | set(f.get("replaces", ()))
+    otags = provenance.of_items(old)
+    if not isinstance(old.get("prov"), dict) or len(old["prov"].get("items", [])) != len(old["items"]):
+        old["prov"] = provenance.encode(old["items"], {id(it): tuple(t) for it, t in zip(old["items"], otags)})
+    drop = [i for i, t in enumerate(otags) if len(t) > 1 and t[1] in gone]
+    removed_kinds = {}
+    for i in drop:
+        it = old["items"][i]
+        if it is not None:
+            removed_kinds[it[6]] = removed_kinds.get(it[6], 0) + 1
+    drop_items(old, drop)
+    offs = Offsets(height_offsets(old, new, gone))
+    keys = [tuple(k) for k in old["prov"]["keys"]]
+    path_index = {p: i for i, p in enumerate(old["meshes"])}
+    ntags = provenance.of_items(new)
+    added, families, shifts = 0, {}, []
+    counts = old.setdefault("counts", {})
+    for it, t in zip(new["items"], ntags):
+        if it is None or len(t) < 2 or t[1] not in layer:
+            continue
+        path = new["meshes"][it[0]]
+        if path not in path_index:
+            path_index[path] = len(old["meshes"])
+            old["meshes"].append(path)
+        d = offs.at(float(it[1]), float(it[2]), it[6] in FLAT)
+        item = [path_index[path]] + list(it[1:])
+        item[3] = round(float(it[3]) + d, 2)
+        old["items"].append(item)
+        tag = tuple(t)
+        if tag not in keys:
+            keys.append(tag)
+        old["prov"]["items"].append(keys.index(tag))
+        counts[it[6]] = counts.get(it[6], 0) + 1
+        fam = "_".join(path.rsplit(".", 1)[-1].split("_")[:4])
+        families[fam] = families.get(fam, 0) + 1
+        shifts.append(d)
+        added += 1
+    old["prov"]["keys"] = [list(k) for k in keys]
+    for kind, n in removed_kinds.items():
+        counts[kind] = max(0, counts.get(kind, 0) - n)
+    for k in [k for k in counts if any(str(k).startswith(p) for p in f.get("counts", ()))]:
+        del counts[k]
+    for k, v in (new.get("counts") or {}).items():
+        if any(str(k).startswith(p) for p in f.get("counts", ())):
+            counts[k] = v
+    fb = dict(old.get("fallbacks") or {})
+    for path, alt in (new.get("fallbacks") or {}).items():
+        if path in path_index and path not in fb:
+            fb[path] = alt
+    if fb:
+        old["fallbacks"] = fb
+    return {"added": added, "removed": len(drop), "families": dict(sorted(families.items(), key=lambda kv: -kv[1])),
+            "offset_median_m": round(statistics.median(shifts), 2) if shifts else 0.0,
+            "compared": sum(len(v) for v in offs.local.values())}
+
+
+def fix_in_place(feature, data, mc, mdir, log=print):
+    """An in-place feature on the old items. Returns a log phrase."""
+    if feature == "tree_climate":
+        from . import scenery, treeclimate
+        bbox = mc.get("bbox")
+        if not bbox:
+            raise ValueError("the map has no bbox (meta.json)")
+        lat, lon = (bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2
+        clim = treeclimate.for_place(lat, lon, Path(mdir) / "real" / "climate.json", fetch=False)
+        n = treeclimate.fix_items(data, scenery.Catalog(data["catalog"]), clim)
+        data["tree_climate"] = clim.as_dict()
+        return f"tree climate ({clim.coldest_c} C, {clim.source}): {n} trees swapped"
+    raise ValueError(f"no in-place fix for {feature}")
+
+
+def _rebuild(cfg, mdir, server_major, log):
+    """A fresh scenery build (scenery.build, offline, no parked cars) of the map; returns its data and puts the old
+    scenery.json back (the caller writes the merged one)."""
+    from . import mapbuild
+    mdir = Path(mdir)
+    f, b = mdir / "scenery.json", mdir / "buildings.json"
+    keep, keep_b = f.read_bytes(), (b.read_bytes() if b.exists() else None)
+    mc = cfg["map"]
+    cfg2 = dict(cfg, map=dict(mc, scenery=dict(mc.get("scenery") or {}, parked=False)))
+    meta = json.loads((mdir / "meta.json").read_text()) if (mdir / "meta.json").exists() else {}
+    if server_major is None:        # no server at hand (tools/scenery_features.py --fix): the file's own catalogue
+        from . import scenery
+        server_major = scenery.major(json.loads(keep).get("catalog", "0.9.16"))
+
+    def quiet(s):       # the rebuild's own lines only when something in it failed
+        if "failed" in s or "not read" in s or "WARNING" in s:
+            log(f"scenery rebuild: {s}")
+    try:
+        with no_network():
+            mapbuild.build_scenery(cfg2, mdir, dict(meta), server_major=server_major, log=quiet)
+        return json.loads(f.read_text())
+    finally:
+        f.write_bytes(keep)
+        if keep_b is not None:
+            b.write_bytes(keep_b)
+
+
+def update(cfg, mdir, missing, server_major=None, log=print, rebuild=None):
+    """Adds the missing features to the map's scenery.json in place (see the module doc). rebuild(cfg, mdir) -> the
+    data of a fresh offline build (default: _rebuild; tests pass their own). Returns (added features, log
+    phrases)."""
+    mdir = Path(mdir)
+    p = mdir / "scenery.json"
+    data = json.loads(p.read_text())
+    mc = map_cfg(cfg, mdir)
+    done, said = [], []
+    layers = [k for k, _h, _w in missing if FEATURES[k]["kind"] == "layer"]
+    ready = []
+    for k in layers:
+        lack = [n for n in FEATURES[k].get("needs", ()) if not (mdir / n).exists()]
+        if lack:
+            said.append(f"{k} not added: its data is not cached ({', '.join(lack)}); rebuild with network: python -m "
+                        f"coupledcarla.mapbuild {cfg.get('_path', '<experiment>')} --scenery")
+        else:
+            ready.append(k)
+    if ready:
+        t0 = time.time()
+        new = (rebuild or (lambda c, m: _rebuild(c, m, server_major, log)))(cfg, mdir)
+        for k in ready:
+            r = merge_layer(data, new, k)
+            done.append(k)
+            fams = ", ".join(f"{n} {fam.split('_', 2)[-1]}" for fam, n in list(r["families"].items())[:8])
+            said.append(f"{k}: {r['added']} items added from an offline rebuild ({time.time() - t0:.0f} s)"
+                        + (f" ({fams})" if fams else "") + (f", {r['removed']} older ones taken out" if r["removed"]
+                                                            else "")
+                        + (f"; heights follow {r['compared']} unchanged neighbours (median shift "
+                           f"{r['offset_median_m']:+.2f} m)" if data.get("snapped") else ""))
+    for k, _h, _w in missing:
+        if FEATURES[k]["kind"] == "in_place":
+            try:
+                said.append(fix_in_place(k, data, mc, mdir, log))
+                done.append(k)
+            except Exception as err:  # noqa: BLE001 - the file stays as it was for this feature
+                said.append(f"{k} not fixed ({type(err).__name__}: {err})")
+    if not done:
+        return [], said
+    got = have(data)
+    got.update({k: FEATURES[k]["version"] for k in done})
+    data["features"] = got
+    data["features_updated"] = time.strftime("%Y-%m-%d %H:%M")
+    data.setdefault("place", place_of(data, mc, mdir))
+    if data.get("snapped") and ready:
+        data["snapped"] = dict(data["snapped"], layers_added={k: time.strftime("%Y-%m-%d %H:%M") for k in ready
+                                                              if k in done})
+    bak = mdir / ("scenery.json.before-" + "-".join(sorted(done)))
+    if not bak.exists():
+        bak.write_bytes(p.read_bytes())
+    p.write_text(json.dumps(data, separators=(",", ":")))
+    return done, said
+
+
+def ensure(cfg, mdir, server_major=None, log=print, rebuild=None):
+    """Before a trial: the map's scenery.json must have the code's scenery features (see the module doc).
+    map.stale_scenery: "rebuild" (default), "warn", "stop". Returns "ok", "updated", "partly" or "stale"."""
+    mdir = Path(mdir)
+    p = mdir / "scenery.json"
+    if not p.exists():
+        return "ok"
+    data = json.loads(p.read_text())
+    missing = status(data, map_cfg(cfg, mdir), mdir)
+    if not missing:
+        return "ok"
+    mode = cfg["map"].get("stale_scenery", "rebuild")
+    msg = describe(missing, data)
+    fix = (f"python -m coupledcarla.mapbuild {cfg.get('_path', '<experiment>')} --scenery"
+           + (" and tools/snap_scenery.py" if cfg["map"].get("carla_level") else ""))
+    if mode == "stop":
+        raise SystemExit(f"{msg}. Fix: {fix}")
+    log(f"WARNING {msg}")
+    if mode == "warn":
+        log(f"WARNING the trial runs without them (map.stale_scenery: warn); fix: {fix}")
+        return "stale"
+    try:
+        done, said = update(cfg, mdir, missing, server_major, log, rebuild)
+    except Exception as err:  # noqa: BLE001 - the trial still runs, with the old scenery
+        log(f"WARNING scenery not brought up to date ({type(err).__name__}: {err}); the trial runs without "
+            f"{', '.join(k for k, _h, _w in missing)}; fix: {fix}")
+        return "stale"
+    for s in said:
+        log(f"scenery: {s}")
+    if not done:
+        log(f"WARNING the trial runs without {', '.join(k for k, _h, _w in missing)}; fix: {fix}")
+        return "stale"
+    if len(done) < len(missing):
+        return "partly"
+    return "updated"
+
+
+def map_cfg(cfg, mdir):
+    """The experiment's map section with the built map's box (meta.json) when it names none (a twin's experiment),
+    and the whole configuration under "_cfg" (city.country)."""
+    mc = dict(cfg["map"], _cfg=cfg)
+    if not mc.get("bbox"):
+        try:
+            mc["bbox"] = json.loads((Path(mdir) / "meta.json").read_text()).get("bbox")
+        except (OSError, ValueError):
+            pass
+    return mc
+
+
+def check_dir(mdir, cfg=None):
+    """(missing, data) of a map folder: cfg the experiment's (else a minimal one from meta.json)."""
+    mdir = Path(mdir)
+    data = json.loads((mdir / "scenery.json").read_text())
+    if cfg is None:
+        meta = json.loads((mdir / "meta.json").read_text()) if (mdir / "meta.json").exists() else {}
+        cfg = {"map": {"name": mdir.name, "carla_level": meta.get("carla_level"), "bbox": meta.get("bbox")}}
+    return status(data, map_cfg(cfg, mdir), mdir), data

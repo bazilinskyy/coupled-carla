@@ -296,3 +296,45 @@ def test_campus_bins_and_flagpoles():
     assert look.furniture("amenity", "waste_basket", {}, 1, (51.4480, 5.4880)) == "SM_CC_NL_BinPost_Anthracite"
     assert look.furniture("amenity", "waste_basket", {}, 1, (51.4380, 5.4780)).startswith("SM_CC_NL_BinRound_")
     assert look.furniture("man_made", "flagpole", {}, 1) == "SM_CC_Any_Flagpole8"
+
+
+def test_red_cycle_paths_turn_with_an_l_shaped_path(cat10):
+    pytest.importorskip("shapely")
+    pl = FakePlacer()
+    pl.ground = lambda x, y: 0.0
+
+    class Geo:
+        def to_carla(self, lat, lon):
+            return lon * 1000.0, lat * 1000.0
+    carla_ = SimpleNamespace(LaneType=SimpleNamespace(Any=0), Location=lambda **k: k)
+    cmap = SimpleNamespace(get_waypoint=lambda *a, **k: None)
+    # an L: 60 m east along y 0-2.5, then 60 m north along x 57.5-60 (2026-11-29: the strips took the whole
+    # polygon's direction, so one leg got slabs turned 45 degrees across the road)
+    ring = [[0.0, 0.0], [0.06, 0.0], [0.06, 0.06], [0.0575, 0.06], [0.0575, 0.0025], [0.0, 0.0025], [0.0, 0.0]]
+    data = {"surfaces": [{"c": "wegdeel", "f": "fietspad", "v": "gesloten verharding", "r": [ring]}]}
+    n, _ = streetlook.red_cycle_paths(pl, cat10, cmap, carla_, Geo(), data)
+    assert n >= 6
+    for kind, mesh, x, y, yaw, s, z in pl.items:
+        a = yaw % 90
+        assert min(a, 90 - a) < 3.0                     # along one of the legs, never across
+        assert s <= 3.0
+        assert (y <= 2.5 + 0.1) or (x >= 57.5 - 0.1)     # on the path
+
+
+def test_no_red_strips_when_the_level_has_them_in_its_surface():
+    from coupledcarla import scenery as sc_mod
+
+    class Map:
+        def __init__(self, head):
+            self.head = head
+
+        def to_opendrive(self):
+            return self.head
+    w = SimpleNamespace(get_map=lambda: Map('<header><userData code="twinPaving" value="clinker,red_asphalt"/>'),
+                        get_names_of_all_objects=lambda: [])
+    assert sc_mod.red_in_surface(w)
+    w2 = SimpleNamespace(get_map=lambda: Map('<header><userData code="twinPaving" value="clinker"/>'),
+                         get_names_of_all_objects=lambda: ["Road_1", "RoadSurface_red_asphalt_3"])
+    assert sc_mod.red_in_surface(w2)
+    w3 = SimpleNamespace(get_map=lambda: Map("<header/>"), get_names_of_all_objects=lambda: ["Road_1"])
+    assert not sc_mod.red_in_surface(w3)
