@@ -385,11 +385,11 @@ clips:
     local: true
     time: "2026-09-20 12:30"
     set: {simulation: {camera_profile: CoupledReal}}
-    # from the kerb (the AV coming, I'M STOPPING at 13 s) across the zebra (12-18.5 s, GO AHEAD at 16 s) to the far
-    # kerb: the clip ends there, before the eyes follow the AV away (11-29 s faced a building and the back of a sign
-    # from 21 s on, 2026-11-29)
-    start_s: 6
-    duration_s: 14
+    # from the kerb (the AV coming, I'M STOPPING at 13 s) across the zebra (12-18.5 s, GO AHEAD at 16 s) while the
+    # AV is still in view at the left: the clip ends before the eyes turn ahead to the far kerb (11-29 s faced a
+    # building and the back of a sign from 21 s on; 6-20 s the last 2.5 s, 2026-11-29)
+    start_s: 7
+    duration_s: 10
     attributes: {bloom_intensity: 0.08}
     camera: {kind: follow, target: pedestrian, offset: [0.22, 0, 0.72], look_ahead_m: 6, look_up_m: 0.7,
              smooth_s: 0.4, look_at: av1, look_weight: 0.8, look_smooth_s: 0.4, look_max_m: 160, fov: 80}
@@ -533,8 +533,10 @@ clips:
     set: {simulation: {camera_profile: CoupledReal}, traffic: {seed: 43}}
     start_s: 72
     duration_s: 25
-    camera: {kind: orbit, centre: {lat: 35.65950, lon: 139.70052}, radius_m: 46, height_m: 22, start_deg: 210,
-             deg_per_s: 2}
+    # from the south-west round to the south (165-210 deg): further round, from ~228 deg, a crown in front of the
+    # camera hid the middle of the crossing (refilm46, 2026-11-29)
+    camera: {kind: orbit, centre: {lat: 35.65950, lon: 139.70052}, radius_m: 46, height_m: 22, start_deg: 165,
+             deg_per_s: 1.8}
     carla: '1.0'
   - name: twin_drones
     title: Drones over the Eindhoven twin
