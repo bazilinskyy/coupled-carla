@@ -501,3 +501,30 @@ def test_a_crossing_waits_for_traffic_leaving_across_it_and_for_enough_red():
     state["J"], now["i"], now["left"] = "rr", 2, 4.0        # all red for 4 s more
     assert sig.may_cross(*west) is True
     assert sig.may_cross(*west, need_s=12.0) is False       # 12 s to cross: wait for the next all red
+
+
+def test_a_signalised_node_inside_the_scramble_joins_its_controller(tmp_path):
+    """A two-edge signalised node inside a scramble's area (Shibuya's mid-block light at node 9.380) belongs to the
+    scramble's controller, not one of its own beside the all-pedestrian phase."""
+    import coupledcarla.signalplan as SP
+    info = {"A": {"xy": (0.0, 0.0), "signalised": True, "in_edges": {"a", "b", "c"}, "out_edges": {"d", "e", "f"}},
+            "M": {"xy": (14.0, 0.0), "signalised": True, "in_edges": {"g"}, "out_edges": {"h"}},
+            "F": {"xy": (80.0, 0.0), "signalised": True, "in_edges": {"i"}, "out_edges": {"j"}}}
+    seen = {}
+
+    class _Net:
+        tls, edges, lanes = {}, {}, {}
+
+    def fake_design(net, nodes, cid, log=None):
+        seen[cid] = sorted(nodes)
+        return {"id": cid, "nodes": sorted(nodes), "phases": [{"duration": 30.0, "state": "Gr"}]}
+    import coupledcarla.junctions as J
+    old = (J.read_net, SP.node_info, SP.design, SP.controllers)
+    J.read_net, SP.node_info, SP.design = (lambda p: _Net()), (lambda net: info), fake_design
+    SP.controllers = lambda net, locs, xy, log=None: []
+    try:
+        progs, ids, summ = P.controller_programmes(tmp_path, tmp_path / "n.net.xml", [(0.0, 0.0)],
+                                                   {**TIMING}, busy=True, log=lambda *a: None)
+    finally:
+        J.read_net, SP.node_info, SP.design, SP.controllers = old
+    assert seen["scramble0"] == ["A", "M"] and summ["scramble_nodes"] == 2
