@@ -525,9 +525,14 @@ def design(net, nodes, cid="tls", inner=True, log=_log, strict=False):
             if ga != gb and any(links[k]["to"].rsplit("_", 1)[0] == b["edge"] for k in a["links"]):
                 feeds.append((ga, gb))
     base = [row[:] for row in full]
+    fed_by = {}
+    for ga, gb in feeds:
+        fed_by.setdefault(ga, set()).add(gb)
     for ga, gb in feeds:
         for x in range(n):
-            if x != ga and base[gb][x]:
+            # not against another stream it feeds itself: two inner streams of one feeder that cross cannot both be
+            # green with it, and the feeder would then share a stage with neither (strict; it gets the first)
+            if x != ga and base[gb][x] and not (strict and x in fed_by.get(ga, ())):
                 full[ga][x] = full[x][ga] = True
 
     # stages: groups that may be green together (make_stages), each filled with every group that conflicts with none

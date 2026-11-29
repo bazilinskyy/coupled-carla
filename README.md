@@ -1368,7 +1368,7 @@ direction at once, both diagonals included.
   greens and box traps (a stream green into the middle of a junction whose way on is red) of the lights a trial
   would run; `python tools/box_check.py <trial> --map maps/<map> [--window A B]` the vehicles in the box during
   each walk and how the driver crossed it. Shibuya twin: 236 conflicting greens in 47 of 74 lights before, 0 now;
-  box traps 61 in 10 lights before, 17 in 2 lights 400 m from the crossing now (a feeder whose two inner streams
+  box traps 61 in 10 lights before, 9 in 2 lights 400 m from the crossing now (a feeder whose two inner streams
   cross: no stage serves both); Salamanca 0 and 0, New York 0 conflicts and 8 traps in one light. The strict
   stages make more of them (Shibuya's scramble: 5 vehicle stages, a 127 s cycle, the walk 82-117 s).
 - **Where they wait.** A site's kerb ends are the junction ends of the crowd's kerbs within 40 m; consecutive ends of
