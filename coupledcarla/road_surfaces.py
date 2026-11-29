@@ -1,7 +1,9 @@
 """Paved lanes on generated maps: each car lane of a road whose OSM way is paved with bricks or setts gets an
-OpenDRIVE ``<material surface="clinker|pavers|sett"/>``, and in the Netherlands every cycle lane (lane type biking)
-``<material surface="red_asphalt"/>``: Dutch cycle paths are red asphalt, now built into the road surface along the
-lane's own borders instead of red overlay strips (2026-11-29: strips lay as slabs at wrong angles on the twins).
+OpenDRIVE ``<material surface="clinker|pavers|sett"/>``, and with ``map.red_cycle_surface: true`` in the Netherlands
+every cycle lane (lane type biking) ``<material surface="red_asphalt"/>``: Dutch cycle paths are red asphalt, then
+built into the road surface along the lane's own borders instead of red overlay strips (2026-11-29: strips lay as
+slabs at wrong angles on the twins). Off by default until the server's content has MI_Surface_red_asphalt
+(tools/ue_paving.py with carla-digitaltwins' paving_textures red_asphalt, cooked into the package).
 
 CARLA 1.0 with the road-surface change (carla cc fork: MeshFactory names a lane's mesh section "road:<surface>" and
 OpenDriveGenerator gives it /Game/CoupledCarla/Paving/MI_Surface_<surface>, -carla-road-surface-materials) then
@@ -159,7 +161,7 @@ def write_materials(xodr: Path, styles: dict, out: Path | None = None, bike: str
     return n
 
 
-def annotate(mdir, region=None, log=print) -> dict:
+def annotate(mdir, region=None, log=print, red_cycle=False) -> dict:
     """Paved lanes in maps/<map>/map.xodr from its map.osm. Returns {style: roads}."""
     import carla
     from .geo import Geo
@@ -178,7 +180,10 @@ def annotate(mdir, region=None, log=print) -> dict:
         region = country_at(*geo.to_latlon(mx, my)) or ""
     roads = osm_roads(osm, geo, region)
     styles = road_styles(xodr, cmap, Classifier(roads))
-    bike = "red_asphalt" if region in RED_CYCLE_REGIONS else None
+    # red cycle lanes in the surface only when asked (map.red_cycle_surface): a server whose content lacks
+    # MI_Surface_red_asphalt still names those sections RoadSurface_red_asphalt but draws them as asphalt, and the
+    # scenery would then leave its red strips out (packages before the twin-look2 content, 2026-11-29)
+    bike = "red_asphalt" if red_cycle and region in RED_CYCLE_REGIONS else None
     lanes = write_materials(xodr, styles, bike=bike)
     got = {}
     for st in styles.values():

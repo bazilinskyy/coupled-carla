@@ -661,7 +661,15 @@ and bins in the register's colours (places with their own furniture use theirs, 
 the TU/e campus's anthracite post bins), flagpoles where OSM maps them, steel bollards (Amsterdammertjes in
 Amsterdam), rows of bike stands by capacity,
 shark-teeth give-way lines at NDW B6 signs, red asphalt on BGT cycle paths and cycle lanes, and grey concrete pavers
-on BGT open paving. The UK and Japan get their own lamp columns, and the UK cast litter bins. Everywhere there are
+on BGT open paving. **Red cycle paths are part of the road surface wherever the level can have them there**
+(2026-11-29; the overlay strips lay as big flat slabs at wrong angles across the carriageway of the Eindhoven twin
+and, from a drone, as a jagged staircase): a twin baked with carla-digitaltwins `tools/cycle_paths.py` has its BGT
+cycle paths and OpenDRIVE biking lanes cut into its own surface meshes, flush, and its OpenDRIVE says
+`twinPaving ... red_asphalt`; the scenery then lays no strips (at build time, and at spawn time for a scenery.json
+built before the re-bake: `scenery.red_in_surface` reads the server's OpenDRIVE). Generated maps get
+`<material surface="red_asphalt">` on their Dutch biking lanes with `map.red_cycle_surface: true` (off until the
+server's content has `MI_Surface_red_asphalt`, `tools/ue_paving.py`). Elsewhere the strips stay as a fallback, now
+turned with each piece of a path, at most 3 m wide and only where they lie within it. The UK and Japan get their own lamp columns, and the UK cast litter bins. Everywhere there are
 cracks, repair patches, potholes (more where OSM tags a bad smoothness), oil spots in parking, autumn leaves under
 deciduous trees, and AC units and bulkheads on flat measured roofs of baked twins. OSM give-way and speed signs in
 Vienna-convention countries show the Dutch faces (the same design). Options in `map.scenery`: `street_props`,
@@ -1852,6 +1860,10 @@ CARLA reads a profile from `Content/Carla/Config/PostProcess/<name>.json` and, w
 camera's built-in settings without a warning: until 2026-11-25 win5090's server had neither `CoupledReal` nor
 `CoupledClean`, so cameras that asked for them rendered with no profile. A run that uses one of ours says so in its
 log. Film cameras (demo videos) take `film.camera_profile`, not `simulation.camera_profile` (default Dashcam).
+Our profiles let Lumen converge four times faster (scene lighting and final gather update speed 4) and leak 15 % of
+the sky light into occluded corners (2026-11-29: after each turn of the camera the shaded facades of
+twin_salamanca's narrow streets stayed near-black for about a second, until Lumen's surface cache caught up). The
+package reads them as loose files: `install_profiles.py --package` is enough, no rebuild.
 
 **Camera look per place (provisional).** `simulation.camera_profile: auto` picks the profile fitted to the
 place's real photos (`coupledcarla/data/postprocess/places.json`, by level, then country, else Dashcam); it is
@@ -2880,9 +2892,10 @@ in a world built from OpenDRIVE: they have no OpenDRIVE id, so they cannot be li
   sees it. On CARLA 1.0 with the street content (`map.scenery.street_props`), the heads are the country's: in the
   Netherlands the black-and-white banded pole with a car head (200 mm lenses on a yellow back plate) or, over a cycle
   lane, the cyclist head (200 mm lenses with a bicycle in each); the UK's car head (200 mm) and Japan's (300 mm,
-  horizontal) on their own poles. The lit aspect is drawn on the mesh's own lens: a **round** lens (six thick debug
-  lines whose rectangles' corners lie on its circle; until 2026-11-28 one square line, which showed as a flat
-  rectangle), and on a cyclist or pedestrian lens only the **pictogram**, lit on the black mask over the lens as the
+  horizontal) on their own poles. The lit aspect is drawn on the mesh's own lens: a **round** lens (nine thin
+  horizontal debug lines whose ends lie on its circle; until 2026-11-28 one square line, which showed as a flat
+  rectangle; until 2026-11-29 six thick lines, which Unreal draws with a square cap of their thickness at each end,
+  so Shibuya's red lens was an orange blob 1.6 times wider than tall), and on a cyclist or pedestrian lens only the **pictogram**, lit on the black mask over the lens as the
   real LED heads do (`coupledcarla/signalfaces.py`; the meshes carry the same pictograms, faint when unlit). A server
   whose content predates the 200 mm car heads spawns the older 300 mm ones with their own lens positions. On
   eindhoven_centre all 148 heads were Dutch (70 for cyclists; lin5080, CARLA 1.0 -nullrhi). CARLA 0.9.16 and servers
