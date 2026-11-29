@@ -79,6 +79,10 @@ DEFAULTS = {
                                      # or "warn" and run on (scenery, paving, parked cars may stand on other roads)
         "stale_net": "rebuild",      # map.net.xml not built from the map's map.xodr (mapbuild.net_status: build stamp,
                                      # else file times): "rebuild" it and transit.json before the trial, "warn", "stop"
+        "stale_scenery": "rebuild",  # scenery.json built before one of the code's scenery features (sceneryfeatures.py:
+                                     # its "features" stamp, else its contents; e.g. generated signage, 2026-11-28):
+                                     # "rebuild" adds them before the trial from an offline rebuild (cached data only),
+                                     # keeping snapped heights; "warn" (log and run on), "stop"
         "carla_town": None,          # a CARLA standard map (Town01..Town07, Town10HD, their _Opt variants; on 1.0 the
                                      # _Opt towns, Mine_01): its level, its OpenDRIVE for SUMO (maps/<town>/) and
                                      # per-feature defaults for a town (coupledcarla/towns.py)
