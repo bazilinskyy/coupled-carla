@@ -141,3 +141,47 @@ def meshes(fam: str, names, climate: Optional[Climate]):
         return list(names)
     kept = [m for m in names if m not in STONE_PINES]
     return kept or list(names)
+
+
+PALMS = ("Palm",)           # mesh names of palms and tropical trees (tools/tree_check.py, fix_items)
+TROPICAL = ("Aporosa",)
+
+
+def fix_items(data: dict, cat, climate: Climate) -> int:
+    """Swap the trees of a scenery.json dict (in place) that the climate rules out, keeping each tree's spot, height
+    (scale) and turn: an umbrella pine becomes one of the catalogue's other pines, a palm or tropical tree a small
+    ornamental tree. cat: the file's scenery.Catalog. Returns how many changed (tools/tree_check.py --fix and
+    sceneryfeatures' tree_climate)."""
+    import zlib
+    from . import scenery
+    trees = scenery._ms(cat).TREES
+    names = [m.rsplit("/", 1)[-1].split(".")[0] for m in data["meshes"]]
+
+    def allowed(fam):
+        return [m for m in meshes(fam, trees.get(fam, ()), climate) if m in cat]
+    pines = [m for m in allowed("pine") if m not in STONE_PINES] or allowed("cypress")
+    small = allowed("ornamental") or allowed("maple")
+    changed = 0
+    for it in data["items"]:
+        if not isinstance(it, list) or it[-1] != "tree":
+            continue
+        name = names[it[0]]
+        bad_pine = name in STONE_PINES and not climate.stone_pines
+        bad_palm = any(k in name for k in PALMS) and not climate.palms
+        bad_trop = any(k in name for k in TROPICAL) and not climate.tropical
+        if not (bad_pine or bad_palm or bad_trop):
+            continue
+        pool = pines if bad_pine else small
+        if not pool:
+            continue
+        h_old = cat.size(name)[2] * float(it[5])
+        key = zlib.crc32(f"{it[1]:.1f},{it[2]:.1f}".encode())
+        new = min(pool, key=lambda m: abs(cat.size(m)[2] - h_old) + (zlib.crc32(f"{key}{m}".encode()) % 10) / 10.0)
+        path = cat.path(new)
+        if path not in data["meshes"]:
+            data["meshes"].append(path)
+            names.append(new)
+        it[0] = data["meshes"].index(path)
+        it[5] = round(max(0.5, min(1.6, h_old / cat.size(new)[2])), 3)
+        changed += 1
+    return changed

@@ -21,8 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from coupledcarla import treeclimate  # noqa: E402
 
-PALMS = ("Palm",)
-TROPICAL = ("Aporosa",)
+PALMS, TROPICAL = treeclimate.PALMS, treeclimate.TROPICAL
 
 
 def check(mdir: Path, fetch: bool = True) -> dict:
@@ -50,40 +49,12 @@ def check(mdir: Path, fetch: bool = True) -> dict:
 
 
 def fix(mdir: Path, clim) -> int:
-    """Replace the trees the climate rules out (see the module doc); returns how many changed."""
-    import zlib
+    """Replace the trees the climate rules out (see the module doc; treeclimate.fix_items); returns how many
+    changed."""
     from coupledcarla import scenery
     p = mdir / "scenery.json"
     sc = json.loads(p.read_text())
-    cat = scenery.Catalog(sc["catalog"])
-    trees = scenery._ms(cat).TREES
-    names = [m.rsplit("/", 1)[-1].split(".")[0] for m in sc["meshes"]]
-
-    def allowed(fam):
-        return [m for m in treeclimate.meshes(fam, trees.get(fam, ()), clim) if m in cat]
-    pines = [m for m in allowed("pine") if m not in treeclimate.STONE_PINES] or allowed("cypress")
-    small = allowed("ornamental") or allowed("maple")
-    changed = 0
-    for it in sc["items"]:
-        if not isinstance(it, list) or it[-1] != "tree":
-            continue
-        name = names[it[0]]
-        bad_pine = name in treeclimate.STONE_PINES and not clim.stone_pines
-        bad_palm = any(k in name for k in PALMS) and not clim.palms
-        bad_trop = any(k in name for k in TROPICAL) and not clim.tropical
-        if not (bad_pine or bad_palm or bad_trop):
-            continue
-        pool = pines if bad_pine else small
-        h_old = cat.size(name)[2] * float(it[5])
-        key = zlib.crc32(f"{it[1]:.1f},{it[2]:.1f}".encode())
-        new = min(pool, key=lambda m: abs(cat.size(m)[2] - h_old) + (zlib.crc32(f"{key}{m}".encode()) % 10) / 10.0)
-        path = cat.path(new)
-        if path not in sc["meshes"]:
-            sc["meshes"].append(path)
-            names.append(new)
-        it[0] = sc["meshes"].index(path)
-        it[5] = round(max(0.5, min(1.6, h_old / cat.size(new)[2])), 3)
-        changed += 1
+    changed = treeclimate.fix_items(sc, scenery.Catalog(sc["catalog"]), clim)
     if changed:
         bak = mdir / "scenery.json.before-treeclimate"
         if not bak.exists():

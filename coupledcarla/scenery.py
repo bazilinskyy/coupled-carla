@@ -29,6 +29,7 @@ tools/mesh_catalog.py); CARLA 1.0 renamed most of them, so its choices are in me
 import json
 import math
 import random
+import time
 import zlib
 from collections import defaultdict
 from pathlib import Path
@@ -1666,6 +1667,10 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
     out = {"version": 1, "catalog": cat.version, "cell_m": CELL, "meshes": [cat.path(m) for m in meshes],
            "items": pl.items, "counts": dict(pl.counts), "sources": sorted(sources), "leaf": leaf,
            "prov": provenance.encode(pl.items, pl.prov_of)}
+    # what this build had: a trial brings an older file up to date (sceneryfeatures.ensure, map.stale_scenery)
+    from . import sceneryfeatures
+    out["features"], out["place"] = sceneryfeatures.stamp(), {"iso3": iso3}
+    out["built"] = time.strftime("%Y-%m-%d %H:%M")
     specs = nightlights.spec_rows([it for it, _ in pl.lamp_specs], [sp for _, sp in pl.lamp_specs])
     if specs:           # register lamps' colour temperature and lumens (nightlights.py), by position
         out["lamp_specs"] = specs

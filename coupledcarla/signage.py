@@ -324,7 +324,7 @@ def wall_billboards(pl, cat, blds, tree, cands, loc, most, placed=None):
 
 def roof_billboards(pl, cat, blds, tree, dens, loc="JP"):
     """Rooftop billboards on mid-rise blocks of dense streets, at the edge facing the widest view, set back on the
-    roof. Returns the count."""
+    roof (items of kind "roof", snapped onto the level's roof like the rooftop units). Returns the count."""
     names = variants(cat, loc, "RoofBillboard")
     if not names:
         return 0
@@ -365,7 +365,10 @@ def roof_billboards(pl, cat, blds, tree, dens, loc="JP"):
         if not blds[i]["poly"].buffer(0.05).contains(Point(mx - nn[0] * (front + depth), my - nn[1] * (front + depth))):
             continue        # the frame would stand off the roof's back
         h = float(blds[i].get("h") or 0.0)
-        pl.add(screens.KIND, mesh, sx, sy, screens._yaw(nn), scale, z=pl.ground(mx + nn[0], my + nn[1]) + h,
+        # kind "roof" (as the rooftop units): tools/snap_scenery.py stands it on the level's own roof, or leaves it
+        # out where the level has none; as a facade item it kept the record's roof height, which a twin's measured
+        # roofs miss by up to 28 m (Shibuya, 2026-11-29: 36 billboards 17 m in the roof to 28 m above it)
+        pl.add("roof", mesh, sx, sy, screens._yaw(nn), scale, z=pl.ground(mx + nn[0], my + nn[1]) + h,
                prov=("inferred", "signage"))
         placed.append((mx, my))
         n += 1
