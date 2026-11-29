@@ -51,3 +51,17 @@ class _World:
 def test_server_paints_surfaces():
     assert rs.server_paints_surfaces(_World(["SM_X", "RoadSurface_clinker"]))
     assert not rs.server_paints_surfaces(_World(["SM_X"]))
+
+
+def test_dutch_biking_lanes_get_red_asphalt(tmp_path):
+    x = tmp_path / "m.xodr"
+    x.write_text('<OpenDRIVE><road id="1" length="10"><lanes><laneSection s="0"><right>'
+                 '<lane id="-1" type="driving"><width sOffset="0" a="3" b="0" c="0" d="0"/></lane>'
+                 '<lane id="-2" type="biking"><width sOffset="0" a="2" b="0" c="0" d="0"/></lane>'
+                 '<lane id="-3" type="sidewalk"><width sOffset="0" a="2" b="0" c="0" d="0"/></lane>'
+                 '</right></laneSection></lanes></road></OpenDRIVE>')
+    assert rs.write_materials(x, {}, bike="red_asphalt") == 1
+    t = x.read_text()
+    assert t.count('surface="red_asphalt"') == 1 and "clinker" not in t
+    assert rs.write_materials(x, {1: "clinker"}, bike=None) == 1       # outside NL: no red, car lane paved
+    assert 'surface="red_asphalt"' not in x.read_text()

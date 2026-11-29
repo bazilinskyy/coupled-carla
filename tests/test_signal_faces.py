@@ -25,7 +25,7 @@ def _r(cell):
 @pytest.mark.parametrize("d", [0.20, 0.30])
 def test_lit_plain_lens_is_a_disc_inside_the_lens(d):
     lines = sf.lit_lines((0.0, 0.0, 0.0), 0.0, d)
-    assert len(lines) == len(sf.DISC_ANGLES) > 1
+    assert len(lines) <= sf.DISC_ROWS and len(lines) > 4
     cells = _cells(lines)
     R = d * sf.LIT_FILL / 2
     assert max(_r(c) for c in cells) <= d / 2                       # never past the lens (and its visor)
@@ -39,12 +39,27 @@ def test_lit_plain_lens_is_a_disc_inside_the_lens(d):
     assert centre in cells and (int(0.4 * d / STEP), 0) in cells and (0, int(0.4 * d / STEP)) in cells
 
 
+@pytest.mark.parametrize("d", [0.20, 0.30])
+def test_lit_disc_is_as_wide_as_tall_with_unreals_line_caps(d):
+    # 2026-11-29: Unreal's square end caps made the six-line disc 1.6x wider than tall (twin_shibuya's red lens)
+    cells = _cells(sf.lit_lines((0.0, 0.0, 0.0), 0.0, d))
+    us = [c[0] for c in cells]
+    vs = [c[1] for c in cells]
+    w, h = (max(us) - min(us) + 1) * STEP, (max(vs) - min(vs) + 1) * STEP
+    assert abs(w / h - 1.0) < 0.08
+    old = sf.covered([(sf._face((0, 0, 0), 0.0)(-wr, 0.0), sf._face((0, 0, 0), 0.0)(wr, 0.0), 2 * hr)
+                      for wr, hr in sf.disc_rects(d * sf.LIT_FILL / 2)], (0, 0, 0), 0.0, STEP)
+    ou = [c[0] for c in old]
+    ov = [c[1] for c in old]
+    assert (max(ou) - min(ou)) / (max(ov) - min(ov)) > 1.3          # the old disc, drawn with caps: a wide blob
+
+
 def test_disc_follows_the_face():
     # a face turned to yaw 90 (its local +x along world +y): the disc spans y and z, not x
     lines = sf.disc_lines((10.0, 5.0, 3.0), 90.0, 0.2)
     for a, b, t in lines:
         assert a[0] == pytest.approx(10.0) and b[0] == pytest.approx(10.0)
-        assert a[2] == b[2] == pytest.approx(3.0) and (a[1] + b[1]) / 2 == pytest.approx(5.0)
+        assert a[2] == pytest.approx(b[2]) and abs(a[2] - 3.0) < 0.1 and (a[1] + b[1]) / 2 == pytest.approx(5.0)
         assert 0 < t <= 0.2
 
 
