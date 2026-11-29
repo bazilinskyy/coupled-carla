@@ -142,6 +142,9 @@ def film_section(clip):
     out = {"start_s": float(clip["start_s"]), "duration_s": float(clip["duration_s"]), "fps": float(clip["fps"]),
            "size": list(clip["size"]), "fov": float(clip["fov"]), "hold": dict(clip.get("hold") or {}),
            "attributes": dict(clip.get("attributes") or {})}
+    for k in ("start_moving", "max_wait_s"):        # film.py: when a camera on a vehicle may start
+        if clip.get(k) is not None:
+            out[k] = clip[k]
     if clip.get("camera"):
         out["camera"] = copy.deepcopy(clip["camera"])
     if clip.get("cameras"):

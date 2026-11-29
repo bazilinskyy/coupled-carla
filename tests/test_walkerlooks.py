@@ -328,7 +328,7 @@ def test_imported_walkers_join_the_stock_catalogue():
     entries, version, untagged = wl.entries_for(wl.library_walkers(lib))
     assert version == "1.0" and not untagged
     groups = Counter(e["group"] for e in entries if not e["child"])
-    assert groups["east_asian"] == 9 and groups["mena"] == 4 and groups["south_asian"] == 4
+    assert groups["east_asian"] == 9 and groups["mena"] == 4 and groups["south_asian"] == 5
     assert [e for e in entries if e["group"] == "mena" and e["child"]]          # a girl for MENA families
     lk = wl.Looks(entries, wl.street("tokyo_shibuya"), seed=2)
     lk.dress(_plans(3000))
@@ -368,3 +368,22 @@ def test_choose_avoids_the_neighbours_blueprints():
         a = lk.choose("east_asian", rng=rng)
         b = lk.choose("east_asian", rng=rng, avoid={a, lk.mesh_of(a)})
         assert b != a and lk.mesh_of(b) != lk.mesh_of(a)
+
+
+def test_avoiding_neighbours_does_not_hand_the_crowd_to_also_walkers():
+    """With the neighbours' walkers avoided, walkers tagged with the group stay the picks (0101's hi-vis vest took
+    over the Shibuya scramble crowd in the first film of the avoid rule, 2026-11-29)."""
+    rows = [r for r in wl.catalogue() if r["carla"] == "cc"]
+    lib = _lib("1.0")
+    for r in rows:
+        lib.bps[r["blueprint"]] = _BP(r["blueprint"], r["carla_age"], r["carla_gender"])
+    wl._hold = set()
+    entries, _, _ = wl.entries_for(wl.library_walkers(lib))
+    lk = wl.Looks(entries, wl.street("tokyo_shibuya"), seed=5)
+    rng, recent, picks = random.Random(6), [], []
+    for _ in range(600):
+        b = lk.choose("east_asian", rng=rng, avoid=set(recent[-3:]) | {lk.mesh_of(x) for x in recent[-3:]})
+        recent.append(b)
+        picks.append(b)
+    groups = Counter(lk.group_of(b) for b in picks)
+    assert groups["east_asian"] == 600

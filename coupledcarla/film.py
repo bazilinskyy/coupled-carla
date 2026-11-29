@@ -29,7 +29,8 @@ nearest such moving actor to `near` ({lat, lon}) or the first participant when t
 leaves the world). A follow camera can keep its eyes on another actor or point (`look_at`, blended with straight
 ahead by `look_weight`), as a pedestrian watching an approaching car.
 
-A camera on a vehicle (attach, follow) starts only once that vehicle is on its road and has moved (egostart.py):
+A camera on a vehicle (attach, follow) starts only once that vehicle is on its road and drives (egostart.py;
+`start_moving: false`: on its road and moved once is enough):
 a SUMO-driven participant waits 30 m under its spawn until its `hold` ends and SUMO has room to insert it, and that
 hidden spawn is never filmed. The clip then starts later (at most `max_wait_s`, the trial runs that much longer;
 film.json has the start used).
@@ -63,6 +64,7 @@ DEFAULTS = {
     "hold": {},               # {role: until_s}: a host-local driver waits with the hand brake on
     "max_wait_s": 30.0,       # a camera on a vehicle starts at most this much later while the vehicle is not on its
                               # road yet (egostart.Readiness); the trial runs as much longer
+    "start_moving": True,     # ... and not before it drives (false: on its road is enough, e.g. waiting at a light)
 }
 
 MOUNTS = {   # (x forward, y right, z up, pitch, yaw) in the actor's frame
@@ -203,14 +205,31 @@ BOOM_RAISE_M = (1.5, 3.0)   # a camera blocked only by vehicles rises this much 
 BOOM_RAISE_S = 0.4          # ... smoothly (a spring with this time constant)
 
 
+BOOM_CATCH_S = 0.08      # a wall not seen coming: the boom catches up this fast ...
+BOOM_OVERSHOOT = 0.05    # ... and is never more than this share longer than what is clear now
+
+
+def boom_step(k, kv, now, soon, dt, release_s, in_s=BOOM_IN_S):
+    """The boom's share and its rate this tick: a critically damped spring toward the shorter of what is clear now
+    and soon (in over in_s, out over release_s; above what is clear now, toward it over BOOM_CATCH_S), at most
+    BOOM_OVERSHOOT longer than what is clear now. A spring: no kinks where it starts moving (the first version
+    pulled in with a first-order lag clamped to what was clear: 2-5 cm wobbles the clip QA flags)."""
+    if k is None:
+        return now, 0.0
+    if k > now + 1e-6:
+        target, tau = now, BOOM_CATCH_S
+    else:
+        target = min(now, soon)
+        tau = in_s if target < k else release_s
+    (k,), (kv,) = steady_step((k,), (kv,), (target,), (0.0,), dt, max(tau, dt))
+    if k > now + BOOM_OVERSHOOT:
+        k, kv = now + BOOM_OVERSHOOT, min(kv, 0.0)
+    return max(0.0, min(1.0, k)), kv
+
+
 def boom_glide(prev, now, soon, dt, release_s, in_s=BOOM_IN_S):
-    """The boom's share this tick: toward the shorter of what is clear now and soon, in over in_s and out over
-    release_s, and never longer than what is clear now (a wall that appears without warning: in at once)."""
-    want = min(now, soon)
-    if prev is None:
-        return now
-    k = prev + (want - prev) * smooth_weight(dt, in_s if want < prev else release_s)
-    return min(k, now)
+    """boom_step without its rate (a first step from rest); kept for callers and tests."""
+    return boom_step(prev, 0.0, now, soon, dt, release_s, in_s)[0]
 
 
 def offset_point(origin, yaw_deg, fwd, right, up):
@@ -706,7 +725,7 @@ class Rig:
                 soon = hit_share(apv, acam)[0]
         except (RuntimeError, AttributeError):      # an older server without cast_ray: as before
             return pos
-        self.boom = boom_glide(self.boom, now, soon, dt, release_s)
+        self.boom, self._boom_v = boom_step(self.boom, getattr(self, "_boom_v", 0.0), now, soon, dt, release_s)
         self.boom_hits = names
         k = self.boom
         f = self.film
@@ -844,7 +863,7 @@ class Film:
             a = self.actor(name, near=r.c.get("near")) if name else None
             if a is None or not a.type_id.startswith("vehicle."):
                 continue
-            rd = self._ready.setdefault(r.name, egostart.Readiness())
+            rd = self._ready.setdefault(r.name, egostart.Readiness(moving=bool(self.fc.get("start_moving", True))))
             p = self.parts.get(name)
             if p is not None and getattr(p.input, "ready", True) is False:
                 rd.update(t, (0.0, 0.0), False, "SUMO has not inserted it yet")

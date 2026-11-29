@@ -550,6 +550,8 @@ DEFAULTS = {
         "camera": None,              # {kind: attach | follow | tripod | orbit | path | drone, target, ...} (film.py)
         "cameras": [],               # more cameras, each {name, kind, ...}
         "hold": {},                  # {role: until_s}: a host-local driver waits with the hand brake on until then
+        "max_wait_s": 30.0,          # a camera on a vehicle waits at most this long for it to be on its road ...
+        "start_moving": True,        # ... and driving (false: on its road is enough) (film.py, egostart.py)
     },
     "living_city": {                 # what people and vehicles do besides walking and driving (livingcity.py,
                                      # reactions.py; README "Living city"); every rate has its source there

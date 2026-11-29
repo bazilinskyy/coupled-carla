@@ -94,6 +94,8 @@ VIEW_M, VIEW_DEG = 90.0, 50.0
 TURN_DEG, TURN_SPEED = 25.0, 0.08        # a standing walker more than this off its facing creeps round
 TURN_MAX_S = 2.0             # ... for at most this long (a walker that does not come round stops pushing on)
 UPRIGHT_DEG = 8.0            # a walker tipped further than this (pitch or roll) is stood up again (crowdpeds.upright)
+SPOT_ROAD_M = 1.2            # waiting spots keep this far off every lane and junction area (CARLA's kill distance
+                             # from a passing car's side is about 0.85 m from a walker's centre)
 SLOT_GAP = 0.85              # waiting spots of different kerb ends (a corner's two arms) keep this far apart
 CAR_CLEAR_M = 0.8            # nobody appears (teleport, re-plan) closer than this to a vehicle's box
 CAR_KEEP_M = 0.9             # a walker keeps this far off a vehicle's side: CARLA 1.0 kills a walker (it falls and
@@ -1161,7 +1163,7 @@ class CrossingModel:
 
 
 ROWS_BEHIND = 3
-NEAR_BPS = 6        # a walker's blueprint differs from the last NEAR_BPS given at its corner (and its group's)
+NEAR_BPS = 3        # a walker's blueprint differs from the last NEAR_BPS given at its corner (and its group's)
 
 
 def path_from(pts, dist):
@@ -1222,6 +1224,7 @@ class CrossingCrowd:
         self._upr = {}                   # walker -> (time last stood up, times it tipped again soon after)
         self.uprighted = self.replaced = 0
         self._ground = None
+        self.dead_ids = set()            # actor ids whose controls came back "dead" (CrowdSim passes the bridge's)
 
     def start(self, on_spawn=None):
         carla = self.carla
@@ -1386,6 +1389,10 @@ class CrossingCrowd:
                 tf = a.get_transform()
                 loc = tf.location
                 pos[i] = (loc.x, loc.y)
+                if a.id in self.dead_ids:    # killed by a vehicle: its death animation lies on the road: replaced
+                    self._replace(i)
+                    pos.pop(i, None)
+                    continue
                 fix = upright(tf, self._z, i)
                 if fix is not None:          # tipped over (pushed in the crowd): stood up again at once
                     last, n_re = self._upr.get(i, (None, 0))
@@ -1645,7 +1652,7 @@ def make(sim, tc, mdir, geo, signals, centres_xy, log=_log):
     lanes = LaneIndex(geo.net)
 
     def spot_ok(x, y):          # CARLA x, y -> net x, -y: not on a lane, not in or against a building
-        return not lanes.on_lane(x, -y, 0.4) and (walls is None or not walls(x, -y))
+        return not lanes.on_lane(x, -y, SPOT_ROAD_M) and (walls is None or not walls(x, -y))
     pois = []
     ext = getattr(sim, "extend", None) or {}
     for x, y, w in ext.get("pois") or []:

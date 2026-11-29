@@ -61,24 +61,45 @@ def on_road(actor_z, lane_z, lateral_m, below_m=HIDDEN_BELOW_M, off_m=OFF_ROAD_M
 
 
 class Readiness:
-    """Whether a car is ready to be filmed: on the road for ready_s and moved move_m since it got there, or on the
-    road for wait_ok_s even without moving (a car queued at a red light from the start). update() once per tick."""
+    """Whether a car is ready to be filmed: on the road for ready_s, moved move_m since it got there and, with
+    moving (the default), driving now (over MOVING_MPS in the last 0.5 s): a chase clip starts when its car pulls
+    away, not while it waits at a red light (2026-11-29: twin_eindhoven's car stood at a light for its whole window).
+    Without moving: or on the road for wait_ok_s (a clip about a car queued at a light). update() once per tick."""
 
-    def __init__(self, ready_s=1.0, move_m=1.0, wait_ok_s=8.0):
-        self.ready_s, self.move_m, self.wait_ok_s = ready_s, move_m, wait_ok_s
+    MOVING_MPS = 1.0
+
+    def __init__(self, ready_s=1.0, move_m=1.0, wait_ok_s=8.0, moving=True):
+        self.ready_s, self.move_m, self.wait_ok_s, self.moving = ready_s, move_m, wait_ok_s, moving
         self.since = None
         self.start_xy = None
         self.moved = 0.0
+        self.track = []
         self.why = "not seen yet"
+
+    def speed(self):
+        """m/s over the last ~0.5 s of the track."""
+        if len(self.track) < 2:
+            return 0.0
+        t1, x1, y1 = self.track[-1]
+        t0, x0, y0 = next(((t, x, y) for t, x, y in self.track if t >= t1 - 0.5), self.track[0])
+        return ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5 / (t1 - t0) if t1 > t0 else 0.0
 
     def update(self, t, xy, ok, why=""):
         if not ok:
-            self.since, self.start_xy, self.moved, self.why = None, None, 0.0, why
+            self.since, self.start_xy, self.moved, self.why, self.track = None, None, 0.0, why, []
             return False
         if self.since is None:
             self.since, self.start_xy = t, xy
+        self.track = [p for p in self.track if p[0] >= t - 1.0] + [(t, xy[0], xy[1])]
         self.moved = max(self.moved, ((xy[0] - self.start_xy[0]) ** 2 + (xy[1] - self.start_xy[1]) ** 2) ** 0.5)
         on_for = t - self.since
+        if self.moving:
+            v = self.speed()
+            if on_for >= self.ready_s and self.moved >= self.move_m and v >= self.MOVING_MPS:
+                self.why = ""
+                return True
+            self.why = f"on the road {on_for:.1f} s, moved {self.moved:.1f} m, {v:.1f} m/s now"
+            return False
         if on_for >= self.wait_ok_s or (on_for >= self.ready_s and self.moved >= self.move_m):
             self.why = ""
             return True

@@ -496,12 +496,13 @@ clips:
     set: {simulation: {camera_profile: CoupledReal}, traffic: {seed: 43}}
     # a Tokyo taxi (Crown sedan in the JPN Taxi's dark blue) among the city's taxis, kei vans and Toei buses.
     # From the station side west under the tracks (edge 216, then 342) to the scramble's stop line, where it waits at
-    # the head of the queue with the whole crossing and its crowd ahead, then straight across on the eastern
-    # approach's green (46-62 s of the 120 s cycle; left-hand SUMO net with the scramble controller) towards Dogenzaka
-    # (edge 3), QFRONT on the right. SUMO-only check of the trial's demand (2026-11-29): at the stop line from 33 s,
-    # across 48-52 s, at the next light on Dogenzaka at 56 s. Waiting at the light ahead is the shot, so up to 60 %
-    # of the window may stand (qa). Before: west of the crossing heading 330, the taxi turned round in a back street
-    # and waited there; a start 160 m back (edge 268) missed a green on the way in CARLA and stood the whole window.
+    # the head of the queue with the whole crossing and its crowd at the kerbs ahead until its green (eastern
+    # approach 46-62 s of the 120 s cycle; left-hand SUMO net with the scramble controller). SUMO-only check of the
+    # trial's demand and the refilm46 take (2026-11-29): under the tracks at 30 s, at the stop line from 36 s, green at
+    # 46 s. The clip ends as the light turns green: in that take walkers crossed the eastern crosswalk on the car's
+    # green (crowd 'on its light', COORD 2026-11-29 08:10) and the taxi could only creep. Waiting at the light ahead is
+    # the shot, so up to 85 % of the window may stand (qa). Before: west of the crossing heading 330, the taxi turned
+    # round in a back street and waited there; a start 160 m back (edge 268) missed a green on the way in.
     patch:
       participants:
         driver:
@@ -511,9 +512,9 @@ clips:
           route: [[35.659481, 139.701961], [35.659416, 139.700860], [35.659501, 139.700084]]
     hold:
       driver: 20
-    start_s: 41
+    start_s: 30
     duration_s: 16
-    qa: {max_still_share: 0.6}
+    qa: {max_still_share: 0.85}
     camera: {kind: follow, target: driver, offset: [-8.5, 0, 3.4], look_ahead_m: 12, look_up_m: 1.5, smooth_s: 0.8}
     carla: '1.0'
   - name: twin_shibuya_scramble
