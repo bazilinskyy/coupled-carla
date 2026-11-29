@@ -410,3 +410,40 @@ def test_group_leader_found_after_a_refused_spawn(monkeypatch):
     assert sim.state[1]["follow"] == (0, 0.6, 0.0) and sim.state[2]["follow"] is None
     sim.step(0.0)
     sim.step(0.1)                                     # no IndexError; the follower walks beside the leader
+
+
+def test_kerbs_on_another_carriageway_are_not_walkable():
+    """A dual carriageway's two one-way roads: each road's inner 'kerb' lies on the other road's lanes (the Shibuya
+    twin had 15.6 % of its kerb samples on a lane, 2026-11-29): not walkable, nobody planned or crossing there."""
+    north = _Edge("20", [_Lane([(0, 1.6), (120, 1.6)]), _Lane([(0, 4.8), (120, 4.8)])])     # one-way, 2 lanes
+    south = _Edge("30", [_Lane([(120, -1.6), (0, -1.6)]), _Lane([(120, -4.8), (0, -4.8)])])  # beside it
+    segs = cp.kerb_segments(_Net([north, south]))
+    assert len(segs) == 2
+    for s in segs:
+        ys = [s.sides[k][10][1] for k in (0, 1)]
+        inner = min((0, 1), key=lambda k: abs(ys[k]))
+        assert not s.walkable[inner] and s.walkable[1 - inner]
+    att = cp.attraction(segs, [])
+    assert all(sum(att[i][k]) == 0 for i, s in enumerate(segs) for k in (0, 1) if not s.walkable[k])
+    rng = random.Random(3)
+    params = {"crossings_per_km": 8.0, "jaywalk_share": 0.3, "speed_median": 1.3, "speed_sd": 0.1}
+    for w in cp.plan(segs, att, params, 30, 300, rng):
+        s = segs[w["seg"]]
+        assert s.walkable[w["side"]]
+        assert not [leg for leg in w["legs"] if leg[0] == "cross"]       # the other side is no pavement
+    # without the check (the old kerbs) both sides were walkable
+    assert all(all(s.walkable) for s in cp.kerb_segments(_Net([north, south]), check_lanes=False))
+
+
+def test_kerb_ends_inside_a_junction_are_trimmed_and_walls_pull_kerbs_to_the_road():
+    east = _Edge("7", [_Lane([(0, -1.6), (100, -1.6)])])
+    west = _Edge("-7", [_Lane([(100, 1.6), (0, 1.6)])])
+    cross = _Edge("9", [_Lane([(1, -40), (1, 40)])])          # a road across the street's west end (x -0.6-2.6)
+    segs = cp.kerb_segments(_Net([east, west, cross]))
+    s = next(s for s in segs if s.id == "7")
+    assert min(p[0] for p in s.sides[0]) == pytest.approx(5.0) and s.junction[0]   # samples at 0 and 2.5 m cut
+    # a building whose wall is 0.2 m beyond the north kerb line (y = 4.7): that kerb moves towards the road
+    walls = lambda x, y: y > 4.5            # noqa: E731
+    s2 = next(s for s in cp.kerb_segments(_Net([east, west]), walls=walls) if s.id == "7")
+    north = max((0, 1), key=lambda k: s2.sides[k][10][1])
+    assert s2.sides[north][10][1] == pytest.approx(4.7 - 0.3) and s2.walkable == [True, True]

@@ -49,7 +49,7 @@ def _lib(version):
 @pytest.fixture(autouse=True)
 def _reset():
     yield
-    wl._street, wl._cfg = None, dict(wl.DEFAULTS)
+    wl._street, wl._cfg, wl._hold = None, dict(wl.DEFAULTS), None
     wl._bound.clear()
 
 
@@ -324,6 +324,7 @@ def test_imported_walkers_join_the_stock_catalogue():
     lib = _lib("1.0")
     for r in rows:
         lib.bps[r["blueprint"]] = _BP(r["blueprint"], r["carla_age"], r["carla_gender"])
+    wl._hold = wl.held_ids({"traffic": {"walkers": {"hold": "none"}}})      # a server with their fixed content
     entries, version, untagged = wl.entries_for(wl.library_walkers(lib))
     assert version == "1.0" and not untagged
     groups = Counter(e["group"] for e in entries if not e["child"])
@@ -335,3 +336,35 @@ def test_imported_walkers_join_the_stock_catalogue():
     assert max(used.values()) / 3000 < 0.2                                     # no walker in a fifth of the crowd
     on_stock_only, _, _ = wl.entries_for(wl.library_walkers(_lib("1.0")))
     assert not [e for e in on_stock_only if e["id"].endswith(("0100", "0105"))]  # absent where the server lacks them
+
+
+def test_held_walkers_are_never_spawned_unless_the_trial_lets_them():
+    """data/walker_holds.json holds the imported 0100-0111 (dark hair-card blobs on the pkg45 content): left out of
+    the looks' catalogue and of every uniform pick; traffic.walkers.hold none or a list overrides it."""
+    rows = [r for r in wl.catalogue() if r["carla"] == "cc"]
+    lib = _lib("1.0")
+    for r in rows:
+        lib.bps[r["blueprint"]] = _BP(r["blueprint"], r["carla_age"], r["carla_gender"])
+    assert len(wl.holds_from_file()) == 12
+    wl._hold = wl.held_ids({})                                                   # auto: the file's
+    ids = {w["id"] for w in wl.library_walkers(lib)}
+    assert not [i for i in ids if i[-4:] in {f"{k:04d}" for k in range(100, 112)}] and len(ids) == 37
+    rng = random.Random(1)
+    picks = {wl.choose_blueprint(lib, rng).id for _ in range(400)}                # looks off: uniform, held out
+    assert not [p for p in picks if p.endswith(("0100", "0104", "0111"))]
+    assert wl.held_ids({"traffic": {"walkers": {"hold": ["0105"]}}}) == {"0105"}
+    wl._hold = {"0105"}
+    assert wl.is_held("walker.pedestrian.0105") and not wl.is_held("walker.pedestrian.0100")
+    assert len(wl.allowed(list(lib.bps.values()))) == 37 + 11
+
+
+def test_choose_avoids_the_neighbours_blueprints():
+    """No identical clones side by side: choose(avoid=...) takes another walker (and another mesh) of the group when
+    the group has one."""
+    entries, _, _ = wl.entries_for(wl.library_walkers(_lib("1.0")))
+    lk = wl.Looks(entries, wl.street("tokyo_shibuya"), seed=3)
+    rng = random.Random(4)
+    for _ in range(50):
+        a = lk.choose("east_asian", rng=rng)
+        b = lk.choose("east_asian", rng=rng, avoid={a, lk.mesh_of(a)})
+        assert b != a and lk.mesh_of(b) != lk.mesh_of(a)

@@ -1,4 +1,4 @@
-{"about": "plate spots (cm, the body mesh's component space: x forward, z up; centre then outward normal) of CARLA 1.0 vehicles without plate material, measured by the server (LicensePlates.cpp BodySpots); tools/plate_spots.py",
+{"about": "plate spots (cm, the body mesh's component space: x forward, z up; centre then outward normal) of CARLA 1.0 vehicles without plate material, measured by the server (LicensePlates.cpp BodySpots); tools/plate_spots.py. vehicle.tesla.model3 (UE 5.8 parts vehicle: its body, trunk and bumpers are static meshes the server's BodySpots does not read) measured 2026-11-29 on its Blender master (Util/VehicleAuthoring/TeslaModel3, Source/TeslaModel3.blend): rear = its own plate panel 'platnomor' (z 0.69-0.84 m, tilted 15 deg), front = the flat of the front bumper (z 0.37-0.51 m)",
 "spots": {
  "vehicle.ambulance.ford": {"front": [281.6, 0.0, 81.0, 0.936, 0.0, 0.351], "rear": [-317.9, 0.0, 52.0, -1.0, 0.0, 0.0]},
  "vehicle.carlacola.actors": {"front": [392.0, 0.0, 55.0, 1.0, 0.0, -0.0], "rear": [-394.5, 0.0, 68.0, -1.0, 0.0, 0.0]},
@@ -11,5 +11,6 @@
  "vehicle.mini.cooper": {"front": [219.6, 0.0, 37.2, 0.986, 0.0, -0.169], "rear": [-229.6, 0.0, 52.2, -0.955, 0.0, 0.297]},
  "vehicle.nissan.patrol": {"front": [278.7, 0.0, 63.0, 1.0, 0.0, -0.03], "rear": [-274.8, 0.0, 52.0, -0.985, 0.0, -0.174]},
  "vehicle.sprinter.mercedes": {"front": [292.0, 0.0, 45.6, 0.997, 0.0, 0.076], "rear": [-296.0, 0.0, 46.6, -0.997, 0.0, 0.082]},
- "vehicle.taxi.ford": {"front": [285.0, 0.0, 47.1, 0.999, 0.0, -0.04], "rear": [-249.7, 0.0, 50.1, -1.0, 0.0, -0.005]}
+ "vehicle.taxi.ford": {"front": [285.0, 0.0, 47.1, 0.999, 0.0, -0.04], "rear": [-249.7, 0.0, 50.1, -1.0, 0.0, -0.005]},
+ "vehicle.tesla.model3": {"front": [226.6, 0.0, 44.0, 0.999, 0.0, -0.04], "rear": [-234.7, 0.0, 76.4, -0.967, 0.0, 0.255]}
 }}

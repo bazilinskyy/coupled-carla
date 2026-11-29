@@ -236,10 +236,13 @@ class Segment:
     aligned so that sides[0][i] faces sides[1][i]. `crossings` holds the sample indices of marked crossings,
     `junction` whether each end (start, end) meets a junction."""
 
-    def __init__(self, sid, a, b, step=2.5, crossings=(), junction=(True, True), name=""):
+    def __init__(self, sid, a, b, step=2.5, crossings=(), junction=(True, True), name="", walkable=(True, True)):
         self.id, self.sides, self.step, self.name = sid, [list(a), list(b)], step, name
         self.crossings = sorted(set(crossings))
         self.junction = tuple(junction)
+        # walkable[side]: False for a "kerb" that lies on the carriageway (clean_kerbs): the inner side of one
+        # carriageway of a dual carriageway is the other carriageway's lanes, not a pavement
+        self.walkable = list(walkable)
 
     @property
     def n(self):
@@ -319,9 +322,10 @@ def _outer_kerb(lane, away_from, kerb_m):
     return right if (rx - mx) * (mx - ax) + (ry - my) * (my - ay) >= 0 else _offset(shape, -d)
 
 
-def kerb_segments(net, step=2.5, kerb_m=1.5, min_len=25.0):
+def kerb_segments(net, step=2.5, kerb_m=1.5, min_len=25.0, check_lanes=True, walls=None):
     """Segments (see Segment) of the SUMO net's roads (not cycleways): a two-way road's kerbs are its two edges'
-    outer lanes moved out by half a lane and kerb_m; a one-way road's are its outermost lanes'."""
+    outer lanes moved out by half a lane and kerb_m; a one-way road's are its outermost lanes'. Then clean_kerbs:
+    no kerb on another road's lanes (check_lanes) or in a building (walls, see walls_of)."""
     edges = {e.getID(): e for e in net.getEdges() if _road_edge(e)}
     done, out = set(), []
     for eid, e in sorted(edges.items()):
@@ -348,7 +352,128 @@ def kerb_segments(net, step=2.5, kerb_m=1.5, min_len=25.0):
         jn = (len(e.getFromNode().getIncoming()) + len(e.getFromNode().getOutgoing()) > 2 + (opp is not None) * 2,
               len(e.getToNode().getIncoming()) + len(e.getToNode().getOutgoing()) > 2 + (opp is not None) * 2)
         out.append(Segment(eid.lstrip("-"), a, b, step, junction=jn, name=e.getName() or ""))
+    if check_lanes or walls is not None:
+        out = clean_kerbs(out, LaneIndex(net) if check_lanes else None, walls)
     return out
+
+
+class LaneIndex:
+    """The net's road lanes (cars or buses, internal junction lanes too where the net has them) on a grid, for
+    point queries in the net's x, y: is a point on a carriageway?"""
+
+    def __init__(self, net, cell=10.0):
+        self.cell, self.grid, self.lanes = cell, {}, []
+        try:
+            edges = net.getEdges(withInternal=True)
+        except TypeError:
+            edges = net.getEdges()
+        for e in edges:
+            if not _road_edge(e):
+                continue
+            for lane in e.getLanes():
+                if not (lane.allows("passenger") or lane.allows("bus")):
+                    continue
+                shape = lane.getShape()
+                k = len(self.lanes)
+                self.lanes.append((shape, lane.getWidth() / 2.0))
+                for (ax, ay), (bx, by) in zip(shape, shape[1:]):
+                    for gx in range(int(min(ax, bx) // cell) - 1, int(max(ax, bx) // cell) + 2):
+                        for gy in range(int(min(ay, by) // cell) - 1, int(max(ay, by) // cell) + 2):
+                            self.grid.setdefault((gx, gy), set()).add(k)
+
+    def on_lane(self, x, y, margin=0.25):
+        """Whether (x, y) is on a road lane or within margin of its edge."""
+        for k in self.grid.get((int(x // self.cell), int(y // self.cell)), ()):
+            shape, hw = self.lanes[k]
+            lim = (hw + margin) ** 2
+            for (ax, ay), (bx, by) in zip(shape, shape[1:]):
+                dx, dy = bx - ax, by - ay
+                L = dx * dx + dy * dy
+                u = 0.0 if L == 0 else max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / L))
+                if (x - ax - u * dx) ** 2 + (y - ay - u * dy) ** 2 < lim:
+                    return True
+        return False
+
+
+KERB_BAD_SHARE = 0.3     # a side with this share of its samples on a lane is no kerb (walkable False)
+KERB_TRIM_MAX = 8        # samples trimmed at most from each end of a segment whose kerb ends lie on a lane
+WALL_PULL_M = (0.3, 0.6, 0.9)    # a kerb sample in or at a building moves this far towards the road (first clear)
+WALL_PULL_KEEP_M = 1.0           # ... but stays this far off every lane (a car passing closer kills a walker on 1.0)
+
+
+def clean_kerbs(segments, lanes=None, walls=None, bad_share=KERB_BAD_SHARE, trim_max=KERB_TRIM_MAX):
+    """Kerbs where walkers can be (2026-11-29: 15.6 % of the Shibuya twin's kerb samples lay on a lane, and walkers
+    walked and waited on the carriageway, where SUMO's cars ran into them): kerb_segments puts a kerb 1.5 m beyond
+    an outer lane, which for one carriageway of a dual carriageway (or a road beside another) is the other road.
+
+      walls     (x, y) -> bool, net x, y: a sample in (or against) a building moves towards the road (the narrow
+                pavements of a twin: the kerb line ran into the facades) by the first of WALL_PULL_M that is clear
+      lanes     a LaneIndex: a side with bad_share of its samples on a lane is not walkable; samples on a lane at a
+                segment's ends (inside a junction) are trimmed off, at most trim_max a side; a segment without a
+                walkable side, or shorter than 4 samples after trimming, is dropped
+    """
+    out = []
+    for s in segments:
+        sides = [list(p) for p in s.sides]
+        if walls is not None:
+            for k in (0, 1):
+                other = sides[1 - k]
+                for i, (x, y) in enumerate(sides[k]):
+                    if not walls(x, y):
+                        continue
+                    ox, oy = other[i]
+                    d = math.hypot(ox - x, oy - y) or 1.0
+                    for m in WALL_PULL_M:
+                        nx, ny = x + (ox - x) / d * m, y + (oy - y) / d * m
+                        if not walls(nx, ny) and (lanes is None or not lanes.on_lane(nx, ny, WALL_PULL_KEEP_M)):
+                            sides[k][i] = (nx, ny)
+                            break
+        walk = list(s.walkable)
+        on = [[False] * len(sides[0]), [False] * len(sides[1])]
+        if lanes is not None:
+            on = [[lanes.on_lane(x, y) for x, y in side] for side in sides]
+            for k in (0, 1):
+                if on[k] and sum(on[k]) >= bad_share * len(on[k]):
+                    walk[k] = False
+        if not any(walk):
+            continue
+        n = len(sides[0])
+        lo, hi = 0, n - 1
+        while lo < min(trim_max, n - 1) and any(walk[k] and on[k][lo] for k in (0, 1)):
+            lo += 1
+        while hi > max(n - 1 - trim_max, lo) and any(walk[k] and on[k][hi] for k in (0, 1)):
+            hi -= 1
+        if hi - lo < 3:
+            continue
+        out.append(Segment(s.id, sides[0][lo:hi + 1], sides[1][lo:hi + 1], s.step,
+                           [i - lo for i in s.crossings if lo <= i <= hi], s.junction, s.name, walk))
+    return out
+
+
+def walls_of(mdir, to_carla=None, margin=0.4):
+    """(x, y) -> bool for net x, y: in or within margin of a building footprint of the map (inbuildings.footprints_path:
+    a twin's cut footprints, else buildings.json, in CARLA x, y = net x, -y unless to_carla says otherwise), or None
+    without footprints."""
+    from . import inbuildings
+    fp = inbuildings.footprints_path(mdir) if mdir else None
+    items = inbuildings.load_footprints(fp) if fp else []
+    if not items:
+        return None
+    grid = inbuildings.Footprints(items)
+    to_carla = to_carla or (lambda x, y: (x, -y))
+
+    def near(x, y):
+        cx, cy = to_carla(x, y)
+        g = inbuildings.GRID_M
+        for gx in (int((cx - margin) // g), int((cx + margin) // g)):
+            for gy in (int((cy - margin) // g), int((cy + margin) // g)):
+                for i in grid.grid.get((gx, gy), ()):
+                    b = grid.items[i]
+                    if b[0] - margin <= cx <= b[2] + margin and b[1] - margin <= cy <= b[3] + margin and (
+                            inbuildings.point_in_ring(cx, cy, b[4]) or inbuildings.dist_to_ring(cx, cy, b[4]) < margin):
+                        return True
+        return False
+    return near
 
 
 def osm_crossings(osm_path):
@@ -503,7 +628,7 @@ def crop(segments, centres, radius):
             continue
         c = Segment(s.id, s.sides[0][lo:hi + 1], s.sides[1][lo:hi + 1], s.step,
                     [i - lo for i in s.crossings if lo <= i <= hi],
-                    (s.junction[0] and lo == 0, s.junction[1] and hi == s.n - 1), s.name)
+                    (s.junction[0] and lo == 0, s.junction[1] and hi == s.n - 1), s.name, s.walkable)
         out.append(c)
     return out
 
@@ -715,7 +840,10 @@ def attraction(segments, pois_xy, counts_xy=(), sigma=40.0, floor_share=0.25, co
     med = sorted(c for _, _, c in counts)[len(counts) // 2] if counts else None
     kc = 2 * count_sigma * count_sigma
     for s, sides in zip(segments, att):
-        for side, vals in zip(s.sides, sides):
+        for k, (side, vals) in enumerate(zip(s.sides, sides)):
+            if not getattr(s, "walkable", (True, True))[k]:      # no pavement there (clean_kerbs): nobody starts
+                vals[:] = [0.0] * len(vals)
+                continue
             for i, (x, y) in enumerate(side):
                 f = 1.0
                 if counts:
@@ -784,6 +912,8 @@ def plan_from(segments, params, k, side, i, duration_s, rng):
         walk(max(0, min(s.n - 1, i + d * int(round(wish / s.step)))))
         wish = rng.expovariate(rate)
         kind = None
+        if not getattr(s, "walkable", (True, True))[1 - side]:     # the other side is no pavement: no crossing
+            continue
         if rng.random() < jay and 4 <= i <= s.n - 5 and all(abs(i - c) > 4 for c in s.crossings):
             kind = "midblock"
         elif s.crossings:
@@ -975,7 +1105,7 @@ def prepare(tc, mdir, geo_net, centres_xy, duration_s, night=False, log=_log, fe
     real = Path(mdir) / "real"
     params = behaviour(wc, tc, bbox, night, real / "crowdpeds_country.json")
     t0 = time.time()
-    segs = kerb_segments(geo_net)
+    segs = kerb_segments(geo_net, walls=walls_of(mdir))
     osm = Path(mdir) / "map.osm"
     xings = osm_crossings(osm) if osm.exists() else []
     pts = [geo_net.convertLonLat2XY(lon, lat) for lat, lon, _ in xings]
@@ -1083,7 +1213,9 @@ class CrowdSim:
         self.cmap = world.get_map()
         self.rng = random.Random(seed)
         self.lib = world.get_blueprint_library()
-        self.bps = sorted(self.lib.filter("walker.pedestrian.*"), key=lambda b: b.id)
+        from .walkerlooks import allowed
+        self.bps = allowed(sorted(self.lib.filter("walker.pedestrian.*"), key=lambda b: b.id))
+        self._z, self.uprighted = {}, 0
         self.actors, self.state = [], []
         self.log = log
         index = {}               # plan index -> state index (CARLA can refuse a spot, which shifts the indices)
@@ -1254,6 +1386,12 @@ class CrowdSim:
     def close(self):
         if self.decider is not None:
             self.decider.close()
+        up = self.uprighted + (getattr(self.crossings, "uprighted", 0) if self.crossings is not None else 0)
+        dead = sum(1 for st in self.state if (st.get("upr") or (0, 0))[1] >= 2) + \
+            (getattr(self.crossings, "replaced", 0) if self.crossings is not None else 0)
+        if up or dead:
+            self.log(f"crowd: walkers stood up again {up} times after tipping over (crowdpeds.upright); {dead} killed "
+                     f"by vehicles (removed or replaced)")
         if self.crossings is not None:
             self.crossings.close()
 
@@ -1336,6 +1474,19 @@ class CrowdSim:
             if not st["alive"]:
                 continue
             try:
+                get_tf = getattr(actor, "get_transform", None)
+                fix = upright(get_tf(), self._z, k) if get_tf is not None else None
+                if fix is not None:              # tipped over: stood up again at once (see upright)
+                    last, n_re = st.get("upr") or (None, 0)
+                    n_re = n_re + 1 if last is not None and t - last < DEAD_RETIP_S else 0
+                    st["upr"] = (t, n_re)
+                    if n_re >= 2:                # it does not stay up: killed by a vehicle; it goes
+                        self.events.append(("crowd_dead", f"{actor.id} {st['tag']} killed by a vehicle: removed"))
+                        self.remove(k, "dead", force=True)
+                        continue
+                    actor.set_transform(carla.Transform(carla.Location(x=fix[0], y=fix[1], z=fix[2]),
+                                                        carla.Rotation(yaw=fix[3])))
+                    self.uprighted += 1
                 if st.get("leaving") is not None:      # waits, standing, until it can go unseen
                     self._stand(k, actor, st, "leaving", send)
                     self.remove(k, *st["leaving"])
@@ -1407,7 +1558,7 @@ class CrowdSim:
                     if st["pt"] >= len(pts) and kind != "stop":
                         st["leg"], st["pt"], st["crossing"] = st["leg"] + 1, 0, False
                     continue
-                if blocked(loc.x + 0.7 * dx / d, loc.y + 0.7 * dy / d, self.poses) and \
+                if blocked(loc.x + 0.7 * dx / d, loc.y + 0.7 * dy / d, self.poses, margin=CAR_KEEP_M) and \
                         not blocked(loc.x, loc.y, self.poses, margin=0.0):
                     self._stand(k, actor, st, "blocked", send)     # a vehicle stands in the way: wait for it
                     continue
@@ -1430,6 +1581,24 @@ class CrowdSim:
 
 def _fmt(x):
     return "-" if x is None else f"{x:.1f}"
+
+
+UPRIGHT_DEG = 8.0       # a walker tipped further than this is stood up again (upright)
+CAR_KEEP_M = 0.9        # walkers keep this far off a vehicle's side (CARLA 1.0 kills a walker a moving car comes
+                        # within its capsule + 50 cm of: scramble.CAR_KEEP_M)
+DEAD_RETIP_S = 3.0      # tipped over again this soon after being stood up, twice: dead (killed by a car), removed
+
+
+def upright(tf, zmem, key, limit=UPRIGHT_DEG):
+    """(x, y, z, yaw) to stand a walker up again when its actor tipped over (pitch or roll beyond limit), else None
+    (and its height is remembered in zmem[key]). CARLA 1.0's walker capsules tip over when pushed (people pressing
+    in a waiting crowd, a pushed bicycle, a car): 104 of 463 walkers lay flat on the road in the Shibuya scramble
+    clip (2026-11-29). Turning walkers by teleport had hidden it, as every teleport set them upright."""
+    r = tf.rotation
+    if abs(r.pitch) <= limit and abs(r.roll) <= limit:
+        zmem[key] = tf.location.z
+        return None
+    return tf.location.x, tf.location.y, zmem.get(key, tf.location.z + 0.5), r.yaw
 
 
 def blocked(x, y, poses, margin=0.3):

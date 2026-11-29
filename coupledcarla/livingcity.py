@@ -324,6 +324,8 @@ def shop_samples(segments, shops_xy, reach=15.0):
     out = {}
     for k, s in enumerate(segments):
         for side in (0, 1):
+            if not getattr(s, "walkable", (True, True))[side]:     # no pavement (crowdpeds.clean_kerbs)
+                continue
             hit = set()
             for i, (x, y) in enumerate(s.sides[side]):
                 gx, gy = int(x // cell), int(y // cell)
@@ -406,6 +408,8 @@ def doors_for(segments, edges, min_m=2.0, max_m=15.0, every=4):
     out = {}
     for k, s in enumerate(segments):
         for side in (0, 1):
+            if not getattr(s, "walkable", (True, True))[side]:     # no pavement (crowdpeds.clean_kerbs)
+                continue
             for i in range(0, s.n, every):
                 kx, ky = s.sides[side][i]
                 kx, ky = kx, -ky                                    # geo -> CARLA
@@ -1899,6 +1903,8 @@ class LivingCity:
         best = None
         for k, s in enumerate(segs):
             for side in (0, 1):
+                if not getattr(s, "walkable", (True, True))[side]:
+                    continue
                 for i, (gx, gy) in enumerate(s.sides[side]):
                     d = (gx - x) ** 2 + (-gy - y) ** 2
                     if best is None or d < best[0]:
@@ -2045,7 +2051,8 @@ def dress_plan(tc, lc, mdir, geo, segments, att, params, walkers, duration_s, wo
     child_bps, wheel_bps = (), ()
     if world is not None:
         try:
-            bps = world.get_blueprint_library().filter("walker.pedestrian.*")
+            from .walkerlooks import allowed
+            bps = allowed(world.get_blueprint_library().filter("walker.pedestrian.*"))
             child_bps = sorted(b.id for b in bps if b.has_attribute("age") and
                                b.get_attribute("age").as_str() == "child")
             wheel_bps = sorted(b.id for b in bps if b.has_attribute("can_use_wheelchair") and
