@@ -682,6 +682,12 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             navw.go()
         cmap = world.get_map()
         sumo_yield = SumoYield()
+        box_guard = None
+        try:      # nobody enters a scramble box it cannot leave (boxguard.py; lights pedsignals.py named scramble*)
+            from . import boxguard
+            box_guard = boxguard.BoxGuard.from_net(sumo.net, sumo_yield.keep, log)
+        except Exception as err:  # noqa: BLE001 - a refinement: never fail the trial for it
+            log(f"box guard: not used ({type(err).__name__}: {err})")
         if crowd is not None:     # SUMO's speeds: CARLA reads 0 m/s for a SUMO vehicle placed with physics off
             crowd.velocities = sync.velocity
             crowd.poses = sync.poses
@@ -916,6 +922,8 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             # every walker near a SUMO vehicle, on the road or about to step onto it (yielding.py predicts them)
             sumo_yield.step(sync, world, walkers_all + list(getattr(crowd, "walkers", None) or
                                                             (crowd.on_road() if crowd is not None else [])), step)
+            if box_guard is not None and summary["ticks"] % 5 == 0:
+                box_guard.step()
             laps("yield")
             if city is not None:
                 city.step(t, types)
@@ -1076,9 +1084,11 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                     logger.event(t, snap.frame, name, part.actor.id, detail)
                 if getattr(part.input, "events", None):
                     part.input.events.clear()
-            for name, detail in sumo_yield.events:
+            for name, detail in sumo_yield.events + (box_guard.events if box_guard is not None else []):
                 logger.event(t, snap.frame, name, "", detail)
             sumo_yield.events.clear()
+            if box_guard is not None:
+                box_guard.events.clear()
             for name, detail in (crowd.events if crowd is not None else ()):
                 logger.event(t, snap.frame, name, "", detail)
             if crowd is not None:
