@@ -429,7 +429,8 @@ class NavWalkers:
         rng = random.Random(int(cfg.get("seed", 3)))
         radius = float(cfg.get("radius_m", 150.0))
         lib = world.get_blueprint_library()
-        bps = [bp for bp in lib.filter("walker.pedestrian.*")]
+        from .walkerlooks import allowed
+        bps = allowed(lib.filter("walker.pedestrian.*"))
         ctl_bp = lib.find("controller.ai.walker")
         world.set_pedestrians_seed(int(cfg.get("seed", 3)))
         spots = []

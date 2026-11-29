@@ -424,8 +424,10 @@ def test_car_discs_and_walkers_keep_off_cars():
     # a walker heading straight at a car's side stops beside it instead of pushing into it
     (dx, dy), v = S.steer_many([((10.0, -1.1), (10.0, 10.0), 1.3, 0.95)], [], obstacles=discs)[0]
     assert v == 0.0
-    (dx, dy), v = S.steer_many([((10.0, -1.9), (10.0, 10.0), 1.3, 0.95)], [], obstacles=discs)[0]
-    assert 0.0 < v < 1.25                         # a metre off its side: slowed by it
+    (dx, dy), v = S.steer_many([((10.0, -1.8), (10.0, 10.0), 1.3, 0.95)], [], obstacles=discs)[0]
+    assert v == 0.0                               # 0.9 m off its side: CARLA 1.0 would kill it if the car moved
+    (dx, dy), v = S.steer_many([((10.0, -2.6), (10.0, 10.0), 1.3, 0.95)], [], obstacles=discs)[0]
+    assert 0.0 < v < 1.25                         # 1.7 m off its side: slowed by it
 
 
 def test_unsignalised_leg_uses_gap_acceptance():
@@ -453,3 +455,27 @@ def test_unsignalised_leg_uses_gap_acceptance():
                 pos[i] = (pos[i][0] + c[1][0] * c[2] * 0.1, pos[i][1] + c[1][1] * c[2] * 0.1)
         t += 0.1
     assert len(model2.crossings) > n_blocked
+
+
+def test_waiting_spots_only_on_the_pavement_and_apart():
+    """Waiting spots keep off the lanes and the buildings (ok), kerb-side rows first, and the two arms of a corner do
+    not put two spots on top of each other (four identical walkers pressed against a Shibuya wall, 2026-11-29)."""
+    segs = four_way()
+    full = S.make_site("scramble", segs, (0.0, 0.0), rows=4, carla=False)
+    wall = lambda x, y: abs(x) > 8.5 and abs(y) > 8.5   # noqa: E731  (buildings in the four blocks)
+    site = S.make_site("scramble", segs, (0.0, 0.0), rows=4, carla=False, ok=lambda x, y: not wall(x, y))
+    assert 0 < len(site.slots) < len(full.slots)
+    assert not [s for s in site.slots if wall(s[0], s[1])]
+    for i, a in enumerate(site.slots):
+        for b in site.slots[i + 1:]:
+            if a[2] != b[2]:
+                assert math.hypot(a[0] - b[0], a[1] - b[1]) >= S.SLOT_GAP - 1e-9
+    # every end keeps its kerb row
+    assert {s[2] for s in site.slots if s[3] == 0} == {e.k for e in site.ends}
+
+
+def test_unwalkable_kerbs_give_no_kerb_end():
+    segs = four_way()
+    segs[0].walkable = [True, False]
+    ends = S.kerb_ends(segs, (0.0, 0.0), carla=False)
+    assert len([e for e in ends if e.seg == 0]) == 1 and len(ends) == 7

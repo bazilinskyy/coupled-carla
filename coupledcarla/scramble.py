@@ -92,6 +92,14 @@ LEAVE_SHARE = 0.35           # of the walkers arriving at a corner, these leave 
                              # of everyone's sight: with a camera at the crossing nobody would come back otherwise)
 VIEW_M, VIEW_DEG = 90.0, 50.0
 TURN_DEG, TURN_SPEED = 25.0, 0.08        # a standing walker more than this off its facing creeps round
+TURN_MAX_S = 2.0             # ... for at most this long (a walker that does not come round stops pushing on)
+UPRIGHT_DEG = 8.0            # a walker tipped further than this (pitch or roll) is stood up again (crowdpeds.upright)
+SLOT_GAP = 0.85              # waiting spots of different kerb ends (a corner's two arms) keep this far apart
+CAR_CLEAR_M = 0.8            # nobody appears (teleport, re-plan) closer than this to a vehicle's box
+CAR_KEEP_M = 0.9             # a walker keeps this far off a vehicle's side: CARLA 1.0 kills a walker (it falls and
+                             # stays down) when a vehicle moving 0.5 m/s or more comes within its capsule + 50 cm
+                             # (WalkerBase.cpp CheckVehicleImpact; 7 walkers beside creeping cars, 2026-11-29)
+DEAD_RETIP_S = 3.0           # a walker that tips over again this soon after being stood up, twice, is dead: replaced
 BIKE_SIDE_M, WALKER_HALF_M = 0.55, 0.92   # a pushed bicycle's offset to the walker's right; walker origin height   # "in view": within this distance and half-angle of a viewer's heading
 
 # kinds: share is of walking units (groups and families are one unit); speed x the place's median; reaction time
@@ -182,14 +190,30 @@ class Site:
         self.order = {}            # end k -> slot indices of its corner, best first for a walker crossing from it
         self.legs_from = {}        # corner -> legs starting there (both directions: (leg, from_a))
 
-    def build_slots(self, rows, spacing=SPACING_M, arm_m=ARM_M):
+    def build_slots(self, rows, spacing=SPACING_M, arm_m=ARM_M, ok=None):
+        """Waiting spots along each kerb end's arm, rows deep behind the kerb, kerb-side rows first: only where
+        ok(x, y) (CARLA x, y: on the pavement, not on a lane nor in or against a building: the rows behind the kerb
+        ran into the facades of Shibuya's narrow pavements, 2026-11-29), and at least SLOT_GAP from the spots of
+        the other ends (a corner's two arms meet at the corner)."""
         self.slots = []
+        cand = []
         for e in self.ends:
             pts = along_polyline(e.arm, spacing, arm_m)
             for s, (x, y, hx, hy) in enumerate(pts):
                 bx, by = e.back
                 for r in range(rows):
-                    self.slots.append((x + bx * r * spacing, y + by * r * spacing, e.k, r, s * spacing))
+                    cand.append((x + bx * r * spacing, y + by * r * spacing, e.k, r, s * spacing))
+        cand.sort(key=lambda c: (c[3], c[4]))           # the kerb row first, then outward along the arm
+        cell = {}
+        for c in cand:
+            if ok is not None and not ok(c[0], c[1]):
+                continue
+            gx, gy = int(c[0] // 2.0), int(c[1] // 2.0)
+            if any(o[2] != c[2] and (o[0] - c[0]) ** 2 + (o[1] - c[1]) ** 2 < SLOT_GAP ** 2
+                   for dx in (-1, 0, 1) for dy in (-1, 0, 1) for o in cell.get((gx + dx, gy + dy), ())):
+                continue
+            cell.setdefault((gx, gy), []).append(c)
+            self.slots.append(c)
         by_corner = {}
         for i, sl in enumerate(self.slots):
             by_corner.setdefault(self.ends[sl[2]].corner, []).append(i)
@@ -267,6 +291,8 @@ def kerb_ends(segments, centre, reach=REACH_M, carla=True):
         idx = best[1]
         sides = [[(x, -y) if carla else (x, y) for x, y in side] for side in s.sides]
         for side in (0, 1):
+            if not getattr(s, "walkable", (True, True))[side]:     # no pavement there (crowdpeds.clean_kerbs)
+                continue
             pts = sides[side] if idx == 0 else sides[side][::-1]
             ox, oy = (sides[1 - side][0] if idx == 0 else sides[1 - side][-1])
             px, py = pts[0]
@@ -328,8 +354,8 @@ def legs_of(ends, corners, kind):
     return legs
 
 
-def make_site(kind, segments, centre, name="", reach=REACH_M, rows=4, carla=True):
-    """A Site from crowdpeds kerb segments, or None when it has no leg."""
+def make_site(kind, segments, centre, name="", reach=REACH_M, rows=4, carla=True, ok=None):
+    """A Site from crowdpeds kerb segments, or None when it has no leg. ok(x, y): where a walker may wait."""
     ends = kerb_ends(segments, centre, reach, carla)
     corners = corners_of(ends, centre)
     legs = legs_of(ends, corners, kind)
@@ -343,7 +369,7 @@ def make_site(kind, segments, centre, name="", reach=REACH_M, rows=4, carla=True
     for e in ends:
         e.corner = remap[e.corner]
     site = Site(kind, centre, ends, corners, legs, name)
-    site.build_slots(rows)
+    site.build_slots(rows, ok=ok)
     return site
 
 
@@ -489,7 +515,7 @@ def steer(px, py, gx, gy, v0, neighbours, keep_left=False, spacing=SPACING_M, a=
 def steer_many(reqs, others, keep_left=False, a=0.9, b=0.3, obstacles=()):
     """steer() for many walkers at once (numpy): reqs [((x, y), (gx, gy), v0, spacing)], others [(x, y, vx, vy)] (the
     walker itself among them: skipped at distance 0); obstacles [(x, y, radius)]: vehicles as discs (a walker keeps
-    0.3 m off their edge). Returns [((dx, dy), speed)]."""
+    CAR_KEEP_M off their edge). Returns [((dx, dy), speed)]."""
     try:
         import numpy as np
     except ImportError:          # the same, one by one
@@ -533,13 +559,13 @@ def steer_many(reqs, others, keep_left=False, a=0.9, b=0.3, obstacles=()):
         dy = P[:, 1:2] - B[None, :, 1]
         d = np.hypot(dx, dy)
         gap = d - B[None, :, 2]
-        k, m = np.nonzero(gap < 2.0)
+        k, m = np.nonzero(gap < CAR_KEEP_M + 1.7)
         if len(k):
             dd = np.maximum(d[k, m], 1e-3)
-            mag = 2.0 * a * np.exp((0.3 - gap[k, m]) / b)
+            mag = 2.0 * a * np.exp((CAR_KEEP_M - gap[k, m]) / b)
             F[:, 0] += np.bincount(k, mag * dx[k, m] / dd, minlength=len(P))
             F[:, 1] += np.bincount(k, mag * dy[k, m] / dd, minlength=len(P))
-            np.minimum.at(slow, k[gap[k, m] < 0.4], 0.0)       # at a car's side: wait, do not push into it
+            np.minimum.at(slow, k[gap[k, m] < CAR_KEEP_M + 0.1], 0.0)   # at a car's side: wait, do not push in
     fwd = F[:, 0] * E[:, 0] + F[:, 1] * E[:, 1]
     F += E * np.maximum(0.0, PROGRESS * v0 - fwd)[:, None] * (slow > 0)[:, None]
     n = np.hypot(F[:, 0], F[:, 1])
@@ -1135,6 +1161,7 @@ class CrossingModel:
 
 
 ROWS_BEHIND = 3
+NEAR_BPS = 6        # a walker's blueprint differs from the last NEAR_BPS given at its corner (and its group's)
 
 
 def path_from(pts, dist):
@@ -1190,6 +1217,11 @@ class CrossingCrowd:
         self.events = []
         self._last_t, self._csv, self._ph = None, None, None
         self._face = {}
+        self._turn = {}                  # walker -> (facing it turns to, time it began)
+        self._z = {}                     # walker -> its height when last upright
+        self._upr = {}                   # walker -> (time last stood up, times it tipped again soon after)
+        self.uprighted = self.replaced = 0
+        self._ground = None
 
     def start(self, on_spawn=None):
         carla = self.carla
@@ -1199,6 +1231,8 @@ class CrossingCrowd:
 
         def age(b):
             return b.get_attribute("age").as_str() if b.has_attribute("age") else "adult"
+        from .walkerlooks import allowed
+        walkers = allowed(walkers)
         adults = [b for b in walkers if age(b) == "adult"] or walkers
         kids = [b for b in walkers if age(b) == "child"] or adults
         old = [b for b in walkers if age(b) in ("elderly", "old")] or adults
@@ -1213,6 +1247,7 @@ class CrossingCrowd:
                 wp = nearest_waypoint(cmap, x, y, carla.LaneType.Any, carla=carla)
                 zcache[key] = wp.transform.location.z if wp is not None else 0.0
             return zcache[key]
+        self._ground, self._lib = ground, lib
         n, ids = 0, []
         looks = None
         try:          # who they are: the place's street mix (walkerlooks.py); tourists from its visitors' mix
@@ -1221,8 +1256,23 @@ class CrossingCrowd:
         except Exception:  # noqa: BLE001 - a uniform pick then
             looks = None
         group_of = {}
+        near = {}            # (site, corner) -> the blueprints last given there: no identical clones side by side
+        unit_bps = {}        # leader -> its group's blueprints
+
+        def avoid_for(p):
+            lead = p.lead or p
+            key = (p.site, p.end.corner if p.end is not None else -1)
+            got = set(unit_bps.get(lead.i, ())) | set(near.get(key, [])[-NEAR_BPS:])
+            if looks is not None:
+                got |= {looks.mesh_of(b) for b in got} - {None}
+            return got, key
+
+        def took(p, bid, key):
+            unit_bps.setdefault((p.lead or p).i, []).append(bid)
+            near.setdefault(key, []).append(bid)
         for p in self.model.peds:
             bp = None
+            avoid, key = avoid_for(p)
             if looks is not None:
                 lead = p.lead or p
                 if lead.i not in group_of:
@@ -1231,7 +1281,8 @@ class CrossingCrowd:
                                                                                   or 0.0), self.rng)
                 same = self.rng.random() < float(looks.cfg.get("family_same_group", 0.9)) or p.lead is None
                 grp = group_of[lead.i] if same else looks.draw_group(lead.kind == "tourist", self.rng)
-                bid = looks.choose(grp, child=p.child, rng=self.rng) or looks.choose(grp, rng=self.rng)
+                bid = looks.choose(grp, child=p.child, rng=self.rng, avoid=avoid) or \
+                    looks.choose(grp, rng=self.rng, avoid=avoid)
                 if bid:
                     looks.picked.append(bid)
                     looks.drawn.append(grp)
@@ -1240,7 +1291,9 @@ class CrossingCrowd:
                     except (RuntimeError, IndexError):
                         bp = None
             if bp is None:
-                bp = self.rng.choice(kids if p.child else old if p.kind == "older" else adults)
+                pool = kids if p.child else old if p.kind == "older" else adults
+                bp = self.rng.choice([b for b in pool if b.id not in avoid] or pool)
+            took(p, bp.id, key)
             if bp.has_attribute("is_invincible"):
                 bp.set_attribute("is_invincible", "false")
             bp.set_attribute("role_name", "crossing")
@@ -1269,7 +1322,10 @@ class CrossingCrowd:
                 if bike is not None:
                     try:
                         bike.set_simulate_physics(False)
-                    except RuntimeError:
+                        # no collision: a bicycle moved beside its walker every tick swept into the people around
+                        # it and knocked them over (lin5080 test 2026-11-29: 7 of 26 in a waiting crowd)
+                        bike.set_collisions(False)
+                    except (RuntimeError, AttributeError):
                         pass
                     self.bikes[p.i] = bike
                     self.not_vehicles.add(bike.id)
@@ -1322,12 +1378,26 @@ class CrossingCrowd:
         dt = 0.08 if self._last_t is None else max(1e-3, t - self._last_t)
         self._last_t = t
         pos = {}
+        from .crowdpeds import upright
         for i, a in enumerate(self.actors):
             if a is None:
                 continue
             try:
-                loc = a.get_location()
+                tf = a.get_transform()
+                loc = tf.location
                 pos[i] = (loc.x, loc.y)
+                fix = upright(tf, self._z, i)
+                if fix is not None:          # tipped over (pushed in the crowd): stood up again at once
+                    last, n_re = self._upr.get(i, (None, 0))
+                    n_re = n_re + 1 if last is not None and t - last < DEAD_RETIP_S else 0
+                    self._upr[i] = (t, n_re)
+                    if n_re >= 2:            # it does not stay up: killed by a vehicle (CARLA 1.0): replaced
+                        self._replace(i)
+                        pos.pop(i, None)
+                        continue
+                    self._transform(a, carla.Transform(carla.Location(x=fix[0], y=fix[1], z=fix[2]),
+                                                       carla.Rotation(yaw=fix[3])))
+                    self.uprighted += 1
             except RuntimeError:
                 pos[i] = None
         views = []
@@ -1338,9 +1408,13 @@ class CrossingCrowd:
                     views.append((tf.location.x, tf.location.y, tf.rotation.yaw))
             except RuntimeError:
                 pass
-        hidden = None
-        if self.hidden is not None:
-            hidden = (lambda x, y: self.hidden(x, y, None))
+        from .crowdpeds import blocked
+        poses = self.poses
+
+        def hidden(x, y):        # a walker appears or vanishes only unseen, and never in or against a vehicle
+            if poses and blocked(x, y, poses, margin=CAR_CLEAR_M):
+                return False
+            return self.hidden is None or self.hidden(x, y, None)
         self.model.obstacles = car_discs(self.poses, [s.centre for s in self.model.sites])
         cmds = self.model.step(t, pos, self._signal, self.vehicles, hidden, views[:1], dt)
         for i, c in cmds.items():
@@ -1358,6 +1432,11 @@ class CrossingCrowd:
                     if face is not None:
                         yaw = a.get_transform().rotation.yaw
                         turn = abs((float(face) - yaw + 180.0) % 360.0 - 180.0) > TURN_DEG
+                        began = self._turn.get(i)
+                        if not turn or began is None or abs(began[0] - float(face)) > 1.0:
+                            self._turn[i] = (float(face), t)
+                        elif t - began[1] > TURN_MAX_S:      # it does not come round: no more pushing on
+                            turn = False
                     if turn:
                         f = math.radians(float(face))
                         send(a, carla.WalkerControl(direction=carla.Vector3D(math.cos(f), math.sin(f), 0.0),
@@ -1378,6 +1457,46 @@ class CrossingCrowd:
         self.events.extend(self.model.events)
         self.model.events.clear()
         self._write()
+
+    def _replace(self, i):
+        """A dead walker (killed by a vehicle: it lies on the road and takes no control) goes; the same walker of the
+        model starts again along a pavement towards its site, out of sight where the living city can tell."""
+        carla = self.carla
+        a = self.actors[i]
+        bp_id = getattr(a, "type_id", None)
+        try:
+            a.destroy()
+        except RuntimeError:
+            pass
+        self.actors[i] = None
+        self.replaced += 1
+        p = self.model.peds[i]
+        self.events.append(("crossing_dead", f"walker {i} killed by a vehicle at {p.pos[0]:.1f}, {p.pos[1]:.1f}: "
+                                             f"replaced"))
+        if p.lead is None:
+            for _ in range(3):
+                self.model._new_approach(p)
+                if self.hidden is None or self.hidden(p.pos[0], p.pos[1], None):
+                    break
+        else:
+            p.pos = self.model._offset_xy(p, p.lead)
+        if bp_id is None or self._lib is None:
+            p.state = "gone"
+            return
+        try:
+            bp = self._lib.find(bp_id)
+            if bp.has_attribute("is_invincible"):
+                bp.set_attribute("is_invincible", "false")
+            bp.set_attribute("role_name", "crossing")
+            z = (self._ground(*p.pos) if self._ground is not None else 0.0) + 1.0
+            self.actors[i] = self.world.try_spawn_actor(bp, carla.Transform(carla.Location(x=p.pos[0], y=p.pos[1],
+                                                                                           z=z)))
+        except (RuntimeError, IndexError):
+            self.actors[i] = None
+        if self.actors[i] is None:
+            p.state = "gone"
+        self._z.pop(i, None)
+        self._upr.pop(i, None)
 
     def _transform(self, actor, tf):
         if self.queue is not None:
@@ -1422,7 +1541,7 @@ class CrossingCrowd:
 
 # --- set-up for a trial ----------------------------------------------------------------------------------------------
 
-def find_sites(tc, mdir, geo, signals, segments, centres_xy, params, pois=(), log=_log, fetch=True):
+def find_sites(tc, mdir, geo, signals, segments, centres_xy, params, pois=(), log=_log, fetch=True, spot_ok=None):
     """The trial's crossing sites (CARLA x, y): scramble junctions (OSM, or a light with an all-pedestrian phase),
     then busy signalised junctions near the participants and their routes (centres_xy), with their crowd sizes."""
     sc = settings(tc)
@@ -1453,7 +1572,7 @@ def find_sites(tc, mdir, geo, signals, segments, centres_xy, params, pois=(), lo
                 scr.append((c, None))
     used = set()
     for (cx, cy), ll in scr:
-        site = make_site("scramble", segments, (cx, cy), name="scramble", rows=int(sc["rows"]))
+        site = make_site("scramble", segments, (cx, cy), name="scramble", rows=int(sc["rows"]), ok=spot_ok)
         if site is None:
             log(f"crossings: scramble junction at {cx:.0f}, {cy:.0f} has no kerbs around it")
             continue
@@ -1479,7 +1598,8 @@ def find_sites(tc, mdir, geo, signals, segments, centres_xy, params, pois=(), lo
                 break
             if any(math.hypot(x - s.centre[0], y - s.centre[1]) < 25.0 for s in sites):
                 continue
-            site = make_site("busy", segments, (x, y), name=f"busy {t}", reach=30.0, rows=min(3, int(sc["rows"])))
+            site = make_site("busy", segments, (x, y), name=f"busy {t}", reach=30.0, rows=min(3, int(sc["rows"])),
+                             ok=spot_ok)
             if site is None:
                 continue
             site.tls = [t]
@@ -1519,13 +1639,18 @@ def make(sim, tc, mdir, geo, signals, centres_xy, log=_log):
     sc = settings(tc)
     if not sc["enabled"]:
         return None
-    from .crowdpeds import kerb_segments
-    segs = kerb_segments(geo.net)
+    from .crowdpeds import LaneIndex, kerb_segments, walls_of
+    walls = walls_of(mdir)
+    segs = kerb_segments(geo.net, walls=walls)
+    lanes = LaneIndex(geo.net)
+
+    def spot_ok(x, y):          # CARLA x, y -> net x, -y: not on a lane, not in or against a building
+        return not lanes.on_lane(x, -y, 0.4) and (walls is None or not walls(x, -y))
     pois = []
     ext = getattr(sim, "extend", None) or {}
     for x, y, w in ext.get("pois") or []:
         pois.append((x, -y, w))
-    sites = find_sites(tc, mdir, geo, signals, segs, centres_xy, sim.params, pois, log)
+    sites = find_sites(tc, mdir, geo, signals, segs, centres_xy, sim.params, pois, log, spot_ok=spot_ok)
     sites = [s for s in sites if s.target > 0]
     if not sites:
         log("crossings: no busy or scramble crossing near the participants")

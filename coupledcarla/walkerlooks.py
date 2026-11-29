@@ -28,6 +28,12 @@ that looks plausible for the place (README "Who the pedestrians are").
 
 traffic.walkers.looks: {enabled: true, place: auto | <place key> | <ISO3> | generic | uniform,
                         mix: null | {group: share}, family_same_group: 0.9, also_weight: 0.25, seed: null}
+
+Held walkers: data/walker_holds.json lists walker blueprints that must not be spawned for now (the 12 imported
+Rocketbox walkers 0100-0111 rendered dark hair-card blobs on the pkg45 content, 2026-11-28; the fix needs the content
+re-imported on the server). traffic.walkers.hold: auto (default: hold those of the file) | none (spawn every walker,
+for a server whose content is fixed) | [ids or id suffixes] (hold these instead). Every spawn path takes its walkers
+through allowed(), with looks on or off. Next to each other, crowds avoid the same blueprint (choose(avoid=...)).
 """
 import csv
 import math
@@ -39,9 +45,7 @@ from pathlib import Path
 DATA = Path(__file__).resolve().parent / "data"
 GROUPS = ("east_asian", "south_asian", "black", "white", "mena", "latin_american", "mixed_unclear")
 DEFAULTS = {"enabled": True, "place": "auto", "mix": None, "family_same_group": 0.9, "also_weight": 0.25,
-            "seed": None,
-            "exclude": []}      # walker blueprints never picked: ids or their numbers ("0100"; e.g. imported walkers
-                                # whose render is not right yet: the 12 Rocketbox walkers' hair cards, 2026-11-28)
+            "seed": None}
 MAX_VISITOR_SHARE = 0.6
 UNKNOWN_WEIGHT = 0.5          # a walker blueprint the catalogue does not know: mixed_unclear, at this weight
 
@@ -266,14 +270,49 @@ def _attr(bp, name):
     return ""
 
 
-def library_walkers(lib, exclude=()):
-    """[{id, age, gender, wheelchair}] of the walker blueprints a server offers, without those in exclude (ids or
-    their last part, e.g. "0100")."""
+HOLDS = DATA / "walker_holds.json"
+_hold = None          # blueprint ids held this trial (None: from the file, set by setup())
+
+
+def holds_from_file():
+    """{blueprint id: why} of data/walker_holds.json ({} without it)."""
+    import json
+    try:
+        return dict(json.loads(HOLDS.read_text()).get("held") or {})
+    except (OSError, ValueError):
+        return {}
+
+
+def held_ids(tc=None):
+    """The walker blueprint ids (or id suffixes such as "0101") held by traffic.walkers.hold (see the module doc)."""
+    w = ((tc or {}).get("traffic") or {}).get("walkers") or {}
+    want = w.get("hold", "auto")
+    if want in (None, False, "none", "off", []):
+        return set()
+    if isinstance(want, (list, tuple, set)):
+        return {str(x) for x in want}
+    return set(holds_from_file())
+
+
+def is_held(bp_id, held=None):
+    held = _hold if held is None else held
+    if held is None:
+        held = set(holds_from_file())
+    bid = str(bp_id)
+    return bid in held or bid.rsplit(".", 1)[-1] in held
+
+
+def allowed(bps, held=None):
+    """The walker blueprints of bps that are not held (see the module doc); all of them when every one is held."""
+    bps = list(bps)
+    ok = [b for b in bps if not is_held(getattr(b, "id", b), held)]
+    return ok or bps
+
+
+def library_walkers(lib):
+    """[{id, age, gender, wheelchair}] of the walker blueprints a server offers (held ones left out)."""
     out = []
-    skip = {str(x) for x in exclude or ()}
-    for bp in sorted(lib.filter("walker.pedestrian.*"), key=lambda b: b.id):
-        if bp.id in skip or bp.id.split(".")[-1] in skip:
-            continue
+    for bp in allowed(sorted(lib.filter("walker.pedestrian.*"), key=lambda b: b.id)):
         out.append({"id": bp.id, "age": _attr(bp, "age").lower(), "gender": _attr(bp, "gender").lower(),
                     "wheelchair": _attr(bp, "can_use_wheelchair").lower() == "true"})
     return out
@@ -318,7 +357,7 @@ def entries_for(walkers, rows=None):
         out.append({"id": w["id"], "group": r["group"], "also": tuple(r.get("also_reads_as") or ()),
                     "weight": float(r.get("crowd_weight", 1.0)), "child": child, "wheelchair": wheel,
                     "presentation": r.get("presentation") or w["gender"], "clothing": r.get("clothing", ""),
-                    "special": r.get("special", "")})
+                    "special": r.get("special", ""), "mesh": r.get("mesh") or w["id"]})
     return out, version, untagged
 
 
@@ -362,21 +401,36 @@ class Looks:
                self.street["residents"]) or self.street["mix"]
         return rng.choices(GROUPS, weights=[mix[g] for g in GROUPS])[0]
 
-    def choose(self, group, child=False, wheelchair=False, rng=None):
+    def choose(self, group, child=False, wheelchair=False, rng=None, avoid=()):
         """A blueprint id for a walker of this group (None: no child / wheelchair walker of it exists). An adult of a
-        group no walker can pass for falls back to mixed_unclear, then to any adult."""
+        group no walker can pass for falls back to mixed_unclear, then to any adult. avoid: blueprint ids (or
+        meshes) of the walkers next to this one: another of the group's walkers when there is one (no identical
+        clones side by side: four of the same man at a Shibuya kerb, 2026-11-29)."""
         rng = rng or self.rng
+
+        def fresh(cands, key=lambda c: c):
+            if not avoid:
+                return cands
+            got = [c for c in cands if key(c)["id"] not in avoid and key(c).get("mesh") not in avoid]
+            return got or [c for c in cands if key(c)["id"] not in avoid] or cands
         if self.street.get("mix") is None:            # uniform
-            pool = [e for e in self.entries if e["child"] == child and (not wheelchair or e["wheelchair"])]
+            pool = fresh([e for e in self.entries if e["child"] == child and (not wheelchair or e["wheelchair"])])
             return rng.choice(pool)["id"] if pool else None
-        c = self.candidates(group, child, wheelchair)
+        c = fresh(self.candidates(group, child, wheelchair), key=lambda c: c[0])
         if c:
             return self._draw(c, rng)["id"]
         if child or wheelchair:
             return None
         self.gaps["group"][group] = self.gaps["group"].get(group, 0) + 1
         c = self.candidates("mixed_unclear") or [(e, e["weight"]) for e in self.entries if not e["child"]]
+        c = fresh(c, key=lambda c: c[0])
         return self._draw(c, rng)["id"] if c else None
+
+    def mesh_of(self, bp_id):
+        for e in self.entries:
+            if e["id"] == bp_id:
+                return e.get("mesh")
+        return None
 
     # plans --------------------------------------------------------------------------------------------------------
     def dress(self, walkers):
@@ -385,11 +439,14 @@ class Looks:
         a walker, else walks as an adult / on foot. Plans with another explicit "bp" are left alone."""
         v = float(self.street.get("visitor_share") or 0.0)
         same = float(self.cfg["family_same_group"])
+        unit = {}               # leader index -> the blueprints (and meshes) of its group: no clones in a group
         for i, w in enumerate(walkers):
             if w.get("bp") and not (w.get("child") or w.get("wheelchair")):
                 continue
             f = w.get("follow")
             lead = walkers[f[0]] if f is not None and 0 <= f[0] < len(walkers) and f[0] != i else None
+            key = f[0] if lead is not None else i
+            avoid = unit.setdefault(key, set())
             if lead is not None and lead.get("look"):
                 visitor = bool(lead.get("visitor"))
                 group = lead["look"] if self.rng.random() < same else self.draw_group(visitor)
@@ -398,20 +455,22 @@ class Looks:
                 group = self.draw_group(visitor)
             bp = None
             if w.get("child"):
-                bp = self.choose(group, child=True)
+                bp = self.choose(group, child=True, avoid=avoid)
                 if bp is None:
                     self.gaps["child"] += 1
                     w["child"] = False
                     if w.get("follow") and lead is not None:      # back to an adult's place beside the leader
                         w["follow"] = (f[0], 0.75 if f[1] >= 0 else -0.75, max(0.0, f[2] - 0.2))
             if bp is None and w.get("wheelchair"):
-                bp = self.choose(group, wheelchair=True)
+                bp = self.choose(group, wheelchair=True, avoid=avoid)
                 if bp is None:
                     self.gaps["wheelchair"] += 1
                     w["wheelchair"] = False
                     w.pop("speed_factor", None)
             if bp is None:
-                bp = self.choose(group)
+                bp = self.choose(group, avoid=avoid)
+            if bp:
+                avoid.update({bp, self.mesh_of(bp)} - {None})
             w["bp"], w["look"], w["visitor"] = bp, group, visitor
             self.picked.append(bp)
             self.drawn.append(group)
@@ -480,9 +539,13 @@ _bound = {}
 
 def setup(tc, mdir=None, log=_log):
     """Works out this trial's street mix (before the world is loaded); returns it, or None when looks are off."""
-    global _street, _cfg
+    global _street, _cfg, _hold
     _bound.clear()
     _cfg = settings(tc)
+    _hold = held_ids(tc)
+    if _hold:
+        log(f"walker looks: {len(_hold)} walker blueprints held (traffic.walkers.hold, data/walker_holds.json): "
+            + ", ".join(sorted(_hold)[:12]))
     if not _cfg.get("enabled", True):
         _street = None
         log("walker looks: off (every walker blueprint equally likely)")
@@ -511,9 +574,7 @@ def for_library(lib, seed=1, log=_log):
         return None
     key = "trial"
     if key not in _bound:
-        entries, version, untagged = entries_for(library_walkers(lib, _cfg.get("exclude") or ()))
-        if _cfg.get("exclude"):
-            log(f"walker looks: {len(_cfg['exclude'])} walker blueprints left out (traffic.walkers.looks.exclude)")
+        entries, version, untagged = entries_for(library_walkers(lib))
         if not entries:
             return None
         lk = Looks(entries, _street, _cfg, seed)
@@ -540,7 +601,7 @@ def choose_blueprint(lib, rng, bps=None, key=None, plan=None):
                 return lib.find(bid)
             except (RuntimeError, IndexError):
                 pass
-    bps = bps if bps is not None else sorted(lib.filter("walker.pedestrian.*"), key=lambda b: b.id)
+    bps = allowed(bps if bps is not None else sorted(lib.filter("walker.pedestrian.*"), key=lambda b: b.id))
     if key is not None:
         return bps[zlib.crc32(str(key).encode()) % len(bps)]
     return rng.choice(bps)

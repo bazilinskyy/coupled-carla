@@ -48,7 +48,7 @@ def main(argv=None):
     for log in a.logs:
         new.update(parse(Path(log).read_text(errors="replace")))
     spots.update(new)
-    data = {"about": "plate spots (cm, the body mesh's component space: x forward, z up; centre then outward normal) "
+    data = {"about": data.get("about") or "plate spots (cm, the body mesh's component space: x forward, z up; centre then outward normal) "
                      "of CARLA 1.0 vehicles without plate material, measured by the server (LicensePlates.cpp "
                      "BodySpots); tools/plate_spots.py", "spots": dict(sorted(spots.items()))}
     lines = [f" {json.dumps(bp)}: {json.dumps(sides, sort_keys=True)}" for bp, sides in data["spots"].items()]

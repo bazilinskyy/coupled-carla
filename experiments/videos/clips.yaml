@@ -11,10 +11,6 @@ defaults:
                exposure_compensation: -0.7, exposure_max_bright: 15}
   # soft daylight (the sun stands where it did at the clip's time); a clip's own weather replaces it
   weather: {cloudiness: 20, precipitation: 0, precipitation_deposits: 0, wetness: 0, wind_intensity: 10, fog_density: 0}
-  # the 12 imported Rocketbox walkers (CARLA 1.0 walker.pedestrian.0100-0111, pkg45) render their hair cards as dark
-  # blobs above the head (2026-11-28): left out of the clips until that is fixed (a clip's own `set` merges over this)
-  set: {traffic: {walkers: {looks: {exclude: ["0100", "0101", "0102", "0103", "0104", "0105", "0106", "0107", "0108",
-                                              "0109", "0110", "0111"]}}}}
 
 clips:
   - name: eindhoven_rush_hour

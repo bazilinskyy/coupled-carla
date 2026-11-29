@@ -317,7 +317,6 @@ DEFAULTS = {
                                      # false: any walker blueprint
                 "enabled": True, "place": "auto", "mix": None, "family_same_group": 0.9, "also_weight": 0.25,
                 "seed": None,
-                "exclude": [],       # walker blueprints never picked (ids or numbers, e.g. "0100")
             },
             "window": {              # the crowd where a driver sees it (coupledcarla/crowdwindow.py): walkers at
                                      # walkers_per_km along the drivers' routes, those left behind reappear ahead

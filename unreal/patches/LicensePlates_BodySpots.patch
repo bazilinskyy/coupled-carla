@@ -12,7 +12,7 @@ index 6a3bc11..cbb6a61 100644
      }
  
 diff --git a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/Vehicle/LicensePlates.cpp b/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/Vehicle/LicensePlates.cpp
-index bb888c7..be8ef35 100644
+index bb888c7..07106b9 100644
 --- a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/Vehicle/LicensePlates.cpp
 +++ b/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/Vehicle/LicensePlates.cpp
 @@ -121,7 +121,8 @@ namespace
@@ -43,7 +43,7 @@ index bb888c7..be8ef35 100644
          {
            continue;
          }
-@@ -251,6 +252,194 @@ namespace
+@@ -251,6 +252,221 @@ namespace
      return Spots;
    }
  
@@ -179,22 +179,49 @@ index bb888c7..be8ef35 100644
 +    return Spots;
 +  }
 +
-+  /// BodySpots of a body mesh, worked out once per mesh asset.
-+  TArray<FPlateSpot> BodySpotsOf(USkeletalMeshComponent *Body)
++  /// BodySpots of a vehicle, worked out once per vehicle class, in the body component's space: the body mesh's LOD 0
++  /// triangles when the body is drawn, plus those of every drawn static mesh part. A UE 5.8 parts vehicle (the
++  /// Tesla Model 3 of Util/VehicleAuthoring: an undrawn template rig, the body, trunk and bumpers as static meshes)
++  /// got no plate at all from the rig alone (coupled-carla, 2026-11-29).
++  TArray<FPlateSpot> BodySpotsOf(AActor &Actor, USkeletalMeshComponent *Body)
 +  {
-+    static TMap<TWeakObjectPtr<USkeletalMesh>, TArray<FPlateSpot>> Cache;
-+    USkeletalMesh *Asset = Body != nullptr ? Body->GetSkeletalMeshAsset() : nullptr;
-+    if (Asset == nullptr)
++    static TMap<TWeakObjectPtr<UClass>, TArray<FPlateSpot>> Cache;
++    if (Body == nullptr)
 +    {
 +      return {};
 +    }
-+    if (const TArray<FPlateSpot> *Found = Cache.Find(Asset))
++    UClass *Class = Actor.GetClass();
++    if (const TArray<FPlateSpot> *Found = Cache.Find(Class))
 +    {
 +      return *Found;
 +    }
 +    TArray<FVector> Corners;
-+    PlateTriangles(Body, -1, Corners);
-+    return Cache.Add(Asset, BodySpots(Corners));
++    if (Body->GetSkeletalMeshAsset() != nullptr && Body->IsVisible() && Body->bRenderInMainPass)
++    {
++      PlateTriangles(Body, -1, Corners);
++    }
++    const FTransform ToBody = Body->GetComponentTransform().Inverse();
++    TArray<UStaticMeshComponent *> Parts;
++    Actor.GetComponents(Parts);
++    int32 Drawn = 0;
++    for (UStaticMeshComponent *Part : Parts)
++    {
++      if (Part == nullptr || !Part->IsVisible() || !Part->bRenderInMainPass || Part->ComponentHasTag(TEXT("CoupledPlate")))
++      {
++        continue;
++      }
++      TArray<FVector> Local;
++      PlateTriangles(Part, -1, Local);
++      const FTransform PartToBody = Part->GetComponentTransform() * ToBody;
++      for (const FVector &P : Local)
++      {
++        Corners.Add(PartToBody.TransformPosition(P));
++      }
++      Drawn += Local.Num() > 0 ? 1 : 0;
++    }
++    UE_LOG(LogCarla, Log, TEXT("Licence plates: %s body spots from %d triangles (%d static mesh parts)"),
++           *Class->GetName(), Corners.Num() / 3, Drawn);
++    return Cache.Add(Class, BodySpots(Corners));
 +  }
 +
 +  /// Plate spots the client sent with the country ("ES;rear=x,y,z,nx,ny,nz;front=..."; cm, the body mesh's
@@ -238,7 +265,7 @@ index bb888c7..be8ef35 100644
    /// Mounts a plate of its real size (cm) in front of a vehicle's plate spot.
    void Mount(AActor &Actor, UMeshComponent *Parent, const FPlateSpot &Spot, const FVector2D &RealSize,
               UMaterialInterface *Material, UStaticMesh *Plane)
-@@ -285,9 +474,12 @@ bool FLicensePlates::IsPlateMaterial(const FString &MaterialName)
+@@ -285,9 +501,12 @@ bool FLicensePlates::IsPlateMaterial(const FString &MaterialName)
    return MaterialName.Contains(TEXT("LicensePlate")) || MaterialName.Contains(TEXT("License_Plate"));
  }
  
@@ -253,7 +280,7 @@ index bb888c7..be8ef35 100644
    if (Code.Len() < 2 || Code.Len() > 3)
    {
      return 0;
-@@ -357,6 +549,26 @@ int32 FLicensePlates::Apply(AActor &Actor, const FString &Country, uint32 Seed)
+@@ -357,6 +576,26 @@ int32 FLicensePlates::Apply(AActor &Actor, const FString &Country, uint32 Seed)
          Mesh->SetMaterial(i, Holder);
        }
      }
@@ -264,7 +291,7 @@ index bb888c7..be8ef35 100644
 +      const bool bSent = Spots.Num() > 0;
 +      if (!bSent)
 +      {
-+        Spots = BodySpotsOf(Body);
++        Spots = BodySpotsOf(Actor, Body);
 +      }
 +      FString Text;
 +      for (const FPlateSpot &Spot : Spots)

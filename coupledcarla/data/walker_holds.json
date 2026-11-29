@@ -1,0 +1,15 @@
+{"about": "Walker blueprints coupled-carla does not spawn for now (coupledcarla/walkerlooks.py: traffic.walkers.hold auto); remove an entry once every server in use has the fixed content, or set traffic.walkers.hold: none for a server that has it.",
+ "held": {
+  "walker.pedestrian.0100": "Rocketbox import (2026-11-28): hair cards rendered opaque (dark blobs) on the pkg45 content; fixed materials: tools/ue_walker_hair.py (2026-11-29), content bundle cc_walkers_content_2026-11-29",
+  "walker.pedestrian.0101": "CARLA's SK_AsiaM03_G3 registered 2026-11-28: held with the imported batch until seen rendered on fixed content",
+  "walker.pedestrian.0102": "Rocketbox import: hair cards (see 0100)",
+  "walker.pedestrian.0103": "Rocketbox import: hair cards (see 0100)",
+  "walker.pedestrian.0104": "Rocketbox import: hair cards (see 0100)",
+  "walker.pedestrian.0105": "Rocketbox import: hair cards (see 0100)",
+  "walker.pedestrian.0106": "Rocketbox import: hair cards (see 0100)",
+  "walker.pedestrian.0107": "Rocketbox import: hair cards (see 0100)",
+  "walker.pedestrian.0108": "Rocketbox import: hair cards (see 0100)",
+  "walker.pedestrian.0109": "Rocketbox import: hair cards (see 0100)",
+  "walker.pedestrian.0110": "Rocketbox import: hair cards (see 0100)",
+  "walker.pedestrian.0111": "Rocketbox import: hair cards (see 0100)"
+ }}

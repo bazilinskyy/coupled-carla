@@ -2,7 +2,7 @@
 film.py), clip QA fails a car that is underground, never moves or stands (clipcheck.py), chase cameras keep trees
 off their boom and follow a placed car without bouncing (film.py), the drone bot pans slowly (droneinput.py), every
 clip has a local time and the sun of its place's time zone (make_videos.py, realworld.py), left-hand twins get a
-left-hand SUMO net (mapbuild.py), walker blueprints can be left out (walkerlooks.py). No CARLA, no SUMO."""
+left-hand SUMO net (mapbuild.py). No CARLA, no SUMO."""
 import csv
 import json
 import math
@@ -16,7 +16,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
-from coupledcarla import clipcheck, egostart, film, mapbuild, realworld, walkerlooks  # noqa: E402
+from coupledcarla import clipcheck, egostart, film, mapbuild, realworld  # noqa: E402
 from coupledcarla import droneinput as di  # noqa: E402
 from coupledcarla import dronemodel as dm  # noqa: E402
 
@@ -323,22 +323,3 @@ def test_left_hand_opendrive_needs_a_left_hand_net(tmp_path):
     assert mapbuild.net_status(tmp_path)[0]
     (tmp_path / "map.xodr").write_text(xodr.replace(' rule="LHT"', ""))
     assert not mapbuild.xodr_lefthand(tmp_path / "map.xodr")
-
-
-# -- walker blueprints left out --------------------------------------------------------------------------------------
-
-def test_walker_blueprints_left_out():
-    class BP:
-        def __init__(self, i):
-            self.id = i
-            self.attributes = {}
-
-        def has_attribute(self, k):
-            return False
-
-    class Lib:
-        def filter(self, pat):
-            return [BP("walker.pedestrian.0001"), BP("walker.pedestrian.0100"), BP("walker.pedestrian.0105")]
-    ids = [w["id"] for w in walkerlooks.library_walkers(Lib(), exclude=["0100", "walker.pedestrian.0105"])]
-    assert ids == ["walker.pedestrian.0001"]
-    assert len(walkerlooks.library_walkers(Lib())) == 3
