@@ -22,7 +22,7 @@ def _old():
                       [0, 40.0, 10.0, 18.5, 0.0, 1.0, "tree"]],
             "prov": {"keys": [["register", "osm"], ["inferred", "shop_signs"]], "items": [0, 1, 0]},
             "counts": {"tree": 2, "facade": 1, "shop_signs": 1}, "lamp_night": [[2, 0, 0.0, 0.0, 0.0, 0.0]],
-            "snapped": {"level": "EhvCentre", "items": 2}, "tree_climate": {"coldest_month_c": 4.1}}
+            "snapped": {"level": "EhvCentre", "items": 2}, "tree_climate": {"coldest_month_c": 4.1, "palm_like": "none"}}
 
 
 def _new():
@@ -39,10 +39,11 @@ def _new():
 def test_stamp_and_what_an_unstamped_file_has():
     assert sf.have({"features": {"signage": 1}}) == {"signage": 1}
     old = _old()
-    assert sf.have(old) == {"signage": 0, "tree_climate": 1}
+    assert sf.have(old) == {"signage": 0, "tree_climate": 2}
+    assert sf.have(dict(old, tree_climate={"coldest_month_c": 4.1}))["tree_climate"] == 1   # before 29 Nov
     assert sf.have(_new())["signage"] == 1
     assert sf.have({"items": [], "counts": {"signage_fascia": 3}})["signage"] == 1     # built after d24c15d
-    assert sf.have({"items": []})["tree_climate"] == 1                                 # no trees to get wrong
+    assert sf.have({"items": []})["tree_climate"] == 2                                 # no trees to get wrong
     assert sf.have({"items": [[0, 0, 0, 0, 0, 1, "tree"]]})["tree_climate"] == 0
     assert set(sf.stamp()) == set(sf.FEATURES) and all(v >= 1 for v in sf.stamp().values())
     for k, f in sf.FEATURES.items():        # every entry says what it is and how to tell / fix it
@@ -58,7 +59,7 @@ def test_status_only_where_the_feature_applies(tmp_path):
     off = dict(TWIN["map"], scenery={"signage": False, "screens": False})
     assert sf.status(old, off, tmp_path) == []
     assert sf.status(dict(old, features=sf.stamp()), TWIN["map"], tmp_path) == []
-    older = dict(old, features={"signage": 0, "tree_climate": 1})
+    older = dict(old, features={"signage": 0, "tree_climate": 2})
     assert sf.status(older, TWIN["map"], tmp_path) == [("signage", 0, 1)]
     msg = sf.describe(sf.status(old, TWIN["map"], tmp_path), old)
     assert "lacks signage" in msg and "2026-11-28" in msg
@@ -135,16 +136,19 @@ def test_ensure_without_cached_data_warns_and_keeps_the_file(tmp_path):
 
 def test_ensure_fixes_the_tree_climate_in_place(tmp_path):
     L = "/Game/Carla/Static/Vegetation/00_LegacyAssets/Trees/"
-    data = {"version": 1, "catalog": "1.0", "meshes": [L + "SM_Pine01_M_E.SM_Pine01_M_E", TREE],
-            "items": [[0, 10.0, 20.0, 17.0, 90, 1.0, "tree"], [1, 50.0, 20.0, 17.1, 0, 1.0, "tree"]],
+    data = {"version": 1, "catalog": "1.0", "meshes": [L + "SM_Pine01_M_E.SM_Pine01_M_E", TREE,
+                                                     L + "SM_Beech01_A.SM_Beech01_A"],
+            "items": [[0, 10.0, 20.0, 17.0, 90, 1.0, "tree"], [1, 50.0, 20.0, 17.1, 0, 1.0, "tree"],
+                      [2, 70.0, 20.0, 17.2, 0, 1.0, "tree"]],
             "counts": {"signage_fascia": 1}}
     m = _map(tmp_path, data)
     msgs = []
     assert sf.ensure(TWIN, m, 1, msgs.append, lambda c, d: pytest.fail("no layer to rebuild")) == "updated"
     got = json.loads((m / "scenery.json").read_text())
     assert "SM_Pine01_" not in got["meshes"][got["items"][0][0]] and got["items"][0][1:5] == [10.0, 20.0, 17.0, 90]
-    assert got["tree_climate"]["coldest_month_c"] == 4.1 and got["features"]["tree_climate"] == 1
-    assert any("1 trees swapped" in s for s in msgs)
+    assert "SM_Beech01_A" not in got["meshes"][got["items"][2][0]]          # reads as a palm from a drone
+    assert got["tree_climate"]["coldest_month_c"] == 4.1 and got["features"]["tree_climate"] == 2
+    assert got["tree_climate"]["palm_like"] == "none" and any("2 trees swapped" in s for s in msgs)
 
 
 def test_no_network_inside_only():
