@@ -205,14 +205,31 @@ BOOM_RAISE_M = (1.5, 3.0)   # a camera blocked only by vehicles rises this much 
 BOOM_RAISE_S = 0.4          # ... smoothly (a spring with this time constant)
 
 
+BOOM_CATCH_S = 0.08      # a wall not seen coming: the boom catches up this fast ...
+BOOM_OVERSHOOT = 0.05    # ... and is never more than this share longer than what is clear now
+
+
+def boom_step(k, kv, now, soon, dt, release_s, in_s=BOOM_IN_S):
+    """The boom's share and its rate this tick: a critically damped spring toward the shorter of what is clear now
+    and soon (in over in_s, out over release_s; above what is clear now, toward it over BOOM_CATCH_S), at most
+    BOOM_OVERSHOOT longer than what is clear now. A spring: no kinks where it starts moving (the first version
+    pulled in with a first-order lag clamped to what was clear: 2-5 cm wobbles the clip QA flags)."""
+    if k is None:
+        return now, 0.0
+    if k > now + 1e-6:
+        target, tau = now, BOOM_CATCH_S
+    else:
+        target = min(now, soon)
+        tau = in_s if target < k else release_s
+    (k,), (kv,) = steady_step((k,), (kv,), (target,), (0.0,), dt, max(tau, dt))
+    if k > now + BOOM_OVERSHOOT:
+        k, kv = now + BOOM_OVERSHOOT, min(kv, 0.0)
+    return max(0.0, min(1.0, k)), kv
+
+
 def boom_glide(prev, now, soon, dt, release_s, in_s=BOOM_IN_S):
-    """The boom's share this tick: toward the shorter of what is clear now and soon, in over in_s and out over
-    release_s, and never longer than what is clear now (a wall that appears without warning: in at once)."""
-    want = min(now, soon)
-    if prev is None:
-        return now
-    k = prev + (want - prev) * smooth_weight(dt, in_s if want < prev else release_s)
-    return min(k, now)
+    """boom_step without its rate (a first step from rest); kept for callers and tests."""
+    return boom_step(prev, 0.0, now, soon, dt, release_s, in_s)[0]
 
 
 def offset_point(origin, yaw_deg, fwd, right, up):
@@ -708,7 +725,7 @@ class Rig:
                 soon = hit_share(apv, acam)[0]
         except (RuntimeError, AttributeError):      # an older server without cast_ray: as before
             return pos
-        self.boom = boom_glide(self.boom, now, soon, dt, release_s)
+        self.boom, self._boom_v = boom_step(self.boom, getattr(self, "_boom_v", 0.0), now, soon, dt, release_s)
         self.boom_hits = names
         k = self.boom
         f = self.film

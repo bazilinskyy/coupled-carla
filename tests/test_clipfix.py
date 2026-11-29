@@ -195,15 +195,17 @@ def test_dolly_offset_ends():
     assert f == pytest.approx(-8.5 * film.DOLLY_NEAR) and u == pytest.approx(film.DOLLY_LOW_M)
 
 
-def test_boom_glide_pulls_in_smoothly_when_seen_coming_and_at_once_when_not():
-    k = 1.0
+def test_boom_pulls_in_smoothly_when_seen_coming_and_fast_when_not():
+    k, kv = 1.0, 0.0
     seq = []
-    for _ in range(10):                     # a wall 0.6 s ahead: in smoothly, never past what is clear now
-        k = film.boom_glide(k, 1.0, 0.4, 0.02, 0.6)
+    for _ in range(40):                     # a wall 0.6 s ahead: in smoothly (a gentle start), never past what is clear
+        k, kv = film.boom_step(k, kv, 1.0, 0.4, 0.02, 0.6)
         seq.append(k)
-    assert 0.4 < seq[-1] < 1.0 and all(b <= a for a, b in zip(seq, seq[1:]))
-    assert film.boom_glide(0.9, 0.3, 0.3, 0.02, 0.6) == 0.3      # appeared without warning: in at once
-    assert film.boom_glide(None, 0.7, 0.2, 0.02, 0.6) == 0.7
+    steps = [a - b for a, b in zip([1.0] + seq, seq)]
+    assert 0.4 < seq[-1] < 0.6 and all(st >= -1e-9 for st in steps) and steps[0] < steps[8]
+    k, kv = film.boom_step(0.9, 0.0, 0.3, 0.3, 0.02, 0.6)      # appeared without warning: at most 5 % beyond
+    assert k <= 0.3 + film.BOOM_OVERSHOOT + 1e-9
+    assert film.boom_step(None, 0.0, 0.7, 0.2, 0.02, 0.6) == (0.7, 0.0)
 
 
 def test_follow_camera_measures_a_placed_cars_velocity():
