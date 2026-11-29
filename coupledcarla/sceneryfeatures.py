@@ -102,7 +102,7 @@ FEATURES = {
         "applies": _signage_applies, "infer": _signage_infer,
     },
     "parked_bikes": {
-        "version": 3,       # 3: a bike park's share of the map's bikes capped (the station's took them all) "since": "2026-11-29", "kind": "layer",
+        "version": 3, "since": "2026-11-29", "kind": "layer",   # 3: a bike park's share of the bikes capped
         "what": "parked bikes: OSM bike parks filled to their capacity, campus buildings' racks, every place by its "
                 "cycling (streetlife.parked_bikes; version 1: Dutch stands, facades and lamp posts only)",
         "sources": ("parked_bikes",), "replaces": (),
