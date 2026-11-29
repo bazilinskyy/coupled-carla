@@ -374,6 +374,16 @@ def test_interactions_ignore_queues_meeting_traffic_and_other_levels():
     assert any(d["why"] == "ttc" and d["classes"] == ("car", "walker") for _, _, d in got)
 
 
+def test_interactions_ignore_a_walker_shifting_its_feet_beside_a_standing_car():
+    # Shibuya 2026-11-29: the walker's root jumped 0.12 m in one tick ("13 km/h" from two samples) 0.3 m from a Mini
+    # waiting at the light; neither was moving
+    sizes = clipcheck_sizes()
+    step = _samples(lambda t: {"c": _row("car", "vehicle.mini.cooper", 0.0, 0.0),
+                               "w": _row("walker", "walker.pedestrian.0040", 1.5, 1.72 - (0.12 if t > 0.9 else 0.0)
+                                         - (0.04 if t > 0.94 else 0.0))})
+    assert not clipcheck.interactions(step, sizes, {"passenger": 2.3, "bicycle": 0.8})
+
+
 def clipcheck_sizes():
     from coupledcarla import drivers
     s = dict(drivers.sizes("1.0"))
