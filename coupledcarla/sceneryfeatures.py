@@ -66,11 +66,15 @@ def _signage_infer(data, sources):
 
 
 def _tree_infer(data, sources):
-    """1 when a file built before stamps records the tree climate (built or fixed since treeclimate.py), or has no
-    trees to get wrong."""
-    if data.get("tree_climate") is not None:
-        return 1
-    return 0 if any(isinstance(it, list) and len(it) > 6 and it[6] == "tree" for it in data.get("items") or ()) else 1
+    """The tree climate version of a file built before stamps: 2 when its record says the palm-like broadleaves are
+    out (built or fixed since 2026-11-29), 1 when it records the climate only, 0 when it does not; files with no trees
+    to get wrong are up to date."""
+    rec = data.get("tree_climate")
+    if rec is not None:
+        return 2 if isinstance(rec, dict) and rec.get("palm_like") == "none" else 1
+    if any(isinstance(it, list) and len(it) > 6 and it[6] == "tree" for it in data.get("items") or ()):
+        return 0
+    return FEATURES["tree_climate"]["version"]
 
 
 FEATURES = {
@@ -83,8 +87,9 @@ FEATURES = {
         "applies": _signage_applies, "infer": _signage_infer,
     },
     "tree_climate": {
-        "version": 1, "since": "2026-11-28", "kind": "in_place",
-        "what": "trees that fit the climate: no palms or umbrella pines where winters are cold (treeclimate.py)",
+        "version": 2, "since": "2026-11-28", "kind": "in_place",      # 2 (2026-11-29): no palm-like broadleaves
+        "what": "trees that fit the climate: no palms or umbrella pines where winters are cold, and no broadleaves "
+                "that read as palms from a drone (treeclimate.py)",
         "applies": lambda mc, sc, place: True, "infer": _tree_infer,
     },
 }
@@ -331,7 +336,7 @@ def fix_in_place(feature, data, mc, mdir, log=print):
         lat, lon = (bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2
         clim = treeclimate.for_place(lat, lon, Path(mdir) / "real" / "climate.json", fetch=False)
         n = treeclimate.fix_items(data, scenery.Catalog(data["catalog"]), clim)
-        data["tree_climate"] = clim.as_dict()
+        data["tree_climate"] = dict(clim.as_dict(), palm_like="none")
         return f"tree climate ({clim.coldest_c} C, {clim.source}): {n} trees swapped"
     raise ValueError(f"no in-place fix for {feature}")
 

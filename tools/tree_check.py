@@ -1,11 +1,12 @@
 """Check built maps' trees against the place's climate (coupledcarla/treeclimate.py): palms, umbrella pines and
-tropical trees where they do not grow.
+tropical trees where they do not grow, and the broadleaves that read as palms from a drone anywhere.
 
     python tools/tree_check.py maps/*                 # one line per map; exit 1 when a map breaks the rule
     python tools/tree_check.py maps/* --json out.json
 
 ``--fix`` swaps the offending trees in place, keeping each tree's spot, height (scale) and turn: an umbrella pine
-becomes one of the catalogue's other pines, a palm or tropical tree a small ornamental tree (the old file is kept as
+becomes one of the catalogue's other pines, a palm or tropical tree a small ornamental tree, a palm-like broadleaf
+another broadleaf of its height (the old file is kept as
 scenery.json.before-treeclimate). That keeps a twin's snapped heights; a full rebuild
 (``python -m coupledcarla.mapbuild <experiment> --scenery``) does the same through the scenery's own rules. The
 climate comes from real/climate.json (written by the scenery build), else the Open-Meteo archive, else the latitude
@@ -33,7 +34,7 @@ def check(mdir: Path, fetch: bool = True) -> dict:
     lat, lon = (bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2
     clim = treeclimate.for_place(lat, lon, mdir / "real" / "climate.json", fetch=fetch)
     names = [m.rsplit("/", 1)[-1].split(".")[0] for m in sc["meshes"]]
-    n = {"trees": 0, "palms": 0, "stone_pines": 0, "tropical": 0}
+    n = {"trees": 0, "palms": 0, "stone_pines": 0, "tropical": 0, "palm_like": 0}
     for it in sc["items"]:
         if not isinstance(it, list) or it[-1] != "tree":
             continue
@@ -42,8 +43,9 @@ def check(mdir: Path, fetch: bool = True) -> dict:
         n["palms"] += any(p in name for p in PALMS)
         n["stone_pines"] += name in treeclimate.STONE_PINES
         n["tropical"] += any(p in name for p in TROPICAL)
+        n["palm_like"] += treeclimate.is_palm_like(name)
     bad = (n["palms"] and not clim.palms) or (n["stone_pines"] and not clim.stone_pines) or \
-        (n["tropical"] and not clim.tropical)
+        (n["tropical"] and not clim.tropical) or n["palm_like"] > 0
     return {"map": mdir.name, "lat": round(lat, 3), "climate": clim.as_dict(), "counts": n, "ok": not bad,
             "rule_in_scenery": "tree_climate" in sc}
 
@@ -59,7 +61,10 @@ def fix(mdir: Path, clim) -> int:
         bak = mdir / "scenery.json.before-treeclimate"
         if not bak.exists():
             bak.write_text(p.read_text())
-        sc["tree_climate"] = clim.as_dict()
+        sc["tree_climate"] = dict(clim.as_dict(), palm_like="none")
+        if isinstance(sc.get("features"), dict):        # the stamp says so too (sceneryfeatures: no second fix)
+            from coupledcarla import sceneryfeatures
+            sc["features"]["tree_climate"] = sceneryfeatures.FEATURES["tree_climate"]["version"]
         p.write_text(json.dumps(sc, separators=(",", ":")))
     return changed
 
@@ -84,7 +89,7 @@ def main(argv=None) -> int:
         c, k = r["climate"], r["counts"]
         print(f"{'ok ' if r['ok'] else 'BAD'} {r['map']:28s} coldest {c['coldest_month_c']} C  palms {k['palms']:4d}"
               f" (allowed {c['palms']!s:5s})  umbrella pines {k['stone_pines']:4d} (allowed {c['stone_pines']!s:5s})"
-              f"  tropical {k['tropical']:3d}  of {k['trees']} trees")
+              f"  tropical {k['tropical']:3d}  palm-like {k['palm_like']:4d}  of {k['trees']} trees")
         if a.fix and not r["ok"]:
             clim = treeclimate.Climate(c["coldest_month_c"], r["lat"], c["source"])
             print(f"    fixed {fix(p, clim)} trees")
