@@ -2749,7 +2749,10 @@ wheelchair attribute values in the docs. So:
 **Held walkers.** `coupledcarla/data/walker_holds.json` lists walkers no trial spawns for now, with or without
 looks (`traffic.walkers.hold: auto`, the default): the twelve imported walkers below, whose first render on the pkg45
 content (2026-11-28) showed dark fuzzy blobs above every head. Set `traffic.walkers.hold: none` on a server whose
-content has the fixed walkers (or list ids to hold instead), and remove the entries once every server in use has it.
+content has the fixed walkers (or list ids to hold instead), and remove the entries once every server in use has it. The blobs were the donor blueprint's own groom (`BP_AfroG01_A_G3`'s
+afro puffs, kept by the duplicate in every `BP_CC_*`) plus opaque Rocketbox hair cards: `tools/ue_walker_hair.py`
+(an Unreal commandlet) removes such donor components and gives the cards a masked, two-sided material; the import
+(`ue_walker_export.py` register) now drops donor components itself.
 Crowds also avoid putting the same blueprint (or the same face) side by side: a group's members and the last six
 walkers given at a crossing corner differ when the place's group has another walker (`Looks.choose(avoid=...)`).
 
@@ -2760,7 +2763,7 @@ uses them wherever the blueprint library has them and does without elsewhere):
 | Id | Source | Group (tag) | Presentation, clothing |
 |---|---|---|---|
 | 0100 | Rocketbox Female_Adult_03 | east_asian | woman, casual |
-| 0101 | CARLA's unused `SK_AsiaM03_G3` | mixed_unclear (also East / South Asian; tagged from its textures, no render yet) | man, hi-vis vest (weight 0.3) |
+| 0101 | CARLA's unused `SK_AsiaM03_G3` | south_asian (also MENA, Latin American; bald, medium-brown skin in its first render, 2026-11-29) | man, hi-vis vest (weight 0.3) |
 | 0102 | Rocketbox Male_Adult_09 | east_asian | man, casual |
 | 0103 | Rocketbox Male_Adult_10 | east_asian | man, track jacket |
 | 0104 | Rocketbox Business_Male_02 | east_asian | man, suit |

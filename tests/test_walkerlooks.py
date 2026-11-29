@@ -328,7 +328,7 @@ def test_imported_walkers_join_the_stock_catalogue():
     entries, version, untagged = wl.entries_for(wl.library_walkers(lib))
     assert version == "1.0" and not untagged
     groups = Counter(e["group"] for e in entries if not e["child"])
-    assert groups["east_asian"] == 9 and groups["mena"] == 4 and groups["south_asian"] == 4
+    assert groups["east_asian"] == 9 and groups["mena"] == 4 and groups["south_asian"] == 5
     assert [e for e in entries if e["group"] == "mena" and e["child"]]          # a girl for MENA families
     lk = wl.Looks(entries, wl.street("tokyo_shibuya"), seed=2)
     lk.dress(_plans(3000))

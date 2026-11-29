@@ -101,7 +101,7 @@ carla,blueprint,carla_age,carla_gender,wheelchair,mesh,group,also_reads_as,skin_
 0.9.16,walker.pedestrian.0048,child,,,EuroG02,white,,1,child,female,casual,,1,= 1.0 0049
 0.9.16,walker.pedestrian.0049,child,,,EuroB02,mixed_unclear,latin_american;white;mena;south_asian,3,child,male,casual,,1,= 1.0 0050
 cc,walker.pedestrian.0100,adult,female,false,RB_Female_Adult_03,east_asian,latin_american,2,adult,female,casual,,1,Rocketbox Female_Adult_03 (MIT) re-skinned to CARLA GEN3; tools/import_walkers.py
-cc,walker.pedestrian.0101,adult,male,false,AsiaM03,mixed_unclear,east_asian;south_asian,3,adult,male,workwear,,0.3,CARLA's unused SK_AsiaM03_G3 mesh registered (GEN3); hi-vis safety vest; tagged from its textures only (no render yet)
+cc,walker.pedestrian.0101,adult,male,false,AsiaM03,south_asian,mena;latin_american;mixed_unclear,3,adult,male,workwear,,0.3,CARLA's unused SK_AsiaM03_G3 mesh registered (GEN3); hi-vis safety vest; bald, medium-brown skin; tagged from its first render (win5090 still 2026-11-29)
 cc,walker.pedestrian.0102,adult,male,false,RB_Male_Adult_09,east_asian,,2,adult,male,casual,,1,Rocketbox Male_Adult_09; ponytail
 cc,walker.pedestrian.0103,adult,male,false,RB_Male_Adult_10,east_asian,latin_american;mixed_unclear,2,adult,male,casual,,1,Rocketbox Male_Adult_10; track jacket
 cc,walker.pedestrian.0104,adult,male,false,RB_Business_Male_02,east_asian,,2,adult,male,business,,1,Rocketbox Business_Male_02; suit
