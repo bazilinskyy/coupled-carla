@@ -11,7 +11,8 @@ participant for station clips):
   overlap     two vehicle bodies overlap (oriented boxes from data/blueprint_sizes_*.json, shrunk by OVERLAP_SHRINK
               for boxes that are larger than the body; a bus's box with mirrors is capped at its body width) or a
               walker stands inside a vehicle
-  building    a vehicle inside a building footprint (buildings.json)
+  building    a vehicle inside a building footprint (twin_buildings.json with the twin's passages cut out, else
+              buildings.json; inbuildings.footprint_records)
   swerve      a participant's car, or a vehicle in view, with lateral acceleration beyond human driving
               (LAT_ACC m/s^2, from positions over 0.2 s at speed; a vehicle in view blocks from TRAFFIC_LAT_ACC) or a
               heading jump (HEADING_JUMP deg in 0.1 s)
@@ -141,11 +142,10 @@ def sumo_teleports(log_text):
 
 
 def load_buildings(path):
-    """[(xmin, ymin, xmax, ymax, polygon)] of buildings.json (CARLA x, y), [] when missing."""
-    try:
-        raw = json.loads(Path(path).read_text())
-    except (OSError, ValueError):
-        return []
+    """[(xmin, ymin, xmax, ymax, polygon)] of buildings.json (CARLA x, y), [] when missing; a twin's footprints
+    (twin_buildings.json) with the passages through them cut out (inbuildings.footprint_records)."""
+    from . import inbuildings
+    raw = inbuildings.footprint_records(path)
     out = []
     for b in raw:
         p = b.get("p") if isinstance(b, dict) else None
