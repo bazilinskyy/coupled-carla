@@ -2900,10 +2900,14 @@ the land use of the street the route runs on. Please cite CROWD when you use the
    route that go with the crowd's walkers at CROWD's bicycles per person x the cyclists' multiplier. Motor vehicles:
    the main roads inside a campus or pedestrian zone carry their class flow x the motor multiplier
    (counts.class_flows); SUMO's demand elsewhere is the city's.
-4. **Near the camera.** The crowd window plans its walkers along the route from 50 m behind to 300 m ahead and puts
-   new ones from 120 m ahead (was 200 m), just beyond what a film camera's picture holds (livingcity's frustum to
-   110 m), so the near field fills as the car drives; the bike window adds bikes wherever neither a participant nor
-   a film camera sees them (livingcity.hidden), from 20 m, on cycle tracks first.
+4. **Near the camera.** The crowd window plans its walkers along the route from 50 m behind to 300 m ahead. Its near
+   field (50 m behind to 120 m ahead, `traffic.walkers.window.near_m`) is filled first: when it holds fewer walkers
+   than its kerbs call for at the local density, walkers from farther away (out of every window, then far ahead in
+   one) are moved into it, but only to spots where neither a participant nor a film camera sees them (livingcity's
+   hidden(): the camera's frustum to 110 m, 45 m around participants), so they walk into the picture from beside or
+   behind it or round a corner instead of popping up. Other new walkers appear from 120 m ahead (was 200 m), just
+   beyond the picture. The bike window adds its bikes the same way, wherever nobody sees them, from 20 m, on cycle
+   tracks first. Before 2026-11-29 the TU/e clip had its campus crowd 180 m and more ahead of the car.
 
 ### Smooth traffic and clip QA
 
