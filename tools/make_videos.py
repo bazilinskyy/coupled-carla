@@ -604,8 +604,9 @@ def _run_clip(ctx, clip):
             lf = open(wd / f"station_{v['role']}.log", "w")
             stations.append((subprocess.Popen(sargv, cwd=ROOT, stdout=lf, stderr=subprocess.STDOUT,
                                               start_new_session=True), lf))
-    # (+ the film's wait for its vehicle to get onto its road, film.max_wait_s)
-    timeout = (float(clip["start_s"]) + float(clip["duration_s"]) + 30.0) * 12 + 900
+    # (+ the film's wait for its vehicle to get onto its road, film.max_wait_s); the busy Shibuya twin films at
+    # RTF 0.03-0.06 (420 walkers, the whole level and its far ring): x12 cut the scramble clip off after 40 min
+    timeout = ctx.args.timeout or (float(clip["start_s"]) + float(clip["duration_s"]) + 30.0) * 30 + 900
     try:
         host.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -831,6 +832,8 @@ def main(argv=None):
     ap.add_argument("--max-rss-gb", type=float, default=12.0)
     ap.add_argument("--min-free-gb", type=float, default=4.0)
     ap.add_argument("--no-watchdog", action="store_true")
+    ap.add_argument("--timeout", type=float, help="render: seconds before a trial is stopped (default: (start + "
+                                                  "duration + 30) x 30 + 900)")
     ap.add_argument("--need-free-gb", type=float, default=12.0,
                     help="wait for this much free memory before the runner starts CARLA (Linux; 0: do not wait)")
     ap.add_argument("--crf", type=int, help="encode/remux: override the clip's CRF")
