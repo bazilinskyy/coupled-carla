@@ -330,3 +330,60 @@ def test_left_hand_opendrive_needs_a_left_hand_net(tmp_path):
     assert mapbuild.net_status(tmp_path)[0]
     (tmp_path / "map.xodr").write_text(xodr.replace(' rule="LHT"', ""))
     assert not mapbuild.xodr_lefthand(tmp_path / "map.xodr")
+
+
+# -- interactions: near misses between road users ------------------------------------------------------------------
+
+def _row(kind, typ, x, y, yaw=0.0, z=16.0):
+    return {"kind": kind, "role": "", "type": typ, "x": x, "y": y, "z": z, "yaw": yaw}
+
+
+def _samples(fn, n=50, dt=0.04):
+    return [(round(k * dt, 2), fn(k * dt)) for k in range(n)]
+
+
+def test_interactions_flag_a_car_brushing_past_a_cyclist():
+    # a car at 8 m/s passing a cyclist at 4 m/s, bodies 0.2 m apart (centres 1.55 m: car 2.24 / 2 + bike 0.8 / 2)
+    s = _samples(lambda t: {"c": _row("car", "vehicle.ue4.bmw.grandtourer", -4 + 8 * t, 0.0),
+                            "b": _row("bike", "vehicle.gazelle.omafiets", 4 * t, 1.72)})
+    sizes = {**clipcheck_sizes()}
+    got = clipcheck.interactions(s, sizes, {"passenger": 2.3, "bicycle": 0.8})
+    assert got and all(d["why"] == "pass" and d["classes"] == ("bike", "car") for _, _, d in got)
+    assert min(d["gap"] for _, _, d in got) < 0.5
+    # the same pass 1.2 m apart is normal
+    s = _samples(lambda t: {"c": _row("car", "vehicle.ue4.bmw.grandtourer", -4 + 8 * t, 0.0),
+                            "b": _row("bike", "vehicle.gazelle.omafiets", 4 * t, 2.72)})
+    assert not clipcheck.interactions(s, sizes, {"passenger": 2.3, "bicycle": 0.8})
+
+
+def test_interactions_ignore_queues_meeting_traffic_and_other_levels():
+    sizes = clipcheck_sizes()
+    mw = {"passenger": 2.3, "bicycle": 0.8}
+    queue = _samples(lambda t: {"a": _row("car", "vehicle.kia.niro", 3 * t, 0.0),
+                                "b": _row("car", "vehicle.kia.niro", 3 * t - 6.0, 0.0)})
+    assert not clipcheck.interactions(queue, sizes, mw)
+    meet = _samples(lambda t: {"a": _row("car", "vehicle.kia.niro", -10 + 10 * t, 0.0),
+                               "b": _row("car", "vehicle.kia.niro", 10 - 10 * t, 3.2, yaw=180.0)})
+    assert not clipcheck.interactions(meet, sizes, mw)          # two lanes, 1.2 m between them, closing fast
+    over = _samples(lambda t: {"a": _row("car", "vehicle.kia.niro", -10 + 10 * t, 0.0),
+                               "b": _row("car", "vehicle.kia.niro", 10 - 10 * t, 0.0, yaw=180.0, z=24.0)})
+    assert not clipcheck.interactions(over, sizes, mw)          # an expressway above the street
+    head_on = _samples(lambda t: {"a": _row("car", "vehicle.kia.niro", -6 + 8 * t, 0.0),
+                                  "b": _row("walker", "walker.pedestrian.0001", 2.0, 0.5)}, n=30)
+    got = clipcheck.interactions(head_on, sizes, mw)
+    assert any(d["why"] == "ttc" and d["classes"] == ("car", "walker") for _, _, d in got)
+
+
+def clipcheck_sizes():
+    from coupledcarla import drivers
+    s = dict(drivers.sizes("1.0"))
+    s.update(drivers.sizes())
+    return s
+
+
+def test_bikes_are_wider_in_sumo_by_their_side_space():
+    from coupledcarla import drivers
+    a = drivers.size_attrs("vehicle.gazelle.omafiets", "bicycle")
+    w = float(a.split('width="')[1].split('"')[0])
+    body = min(clipcheck_sizes()["vehicle.gazelle.omafiets"]["width"], drivers.MAX_WIDTH["bicycle"])
+    assert abs(w - (body + 2 * drivers.BIKE_SIDE_M)) < 0.01

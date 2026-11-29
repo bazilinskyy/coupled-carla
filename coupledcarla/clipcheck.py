@@ -21,6 +21,12 @@ participant for station clips):
   sumo_collision  SUMO's own collision output
   jitter      the camera shakes: its pose minus a smooth fit over 7 frames (Savitzky-Golay, order 2) beyond
               JITTER_M in position or JITTER_DEG in yaw or pitch, at the clip's frame times
+  conflict    two road users in a real conflict (interactions()): a car, bus or bike passing another road user with
+              less body clearance than PASS_GAP for the pair at a relative speed over PASS_REL (a car brushing past a
+              cyclist, a bike past a walker), or closing in on it with a time to collision under TTC_MIN at under
+              TTC_GAP_M (the bodies moved on at their velocities touch: road users meeting in their own lanes close
+              in fast without a collision course); queues and slow passing (relative speed under PASS_REL) are normal. 2026-11-29: a SUMO car
+              merged past a cyclist at 30 km/h with 0.2 m to spare in the published twin_tue_campus clip
   ego         the filmed participant's car (the camera's target; station clips: the viewers' cars) is underground
               (more than UNDER_M below the vehicles and people around it, or below its own road height in the trial:
               the SUMO driver's hidden spawn 30 m down), never moves (under STILL_MIN_M in the window), stands still
@@ -60,7 +66,21 @@ JITTER_DEG = 0.15       # camera yaw / pitch residual (deg)
 # is the drone turning, not shaking, so drone cameras are held to 0.3 deg
 JITTER_DEG_DRONE = 0.3
 SG7 = (-2.0, 3.0, 6.0, 7.0, 6.0, 3.0, -2.0)            # Savitzky-Golay, 7 points, order 2 (/21)
-BLOCKING = ("overlap", "building", "jump", "teleport")    # sumo_collision: reported; what of it shows is an overlap
+BLOCKING = ("overlap", "building", "jump", "teleport", "conflict")    # sumo_collision: reported; what of it shows is an overlap
+# conflicts between road users (interactions): body clearance below PASS_GAP (m) for the pair of classes while they
+# pass at a relative speed over PASS_REL (m/s); or a time to collision under TTC_MIN (s) at a clearance under
+# TTC_GAP_M. The Dutch guidance for passing a cyclist at 30 km/h is about 1 m (CROW, Ontwerpwijzer fietsverkeer
+# 2016: 0.85-1.0 m at 30 km/h); drivers pass closer, and what looks wrong on screen is a pass of half a metre or less
+PASS_GAP = {("bike", "car"): 0.5, ("car", "walker"): 0.4, ("car", "car"): 0.3, ("bike", "walker"): 0.3,
+            ("bike", "bike"): 0.2}
+# ... past one of them standing (a bike passing a car queued at a light, a car past a walker waiting at the kerb)
+PASS_GAP_STANDING = {("bike", "car"): 0.15, ("car", "walker"): 0.25, ("car", "car"): 0.15, ("bike", "walker"): 0.15,
+                     ("bike", "bike"): 0.1}
+PASS_REL = 2.5
+TTC_MIN = 0.7
+TTC_GAP_M = 2.0
+CONFLICT_SAMPLE_S = 0.04
+LEVEL_DZ_M = 3.0         # road users further apart in height are on different levels
 UNDER_M = 5.0           # the ego this far below what is around it is underground
 STILL_MIN_M = 5.0       # the ego covering less than this in the window never moves
 STILL_SPEED = 0.3       # m/s from positions over 0.5 s: standing still
@@ -321,6 +341,94 @@ class Report:
                 "counts_in_window": counts, "metrics": self.metrics, "problems": self.problems}
 
 
+def road_class(row):
+    """car (cars, vans, lorries, buses, participants' and agents' cars), bike or walker for a frames.csv row."""
+    t = row["type"]
+    if t.startswith("walker."):
+        return "walker"
+    if row["kind"] == "bike" or any(k in t for k in ("gazelle", "omafiets", "bh.crossbike", "diamondback", "century",
+                                                    "bicycle", "bike")):
+        return "bike"
+    return "car"
+
+
+def interactions(samples, sizes, max_width, pass_gap=None, pass_rel=PASS_REL, ttc_min=TTC_MIN, ttc_gap=TTC_GAP_M):
+    """Conflicts between road users in frames.csv samples [(t, {id: row})] (rows with kind, type, x, y, yaw, z):
+    [(t, (id, id), detail)] with detail {"why": "pass" | "ttc", "classes", "gap", "rel", "ttc", "x", "y"}. Velocities
+    from the positions between samples (a car placed by the bridge reports none); bodies as oriented boxes (sizes,
+    else a class default), walkers as 0.25 m circles; hidden actors (below -10 m) left out."""
+    pass_gap = PASS_GAP if pass_gap is None else pass_gap
+    default = {"car": (4.5, 1.9), "bike": (1.8, 0.7)}
+    out = []
+    prev = {}
+    for t, rows in samples:
+        objs = {}
+        for aid, r in rows.items():
+            if r["z"] < -10.0 or not (r["type"].startswith("vehicle.") or r["type"].startswith("walker.")):
+                continue
+            cls = road_class(r)
+            if cls == "walker":
+                box = (r["x"], r["y"], 0.0, 0.25, 0.25)
+            else:
+                box = box_of(r, sizes, max_width)
+                if box is None:
+                    L, W = default[cls]
+                    box = (r["x"], r["y"], r["yaw"], L / 2.0, W / 2.0)
+            p = prev.get(aid)
+            v = ((r["x"] - p[1]) / (t - p[0]), (r["y"] - p[2]) / (t - p[0])) if p and t > p[0] else (0.0, 0.0)
+            objs[aid] = (cls, box, v, r["z"])
+        prev = {aid: (t, r["x"], r["y"]) for aid, r in rows.items()}
+        grid = {}
+        for aid, (_c, b, _v, _z) in objs.items():
+            grid.setdefault((int(b[0] // 10), int(b[1] // 10)), []).append(aid)
+        for aid, (ca, ba, va, za) in objs.items():
+            gx, gy = int(ba[0] // 10), int(ba[1] // 10)
+            for ox in (-1, 0, 1):
+                for oy in (-1, 0, 1):
+                    for bid in grid.get((gx + ox, gy + oy), ()):
+                        if str(bid) <= str(aid):
+                            continue
+                        cb, bb, vb, zb = objs[bid]
+                        if ca == "walker" and cb == "walker":
+                            continue
+                        if abs(za - zb) > LEVEL_DZ_M:
+                            continue            # one above the other (an expressway over the street, Shibuya)
+                        dx, dy = bb[0] - ba[0], bb[1] - ba[1]
+                        dist = math.hypot(dx, dy)
+                        if dist > 9.0:
+                            continue
+                        rvx, rvy = vb[0] - va[0], vb[1] - va[1]
+                        rel = math.hypot(rvx, rvy)
+                        if rel < 1.5:
+                            continue            # standing together, a queue, walking side by side
+                        gap = box_clearance(ba, bb)
+                        if gap <= 0.0:
+                            continue            # bodies overlapping: the overlap check's
+                        classes = tuple(sorted((ca, cb)))
+                        # time to collision: the bodies moved on at their velocities to their closest approach (two
+                        # cars meeting in their own lanes close in fast but pass each other: no collision course)
+                        ttc = None
+                        tc = -(dx * rvx + dy * rvy) / (rel * rel)
+                        if 0.0 < tc <= ttc_min and gap < ttc_gap:
+                            fa = (ba[0] + va[0] * tc, ba[1] + va[1] * tc) + tuple(ba[2:])
+                            fb = (bb[0] + vb[0] * tc, bb[1] + vb[1] * tc) + tuple(bb[2:])
+                            if box_clearance(fa, fb) <= 0.05:
+                                ttc = tc
+                        moving = min(math.hypot(*va), math.hypot(*vb)) >= 0.5
+                        limit = pass_gap.get(classes, 0.3) if moving else PASS_GAP_STANDING.get(classes, 0.15)
+                        why = None
+                        if ttc is not None:
+                            why = "ttc"
+                        elif gap < limit and rel >= pass_rel:
+                            why = "pass"
+                        if why:
+                            out.append((t, (aid, bid), {"why": why, "classes": classes, "gap": round(gap, 2),
+                                                        "rel": round(rel, 1), "ttc": None if ttc is None else
+                                                        round(ttc, 2), "x": (ba[0] + bb[0]) / 2,
+                                                        "y": (ba[1] + bb[1]) / 2}))
+    return out
+
+
 def ego_problems(series, t0, t1, around=None, z_road=None, max_still_share=MAX_STILL_SHARE, events=()):
     """[(check t, t_end, what)] for one filmed participant car: series [(t, row)] (rows with x, y, z); around(t) ->
     the heights of the other vehicles and people within 40 m at t (or []); z_road: its height when on its road in
@@ -368,7 +476,9 @@ def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=()
     buildings.json (default: maps/<name> next to the trial's repo); every: check bodies on every n-th tick."""
     from . import drivers
     trial = Path(trial)
-    sizes = sizes if sizes is not None else drivers.sizes()
+    if sizes is None:       # CARLA 1.0's blueprints too (ue4.bmw.grandtourer, kia.niro ...): before, a 1.0 clip's
+        sizes = dict(drivers.sizes("1.0"))     # vehicles had no box and their overlaps were never checked
+        sizes.update(drivers.sizes())
     rep = Report(t0, t1)
     cfg = {}
     try:
@@ -560,6 +670,22 @@ def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=()
         rep.add("jump", t, t, f"{r['kind']} {aid} ({r['type']}) {how} {POP_M:.0f} m or closer to the camera",
                 visible=visible(t, r["x"], r["y"]))
     rep.metrics["participants"] = parts
+
+    # conflicts between road users (near misses), sampled every CONFLICT_SAMPLE_S
+    k_s = max(1, int(round(CONFLICT_SAMPLE_S / step)))
+    samples = [(t, frames[t]) for i, t in enumerate(times) if i % k_s == 0]
+    conf = interactions(samples, sizes, drivers.MAX_WIDTH)
+    n_conf = 0
+    for t, t_e, key, d in _episodes(conf, 0.5, lambda d: -d["gap"]):
+        vis = visible(t, d["x"], d["y"])
+        ra, rb = frames[t].get(key[0]) or {}, frames[t].get(key[1]) or {}
+        what = (f"{ra.get('kind', '?')} {key[0]} ({ra.get('type', '?')}) and {rb.get('kind', '?')} {key[1]} "
+                f"({rb.get('type', '?')}): " + (f"passed with {d['gap']:.2f} m at {d['rel'] * 3.6:.0f} km/h relative"
+                                                 if d["why"] == "pass" else
+                                                 f"{d['ttc']:.2f} s to collision at {d['gap']:.2f} m, closing"))
+        rep.add("conflict", t, t_e, what, detail=d, visible=vis)
+        n_conf += t0 <= t <= t1
+    rep.metrics["conflicts_in_window"] = n_conf
 
     # the filmed participant's car: underground (the hidden spawn), never moving, standing still, off its road
     targets = set()

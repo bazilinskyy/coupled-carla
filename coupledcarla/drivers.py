@@ -30,6 +30,14 @@ EIDM vehicles in the Eindhoven rush hour).
   so SUMO's gaps are the gaps seen in CARLA; SUMO's defaults (car 5 m, bus 12 m, bike 1.6 m) overlapped the bodies of
   long CARLA cars in queues and left gaps behind short ones. A bus is at most 2.55 m wide (EU Directive 96/53/EC;
   the CARLA bus's box includes its mirrors).
+- a bike is BIKE_SIDE_M wider in SUMO on each side than its body: the space a cyclist keeps and a driver leaves when
+  passing. SUMO's sublane model lets a car pass a bike in the same lane, or merge beside it into one at a junction,
+  whenever the two bodies fit in the lane, minGapLat or not (2026-11-29, twin_tue_campus: a car merged past a cyclist
+  at 30 km/h with 0.2 m between them; SUMO-only, the TU/e net in 120 s: 170 car-bike near misses with less than
+  0.5 m at speed, minGapLat 1.0 for cars and bikes changed nothing, 5 with the wider bike). Dutch guidance for
+  passing a cyclist at 30 km/h is 0.85-1.0 m (CROW, Ontwerpwijzer fietsverkeer, 2016); 0.5 m a side keeps cars
+  behind a cyclist in a 3.5 m lane they share (a fietsstraat) and lets them pass on wider roads. The bike rides
+  BIKE_SIDE_M in from the lane's edge (latAlignment right), as cyclists keep off the kerb.
 """
 import json
 from functools import lru_cache
@@ -67,13 +75,19 @@ def sizes(version="0.9.16"):
         return {}
 
 
+BIKE_SIDE_M = 0.5
+
+
 def size_attrs(bp, vclass):
-    """length/width/height attributes of a SUMO vType for a CARLA blueprint ("" when the size is unknown)."""
+    """length/width/height attributes of a SUMO vType for a CARLA blueprint ("" when the size is unknown); a bike's
+    width with BIKE_SIDE_M on each side (see the module doc)."""
     bp = bp.split("#")[0]                          # a type's variant ("#taxi", "#red"): its blueprint's size
     s = sizes().get(bp) or sizes("1.0").get(bp)     # a CARLA 1.0 blueprint (fleet.py names them on 1.0 levels)
     if not s:
         return ""
     width = BODY_WIDTH.get(bp) or min(s["width"], MAX_WIDTH.get(vclass, s["width"]))
+    if vclass == "bicycle":
+        width += 2.0 * BIKE_SIDE_M
     return f'length="{s["length"]:.2f}" width="{width:.2f}" height="{s["height"]:.2f}"'
 
 
