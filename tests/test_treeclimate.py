@@ -49,6 +49,33 @@ def test_scenery_tree_family_uses_the_map_climate():
         scenery._CLIMATE[0] = keep
 
 
+def test_palm_like_broadleaves_are_left_out_and_swapped_everywhere():
+    # twin_drones over Eindhoven's station square (2026-11-29): SM_Beech01_A's dark crown on a bare trunk and the
+    # brown PlatanusBase01_A/B read as palms from a drone, in every climate
+    for clim in (EHV, BCN, None):
+        assert treeclimate.meshes("beech", ["SM_Beech01_A"], clim) == []
+        assert treeclimate.meshes("plane", ["SM_PlatanusBase01_A", "SM_PlatanusBase01_B", "SM_PlatanusBase01_C"],
+                                  clim) == ["SM_PlatanusBase01_C"]
+    cat = scenery.Catalog("1.0")
+    keep = scenery._CLIMATE[0]
+    try:
+        scenery._CLIMATE[0] = EHV
+        for k in range(20):
+            mesh, _ = scenery._tree(cat, "beech", 12.0, f"t{k}")
+            assert not treeclimate.is_palm_like(mesh)
+    finally:
+        scenery._CLIMATE[0] = keep
+    L = "/Game/Carla/Static/Vegetation/00_LegacyAssets/Trees/"
+    data = {"catalog": "1.0", "meshes": [L + "SM_Beech01_A.SM_Beech01_A", L + "SM_PlatanusBase01_B.SM_PlatanusBase01_B",
+                                         L + "SM_Oak01_L_A.SM_Oak01_L_A"],
+            "items": [[0, 1.0, 2.0, 3.0, 10, 1.0, "tree"], [1, 5.0, 2.0, 3.0, 20, 0.9, "tree"],
+                      [2, 9.0, 2.0, 3.0, 30, 1.0, "tree"]]}
+    assert treeclimate.fix_items(data, cat, BCN) == 2
+    names = [data["meshes"][it[0]].rsplit("/", 1)[-1].split(".")[0] for it in data["items"]]
+    assert not any(treeclimate.is_palm_like(n) for n in names) and names[2] == "SM_Oak01_L_A"
+    assert all(n.split("_")[1].rstrip("0123456789") not in ("Palm", "Pine", "Acer") for n in names)
+
+
 def test_tree_check_fix_swaps_in_place(tmp_path):
     import json
     import importlib.util

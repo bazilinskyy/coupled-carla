@@ -11,6 +11,9 @@ warms the camera up (auto exposure, Lumen) and saves JPEGs. Shots (``--shots``, 
     shibuya_plaza     the scramble from twin_shibuya_scramble's orbit start
     ehv_drone         twin_drones' views (the horizon, the hills, the station) and a top-down over the station
     ehv_cycle         twin_eindhoven 9 s and 13 s (the cycle paths)
+    ehv_follow        twin_eindhoven 4 s (paving corner) and 19.5 s (red over the junction)
+    ehv_horizon       twin_drones' horizon from 66 m and 417 m, clouds 20/0, ring objects on/off
+    tree_lineup       the Eindhoven twin's scenery trees side by side on the station's sand area (palm-like ones)
 
     python tools/look_stills.py --port 2000 --out OUT --shots ehv_drone,ehv_cycle [--profile CoupledReal]
 
@@ -242,6 +245,91 @@ class Shots:
         self.shoot("ehv_drone_station_down", carla.Transform(carla.Location(x=sx, y=sy, z=260.0),
                                                              carla.Rotation(pitch=-89.0, yaw=-90.0)), warm=80, fov=70)
 
+    def ehv_haze(self):
+        """The horizon from a drone under the runtime weather's height fog (fog_density, fog_distance, fog_falloff)."""
+        self.level("ehv")
+        poses = {"d14s": (-175.189, 286.608, 66.109, -11.76, -125.79), "c60": (0.0, 0.0, 77.3, -8.0, -90.0)}
+        for dens, dist, fall in ((0, 0, 0.2), (1, 2000, 0.2), (3, 2000, 0.2), (6, 2000, 0.2), (3, 500, 0.05),
+                                 (12, 3000, 0.1)):
+            self.world.set_weather(carla.WeatherParameters(cloudiness=20, sun_altitude_angle=45.0, sun_azimuth_angle=200.0,
+                                                           fog_density=dens, fog_distance=dist, fog_falloff=fall))
+            for k, (px, py, pz, pi, ya) in poses.items():
+                self.shoot(f"ehv_haze_{k}_d{dens}_s{dist}_f{fall}", carla.Transform(carla.Location(x=px, y=py, z=pz),
+                           carla.Rotation(pitch=pi, yaw=ya)), warm=40)
+
+    def ehv_horizon(self):
+        """What the dark strip at the horizon is: clouds on/off, the far ring shown/hidden (environment objects FR_*)."""
+        self.level("ehv")
+        ring = [o.id for o in self.world.get_environment_objects(carla.CityObjectLabel.Any) if "FR_" in o.name]
+        self.meta["ring_objects"] = len(ring)
+        poses = {"d14s": (-179.315, 280.930, 66.110, -11.84, -125.79), "c400": (0.0, 0.0, 417.3, -6.0, -90.0)}
+        for clouds in (20, 0):
+            for shown in (True, False):
+                self.world.set_weather(carla.WeatherParameters(cloudiness=clouds, sun_altitude_angle=45.0,
+                                                               sun_azimuth_angle=200.0))
+                if ring:
+                    self.world.enable_environment_objects(ring, shown)
+                for k, (px, py, pz, pi, ya) in poses.items():
+                    self.shoot(f"ehv_horizon_{k}_c{clouds}_ring{int(shown)}",
+                               carla.Transform(carla.Location(x=px, y=py, z=pz), carla.Rotation(pitch=pi, yaw=ya)), warm=40)
+        if ring:
+            self.world.enable_environment_objects(ring, True)
+
+    def tree_lineup(self):
+        """The Eindhoven twin's scenery trees side by side on the station's open sand area (names in stills.json, left
+        to right), seen from twin_drones' camera at 14 s and closer: which one reads as a palm."""
+        self.level("ehv")
+        names = ["SM_Beech01_A", "SM_PlatanusBase01_B", "SM_PlatanusBase01_A", "SM_WhiteAsh01_A", "SM_Ash01_A",
+                 "SM_Ash01_B", "SM_TreePine01_Lod1", "SM_TreePine02_Lod1", "SM_Oak01_L_A", "SM_Maple01_L_E",
+                 "SM_Sassafras01_C", "SM_QuercusRubra01_D", "SM_Wallnut01_A", "SM_Acer01_B"]
+        import json as _json
+        import math as _m
+        cat = _json.loads((Path("coupledcarla/data/meshes_1.0.json")).read_text())
+        paths = {}
+        for k, v in (cat.get("meshes") or cat).items():
+            nm = k.rsplit(".", 1)[-1].rsplit("/", 1)[-1]
+            if nm in names:
+                paths[nm] = v.get("path", k) if isinstance(v, dict) else k
+        lib = self.world.get_blueprint_library()
+        cam = (-179.315, 280.93, 66.11, -11.84, -125.79)          # twin_drones at 14 s
+        yaw = _m.radians(cam[4])
+        fx, fy, rx, ry = _m.cos(yaw), _m.sin(yaw), -_m.sin(yaw), _m.cos(yaw)
+        cx, cy = cam[0] + 160.0 * fx, cam[1] + 160.0 * fy            # the sand area, 160 m ahead
+        actors, placed = [], []
+        for i, nm in enumerate(names):
+            if nm not in paths:
+                continue
+            off = (i - (len(names) - 1) / 2.0) * 9.0
+            x, y = cx + off * rx, cy + off * ry
+            g = self.world.ground_projection(carla.Location(x=x, y=y, z=80.0), 200.0)
+            z = g.location.z if g is not None else 16.0
+            bp = lib.find("static.prop.mesh")
+            bp.set_attribute("mesh_path", paths[nm])
+            a = self.world.try_spawn_actor(bp, carla.Transform(carla.Location(x=x, y=y, z=z)))
+            if a is not None:
+                actors.append(a)
+                placed.append([nm, round(x, 1), round(y, 1), round(z, 2)])
+        self.meta["tree_lineup"] = placed
+        try:
+            self.shoot("tree_lineup_d14s", carla.Transform(carla.Location(x=cam[0], y=cam[1], z=cam[2]),
+                                                           carla.Rotation(pitch=cam[3], yaw=cam[4])), warm=40)
+            bx, by = cx - 70.0 * fx, cy - 70.0 * fy
+            self.shoot("tree_lineup_drone", carla.Transform(carla.Location(x=bx, y=by, z=45.0),
+                                                            carla.Rotation(pitch=-18.0, yaw=cam[4])), warm=30)
+            ex, ey = cx - 45.0 * fx, cy - 45.0 * fy
+            self.shoot("tree_lineup_eye", carla.Transform(carla.Location(x=ex, y=ey, z=18.0),
+                                                          carla.Rotation(pitch=6.0, yaw=cam[4])), warm=20, fov=100)
+        finally:
+            for a in actors:
+                a.destroy()
+
+    def ehv_follow(self):
+        """twin_eindhoven's chase camera at 4 s (the paving corner left of the road) and 19.5 s (the junction where the
+        red spilled over the carriageway)."""
+        self.level("ehv")
+        for t, (x, y, z, yaw) in (("4s", (290.3, 151.5, 15.9, 58.2)), ("19s", (403.6, 154.9, 15.9, -6.45))):
+            self.shoot(f"ehv_follow_{t}", chase(x, y, z, yaw, back=7.0, up=3.0, pitch=-12.0))
+
     def ehv_cycle(self):
         self.level("ehv")
         for t, (x, y, z, yaw) in (("9s", (289.228, 149.848, 16.126, 61.42)), ("13s", (310.682, 160.596, 15.936, 2.22))):
@@ -259,7 +347,7 @@ def main(argv=None):
     ap.add_argument("--old-profile", default="CoupledRealOld")
     a = ap.parse_args(argv)
     client = carla.Client("127.0.0.1", a.port)
-    client.set_timeout(120)
+    client.set_timeout(600)
     s = Shots(client, a.out, a.profile, a.old_profile)
     ok = True
     for shot in a.shots.split(","):
