@@ -2943,8 +2943,12 @@ the land use of the street the route runs on. Please cite CROWD when you use the
    | twin_eindhoven | urban (Kennedylaan and Parklaan are tertiary through streets) | 16 (16.3 x 1), 16.5 -> 18 | 11 (11.3 x 1), 4.5 -> 10.5 |
    | twin_salamanca | pedestrian_zone (2.5 km of pedestrian streets within 150 m) | 64 (21.4 x 3), 12 -> 93 | 1 (1.1 x 1), 0 -> 0 |
 
-   The campus's cyclists stay short of their target near the camera (the twin's net has three bike-only lanes there,
-   so most of its bikes ride the road among the cars); within the camera's whole 300 m picture there are 33 a minute.
+   The campus's cyclists stay short of their target near the camera. With the OSM cycle tracks in SUMO's net (above)
+   and the bike window's near field, TU/e's bikes ride the tracks beside De Zaale (on the ground: their height within
+   0.0 m of the car's, none appearing inside the camera's picture), but a 40 s window still counts 3-7.5 moving cyclists
+   a minute within 50 m (28.5 in the whole picture). CROWD's 28 a minute for a Dutch campus counts every tracked bicycle,
+   parked ones included (a campus has thousands in its racks); moving bikes alone at that rate past one camera would
+   take some 1,700 an hour on one path, a lecture-change peak rather than the hour's mean.
 
 ### Smooth traffic and clip QA
 
