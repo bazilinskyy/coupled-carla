@@ -1356,9 +1356,15 @@ direction at once, both diagonals included.
   of the junction's own) are green wherever the streams feeding them are and stay green after them until a car that
   entered on amber is through ("inner-clear"). Before the scramble's walk every approach is red for "box-clear"
   (the box's span plus a car at 6 m/s: 8 s at Shibuya) while the inner streams drive out; the walkers wait for it.
-  A vehicle whose exit beyond the box has no room for it stops at the entry stop line (`boxguard.py`; SUMO keeps a
-  junction clear only within one node). SUMO's time-to-teleport is 2.5 x the longest cycle (its 120 s put cars that
-  had waited that long into the box during the walk). `python tools/stage_check.py maps/<map>` lists conflicting
+  A vehicle whose exit beyond the box has no room for it and one more car beyond the crosswalk stops at the entry
+  stop line on its green (`boxguard.py`; SUMO keeps a junction clear only within one node, and 1465's own stop line
+  for the south approach lies on the crosswalk); a car at an entry stop line on red is held there (SUMO let a car
+  standing at its stop offset drive into the box on red after half a minute); nobody departs inside the box or on
+  an exit's first 12 m. SUMO's time-to-teleport is 2.5 x the longest cycle, and at a scramble net a vehicle that
+  waited too long is taken off instead (SUMO put such cars onto the next edge: into the box, during the walk).
+  SUMO alone (seed 43): vehicles standing in the box during the walks 4, 2 and 4 before (three walks, counted in the
+  crosswalks' hull), 0, 0, 0 and 1 now (four walks, by lane; the one: a car that entered behind a crawling exit
+  queue, 8 s on the exit's first metres). `python tools/stage_check.py maps/<map>` lists conflicting
   greens and box traps (a stream green into the middle of a junction whose way on is red) of the lights a trial
   would run; `python tools/box_check.py <trial> --map maps/<map> [--window A B]` the vehicles in the box during
   each walk and how the driver crossed it. Shibuya twin: 236 conflicting greens in 47 of 74 lights before, 0 now;
