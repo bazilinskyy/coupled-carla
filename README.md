@@ -2667,6 +2667,19 @@ python -m tools.ship_mesh build/ships                           # the ship meshe
   fall short of CROWD's bicycles per motor vehicle times the motor vehicles there, adds SUMO bikes on the bike lanes
   70-250 m ahead, out of every participant's and camera's sight, cycle tracks three times as often as shared lanes,
   each riding to a bike edge 300-1,500 m away; its bikes are taken off again 320 m from everyone (at most 40).
+- **The real cycle tracks** (`coupledcarla/cycletracks.py`, `map.cycle_tracks: auto`). A twin's net comes from its
+  OpenDRIVE, which has the roads but few of the paths beside them (TUeCampus: 3 lanes for bikes only, EhvCentre:
+  19), so SUMO's cyclists rode the carriageway. Every SUMO net build now adds OSM's cycle network as bike-only edges:
+  highway=cycleway and paths with bicycle=designated (both ways unless oneway), and tracks mapped on their road
+  (cycleway[:left|:right|:both]=track) as one-way edges half the road's width + 2.5 m beside it. An end within 14 m
+  of a junction whose roads let bikes through is joined to it, so tracks meet the roads at junctions and crossings
+  and SUMO's bikes and cars see each other there; netconvert keeps every existing connection of the net (TUeCampus:
+  1,096 of 1,096) and guesses the new edges' own. Heights come from the nearest road lane (a track runs beside its
+  road), so the bridge draws the bikes on the ground. TUeCampus: 297 tracks, 14.9 km, joined at 41 junctions; lanes
+  for bikes only 3 -> 484. A net built without them is rebuilt once at the next trial (its build stamp,
+  `net_source.json`). The Dutch BGT's cycle paths are surfaces (red asphalt in the scenery), not centre lines, so
+  they are not added; OSM maps the Dutch separate cycle paths as their own ways. The bike window and the cycling
+  demand (cycling.py's cycle infrastructure) use them like any lane for bikes only.
 - **Speed limits and driving style** (`coupledcarla/urbanspeeds.py`, `coupledcarla/speeds.py`). Where OSM gives a
   road no `maxspeed`, netconvert would use its rural defaults (100 km/h on trunk, primary and secondary roads, 80 on
   tertiary: 61 edges of Midtown Manhattan, 218 around Taipei Main Station, 189 in Cairo). The map build gives these
