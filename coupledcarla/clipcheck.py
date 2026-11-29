@@ -21,6 +21,12 @@ participant for station clips):
   sumo_collision  SUMO's own collision output
   jitter      the camera shakes: its pose minus a smooth fit over 7 frames (Savitzky-Golay, order 2) beyond
               JITTER_M in position or JITTER_DEG in yaw or pitch, at the clip's frame times
+  ego         the filmed participant's car (the camera's target; station clips: the viewers' cars) is underground
+              (more than UNDER_M below the vehicles and people around it, or below its own road height in the trial:
+              the SUMO driver's hidden spawn 30 m down), never moves (under STILL_MIN_M in the window), stands still
+              for more than max_still_share of the window (STILL_SPEED from its positions: a placed car reports no
+              velocity), or left its road (the runner's left_road, reset_to_lane, respawn events). 2026-11-29:
+              twin_eindhoven passed QA with its car 29 m under the road for the whole clip
 Metrics: the participants' max lateral acceleration and yaw rate in the window, the minimum clearance between a bus
 and another vehicle body, the camera jitter (RMS and max residual), counts per check.
 
@@ -55,6 +61,11 @@ JITTER_DEG = 0.15       # camera yaw / pitch residual (deg)
 JITTER_DEG_DRONE = 0.3
 SG7 = (-2.0, 3.0, 6.0, 7.0, 6.0, 3.0, -2.0)            # Savitzky-Golay, 7 points, order 2 (/21)
 BLOCKING = ("overlap", "building", "jump", "teleport")    # sumo_collision: reported; what of it shows is an overlap
+UNDER_M = 5.0           # the ego this far below what is around it is underground
+STILL_MIN_M = 5.0       # the ego covering less than this in the window never moves
+STILL_SPEED = 0.3       # m/s from positions over 0.5 s: standing still
+MAX_STILL_SHARE = 0.5   # standing still longer than this share of the window blocks (a clip of a car waiting at red)
+OFF_ROAD_EVENTS = ("left_road", "reset_to_lane", "respawn")
 
 
 # -- reading ----------------------------------------------------------------------------------------------------------
@@ -310,8 +321,46 @@ class Report:
                 "counts_in_window": counts, "metrics": self.metrics, "problems": self.problems}
 
 
+def ego_problems(series, t0, t1, around=None, z_road=None, max_still_share=MAX_STILL_SHARE, events=()):
+    """[(check t, t_end, what)] for one filmed participant car: series [(t, row)] (rows with x, y, z); around(t) ->
+    the heights of the other vehicles and people within 40 m at t (or []); z_road: its height when on its road in
+    the trial (the highest quarter of its logged heights), for when nobody is around; events [(t, name)] of its
+    runner events."""
+    s = [(t, r) for t, r in series if t0 - 1e-6 <= t <= t1 + 1e-6]
+    out = []
+    if not s:
+        return out
+    role = s[0][1].get("role") or s[0][1]["kind"]
+    under = []
+    for t, r in s:
+        zs = around(t) if around is not None else []
+        ref = sorted(zs)[len(zs) // 2] if len(zs) >= 2 else z_road
+        if ref is not None and r["z"] < ref - UNDER_M:
+            under.append((t, r["z"] - ref))
+    if under:
+        out.append((under[0][0], under[-1][0], f"{role}: underground ({-min(d for _, d in under):.0f} m below the road) "
+                                               f"for {len(under) / len(s) * (t1 - t0):.1f} s of the window"))
+    path = sum(math.hypot(b[1]["x"] - a[1]["x"], b[1]["y"] - a[1]["y"]) for a, b in zip(s, s[1:]))
+    if path < STILL_MIN_M:
+        out.append((s[0][0], s[-1][0], f"{role}: never moves ({path:.1f} m in the window)"))
+    else:
+        dt = (s[-1][0] - s[0][0]) / max(1, len(s) - 1) or 0.02
+        k = max(1, int(round(0.25 / dt)))
+        still = [s[i][0] for i in range(k, len(s) - k)
+                 if math.hypot(s[i + k][1]["x"] - s[i - k][1]["x"], s[i + k][1]["y"] - s[i - k][1]["y"])
+                 < STILL_SPEED * 2 * k * dt]
+        share = len(still) / max(1, len(s) - 2 * k)
+        if still and share > max_still_share:
+            out.append((still[0], still[-1], f"{role}: stands still for {share * (t1 - t0):.1f} s of the "
+                                             f"{t1 - t0:.0f} s window"))
+    for t, name in events:
+        if t0 <= t <= t1 and name in OFF_ROAD_EVENTS:
+            out.append((t, t, f"{role}: {name.replace('_', ' ')}"))
+    return out
+
+
 def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=(), sizes=None, every=2,
-                margin_s=1.0):
+                margin_s=1.0, max_still_share=MAX_STILL_SHARE):
     """The QA report (Report.as_dict()) of one trial's camera window t0..t1 (trial time).
 
     camera: the film camera's name (film/<camera>/camera.csv) or None (stations: viewers are the participants' roles
@@ -511,6 +560,37 @@ def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=()
         rep.add("jump", t, t, f"{r['kind']} {aid} ({r['type']}) {how} {POP_M:.0f} m or closer to the camera",
                 visible=visible(t, r["x"], r["y"]))
     rep.metrics["participants"] = parts
+
+    # the filmed participant's car: underground (the hidden spawn), never moving, standing still, off its road
+    targets = set()
+    for c in ([film["camera"]] if film.get("camera") else []) + list(film.get("cameras") or []):
+        if c.get("name", "main") == camera and c.get("kind") in ("follow", "attach") and c.get("target"):
+            targets.add(c["target"])
+    if camera is None:
+        targets |= set(viewers)
+    ev = {}
+    try:
+        with open(trial / "events.csv", newline="") as f:
+            for r in csv.DictReader(f, delimiter=";"):
+                if r["event"] in OFF_ROAD_EVENTS:
+                    ev.setdefault(str(r["actor_id"]), []).append((float(r["timestamp"]), r["event"]))
+    except (OSError, KeyError, ValueError):
+        pass
+    for aid, s_ in series.items():
+        r0 = s_[0][1]
+        if r0["kind"] != "participant" or not r0["type"].startswith("vehicle.") or r0["role"] not in targets:
+            continue
+        zs = sorted(r["z"] for _, r in s_)
+        z_road = zs[int(0.75 * (len(zs) - 1))] if zs else None
+
+        def around(t, aid=aid):
+            me = frames.get(t, {}).get(aid)
+            if me is None:
+                return []
+            return [r["z"] for o, r in frames[t].items() if o != aid and r["kind"] != "participant"
+                    and abs(r["x"] - me["x"]) < 40 and abs(r["y"] - me["y"]) < 40 and r["z"] > -1000]
+        for t, t_e, what in ego_problems(s_, t0, t1, around, z_road, max_still_share, ev.get(str(aid), ())):
+            rep.add("ego", t, t_e, what, visible=True, blocking=True)
 
     # SUMO: teleports and collisions
     ids = sumo_ids(trial / "events.csv")

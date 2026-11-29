@@ -173,6 +173,8 @@ def set_weather(world, sc, latlon=None, cache_dir=None, log=print):
             log(f"Open-Meteo failed ({err}); sun position only")
             rec, local, off = None, (when if when != "now" else None), None
         from datetime import datetime, timezone
+        if off is None and local is not None:      # no zone from Open-Meteo (offline): the place's own zone
+            off = realworld.local_offset(lat, lon, local)
         if off is not None:
             utc = local - timedelta(seconds=off)
         else:      # no time zone from Open-Meteo: solar time from the longitude
@@ -370,7 +372,10 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
         summary_net = mapbuild.ensure_net(tc, mdir, log)
         if summary_net != "ok":
             log(f"SUMO net: {summary_net}")
-    cfg_file = traffic.prepare(tc, mdir, out / "sumo", duration, log)
+    # a demo clip may start up to film.max_wait_s later (film.py: its vehicle not on its road yet): demand for that too
+    film_wait = float((tc.get("film") or {}).get("max_wait_s", 30.0)) if (tc.get("film") or {}).get("camera") or \
+        (tc.get("film") or {}).get("cameras") else 0.0
+    cfg_file = traffic.prepare(tc, mdir, out / "sumo", duration + film_wait, log)
     log("SUMO demand ready")
     parts = [Participant(p) for p in tc["participants"]]
     by_role = {p.role: p for p in parts}
@@ -753,6 +758,16 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             film = Film(fc, world, geo, out, log, names.get, step, queue, drone_world,
                         focus=focus_actors)
             film.hold(parts)
+            if scenery is not None:     # chase cameras keep their boom clear of the scenery's trees (film.py)
+                try:
+                    from .film import tree_shapes
+                    info = json.loads((Path(__file__).parent / "data" /
+                                       f"meshes_{'1.0' if compat.server_major(client) >= 1 else '0.9.16'}.json")
+                                      .read_text())["meshes"]
+                    film.set_trees(tree_shapes([it for cell in scenery.cells.values() for it in cell],
+                                               scenery.meshes, info))
+                except Exception as err:  # noqa: BLE001 - the cameras still film, without the tree check
+                    log(f"film: no tree list for the chase cameras ({type(err).__name__}: {err})")
         # cyclists where the drivers will see them, at the place's bikes per motor vehicle (bikewindow.py)
         bikewin = None
         try:
@@ -1113,7 +1128,8 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                 laps.reset()
                 prof.update(sync=0.0, log=0.0, ticks0=summary["ticks"])
                 next_status += 10.0
-            if t >= duration or tools.abort or any(getattr(p.input, "quit", False) for p in parts) or \
+            if t >= duration + (film.delay if film is not None else 0.0) or tools.abort or \
+                    any(getattr(p.input, "quit", False) for p in parts) or \
                     (drone_world is not None and drone_world.quit):
                 break
             for part in parts:            # recovery for host-local cars (the autopilot, or a human pressing R)
@@ -1197,6 +1213,12 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
         logger.event(t, snap.frame, "trial_end", "", json.dumps(summary))
         log(f"trial done: {summary}")
     finally:
+        # a clean-up that takes long says where it is (every thread's stack in the log; 2026-11-29: ~16 min after
+        # "trial done" on the Shibuya levels, SimulationSynchronization.close)
+        import faulthandler
+        import sys as _sys
+        faulthandler.dump_traceback_later(180, repeat=True, file=_sys.stderr)
+        t_close = time.time()
         tools.close(summary)
         look.ATTRIBUTION = None
         if photo is not None:
@@ -1242,14 +1264,18 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
         if view:
             view.destroy()
         if sync:
+            t_sync = time.time()
             try:
                 sync.close()
             except Exception as err:  # noqa: BLE001
                 log(f"bridge close: {err}")
+            log(f"bridge closed in {time.time() - t_sync:.1f} s")
         server.stop()
         if host_audio is not None:
             host_audio.close(summary)
         (out / "summary.json").write_text(json.dumps(summary, indent=2))
+        log(f"clean-up done in {time.time() - t_close:.1f} s")
+        faulthandler.cancel_dump_traceback_later()
         if tc["logging"].get("analyse", True) and (out / "frames.csv").exists():
             try:
                 rows = analysis.analyse_trial(out)
@@ -1388,6 +1414,8 @@ def main():
         if dashboard is not None:
             dashboard.update(state="session over")
             dashboard.close()
+        import faulthandler     # an exit that hangs (a thread that does not end) shows its stacks in the log
+        faulthandler.dump_traceback_later(120, repeat=True, file=sys.stderr)
 
 
 if __name__ == "__main__":
