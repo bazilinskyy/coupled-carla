@@ -11,6 +11,9 @@ warms the camera up (auto exposure, Lumen) and saves JPEGs. Shots (``--shots``, 
     shibuya_plaza     the scramble from twin_shibuya_scramble's orbit start
     ehv_drone         twin_drones' views (the horizon, the hills, the station) and a top-down over the station
     ehv_cycle         twin_eindhoven 9 s and 13 s (the cycle paths)
+    ehv_follow        twin_eindhoven 4 s (paving corner) and 19.5 s (red over the junction)
+    ehv_horizon       twin_drones' horizon from 66 m and 417 m, clouds 20/0, ring objects on/off
+    tree_lineup       the Eindhoven twin's scenery trees side by side on the station's sand area (palm-like ones)
 
     python tools/look_stills.py --port 2000 --out OUT --shots ehv_drone,ehv_cycle [--profile CoupledReal]
 
@@ -319,6 +322,13 @@ class Shots:
         finally:
             for a in actors:
                 a.destroy()
+
+    def ehv_follow(self):
+        """twin_eindhoven's chase camera at 4 s (the paving corner left of the road) and 19.5 s (the junction where the
+        red spilled over the carriageway)."""
+        self.level("ehv")
+        for t, (x, y, z, yaw) in (("4s", (290.3, 151.5, 15.9, 58.2)), ("19s", (403.6, 154.9, 15.9, -6.45))):
+            self.shoot(f"ehv_follow_{t}", chase(x, y, z, yaw, back=7.0, up=3.0, pitch=-12.0))
 
     def ehv_cycle(self):
         self.level("ehv")
