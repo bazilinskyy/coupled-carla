@@ -1,0 +1,36 @@
+{
+  "_comment": "Local road-user multipliers by place type (coupledcarla/landuse.py). CROWD (crowd_traffic.json, crowd_pedestrians.json) gives a city's road users per minute of dashcam footage; its segments carry no position, so they cannot say where in the city a camera is. These multipliers scale the city's rates to the street the route runs on, found from OpenStreetMap around it. They are assumptions in the order the cited studies report (more walking with retail, transit stations and mixed land use; university campuses closed to through traffic; residential streets quieter, arterials heavier, industrial estates with lorries), not measurements of the place: check a place's own counts where they exist. 'urban' (1.0) is CROWD's city mix itself (its footage is mostly of central city streets).",
+  "sources": {
+    "ewing_cervero_2010": "Ewing, R., & Cervero, R. (2010). Travel and the built environment: a meta-analysis. Journal of the American Planning Association, 76(3), 265-294: walking rises with land-use mix, intersection density, job access and nearness to transit.",
+    "schneider_2009": "Schneider, R. J., Arnold, L. S., & Ragland, D. R. (2009). Pilot model for estimating pedestrian intersection crossing volumes. Transportation Research Record, 2140, 13-26: crossing volumes rise with commercial retail and regional transit stations nearby.",
+    "kim_2023": "KiM Netherlands Institute for Transport Policy Analysis (2023). Fietsfeiten: nieuwe inzichten (Cycling facts): students and young adults cycle most; the bicycle is the main mode to Dutch universities.",
+    "crow_2016": "CROW (2016). Ontwerpwijzer fietsverkeer (Design manual for bicycle traffic): campus and city-centre street profiles with cycle tracks and car-free cores."
+  },
+  "types": {
+    "campus": {"what": "a university or college campus (OSM amenity=university|college, landuse=education)",
+               "persons": 2.5, "bicycles": 2.5, "motor": 0.3, "buses": 1.0, "trucks": 0.5,
+               "why": "campus roads carry little through traffic; students walk between buildings and cycle (kim_2023, crow_2016)"},
+    "pedestrian_zone": {"what": "a pedestrian street or square (OSM highway=pedestrian, place=square)",
+                        "persons": 3.0, "bicycles": 1.0, "motor": 0.1, "buses": 0.5, "trucks": 0.3,
+                        "why": "car-free cores with shops (schneider_2009, crow_2016)"},
+    "station": {"what": "within 250 m of a railway or metro station (OSM railway=station, public_transport=station)",
+                "persons": 2.5, "bicycles": 1.5, "motor": 0.9, "buses": 2.0, "trucks": 0.6,
+                "why": "transit stations draw walkers and, in the Netherlands, cyclists to their bike parks (schneider_2009, ewing_cervero_2010, kim_2023)"},
+    "shopping": {"what": "a shopping street (OSM shop=* at 150 or more per km2 within 150 m, or landuse=retail)",
+                 "persons": 2.0, "bicycles": 1.2, "motor": 0.8, "buses": 1.0, "trucks": 1.0,
+                 "why": "retail frontage draws walkers (schneider_2009, ewing_cervero_2010)"},
+    "industrial": {"what": "an industrial estate (OSM landuse=industrial)",
+                   "persons": 0.3, "bicycles": 0.5, "motor": 0.9, "buses": 0.3, "trucks": 2.5,
+                   "why": "few walkers, deliveries and lorries (assumption)"},
+    "residential": {"what": "a residential street (OSM landuse=residential, no shops or station near)",
+                    "persons": 0.6, "bicycles": 0.8, "motor": 0.5, "buses": 0.5, "trucks": 0.5,
+                    "why": "quieter than the city's footage, which follows main streets (ewing_cervero_2010)"},
+    "arterial": {"what": "on a trunk, primary or secondary road away from the above",
+                 "persons": 0.5, "bicycles": 0.6, "motor": 1.4, "buses": 1.2, "trucks": 1.3,
+                 "why": "through traffic, few destinations at the kerb (assumption)"},
+    "urban": {"what": "anything else in a built-up area: CROWD's city mix as it is",
+              "persons": 1.0, "bicycles": 1.0, "motor": 1.0, "buses": 1.0, "trucks": 1.0, "why": "the reference"}
+  },
+  "priority": ["campus", "pedestrian_zone", "station", "shopping", "industrial", "residential", "arterial", "urban"],
+  "rules": {"radius_m": 150.0, "station_m": 250.0, "shops_per_km2": 150.0, "pedestrian_share": 0.3, "arterial_m": 30.0}
+}

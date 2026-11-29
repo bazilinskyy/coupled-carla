@@ -727,13 +727,15 @@ def osm_road_edges(map_dir, net, timeout=60):
     return out
 
 
-def class_flows(edges, day, hour, scale=1.0, classes=("primary", "secondary", "tertiary")):
+def class_flows(edges, day, hour, scale=1.0, classes=("primary", "secondary", "tertiary"), edge_scale=None):
     """{edge id: cars/h} where no road is counted: each primary, secondary or tertiary edge carries its class's median
     daily flow per lane (ADT_PER_LANE, from the counted maps) at the hour's share, x scale (the place's density).
     routeSampler then routes the cars so that the main roads carry them, as on the counted maps; random trips alone
     spread them evenly over every street of the box."""
     w = day_weight(day, hour) * scale
-    return {e["id"]: e["lanes"] * ADT_PER_LANE[e["cls"]] * w for e in edges if e.get("cls") in classes}
+    es = edge_scale or {}       # landuse.edge_scale: a campus's or pedestrian zone's own roads carry less
+    return {e["id"]: e["lanes"] * ADT_PER_LANE[e["cls"]] * w * es.get(e["id"], 1.0) for e in edges
+            if e.get("cls") in classes}
 
 
 def osm_names(path):
@@ -863,7 +865,7 @@ def _copy_vtypes(src, dst):
         Path(dst).write_text(d)
 
 
-def plan(cfg_traffic, map_dir, bbox, when, log=print, scale=1.0):
+def plan(cfg_traffic, map_dir, bbox, when, log=print, scale=1.0, local=None):
     """What traffic.prepare needs for the cars: (cars per hour, edge flows or None, edges, summary). scale: the
     place's density (crowdtraffic.py) on the road-network estimate and the class flows, not on measured counts."""
     from .transit import day_type
@@ -886,7 +888,18 @@ def plan(cfg_traffic, map_dir, bbox, when, log=print, scale=1.0):
         return per_hour, None, edges, None
     data = load(map_dir, bbox)
     if not data:
-        flows = class_flows(edges, day, hour, scale) if auto and cfg_traffic.get("class_flows", True) else {}
+        es = {}
+        if local:
+            try:
+                from . import landuse
+                es = landuse.edge_scale(edges, local, net)
+            except Exception as err:  # noqa: BLE001 - every main road at its class's flow
+                log(f"counts: campus/pedestrian-zone roads not scaled ({type(err).__name__}: {err})")
+        flows = class_flows(edges, day, hour, scale, edge_scale=es) if auto and cfg_traffic.get("class_flows", True) \
+            else {}
+        if es:
+            log(f"counts: {len(es)} main-road edges inside a campus or pedestrian zone at x{min(es.values()):g} "
+                f"of their class's flow")
         if flows:
             log(f"counts: none open here; the main roads carry their class's typical flow ({len(flows)} primary, "
                 f"secondary and tertiary edges, {sum(flows.values()) / max(1, len(flows)):.0f} cars/h each on "

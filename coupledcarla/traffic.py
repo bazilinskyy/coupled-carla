@@ -78,6 +78,19 @@ def prepare(cfg, map_dir, work, duration_s, log=print):
         except Exception as err:  # noqa: BLE001 - a refinement: the configured traffic without it
             log(f"traffic of the place: not used ({type(err).__name__}: {err})")
             ct = pv = None
+    lp = None      # the place type around the route (landuse.py): local multipliers of the city's rates
+    try:
+        from . import landuse
+        lp = landuse.plan(cfg, map_dir, bbox, log)
+        if lp:
+            f = lp["factors"]
+            cfg["traffic"]["_local"] = {"type": lp["type"], "factors": f, "evidence": lp["evidence"]}
+            cfg["traffic"].setdefault("walkers", {})["_local_persons"] = f["persons"]
+            log(f"place type: {lp['type']} ({lp['evidence']}; points {lp['votes']}): walkers x{f['persons']:g}, "
+                f"bikes x{f['bicycles']:g}, motor vehicles x{f['motor']:g} of the city's rates")
+    except Exception as err:  # noqa: BLE001 - offline: the city's rates
+        log(f"place type: not used ({type(err).__name__}: {err})")
+        lp = None
     major = fleet.carla_major()
     reg = fleet.registry(bbox) if tc.get("fleet", "auto") == "auto" else None
     if reg is None and pv is not None and tc.get("fleet", "auto") == "auto":
@@ -161,12 +174,18 @@ def prepare(cfg, map_dir, work, duration_s, log=print):
     try:   # measured counts and the road-network demand estimate (counts.py)
         from . import counts
         dens = ct["density"] if (ct is not None and cs.get("density", True)) else 1.0
-        cars_per_hour, flows, _, csum = counts.plan(tc, map_dir, bbox, when, log, scale=dens)
+        cars_per_hour, flows, _, csum = counts.plan(tc, map_dir, bbox, when, log, scale=dens, local=lp)
     except Exception as err:  # noqa: BLE001 - counts are a refinement: never fail the trial for them
         log(f"counts: not used ({type(err).__name__}: {err})")
         cars_per_hour = 2400 if cars_per_hour == "auto" else cars_per_hour
-    if ct is not None:      # the bike window keeps this ratio around the drivers (bikewindow.py)
-        cfg["traffic"]["_bikes_per_motor"] = round(ct["bikes_per_motor"], 4)
+    if ct is not None:      # the bike window keeps this ratio around the drivers (bikewindow.py), the place's
+        lf = (lp or {}).get("factors") or {"bicycles": 1.0, "motor": 1.0}
+        # the motor vehicles there already carry the place's motor factor (counts.class_flows), so x bikes only
+        cfg["traffic"]["_bikes_per_motor"] = round(ct["bikes_per_motor"] * lf["bicycles"], 4)
+        # and at least the bikes per km of route that go with the crowd's walkers per km of kerb (2 kerbs, crowdpeds'
+        # 14 walkers per km at the world's persons per minute) at CROWD's bicycles per person, x the place's bikes
+        wp = crowdtraffic.table()["world"]["per_min"]["persons"] or 17.2
+        cfg["traffic"]["_bikes_per_route_km"] = round(2 * 14.0 * ct["rates"]["bicycles"] / wp * lf["bicycles"], 2)
     if tc.get("bikes_per_hour") == "auto":     # CROWD's bicycles per motor vehicle of the place x the car stream
         bph = cars_per_hour * ct["bikes_per_motor"] * float(cs.get("bike_flow", 1.0)) if ct is not None else 1200
         cfg["traffic"]["bikes_per_hour"] = tc["bikes_per_hour"] = round(bph)
