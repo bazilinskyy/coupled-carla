@@ -12,7 +12,10 @@ keeps the result plausible for the climate:
 * **umbrella pines** only where the coldest month averages at least STONE_PINE_MIN_C (5 C: Mediterranean and Japanese
   pines); elsewhere a pine is one of the catalogue's spruce-like conifers (scenery.TREES / meshes10.TREES "pine"
   minus the umbrella ones);
-* **tropical** trees (figs, jacarandas: SM_Aporosa) only where it is at least TROPICAL_MIN_C (15 C).
+* **tropical** trees (figs, jacarandas: SM_Aporosa) only where it is at least TROPICAL_MIN_C (15 C);
+* **palm-like** broadleaves nowhere: CARLA 1.0's SM_Beech01_A (a near-black crown on a long bare trunk) and the brown,
+  sparse SM_PlatanusBase01_A/B read as palms from a drone in every climate (twin_drones over Eindhoven's station
+  square, 2026-11-29); a beech or plane becomes another broadleaf of its height (PlatanusBase01_C stays).
 
 The coldest month is the lowest monthly mean of ten years of daily mean temperature at the map's centre (Open-Meteo
 archive, ERA5; CC BY 4.0), cached in the map's real/climate.json. Without it (offline) a latitude rule stands in.
@@ -34,6 +37,15 @@ YEARS = ("2014-01-01", "2023-12-31")
 # SM_Pine01_*), which read as palms from a drone (Eindhoven's twin_drones clip, 2026-11-28; a side-by-side render on
 # win5090 showed SM_TreePine0N_Lod1 and SM_Pine02_* as spruce-like conifers: those stay everywhere)
 UMBRELLA_PINE = re.compile(r"^SM_Pine01_|^SM_Pine_[SML]_v\d")
+
+
+# Broadleaves that read as palms from above (module doc): left out of every family and swapped in built maps
+PALM_LIKE = re.compile(r"^SM_Beech01_A$|^SM_PlatanusBase01_[AB]$")
+BROADLEAF = ("oak", "maple", "plane", "ash", "sassafras")     # the families a palm-like broadleaf is swapped from
+
+
+def is_palm_like(name: str) -> bool:
+    return bool(PALM_LIKE.match(name or ""))
 
 
 def is_umbrella_pine(name: str) -> bool:
@@ -136,7 +148,9 @@ def family(fam, climate: Optional[Climate]):
 
 
 def meshes(fam: str, names, climate: Optional[Climate]):
-    """A family's meshes without the umbrella pines where they do not grow (all of them if nothing would be left)."""
+    """A family's meshes without the palm-like broadleaves (none left: [], the caller's fallback decides) and without
+    the umbrella pines where they do not grow (all of them if nothing would be left)."""
+    names = [m for m in names if not is_palm_like(m)]
     if climate is None or fam != "pine" or climate.stone_pines:
         return list(names)
     kept = [m for m in names if m not in STONE_PINES]
@@ -150,7 +164,7 @@ TROPICAL = ("Aporosa",)
 def fix_items(data: dict, cat, climate: Climate) -> int:
     """Swap the trees of a scenery.json dict (in place) that the climate rules out, keeping each tree's spot, height
     (scale) and turn: an umbrella pine becomes one of the catalogue's other pines, a palm or tropical tree a small
-    ornamental tree. cat: the file's scenery.Catalog. Returns how many changed (tools/tree_check.py --fix and
+    ornamental tree, a palm-like broadleaf (any climate) another broadleaf. cat: the file's scenery.Catalog. Returns how many changed (tools/tree_check.py --fix and
     sceneryfeatures' tree_climate)."""
     import zlib
     from . import scenery
@@ -161,6 +175,7 @@ def fix_items(data: dict, cat, climate: Climate) -> int:
         return [m for m in meshes(fam, trees.get(fam, ()), climate) if m in cat]
     pines = [m for m in allowed("pine") if m not in STONE_PINES] or allowed("cypress")
     small = allowed("ornamental") or allowed("maple")
+    broad = [m for f in BROADLEAF for m in allowed(f)]
     changed = 0
     for it in data["items"]:
         if not isinstance(it, list) or it[-1] != "tree":
@@ -169,9 +184,10 @@ def fix_items(data: dict, cat, climate: Climate) -> int:
         bad_pine = name in STONE_PINES and not climate.stone_pines
         bad_palm = any(k in name for k in PALMS) and not climate.palms
         bad_trop = any(k in name for k in TROPICAL) and not climate.tropical
-        if not (bad_pine or bad_palm or bad_trop):
+        bad_look = is_palm_like(name)
+        if not (bad_pine or bad_palm or bad_trop or bad_look):
             continue
-        pool = pines if bad_pine else small
+        pool = pines if bad_pine else broad if bad_look else small
         if not pool:
             continue
         h_old = cat.size(name)[2] * float(it[5])
