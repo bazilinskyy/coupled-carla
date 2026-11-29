@@ -532,7 +532,9 @@ clips:
     # midday at the place (JST): without a time the sun stayed where the level left it, low and orange (2026-11-29)
     time: "2026-09-22 12:30"
     set: {simulation: {camera_profile: CoupledReal}, traffic: {seed: 43}}
-    start_s: 72
+    # the all-pedestrian phase after the strict stages and the box-clear (2026-11-29): box-clear 72-80 s, the walk
+    # 82-117 s of the 127 s cycle; the window shows the last cars leaving, the wave from 82 s and 20 s of crossing
+    start_s: 77
     duration_s: 25
     # from the south-west round to the south (165-210 deg): further round, from ~228 deg, a crown in front of the
     # camera hid the middle of the crossing (refilm46, 2026-11-29)

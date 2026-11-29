@@ -517,16 +517,19 @@ def scramble_programme(prog, timing, cycle):
             "phases": [{**p, "minDur": None, "maxDur": None} for p in out]}
 
 
-def teleport_after(net_file, base=120, cycles=2.5):
-    """SUMO's time-to-teleport for a net: base, or cycles x its longest signal cycle when that is longer."""
-    longest = 0.0
+def teleport_after(net_file, base=120, cycles=2.5, with_scramble=False):
+    """SUMO's time-to-teleport for a net: base, or cycles x its longest signal cycle when that is longer; with
+    with_scramble also whether the net has a scramble light (pedsignals' scramble<k>)."""
+    longest, scramble = 0.0, False
     for _, el in ET.iterparse(str(net_file), events=("end",)):
         if el.tag == "tlLogic":
             longest = max(longest, sum(float(ph.get("duration") or 0) for ph in el.findall("phase")))
+            scramble = scramble or (el.get("id") or "").startswith("scramble")
             el.clear()
         elif el.tag in ("edge", "junction", "connection"):
             el.clear()
-    return int(max(base, round(cycles * longest)))
+    t = int(max(base, round(cycles * longest)))
+    return (t, scramble) if with_scramble else t
 
 
 def site_cycle(progs, timing):

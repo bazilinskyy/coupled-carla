@@ -1,7 +1,8 @@
 """Vehicles inside a scramble crossing's box while people walk, and how a driver crossed it, from a trial's logs.
 
-The box: the convex hull of the map's OSM scramble crossings (map.osm, or the twin's real/osm_crossings.json) around
-the junction (pedsignals.scramble_centres' clustering). The walk: each "scramble" phase of the junction's light in
+The box: the internal lanes of the scramble light's nodes, the edges inside it and the first EXIT_CLEAR_M of its exits
+(box_spec, from the trial's net; a vehicle waiting at an entry stop line, before the crosswalk, is not in it); the
+driver's pass uses the convex hull of the map's OSM scramble crossings (map.osm, or real/osm_crossings.json). The walk: each "scramble" phase of the junction's light in
 sumo/tls_states.xml (the all-red block, its last walk + flashing + clearance s). Vehicles: every SUMO vehicle of
 sumo/sumo_fcd.xml.gz (10 Hz, lat/lon). The driver: the participant rows of frames.csv (--role).
 
@@ -91,8 +92,43 @@ def walk_phases(tls_states, tls_prefix="scramble", timing=None, min_all_red=30.0
     return out
 
 
-def vehicles_in_box(fcd, box, phases):
-    """{phase index: {vehicle id: [first t, last t, n samples, min speed]}} of FCD vehicles in the box in a walk."""
+def box_spec(net_file):
+    """(nodes, inner edges, exit edges) of the scramble box of a trial's net (boxguard: the lights scramble<k>):
+    a vehicle is in the box on an internal lane of one of the nodes, on an inner edge, or within EXIT_CLEAR_M of an
+    exit's start; one waiting at an entry stop line (before the crosswalk, stoplines.py) is not."""
+    import sumolib
+    from coupledcarla import boxguard
+    net = sumolib.net.readNet(str(net_file), withInternal=True)
+    ids = [tl.getID() for tl in net.getTrafficLights() if tl.getID().startswith("scramble")]
+    if not ids:
+        return None
+    inner = boxguard.box_inner_edges(net, ids)
+    _entries, exits = boxguard.box_lanes(net, ids)
+    nodes = set()
+    for tl in net.getTrafficLights():
+        if tl.getID() in ids:
+            for in_lane, _o, _i in tl.getConnections():
+                nodes.add(in_lane.getEdge().getToNode().getID())
+    for e in inner:
+        nodes.add(net.getEdge(e).getToNode().getID())
+        nodes.add(net.getEdge(e).getFromNode().getID())
+    return nodes, set(inner), set(exits)
+
+
+def in_box(spec, lane, pos):
+    nodes, inner, exits = spec
+    if lane.startswith(":"):
+        return lane[1:].rsplit("_", 2)[0] in nodes
+    edge = lane.rsplit("_", 1)[0]
+    if edge in inner:
+        return True
+    from coupledcarla.boxguard import EXIT_CLEAR_M
+    return edge in exits and pos < EXIT_CLEAR_M
+
+
+def vehicles_in_box(fcd, box, phases, spec=None):
+    """{phase index: {vehicle id: [first t, last t, n samples, min speed]}} of FCD vehicles in the box in a walk
+    (spec: box_spec, by lane; else the hull box of (lon, lat))."""
     out = {i: {} for i in range(len(phases))}
     t = None
     with gzip.open(fcd) if str(fcd).endswith(".gz") else open(fcd, "rb") as f:
@@ -108,7 +144,8 @@ def vehicles_in_box(fcd, box, phases):
             k = next((i for i, (a, b) in enumerate(phases) if a <= t < b), None)
             if k is not None and el.get("x"):
                 x, y = float(el.get("x")), float(el.get("y"))
-                if inside(box, x, y):
+                if (in_box(spec, el.get("lane") or "", float(el.get("pos") or 0)) if spec is not None
+                        else inside(box, x, y)):
                     r = out[k].setdefault(el.get("id"), [t, t, 0, 1e9])
                     r[1], r[2], r[3] = t, r[2] + 1, min(r[3], float(el.get("speed", 0)))
     return out
@@ -155,7 +192,10 @@ def main(argv=None):
         print("no scramble crossing on this map")
         return 0
     phases = walk_phases(trial / "sumo" / "tls_states.xml")
-    inbox = vehicles_in_box(trial / "sumo" / "sumo_fcd.xml.gz", box, phases)
+    cfg = ET.parse(trial / "sumo" / "trial.sumocfg").find(".//net-file").get("value")
+    net_file = Path(cfg) if Path(cfg).is_absolute() else trial / "sumo" / cfg
+    spec = box_spec(net_file) if net_file.exists() else None
+    inbox = vehicles_in_box(trial / "sumo" / "sumo_fcd.xml.gz", box, phases, spec)
     res = {"walks": [], "driver": None}
     bad = False
     for i, (s, e) in enumerate(phases):
