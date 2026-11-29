@@ -73,8 +73,9 @@ def test_ensure_net_modes(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="--sumo-net"):
         mapbuild.ensure_net({"map": {"stale_net": "stop"}, "_path": "experiments/x.yaml"}, m, msgs.append)
     os.utime(m / "map.net.xml", (old, old))
-    assert mapbuild.ensure_net({"map": {}}, m, msgs.append) == "rebuilt" and calls == [m]
-    assert mapbuild.ensure_net({"map": {}}, m, msgs.append) == "ok"   # stamped by the rebuild
+    off = {"map": {"cycle_tracks": False}}            # the cycle tracks: their own test below
+    assert mapbuild.ensure_net(off, m, msgs.append) == "rebuilt" and calls == [m]
+    assert mapbuild.ensure_net(off, m, msgs.append) == "ok"   # stamped by the rebuild
 
 
 class _Lane:
@@ -128,5 +129,17 @@ def test_transit_lines_on_unknown_edges_are_left_out(tmp_path, monkeypatch):
 def test_a_stamped_net_with_a_geoid_stays_fresh(tmp_path):
     m = _map(tmp_path)
     mapbuild.stamp_net(m)                     # stamped while it still named the geoid grid
-    assert mapbuild.ensure_net({"map": {}}, m, lambda s: None) == "ok"
+    assert mapbuild.ensure_net({"map": {"cycle_tracks": False}}, m, lambda s: None) == "ok"
     assert "geoidgrids" not in (m / "map.net.xml").read_text() and mapbuild.net_status(m)[0]
+
+
+def test_a_net_without_the_cycle_tracks_is_rebuilt_once(tmp_path):
+    from coupledcarla import cycletracks
+    m = _map(tmp_path)
+    mapbuild.stamp_net(m)                                            # built before cycle tracks
+    assert mapbuild.net_status(m)[0] and not mapbuild.net_status(m, cycle_tracks=True)[0]
+    mapbuild.stamp_net(m, {"edges": 3, "joined": 1, "length_km": 0.4})
+    assert mapbuild.net_status(m, cycle_tracks=True)[0]
+    mapbuild.stamp_net(m, {})                                        # none in OSM here: not asked again
+    assert mapbuild.net_status(m, cycle_tracks=True)[0]
+    assert json.loads((m / mapbuild.NET_STAMP).read_text())["cycle_tracks"]["version"] == cycletracks.VERSION

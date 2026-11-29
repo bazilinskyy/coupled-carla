@@ -410,12 +410,16 @@ def _xodr_hash(out):
     return levelxodr.map_signature(out)["hash"]
 
 
-def stamp_net(out):
-    """Records which map.xodr (its signature: roads, lanes, geometry) map.net.xml was just built from."""
+def stamp_net(out, tracks=None):
+    """Records which map.xodr (its signature: roads, lanes, geometry) map.net.xml was just built from, and whether
+    the OSM cycle tracks were added (tracks: cycletracks.add's summary, {} when there were none to add)."""
     out = Path(out)
     try:
+        from . import cycletracks
         stamp = {"xodr_hash": _xodr_hash(out), "net_size": (out / "map.net.xml").stat().st_size,
                  "built": time.strftime("%Y-%m-%d %H:%M:%S")}
+        if tracks is not None:
+            stamp["cycle_tracks"] = {"version": cycletracks.VERSION, **tracks}
     except (OSError, ValueError) as err:
         log(f"net stamp not written ({err})")
         return None
@@ -423,7 +427,7 @@ def stamp_net(out):
     return stamp
 
 
-def net_status(out):
+def net_status(out, cycle_tracks=False):
     """(ok, why): whether map.net.xml was built from the map's current map.xodr. By the stamp sumo_net() writes
     (the OpenDRIVE's signature, not its date), else, for maps built before stamps, by file times: a net older than
     map.xodr was built from another OpenDRIVE (2026-11-28: wsl5090's twin maps had 24 Nov OpenDRIVE with 16-17 Nov
@@ -450,10 +454,16 @@ def net_status(out):
             return False, "map.net.xml was replaced after it was built"
         if xodr_lefthand(xodr) and not _lefthand(net):
             return False, "map.net.xml drives on the right, its left-hand map.xodr (rule=LHT) on the left"
+        if cycle_tracks:
+            from . import cycletracks
+            if (stamp.get("cycle_tracks") or {}).get("version") != cycletracks.VERSION:
+                return False, "map.net.xml has no OSM cycle tracks yet (cycletracks.py)"
         return True, "map.net.xml was built from this map.xodr"
     if xodr_lefthand(xodr) and not _lefthand(net):
         return False, "map.net.xml drives on the right, its left-hand map.xodr (rule=LHT) on the left"
     t_net, t_x = net.stat().st_mtime, xodr.stat().st_mtime
+    if cycle_tracks:
+        return False, "map.net.xml has no build stamp (and so no OSM cycle tracks)"
     if t_net + 1.0 < t_x:
         return False, (f"map.net.xml ({time.strftime('%Y-%m-%d %H:%M', time.localtime(t_net))}) is older than "
                        f"map.xodr ({time.strftime('%Y-%m-%d %H:%M', time.localtime(t_x))})")
@@ -466,7 +476,7 @@ def ensure_net(cfg, out, log=log):
     again, then on), "warn" (log and run on), "stop". Also strips geoid grids from the nets' PROJ strings.
     Returns "ok", "rebuilt" or "stale"."""
     out = Path(out)
-    ok, why = net_status(out)
+    ok, why = net_status(out, _cycle_tracks_wanted(out, cfg.get("map")))
     for f in ("map.net.xml", "geo.net.xml"):
         if strip_geoid_file(out / f):
             log(f"{f}: geoid grid removed from its projection (pyproj needs no vertical datum for x, y)")
@@ -516,7 +526,12 @@ def rebuild_net(cfg, out):
     return out
 
 
-def sumo_net(out, guess_tls=True, internal_junctions=False, smooth=True, drop_uturns=False):
+def _cycle_tracks_wanted(out, mc=None):
+    v = (mc or {}).get("cycle_tracks", "auto")
+    return v not in (False, None, "off", "false")
+
+
+def sumo_net(out, guess_tls=True, internal_junctions=False, smooth=True, drop_uturns=False, cycle_tracks=True):
     """OpenDRIVE -> map.net.xml with CARLA's road ids, by the vendored netconvert_carla.py (CARLA 1.0 does not ship
     it). The SUMO net never gets the sidewalks (see config.py); bus-only lanes (OpenDRIVE "restricted") are open to
     buses, taxis and emergency vehicles (bridge/util/data/*.typ.xml). No internal junctions unless internal_junctions
@@ -552,13 +567,24 @@ def sumo_net(out, guess_tls=True, internal_junctions=False, smooth=True, drop_ut
                                *(["--guess-tls"] if guess_tls else []), "--no-sidewalks",
                                *([f"--netconvert-args={' '.join(extra)}"] if extra else [])])
         log("OpenDRIVE -> CARLA-consistent SUMO net" + ("" if internal_junctions else " (no internal junctions)"))
+    tracks = None
+    if cycle_tracks:   # the real cycle tracks beside the roads, for bikes only (cycletracks.py)
+        try:
+            from . import cycletracks
+            meta = json.loads((out / "meta.json").read_text()) if (out / "meta.json").exists() else {}
+            bbox = meta.get("bbox") or (_bbox_of(out / "geo.net.xml") if (out / "geo.net.xml").exists() else None)
+            if bbox:
+                tracks = cycletracks.add(out, bbox, netconvert, extra, log) or {}
+        except Exception as err:  # noqa: BLE001 - the net without them: bikes on the roads' lanes
+            log(f"cycle tracks not added ({type(err).__name__}: {err})")
+            tracks = None
     if smooth:      # no sideways jumps or kinks in SUMO's paths, slower sharp turns and bends (netsmooth.py)
         try:
             netsmooth.smooth(out / "map.net.xml", extra, log, drop_uturns=drop_uturns)
         except Exception as err:  # noqa: BLE001 - the net as netconvert made it still drives
             log(f"net smoothing failed ({err}); map.net.xml as netconvert made it")
     strip_geoid_file(out / "map.net.xml")
-    stamp_net(out)
+    stamp_net(out, tracks)
 
 
 def build_transit(cfg, out, meta):

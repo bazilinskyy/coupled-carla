@@ -77,6 +77,8 @@ DEFAULTS = {
         "carla_level": None,         # load this CARLA level (by name) instead of generating an OpenDRIVE-only world
         "level_xodr": "stop",        # map.xodr is not the loaded level's own OpenDRIVE (levelxodr.py): "stop" the run,
                                      # or "warn" and run on (scenery, paving, parked cars may stand on other roads)
+        "cycle_tracks": "auto",      # OSM's cycle tracks added to SUMO's net as bike-only edges, joined to the roads at
+                                     # junctions (coupledcarla/cycletracks.py); false: bikes on the roads' lanes only
         "stale_net": "rebuild",      # map.net.xml not built from the map's map.xodr (mapbuild.net_status: build stamp,
                                      # else file times): "rebuild" it and transit.json before the trial, "warn", "stop"
         "stale_scenery": "rebuild",  # scenery.json built before one of the code's scenery features (sceneryfeatures.py:
@@ -268,6 +270,7 @@ DEFAULTS = {
                 "ahead_m": 250.0, "behind_m": 30.0, "band_m": 40.0,    # the place's bikes per motor vehicle
                 "radius_m": 150.0, "spawn_min_m": 70.0, "check_s": 2.0,   # (CROWD) x the motor vehicles there; "auto":
                 "max_bikes": 40, "drop_m": 320.0, "track_weight": 3.0,   # on when a participant drives
+                "near_m": 20.0, "field_m": 120.0, "per_km": "auto",      # the near field filled first, unseen
                 "ratio": "auto",
             },
             "weather": "auto",       # "auto": fewer cyclists in rain (the hour's and the 3 hours before, from the

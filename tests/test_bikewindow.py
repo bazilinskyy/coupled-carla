@@ -148,8 +148,8 @@ def test_a_failing_window_stops_quietly():
 def test_window_bikes_never_get_a_one_edge_route():
     """A bike whose lane has no way on is not added: SUMO took the TU/e take's off at the end of its 69 m one-edge
     route, 30 m in front of the car (2026-11-29)."""
-    lanes = [(f"e{i}_0", f"e{i}", 0, 60.0, 80.0 + 20.0 * i, 15.0, True) for i in range(8)] + \
-            [("far_0", "far", 0, 60.0, 900.0, 0.0, True)]
+    lanes = [(f"e{i}_0", f"e{i}", 0, 60.0, 80.0 + 20.0 * i, 15.0, True, 0.0) for i in range(8)] + \
+            [("far_0", "far", 0, 60.0, 900.0, 0.0, True, 0.0)]
     tr = FakeTraci()
 
     class Sim:
@@ -169,3 +169,21 @@ def test_window_bikes_never_get_a_one_edge_route():
         w.step(2.0 * k)
     assert tr.vehicles and all(len(v["route"]) >= 2 and v["route"][0] in ("e2", "e5") for v in tr.vehicles.values())
 
+
+def test_the_near_field_gets_bikes_riding_along_the_route_from_where_nobody_sees():
+    # lanes: along the route (yaw 0) behind and beside the car, one across it, one far ahead
+    lanes = [("a_0", "a", 0, 60.0, -30.0, 15.0, True, 0.0), ("b_0", "b", 0, 60.0, 10.0, 25.0, True, 2.0),
+             ("x_0", "x", 0, 60.0, -20.0, 20.0, True, 90.0), ("f_0", "f", 0, 60.0, 330.0, 10.0, True, 0.0)]
+    car = Actor(0.0, 0.0)
+    tr = FakeTraci()
+    cfg = bw.settings({"traffic": {"_bikes_per_motor": 0.2, "_bikes_per_route_km": 30.0, "bikes_per_hour": 900},
+                       "participants": [{}]})
+    hidden = lambda x, y: x < 5.0                                    # noqa: E731 - the camera looks along +x
+    w = bw.BikeWindow([{"actor": car, "route": lambda: [(0.0, 0.0), (500.0, 0.0)]}], lanes, cfg,
+                      {"vehicle.gazelle.omafiets": 1}, lambda: [], {}, lambda: {}, log=lambda m: None, seed=1,
+                      traci=tr, hidden=hidden)
+    w.step(0.0)
+    near = [v for v in tr.vehicles.values() if v["route"][0] in ("a", "b", "x")]
+    assert near and all(v["route"][0] == "a" for v in near)          # behind the camera, along the route
+    assert all(v["route"][-1] == "f" for v in near)                  # routed on along it, 250-450 m ahead
+    assert w.added_near == len(near) and w.summary()["added_near"] == len(near)

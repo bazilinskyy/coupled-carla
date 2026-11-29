@@ -1,0 +1,67 @@
+"""OSM cycle tracks as bike-only edges of SUMO's net (coupledcarla/cycletracks.py): the pure parts (no SUMO)."""
+import math
+
+import pytest
+
+from coupledcarla import cycletracks as C
+
+
+def xy(lat, lon):            # the tests use metres directly
+    return lon, lat
+
+
+def test_cycleways_and_road_side_tracks():
+    ways = [{"id": 1, "tags": {"highway": "cycleway"}, "geom": [[0, 0], [0, 100]]},
+            {"id": 2, "tags": {"highway": "cycleway", "oneway": "yes"}, "geom": [[10, 0], [10, 100]]},
+            {"id": 3, "tags": {"highway": "path", "bicycle": "designated"}, "geom": [[20, 0], [20, 100]]},
+            {"id": 4, "tags": {"highway": "footway"}, "geom": [[30, 0], [30, 100]]},
+            {"id": 5, "tags": {"highway": "secondary", "cycleway:both": "track", "lanes": "2"},
+             "geom": [[50, 0], [50, 100]]}]
+    lines = C.lines_of(ways, xy)
+    assert len(lines) == 5                                     # the plain footway is not one
+    (p1, two1), (p2, two2), (p3, two3) = lines[:3]
+    assert two1 and not two2 and two3
+    right, left = lines[3], lines[4]
+    d = 3.2 * 2 / 2 + 2.5
+    assert not right[1] and not left[1]
+    # the road runs along +x (lon 0 -> 100 at lat 50): right of it is -y, left is +y
+    assert right[0][0][1] == pytest.approx(50 - d) and left[0][-1][1] == pytest.approx(50 + d)
+    assert right[0][0][0] < right[0][-1][0] and left[0][0][0] > left[0][-1][0]   # right with, left against
+
+
+def test_offset_line_keeps_its_distance():
+    pts = [(0.0, 0.0), (100.0, 0.0), (100.0, 100.0)]
+    o = C.offset_line(pts, 3.0)
+    assert o[0] == pytest.approx((0.0, -3.0)) and o[-1] == pytest.approx((103.0, 100.0))
+
+
+def test_graph_splits_where_tracks_meet():
+    lines = [([(0.0, 0.0), (50.0, 0.0), (100.0, 0.0)], True), ([(50.0, 0.0), (50.0, 80.0)], False)]
+    nodes, edges = C.graph(lines)
+    assert len(nodes) == 4                                    # the two ends, the meeting point, the branch's end
+    assert len(edges) == 3
+    mid = [n for n, p in nodes.items() if p == (50.0, 0.0)][0]
+    assert sum(1 for a, b, _, _ in edges if mid in (a, b)) == 3
+    assert [two for _, _, pts, two in edges if len(pts) == 2 and pts[-1] == (50.0, 80.0)] == [False]
+
+
+def test_plain_joins_ends_to_junctions_and_takes_lane_heights():
+    nodes = {"cyc_n0": (0.0, 0.0), "cyc_n1": (100.0, 0.0)}
+    edges = [("cyc_n0", "cyc_n1", [(0.0, 0.0), (50.0, 0.0), (100.0, 0.0)], True)]
+    junctions = {"J1": (105.0, 3.0, 16.4)}                    # 5.8 m from the track's east end
+    lanes = [(0.0, 4.0, 15.9), (50.0, 4.0, 16.1), (100.0, 4.0, 16.3)]
+    nod, edg, s = C.plain(nodes, edges, junctions, lanes)
+    assert 'id="cyc_n0"' in nod and 'id="cyc_n1"' not in nod  # joined to J1
+    assert 'from="cyc_n0" to="J1"' in edg and 'from="J1" to="cyc_n0"' in edg   # both directions
+    assert 'allow="bicycle"' in edg and ",16.10" in edg and 'z="15.90"' in nod
+    assert s == {"edges": 1, "joined": 1, "length_km": 0.1}
+    far = {"J9": (200.0, 200.0, 20.0)}                        # 220-280 m away: not joined, its height
+    nod2, edg2, s2 = C.plain(nodes, edges, far, [])
+    assert s2["joined"] == 0 and 'z="20.00"' in nod2          # no lane near: the nearest junction's height
+
+
+def test_road_width():
+    assert C.road_width({"width": "7.5"}) == 7.5
+    assert C.road_width({"lanes": "3"}) == pytest.approx(9.6)
+    assert C.road_width({"oneway": "yes"}) == pytest.approx(3.2)
+    assert C.road_width({}) == pytest.approx(6.4)
