@@ -9,6 +9,11 @@ a station building in the Shibuya twin). This reads only the logs, so it runs an
   clearance cut (carla-digitaltwins tools/road_clearance.py writes <Name>.buildings.json next to the twin's
   OpenDRIVE; mapbuild copies it here), so a lane that runs through a passage cut into a building does not count;
   otherwise maps/<name>/buildings.json (the OSM / city-model footprints of the map).
+  A road through a building that the twin builds after that cut (carla-digitaltwins tools/landmarks.py: De Zaale's
+  passage under Atlas, TU/e) is still inside its footprint there, so footprint_records() cuts the lanes of the map's
+  OpenDRIVE (map.xodr, the level's own roads) out of a twin's footprints where they run through a building at its
+  street level (PASSAGE_DZ above its base): a twin's roads and sidewalks are clear of buildings by construction (the
+  clearance check fails a twin with a blocked lane sample), so a road through a footprint is a passage.
 
 A vehicle counts as inside when at least two corners of its body (blueprint box, shrunk by SHRINK_M on every side)
 are inside one footprint, a walker when its centre is. Each actor's stays inside are merged into episodes (time,
@@ -27,6 +32,11 @@ WALKER_IN_M = 0.2       # a walker counts only this far inside a footprint (one 
 GRID_M = 20.0
 GAP_S = 0.5             # stays closer than this in time are one episode
 DEFAULT_BOX = {"vehicle": (4.6, 1.9), "bus": (12.0, 2.55), "bike": (1.8, 0.7)}
+PASSAGE_DZ = (-2.0, 4.0)  # a lane this high above a footprint's base runs through its ground floor (not over or under)
+PASSAGE_STEP_M = 2.0
+PASSAGE_PIECE_M2 = 10.0  # a road runs through a footprint when cutting its lanes out leaves two pieces this large ...
+PASSAGE_THICK_M = 1.0    # ... and this thick (2 x area / perimeter), not a sliver along a facade
+_RECORDS = {}            # (path, mtime, xodr mtime) -> records
 
 
 def footprints_path(map_dir):
@@ -36,6 +46,99 @@ def footprints_path(map_dir):
         if (map_dir / name).exists():
             return map_dir / name
     return None
+
+
+def lane_strips(xodr, step=PASSAGE_STEP_M):
+    """[(ring, z)]: the map's carriageway and sidewalk lanes as quads `step` m long (CARLA x, y; z of the road's
+    elevation profile there)."""
+    from . import odroutline as od
+    types = od.CARRIAGEWAY | od.SIDEWALK
+    out = []
+    for road in od.parse(xodr)[0]:
+        for s0, s1, sides in road.sections:
+            ss = od._samples(s0, s1, step)
+            for sign, lanes in sides.items():
+                runs = od._runs(lanes, types) if lanes else []
+                if not runs:
+                    continue
+                borders = od._borders(road, s0, ss, sign, lanes)
+                refs = [road.ref(s) for s in ss]
+                zs = [road.z(s) for s in ss]
+                for a, b in runs:
+                    pts = []
+                    for (x, y, h), ts in zip(refs, borders):
+                        nx, ny = -math.sin(h), math.cos(h)
+                        pts.append(((x + nx * ts[a], -(y + ny * ts[a])), (x + nx * ts[b + 1], -(y + ny * ts[b + 1]))))
+                    for k in range(len(pts) - 1):
+                        if abs(borders[k][b + 1] - borders[k][a]) < 0.05 and \
+                                abs(borders[k + 1][b + 1] - borders[k + 1][a]) < 0.05:
+                            continue
+                        ring = [pts[k][0], pts[k + 1][0], pts[k + 1][1], pts[k][1]]
+                        out.append((ring, (zs[k] + zs[k + 1]) / 2.0))
+    return out
+
+
+def cut_passages(records, xodr, dz=PASSAGE_DZ):
+    """A twin's footprint records [{id, p, z0, ...}] with the lanes of `xodr` cut out where they run through a
+    building at its street level (a lane quad dz[0]..dz[1] above the record's z0; records without z0: any height).
+    Only a footprint the lanes run through is cut (two substantial pieces left, PASSAGE_PIECE_M2 / PASSAGE_THICK_M):
+    a lane that only overlaps a footprint's edge is the twin's or the data's error, which the checks should still
+    show. A cut footprint becomes one record per remaining piece (same id, "passage": true)."""
+    import shapely
+    from shapely.geometry import Polygon
+    strips = lane_strips(xodr)
+    if not strips:
+        return list(records)
+    polys = [shapely.make_valid(Polygon(r)) for r, _ in strips]
+    tree = shapely.STRtree(polys)
+    out = []
+    for rec in records:
+        p = rec.get("p") if isinstance(rec, dict) else None
+        if not p or len(p) < 3:
+            out.append(rec)
+            continue
+        g = shapely.make_valid(Polygon([(float(q[0]), float(q[1])) for q in p]))
+        z0 = rec.get("z0")
+        hit = [i for i in tree.query(g, predicate="intersects")
+               if z0 is None or dz[0] <= strips[i][1] - float(z0) <= dz[1]]
+        if not hit:
+            out.append(rec)
+            continue
+        rest = g.difference(shapely.union_all([polys[i] for i in hit]))
+        pieces = [rest] if rest.geom_type == "Polygon" else [q for q in getattr(rest, "geoms", [])
+                                                              if q.geom_type == "Polygon"]
+        if sum(q.area >= PASSAGE_PIECE_M2 and 2.0 * q.area / q.length >= PASSAGE_THICK_M for q in pieces) < 2:
+            out.append(rec)       # no road through it: a lane only overlaps its edge, which the checks keep seeing
+            continue
+        for q in pieces:
+            if q.area >= 0.5:
+                out.append({**rec, "p": [[round(x, 2), round(y, 2)] for x, y in q.exterior.coords[:-1]],
+                            "passage": True})
+    return out
+
+
+def footprint_records(path):
+    """The records of a footprint file; a twin's (twin_buildings.json) with its passages cut out (cut_passages,
+    against map.xodr next to it). Cached per file and modification time."""
+    path = Path(path)
+    xodr = path.parent / "map.xodr"
+    twin = path.name == "twin_buildings.json" and xodr.exists()
+    try:
+        key = (str(path.resolve()), path.stat().st_mtime, xodr.stat().st_mtime if twin else None)
+    except OSError:
+        return []
+    if key not in _RECORDS:
+        try:
+            raw = json.loads(path.read_text())
+        except (OSError, ValueError):
+            return []
+        if twin and isinstance(raw, list):
+            try:
+                raw = cut_passages(raw, xodr)
+            except Exception:  # noqa: BLE001 - an OpenDRIVE we cannot read: the footprints as they are
+                pass
+        _RECORDS[key] = raw
+    return _RECORDS[key]
 
 
 def map_dir_of(trial, root=None):
@@ -58,11 +161,9 @@ def map_dir_of(trial, root=None):
 
 
 def load_footprints(path):
-    """[(xmin, ymin, xmax, ymax, ring, id)] of a footprint file ([{p: [[x, y], ...], id?}], CARLA x, y)."""
-    try:
-        raw = json.loads(Path(path).read_text())
-    except (OSError, ValueError):
-        return []
+    """[(xmin, ymin, xmax, ymax, ring, id)] of a footprint file ([{p: [[x, y], ...], id?}], CARLA x, y; a twin's
+    passages cut out: footprint_records)."""
+    raw = footprint_records(path)
     out = []
     for i, b in enumerate(raw):
         p = b.get("p") if isinstance(b, dict) else None

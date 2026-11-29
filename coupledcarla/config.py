@@ -77,6 +77,8 @@ DEFAULTS = {
         "carla_level": None,         # load this CARLA level (by name) instead of generating an OpenDRIVE-only world
         "level_xodr": "stop",        # map.xodr is not the loaded level's own OpenDRIVE (levelxodr.py): "stop" the run,
                                      # or "warn" and run on (scenery, paving, parked cars may stand on other roads)
+        "cycle_tracks": "auto",      # OSM's cycle tracks added to SUMO's net as bike-only edges, joined to the roads at
+                                     # junctions (coupledcarla/cycletracks.py); false: bikes on the roads' lanes only
         "stale_net": "rebuild",      # map.net.xml not built from the map's map.xodr (mapbuild.net_status: build stamp,
                                      # else file times): "rebuild" it and transit.json before the trial, "warn", "stop"
         "stale_scenery": "rebuild",  # scenery.json built before one of the code's scenery features (sceneryfeatures.py:
@@ -217,6 +219,10 @@ DEFAULTS = {
         "counts": "auto",            # "auto": fit the cars to open traffic counts where they cover the map
                                      # (NYC DOT, DfT, Lyon, Montevideo, Auckland, Portland, VTrans) with SUMO's
                                      # routeSampler, topped up to cars_per_hour; false: random trips only
+        "local": {                   # the place type around the route from OSM (coupledcarla/landuse.py, data/
+            "enabled": True,         # landuse_mix.json): campus, pedestrian zone, station, shopping, industrial,
+            "type": "auto",          # residential, arterial, urban; its multipliers scale the city's CROWD walkers,
+        },                           # bikes and the main roads' cars there; type: a fixed one of the table
         "class_flows": True,         # where no counts reach and cars_per_hour is "auto": the primary, secondary and
                                      # tertiary roads (OSM; Overpass for a twin's net) carry their class's median
                                      # flow per lane at the hour (counts.class_flows), routed with routeSampler
@@ -264,6 +270,7 @@ DEFAULTS = {
                 "ahead_m": 250.0, "behind_m": 30.0, "band_m": 40.0,    # the place's bikes per motor vehicle
                 "radius_m": 150.0, "spawn_min_m": 70.0, "check_s": 2.0,   # (CROWD) x the motor vehicles there; "auto":
                 "max_bikes": 40, "drop_m": 320.0, "track_weight": 3.0,   # on when a participant drives
+                "near_m": 20.0, "field_m": 120.0, "per_km": "auto",      # the near field filled first, unseen
                 "ratio": "auto",
             },
             "weather": "auto",       # "auto": fewer cyclists in rain (the hour's and the 3 hours before, from the
@@ -328,8 +335,9 @@ DEFAULTS = {
                                      # once around the start and along the route, max_count spread over it all
                 "ahead_m": 300, "behind_m": 50, "band_m": 50,   # route ahead, around the car, either side of the
                                      # route (no route, e.g. a person at the wheel: radius_m around the car)
-                "spawn_band_m": 100, "spawn_min_m": 60,   # new walkers in the window's last 100 m, unseen, >= 60 m
+                "spawn_band_m": 180, "spawn_min_m": 60,   # new walkers in the window's last 180 m, unseen, >= 60 m
                 "check_s": 1.0, "route_max_m": 6000,      # from any participant; kerbs prepared along 6 km of route
+                "near_fill": True, "near_m": 120.0,   # the near field (behind_m .. near_m ahead) filled first, unseen
             },
             "perception": {          # how walkers judge gaps at the kerb (coupledcarla/embodiedped.py)
                 "model": "off",      # "off": every car's true position and speed (HCM critical gap); "embodied":

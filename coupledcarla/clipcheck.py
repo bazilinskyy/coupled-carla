@@ -11,7 +11,8 @@ participant for station clips):
   overlap     two vehicle bodies overlap (oriented boxes from data/blueprint_sizes_*.json, shrunk by OVERLAP_SHRINK
               for boxes that are larger than the body; a bus's box with mirrors is capped at its body width) or a
               walker stands inside a vehicle
-  building    a vehicle inside a building footprint (buildings.json)
+  building    a vehicle inside a building footprint (twin_buildings.json with the twin's passages cut out, else
+              buildings.json; inbuildings.footprint_records)
   swerve      a participant's car, or a vehicle in view, with lateral acceleration beyond human driving
               (LAT_ACC m/s^2, from positions over 0.2 s at speed; a vehicle in view blocks from TRAFFIC_LAT_ACC) or a
               heading jump (HEADING_JUMP deg in 0.1 s)
@@ -80,6 +81,9 @@ PASS_REL = 2.5
 TTC_MIN = 0.7
 TTC_GAP_M = 2.0
 CONFLICT_SAMPLE_S = 0.04
+# velocities from the positions VEL_BASE_S apart: a walker's animation moves its root in steps (a walker shifting its
+# feet beside a standing Mini at Shibuya jumped 0.12 m in one 0.02 s tick, "21 km/h", logged speed 2.3 km/h)
+VEL_BASE_S = 0.2
 LEVEL_DZ_M = 3.0         # road users further apart in height are on different levels
 UNDER_M = 5.0           # the ego this far below what is around it is underground
 STILL_MIN_M = 5.0       # the ego covering less than this in the window never moves
@@ -138,11 +142,10 @@ def sumo_teleports(log_text):
 
 
 def load_buildings(path):
-    """[(xmin, ymin, xmax, ymax, polygon)] of buildings.json (CARLA x, y), [] when missing."""
-    try:
-        raw = json.loads(Path(path).read_text())
-    except (OSError, ValueError):
-        return []
+    """[(xmin, ymin, xmax, ymax, polygon)] of buildings.json (CARLA x, y), [] when missing; a twin's footprints
+    (twin_buildings.json) with the passages through them cut out (inbuildings.footprint_records)."""
+    from . import inbuildings
+    raw = inbuildings.footprint_records(path)
     out = []
     for b in raw:
         p = b.get("p") if isinstance(b, dict) else None
@@ -352,15 +355,16 @@ def road_class(row):
     return "car"
 
 
-def interactions(samples, sizes, max_width, pass_gap=None, pass_rel=PASS_REL, ttc_min=TTC_MIN, ttc_gap=TTC_GAP_M):
+def interactions(samples, sizes, max_width, pass_gap=None, pass_rel=PASS_REL, ttc_min=TTC_MIN, ttc_gap=TTC_GAP_M,
+                 vel_base=VEL_BASE_S):
     """Conflicts between road users in frames.csv samples [(t, {id: row})] (rows with kind, type, x, y, yaw, z):
     [(t, (id, id), detail)] with detail {"why": "pass" | "ttc", "classes", "gap", "rel", "ttc", "x", "y"}. Velocities
-    from the positions between samples (a car placed by the bridge reports none); bodies as oriented boxes (sizes,
-    else a class default), walkers as 0.25 m circles; hidden actors (below -10 m) left out."""
+    from the positions about vel_base s before (a car placed by the bridge reports none; VEL_BASE_S); bodies as
+    oriented boxes (sizes, else a class default), walkers as 0.25 m circles; hidden actors (below -10 m) left out."""
     pass_gap = PASS_GAP if pass_gap is None else pass_gap
     default = {"car": (4.5, 1.9), "bike": (1.8, 0.7)}
     out = []
-    prev = {}
+    hist = {}               # id -> [(t, x, y)] of the last vel_base s and one before
     for t, rows in samples:
         objs = {}
         for aid, r in rows.items():
@@ -374,10 +378,15 @@ def interactions(samples, sizes, max_width, pass_gap=None, pass_rel=PASS_REL, tt
                 if box is None:
                     L, W = default[cls]
                     box = (r["x"], r["y"], r["yaw"], L / 2.0, W / 2.0)
-            p = prev.get(aid)
-            v = ((r["x"] - p[1]) / (t - p[0]), (r["y"] - p[2]) / (t - p[0])) if p and t > p[0] else (0.0, 0.0)
+            h = hist.setdefault(aid, [])
+            while len(h) > 1 and h[1][0] <= t - vel_base + 1e-6:
+                del h[0]
+            p = h[0] if h and t - h[0][0] >= 0.5 * vel_base else None
+            v = ((r["x"] - p[1]) / (t - p[0]), (r["y"] - p[2]) / (t - p[0])) if p else (0.0, 0.0)
+            h.append((t, r["x"], r["y"]))
             objs[aid] = (cls, box, v, r["z"])
-        prev = {aid: (t, r["x"], r["y"]) for aid, r in rows.items()}
+        for aid in [a for a in hist if a not in rows]:
+            del hist[aid]
         grid = {}
         for aid, (_c, b, _v, _z) in objs.items():
             grid.setdefault((int(b[0] // 10), int(b[1] // 10)), []).append(aid)

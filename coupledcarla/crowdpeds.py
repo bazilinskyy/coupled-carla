@@ -206,6 +206,7 @@ def behaviour(wcfg, cfg, bbox, night=False, cache=None):
     else:
         jay, jay_src = world.get("jaywalk_share") or 0.02, "world median of the measured countries"
     density = min(FACTOR_MAX, max(1 / FACTOR_MAX, ppm / world["persons_per_min"]))
+    local = float(w.get("_local_persons", 1.0) or 1.0)     # the place type around the route (landuse.py)
     night_factor = 1.0
     if night:
         d = next((d for _, d in levels if d.get("persons_per_min_night") and d.get("persons_per_min_day")), world)
@@ -224,7 +225,8 @@ def behaviour(wcfg, cfg, bbox, night=False, cache=None):
         "crossing_share": round(share, 4) if share else None, "crossing_share_from": share_src,
         "crossing_factor": round(cross, 3), "crossings_per_km": round(float(w["crossings_per_km"]) * cross, 3),
         "jaywalk_share": round(jay, 4), "jaywalk_from": jay_src,
-        "walkers_per_km": float(w["walkers_per_km"]) * density * night_factor, "max_count": int(w["max_count"]),
+        "walkers_per_km": float(w["walkers_per_km"]) * density * night_factor * local,
+        "local_factor": local, "max_count": int(round(int(w["max_count"]) * max(1.0, min(2.0, local)))),
         "crowd_version": t["source"]["crowd_version"],
     }
 

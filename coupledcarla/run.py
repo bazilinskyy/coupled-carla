@@ -798,7 +798,8 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                         except RuntimeError:
                             pass
                 return out_
-            bikewin = bikewindow.make(tc, parts, sync, sumo.net, BridgeHelper.offset, _viewers, log)
+            bikewin = bikewindow.make(tc, parts, sync, sumo.net, BridgeHelper.offset, _viewers, log,
+                                      hidden=(lambda x, y: city.hidden(x, y)) if city is not None else None)
             if bikewin is not None and sync.pipelined:     # TraCI only while SUMO is not stepping
                 sync.hooks.append(lambda: bikewin.step(bw_t[0]))
         except Exception as err:  # noqa: BLE001 - the trial without it
