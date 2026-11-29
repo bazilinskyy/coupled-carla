@@ -217,6 +217,10 @@ DEFAULTS = {
         "counts": "auto",            # "auto": fit the cars to open traffic counts where they cover the map
                                      # (NYC DOT, DfT, Lyon, Montevideo, Auckland, Portland, VTrans) with SUMO's
                                      # routeSampler, topped up to cars_per_hour; false: random trips only
+        "local": {                   # the place type around the route from OSM (coupledcarla/landuse.py, data/
+            "enabled": True,         # landuse_mix.json): campus, pedestrian zone, station, shopping, industrial,
+            "type": "auto",          # residential, arterial, urban; its multipliers scale the city's CROWD walkers,
+        },                           # bikes and the main roads' cars there; type: a fixed one of the table
         "class_flows": True,         # where no counts reach and cars_per_hour is "auto": the primary, secondary and
                                      # tertiary roads (OSM; Overpass for a twin's net) carry their class's median
                                      # flow per lane at the hour (counts.class_flows), routed with routeSampler
@@ -328,8 +332,9 @@ DEFAULTS = {
                                      # once around the start and along the route, max_count spread over it all
                 "ahead_m": 300, "behind_m": 50, "band_m": 50,   # route ahead, around the car, either side of the
                                      # route (no route, e.g. a person at the wheel: radius_m around the car)
-                "spawn_band_m": 100, "spawn_min_m": 60,   # new walkers in the window's last 100 m, unseen, >= 60 m
+                "spawn_band_m": 180, "spawn_min_m": 60,   # new walkers in the window's last 180 m, unseen, >= 60 m
                 "check_s": 1.0, "route_max_m": 6000,      # from any participant; kerbs prepared along 6 km of route
+                "near_fill": True, "near_m": 120.0,   # the near field (behind_m .. near_m ahead) filled first, unseen
             },
             "perception": {          # how walkers judge gaps at the kerb (coupledcarla/embodiedped.py)
                 "model": "off",      # "off": every car's true position and speed (HCM critical gap); "embodied":

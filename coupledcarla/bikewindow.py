@@ -32,7 +32,12 @@ DEFAULTS = {
     "max_bikes": 40,         # the window's own bikes at once
     "drop_m": 320.0,         # its bikes are taken off this far from every participant
     "track_weight": 3.0,     # how much likelier a lane for bikes only (a cycle track) is than a shared one
-    "ratio": "auto",         # bikes per motor vehicle in the window, or "auto": the place's (crowdtraffic.py)
+    "ratio": "auto",         # bikes per motor vehicle in the window, or "auto": the place's (crowdtraffic.py, x the
+                             # place type's bikes / motor vehicles, landuse.py)
+    "per_km": "auto",        # at least this many bikes per km of window, or "auto": traffic._bikes_per_route_km (the
+                             # crowd's walkers per km x CROWD's bicycles per person x the place type's bikes)
+    "near_m": 20.0,          # with a camera-aware hidden() (the living city's): new bikes from this far, wherever no
+                             # participant or film camera sees them (frustum to 110 m)
 }
 ANCHOR_KINDS = ("driver", "av_passenger")
 
@@ -43,6 +48,8 @@ def settings(tc):
     cfg = {**DEFAULTS, **((tr.get("cycling") or {}).get("window") or {})}
     ratio = cfg["ratio"] if cfg["ratio"] != "auto" else tr.get("_bikes_per_motor")
     cfg["ratio"] = float(ratio) if ratio is not None else None
+    per_km = cfg["per_km"] if cfg["per_km"] != "auto" else tr.get("_bikes_per_route_km")
+    cfg["per_km"] = float(per_km) if per_km else 0.0
     en = cfg["enabled"]
     if en == "auto":
         kinds = [p.get("kind", "driver") for p in (tc.get("participants") or []) if isinstance(p, dict)]
@@ -51,9 +58,18 @@ def settings(tc):
     return cfg
 
 
-def target(ratio, motors):
-    """Bikes the window should hold for `motors` motor vehicles in it at `ratio` bikes per motor vehicle."""
-    return int(math.floor(ratio * motors + 0.5)) if ratio and motors > 0 else 0
+def target(ratio, motors, per_km=0.0, km=0.0):
+    """Bikes the window should hold: `ratio` bikes per motor vehicle for `motors` in it, at least per_km x km."""
+    by_ratio = int(math.floor(ratio * motors + 0.5)) if ratio and motors > 0 else 0
+    return max(by_ratio, int(math.floor((per_km or 0.0) * (km or 0.0) + 0.5)))
+
+
+def window_km(anchor, cfg):
+    """km of route (or of the circle's diameter) one anchor's window covers."""
+    ri = anchor.get("ri")
+    if ri is not None and ri.length > 0:
+        return (min(cfg["ahead_m"], max(0.0, ri.length - anchor.get("s", 0.0))) + cfg["behind_m"]) / 1000.0
+    return 2.0 * cfg["radius_m"] / 1000.0
 
 
 def bike_lanes(net, offset, min_len=15.0):
@@ -74,33 +90,45 @@ def bike_lanes(net, offset, min_len=15.0):
     return out
 
 
-def in_zone(x, y, anchor, cfg, spawn=False):
-    """Whether CARLA (x, y) lies in an anchor's window ({"x", "y", "yaw", "ri", "s"}); spawn: in its far part."""
+def in_zone(x, y, anchor, cfg, spawn=False, near=None):
+    """Whether CARLA (x, y) lies in an anchor's window ({"x", "y", "yaw", "ri", "s"}); spawn: in its far part (from
+    near, default spawn_min_m)."""
     ri = anchor.get("ri")
     d = math.hypot(x - anchor["x"], y - anchor["y"])
+    lo = cfg["spawn_min_m"] if near is None else near
     if ri is not None and ri.length > 0:
         s0 = anchor.get("s", 0.0)
         if spawn:
-            return d >= cfg["spawn_min_m"] and ri.inside(x, y, s0 + cfg["spawn_min_m"], s0 + cfg["ahead_m"],
-                                                          cfg["band_m"])
+            return d >= lo and ri.inside(x, y, s0 + lo, s0 + cfg["ahead_m"], cfg["band_m"])
         return d <= cfg["behind_m"] or ri.inside(x, y, s0, s0 + cfg["ahead_m"], cfg["band_m"])
     if d > cfg["radius_m"]:
         return False
     if not spawn:
         return True
     a = math.radians(anchor.get("yaw", 0.0))
-    return d >= cfg["spawn_min_m"] and (x - anchor["x"]) * math.cos(a) + (y - anchor["y"]) * math.sin(a) >= 0.0
+    return d >= lo and (x - anchor["x"]) * math.cos(a) + (y - anchor["y"]) * math.sin(a) >= 0.0
 
 
-def candidates(lanes, anchor, cfg, viewers=()):
-    """Indices of the bike lanes in the anchor's spawn zone, not within spawn_min_m of any viewer (x, y)."""
+def candidates(lanes, anchor, cfg, viewers=(), hidden=None):
+    """Indices of the bike lanes in the anchor's spawn zone where a new bike appears unseen: with hidden (x, y) ->
+    bool (the living city's: participants and film cameras' frustums), from near_m and wherever hidden says so;
+    without, not within spawn_min_m of any viewer (x, y)."""
     out = []
     for i, ln in enumerate(lanes):
         x, y = ln[4], ln[5]
-        if not in_zone(x, y, anchor, cfg, spawn=True):
-            continue
-        if any(math.hypot(x - vx, y - vy) < cfg["spawn_min_m"] for vx, vy in viewers):
-            continue
+        if hidden is not None:
+            if not in_zone(x, y, anchor, cfg, spawn=True, near=cfg.get("near_m", 20.0)):
+                continue
+            try:
+                if not hidden(x, y):
+                    continue
+            except Exception:  # noqa: BLE001 - when in doubt, not here
+                continue
+        else:
+            if not in_zone(x, y, anchor, cfg, spawn=True):
+                continue
+            if any(math.hypot(x - vx, y - vy) < cfg["spawn_min_m"] for vx, vy in viewers):
+                continue
         out.append(i)
     return out
 
@@ -112,9 +140,10 @@ class BikeWindow:
     """
 
     def __init__(self, anchors, lanes, cfg, bike_types, viewers, poses, ids, log=print, seed=1, traci=None,
-                 offset=(0.0, 0.0)):
+                 offset=(0.0, 0.0), hidden=None):
         self.anchors, self.lanes, self.cfg = anchors, lanes, cfg
         self.offset = offset            # BridgeHelper.offset: CARLA x = SUMO x - off x, y = -(SUMO y - off y)
+        self.hidden = hidden            # (x, y) -> True where nobody sees a bike appear (livingcity.hidden)
         self.bike_types = list(bike_types.items()) if isinstance(bike_types, dict) else [(b, 1) for b in bike_types]
         self.viewers, self.poses, self.ids = viewers, poses, ids
         self.log, self.rng = log, random.Random(seed + 211)
@@ -189,7 +218,8 @@ class BikeWindow:
         shown = set(ids.values())       # bikes added in the last 20 s that CARLA does not show yet count too
         self.pending = {v: t0 for v, t0 in self.pending.items() if v not in shown and t - t0 < 20.0}
         bikes += len(self.pending)
-        want = target(self.cfg["ratio"], motors)
+        km = sum(window_km(an, self.cfg) for an in anchors)
+        want = target(self.cfg["ratio"], motors, self.cfg.get("per_km", 0.0), km)
         self.seen.append((round(t, 1), bikes, motors, want))
         self._drop(anchors)
         if want > bikes and len(self.mine) < int(self.cfg["max_bikes"]):
@@ -200,7 +230,8 @@ class BikeWindow:
         if t - self.last_log >= 30.0:
             self.last_log = t
             self.log(f"bike window: t {t:.0f} s, {bikes} bikes for {motors} motor vehicles in the drivers' windows "
-                     f"(the place's {self.cfg['ratio']:.3f} per motor vehicle wants {want}); {self.added} added, "
+                     f"(the place's {self.cfg['ratio']:.3f} per motor vehicle and {self.cfg.get('per_km', 0.0):.1f} per "
+                     f"km want {want}); {self.added} added, "
                      f"{self.dropped} taken off" + (f", {self.failed} not placed" if self.failed else ""))
 
     def _drop(self, anchors):
@@ -230,7 +261,7 @@ class BikeWindow:
                     pass
 
     def _add(self, anchor, viewers, tries=6):
-        cand = candidates(self.lanes, anchor, self.cfg, viewers)
+        cand = candidates(self.lanes, anchor, self.cfg, viewers, self.hidden)
         if not cand:
             self.failed += 1
             return False
@@ -278,7 +309,7 @@ class BikeWindow:
                 "target_mean": round(sum(x[3] for x in s) / n, 2), "ratio": self.cfg["ratio"]}
 
 
-def make(tc, parts, sync, net, offset, viewers, log=print):
+def make(tc, parts, sync, net, offset, viewers, log=print, hidden=None):
     """A BikeWindow for the trial's driving participants (run.py), or None (off, nobody drives, no bike rate)."""
     cfg = settings(tc)
     if not cfg["enabled"]:
@@ -298,7 +329,8 @@ def make(tc, parts, sync, net, offset, viewers, log=print):
     def ids():
         return {cid: sid for sid, cid in sync.sumo2carla_ids.items()}
     w = BikeWindow(anchors, lanes, cfg, (tc.get("traffic") or {}).get("bike_types") or {}, viewers, sync.poses,
-                   ids, log, int((tc.get("traffic") or {}).get("seed", 1)), offset=offset)
+                   ids, log, int((tc.get("traffic") or {}).get("seed", 1)), offset=offset, hidden=hidden)
     log(f"bike window: around {len(anchors)} driving participant(s), {len(lanes)} bike lanes "
-        f"({sum(1 for ln in lanes if ln[6])} for bikes only), {cfg['ratio']:.3f} bikes per motor vehicle")
+        f"({sum(1 for ln in lanes if ln[6])} for bikes only), {cfg['ratio']:.3f} bikes per motor vehicle, at least "
+        f"{cfg.get('per_km', 0.0):.1f} per km of window" + ("; new bikes wherever no camera sees them" if hidden else ""))
     return w
