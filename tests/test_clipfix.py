@@ -51,12 +51,17 @@ def test_on_road_and_readiness():
     assert egostart.on_road(16.5, 16.4, 0.2)[0]
     assert not egostart.on_road(16.5, 16.4, 6.0)[0]                   # beside the road
     assert not egostart.on_road(16.5, None, None)[0]
-    rd = egostart.Readiness(ready_s=1.0, move_m=1.0, wait_ok_s=8.0)
+    rd = egostart.Readiness(ready_s=1.0, move_m=1.0, wait_ok_s=8.0, moving=False)
     assert not rd.update(20.0, (0.0, 0.0), False, "SUMO has not inserted it yet")
     assert not rd.update(20.5, (0.0, 0.0), True)                       # just appeared
     assert not rd.update(21.6, (0.5, 0.0), True)                       # on for 1.1 s but moved 0.5 m
     assert rd.update(21.8, (1.5, 0.0), True)                           # moved: ready
-    rd2 = egostart.Readiness(ready_s=1.0, move_m=1.0, wait_ok_s=8.0)
+    # moving (the default): a car that crept 1.2 m to a stop line and waits there is not ready until it drives
+    mv = egostart.Readiness()
+    ready = [mv.update(20.0 + 0.1 * k, (min(1.2, 0.03 * k), 0.0), True) for k in range(0, 200)]
+    assert not any(ready)
+    assert any(mv.update(40.0 + 0.1 * k, (1.2 + 0.6 * k, 0.0), True) for k in range(1, 20))
+    rd2 = egostart.Readiness(ready_s=1.0, move_m=1.0, wait_ok_s=8.0, moving=False)
     for k in range(0, 90):                                             # queued at a red light from the start
         ok = rd2.update(10.0 + 0.1 * k, (5.0, 5.0), True)
     assert ok

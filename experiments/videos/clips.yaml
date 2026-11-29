@@ -514,6 +514,7 @@ clips:
     start_s: 41
     duration_s: 16
     qa: {max_still_share: 0.6}
+    start_moving: false         # the clip opens on the car waiting at the light (film.py)
     camera: {kind: follow, target: driver, offset: [-8.5, 0, 3.4], look_ahead_m: 12, look_up_m: 1.5, smooth_s: 0.8}
     carla: '1.0'
   - name: twin_shibuya_scramble

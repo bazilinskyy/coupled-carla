@@ -29,7 +29,8 @@ nearest such moving actor to `near` ({lat, lon}) or the first participant when t
 leaves the world). A follow camera can keep its eyes on another actor or point (`look_at`, blended with straight
 ahead by `look_weight`), as a pedestrian watching an approaching car.
 
-A camera on a vehicle (attach, follow) starts only once that vehicle is on its road and has moved (egostart.py):
+A camera on a vehicle (attach, follow) starts only once that vehicle is on its road and drives (egostart.py;
+`start_moving: false`: on its road and moved once is enough):
 a SUMO-driven participant waits 30 m under its spawn until its `hold` ends and SUMO has room to insert it, and that
 hidden spawn is never filmed. The clip then starts later (at most `max_wait_s`, the trial runs that much longer;
 film.json has the start used).
@@ -63,6 +64,7 @@ DEFAULTS = {
     "hold": {},               # {role: until_s}: a host-local driver waits with the hand brake on
     "max_wait_s": 30.0,       # a camera on a vehicle starts at most this much later while the vehicle is not on its
                               # road yet (egostart.Readiness); the trial runs as much longer
+    "start_moving": True,     # ... and not before it drives (false: on its road is enough, e.g. waiting at a light)
 }
 
 MOUNTS = {   # (x forward, y right, z up, pitch, yaw) in the actor's frame
@@ -844,7 +846,7 @@ class Film:
             a = self.actor(name, near=r.c.get("near")) if name else None
             if a is None or not a.type_id.startswith("vehicle."):
                 continue
-            rd = self._ready.setdefault(r.name, egostart.Readiness())
+            rd = self._ready.setdefault(r.name, egostart.Readiness(moving=bool(self.fc.get("start_moving", True))))
             p = self.parts.get(name)
             if p is not None and getattr(p.input, "ready", True) is False:
                 rd.update(t, (0.0, 0.0), False, "SUMO has not inserted it yet")
