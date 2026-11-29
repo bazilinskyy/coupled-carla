@@ -2671,7 +2671,9 @@ python -m tools.ship_mesh build/ships                           # the ship meshe
   route from 30 m behind to 250 m ahead (or within 150 m of a driver without a planned route) and, when the bikes
   fall short of CROWD's bicycles per motor vehicle times the motor vehicles there, adds SUMO bikes on the bike lanes
   70-250 m ahead, out of every participant's and camera's sight, cycle tracks three times as often as shared lanes,
-  each riding to a bike edge 300-1,500 m away; its bikes are taken off again 320 m from everyone (at most 40).
+  each riding to a bike edge 300-1,500 m away; its bikes are taken off again 320 m from everyone (at most 40). A
+  lane with no route on from it gets no bike (until 2026-11-29 such a bike rode its lane alone, and SUMO took it off
+  at the lane's end: in the TU/e take one vanished at the junction 30 m in front of the car).
 - **Speed limits and driving style** (`coupledcarla/urbanspeeds.py`, `coupledcarla/speeds.py`). Where OSM gives a
   road no `maxspeed`, netconvert would use its rural defaults (100 km/h on trunk, primary and secondary roads, 80 on
   tertiary: 61 edges of Midtown Manhattan, 218 around Taipei Main Station, 189 in Cairo). The map build gives these

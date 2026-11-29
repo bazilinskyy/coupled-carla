@@ -143,3 +143,29 @@ def test_a_failing_window_stops_quietly():
     w.step(0.0)
     w.step(5.0)
     assert w.broken and len(msgs) == 1 and w.summary()["broken"]
+
+
+def test_window_bikes_never_get_a_one_edge_route():
+    """A bike whose lane has no way on is not added: SUMO took the TU/e take's off at the end of its 69 m one-edge
+    route, 30 m in front of the car (2026-11-29)."""
+    lanes = [(f"e{i}_0", f"e{i}", 0, 60.0, 80.0 + 20.0 * i, 15.0, True) for i in range(8)] + \
+            [("far_0", "far", 0, 60.0, 900.0, 0.0, True)]
+    tr = FakeTraci()
+
+    class Sim:
+        @staticmethod
+        def findRoute(a, b, t):
+            class S:
+                edges = [a, "x", b] if a in ("e2", "e5") else []      # only two lanes lead anywhere
+            return S()
+    tr.simulation = Sim
+    poses = {i: (60.0 + 10 * i, 0.0) for i in range(20)}
+    ids = {i: f"car{i}" for i in range(20)}
+    cfg = bw.settings({"traffic": {"_bikes_per_motor": 0.226, "bikes_per_hour": 900}, "participants": [{}]})
+    w = bw.BikeWindow([{"actor": Actor(0.0, 0.0), "route": lambda: [(0.0, 0.0), (400.0, 0.0)]}], lanes, cfg,
+                      {"vehicle.gazelle.omafiets": 1}, lambda: [], poses, lambda: ids, log=lambda m: None, seed=3,
+                      traci=tr)
+    for k in range(6):
+        w.step(2.0 * k)
+    assert tr.vehicles and all(len(v["route"]) >= 2 and v["route"][0] in ("e2", "e5") for v in tr.vehicles.values())
+
