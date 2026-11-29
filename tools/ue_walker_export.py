@@ -223,6 +223,23 @@ def do_register(item):
     cap.set_editor_property("capsule_half_height", hh)
     mesh.set_editor_property("relative_location", unreal.Vector(loc.x, loc.y, -hh))
     rec["scale"], rec["capsule_half_height"], rec["height_cm"] = s, hh, 2 * hh
+    # the donor's own mesh and groom components (a stock walker's hair: the AfroG01 girl's groom gave every walker
+    # imported on 2026-11-28 two dark puffs above the head) go: only the body mesh stays (tools/ue_walker_hair.py)
+    sub = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
+    lib = unreal.SubobjectDataBlueprintFunctionLibrary
+    handles = sub.k2_gather_subobject_data_for_blueprint(bp)
+    extra = []
+    for h in handles:
+        d = lib.get_data(h)
+        obj = lib.get_object(d)
+        name = str(lib.get_variable_name(d))
+        if obj is not None and not lib.is_inherited_component(d) and name not in ("Mesh", "CharacterMesh0") and \
+                obj.get_class().get_name() in ("SkeletalMeshComponent", "StaticMeshComponent", "GroomComponent"):
+            extra.append((h, name))
+    if extra:
+        sub.delete_subobjects(handles[0], [h for h, _ in extra], bp)
+        unreal.BlueprintEditorLibrary.compile_blueprint(bp)
+        rec["donor_components_removed"] = [n for _, n in extra]
     unreal.EditorAssetLibrary.save_asset(new, only_if_is_dirty=False)
     rec["blueprint_class"] = "{}.{}_C".format(new, new.rsplit("/", 1)[1])
     state["registered"].append(rec)
