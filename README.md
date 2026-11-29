@@ -2909,6 +2909,20 @@ the land use of the street the route runs on. Please cite CROWD when you use the
    beyond the picture. The bike window adds its bikes the same way, wherever nobody sees them, from 20 m, on cycle
    tracks first. Before 2026-11-29 the TU/e clip had its campus crowd 180 m and more ahead of the car.
 
+   Checked without rendering on lin5080 (CARLA 1.0, `-nullrhi`; 40 s of each clip's drive, its chase camera's
+   frustum up to 50 m, unique road users per minute; `tools/traffic_seen.py --max-m 50`), against CROWD's persons and
+   bicycles per minute of the city x the place type's multipliers (a dashcam's tracks are a rough reference for what
+   a camera near the road sees):
+
+   | Clip | Place type (evidence) | Walkers/min: target, before -> after | Cyclists/min: target, before -> after |
+   |---|---|---|---|
+   | twin_tue_campus | campus (inside the TU/e university area) | 41 (16.3 x 2.5), 12 -> 31.5 | 28 (11.3 x 2.5), 0 -> 7.5 |
+   | twin_eindhoven | urban (Kennedylaan and Parklaan are tertiary through streets) | 16 (16.3 x 1), 16.5 -> 18 | 11 (11.3 x 1), 4.5 -> 10.5 |
+   | twin_salamanca | pedestrian_zone (2.5 km of pedestrian streets within 150 m) | 64 (21.4 x 3), 12 -> 93 | 1 (1.1 x 1), 0 -> 0 |
+
+   The campus's cyclists stay short of their target near the camera (the twin's net has three bike-only lanes there,
+   so most of its bikes ride the road among the cars); within the camera's whole 300 m picture there are 33 a minute.
+
 ### Smooth traffic and clip QA
 
 SUMO moves each vehicle's front bumper along its lane's centre line, and netconvert's lanes have kinks, junction lanes
