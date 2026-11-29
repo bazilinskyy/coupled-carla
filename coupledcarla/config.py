@@ -270,6 +270,7 @@ DEFAULTS = {
                 "ahead_m": 250.0, "behind_m": 30.0, "band_m": 40.0,    # the place's bikes per motor vehicle
                 "radius_m": 150.0, "spawn_min_m": 70.0, "check_s": 2.0,   # (CROWD) x the motor vehicles there; "auto":
                 "max_bikes": 40, "drop_m": 320.0, "track_weight": 3.0,   # on when a participant drives
+                "near_m": 20.0, "field_m": 120.0, "per_km": "auto",      # the near field filled first, unseen
                 "ratio": "auto",
             },
             "weather": "auto",       # "auto": fewer cyclists in rain (the hour's and the 3 hours before, from the
