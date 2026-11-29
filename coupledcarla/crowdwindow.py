@@ -30,7 +30,8 @@ DEFAULTS = {
     "ahead_m": 300.0,        # m of a driver's route ahead that the window covers
     "behind_m": 50.0,        # m around the car that stay in its window (the walkers it just passed)
     "band_m": 50.0,          # m either side of the route (the side streets a driver sees down)
-    "spawn_band_m": 100.0,   # new walkers appear in the last spawn_band_m of the window (ahead_m - 100 .. ahead_m)
+    "spawn_band_m": 180.0,   # new walkers appear in the last spawn_band_m of the window (ahead_m - 180 .. ahead_m:
+                             # from 120 m, beyond a film camera's picture of 110 m; was 100, i.e. from 200 m)
     "spawn_min_m": 60.0,     # never nearer than this to a participant (and only where nobody sees it)
     "check_s": 1.0,          # s of simulation between checks
     "route_max_m": 6000.0,   # m of the route the crowd's kerbs are prepared for (more: slower set-up)
