@@ -43,7 +43,8 @@ STAND_OCCUPANCY = {"station": 0.95, "campus": 0.85, "shop": 0.75, "home": 0.5}
 # NS station bike parks run 80-95 % on weekdays; elsewhere stands half full), x the place's cycling (bike_share)
 RACK_OCCUPANCY = {"station": 0.9, "campus": 0.8, "shop": 0.6, "cafe": 0.6, "home": 0.45}
 RACK_DEFAULT_CAPACITY = 10
-RACK_MAX_BIKES = 600       # per bike park (Utrecht's has 12,500 places; a twin's camera sees a few rows of it)
+RACK_MAX_BIKES = 150       # per bike park (Utrecht's has 12,500 places; a twin's camera sees a few rows of it, and
+                           # a station's park of thousands must not take the whole map's budget)
 NL_BIKES_PER_MOTOR = 0.2   # bike_share 1.0 at this CROWD bicycles-per-motor-vehicle rate (Dutch cities: 0.2-0.6)
 LAMP_BIKE = 0.05           # share of lamp posts near shops with a bike leaning against them
 CLINKER_OSM = {"paving_stones", "bricks", "brick", "clinker", "paved:bricks"}
@@ -618,7 +619,7 @@ def rack_rows(pl, cat, taken, free, racks, near, share, out, budget):
     return placed
 
 
-def parked_bikes(pl, cat, blds, near, taken, free, max_bikes=4000, share=1.0, racks=()):
+def parked_bikes(pl, cat, blds, near, taken, free, max_bikes=6000, share=1.0, racks=()):
     """Bikes in the bike stands (by the stands' context: stations nearly full), in OSM's bike parks to their
     capacity (rack_rows), in rows against facades near stations, campus buildings, shops and cafes (and a few at
     homes), and against some lamp posts near shops; share (bike_share) thins all of it where few people cycle.
@@ -646,7 +647,7 @@ def parked_bikes(pl, cat, blds, near, taken, free, max_bikes=4000, share=1.0, ra
                 total += place_bike(pl, cat, taken, x, y, it[4] + 90.0, it[3], (round(x, 1), round(y, 1)), out,
                                     "stands")
     # 1b. OSM's bike parks to their capacity
-    total += rack_rows(pl, cat, taken, free, racks, near, share, out, max_bikes - total)
+    total += rack_rows(pl, cat, taken, free, racks, near, share, out, min(max_bikes // 2, max_bikes - total))
     # 2. against facades: walk each building edge that faces a pavement
     for b in blds:
         if total >= max_bikes:

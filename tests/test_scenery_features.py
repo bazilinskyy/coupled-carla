@@ -55,11 +55,11 @@ def test_status_only_where_the_feature_applies(tmp_path):
     old = dict(_old(), place={"iso3": "NLD"})
     assert [k for k, _h, _w in sf.status(old, TWIN["map"], tmp_path)] == ["signage", "parked_bikes"]
     osm_map = {"name": "lyon", "bbox": [45.7, 4.8, 45.8, 4.9]}        # generated map: signage is for twins
-    assert sf.status(old, osm_map, tmp_path) == [("parked_bikes", 0, 2)]     # parked bikes everywhere (thinned)
+    assert sf.status(old, osm_map, tmp_path) == [("parked_bikes", 0, sf.FEATURES["parked_bikes"]["version"])]     # parked bikes everywhere (thinned)
     off = dict(TWIN["map"], scenery={"signage": False, "screens": False, "parked_bikes": False})
     assert sf.status(old, off, tmp_path) == []
     assert sf.status(dict(old, features=sf.stamp()), TWIN["map"], tmp_path) == []
-    older = dict(old, features={"signage": 0, "parked_bikes": 2, "tree_climate": 2})
+    older = dict(old, features={"signage": 0, "parked_bikes": sf.FEATURES["parked_bikes"]["version"], "tree_climate": 2})
     assert sf.status(older, TWIN["map"], tmp_path) == [("signage", 0, 1)]
     msg = sf.describe(sf.status(old, TWIN["map"], tmp_path), old)
     assert "lacks signage" in msg and "2026-11-28" in msg

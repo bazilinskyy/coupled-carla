@@ -86,7 +86,7 @@ def _bikes_infer(data, sources):
     """1 when a file built before stamps has parked bikes (stands, facades, lamp posts: the first version); a
     CARLA 0.9.16 catalogue has no bike meshes: nothing to add there."""
     if str(data.get("catalog", "")).startswith("0.9"):
-        return 2
+        return FEATURES["parked_bikes"]["version"]
     if any(str(k).startswith("bikes_") for k in data.get("counts") or {}):
         return 1
     return 1 if "parked_bikes" in sources else 0
@@ -102,7 +102,7 @@ FEATURES = {
         "applies": _signage_applies, "infer": _signage_infer,
     },
     "parked_bikes": {
-        "version": 2, "since": "2026-11-29", "kind": "layer",
+        "version": 3,       # 3: a bike park's share of the map's bikes capped (the station's took them all) "since": "2026-11-29", "kind": "layer",
         "what": "parked bikes: OSM bike parks filled to their capacity, campus buildings' racks, every place by its "
                 "cycling (streetlife.parked_bikes; version 1: Dutch stands, facades and lamp posts only)",
         "sources": ("parked_bikes",), "replaces": (),
