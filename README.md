@@ -2896,6 +2896,18 @@ SUMO's cars drove on the right in Shibuya. A trial's clean-up runs while the ser
 destroyed in one batch): an asynchronous server answers one call per rendered frame, and the busy Shibuya twin hung
 16 minutes after the trial.
 
+**Near misses between road users** (`clipcheck.interactions`, QA check `conflict`, `tools/interaction_check.py` over
+trial logs, `tools/sumo_conflicts.py` over a SUMO-only run): a car, bus or bike passing another road user with less
+body clearance than the pair's limit (car-bike 0.5 m, car-walker 0.4 m, car-car 0.3 m, less past one standing) at a
+relative speed over 2.5 m/s, or on a collision course (the bodies moved on at their velocities touch within 0.7 s);
+queues, slow passing, traffic meeting in its own lanes and road users on different levels are not conflicts. The QA
+fails a clip with one in view, and its body checks now know CARLA 1.0's vehicle sizes. The first case: in the TU/e
+clip a car merged past a cyclist at 30 km/h with 0.2 m to spare. SUMO's sublane model lets a car pass a bike, or
+merge beside it at a junction, whenever the two bodies fit in the lane (minGapLat changes nothing there), so a SUMO
+bike is now 0.5 m wider on each side than its body (`drivers.BIKE_SIDE_M`): cars stay behind a cyclist in a lane they
+share unless there is room for that space. SUMO-only, 120 s: car-bike near misses 143 -> 4 on the TU/e net, 133 -> 15
+in Eindhoven, 31 -> 7 in Shibuya.
+
 ## Traffic lights
 
 SUMO runs the signal programs (`simulation.tls_manager: sumo`). CARLA's own traffic-light actors are unusable
