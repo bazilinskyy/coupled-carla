@@ -1437,6 +1437,10 @@ walkers lying flat on the road and twelve inside a car. Causes, each generic, an
   turns or drives straight out of the junction over the crosswalk was not asked (Shibuya: walkers crossed the west
   arm while the east approach had green, and stood on the east crosswalk). `pedsignals` now adds the links whose
   outgoing lane starts within 8 m of the crosswalk, and a walker starts only when the red lasts long enough to cross.
+- *A second light inside the scramble.* The Shibuya scramble has a two-edge signalised node (1465) inside the
+  crossing; it kept its own controller, so the taxi got the scramble's green and then stood half-way across while a
+  bus crossed on 1465's green. Signalised nodes within 32 m of a scramble's centre now join its controller whatever
+  their number of edges (cached scramble nets are rebuilt: `SCRAMBLE_VERSION` 2).
 
 Shibuya twin, lin5080 `-nullrhi`, 60 s, the clip's settings: walkers that lay down (pitch or roll over 30 deg at
 some moment) 51 of 457 before, 1 of 460 after (momentarily, then stood up); walkers inside a vehicle 1 before,
