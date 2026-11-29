@@ -198,6 +198,9 @@ def boom_share(prev, hit_dists, full, dt, release_s):
 
 
 BOOM_IN_S = 0.25        # a wall seen coming pulls the boom in over this time constant
+BOOM_VEHICLES = {"Car", "Bus", "Truck", "Train", "Motorcycle", "Vehicles"}
+BOOM_RAISE_M = (1.5, 3.0)   # a camera blocked only by vehicles rises this much over them, if that clears it ...
+BOOM_RAISE_S = 0.4          # ... smoothly (a spring with this time constant)
 
 
 def boom_glide(prev, now, soon, dt, release_s, in_s=BOOM_IN_S):
@@ -225,7 +228,7 @@ TREE_CAM_MARGIN = 0.7    # ... and around the camera itself (a wide lens sees le
 OVER_CAM_MARGIN = 0.3    # ... and under the crown of a tree the car drives under
 BELOW_CROWN_M = 0.2      # the margin under a crown's lower edge
 TREE_PIVOT_UP = 1.6      # the boom's line starts this far above the target's origin (about its roof)
-DOLLY_NEAR = 0.4         # at the dolly's end the camera is this share of its distance behind the target ...
+DOLLY_NEAR = 0.65        # at the dolly's end the camera is this share of its distance behind the target ...
 DOLLY_LOW_M = 1.8        # ... and this high above it (under the crowns of street trees, ~0.3 of their height)
 DOLLY_IN_S, DOLLY_OUT_S = 0.3, 0.8    # time constants of the dolly moving in (seen coming) and back out
 LOOKAHEAD_S = (0.6, 1.2)               # the boom is checked where it will be this far ahead as well
@@ -675,20 +678,42 @@ class Rig:
         def hit_share(pv, cam):
             hits = self.film.world.cast_ray(carla.Location(*pv), carla.Location(*cam))
             names = {str(h.label).split(".")[-1] for h in hits}
-            dists = [math.dist(pv, (h.location.x, h.location.y, h.location.z)) for h in hits
-                     if str(h.label).split(".")[-1] in BOOM_BLOCKERS]
-            return boom_share(None, dists, max(0.5, math.dist(pv, cam)), dt, release_s), names
+            blocking = [h for h in hits if str(h.label).split(".")[-1] in BOOM_BLOCKERS]
+            dists = [math.dist(pv, (h.location.x, h.location.y, h.location.z)) for h in blocking]
+            vehicles_only = bool(blocking) and all(str(h.label).split(".")[-1] in BOOM_VEHICLES for h in blocking)
+            return boom_share(None, dists, max(0.5, math.dist(pv, cam)), dt, release_s), names, vehicles_only
         try:
-            now, names = hit_share(pivot, pos)
+            now, names, veh = hit_share(pivot, pos)
+            # a van, lorry or bus behind the target (a queue at a light): the camera rises over it rather than
+            # pulling in to its roof (2026-11-29 test: the boom came in to 3 m behind the Shibuya taxi at a red light)
+            want_up = 0.0
+            if now < 0.98 and veh:
+                for up in BOOM_RAISE_M:
+                    if hit_share(pivot, (pos[0], pos[1], pos[2] + up))[0] >= 0.98:
+                        want_up = up
+                        break
+            self._raise, self._raise_v = steady_step((getattr(self, "_raise", 0.0),),
+                                                     (getattr(self, "_raise_v", 0.0),), (want_up,), (0.0,), dt,
+                                                     BOOM_RAISE_S)
+            self._raise, self._raise_v = max(0.0, self._raise[0]), self._raise_v[0]
+            if self._raise > 0.01:
+                pos = (pos[0], pos[1], pos[2] + self._raise)
+                now, names, veh = hit_share(pivot, pos)
             soon = now
             if ahead is not None:
                 apv = (ahead[0][0], ahead[0][1], ahead[0][2] + self._pivot_up)
-                soon = hit_share(apv, ahead[1])[0]
+                acam = (ahead[1][0], ahead[1][1], ahead[1][2] + self._raise)
+                soon = hit_share(apv, acam)[0]
         except (RuntimeError, AttributeError):      # an older server without cast_ray: as before
             return pos
         self.boom = boom_glide(self.boom, now, soon, dt, release_s)
         self.boom_hits = names
         k = self.boom
+        f = self.film
+        if (k < 0.9 or self._raise > 0.3) and f.t - getattr(self, "_boom_log", -1e9) >= 2.0:
+            self._boom_log = f.t
+            f.log(f"film {self.name}: boom {k:.2f}, raised {self._raise:.1f} m at t = {f.t:.1f} s "
+                  f"({', '.join(sorted(names)) or 'clear now, a wall ahead'})")
         return tuple(a + (b - a) * k for a, b in zip(pivot, pos))
 
     def update(self, t, snap):
