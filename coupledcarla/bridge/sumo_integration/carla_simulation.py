@@ -44,6 +44,7 @@ class CarlaSimulation(object):
         self._active_actors = set()
         # coupled-carla: batched updates and caches, see synchronize_vehicle() and tick()
         self._pending, self._lights, self._kinds, self._tl_states = [], {}, {}, {}
+        self.dead_actors = set()     # coupled-carla: walkers whose control came back "dead" (tick())
         self.frame_lights = {}   # coupled-carla: light state of each CARLA-driven vehicle at this frame (logger)
         self._side_tls = {}      # coupled-carla: the light actors on the side connection (use_side)
         self.spawned_actors = set()
@@ -325,7 +326,13 @@ class CarlaSimulation(object):
         if self._pending:
             # sync: on CARLA 1.0 a fire-and-forget batch followed by the tick still waited for a delayed ACK on
             # Windows (win5090: 43 ms per tick against the server's 17 ms); waiting for its reply costs ~0.3 ms
-            self.client.apply_batch_sync(self._pending, False)
+            replies = self.client.apply_batch_sync(self._pending, False)
+            # coupled-carla: walkers CARLA 1.0 killed (a vehicle came within their capsule + 50 cm): their controls
+            # come back "Walker is already dead"; the crowds replace or remove them (crowdpeds, scramble)
+            for cmd, rep in zip(self._pending, replies or ()):
+                err = getattr(rep, "error", "") or ""
+                if err and "dead" in err.lower() and hasattr(cmd, "actor_id"):
+                    self.dead_actors.add(cmd.actor_id)
             self._pending = []
         self.tick_frame = self.world.tick()
         self.tick_wall = time.time()      # coupled-carla: when this frame's tick returned (station latency)

@@ -712,6 +712,7 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             f.apply = lambda c, i=f.walker.id: queue(walker_cmd(i, c))
         if crowd is not None and hasattr(crowd, "send"):      # crowdpeds.CrowdSim
             crowd.send = lambda actor, c: queue(walker_cmd(actor.id, c))
+            crowd.dead_ids = carla_sim.dead_actors           # walkers CARLA killed (death animation, upright actor)
         # the living city (livingcity.py): activities, kerbside life and reactions to the participants, seeded, logged
         city = react = None
         try:

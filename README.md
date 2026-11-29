@@ -1388,10 +1388,13 @@ walkers lying flat on the road and twelve inside a car. Causes, each generic, an
   (`crowdpeds.upright`, pitch or roll over 8 deg), creeps round for at most 2 s, and pushed bicycles have no
   collision (`set_collisions(False)`; a lin5080 test: 7 of 26 walkers in a waiting crowd knocked over by one).
 - *Killed by cars.* CARLA 1.0 kills a walker (it falls and takes no more control) when a vehicle moving 0.5 m/s or
-  more comes within its capsule + 50 cm (`WalkerBase.cpp`). Walkers keep 0.9 m off a vehicle's side (the crossing
-  crowd's steering, the crowd's look-ahead); one that tips over again twice within 3 s of being stood up is dead and
-  is replaced out of sight (crossing crowds) or removed (crowd). Nobody appears (re-plan, replacement) within 0.8 m
-  of a vehicle.
+  more comes within its capsule + 50 cm (`WalkerBase.cpp`; with deterministic ragdolls the actor stays upright and
+  plays a death animation, lying on the road until its life span ends). Walkers keep 0.9 m off a vehicle's side (the
+  crossing crowd's steering, the crowd's look-ahead) and wait 1.2 m off every lane and junction area (turning cars
+  cut across a junction's corner: `crowdpeds.LaneIndex` includes the net's junction shapes). A walker whose control
+  comes back "Walker is already dead" (the bridge reads the tick batch's replies) or that tips over again twice
+  within 3 s of being stood up is replaced at once (crossing crowds) or removed (crowd). Nobody appears (re-plan,
+  replacement) within 0.8 m of a vehicle.
 
 Shibuya twin, lin5080 `-nullrhi`, 60 s, the clip's settings: walkers that lay down (pitch or roll over 30 deg at
 some moment) 51 of 457 before, 1 of 460 after (momentarily, then stood up); walkers inside a vehicle 1 before,

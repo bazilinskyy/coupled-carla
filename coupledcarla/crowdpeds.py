@@ -358,11 +358,30 @@ def kerb_segments(net, step=2.5, kerb_m=1.5, min_len=25.0, check_lanes=True, wal
 
 
 class LaneIndex:
-    """The net's road lanes (cars or buses, internal junction lanes too where the net has them) on a grid, for
-    point queries in the net's x, y: is a point on a carriageway?"""
+    """The net's road lanes (cars or buses, internal junction lanes too where the net has them) and its junction
+    areas (node shapes: turning cars cut across them, 2026-11-29 a Mini turning at Shibuya killed walkers waiting at
+    the corner) on a grid, for point queries in the net's x, y: is a point on a carriageway?"""
 
     def __init__(self, net, cell=10.0):
         self.cell, self.grid, self.lanes = cell, {}, []
+        self.jgrid, self.junctions = {}, []
+        try:
+            nodes = net.getNodes()
+        except AttributeError:
+            nodes = []
+        for nd in nodes:
+            try:
+                shape = [tuple(p[:2]) for p in (nd.getShape() or [])]
+                if len(shape) < 3 or not any(_road_edge(e) for e in list(nd.getIncoming()) + list(nd.getOutgoing())):
+                    continue
+            except (AttributeError, TypeError):
+                continue
+            k = len(self.junctions)
+            self.junctions.append(shape)
+            xs, ys = [p[0] for p in shape], [p[1] for p in shape]
+            for gx in range(int(min(xs) // cell) - 1, int(max(xs) // cell) + 2):
+                for gy in range(int(min(ys) // cell) - 1, int(max(ys) // cell) + 2):
+                    self.jgrid.setdefault((gx, gy), set()).add(k)
         try:
             edges = net.getEdges(withInternal=True)
         except TypeError:
@@ -382,7 +401,12 @@ class LaneIndex:
                             self.grid.setdefault((gx, gy), set()).add(k)
 
     def on_lane(self, x, y, margin=0.25):
-        """Whether (x, y) is on a road lane or within margin of its edge."""
+        """Whether (x, y) is on a road lane or in a junction area, or within margin of their edges."""
+        from .inbuildings import dist_to_ring, point_in_ring
+        for k in self.jgrid.get((int(x // self.cell), int(y // self.cell)), ()):
+            ring = self.junctions[k]
+            if point_in_ring(x, y, ring) or dist_to_ring(x, y, ring) < margin:
+                return True
         for k in self.grid.get((int(x // self.cell), int(y // self.cell)), ()):
             shape, hw = self.lanes[k]
             lim = (hw + margin) ** 2
@@ -1216,6 +1240,7 @@ class CrowdSim:
         from .walkerlooks import allowed
         self.bps = allowed(sorted(self.lib.filter("walker.pedestrian.*"), key=lambda b: b.id))
         self._z, self.uprighted = {}, 0
+        self.dead_ids = set()         # actor ids whose controls came back "dead" (the bridge's batch replies)
         self.actors, self.state = [], []
         self.log = log
         index = {}               # plan index -> state index (CARLA can refuse a spot, which shifts the indices)
@@ -1474,6 +1499,11 @@ class CrowdSim:
             if not st["alive"]:
                 continue
             try:
+                if getattr(actor, "id", None) in self.dead_ids:   # killed by a vehicle (its death animation): it goes
+                    st["upr"] = (t, 2)
+                    self.events.append(("crowd_dead", f"{actor.id} {st['tag']} killed by a vehicle: removed"))
+                    self.remove(k, "dead", force=True)
+                    continue
                 get_tf = getattr(actor, "get_transform", None)
                 fix = upright(get_tf(), self._z, k) if get_tf is not None else None
                 if fix is not None:              # tipped over: stood up again at once (see upright)
@@ -1573,7 +1603,7 @@ class CrowdSim:
                 pass
         if self.crossings is not None:          # the crossing crowds, with the same batch and the same eyes
             cc = self.crossings
-            cc.send, cc.hidden, cc.poses = send, self.hidden, self.poses
+            cc.send, cc.hidden, cc.poses, cc.dead_ids = send, self.hidden, self.poses, self.dead_ids
             cc.step(t)
             self.events.extend(cc.events)
             cc.events.clear()
