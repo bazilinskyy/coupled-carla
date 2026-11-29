@@ -62,6 +62,9 @@ def fix(mdir: Path, clim) -> int:
         if not bak.exists():
             bak.write_text(p.read_text())
         sc["tree_climate"] = dict(clim.as_dict(), palm_like="none")
+        if isinstance(sc.get("features"), dict):        # the stamp says so too (sceneryfeatures: no second fix)
+            from coupledcarla import sceneryfeatures
+            sc["features"]["tree_climate"] = sceneryfeatures.FEATURES["tree_climate"]["version"]
         p.write_text(json.dumps(sc, separators=(",", ":")))
     return changed
 
