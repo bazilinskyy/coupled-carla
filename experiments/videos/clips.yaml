@@ -498,7 +498,7 @@ clips:
     # a Tokyo taxi (Crown sedan in the JPN Taxi's dark blue) among the city's taxis, kei vans and Toei buses.
     # From the station side west under the tracks (edge 216, then 342) to the scramble's stop line, where it waits at
     # the head of the queue with the whole crossing and its crowd at the kerbs ahead until its green (eastern
-    # approach 46-62 s of the 120 s cycle; left-hand SUMO net with the scramble controller). SUMO-only check of the
+    # approach 35.8-46.5 s of the 131.5 s cycle since the strict stages, 2026-11-29; before: 46-62 s of 120 s). SUMO-only check of the
     # trial's demand and the refilm46 take (2026-11-29): under the tracks at 30 s, at the stop line from 36 s, green at
     # 46 s. Since main >= the walkers fork's crossing fix (2026-11-29: crosswalks wait for the traffic leaving across
     # them too, and for enough red; waiting spots off the junction) nobody crosses on the car's green, so the clip runs
@@ -532,9 +532,10 @@ clips:
     # midday at the place (JST): without a time the sun stayed where the level left it, low and orange (2026-11-29)
     time: "2026-09-22 12:30"
     set: {simulation: {camera_profile: CoupledReal}, traffic: {seed: 43}}
-    # the all-pedestrian phase after the strict stages and the box-clear (2026-11-29): box-clear 72-80 s, the walk
-    # 82-117 s of the 127 s cycle; the window shows the last cars leaving, the wave from 82 s and 20 s of crossing
-    start_s: 77
+    # the all-pedestrian phase after the strict stages and the box-clear (2026-11-29, net with cycle tracks):
+    # box-clear 76.5-84.5 s, the walk 86.5-121.5 s of the 131.5 s cycle; the window shows the box empty, the wave
+    # from 86.5 s and 20 s of crossing
+    start_s: 81
     duration_s: 25
     # from the south-west round to the south (165-210 deg): further round, from ~228 deg, a crown in front of the
     # camera hid the middle of the crossing (refilm46, 2026-11-29)

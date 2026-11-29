@@ -1370,7 +1370,7 @@ direction at once, both diagonals included.
   each walk and how the driver crossed it. Shibuya twin: 236 conflicting greens in 47 of 74 lights before, 0 now;
   box traps 61 in 10 lights before, 9 in 2 lights 400 m from the crossing now (a feeder whose two inner streams
   cross: no stage serves both); Salamanca 0 and 0, New York 0 conflicts and 8 traps in one light. The strict
-  stages make more of them (Shibuya's scramble: 5 vehicle stages, a 127 s cycle, the walk 82-117 s).
+  stages make more of them (Shibuya's scramble: 5 vehicle stages, a 131.5 s cycle, the walk 86.5-121.5 s).
 - **Where they wait.** A site's kerb ends are the junction ends of the crowd's kerbs within 40 m; consecutive ends of
   different roads are one block corner. A scramble site joins every pair of corners (side crossings and diagonals),
   a busy site crosses each approach road. Walkers arrive along the pavements and take the free spot nearest their

@@ -806,7 +806,8 @@ def serial_groups(groups, serial):
 def inner_transition(t, s_green, inner_end, groups, links, g_amber):
     """A strict design's transition where inner streams of a multi-node junction end with their feeders: the outer
     streams' amber, then all red but the inner streams (green until a vehicle that entered on amber has crossed to
-    the inner stop line: the inner lanes' length at EXIT["turn"], phase "inner-clear"), then the inner streams' amber
+    the inner stop line: the inner lanes' length and a bus at INNER_CLEAR_MPS, phase "inner-clear"), then the inner
+    streams' amber
     and the all-red clearance of the whole transition."""
     outer = t["ending"] - inner_end
     outer_links = {k for gi in outer for k in groups[gi]["links"]}
@@ -818,9 +819,9 @@ def inner_transition(t, s_green, inner_end, groups, links, g_amber):
         out.append({"duration": round(a - prev, 1), "state": "".join(st), "minDur": None, "maxDur": None,
                     "name": "amber"})
         prev = a
-    run = max((links[k].get("from_length", 10.0) for k in inner_links), default=10.0)
+    run = max([links[k].get("from_length", 10.0) for k in inner_links] + [4.0])
     st = ["r" if k in outer_links else c for k, c in enumerate(s_green)]
-    out.append({"duration": round_half_up((run + LENGTH["car"]) / EXIT["turn"]), "state": "".join(st),
+    out.append({"duration": round_half_up((run + LENGTH["bus"]) / INNER_CLEAR_MPS), "state": "".join(st),
                 "minDur": None, "maxDur": None, "name": "inner-clear"})
     st2 = ["y" if k in inner_links else ("r" if k in outer_links else c) for k, c in enumerate(s_green)]
     out.append({"duration": max(g_amber(gi) for gi in inner_end), "state": "".join(st2), "minDur": None,
@@ -833,6 +834,8 @@ def inner_transition(t, s_green, inner_end, groups, links, g_amber):
     return [p for p in out if p["duration"] > 0]
 
 
+INNER_CLEAR_MPS = 3.0     # a bus that set off from the first stop line at the end of its amber, crawling through
+                          # (2026-11-29: a Toei bus stood in Shibuya's box after a 1 s inner-clear)
 GREEN = "Gg"
 ENTERING = "GgyY"          # a vehicle may still enter on amber
 
