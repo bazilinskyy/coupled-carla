@@ -2671,7 +2671,9 @@ python -m tools.ship_mesh build/ships                           # the ship meshe
   route from 30 m behind to 250 m ahead (or within 150 m of a driver without a planned route) and, when the bikes
   fall short of CROWD's bicycles per motor vehicle times the motor vehicles there, adds SUMO bikes on the bike lanes
   70-250 m ahead, out of every participant's and camera's sight, cycle tracks three times as often as shared lanes,
-  each riding to a bike edge 300-1,500 m away; its bikes are taken off again 320 m from everyone (at most 40).
+  each riding to a bike edge 300-1,500 m away; its bikes are taken off again 320 m from everyone (at most 40). A
+  lane with no route on from it gets no bike (until 2026-11-29 such a bike rode its lane alone, and SUMO took it off
+  at the lane's end: in the TU/e take one vanished at the junction 30 m in front of the car).
 - **The real cycle tracks** (`coupledcarla/cycletracks.py`, `map.cycle_tracks: auto`). A twin's net comes from its
   OpenDRIVE, which has the roads but few of the paths beside them (TUeCampus: 3 lanes for bikes only, EhvCentre:
   19), so SUMO's cyclists rode the carriageway. Every SUMO net build now adds OSM's cycle network as bike-only edges:

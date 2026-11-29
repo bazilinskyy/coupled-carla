@@ -340,12 +340,12 @@ class BikeWindow:
         tr = self._tr()
         for _ in range(tries):
             ln = self.lanes[self.rng.choices(cand, w)[0]]
-            dest = (self._ahead_destination(anchor) if near else None) or self._destination(ln)
             bp = self.rng.choices([b for b, _ in self.bike_types], [float(v) for _, v in self.bike_types])[0]
             try:
-                route = list(tr.simulation.findRoute(ln[1], dest, bp).edges) if dest else []
-                if not route or route[0] != ln[1]:
-                    route = [ln[1]]
+                first = self._ahead_destination(anchor) if near else None
+                route = self._route(tr, ln, bp, first=first)
+                if not route:
+                    continue        # no way on from here: a bike on its lane alone vanished at the lane's end
                 self.n += 1
                 vid, rid = f"bikewin{self.n}", f"bikewin_r{self.n}"
                 tr.route.add(rid, route)
@@ -363,6 +363,24 @@ class BikeWindow:
                 continue
         self.failed += 1
         return False
+
+    def _route(self, tr, ln, bp, dests=4, first=None):
+        """A route from lane ln's edge to `first` (the near field's lane ahead on the driver's route) or a bike edge
+        300-1500 m away (up to `dests` destinations tried), or None.
+        Never the lane's edge alone: SUMO takes a bike off at the end of its route, and the window's bikes start
+        ahead of the driver, so the TU/e take (2026-11-29) showed one vanish at the junction 30 m in front of the
+        car after its 69 m one-edge route."""
+        for k in range(dests):
+            dest = first if (k == 0 and first) else self._destination(ln)
+            if not dest:
+                return None
+            try:
+                edges = list(tr.simulation.findRoute(ln[1], dest, bp).edges)
+            except Exception:  # noqa: BLE001 - not reachable from here
+                continue
+            if len(edges) >= 2 and edges[0] == ln[1]:
+                return edges
+        return None
 
     def _destination(self, ln):
         x, y = ln[4], ln[5]
