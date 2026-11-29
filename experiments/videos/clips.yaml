@@ -415,12 +415,13 @@ clips:
           vehicle: vehicle.tesla.model3      # every clip its own ego, from the place's fleet (README: vehicles)
           # down the John F. Kennedylaan and east along the Parklaan, whose cycle tracks the twin has as lanes for
           # bikes only (edges -4, -482..-487 eastbound, -82 westbound): Eindhoven's cyclists in view (bike window)
-          # 16 m back on road 320: 51.44225, 5.48535 falls inside junction road 1622 of the v10 EhvCentre OpenDRIVE
-          # (2026-11-29 refilm45: the car stood in its hidden spawn under the junction)
-          spawn: {lat: 51.442216, lon: 5.485114, heading: 157}
+          # on the John F. Kennedylaan (SUMO edge 91), past the light at the end of road 320: 51.44225, 5.48535 fell
+          # inside junction road 1622 of the v10 EhvCentre OpenDRIVE (refilm45: the car stood in its hidden spawn under
+          # the junction), and from road 320 the car met that light red for 25-35 s in two of three takes (refilm46)
+          spawn: {lat: 51.44201, lon: 5.48541, heading: 157}
           route:
-          - - 51.442216
-            - 5.485114
+          - - 51.44201
+            - 5.48541
           - - 51.4416
             - 5.4870
           - - 51.44178
