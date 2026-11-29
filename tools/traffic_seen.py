@@ -23,7 +23,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CLASSES = ("car", "taxi", "van", "truck", "bus", "motorcycle", "bicycle", "emergency", "walker", "parked")
+CLASSES = ("car", "taxi", "van", "truck", "bus", "motorcycle", "bicycle", "emergency", "walker", "parked",
+           "parked_bike")
 CROWD_OF = {"car": "cars", "taxi": "cars", "van": "trucks", "truck": "trucks", "bus": "buses",
             "motorcycle": "motorcycles", "bicycle": "bicycles", "emergency": "cars", "walker": "persons"}
 
@@ -129,11 +130,12 @@ def count(rows, cams, start, duration, every=1.0, fov=90.0, max_m=300.0, parked=
             if in_view(cam, pt, fov, max_m=max_m):
                 mean[c] += 1
                 uniq[c].add(r["actor_id"])
-        for k, (px, py, pz) in enumerate(parked):
+        for k, (px, py, pz, *kind) in enumerate(parked):
             if abs(px - cam[0]) <= max_m and abs(py - cam[1]) <= max_m and in_view(cam, (px, py, pz + 0.7), fov,
                                                                                   max_m=max_m):
-                mean["parked"] += 1
-                uniq["parked"].add(k)
+                c = "parked_bike" if kind and kind[0] == "bicycle" else "parked"
+                mean[c] += 1
+                uniq[c].add(k)
     minutes = max(duration, every) / 60.0
     return ({c: mean[c] / n for c in CLASSES}, {c: len(uniq[c]) / minutes for c in CLASSES}, n)
 
@@ -161,12 +163,12 @@ def crowd_target(trial):
 
 def report(mean, per_min, n, target=None, parked=None):
     lines = [f"samples {n}"]
-    veh = [c for c in CLASSES if c not in ("walker", "parked")]
+    veh = [c for c in CLASSES if c not in ("walker", "parked", "parked_bike")]
     tot_m = sum(per_min[c] for c in veh) or 1e-9
     lines.append("class        in view (mean)  unique/min  share of vehicles" + ("  CROWD share" if target else ""))
     seen = (target or {}).get("seen", {})
     for c in CLASSES:
-        share = f"{100 * per_min[c] / tot_m:6.1f}%" if c not in ("walker", "parked") else "      "
+        share = f"{100 * per_min[c] / tot_m:6.1f}%" if c not in ("walker", "parked", "parked_bike") else "      "
         tgt = ""
         if target and c in ("car", "van", "bus", "motorcycle", "bicycle"):
             key = {"car": "cars", "van": "trucks", "bus": "buses", "motorcycle": "motorcycles",
@@ -177,6 +179,8 @@ def report(mean, per_min, n, target=None, parked=None):
     motor = sum(per_min[c] for c in veh if c != "bicycle")
     lines.append(f"motor vehicles per minute in view: moving {motor:.1f}, with the parked cars {motor + per_min['parked']:.1f} "
                  f"(a dashcam's tracks include parked cars)")
+    lines.append(f"bicycles per minute in view: moving {per_min['bicycle']:.1f}, with the parked ones "
+                 f"{per_min['bicycle'] + per_min['parked_bike']:.1f}")
     if target:
         lines.append(f"CROWD per minute (dashcam): persons {target['rates']['persons']:.1f}, motor vehicles "
                      f"{sum(target['rates'][k] for k in ('cars', 'trucks', 'buses', 'motorcycles')):.1f}, "
@@ -209,7 +213,7 @@ def main():
     parked_xy = []
     pc = Path(a.trial) / "parked.csv"
     if pc.exists():
-        parked_xy = [(float(r["x"]), float(r["y"]), float(r["z"])) for r in read(pc)]
+        parked_xy = [(float(r["x"]), float(r["y"]), float(r["z"]), r.get("kind") or "car") for r in read(pc)]
     mean, per_min, n = count(rows, cams, a.start, a.duration, a.every, a.fov, a.max_m, parked_xy)
     if not n:
         sys.exit("no frames in the window (or no camera)")

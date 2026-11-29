@@ -204,6 +204,30 @@ def set_weather(world, sc, latlon=None, cache_dir=None, log=print):
     return info
 
 
+def write_parked_csv(out, parked, mdir, log=print):
+    """<trial>/parked.csv: the trial's parked cars (parking.py) and parked bicycles (the scenery's, streetlife.py),
+    for tools/traffic_seen.py: a dashcam's tracks count both."""
+    try:
+        seen_xy = set()
+        with open(out / "parked.csv", "w") as f:
+            f.write("x;y;z;yaw;kind\n")
+            for it in (parked.prov_data["items"] if parked is not None else []):
+                if it is None or (round(it[1], 1), round(it[2], 1)) in seen_xy:
+                    continue      # a car's window glass is an item of its own at the same place
+                seen_xy.add((round(it[1], 1), round(it[2], 1)))
+                f.write(f"{it[1]:.2f};{it[2]:.2f};{it[3]:.2f};{it[4]:.1f};car\n")
+            sj = Path(mdir) / "scenery.json"
+            if sj.exists():
+                data = json.loads(sj.read_text())
+                names = [str(m.get("name", m) if isinstance(m, dict) else m) for m in data.get("meshes", [])]
+                for it in data.get("items", []):
+                    if it and isinstance(it[0], int) and it[0] < len(names) and \
+                            ("_Bike_" in names[it[0]] or "_BikeMen_" in names[it[0]]):
+                        f.write(f"{it[1]:.2f};{it[2]:.2f};{it[3]:.2f};{it[4]:.1f};bicycle\n")
+    except (OSError, KeyError, TypeError, IndexError, ValueError) as err:
+        log(f"parked: parked.csv not written ({err})")
+
+
 def spawn_vehicle(world, geo, p, log):
     cmap = world.get_map()
     bp = compat.find(world, p.get("vehicle", "vehicle.lincoln.mkz_2020"), "passenger")
@@ -632,17 +656,7 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             if parked is not None:
                 parked.update(focus_points())
                 log(f"parked: {parked.n} cars within {parked.radius:.0f} m of the participants")
-                try:     # the trial's parked cars, for tools/traffic_seen.py (a dashcam counts them too)
-                    seen_xy = set()
-                    with open(out / "parked.csv", "w") as f:
-                        f.write("x;y;z;yaw\n")
-                        for it in parked.prov_data["items"]:
-                            if it is None or (round(it[1], 1), round(it[2], 1)) in seen_xy:
-                                continue      # a car's window glass is an item of its own at the same place
-                            seen_xy.add((round(it[1], 1), round(it[2], 1)))
-                            f.write(f"{it[1]:.2f};{it[2]:.2f};{it[3]:.2f};{it[4]:.1f}\n")
-                except (OSError, KeyError, TypeError, IndexError) as err:
-                    log(f"parked: parked.csv not written ({err})")
+                write_parked_csv(out, parked, mdir, log)
         for part in parts:   # BasicAgent planned from (0, 0, 0) before the first tick: plan from the spawn lane
             if hasattr(part.input, "attach"):     # the SUMO driver: its route from the spawn lane (sumodriver.py)
                 try:
