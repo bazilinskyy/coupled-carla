@@ -145,11 +145,16 @@ class BotPilot:
     `speed`, turning to face its way, by setting the sticks as a person would (a P controller on the velocity in the
     heading's frame); or plays `sticks` [[t, climb, yaw, forward, lateral], ...] (held until the next entry). Takes
     off at start_s. After the last point it hovers (or lands with land: true). After a crash it stays on the ground
-    (after_crash "stop", the default) or flies on ("continue")."""
+    (after_crash "stop", the default) or flies on ("continue"). It turns at most max_yaw_deg_s (a pilot filming pans
+    slowly; full stick is the airframe's max_yaw_rate, 115 deg/s for the consumer drone: the twin_drones clip whipped
+    round at each waypoint, 2026-11-29); it flies its way meanwhile, sideways if need be."""
 
     def __init__(self, path=(), speed=6.0, start_s=0.0, sticks=None, land=False, max_speed=15.0, max_climb=6.0,
-                 accept=2.0, after_crash="stop"):
+                 accept=2.0, after_crash="stop", max_yaw_deg_s=25.0, airframe_yaw_rate=None):
         self.path = [tuple(map(float, p)) for p in path]
+        # the yaw stick's limit: the turn rate allowed as a share of the airframe's full-stick rate (rad/s)
+        self.yaw_stick = 1.0 if not airframe_yaw_rate or max_yaw_deg_s is None else \
+            max(0.05, min(1.0, math.radians(float(max_yaw_deg_s)) / float(airframe_yaw_rate)))
         self.speed, self.start_s, self.land = float(speed), float(start_s), bool(land)
         self.schedule = sorted([list(map(float, s)) for s in (sticks or [])])
         self.max_speed, self.max_climb, self.accept = max_speed, max_climb, accept
@@ -181,7 +186,7 @@ class BotPilot:
         c, s = math.cos(yaw), math.sin(yaw)
         fwd, right = vx * c + vy * s, vx * s - vy * c
         return Sticks(climb=max(-1.0, min(1.0, 0.5 * dz / self.max_climb * 2.0)),
-                      yaw=max(-1.0, min(1.0, -1.5 * dyaw)),      # right turns clockwise (negative yaw)
+                      yaw=max(-self.yaw_stick, min(self.yaw_stick, -1.5 * dyaw)),   # right: clockwise (negative)
                       forward=max(-1.0, min(1.0, fwd / self.max_speed)),
                       lateral=max(-1.0, min(1.0, right / self.max_speed)))
 

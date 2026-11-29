@@ -1,0 +1,344 @@
+"""The 2026-11-29 clip fixes: the SUMO driver's car gets onto the road and films only once there (egostart.py,
+film.py), clip QA fails a car that is underground, never moves or stands (clipcheck.py), chase cameras keep trees
+off their boom and follow a placed car without bouncing (film.py), the drone bot pans slowly (droneinput.py), every
+clip has a local time and the sun of its place's time zone (make_videos.py, realworld.py), left-hand twins get a
+left-hand SUMO net (mapbuild.py), walker blueprints can be left out (walkerlooks.py). No CARLA, no SUMO."""
+import csv
+import json
+import math
+import sys
+import types
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+
+from coupledcarla import clipcheck, egostart, film, mapbuild, realworld, walkerlooks  # noqa: E402
+from coupledcarla import droneinput as di  # noqa: E402
+from coupledcarla import dronemodel as dm  # noqa: E402
+
+
+# -- egostart: the insertion spot, escalation, on the road, ready to film -------------------------------------------
+
+def test_spot_blockers_finds_bodies_on_the_insertion_stretch():
+    # the ego (4.7 m) goes in with its front at 30 m: stretch 30 - 4.7 - 3 = 22.3 .. 38
+    rows = [("bike", 26.0, 1.8), ("car_ahead", 45.0, 4.5), ("car_behind", 21.0, 4.5), ("bus", 40.0, 12.0),
+            ("ego_other", 30.0, 4.7)]
+    got = egostart.spot_blockers(rows, 30.0, 4.7, keep={"ego_other"})
+    assert got == ["bike", "bus"]          # the bus's tail reaches back to 28 m; the others are clear
+    assert "car_behind" in egostart.spot_blockers(rows, 30.0, 4.7, behind=6.0)
+
+
+def test_escalation_order():
+    done = set()
+    assert egostart.escalate(0.5, done) is None
+    assert egostart.escalate(1.2, done) == "clear_wide"
+    done.add("clear_wide")
+    assert egostart.escalate(2.0, done) is None
+    assert egostart.escalate(3.5, done) == "free_pos"
+    done.add("free_pos")
+    assert egostart.escalate(7.0, done) == "free_lane"
+    done.add("free_lane")
+    assert egostart.escalate(60.0, done) is None
+
+
+def test_on_road_and_readiness():
+    assert egostart.on_road(-13.1, 16.4, 0.3)[0] is False            # the hidden spawn, 29.5 m down
+    assert "under the road" in egostart.on_road(-13.1, 16.4, 0.3)[1]
+    assert egostart.on_road(16.5, 16.4, 0.2)[0]
+    assert not egostart.on_road(16.5, 16.4, 6.0)[0]                   # beside the road
+    assert not egostart.on_road(16.5, None, None)[0]
+    rd = egostart.Readiness(ready_s=1.0, move_m=1.0, wait_ok_s=8.0)
+    assert not rd.update(20.0, (0.0, 0.0), False, "SUMO has not inserted it yet")
+    assert not rd.update(20.5, (0.0, 0.0), True)                       # just appeared
+    assert not rd.update(21.6, (0.5, 0.0), True)                       # on for 1.1 s but moved 0.5 m
+    assert rd.update(21.8, (1.5, 0.0), True)                           # moved: ready
+    rd2 = egostart.Readiness(ready_s=1.0, move_m=1.0, wait_ok_s=8.0)
+    for k in range(0, 90):                                             # queued at a red light from the start
+        ok = rd2.update(10.0 + 0.1 * k, (5.0, 5.0), True)
+    assert ok
+
+
+# -- clip QA: the filmed car -----------------------------------------------------------------------------------------
+
+COLS = ["timestamp", "frame", "actor_id", "kind", "role", "type_id", "pos_x", "pos_y", "pos_z", "rot_pitch",
+        "rot_yaw", "rot_roll", "lat", "lon", "vel_x", "vel_y", "vel_z", "speed_kmh"]
+
+
+def _trial(tmp_path, ego, others=(), events=()):
+    (tmp_path / "sumo").mkdir()
+    (tmp_path / "sumo" / "sumo.log").write_text("")
+    with open(tmp_path / "events.csv", "w") as f:
+        f.write("timestamp;frame;event;actor_id;detail\n")
+        for t, name, aid in events:
+            f.write(f"{t};0;{name};{aid};driver\n")
+    with open(tmp_path / "frames.csv", "w", newline="") as f:
+        w = csv.writer(f, delimiter=";")
+        w.writerow(COLS)
+        for i in range(0, 500):
+            t = i * 0.02
+            x, y, z = ego(t)
+            w.writerow([f"{t:.3f}", i, 1, "participant", "driver", "vehicle.tesla.model3", x, y, z, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0])
+            for aid, (ox, oy, oz) in others:
+                w.writerow([f"{t:.3f}", i, aid, "car", "", "vehicle.audi.a2", ox + 5 * t, oy, oz, 0, 0, 0, 0, 0,
+                            5, 0, 0, 18])
+    (tmp_path / "config.yaml").write_text(json.dumps({"simulation": {"step": 0.02}, "film": {
+        "fps": 25, "camera": {"name": "main", "kind": "follow", "target": "driver"}}}))
+
+
+def _ego_checks(rep):
+    return [p for p in rep["problems"] if p["check"] == "ego" and p["blocking"]]
+
+
+def test_qa_fails_a_hidden_car_that_never_moves(tmp_path):
+    _trial(tmp_path, lambda t: (251.3, 87.2, -13.1), others=[(7, (240.0, 80.0, 16.4)), (8, (260.0, 95.0, 16.3))])
+    rep = clipcheck.check_trial(tmp_path, 2.0, 8.0, camera=None, viewers=("driver",), fov=90.0, every=1)
+    what = " ".join(p["what"] for p in _ego_checks(rep))
+    assert not rep["ok"] and "underground" in what and "never moves" in what
+
+
+def test_qa_fails_a_car_that_stands_most_of_the_window_and_one_that_left_its_road(tmp_path):
+    _trial(tmp_path, lambda t: (min(t, 3.0) * 8.0, 0.0, 16.4), others=[(7, (0.0, 20.0, 16.4))],
+           events=[(6.0, "reset_to_lane", 1)])
+    rep = clipcheck.check_trial(tmp_path, 2.0, 9.0, camera=None, viewers=("driver",), fov=90.0, every=1)
+    what = " ".join(p["what"] for p in _ego_checks(rep))
+    assert "stands still" in what and "reset to lane" in what
+    ok = clipcheck.check_trial(tmp_path, 2.0, 9.0, camera=None, viewers=("driver",), fov=90.0, every=1,
+                               max_still_share=0.95)
+    assert "stands still" not in " ".join(p["what"] for p in _ego_checks(ok))
+
+
+def test_qa_passes_a_car_that_drives_on_its_road(tmp_path):
+    _trial(tmp_path, lambda t: (8.0 * t, 0.0, 16.4), others=[(7, (0.0, 20.0, 16.4))])
+    rep = clipcheck.check_trial(tmp_path, 2.0, 9.0, camera=None, viewers=("driver",), fov=90.0, every=1)
+    assert not _ego_checks(rep), rep["problems"]
+
+
+def test_qa_underground_by_its_own_road_height_when_alone():
+    series = [(0.02 * i, {"x": 0.3 * i, "y": 0.0, "z": (16.0 if i > 100 else -14.0), "role": "driver",
+                          "kind": "participant"}) for i in range(400)]
+    got = clipcheck.ego_problems(series, 1.0, 7.0, around=lambda t: [], z_road=16.0)
+    assert any("underground" in w for _, _, w in got)
+    assert clipcheck.ego_problems(series, 3.0, 7.0, around=lambda t: [], z_road=16.0) == []
+
+
+def test_clip_check_reads_the_films_real_start(tmp_path):
+    import clip_check
+    (tmp_path / "film").mkdir()
+    (tmp_path / "film" / "film.json").write_text(json.dumps({"start_s": 27.4}))
+    assert clip_check.film_start(tmp_path, 25) == pytest.approx(27.4)
+    assert clip_check.film_start(tmp_path / "nothing", 25) == 25.0
+    assert clip_check.clip_args({"kind": "film", "camera": {"kind": "follow"}, "qa": {"max_still_share": 0.8}}) == \
+        {"camera": "main", "max_still_share": 0.8}
+
+
+# -- chase cameras: trees, walls seen coming, a placed car's velocity --------------------------------------------------
+
+def _beech(x, y, z=0.0, scale=0.5):
+    return film.tree_shape(x, y, z, 0.0, scale, [8.02, 7.67, 9.42], [0.47, 0.12, 9.39])
+
+
+def test_tree_shape_and_segment():
+    sh = _beech(0.0, 0.0)
+    cx, cy, tx, ty, tr, base, cz, rv, rh, top = sh
+    assert top == pytest.approx(9.41, abs=0.05) and base == pytest.approx(2.82, abs=0.1)
+    assert rh == pytest.approx(3.5, abs=0.1) and tr >= 0.25
+    assert film.segment_hits_tree((-10, 0, 5.5), (10, 0, 5.5), [sh]) is not None      # through the crown
+    assert film.segment_hits_tree((-10, 0, 1.5), (10, 0, 1.5), [sh]) is not None      # into the trunk
+    assert film.segment_hits_tree((-10, 6, 1.5), (10, 6, 1.5), [sh]) is None          # beside it, under the crown
+    items = [[0, 1.0, 2.0, 0.0, 0.0, 0.5, "tree"], [1, 5.0, 5.0, 0.0, 0.0, 1.0, "lamp"]]
+    shapes = film.tree_shapes(items, ["/Game/Beech", "/Game/Lamp"],
+                              {"/Game/Beech": {"ext": [8.02, 7.67, 9.42], "off": [0.47, 0.12, 9.39]}})
+    assert len(shapes) == 1 and shapes[0][2:4] == (1.0, 2.0)
+
+
+def test_tree_dolly_moves_in_and_down_under_an_overhanging_crown():
+    off = (-8.5, 0.0, 3.4)
+    # a street tree beside the lane, its crown over the camera's spot 7 m behind the car
+    grid = film.TreeGrid([_beech(-7.0, 1.0)])
+    k, now = film.tree_dolly([(0.0, 0.0, 0.0, 0.0)], off, grid)
+    assert k < 1.0 and now == k
+    f, r, u = film.dolly_offset(off, k)
+    cam = film.offset_point((0, 0, 0), 0.0, f, r, u)
+    assert film.segment_hits_tree((0, 0, film.TREE_PIVOT_UP), cam, grid.near((0, 0, 1.6), cam)) is None
+    # no tree: the configured offset; a tree coming up 1 s ahead: smaller share ahead, full share now
+    assert film.tree_dolly([(0.0, 0.0, 0.0, 0.0)], off, film.TreeGrid([]))[0] == 1.0
+    k2, now2 = film.tree_dolly([(-40.0, 0.0, 0.0, 0.0), (1.5, 0.0, 0.0, 0.0)], off, grid)
+    assert now2 == 1.0 and k2 < 1.0
+
+
+def test_dolly_step_is_smooth():
+    k, kv = film.dolly_step(None, 0.0, 0.4, 1.0, 0.02)
+    assert k == 1.0
+    seq = [k]
+    for _ in range(40):
+        k, kv = film.dolly_step(k, kv, 0.4, 1.0, 0.02)
+        seq.append(k)
+    steps = [a - b for a, b in zip(seq, seq[1:])]
+    assert max(steps) < 0.05 and seq[-1] < 0.6 and steps[0] < steps[5]      # starts gently
+    k, kv = film.dolly_step(1.0, 0.0, 0.3, 0.3, 0.02)     # not seen coming: fast, but not in one frame
+    assert 0.3 < k < 0.99
+
+
+def test_dolly_offset_ends():
+    assert film.dolly_offset((-8.5, 0.0, 3.4), 1.0) == pytest.approx((-8.5, 0.0, 3.4))
+    f, r, u = film.dolly_offset((-8.5, 0.0, 3.4), 0.0)
+    assert f == pytest.approx(-8.5 * film.DOLLY_NEAR) and u == pytest.approx(film.DOLLY_LOW_M)
+
+
+def test_boom_glide_pulls_in_smoothly_when_seen_coming_and_at_once_when_not():
+    k = 1.0
+    seq = []
+    for _ in range(10):                     # a wall 0.6 s ahead: in smoothly, never past what is clear now
+        k = film.boom_glide(k, 1.0, 0.4, 0.02, 0.6)
+        seq.append(k)
+    assert 0.4 < seq[-1] < 1.0 and all(b <= a for a, b in zip(seq, seq[1:]))
+    assert film.boom_glide(0.9, 0.3, 0.3, 0.02, 0.6) == 0.3      # appeared without warning: in at once
+    assert film.boom_glide(None, 0.7, 0.2, 0.02, 0.6) == 0.7
+
+
+def test_follow_camera_measures_a_placed_cars_velocity():
+    """A car the bridge places with physics off reports velocity 0 while it moves: the follow camera's spring then
+    lagged 3 m and snapped back every 0.5 s (twin_salamanca). The velocity comes from its positions now."""
+    rig = types.SimpleNamespace(_vel=None)
+    v = None
+    for k in range(60):
+        t = 0.02 * k
+        v = film.Rig._measured_velocity(rig, (7.5 * t, 0.0, 0.0), (0.0, 0.0, 0.0), t)
+    assert v[0] == pytest.approx(7.5, abs=0.05)
+    p, pv = (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)
+    worst = 0.0
+    for k in range(1, 200):                 # the spring fed that velocity keeps up (no 3 m lag, no reset)
+        t = 0.02 * k
+        target = (7.5 * t, 0.0, 0.0)
+        p, pv = film.steady_step(p, pv, target, (7.5, 0.0, 0.0), 0.02, film.POS_SMOOTH_S)
+        worst = max(worst, abs(target[0] - p[0])) if k > 120 else worst
+    assert worst < 0.2                      # one tick behind (7.5 m/s x 0.02 s)
+    p, pv = (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)
+    for k in range(1, 50):                  # fed velocity 0 (as before): over 3 m behind within 1 s
+        p, pv = film.steady_step(p, pv, (7.5 * 0.02 * k, 0.0, 0.0), (0.0, 0.0, 0.0), 0.02, film.POS_SMOOTH_S)
+    assert 7.5 * 0.02 * 49 - p[0] > film.STEADY_RESET_M
+
+
+# -- drone bot: slow pans -----------------------------------------------------------------------------------------
+
+def test_drone_bot_turns_at_most_its_yaw_rate():
+    bot = di.BotPilot([(0, 0, 30), (-100, 5, 30)], speed=7.0, start_s=0.0, max_yaw_deg_s=25.0,
+                      airframe_yaw_rate=dm.CONSUMER.max_yaw_rate)
+    st = bot.sticks(1.0, (0, 0, 30), (0, 0, 0), 0.0)        # the next point is behind: full turn wanted
+    assert abs(st.yaw) * math.degrees(dm.CONSUMER.max_yaw_rate) == pytest.approx(25.0, abs=0.5)
+    q = dm.Quadrotor(dm.CONSUMER, (0, 0, 0), 0.0)
+    hold = di.Hold()
+    worst = 0.0
+    prev = q.yaw
+    for k in range(1500):
+        st = bot.sticks(0.02 * k, q.pos, q.vel, q.yaw)
+        q.command(**di.pilot_command(st, q.pos, q.vel, q.yaw, q.on_ground, dm.CONSUMER, hold=hold))
+        q.step(0.02)
+        d = (q.yaw - prev + math.pi) % (2 * math.pi) - math.pi
+        worst = max(worst, abs(math.degrees(d)) / 0.02)
+        prev = q.yaw
+    assert worst < 40.0                     # 25 deg/s commanded, the attitude loop's overshoot included
+    old = di.BotPilot([(0, 0, 30), (-100, 5, 30)], speed=7.0)
+    assert abs(old.sticks(1.0, (0, 0, 30), (0, 0, 0), 0.0).yaw) == 1.0
+
+
+# -- clips: a local time for every clip, the sun of the place's zone ---------------------------------------------------
+
+def test_every_clip_has_a_local_time_from_its_when():
+    import make_videos as mv
+    assert mv.clip_time({"time": "2026-06-17 17:15"}) == "2026-06-17 17:15"
+    assert mv.clip_time({"time": "09:30"}) == f"{mv.CLIP_DATE} 09:30"
+    assert mv.clip_time({"when": "weekday 17:20, June"}) == f"{mv.CLIP_DATE} 17:20"
+    assert mv.clip_time({"when": "midday"}) == f"{mv.CLIP_DATE} 12:30"
+    assert mv.clip_time({"when": "night, heavy rain"}) == f"{mv.CLIP_DATE} 23:00"
+    assert mv.clip_time({"time": "now"}) == "now"
+    for c in mv.load_clips():
+        exp = mv.derive_experiment(c, {"port": 2000})
+        assert exp["simulation"].get("time"), c["name"]
+
+
+def test_zone_table_and_offsets():
+    assert realworld.zone_of(40.96, -5.66) == "Europe/Madrid"
+    assert realworld.zone_of(35.66, 139.70) == "Asia/Tokyo"
+    assert realworld.zone_of(51.44, 5.48) == "Europe/Amsterdam"
+    assert realworld.zone_of(0.0, -150.0) is None
+    try:
+        import zoneinfo
+        zoneinfo.ZoneInfo("Europe/Madrid")
+    except Exception:  # noqa: BLE001 - no tz database on this machine
+        pytest.skip("no tz database")
+    assert realworld.local_offset(40.96, -5.66, datetime(2026, 9, 22, 12, 30)) == 7200      # CEST
+    assert realworld.local_offset(40.96, -5.66, datetime(2026, 1, 22, 12, 30)) == 3600      # CET
+    assert realworld.local_offset(35.66, 139.70, datetime(2026, 9, 22, 12, 30)) == 9 * 3600
+
+
+def test_midday_clips_have_a_high_sun():
+    """Every CARLA 1.0 clip's sun at its local time and place: 'midday' clips well up in the southern sky (the
+    scramble clip had no time and a low orange sun)."""
+    import yaml
+    import make_videos as mv
+    try:
+        import zoneinfo
+        zoneinfo.ZoneInfo("Asia/Tokyo")
+    except Exception:  # noqa: BLE001
+        pytest.skip("no tz database")
+    for c in mv.load_clips():
+        if str(c.get("carla")) != "1.0":
+            continue
+        exp = yaml.safe_load((ROOT / c["experiment"]).read_text())
+        pats = (c.get("patch") or {}).get("participants") or {}
+        ll = None
+        for p in exp.get("participants") or []:
+            sp = (pats.get(p.get("role")) or {}).get("spawn") or p.get("spawn") or {}
+            if "lat" in sp:
+                ll = (sp["lat"], sp["lon"])
+                break
+        assert ll, c["name"]
+        local = datetime.strptime(mv.clip_time(c), "%Y-%m-%d %H:%M")
+        utc = local - timedelta(seconds=realworld.local_offset(*ll, local))
+        alt, az = realworld.sun_position(ll[0], ll[1], utc.replace(tzinfo=timezone.utc))
+        if "midday" in str(c.get("when")):
+            assert alt > 35 and 120 < az < 240, (c["name"], alt, az)
+        assert alt > 20, (c["name"], alt)
+
+
+# -- left-hand twins: a left-hand SUMO net ---------------------------------------------------------------------------
+
+def test_left_hand_opendrive_needs_a_left_hand_net(tmp_path):
+    xodr = ('<?xml version="1.0"?><OpenDRIVE><header/><road id="1" rule="LHT" length="50" junction="-1">'
+            '<planView/></road></OpenDRIVE>')
+    (tmp_path / "map.xodr").write_text(xodr)
+    (tmp_path / "map.net.xml").write_text('<net version="1.20"><location netOffset="0,0"/></net>')
+    assert mapbuild.xodr_lefthand(tmp_path / "map.xodr")
+    mapbuild.stamp_net(tmp_path)
+    ok, why = mapbuild.net_status(tmp_path)
+    assert not ok and "left" in why
+    (tmp_path / "map.net.xml").write_text('<net version="1.20" lefthand="true"><location netOffset="0,0"/></net>')
+    mapbuild.stamp_net(tmp_path)
+    assert mapbuild.net_status(tmp_path)[0]
+    (tmp_path / "map.xodr").write_text(xodr.replace(' rule="LHT"', ""))
+    assert not mapbuild.xodr_lefthand(tmp_path / "map.xodr")
+
+
+# -- walker blueprints left out --------------------------------------------------------------------------------------
+
+def test_walker_blueprints_left_out():
+    class BP:
+        def __init__(self, i):
+            self.id = i
+            self.attributes = {}
+
+        def has_attribute(self, k):
+            return False
+
+    class Lib:
+        def filter(self, pat):
+            return [BP("walker.pedestrian.0001"), BP("walker.pedestrian.0100"), BP("walker.pedestrian.0105")]
+    ids = [w["id"] for w in walkerlooks.library_walkers(Lib(), exclude=["0100", "walker.pedestrian.0105"])]
+    assert ids == ["walker.pedestrian.0001"]
+    assert len(walkerlooks.library_walkers(Lib())) == 3

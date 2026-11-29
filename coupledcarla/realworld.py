@@ -868,6 +868,35 @@ def _zone_offset(tzname, local, fallback):
         return fallback
 
 
+# the time zones of the places coupled-carla's maps and twins are in: (south, west, north, east, IANA zone), first
+# match wins; elsewhere Open-Meteo's zone, else solar time from the longitude (which is up to ~2.5 h off in western
+# Europe in summer: Salamanca at "12:30" would get the sun of 10:05)
+ZONES = (
+    (49.4, 2.5, 53.6, 7.3, "Europe/Amsterdam"), (49.4, 2.5, 51.6, 6.5, "Europe/Brussels"),
+    (35.9, -9.6, 43.9, 3.4, "Europe/Madrid"), (41.3, -5.2, 51.2, 9.6, "Europe/Paris"),
+    (45.8, 5.9, 47.9, 10.5, "Europe/Zurich"), (47.2, 5.8, 55.1, 15.1, "Europe/Berlin"),
+    (59.7, 19.0, 70.1, 31.6, "Europe/Helsinki"), (49.9, -8.7, 60.9, 1.8, "Europe/London"),
+    (44.3, 22.1, 52.4, 40.3, "Europe/Kyiv"), (24.0, 122.9, 45.6, 146.0, "Asia/Tokyo"),
+    (-2.9, 28.8, -1.0, 30.9, "Africa/Kigali"), (-35.0, 16.4, -22.1, 33.0, "Africa/Johannesburg"),
+    (-47.5, 166.0, -34.0, 179.0, "Pacific/Auckland"), (24.5, -87.7, 47.5, -66.9, "America/New_York"),
+)
+
+
+def zone_of(lat, lon):
+    """The IANA time zone of a place from ZONES, or None."""
+    for s, w, n, e, z in ZONES:
+        if s <= lat <= n and w <= lon <= e:
+            return z
+    return None
+
+
+def local_offset(lat, lon, local, fallback=None):
+    """UTC offset (seconds, summer time included) of a naive local datetime at (lat, lon) by ZONES, else
+    fallback."""
+    z = zone_of(lat, lon)
+    return _zone_offset(z, local, fallback) if z else fallback
+
+
 def sun_position(lat, lon, utc):
     """Solar altitude and compass azimuth (degrees, 0 = north, 90 = east) at a UTC datetime (NOAA formulas)."""
     jd = utc.timestamp() / 86400.0 + 2440587.5

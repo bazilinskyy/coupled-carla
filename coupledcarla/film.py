@@ -9,11 +9,14 @@ Camera kinds (`camera.kind`):
   attach   rigidly on an actor (`target`): mount driver | passenger | hood | chase | roof | eye, or [x, y, z(, pitch,
            yaw)] in the actor's frame (metres forward, right, up); `spring: true` uses CARLA's spring arm (smooth chase)
   follow   not attached: `offset` [forward, right, up] in the target's frame, its heading smoothed over `smooth_s` and
-           its position steadied over `pos_smooth_s` (0.25 s; a spring fed the target's velocity: no lag, no jitter),
-           looking at the target (`look_ahead_m` in front, `look_up_m` up); the pose is predicted one tick ahead. Its
-           boom collides like a game's spring arm (`collide: true`): a ray from above the target to the camera
-           (World.cast_ray) pulls the camera in front of the first vehicle, building or wall on the way, at once,
-           and lets it out again over `boom_release_s`; it never passes through a bus beside the target
+           its position steadied over `pos_smooth_s` (0.25 s; a spring fed the target's velocity, measured from its
+           positions: no lag, no jitter), looking at the target (`look_ahead_m` in front, `look_up_m` up); the pose
+           is predicted one tick ahead. Its boom collides like a game's spring arm (`collide: true`): a ray from
+           above the target to the camera (World.cast_ray), now and where the boom will be 0.6 s ahead, pulls the
+           camera in front of the first vehicle, building or wall on the way (smoothly when seen coming, at once
+           when not) and lets it out again over `boom_release_s`; it never passes through a bus beside the target.
+           Trees (the scenery's own list: trunk and crown from each mesh's size, set_trees) are kept off the boom
+           too, by a smooth dolly in and down (`trees: true`; tree_dolly)
   tripod   fixed at `at` {lat, lon, height_m}, looking at `look` ({lat, lon, height_m}, or an actor name, then
            panning after it with `smooth_s`)
   orbit    round `centre` ({lat, lon} or an actor name) at `radius_m`, `height_m`, from `start_deg` (compass) at
@@ -25,6 +28,11 @@ Targets: a participant's role, an agent's id, or `bike`, `bus`, `car`, `walker`,
 nearest such moving actor to `near` ({lat, lon}) or the first participant when the camera starts (picked again if it
 leaves the world). A follow camera can keep its eyes on another actor or point (`look_at`, blended with straight
 ahead by `look_weight`), as a pedestrian watching an approaching car.
+
+A camera on a vehicle (attach, follow) starts only once that vehicle is on its road and has moved (egostart.py):
+a SUMO-driven participant waits 30 m under its spawn until its `hold` ends and SUMO has room to insert it, and that
+hidden spawn is never filmed. The clip then starts later (at most `max_wait_s`, the trial runs that much longer;
+film.json has the start used).
 
 Free cameras (tripod, orbit, path, follow) join the runner's focus actors, so SUMO traffic, scenery and parked cars are
 spawned around them as around a participant. `hold: {role: until_s}` keeps a host-local driver standing with the hand brake on until that trial time (traffic
@@ -53,6 +61,8 @@ DEFAULTS = {
     "camera": None,           # one camera, or `cameras`: [{name, kind, ...}, ...]
     "cameras": [],
     "hold": {},               # {role: until_s}: a host-local driver waits with the hand brake on
+    "max_wait_s": 30.0,       # a camera on a vehicle starts at most this much later while the vehicle is not on its
+                              # road yet (egostart.Readiness); the trial runs as much longer
 }
 
 MOUNTS = {   # (x forward, y right, z up, pitch, yaw) in the actor's frame
@@ -187,12 +197,180 @@ def boom_share(prev, hit_dists, full, dt, release_s):
     return prev + (want - prev) * smooth_weight(dt, release_s)
 
 
+BOOM_IN_S = 0.25        # a wall seen coming pulls the boom in over this time constant
+
+
+def boom_glide(prev, now, soon, dt, release_s, in_s=BOOM_IN_S):
+    """The boom's share this tick: toward the shorter of what is clear now and soon, in over in_s and out over
+    release_s, and never longer than what is clear now (a wall that appears without warning: in at once)."""
+    want = min(now, soon)
+    if prev is None:
+        return now
+    k = prev + (want - prev) * smooth_weight(dt, in_s if want < prev else release_s)
+    return min(k, now)
+
+
 def offset_point(origin, yaw_deg, fwd, right, up):
     """origin (x, y, z) moved by (forward, right, up) metres in a frame turned by yaw (CARLA: y points south, so
     right of a heading is +90 degrees of yaw)."""
     y = math.radians(yaw_deg)
     return (origin[0] + fwd * math.cos(y) - right * math.sin(y),
             origin[1] + fwd * math.sin(y) + right * math.cos(y), origin[2] + up)
+
+
+# -- trees on a chase camera's boom (the scenery's trees: their trunks and crowns from the mesh sizes) -------------
+
+TREE_MARGIN = 0.4        # m kept between the camera's line to the target and a crown or trunk ...
+TREE_CAM_MARGIN = 0.7    # ... and around the camera itself (a wide lens sees leaves close by)
+OVER_CAM_MARGIN = 0.3    # ... and under the crown of a tree the car drives under
+BELOW_CROWN_M = 0.2      # the margin under a crown's lower edge
+TREE_PIVOT_UP = 1.6      # the boom's line starts this far above the target's origin (about its roof)
+DOLLY_NEAR = 0.4         # at the dolly's end the camera is this share of its distance behind the target ...
+DOLLY_LOW_M = 1.8        # ... and this high above it (under the crowns of street trees, ~0.3 of their height)
+DOLLY_IN_S, DOLLY_OUT_S = 0.3, 0.8    # time constants of the dolly moving in (seen coming) and back out
+LOOKAHEAD_S = (0.6, 1.2)               # the boom is checked where it will be this far ahead as well
+READY_LEAD_S = 10.0      # cameras on a vehicle watch it from this long before they start (egostart.Readiness)
+
+
+def tree_shape(x, y, z, yaw, scale, ext, off):
+    """A tree's trunk and crown from its mesh's bounding box (half extents ext, centre offset off, at scale 1) for an
+    actor at (x, y, z) turned by yaw: (cx, cy, trunk_x, trunk_y, trunk_r, crown_base_z, crown_cz, crown_rv, crown_rh,
+    top_z). The crown is a column over the upper 70 % of the box, as wide as the box (CARLA's broadleaf trees hang
+    their foliage cards wide and low: an ellipsoid left the camera in the leaves at the crown's lower edge, twin_salamanca
+    test 2026-11-29); the trunk a post at the pivot up to the crown."""
+    c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+    ox, oy = off[0] * scale, off[1] * scale
+    cx, cy = x + ox * c - oy * s, y + ox * s + oy * c
+    bottom = z + (off[2] - ext[2]) * scale
+    h = 2.0 * ext[2] * scale
+    base = bottom + 0.3 * h
+    rh = 0.9 * 0.5 * (ext[0] + ext[1]) * scale
+    return (cx, cy, x, y, max(0.25, 0.025 * h), base, base + 0.35 * h, 0.35 * h, rh, bottom + h)
+
+
+def tree_shapes(items, meshes, info):
+    """tree_shape of every scenery item of kind "tree" (items: [mesh index, x, y, z, yaw, scale, kind, ...]; meshes:
+    mesh paths; info: {path: {"ext", "off"}} of data/meshes_<version>.json)."""
+    out = []
+    for it in items:
+        if not it or len(it) < 7 or it[6] != "tree":
+            continue
+        m = info.get(meshes[it[0]]) if 0 <= it[0] < len(meshes) else None
+        if not m:
+            continue
+        out.append(tree_shape(it[1], it[2], it[3], it[4], it[5], m["ext"], m["off"]))
+    return out
+
+
+class TreeGrid:
+    """Tree shapes in 20 m cells for quick look-ups round a camera."""
+
+    def __init__(self, shapes, cell=20.0):
+        self.cell, self.cells = cell, {}
+        for sh in shapes:
+            r = max(sh[8], sh[4])
+            for gx in range(int((sh[0] - r) // cell), int((sh[0] + r) // cell) + 1):
+                for gy in range(int((sh[1] - r) // cell), int((sh[1] + r) // cell) + 1):
+                    self.cells.setdefault((gx, gy), []).append(sh)
+        self.n = len(shapes)
+
+    def near(self, a, b):
+        """The shapes whose cells the segment a-b (x, y, z) touches."""
+        x0, x1 = sorted((a[0], b[0]))
+        y0, y1 = sorted((a[1], b[1]))
+        seen, out = set(), []
+        for gx in range(int(x0 // self.cell), int(x1 // self.cell) + 1):
+            for gy in range(int(y0 // self.cell), int(y1 // self.cell) + 1):
+                for sh in self.cells.get((gx, gy), ()):
+                    if id(sh) not in seen:
+                        seen.add(id(sh))
+                        out.append(sh)
+        return out
+
+
+def _in_tree(p, sh, margin):
+    cx, cy, tx, ty, tr, base, cz, rv, rh, top = sh
+    if base - min(margin, BELOW_CROWN_M) <= p[2] <= top + margin:     # the crown (a column grown by the margin;
+        # under it only BELOW_CROWN_M: a chase camera passing just under a canopy over the street sees leaves at the
+        # top of the frame, not in its lens)
+        if (p[0] - cx) ** 2 + (p[1] - cy) ** 2 <= (rh + margin) ** 2:
+            return True
+    if p[2] <= base + margin:                       # the trunk
+        return (p[0] - tx) ** 2 + (p[1] - ty) ** 2 <= (tr + margin) ** 2
+    return False
+
+
+def segment_hits_tree(a, b, shapes, margin=TREE_MARGIN, step_m=0.4, end_margin=TREE_CAM_MARGIN):
+    """The first share u (0..1) of the way from a to b that lies in a tree (crown or trunk, grown by margin; the end
+    b, the camera, by end_margin), or None when the segment is clear."""
+    n = max(2, int(math.dist(a, b) / step_m) + 1)
+    for k in range(n + 1):
+        u = k / n
+        p = (a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u)
+        m = end_margin if k == n else margin
+        if any(_in_tree(p, sh, m) for sh in shapes):
+            return u
+    return None
+
+
+def dolly_offset(offset, k, near=DOLLY_NEAR, low=DOLLY_LOW_M):
+    """A follow camera's offset (forward, right, up) moved in and down by the dolly share k (1: as configured,
+    0: `near` of the distance behind, `low` metres up)."""
+    f, r, u = offset
+    lo = min(u, low)
+    return (f * (near + (1.0 - near) * k), r * k, lo + (u - lo) * k)
+
+
+def tree_dolly(poses, offset, grid, margin=TREE_MARGIN, iters=7):
+    """The largest dolly share (0..1, by bisection to 1/128) whose boom, from TREE_PIVOT_UP above the target to the
+    camera, is clear of trees at every pose in poses [(x, y, z, yaw)]: (share, share clear at the first pose). 0
+    when even the closest, lowest boom touches a tree (the best it can do)."""
+    best, now = None, None
+    for i, (x, y, z, yaw) in enumerate(poses):
+        pivot = (x, y, z + TREE_PIVOT_UP)
+        far = offset_point((x, y, z), yaw, *offset)
+        shapes = grid.near((min(pivot[0], far[0]) - 2, min(pivot[1], far[1]) - 2, 0),
+                           (max(pivot[0], far[0]) + 2, max(pivot[1], far[1]) + 2, 0))
+        # a crown the car drives under: under it is fine, only the camera must not be in its leaves
+        over = [sh for sh in shapes if _in_tree(pivot, sh, margin)]
+        rest = [sh for sh in shapes if not _in_tree(pivot, sh, margin)]
+
+        def clear(k):
+            cam = offset_point((x, y, z), yaw, *dolly_offset(offset, k))
+            return segment_hits_tree(pivot, cam, rest, margin) is None and \
+                not any(_in_tree(cam, sh, OVER_CAM_MARGIN) for sh in over)
+        if clear(1.0):
+            got = 1.0
+        elif not clear(0.0):
+            got = 0.0
+        else:
+            lo, hi = 0.0, 1.0
+            for _ in range(iters):
+                mid = 0.5 * (lo + hi)
+                lo, hi = (mid, hi) if clear(mid) else (lo, mid)
+            got = lo
+        if i == 0:
+            now = got
+        best = got if best is None else min(best, got)
+    return best, now
+
+
+DOLLY_CATCH_S = 0.12     # a tree not seen coming: the dolly catches up this fast (no jump in one frame)
+
+
+def dolly_step(k, kv, want, now, dt):
+    """The dolly's share and its rate this frame: a critically damped spring toward want (the smallest clear share
+    now and ahead; in over DOLLY_IN_S, out over DOLLY_OUT_S) or, when above what is clear now, toward that over
+    DOLLY_CATCH_S. A spring, not a first-order lag: no kink when it starts moving (the camera path stays smooth to
+    the clip QA's jitter test)."""
+    if k is None:
+        return now, 0.0
+    if k > now + 1e-6:
+        target, tau = now, DOLLY_CATCH_S
+    else:
+        target, tau = want, (DOLLY_IN_S if want < k else DOLLY_OUT_S)
+    (k,), (kv,) = steady_step((k,), (kv,), (target,), (0.0,), dt, max(tau, dt))
+    return max(0.0, min(1.0, k)), kv
 
 
 def check_frames(rows, fps, step, n=None):
@@ -255,6 +433,8 @@ class Rig:
         self.look = None
         self.look_target = None
         self.boom = None             # follow: the boom's length now, as a share of the full offset (spring arm)
+        self.dolly = None            # follow: the tree dolly's share now (1: the configured offset)
+        self._vel = None             # follow: the target's velocity from its positions (prev xyz, prev t, v)
         self.dir = film.dir / self.name
         self.dir.mkdir(parents=True, exist_ok=True)
         self.kept = {}               # index -> (carla frame, trial time)
@@ -379,6 +559,9 @@ class Rig:
             if st is None:
                 return None
             loc, yaw, vel = st
+            # the target's velocity from its own positions: a car the bridge places (physics off) reports 0 while it
+            # moves, and the spring below then lagged 3 m and snapped back every 0.5 s (twin_salamanca: 27 cm bounce)
+            vel = self._measured_velocity(loc, vel, f.t)
             loc = tuple(p + v * f.step for p, v in zip(loc, vel))     # where it will be when this frame renders
             # a steadied head: the target's position through a critically damped spring that is fed the target's
             # velocity (no lag at a steady pace), so a walker's capsule jitter or a car's physics shudder is not
@@ -387,9 +570,14 @@ class Rig:
             w = smooth_weight(f.step, float(c.get("smooth_s", 0.8)))
             self.yaw = yaw if self.yaw is None else angle_lerp(self.yaw, yaw, w)
             fwd, right, up = (list(c.get("offset", [-7.0, 0.0, 2.6])) + [0, 0])[:3]
+            if c.get("trees", True) and f.trees is not None and f.trees.n and \
+                    math.hypot(fwd, right) > 2.0:          # a chase camera, not a pedestrian's eyes
+                fwd, right, up = dolly_offset((fwd, right, up), self._dolly(loc, vel, (fwd, right, up), f.step))
             pos = offset_point(loc, self.yaw, fwd, right, up)
             if c.get("collide", True):
-                pos = self._boom(loc, pos, f.step, float(c.get("boom_release_s", 0.6)))
+                ahead = tuple(p + v * LOOKAHEAD_S[0] for p, v in zip(loc, vel))
+                pos = self._boom(loc, pos, f.step, float(c.get("boom_release_s", 0.6)),
+                                 ahead=(ahead, offset_point(ahead, self.yaw, fwd, right, up)))
             look = offset_point(loc, self.yaw, float(c.get("look_ahead_m", 4.0)), 0.0, float(c.get("look_up_m", 1.0)))
             if c.get("look_at") is not None:      # eyes on another actor (or a point), blended with straight ahead
                 if self.look_target is None:
@@ -445,8 +633,33 @@ class Rig:
         self._spring = (p, v)
         return p
 
-    def _boom(self, loc, pos, dt, release_s):
-        """The follow camera's position with its boom shortened in front of what lies between it and the target."""
+    def _measured_velocity(self, loc, reported, t):
+        """The target's velocity from its positions over the last tick, low-passed (0.1 s); the reported one on the
+        first tick and after a jump (a new target, a teleport)."""
+        prev = self._vel
+        if prev is None or t <= prev[1] or math.dist(prev[0], loc) > STEADY_RESET_M:
+            v = tuple(reported)
+        else:
+            dt = t - prev[1]
+            raw = tuple((a - b) / dt for a, b in zip(loc, prev[0]))
+            w = smooth_weight(dt, 0.1)
+            v = tuple(o + (n - o) * w for o, n in zip(prev[2], raw))
+        self._vel = (tuple(loc), t, v)
+        return v
+
+    def _dolly(self, loc, vel, offset, dt):
+        """The tree dolly's share for this frame: the largest clear share now and 0.6 / 1.2 s ahead, approached
+        smoothly (in over DOLLY_IN_S, out over DOLLY_OUT_S), never more than what is clear now."""
+        yaw = self.yaw
+        poses = [(loc[0], loc[1], loc[2], yaw)] + [(loc[0] + vel[0] * h, loc[1] + vel[1] * h, loc[2] + vel[2] * h, yaw)
+                                                    for h in LOOKAHEAD_S]
+        want, now = tree_dolly(poses, offset, self.film.trees)
+        self.dolly, self._dolly_v = dolly_step(self.dolly, getattr(self, "_dolly_v", 0.0), want, now, dt)
+        return self.dolly
+
+    def _boom(self, loc, pos, dt, release_s, ahead=None):
+        """The follow camera's position with its boom shortened in front of what lies between it and the target;
+        ahead: (target, camera) 0.6 s ahead, so that a wall coming up pulls the boom in smoothly beforehand."""
         import carla
         if getattr(self, "_pivot_up", None) is None:    # above the target's own roof (a bus is 3-4 m tall)
             try:
@@ -458,14 +671,22 @@ class Rig:
         full = math.dist(pivot, pos)
         if full < 0.5:
             return pos
+
+        def hit_share(pv, cam):
+            hits = self.film.world.cast_ray(carla.Location(*pv), carla.Location(*cam))
+            names = {str(h.label).split(".")[-1] for h in hits}
+            dists = [math.dist(pv, (h.location.x, h.location.y, h.location.z)) for h in hits
+                     if str(h.label).split(".")[-1] in BOOM_BLOCKERS]
+            return boom_share(None, dists, max(0.5, math.dist(pv, cam)), dt, release_s), names
         try:
-            hits = self.film.world.cast_ray(carla.Location(*pivot), carla.Location(*pos))
+            now, names = hit_share(pivot, pos)
+            soon = now
+            if ahead is not None:
+                apv = (ahead[0][0], ahead[0][1], ahead[0][2] + self._pivot_up)
+                soon = hit_share(apv, ahead[1])[0]
         except (RuntimeError, AttributeError):      # an older server without cast_ray: as before
             return pos
-        names = {str(h.label).split(".")[-1] for h in hits}
-        dists = [math.dist(pivot, (h.location.x, h.location.y, h.location.z)) for h in hits
-                 if str(h.label).split(".")[-1] in BOOM_BLOCKERS]
-        self.boom = boom_share(self.boom, dists, full, dt, release_s)
+        self.boom = boom_glide(self.boom, now, soon, dt, release_s)
         self.boom_hits = names
         k = self.boom
         return tuple(a + (b - a) * k for a, b in zip(pivot, pos))
@@ -511,6 +732,10 @@ class Film:
         self.dir = Path(out) / "film"
         self.dir.mkdir(parents=True, exist_ok=True)
         self.rigs = [Rig(self, c) for c in self.fc["cameras"]]
+        self.trees = None                   # TreeGrid of the scenery's trees (set_trees), for chase cameras
+        self.parts = {}                     # role -> participant (hold): its input says when SUMO drives it
+        self.delay = 0.0                    # how much later than start_s the clip starts (a vehicle not on its road)
+        self._ready, self._wait_log = {}, -1e9
         self.sim0 = self.ts0 = None
         self.t = 0.0
         self.started = False
@@ -521,9 +746,15 @@ class Film:
             w.start()
         log(f"film: {len(self.rigs)} camera(s), {self.n} frames at {self.fps:g} fps from t = {self.start:g} s")
 
+    def set_trees(self, shapes):
+        """The scenery's trees (tree_shapes) that chase cameras keep off their boom."""
+        self.trees = TreeGrid(shapes)
+        self.log(f"film: chase cameras keep clear of {self.trees.n} trees")
+
     def hold(self, parts):
         """Keep host-local drivers standing until their hold time (wraps their input)."""
         import carla
+        self.parts.update({p.role: p for p in parts})
         for p in parts:
             until = (self.fc.get("hold") or {}).get(p.role)
             if until is None or p.input is None:
@@ -575,12 +806,65 @@ class Film:
                 best, bd = a, d
         return best
 
+    def not_ready(self, t, snap):
+        """[(camera, why)] of the cameras on a vehicle that is not on its road yet or has not moved since it got
+        there (a SUMO-driven participant waiting under its spawn for its hold or for SUMO to insert it)."""
+        from . import egostart
+        from .geo import nearest_waypoint
+        out = []
+        for r in self.rigs:
+            if r.kind not in ("attach", "follow"):
+                continue
+            name = r.c.get("target")
+            a = self.actor(name, near=r.c.get("near")) if name else None
+            if a is None or not a.type_id.startswith("vehicle."):
+                continue
+            rd = self._ready.setdefault(r.name, egostart.Readiness())
+            p = self.parts.get(name)
+            if p is not None and getattr(p.input, "ready", True) is False:
+                rd.update(t, (0.0, 0.0), False, "SUMO has not inserted it yet")
+                out.append((r.name, rd.why))
+                continue
+            sa = snap.find(a.id)
+            loc = sa.get_transform().location if sa is not None else a.get_location()
+            try:
+                wp = nearest_waypoint(self.cmap, loc.x, loc.y)
+            except RuntimeError:
+                wp = None
+            lane_z = wp.transform.location.z if wp is not None else None
+            lat = math.hypot(wp.transform.location.x - loc.x, wp.transform.location.y - loc.y) - \
+                0.5 * float(getattr(wp, "lane_width", 0.0) or 0.0) if wp is not None else None
+            ok, why = egostart.on_road(loc.z, lane_z, max(0.0, lat) if lat is not None else None)
+            if not rd.update(t, (loc.x, loc.y), ok, why):
+                out.append((r.name, rd.why))
+        return out
+
     def tick(self, t, snap):
         self.t = t
         if self.sim0 is None:
             self.sim0 = snap.timestamp.elapsed_seconds - t
             self.ts0 = self.sim0 + self.start
-        if not self.started and t >= self.start - float(self.fc["settle_s"]) - 1e-6:
+        settle = float(self.fc["settle_s"])
+        waiting = []
+        if not self.started and t >= self.start - settle - READY_LEAD_S:
+            waiting = self.not_ready(t, snap)     # watched from READY_LEAD_S before: a car long on its road passes
+        if not self.started and t >= self.start - settle - 1e-6:
+            if waiting and self.delay < float(self.fc.get("max_wait_s", 30.0)):
+                # the clip waits for its vehicle: the frame grid moves on with the clock
+                self.start = t + self.step + settle
+                self.ts0 = self.sim0 + self.start
+                self.delay = self.start - float(self.fc["start_s"])
+                if t - self._wait_log >= 2.0:
+                    self._wait_log = t
+                    self.log(f"film: waiting for {', '.join(f'{n} ({w})' for n, w in waiting)}; the clip now "
+                             f"starts at t = {self.start:.2f} s")
+                return
+            if waiting:
+                self.log(f"film: WARNING starting after {self.delay:.1f} s although "
+                         f"{', '.join(f'{n} ({w})' for n, w in waiting)}")
+            elif self.delay > 0:
+                self.log(f"film: the clip starts at t = {self.start:.2f} s, {self.delay:.2f} s after start_s "
+                         f"(its vehicle got onto its road late)")
             self.started = True
             for r in self.rigs:
                 r.spawn(self._blueprint(r.c))

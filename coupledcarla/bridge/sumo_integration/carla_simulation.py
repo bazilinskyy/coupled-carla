@@ -353,6 +353,7 @@ class CarlaSimulation(object):
         """
         Closes carla client.
         """
-        for actor in self.world.get_actors():
-            if actor.type_id == 'traffic.traffic_light':
-                actor.freeze(False)
+        # coupled-carla: only the light actors (one filtered list, not every scenery actor's type), and while the
+        # server is still synchronous (SimulationSynchronization.close): asynchronous, it answers one call per frame
+        for actor in self.world.get_actors().filter('traffic.traffic_light'):
+            actor.freeze(False)

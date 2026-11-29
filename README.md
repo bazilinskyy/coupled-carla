@@ -2784,6 +2784,22 @@ of nowhere in front of them. The clip QA counts a vehicle as inside a building o
 a drone's own camera to 0.3° (it turns with the drone), and reports SUMO's collisions without blocking (their visible
 part is an overlap, which blocks).
 
+The filmed car itself is checked too (2026-11-29: a clip passed QA with its car 29 m under the road for all 20 s): the
+QA fails a clip whose camera's car is underground, never moves, stands still for more than half the window
+(`qa: {max_still_share}` per clip) or left its road. The SUMO driver's car waits for its `hold` under its spawn and
+SUMO inserts it only where it fits, so the driver clears its insertion spot of SUMO's own vehicles first and, while it
+is still pending, a longer stretch, then lets SUMO pick a free place or lane (`coupledcarla/egostart.py`); a camera on
+a vehicle starts only once that vehicle is on its road and has moved (the clip then starts up to `film.max_wait_s`
+later; `film.json` and the QA use the real start). Chase cameras follow a car's measured velocity (a car the bridge
+places reports none: the camera bounced 27 cm every 0.5 s in Salamanca), keep the scenery's trees (trunk and crown
+from each mesh's size) off their boom by a smooth dolly in and down, and see walls 0.6 s ahead so the boom pulls in
+smoothly. A drone bot turns at most 25°/s (`bot.max_yaw_deg_s`). Every clip has a local time (its `time`, else the
+clock time or word in its `when`), and the sun is computed in the place's own time zone. Left-hand twins (OpenDRIVE
+`rule="LHT"`) get a SUMO net built with `--lefthand`: netconvert reads OpenDRIVE as right-hand traffic otherwise, and
+SUMO's cars drove on the right in Shibuya. A trial's clean-up runs while the server is still synchronous (actors
+destroyed in one batch): an asynchronous server answers one call per rendered frame, and the busy Shibuya twin hung
+16 minutes after the trial.
+
 ## Traffic lights
 
 SUMO runs the signal programs (`simulation.tls_manager: sumo`). CARLA's own traffic-light actors are unusable

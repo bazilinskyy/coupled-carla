@@ -13,7 +13,10 @@ Route: participant `route: [[lat, lon], ...]` (via points, in order: SUMO's shor
 of each) or `destination: {lat, lon}`; without them a random destination 600-1500 m away, and when a route nears its
 end a new random destination (the car never arrives, so it never leaves CARLA). `hold` (film.py): the car is put into
 SUMO only when the hold ends, at its spawn lane (the traffic built up meanwhile does not queue behind a parked car);
-until then the CARLA car waits below the road.
+until then the CARLA car waits below the road. SUMO inserts a car only where it fits, so the driver clears the
+insertion spot of SUMO's own vehicles first and, while SUMO still keeps it pending, clears a longer stretch, then lets
+SUMO pick a free place on the lane, then any lane of the edge (egostart.py; 2026-11-29: a bike standing on the spot
+kept the twin_eindhoven ego 29 m under the road for a whole clip). `ready` says when SUMO drives it.
 
 The CARLA car does not copy SUMO's pose: it drives a smoothed copy of it (bridge/animate.PathSmoother, the gentle
 participant limits: 3 m/s^2 lateral, a slow steering rate, up to 8 m off SUMO's path for a moment), so a kink or a
@@ -29,7 +32,7 @@ import random
 import carla
 import traci
 
-from . import levels
+from . import egostart, levels
 
 STUCK_S = 10.0      # standing this long where its route cannot go on from its lane: take another road
 
@@ -151,8 +154,15 @@ class SumoDriver:
         self.rng = random.Random(seed)
         self.hold_until = None
         self.inserted = False
+        self.in_sumo = False    # SUMO has the car on the network (inserted, not pending): film.py starts after it
         self.events = []        # (name, detail) for the trial log
         self._planned = None
+        self._pending_since, self._escalated = None, set()
+
+    @property
+    def ready(self):
+        """Whether SUMO drives the car now (it is on its road, not waiting below it or pending)."""
+        return bool(self.inserted and self.in_sumo)
 
     def hold(self, until):
         """film.py: stand still (out of SUMO) until simulation time `until`."""
@@ -162,7 +172,7 @@ class SumoDriver:
                 traci.vehicle.remove(self.sid)
             except traci.TraCIException:
                 pass
-            self.inserted = False
+            self.inserted = self.in_sumo = False
             self._hide()
 
     def route_xy(self, max_m):
@@ -265,14 +275,64 @@ class SumoDriver:
         traci.vehicletype.setSpeedDeviation(vid, 0.0)
         return vid
 
-    def _insert(self):
+    def _insert(self, lane="index", pos="spot"):
+        """Adds the car to SUMO at its start (lane index / pos), after clearing that spot of SUMO's own vehicles;
+        lane "free" / pos "free": SUMO picks a free lane of the edge / a free place on the lane."""
+        if pos == "spot":
+            self._clear_spot()
         rid = f"{self.sid}_r{self.rng.randrange(10 ** 6)}"
         traci.route.add(rid, self.route)
-        traci.vehicle.add(self.sid, rid, typeID=self.vtype, depart="now", departLane=str(self.lane.getIndex()),
-                          departPos=f"{max(0.0, min(self.pos, self.lane.getLength() - 0.5)):.1f}",
-                          departSpeed="0")
-        self.inserted = True
-        self.events.append(("sumo_driver", f"{self.sid} into SUMO on {self.lane.getID()}"))
+        depart_pos = f"{max(0.0, min(self.pos, self.lane.getLength() - 0.5)):.1f}" if pos == "spot" else pos
+        traci.vehicle.add(self.sid, rid, typeID=self.vtype, depart="now",
+                          departLane=str(self.lane.getIndex()) if lane == "index" else lane,
+                          departPos=depart_pos, departSpeed="0")
+        self.inserted, self.in_sumo = True, False
+        self._pending_since = None
+        self.events.append(("sumo_driver", f"{self.sid} into SUMO on {self.lane.getID()}"
+                                           + ("" if (lane, pos) == ("index", "spot") else f" (lane {lane}, pos {pos})")))
+
+    def _clear_spot(self, scale=1.0):
+        """Removes SUMO's own vehicles whose bodies stand on the insertion stretch of the car's start lane (never a
+        participant's car); returns how many."""
+        keep = set(getattr(self.sync, "adopted", {}) or {}) | {self.sid}
+        try:
+            rows = [(v, traci.vehicle.getLanePosition(v), traci.vehicle.getLength(v))
+                    for v in traci.lane.getLastStepVehicleIDs(self.lane.getID())]
+        except traci.TraCIException:
+            return 0
+        length = 2.0 * self.vehicle.bounding_box.extent.x
+        gone = egostart.spot_blockers(rows, min(self.pos, self.lane.getLength() - 0.5), length,
+                                      egostart.GAP_BEHIND_M * scale, egostart.GAP_AHEAD_M * scale, keep)
+        for v in gone:
+            try:
+                traci.vehicle.remove(v)
+            except traci.TraCIException:
+                pass
+        if gone:
+            self.events.append(("sumo_driver", f"{self.sid}: {len(gone)} SUMO vehicle(s) taken off its insertion "
+                                               f"spot on {self.lane.getID()} ({', '.join(gone[:5])})"))
+        return len(gone)
+
+    def _still_pending(self, now):
+        """SUMO has not inserted the car yet (its spot is taken): escalate (egostart.ESCALATION)."""
+        if self._pending_since is None:
+            self._pending_since = now
+        step = egostart.escalate(now - self._pending_since, self._escalated)
+        if step is None:
+            return
+        self._escalated.add(step)
+        self.events.append(("sumo_driver", f"{self.sid} still not inserted after {now - self._pending_since:.1f} s: "
+                                           f"{step}"))
+        if step == "clear_wide":
+            self._clear_spot(scale=2.0)
+            return
+        try:
+            traci.vehicle.remove(self.sid)
+        except traci.TraCIException:
+            pass
+        since = self._pending_since
+        self._insert(lane="index" if step == "free_pos" else "free", pos="free")
+        self._pending_since = since
 
     def _unblock(self, route, idx, now):
         """Stuck for STUCK_S at the end of a lane from which its route's next edge cannot be reached (it waited for
@@ -332,8 +392,18 @@ class SumoDriver:
         try:
             route = traci.vehicle.getRoute(self.sid)
             idx = traci.vehicle.getRouteIndex(self.sid)
+            if idx < 0:
+                raise traci.TraCIException("pending")
         except traci.TraCIException:
-            return None                                     # not inserted yet (its lane was taken)
+            self.in_sumo = False
+            self._still_pending(now)                        # not inserted yet (its spot was taken)
+            return None
+        if not self.in_sumo:
+            self.in_sumo = True
+            if self._pending_since is not None:
+                self.events.append(("sumo_driver", f"{self.sid} inserted after "
+                                                   f"{now - self._pending_since:.1f} s pending"))
+            self._pending_since, self._escalated = None, set()
         self._live = (tuple(route), idx)                   # route_xy: the crowd's window follows it
         self._unblock(route, idx, now)
         if idx >= 0 and len(route) - idx <= 3:                # near the end: drive on to a new destination

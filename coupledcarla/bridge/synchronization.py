@@ -726,25 +726,40 @@ class SimulationSynchronization(object):
     def close(self):
         """
         Cleans synchronization.
+
+        coupled-carla: everything that asks the CARLA server is done while it is still in synchronous mode, the
+        actors destroyed in one batch, and asynchronous mode comes last. An asynchronous server answers RPCs only
+        once per rendered frame (CarlaEngine: RunSome(1 ms) per frame): on the busy Shibuya twin (whole level, far
+        ring, 400 walkers) one actor's get_actor + destroy took seconds each and the trial hung ~16 minutes after
+        "trial done" (refilm45, 2026-11-29). In synchronous mode the server serves calls at once between ticks.
         """
+        import carla  # pylint: disable=import-outside-toplevel
+        t0 = time.time()
         try:      # coupled-carla: a SUMO step still running in its thread
             self.sumo.wait_step()
         except Exception:  # pylint: disable=broad-except
             pass
         self.sumo.frozen = None
-        # Configuring carla simulation in async mode.
-        settings = self.carla.world.get_settings()
-        settings.synchronous_mode = False
-        settings.fixed_delta_seconds = None
-        self.carla.world.apply_settings(settings)
 
-        # Destroying synchronized actors.
-        for carla_actor_id in self.sumo2carla_ids.values():
-            self.carla.destroy_actor(carla_actor_id)
+        # Destroying synchronized actors (one batch, the server still synchronous).
+        ids = [i for i in self.sumo2carla_ids.values() if i is not None and i != INVALID_ACTOR_ID]
+        try:
+            self.carla.client.apply_batch_sync([carla.command.DestroyActor(i) for i in ids], False)
+        except Exception:  # pylint: disable=broad-except
+            for carla_actor_id in ids:
+                try:
+                    self.carla.destroy_actor(carla_actor_id)
+                except Exception:  # pylint: disable=broad-except
+                    pass
 
         for sumo_actor_id in self.carla2sumo_ids.values():
             self.sumo.destroy_actor(sumo_actor_id)
 
-        # Closing sumo and carla client.
+        # Closing carla client (lights unfrozen, still synchronous), then asynchronous mode, then sumo.
         self.carla.close()
+        settings = self.carla.world.get_settings()
+        settings.synchronous_mode = False
+        settings.fixed_delta_seconds = None
+        self.carla.world.apply_settings(settings)
+        self.close_s = round(time.time() - t0, 2)
         self.sumo.close()

@@ -39,7 +39,9 @@ from pathlib import Path
 DATA = Path(__file__).resolve().parent / "data"
 GROUPS = ("east_asian", "south_asian", "black", "white", "mena", "latin_american", "mixed_unclear")
 DEFAULTS = {"enabled": True, "place": "auto", "mix": None, "family_same_group": 0.9, "also_weight": 0.25,
-            "seed": None}
+            "seed": None,
+            "exclude": []}      # walker blueprints never picked: ids or their numbers ("0100"; e.g. imported walkers
+                                # whose render is not right yet: the 12 Rocketbox walkers' hair cards, 2026-11-28)
 MAX_VISITOR_SHARE = 0.6
 UNKNOWN_WEIGHT = 0.5          # a walker blueprint the catalogue does not know: mixed_unclear, at this weight
 
@@ -264,10 +266,14 @@ def _attr(bp, name):
     return ""
 
 
-def library_walkers(lib):
-    """[{id, age, gender, wheelchair}] of the walker blueprints a server offers."""
+def library_walkers(lib, exclude=()):
+    """[{id, age, gender, wheelchair}] of the walker blueprints a server offers, without those in exclude (ids or
+    their last part, e.g. "0100")."""
     out = []
+    skip = {str(x) for x in exclude or ()}
     for bp in sorted(lib.filter("walker.pedestrian.*"), key=lambda b: b.id):
+        if bp.id in skip or bp.id.split(".")[-1] in skip:
+            continue
         out.append({"id": bp.id, "age": _attr(bp, "age").lower(), "gender": _attr(bp, "gender").lower(),
                     "wheelchair": _attr(bp, "can_use_wheelchair").lower() == "true"})
     return out
@@ -505,7 +511,9 @@ def for_library(lib, seed=1, log=_log):
         return None
     key = "trial"
     if key not in _bound:
-        entries, version, untagged = entries_for(library_walkers(lib))
+        entries, version, untagged = entries_for(library_walkers(lib, _cfg.get("exclude") or ()))
+        if _cfg.get("exclude"):
+            log(f"walker looks: {len(_cfg['exclude'])} walker blueprints left out (traffic.walkers.looks.exclude)")
         if not entries:
             return None
         lk = Looks(entries, _street, _cfg, seed)
