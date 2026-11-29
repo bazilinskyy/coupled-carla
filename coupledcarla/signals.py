@@ -50,7 +50,11 @@ RANK = {"G": 5, "g": 4, "y": 3, "Y": 3, "u": 2, "r": 1, "R": 1, "s": 1, "o": 0, 
 
 # head style: the lamp of each state, its place (top, middle, bottom) and wanted colour (look.debug_colour)
 LAMP_ROW = {"r": 0, "R": 0, "s": 0, "y": 1, "Y": 1, "u": 1, "g": 2, "G": 2}
-LAMP_RGB = {0: (230, 20, 0), 1: (255, 160, 0), 2: (0, 220, 60)}
+# lit lamp colours. CARLA 1.0 multiplies a debug colour by 1000 (DebugShapeDrawer BrightMultiplier), so every channel
+# above 0 shows: (230, 20, 0) put 78 units of green into the red, which tone-mapped orange (twin_shibuya, 2026-11-29;
+# check stills: pure red reads red, (255, 110-120, 0) amber, (0, 230-255, 80) green). On 0.9.16 look.debug_colour
+# compresses these to the same (2, 0, 0), (2, 1, 0), (0, 2, 0) as before.
+LAMP_RGB = {0: (255, 0, 0), 1: (255, 120, 0), 2: (0, 230, 80)}
 POLE_MESH = "/Game/Carla/Static/Pole/TrafficLight/SM_TrafficLight__VPole_Main.SM_TrafficLight__VPole_Main"
 HEAD_MESH = "/Game/Carla/Static/TrafficLight/SM_TrafficLight_holster.SM_TrafficLight_holster"
 POLE_SCALE, HEAD_SCALE = 0.5, 0.65       # a 3.1 m pole; a 0.5 x 0.9 m backboard

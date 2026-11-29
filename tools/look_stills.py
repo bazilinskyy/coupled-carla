@@ -171,7 +171,7 @@ class Shots:
         from coupledcarla import signals
         world = self.level("shibuya")
         x, y, z, yaw = -118.425, 28.757, 16.55, -121.01          # twin_shibuya 10 s
-        cam_tf = chase(x, y, z, yaw, back=2.0, up=0.0, pitch=8.0)
+        cam_tf = chase(x, y, z, yaw, back=2.0, up=1.5, pitch=4.0)
         r = math.radians(yaw)
         fx, fy = math.cos(r), math.sin(r)
         lx, ly = -math.sin(r), math.cos(r)
@@ -193,7 +193,7 @@ class Shots:
                 off = (k - 1.5) * 2.2
                 hx, hy = x + fx * d + lx * off, y + fy * d + ly * off
                 hz = z - 1.2 + reg_i * 2.4
-                pts = signals.regional_points(hx, hy, hz, yaw + 180.0, st)
+                pts = signals.regional_points(hx, hy, hz, yaw, st)      # faces oncoming traffic: the camera
                 bp = lib.find("static.prop.mesh")
                 bp.set_attribute("mesh_path", st["head"])
                 a = world.try_spawn_actor(bp, carla.Transform(carla.Location(*pts["head"]),
