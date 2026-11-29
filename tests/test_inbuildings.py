@@ -61,6 +61,39 @@ def test_twin_footprints_win_and_passages_are_open(tmp_path):
     assert rep["footprints"].endswith("twin_buildings.json") and rep["episodes"] == []
 
 
+def _straight_xodr(elev=10.0):
+    lanes = ("<lane id='1' type='driving'><width sOffset='0' a='3.5' b='0' c='0' d='0'/></lane>"
+             "<lane id='2' type='sidewalk'><width sOffset='0' a='2.0' b='0' c='0' d='0'/></lane>")
+    right = lanes.replace("id='1'", "id='-1'").replace("id='2'", "id='-2'")
+    return ("<?xml version='1.0'?><OpenDRIVE><header revMajor='1' revMinor='4'/>"
+            "<road id='1' length='100' junction='-1'><planView><geometry s='0' x='0' y='0' hdg='0' length='100'>"
+            f"<line/></geometry></planView><elevationProfile><elevation s='0' a='{elev}' b='0' c='0' d='0'/>"
+            "</elevationProfile><lanes><laneSection s='0'>"
+            f"<left>{lanes}</left><center><lane id='0' type='none'/></center><right>{right}</right>"
+            "</laneSection></lanes></road></OpenDRIVE>")
+
+
+def test_a_road_the_twin_builds_through_a_building_is_a_passage(tmp_path):
+    """De Zaale under Atlas (TU/e): carla-digitaltwins' landmarks step paves the passage after the clearance cut, so
+    the twin's footprint still covers the road; the lanes of map.xodr at the building's street level are cut out,
+    a road passing over (or under) a footprint is not."""
+    block = {"id": "A", "p": [[20, -10], [40, -10], [40, 10], [20, 10]], "z0": 9.0, "z1": 60.0, "s": "twin"}
+    low = {"id": "U", "p": [[60, -10], [80, -10], [80, 10], [60, 10]], "z0": -6.0, "z1": 2.0, "s": "twin"}
+    rows = [row(k * 0.1, k, 1, "ai", "vehicle.tesla.model3", k * 1.0, -1.75, z=10.0) for k in range(50)]
+    trial, maps = make_trial(tmp_path, rows, [block, low], name="twin_buildings.json")
+    assert inbuildings.scan_trial(trial)["episodes"]                 # no map.xodr: the footprint as it is
+    (maps / "map.xodr").write_text(_straight_xodr())
+    recs = inbuildings.footprint_records(maps / "twin_buildings.json")
+    a = [r for r in recs if r["id"] == "A"]
+    assert len(a) == 2 and all(r["passage"] for r in a)              # the block either side of the road
+    assert [r for r in recs if r["id"] == "U"] == [low]              # the road runs 16 m above that one
+    assert inbuildings.scan_trial(trial)["episodes"] == []
+    from coupledcarla import clipcheck
+    blds = clipcheck.load_buildings(maps / "twin_buildings.json")
+    assert not any(clipcheck.point_in_polygon(30.0, -1.75, b[4]) for b in blds)
+    assert any(clipcheck.point_in_polygon(30.0, -8.0, b[4]) for b in blds)
+
+
 def test_window_and_tool_exit_code(tmp_path, capsys):
     import trial_buildings
     rows = [row(k * 1.0, k, 2, "ai", "walker.pedestrian.0001", 5 if k >= 5 else -5, 5) for k in range(10)]
