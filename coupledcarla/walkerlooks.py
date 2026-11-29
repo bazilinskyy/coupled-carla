@@ -412,7 +412,11 @@ class Looks:
             if not avoid:
                 return cands
             got = [c for c in cands if key(c)["id"] not in avoid and key(c).get("mesh") not in avoid]
-            return got or [c for c in cands if key(c)["id"] not in avoid] or cands
+            got = got or [c for c in cands if key(c)["id"] not in avoid] or cands
+            # walkers tagged with the group first: with the neighbours' walkers left out, one that only "also" passes
+            # for the group (0101's hi-vis vest at the Shibuya scramble, 2026-11-29) must not take over the crowd
+            prim = [c for c in got if key(c)["group"] == group]
+            return prim or got
         if self.street.get("mix") is None:            # uniform
             pool = fresh([e for e in self.entries if e["child"] == child and (not wheelchair or e["wheelchair"])])
             return rng.choice(pool)["id"] if pool else None

@@ -1163,7 +1163,7 @@ class CrossingModel:
 
 
 ROWS_BEHIND = 3
-NEAR_BPS = 6        # a walker's blueprint differs from the last NEAR_BPS given at its corner (and its group's)
+NEAR_BPS = 3        # a walker's blueprint differs from the last NEAR_BPS given at its corner (and its group's)
 
 
 def path_from(pts, dist):

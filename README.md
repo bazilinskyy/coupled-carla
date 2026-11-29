@@ -2756,7 +2756,7 @@ content has the fixed walkers (or list ids to hold instead), and remove the entr
 afro puffs, kept by the duplicate in every `BP_CC_*`) plus opaque Rocketbox hair cards: `tools/ue_walker_hair.py`
 (an Unreal commandlet) removes such donor components and gives the cards a masked, two-sided material; the import
 (`ue_walker_export.py` register) now drops donor components itself.
-Crowds also avoid putting the same blueprint (or the same face) side by side: a group's members and the last six
+Crowds also avoid putting the same blueprint (or the same face) side by side: a group's members and the last three
 walkers given at a crossing corner differ when the place's group has another walker (`Looks.choose(avoid=...)`).
 
 **Imported walkers (CARLA 1.0, 2026-11-28).** Twelve walkers fill the largest gaps, `walker.pedestrian.0100`-`0111`
