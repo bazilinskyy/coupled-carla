@@ -493,7 +493,8 @@ class DroneWorld:
             path.append((x, -y, self.road_z(x, y) + h if not bot.get("absolute") else h))     # above the street
         return BotPilot(path, float(bot.get("speed", 6.0)), float(bot.get("start_s", 2.0)), bot.get("sticks"),
                         bool(bot.get("land", False)), af.max_speed, af.max_climb,
-                        after_crash=bot.get("after_crash", "stop"))
+                        after_crash=bot.get("after_crash", "stop"),
+                        max_yaw_deg_s=bot.get("max_yaw_deg_s", 25.0), airframe_yaw_rate=af.max_yaw_rate)
 
     def local_input(self, pilot, window):
         """A keyboard, gamepad or RC transmitter at the host's window for a host-local pilot; without a window

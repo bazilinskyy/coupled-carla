@@ -322,6 +322,16 @@ def _lefthand(net_file):
     return bool(m and 'lefthand="true"' in m.group(0))
 
 
+def xodr_lefthand(xodr_file):
+    """Whether an OpenDRIVE drives on the left: its roads say rule="LHT" (a left-hand twin, carla-digitaltwins)."""
+    p = Path(xodr_file)
+    if not p.exists():
+        return False
+    with open(p, encoding="utf-8", errors="ignore") as f:
+        head = f.read(2_000_000)
+    return 'rule="LHT"' in head
+
+
 def scenery_for_server(cfg, out, server_major, log=log):
     """True when the map's scenery.json suits a server of this major CARLA version (0 for 0.9.x, 1 for 1.0).
     Scenery built with the other version's mesh catalogue names meshes this server does not have, so it is
@@ -431,7 +441,11 @@ def net_status(out):
                            f"{stamp.get('xodr_hash')}, now {cur})")
         if stamp.get("net_size") not in (None, net.stat().st_size):
             return False, "map.net.xml was replaced after it was built"
+        if xodr_lefthand(xodr) and not _lefthand(net):
+            return False, "map.net.xml drives on the right, its left-hand map.xodr (rule=LHT) on the left"
         return True, "map.net.xml was built from this map.xodr"
+    if xodr_lefthand(xodr) and not _lefthand(net):
+        return False, "map.net.xml drives on the right, its left-hand map.xodr (rule=LHT) on the left"
     t_net, t_x = net.stat().st_mtime, xodr.stat().st_mtime
     if t_net + 1.0 < t_x:
         return False, (f"map.net.xml ({time.strftime('%Y-%m-%d %H:%M', time.localtime(t_net))}) is older than "
@@ -512,6 +526,13 @@ def sumo_net(out, guess_tls=True, internal_junctions=False, smooth=True, drop_ut
         from . import levelxodr
         levelxodr.store_signature(out)       # same roads (the signature ignores the geoid), new size
     extra = ([] if internal_junctions else NO_INTERNAL_JUNCTIONS) + (netsmooth.NET_ARGS if smooth else [])
+    if xodr_lefthand(out / "map.xodr") and not _lefthand(out / "geo.net.xml"):
+        # a left-hand twin's own OpenDRIVE (rule="LHT"; its geo.net.xml, if any, is not the net it was written from):
+        # netconvert reads OpenDRIVE as right-hand traffic unless told, and SUMO's cars then drove on the right
+        # half of every road in Shibuya (2026-11-29: 331 of 332 two-way roads; with --lefthand 344 of 348 on the
+        # left, as CARLA 1.0 reads the same file)
+        extra = extra + ["--lefthand"]
+        log("left-hand OpenDRIVE (rule=LHT): SUMO's net built with --lefthand")
     if _lefthand(out / "geo.net.xml"):
         if extra:
             netconvert("--sumo-net-file", str(out / "geo.net.xml"), *extra, "-o", str(out / "map.net.xml"))

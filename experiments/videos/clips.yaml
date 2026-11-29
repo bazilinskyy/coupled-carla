@@ -385,8 +385,11 @@ clips:
     local: true
     time: "2026-09-20 12:30"
     set: {simulation: {camera_profile: CoupledReal}}
-    start_s: 11
-    duration_s: 18
+    # from the kerb (the AV coming, I'M STOPPING at 13 s) across the zebra (12-18.5 s, GO AHEAD at 16 s) to the far
+    # kerb: the clip ends there, before the eyes follow the AV away (11-29 s faced a building and the back of a sign
+    # from 21 s on, 2026-11-29)
+    start_s: 6
+    duration_s: 14
     attributes: {bloom_intensity: 0.08}
     camera: {kind: follow, target: pedestrian, offset: [0.22, 0, 0.72], look_ahead_m: 6, look_up_m: 0.7,
              smooth_s: 0.4, look_at: av1, look_weight: 0.8, look_smooth_s: 0.4, look_max_m: 160, fov: 80}
@@ -401,8 +404,9 @@ clips:
       street furniture from open data; the Parklaan's cycle tracks
     experiment: experiments/eindhoven_twin.yaml
     time: "2026-06-17 17:15"      # the clip's weekday rush hour (traffic, buses, sun); unset meant 08:00
-    # traffic seed 43: with 42 a bus swerved through the camera window (2026-11-23 re-render, realism QA)
-    set: {traffic: {seed: 43}}
+    # traffic seed 44: with 42 a bus swerved through the camera window (2026-11-23); with 43 a SUMO bike stood on the
+    # ego's insertion point (2026-11-29, before the SUMO driver cleared its spot; egostart.py)
+    set: {traffic: {seed: 44}}
     hold:
       driver: 20
     patch:
@@ -411,10 +415,12 @@ clips:
           vehicle: vehicle.tesla.model3      # every clip its own ego, from the place's fleet (README: vehicles)
           # down the John F. Kennedylaan and east along the Parklaan, whose cycle tracks the twin has as lanes for
           # bikes only (edges -4, -482..-487 eastbound, -82 westbound): Eindhoven's cyclists in view (bike window)
-          spawn: {lat: 51.44225, lon: 5.48535, heading: 157}
+          # 16 m back on road 320: 51.44225, 5.48535 falls inside junction road 1622 of the v10 EhvCentre OpenDRIVE
+          # (2026-11-29 refilm45: the car stood in its hidden spawn under the junction)
+          spawn: {lat: 51.442216, lon: 5.485114, heading: 157}
           route:
-          - - 51.44225
-            - 5.48535
+          - - 51.442216
+            - 5.485114
           - - 51.4416
             - 5.4870
           - - 51.44178
@@ -488,12 +494,26 @@ clips:
     time: "2026-09-22 12:30"
     # traffic seed 43: with 42 the driver's car jolted sideways at the crossing (2026-11-23 re-render, realism QA)
     set: {simulation: {camera_profile: CoupledReal}, traffic: {seed: 43}}
-    # a Tokyo taxi (Crown sedan in the JPN Taxi's dark blue) among the city's taxis, kei vans and Toei buses
-    patch: {participants: {driver: {vehicle: vehicle.ford.crown, color: "32,42,72"}}}
+    # a Tokyo taxi (Crown sedan in the JPN Taxi's dark blue) among the city's taxis, kei vans and Toei buses.
+    # From the station side west under the tracks (edge 216, then 342) to the scramble's stop line, where it waits at
+    # the head of the queue with the whole crossing and its crowd ahead, then straight across on the eastern
+    # approach's green (46-62 s of the 120 s cycle; left-hand SUMO net with the scramble controller) towards Dogenzaka
+    # (edge 3), QFRONT on the right. SUMO-only check of the trial's demand (2026-11-29): at the stop line from 33 s,
+    # across 48-52 s, at the next light on Dogenzaka at 56 s. Waiting at the light ahead is the shot, so up to 60 %
+    # of the window may stand (qa). Before: west of the crossing heading 330, the taxi turned round in a back street
+    # and waited there; a start 160 m back (edge 268) missed a green on the way in CARLA and stood the whole window.
+    patch:
+      participants:
+        driver:
+          vehicle: vehicle.ford.crown
+          color: "32,42,72"
+          spawn: {lat: 35.659481, lon: 139.701961, heading: 264}
+          route: [[35.659481, 139.701961], [35.659416, 139.700860], [35.659501, 139.700084]]
     hold:
       driver: 20
-    start_s: 38
-    duration_s: 20
+    start_s: 41
+    duration_s: 16
+    qa: {max_still_share: 0.6}
     camera: {kind: follow, target: driver, offset: [-8.5, 0, 3.4], look_ahead_m: 12, look_up_m: 1.5, smooth_s: 0.8}
     carla: '1.0'
   - name: twin_shibuya_scramble
@@ -506,6 +526,8 @@ clips:
     notice: the all-pedestrian phase (walk 75-110 s of each 120 s cycle), both diagonals, groups, tourists stopping
       for a photo, stragglers running at the end (coupledcarla/scramble.py)
     experiment: experiments/shibuya_twin.yaml
+    # midday at the place (JST): without a time the sun stayed where the level left it, low and orange (2026-11-29)
+    time: "2026-09-22 12:30"
     set: {simulation: {camera_profile: CoupledReal}, traffic: {seed: 43}}
     start_s: 72
     duration_s: 25

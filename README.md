@@ -758,7 +758,12 @@ signs are US. make them local, also same for all videos ... make them spanish").
   their body is flat and upright at the usual plate height (rear 52 cm, front 45 cm above the ground) on the centre
   line, front and back, and logs the spot; `tools/plate_spots.py` collects those into
   `coupledcarla/data/plate_spots.json`, which travels with the country (`ES;rear=...;front=...`) to packaged servers
-  that cannot read their meshes.
+  that cannot read their meshes. The Tesla Model 3 of CARLA 1.0 is a UE 5.8 parts vehicle (an undrawn template rig with the
+  body, trunk and bumpers as static meshes), so the server found no triangles and it drove with a blank white plate
+  (twin_eindhoven's ego, 2026-11-29): its spots were measured on its Blender master (`Util/VehicleAuthoring/
+  TeslaModel3`: rear = its own plate panel 69-84 cm up, tilted 15 deg; front = the flat of the bumper) and are in
+  `plate_spots.json`; `unreal/patches/LicensePlates_BodySpots.patch` now also reads a vehicle's drawn static mesh
+  parts (and skips an undrawn rig), for the next such vehicle.
 - **Check.** `python tools/sign_check.py content <Content dir> --towns` lists per level the stock sign signals an
   editor and a packaged server would turn into actors, the `.xodr` file each reads, and stock sign meshes in the level
   files; `server --levels A,B --replace` does it on a running server. On 2026-11-28 it found why the twin clips showed
@@ -1362,6 +1367,36 @@ cars, which the walkers did not steer around. Since then cars are discs in the s
 side instead of pushing into it) and a walker on the road for over 3 x its leg's walking time + 15 s is counted as
 `stuck` and moves on; legs no light controls (the minor junctions' approaches, where the run counted only 4
 crossings) are crossed on gap acceptance. Not measured on the server again yet.
+
+**Walkers that fell, walkers in cars (fixed 2026-11-29).** The first scramble clip on CARLA 1.0 showed dozens of
+walkers lying flat on the road and twelve inside a car. Causes, each generic, and what does it now:
+
+- *Kerbs on the carriageway.* `crowdpeds.kerb_segments` puts a kerb 1.5 m beyond a road's outer lane; for one
+  carriageway of a dual carriageway (or a road beside another) that is the other road: 15.6 % of the Shibuya twin's
+  kerb samples lay on a lane (Eindhoven 1.6 %, Salamanca 0.5 %, TU/e 2.8 %), so walkers waited and walked on the
+  road and SUMO's cars, which know nothing of them, drove into them. `crowdpeds.clean_kerbs` (every kerb, every map,
+  with or without a server): a side with 30 % of its samples on a lane is not walkable (nobody starts, waits or
+  crosses to there: crowd, crowd window, living city, crossing crowds), kerb ends inside a junction are trimmed, and a
+  kerb sample in or against a building (`twin_buildings.json` / `buildings.json`) moves towards the road.
+- *Waiting spots in walls and on each other.* The rows behind the kerb ran into the facades of narrow pavements
+  (four identical men pressed against a Shibuya wall) and a corner's two arms put spots on top of each other. Spots
+  now only where there is pavement (not on a lane, not within 0.4 m of a building), kerb-side rows first, 0.85 m
+  apart across arms.
+- *Capsules that tip over.* CARLA 1.0's walker capsules tip over when pushed (people pressing in a waiting crowd, a
+  pushed bicycle swept into them every tick, a car). Turning walkers by teleport had hidden it (each teleport set
+  them upright); the creep turn of 2026-11-28 did not. Every crowd now stands a tipped walker up at once
+  (`crowdpeds.upright`, pitch or roll over 8 deg), creeps round for at most 2 s, and pushed bicycles have no
+  collision (`set_collisions(False)`; a lin5080 test: 7 of 26 walkers in a waiting crowd knocked over by one).
+- *Killed by cars.* CARLA 1.0 kills a walker (it falls and takes no more control) when a vehicle moving 0.5 m/s or
+  more comes within its capsule + 50 cm (`WalkerBase.cpp`). Walkers keep 0.9 m off a vehicle's side (the crossing
+  crowd's steering, the crowd's look-ahead); one that tips over again twice within 3 s of being stood up is dead and
+  is replaced out of sight (crossing crowds) or removed (crowd). Nobody appears (re-plan, replacement) within 0.8 m
+  of a vehicle.
+
+Shibuya twin, lin5080 `-nullrhi`, 60 s, the clip's settings: walkers that lay down (pitch or roll over 30 deg at
+some moment) 51 of 457 before, 1 of 460 after (momentarily, then stood up); walkers inside a vehicle 1 before,
+0 after; walkers stood up again 8 times, 4 killed by vehicles (beside a bus stop, a delivery van and at the start) and
+replaced within about a second.
 
 **Server cost.** 440 walkers made the CARLA tick 69 ms (RTF 0.23 against about 0.5 without them, no rendering).
 Alone a walker costs about 0.09 ms per tick (400 spread, walking: 44 ms), more when they press into each other (400
@@ -2711,6 +2746,13 @@ wheelchair attribute values in the docs. So:
   are stood in for by walkers that also pass for it (the South Asian, Latin American and two light-skinned
   walkers). No South Asian woman, no East Asian or South Asian child.
 
+**Held walkers.** `coupledcarla/data/walker_holds.json` lists walkers no trial spawns for now, with or without
+looks (`traffic.walkers.hold: auto`, the default): the twelve imported walkers below, whose first render on the pkg45
+content (2026-11-28) showed dark fuzzy blobs above every head. Set `traffic.walkers.hold: none` on a server whose
+content has the fixed walkers (or list ids to hold instead), and remove the entries once every server in use has it.
+Crowds also avoid putting the same blueprint (or the same face) side by side: a group's members and the last six
+walkers given at a crossing corner differ when the place's group has another walker (`Looks.choose(avoid=...)`).
+
 **Imported walkers (CARLA 1.0, 2026-11-28).** Twelve walkers fill the largest gaps, `walker.pedestrian.0100`-`0111`
 on a server whose content has them (lin5080's tree now; win5090's package after its next content rebuild; the sampler
 uses them wherever the blueprint library has them and does without elsewhere):
@@ -2783,6 +2825,22 @@ starts within `simulation.depart_hide_m` (60 m) of a participant or free camera 
 of nowhere in front of them. The clip QA counts a vehicle as inside a building only where the scenery shows one, holds
 a drone's own camera to 0.3° (it turns with the drone), and reports SUMO's collisions without blocking (their visible
 part is an overlap, which blocks).
+
+The filmed car itself is checked too (2026-11-29: a clip passed QA with its car 29 m under the road for all 20 s): the
+QA fails a clip whose camera's car is underground, never moves, stands still for more than half the window
+(`qa: {max_still_share}` per clip) or left its road. The SUMO driver's car waits for its `hold` under its spawn and
+SUMO inserts it only where it fits, so the driver clears its insertion spot of SUMO's own vehicles first and, while it
+is still pending, a longer stretch, then lets SUMO pick a free place or lane (`coupledcarla/egostart.py`); a camera on
+a vehicle starts only once that vehicle is on its road and has moved (the clip then starts up to `film.max_wait_s`
+later; `film.json` and the QA use the real start). Chase cameras follow a car's measured velocity (a car the bridge
+places reports none: the camera bounced 27 cm every 0.5 s in Salamanca), keep the scenery's trees (trunk and crown
+from each mesh's size) off their boom by a smooth dolly in and down, and see walls 0.6 s ahead so the boom pulls in
+smoothly. A drone bot turns at most 25°/s (`bot.max_yaw_deg_s`). Every clip has a local time (its `time`, else the
+clock time or word in its `when`), and the sun is computed in the place's own time zone. Left-hand twins (OpenDRIVE
+`rule="LHT"`) get a SUMO net built with `--lefthand`: netconvert reads OpenDRIVE as right-hand traffic otherwise, and
+SUMO's cars drove on the right in Shibuya. A trial's clean-up runs while the server is still synchronous (actors
+destroyed in one batch): an asynchronous server answers one call per rendered frame, and the busy Shibuya twin hung
+16 minutes after the trial.
 
 ## Traffic lights
 

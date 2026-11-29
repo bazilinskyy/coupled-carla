@@ -24,11 +24,22 @@ from coupledcarla import clipcheck  # noqa: E402
 
 
 def clip_args(clip):
-    """check_trial keyword arguments of a clip spec (make_videos.load_clips)."""
+    """check_trial keyword arguments of a clip spec (make_videos.load_clips); a clip's `qa: {max_still_share}` lets
+    a clip about waiting (a car at a red light) stand longer."""
+    extra = {k: float(v) for k, v in (clip.get("qa") or {}).items() if k in ("max_still_share",)}
     if clip["kind"] == "film":
         cam = clip.get("camera") or clip["cameras"][0]
-        return {"camera": cam.get("name", "main")}
-    return {"camera": None, "viewers": tuple(v["role"] for v in clip["stations"]["views"])}
+        return {"camera": cam.get("name", "main"), **extra}
+    return {"camera": None, "viewers": tuple(v["role"] for v in clip["stations"]["views"]), **extra}
+
+
+def film_start(trial, default):
+    """The trial time the film's first frame was kept at (film.json: later than start_s when the camera waited for
+    its vehicle to get onto its road), else default."""
+    try:
+        return float(json.loads((Path(trial) / "film" / "film.json").read_text())["start_s"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return float(default)
 
 
 def map_dir_of(trial, root=ROOT):
@@ -54,7 +65,7 @@ def check_clip(clip, work, root=ROOT):
     trial = Path(rec["trial_dir"])
     if not (trial / "frames.csv").exists():
         return None, f"no frames.csv in {trial}"
-    t0 = float(clip["start_s"])
+    t0 = film_start(trial, clip["start_s"]) if clip["kind"] == "film" else float(clip["start_s"])
     rep = clipcheck.check_trial(trial, t0, t0 + float(clip["duration_s"]), map_dir=map_dir_of(trial, root),
                                 **clip_args(clip))
     rep["trial"] = str(trial)

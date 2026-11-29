@@ -525,7 +525,7 @@ class Crowd:
         rng.shuffle(starts)
         from . import walkerlooks
         lib = world.get_blueprint_library()
-        bps = sorted(lib.filter("walker.pedestrian.*"), key=lambda b: b.id)
+        bps = walkerlooks.allowed(sorted(lib.filter("walker.pedestrian.*"), key=lambda b: b.id))
         on_sidewalks = 0
         for start, sidewalk in starts:
             if len(self.walkers) >= count:

@@ -137,6 +137,8 @@ class Samples:
         """Adds segments that are numbered from `first` in the crowd's list."""
         for k, s in enumerate(segments, start=first):
             for side in (0, 1):
+                if not getattr(s, "walkable", (True, True))[side]:     # no pavement (crowdpeds.clean_kerbs)
+                    continue
                 for i, (x, y) in enumerate(s.sides[side]):
                     self.grid.setdefault((int(x // CELL_M), int(-y // CELL_M)), []).append(len(self.items))
                     self.items.append((k, side, i, x, -y))

@@ -1,0 +1,86 @@
+"""Getting a participant's SUMO-driven car onto the road, and knowing when it is there (sumodriver.py, film.py).
+
+The SUMO driver keeps a car that waits for a `hold` 30 m under its spawn, out of SUMO, and adds it to SUMO when the
+hold ends. SUMO inserts a vehicle only where its body fits: a bike or a queued car on the insertion spot keeps it
+pending, for good if that vehicle stands still (2026-11-29, twin_eindhoven takes 1-2: a SUMO bike stood on the ego's
+insertion point from 19.4 s and the car stayed 29 m under the road for the whole clip; twin_shibuya in a SUMO-only
+check: pending 34 s behind a queue). So the driver first clears the spot of SUMO's own vehicles (never another
+participant's car), then retries with a longer cleared stretch, then lets SUMO pick a free place on the lane, then
+any lane of the edge (escalate()).
+
+A film camera on such a car starts only once the car is on its road (not under it) and has moved (ready()), so
+the hidden spawn is never filmed (twin_tue_campus showed the car underground for the first 0.8 s).
+
+Pure functions, unit-tested without SUMO or CARLA.
+"""
+
+HIDDEN_BELOW_M = 5.0      # a car this far under its lane's surface is hidden (the hold puts it 30 m down)
+OFF_ROAD_M = 4.0          # ... or this far beside the nearest driving lane's centre: off the road
+GAP_BEHIND_M = 3.0        # the stretch cleared behind the car's rear ...
+GAP_AHEAD_M = 8.0         # ... and ahead of its front (SUMO's insertion also wants a safe gap to the leader)
+# (seconds pending, what to do): clear the spot again over twice the stretch, then let SUMO choose a free position on
+# the lane, then any free lane of the edge
+ESCALATION = ((1.0, "clear_wide"), (3.0, "free_pos"), (6.0, "free_lane"))
+
+
+def spot_blockers(vehicles, depart_pos, ego_length, behind=GAP_BEHIND_M, ahead=GAP_AHEAD_M, keep=()):
+    """The ids of the vehicles on the departure lane whose bodies overlap the insertion stretch.
+
+    vehicles: [(id, lane position of the front bumper, length)] (SUMO's convention: a vehicle occupies
+    [pos - length, pos]); depart_pos: the ego's front bumper at insertion. The stretch is
+    [depart_pos - ego_length - behind, depart_pos + ahead]. keep: ids never removed (other participants)."""
+    lo, hi = depart_pos - ego_length - behind, depart_pos + ahead
+    out = []
+    for vid, pos, length in vehicles:
+        if vid in keep:
+            continue
+        if pos >= lo and pos - length <= hi:
+            out.append(vid)
+    return out
+
+
+def escalate(pending_s, done):
+    """The next step for a car SUMO has kept pending for pending_s seconds: one of ESCALATION's names not yet in
+    `done`, or None."""
+    for after, step in ESCALATION:
+        if pending_s >= after and step not in done:
+            return step
+    return None
+
+
+def on_road(actor_z, lane_z, lateral_m, below_m=HIDDEN_BELOW_M, off_m=OFF_ROAD_M):
+    """(on the road, why not): a car is hidden when it lies more than below_m under the nearest lane's surface,
+    and off the road when its centre is more than off_m from that lane's centre."""
+    if lane_z is None:
+        return False, "no lane near"
+    if actor_z < lane_z - below_m:
+        return False, f"{lane_z - actor_z:.1f} m under the road"
+    if lateral_m is not None and lateral_m > off_m:
+        return False, f"{lateral_m:.1f} m beside the lane"
+    return True, ""
+
+
+class Readiness:
+    """Whether a car is ready to be filmed: on the road for ready_s and moved move_m since it got there, or on the
+    road for wait_ok_s even without moving (a car queued at a red light from the start). update() once per tick."""
+
+    def __init__(self, ready_s=1.0, move_m=1.0, wait_ok_s=8.0):
+        self.ready_s, self.move_m, self.wait_ok_s = ready_s, move_m, wait_ok_s
+        self.since = None
+        self.start_xy = None
+        self.moved = 0.0
+        self.why = "not seen yet"
+
+    def update(self, t, xy, ok, why=""):
+        if not ok:
+            self.since, self.start_xy, self.moved, self.why = None, None, 0.0, why
+            return False
+        if self.since is None:
+            self.since, self.start_xy = t, xy
+        self.moved = max(self.moved, ((xy[0] - self.start_xy[0]) ** 2 + (xy[1] - self.start_xy[1]) ** 2) ** 0.5)
+        on_for = t - self.since
+        if on_for >= self.wait_ok_s or (on_for >= self.ready_s and self.moved >= self.move_m):
+            self.why = ""
+            return True
+        self.why = f"on the road {on_for:.1f} s, moved {self.moved:.1f} m"
+        return False
