@@ -1341,6 +1341,21 @@ class CrowdSim:
                            "back_until": -1.0, "next_check": -1.0, "released": False, "plan": w})
         return len(self.actors) - 1
 
+    def walkers_near(self, x, y, r):
+        """Whether a walker of the crowd (or of its crossing crowds) is within r m of (x, y) (CARLA)."""
+        r2 = r * r
+        for st in self.state:
+            if st["alive"]:
+                px, py = st["pos"]
+                if (px - x) ** 2 + (py - y) ** 2 < r2:
+                    return True
+        cc = self.crossings
+        if cc is not None:
+            for p in cc.model.peds:
+                if p.state != "gone" and (p.pos[0] - x) ** 2 + (p.pos[1] - y) ** 2 < r2:
+                    return True
+        return False
+
     def release(self, k):
         """A walker waiting at a ("wait", key) leg walks on (a bus came, its taxi stopped)."""
         if 0 <= k < len(self.state):
@@ -1500,9 +1515,10 @@ class CrowdSim:
                 continue
             try:
                 if getattr(actor, "id", None) in self.dead_ids:   # killed by a vehicle (its death animation): it goes
+                    if st.get("upr", (0, 0))[1] < 2:                # once nobody sees it go (remove waits for that)
+                        self.events.append(("crowd_dead", f"{actor.id} {st['tag']} killed by a vehicle: removed"))
                     st["upr"] = (t, 2)
-                    self.events.append(("crowd_dead", f"{actor.id} {st['tag']} killed by a vehicle: removed"))
-                    self.remove(k, "dead", force=True)
+                    self.remove(k, "dead")
                     continue
                 get_tf = getattr(actor, "get_transform", None)
                 fix = upright(get_tf(), self._z, k) if get_tf is not None else None
@@ -1510,9 +1526,9 @@ class CrowdSim:
                     last, n_re = st.get("upr") or (None, 0)
                     n_re = n_re + 1 if last is not None and t - last < DEAD_RETIP_S else 0
                     st["upr"] = (t, n_re)
-                    if n_re >= 2:                # it does not stay up: killed by a vehicle; it goes
+                    if n_re >= 2:                # it does not stay up: killed by a vehicle; it goes once unseen
                         self.events.append(("crowd_dead", f"{actor.id} {st['tag']} killed by a vehicle: removed"))
-                        self.remove(k, "dead", force=True)
+                        self.remove(k, "dead")
                         continue
                     actor.set_transform(carla.Transform(carla.Location(x=fix[0], y=fix[1], z=fix[2]),
                                                         carla.Rotation(yaw=fix[3])))
@@ -1563,7 +1579,8 @@ class CrowdSim:
                     if vehicles is None:
                         vehicles = self._vehicles()
                     t_c = critical_gap(width, st["speed"], t - st["wait_from"])
-                    light = self.signals.may_cross(pts[0], pts[1]) if self.signals is not None else None
+                    light = self.signals.may_cross(pts[0], pts[1], need_s=width / max(0.5, st["speed"]) + 2.0) \
+                        if self.signals is not None else None
                     if light is False or not (gap_ok(pts[0], pts[1], vehicles, t_c, marked) if self.decider is None
                                               else self.decider.decide(actor.id, t, pts[0], pts[1], t_c, vehicles,
                                                                        self._ids, marked)):

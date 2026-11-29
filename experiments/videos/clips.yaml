@@ -500,9 +500,10 @@ clips:
     # the head of the queue with the whole crossing and its crowd at the kerbs ahead until its green (eastern
     # approach 46-62 s of the 120 s cycle; left-hand SUMO net with the scramble controller). SUMO-only check of the
     # trial's demand and the refilm46 take (2026-11-29): under the tracks at 30 s, at the stop line from 36 s, green at
-    # 46 s. The clip ends as the light turns green: in that take walkers crossed the eastern crosswalk on the car's
-    # green (crowd 'on its light', COORD 2026-11-29 08:10) and the taxi could only creep. Waiting at the light ahead is
-    # the shot, so up to 85 % of the window may stand (qa). Before: west of the crossing heading 330, the taxi turned
+    # 46 s. Since main >= the walkers fork's crossing fix (2026-11-29: crosswalks wait for the traffic leaving across
+    # them too, and for enough red; waiting spots off the junction) nobody crosses on the car's green, so the clip runs
+    # on through the green until the taxi has crossed the scramble (32-57 s). Waiting at the light is part of the
+    # shot, so up to 60 % of the window may stand (qa). Before: west of the crossing heading 330, the taxi turned
     # round in a back street and waited there; a start 160 m back (edge 268) missed a green on the way in.
     patch:
       participants:
@@ -513,9 +514,9 @@ clips:
           route: [[35.659481, 139.701961], [35.659416, 139.700860], [35.659501, 139.700084]]
     hold:
       driver: 20
-    start_s: 30
-    duration_s: 16
-    qa: {max_still_share: 0.85}
+    start_s: 32
+    duration_s: 25
+    qa: {max_still_share: 0.6}
     camera: {kind: follow, target: driver, offset: [-8.5, 0, 3.4], look_ahead_m: 12, look_up_m: 1.5, smooth_s: 0.8}
     carla: '1.0'
   - name: twin_shibuya_scramble

@@ -760,8 +760,12 @@ class LivingCity:
         return all((x - c.x) ** 2 + (y - c.y) ** 2 > r * r for c in self._focus)
 
     HIDE_M = 45.0          # a walker or car appears or vanishes only beyond this from every viewer (clip QA: 40 m)
+    CAMERA_VIEW_M = 110.0  # a film camera sees this far (clip QA counts 80 m of its frustum as seen)
+    CAMERA_MARGIN_DEG = 15.0
 
     def _viewer_transforms(self):
+        """[(transform, horizontal fov in degrees or None)] of the viewers: a camera (sensor.camera.*) with its field
+        of view, a participant or free camera without."""
         actors = list(self.viewers()) if self.viewers is not None else [p.actor for p in self.parts]
         out, seen = [], set()
         for a in actors:
@@ -769,8 +773,11 @@ class LivingCity:
                 continue
             seen.add(a.id)
             try:
-                out.append(a.get_transform())
-            except RuntimeError:
+                fov = None
+                if str(getattr(a, "type_id", "")).startswith("sensor.camera"):
+                    fov = float((getattr(a, "attributes", None) or {}).get("fov", 90.0))
+                out.append((a.get_transform(), fov))
+            except (RuntimeError, ValueError, TypeError):
                 pass
         return out
 
@@ -787,10 +794,14 @@ class LivingCity:
                     box = (tf.location.x, tf.location.y, math.radians(tf.rotation.yaw), ext.x + 0.1, ext.y + 0.1)
                 except RuntimeError:
                     box = None
-        for tf in self._viewer_transforms():
+        for tf, fov in self._viewer_transforms():
             vx, vy = tf.location.x, tf.location.y
             dx, dy = x - vx, y - vy
             d = math.hypot(dx, dy)
+            if fov is not None and in_frustum(tf, fov, x, y, self.CAMERA_VIEW_M, self.CAMERA_MARGIN_DEG):
+                if box is not None and _segment_hits_box(vx, vy, x, y, box):
+                    continue
+                return False          # in a film camera's picture, however far (an orbit 46 m out, 2026-11-29)
             if d > self.HIDE_M:
                 continue
             yaw = math.radians(tf.rotation.yaw)
@@ -2107,6 +2118,19 @@ def make(tc, world, client, geo, mdir, crowd, sync, carla_sim, parked, parts, du
             json.loads((Path(mdir) / "buildings.json").read_text()))).values())
     log(f"living city: on ({lc['why']}), seed {lc['seed']}")
     return city
+
+
+def in_frustum(tf, fov_deg, x, y, view_m, margin_deg=15.0):
+    """Whether (x, y) lies within a camera's horizontal field of view (plus margin) and view_m (clipcheck.in_view's
+    rule, which the clip QA uses to call a jump or a pop seen)."""
+    dx, dy = x - tf.location.x, y - tf.location.y
+    d = math.hypot(dx, dy)
+    if d > view_m:
+        return False
+    if d < 3.0:
+        return True
+    off = abs((math.degrees(math.atan2(dy, dx)) - tf.rotation.yaw + 180.0) % 360.0 - 180.0)
+    return off <= fov_deg / 2.0 + margin_deg
 
 
 def _segment_hits_box(ax, ay, bx, by, box):

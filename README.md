@@ -1427,7 +1427,16 @@ walkers lying flat on the road and twelve inside a car. Causes, each generic, an
   cut across a junction's corner: `crowdpeds.LaneIndex` includes the net's junction shapes). A walker whose control
   comes back "Walker is already dead" (the bridge reads the tick batch's replies) or that tips over again twice
   within 3 s of being stood up is replaced at once (crossing crowds) or removed (crowd). Nobody appears (re-plan,
-  replacement) within 0.8 m of a vehicle.
+  replacement) within 0.8 m of a vehicle, and no SUMO trip starts within 8 m of a walker (a Mini inserted on the
+  scramble's corner had killed 15 waiting walkers).
+- *Pops and jumps in the film.* Walkers re-planned or replaced 75-88 m away jumped in an orbiting film camera's
+  picture (`livingcity.hidden` only knew distances up to 45 m). Now a film camera's horizontal field of view (+15 deg)
+  up to 110 m counts as seen, for every re-plan, recycle and replacement and for SUMO departures; a dead walker in
+  view is replaced or removed only once nobody sees it.
+- *Crossing on the cars' green.* A signalised crosswalk was controlled only by the stop lines near it; traffic that
+  turns or drives straight out of the junction over the crosswalk was not asked (Shibuya: walkers crossed the west
+  arm while the east approach had green, and stood on the east crosswalk). `pedsignals` now adds the links whose
+  outgoing lane starts within 8 m of the crosswalk, and a walker starts only when the red lasts long enough to cross.
 
 Shibuya twin, lin5080 `-nullrhi`, 60 s, the clip's settings: walkers that lay down (pitch or roll over 30 deg at
 some moment) 51 of 457 before, 1 of 460 after (momentarily, then stood up); walkers inside a vehicle 1 before,

@@ -386,3 +386,31 @@ def test_autopilot_steering_is_limited_by_speed(monkeypatch):
     r = 2.9 / math.tan(math.radians(lim * 70.0))
     assert 3.0 ** 2 / r == pytest.approx(inputs.Autopilot.A_LAT_MAX, rel=0.01)
     assert ap._steer_limit(None, 11.0) < 0.1
+
+
+def test_hidden_counts_a_film_cameras_picture_however_far():
+    """A walker re-planned 75-88 m away jumped in view of an orbiting film camera (refilm46, 2026-11-29): hidden()
+    is False inside a camera's horizontal field of view up to CAMERA_VIEW_M, not only within HIDE_M."""
+    import types
+    from coupledcarla import livingcity as L
+
+    class _Tf:
+        def __init__(self, x, y, yaw):
+            self.location = types.SimpleNamespace(x=x, y=y, z=20.0)
+            self.rotation = types.SimpleNamespace(yaw=yaw, pitch=-25.0, roll=0.0)
+
+    class _Cam:
+        id, type_id, attributes = 7, "sensor.camera.rgb", {"fov": "90"}
+
+        def get_transform(self):
+            return _Tf(0.0, 0.0, 0.0)          # looking along +x
+
+    city = types.SimpleNamespace(viewers=lambda: [_Cam()], parts=[], world=None, HIDE_M=L.LivingCity.HIDE_M,
+                                 CAMERA_VIEW_M=L.LivingCity.CAMERA_VIEW_M,
+                                 CAMERA_MARGIN_DEG=L.LivingCity.CAMERA_MARGIN_DEG)
+    city._viewer_transforms = lambda: L.LivingCity._viewer_transforms(city)
+    hidden = lambda x, y: L.LivingCity.hidden(city, x, y)      # noqa: E731
+    assert not hidden(88.0, 10.0)            # far, but in the picture
+    assert hidden(-60.0, 0.0)                # behind the camera
+    assert hidden(30.0, 60.0)                # beside it, out of the picture and beyond HIDE_M
+    assert hidden(150.0, 0.0)                # beyond what the camera is counted to see

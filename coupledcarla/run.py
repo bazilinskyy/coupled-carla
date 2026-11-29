@@ -311,6 +311,9 @@ def signal_region(tc, mdir, major):
         return None
 
 
+DEPART_WALKER_M = 8.0     # no SUMO trip starts this close to a walker (it would appear in them and kill them)
+
+
 def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
     log = Log()
     trial = cfg["trials"][trial_idx]
@@ -731,6 +734,10 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             log(f"living city: not started ({type(err).__name__}: {err})")
             city = react = None
 
+        # no SUMO trip starts among the walkers or in a film camera's picture (bridge _drop_departures_in_sight)
+        walkers_near = getattr(crowd, "walkers_near", None)
+        sync.depart_block = lambda x, y: bool((walkers_near is not None and walkers_near(x, y, DEPART_WALKER_M)) or
+                                              (city is not None and not city.hidden(x, y)))
         if drone_world is not None:      # obstacles, wind and AI missions once the participants stand
             drone_world.queue = queue
             drone_world.start([a.get_location() for a in focus_actors])

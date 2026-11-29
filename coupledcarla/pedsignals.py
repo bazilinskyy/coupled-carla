@@ -65,22 +65,36 @@ def crossing_links(links, a, b, near=NEAR_M):
     return out
 
 
+OUT_NEAR_M = 8.0      # a link's outgoing lane starting this close to a crossing crosses it too (turning traffic)
+
+
+def leaving_links(out_links, a, b, near=OUT_NEAR_M):
+    """The (tls, index) of links whose vehicles leave the junction across the crossing a-b: their outgoing lane starts
+    within `near` m of it, running across it. The stop-line rule (crossing_links) misses them: at the Shibuya scramble
+    walkers crossed the west arm on the south approach's green, whose turning cars drive out over that crosswalk, and
+    a taxi turning into the east arm met walkers on its green (refilm46, 2026-11-29). out_links: as net_links' but with
+    the outgoing lane's first point and direction."""
+    return crossing_links(out_links, a, b, near)
+
+
 def all_red(states, controlling):
     """Whether every controlling link shows red in states {tls: state string}."""
     return all(states.get(tls, "")[idx:idx + 1] in ("r", "R") for tls, idx in controlling)
 
 
-def net_links(net, offset):
+def net_links(net, offset, leaving=False):
     """[(tls, index, (x, y), (dx, dy))] of every signalised link of a sumolib net, in CARLA coordinates (the bridge's
-    offset: CARLA = (x - off_x, off_y - y))."""
+    offset: CARLA = (x - off_x, off_y - y)): the incoming lane's stop point and direction, or with leaving the
+    outgoing lane's first point and direction."""
     out = []
     for tls in net.getTrafficLights():
-        for in_lane, _out_lane, idx in tls.getConnections():
-            shape = in_lane.getShape()
+        for in_lane, out_lane, idx in tls.getConnections():
+            shape = (out_lane if leaving else in_lane).getShape()
             if len(shape) < 2:
                 continue
-            (x0, y0), (x1, y1) = shape[-2], shape[-1]
-            out.append((tls.getID(), idx, (x1 - offset[0], offset[1] - y1), (x1 - x0, -(y1 - y0))))
+            (x0, y0), (x1, y1) = (shape[0], shape[1]) if leaving else (shape[-2], shape[-1])
+            px, py = (x0, y0) if leaving else (x1, y1)
+            out.append((tls.getID(), idx, (px - offset[0], offset[1] - py), (x1 - x0, -(y1 - y0))))
     return out
 
 
@@ -160,8 +174,9 @@ class PedSignals:
     """crowdpeds.CrowdSim asks may_cross(a, b): True (the streams crossing it are red), False (one is not) or None
     (no signal controls it); scramble.py asks red_remaining(controlling links) as well."""
 
-    def __init__(self, links, state_of, logic_of=None):
+    def __init__(self, links, state_of, logic_of=None, out_links=None):
         self.links, self.state_of = links, state_of     # state_of(tls) -> SUMO state string
+        self.out_links = out_links or []                # net_links(leaving=True): traffic leaving across a crossing
         # logic_of(tls) -> (phases [(duration, state, name)], current phase index, seconds left in it)
         self.logic_of = logic_of
         self._cache = {}
@@ -181,16 +196,22 @@ class PedSignals:
                 progs[(tls, pid)] = ph
             left = traci.trafficlight.getNextSwitch(tls) - traci.simulation.getTime()
             return progs[(tls, pid)], traci.trafficlight.getPhase(tls), left
-        return cls(net_links(net, offset), traci.trafficlight.getRedYellowGreenState, logic_of)
+        return cls(net_links(net, offset), traci.trafficlight.getRedYellowGreenState, logic_of,
+                   net_links(net, offset, leaving=True))
 
     def controlling(self, a, b):
         key = (round(a[0], 1), round(a[1], 1), round(b[0], 1), round(b[1], 1))
         ctl = self._cache.get(key)
         if ctl is None:
-            ctl = self._cache[key] = crossing_links(self.links, a, b)
+            ctl = crossing_links(self.links, a, b)
+            if ctl:        # a signalised crossing: the links leaving across it count as well
+                ctl = sorted(set(ctl) | set(leaving_links(self.out_links, a, b)))
+            self._cache[key] = ctl
         return ctl
 
-    def may_cross(self, a, b):
+    def may_cross(self, a, b, need_s=0.0):
+        """True when every stream crossing a-b is red now (and, given need_s, stays red that long: who cannot get
+        across before the cars' green waits), False when one is not, None when no signal controls it."""
         ctl = self.controlling(a, b)
         if not ctl:
             return None
@@ -198,7 +219,12 @@ class PedSignals:
             states = {tls: self.state_of(tls) for tls in {t for t, _ in ctl}}
         except Exception:  # noqa: BLE001 - SUMO gone at the end of a trial: let gap acceptance decide
             return None
-        return all_red(states, ctl)
+        if not all_red(states, ctl):
+            return False
+        if need_s > 0 and self.logic_of is not None:
+            red, left, _ = self.red_remaining(ctl)
+            return bool(red and left >= need_s)
+        return True
 
     def red_remaining(self, ctl):
         """(red now, seconds they stay red, name of the phase now) for controlling links [(tls, index)]: every one red

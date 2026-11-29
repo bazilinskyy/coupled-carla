@@ -324,13 +324,15 @@ class SimulationSynchronization(object):
     def _drop_departures_in_sight(self, departed):
         """coupled-carla: a car or bike that SUMO inserts within depart_hide_m of a participant or free camera (a
         trip starting on an inner street) would appear out of nowhere in front of them (Tokyo clip: a car 40 m from
-        the camera): it is taken out of SUMO before it is shown. Buses (their line's first stop) and CARLA actors'
-        twins stay. Returns the departures that remain."""
+        the camera): it is taken out of SUMO before it is shown. So is one that depart_block(x, y) (CARLA) names: a
+        trip starting among walkers (a Mini inserted on the Shibuya scramble's corner killed 15 waiting walkers,
+        2026-11-29) or in a film camera's picture (run.py). Buses (their line's first stop) and CARLA actors' twins
+        stay. Returns the departures that remain."""
         hide = float(getattr(self, "depart_hide_m", 0.0) or 0.0)
         if hide <= 0 or not departed or not self.focus:
             return departed
         centres = self.focus() or []
-        if not centres:
+        if not centres and getattr(self, "depart_block", None) is None:
             return departed
         import traci  # pylint: disable=import-outside-toplevel
         off = BridgeHelper.offset
@@ -345,7 +347,9 @@ class SimulationSynchronization(object):
                 keep.add(vid)
                 continue
             cx, cy = x - off[0], -(y - off[1])
-            if any((cx - c.x) ** 2 + (cy - c.y) ** 2 < hide * hide for c in centres):
+            block = getattr(self, "depart_block", None)       # coupled-carla: walkers there, or a film camera sees it
+            if any((cx - c.x) ** 2 + (cy - c.y) ** 2 < hide * hide for c in centres) or \
+                    (block is not None and block(cx, cy)):
                 try:
                     traci.vehicle.remove(vid)
                     self.departures_hidden = getattr(self, "departures_hidden", 0) + 1

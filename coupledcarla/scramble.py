@@ -1390,7 +1390,7 @@ class CrossingCrowd:
                 loc = tf.location
                 pos[i] = (loc.x, loc.y)
                 if a.id in self.dead_ids:    # killed by a vehicle: its death animation lies on the road: replaced
-                    self._replace(i)
+                    self._replace(i)         # (once nobody sees it: until then it takes no control anyway)
                     pos.pop(i, None)
                     continue
                 fix = upright(tf, self._z, i)
@@ -1399,7 +1399,8 @@ class CrossingCrowd:
                     n_re = n_re + 1 if last is not None and t - last < DEAD_RETIP_S else 0
                     self._upr[i] = (t, n_re)
                     if n_re >= 2:            # it does not stay up: killed by a vehicle (CARLA 1.0): replaced
-                        self._replace(i)
+                        self._upr[i] = (t, 2)
+                        self._replace(i)     # (once nobody sees it)
                         pos.pop(i, None)
                         continue
                     self._transform(a, carla.Transform(carla.Location(x=fix[0], y=fix[1], z=fix[2]),
@@ -1465,11 +1466,41 @@ class CrossingCrowd:
         self.model.events.clear()
         self._write()
 
+    def _unseen(self, x, y):
+        from .crowdpeds import blocked
+        if self.poses and blocked(x, y, self.poses, margin=CAR_CLEAR_M):
+            return False
+        return self.hidden is None or bool(self.hidden(x, y, None))
+
     def _replace(self, i):
         """A dead walker (killed by a vehicle: it lies on the road and takes no control) goes; the same walker of the
-        model starts again along a pavement towards its site, out of sight where the living city can tell."""
+        model starts again along a pavement towards its site. Only out of every viewer's sight, the film cameras'
+        pictures included (a replacement in view is a pop): until then it stays (False)."""
         carla = self.carla
         a = self.actors[i]
+        p = self.model.peds[i]
+        try:
+            loc = a.get_location()
+            here = (loc.x, loc.y)
+        except RuntimeError:
+            here = p.pos
+        if not self._unseen(*here):
+            return False
+        old_pos, old_path, old_state = p.pos, p.path, p.state
+        if p.lead is None:
+            ok = False
+            for _ in range(5):
+                self.model._new_approach(p)
+                if self._unseen(p.pos[0], p.pos[1]):
+                    ok = True
+                    break
+            if not ok:              # nowhere unseen to start again now: later
+                p.pos, p.path, p.state = old_pos, old_path, old_state
+                return False
+        else:
+            p.pos = self.model._offset_xy(p, p.lead)
+            if not self._unseen(p.pos[0], p.pos[1]):
+                return False
         bp_id = getattr(a, "type_id", None)
         try:
             a.destroy()
@@ -1477,19 +1508,11 @@ class CrossingCrowd:
             pass
         self.actors[i] = None
         self.replaced += 1
-        p = self.model.peds[i]
-        self.events.append(("crossing_dead", f"walker {i} killed by a vehicle at {p.pos[0]:.1f}, {p.pos[1]:.1f}: "
+        self.events.append(("crossing_dead", f"walker {i} killed by a vehicle at {here[0]:.1f}, {here[1]:.1f}: "
                                              f"replaced"))
-        if p.lead is None:
-            for _ in range(3):
-                self.model._new_approach(p)
-                if self.hidden is None or self.hidden(p.pos[0], p.pos[1], None):
-                    break
-        else:
-            p.pos = self.model._offset_xy(p, p.lead)
         if bp_id is None or self._lib is None:
             p.state = "gone"
-            return
+            return True
         try:
             bp = self._lib.find(bp_id)
             if bp.has_attribute("is_invincible"):
@@ -1504,6 +1527,7 @@ class CrossingCrowd:
             p.state = "gone"
         self._z.pop(i, None)
         self._upr.pop(i, None)
+        return True
 
     def _transform(self, actor, tf):
         if self.queue is not None:

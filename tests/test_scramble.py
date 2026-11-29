@@ -479,3 +479,25 @@ def test_unwalkable_kerbs_give_no_kerb_end():
     segs[0].walkable = [True, False]
     ends = S.kerb_ends(segs, (0.0, 0.0), carla=False)
     assert len([e for e in ends if e.seg == 0]) == 1 and len(ends) == 7
+
+
+def test_a_crossing_waits_for_traffic_leaving_across_it_and_for_enough_red():
+    """At the Shibuya scramble walkers crossed the west arm on the east approach's green, whose cars drive out over
+    that crosswalk (refilm46, 2026-11-29): links leaving across a signalised crossing control it too; with need_s a
+    walker starts only when the red lasts long enough to get across."""
+    # a scramble-sized junction at (0, 0): west approach J0 stops at (-25, 1.5) heading +x; east approach J1 at
+    # (25, -1.5) heading -x
+    links = [("J", 0, (-25.0, 1.5), (1.0, 0.0)), ("J", 1, (25.0, -1.5), (-1.0, 0.0))]
+    out_links = [("J", 0, (25.0, 1.5), (1.0, 0.0)), ("J", 1, (-25.0, -1.5), (-1.0, 0.0))]   # where each one leaves
+    state = {"J": "rG"}
+    phases = [(30.0, "rG"), (3.0, "ry"), (5.0, "rr"), (30.0, "Gr"), (3.0, "yr")]
+    now = {"i": 0, "left": 10.0}
+    sig = P.PedSignals(links, lambda t: state[t], lambda t: (phases, now["i"], now["left"]), out_links)
+    west = ((-28.0, -6.0), (-28.0, 6.0))                   # the crosswalk over the west arm
+    assert sorted(sig.controlling(*west)) == [("J", 0), ("J", 1)]
+    assert sig.may_cross(*west) is False                    # J1 is green and its cars leave over the west crosswalk
+    old = P.PedSignals(links, lambda t: state[t])           # the stop lines alone: J0 only
+    assert old.controlling(*west) == [("J", 0)] and old.may_cross(*west) is True
+    state["J"], now["i"], now["left"] = "rr", 2, 4.0        # all red for 4 s more
+    assert sig.may_cross(*west) is True
+    assert sig.may_cross(*west, need_s=12.0) is False       # 12 s to cross: wait for the next all red
