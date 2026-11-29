@@ -504,9 +504,8 @@ def test_a_crossing_waits_for_traffic_leaving_across_it_and_for_enough_red():
 
 
 def test_a_signalised_node_inside_the_scramble_joins_its_controller(tmp_path):
-    """twin_shibuya (2026-11-29): the taxi got the scramble's green, then met node 1465's own light (a two-edge
-    signalised node inside the crossing) half-way across and stood in the junction. Such a node now belongs to the
-    scramble controller."""
+    """A two-edge signalised node inside a scramble's area (Shibuya's mid-block light at node 9.380) belongs to the
+    scramble's controller, not one of its own beside the all-pedestrian phase."""
     import coupledcarla.signalplan as SP
     info = {"A": {"xy": (0.0, 0.0), "signalised": True, "in_edges": {"a", "b", "c"}, "out_edges": {"d", "e", "f"}},
             "M": {"xy": (14.0, 0.0), "signalised": True, "in_edges": {"g"}, "out_edges": {"h"}},

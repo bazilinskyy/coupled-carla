@@ -512,8 +512,8 @@ def controller_programmes(map_dir, net_file, centres_xy, timing, busy=True, log=
     for k, (x, y) in enumerate(centres_xy):           # a scramble junction is one listed junction
         locs.append({"id": f"scramble{k}", "name": f"scramble crossing {k}", "xy": (x, y)})
         for n, d in info.items():
-            # a signalised node in the crossing counts even with two edges (a mid-crossing node: the taxi met
-            # tls1465's own light half-way across the Shibuya scramble, 2026-11-29)
+            # a signalised node in the crossing counts even with two edges (a mid-block light inside the scramble's
+            # area, e.g. Shibuya's node 9.380, 2026-11-29: it ran its own programme beside the all-pedestrian phase)
             if math.hypot(d["xy"][0] - x, d["xy"][1] - y) <= SCRAMBLE_NODE_M and \
                     (len(d["in_edges"] | d["out_edges"]) >= 3 or d["signalised"]) and d["in_edges"]:
                 owner.setdefault(n, f"scramble{k}")
