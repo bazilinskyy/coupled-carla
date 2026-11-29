@@ -2969,7 +2969,9 @@ destroyed in one batch): an asynchronous server answers one call per rendered fr
 trial logs, `tools/sumo_conflicts.py` over a SUMO-only run): a car, bus or bike passing another road user with less
 body clearance than the pair's limit (car-bike 0.5 m, car-walker 0.4 m, car-car 0.3 m, less past one standing) at a
 relative speed over 2.5 m/s, or on a collision course (the bodies moved on at their velocities touch within 0.7 s);
-queues, slow passing, traffic meeting in its own lanes and road users on different levels are not conflicts. The QA
+queues, slow passing, traffic meeting in its own lanes and road users on different levels are not conflicts.
+Velocities come from positions 0.2 s apart (a walker's animation moves it in small jumps that read as 20 km/h from one
+tick to the next). The QA
 fails a clip with one in view, and its body checks now know CARLA 1.0's vehicle sizes. The first case: in the TU/e
 clip a car merged past a cyclist at 30 km/h with 0.2 m to spare. SUMO's sublane model lets a car pass a bike, or
 merge beside it at a junction, whenever the two bodies fit in the lane (minGapLat changes nothing there), so a SUMO
