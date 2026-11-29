@@ -98,6 +98,33 @@ def load_clips(path=CLIPS):
     return clips
 
 
+CLIP_DATE = "2026-09-22"      # the date of a clip whose `time` is only a clock time or comes from `when`
+WHEN_TIMES = (("midday", "12:30"), ("noon", "12:30"), ("lunch", "12:30"), ("afternoon", "15:00"),
+              ("morning", "09:00"), ("rush hour", "17:15"), ("evening", "19:00"), ("dusk", "20:00"),
+              ("night", "23:00"))
+
+
+def clip_time(clip):
+    """The local time a clip is filmed at: its `time` ("YYYY-MM-DD HH:MM" or "HH:MM" on CLIP_DATE), else the clock
+    time in its `when` ("weekday 17:15"), else a word of it ("midday" -> 12:30), else 12:30. Never unset: without a
+    time the sun stays wherever the level left it (2026-11-29, twin_shibuya_scramble "midday": a low orange sun and
+    a golden wedge across the crossing)."""
+    t = clip.get("time")
+    if t == "now":
+        return t
+    if t not in (None, ""):
+        t = str(t).strip()
+        return t if re.match(r"^\d{4}-\d{2}-\d{2}", t) else f"{CLIP_DATE} {t}"
+    when = str(clip.get("when") or "").lower()
+    m = re.search(r"\b(\d{1,2}):(\d{2})\b", when)
+    if m:
+        return f"{CLIP_DATE} {int(m.group(1)):02d}:{m.group(2)}"
+    for word, hhmm in WHEN_TIMES:
+        if word in when:
+            return f"{CLIP_DATE} {hhmm}"
+    return f"{CLIP_DATE} 12:30"
+
+
 def find_clip(clips, name):
     for c in clips:
         if c["name"] == name:
@@ -144,8 +171,8 @@ def derive_experiment(clip, server, root=ROOT):
     if not wants_drone_sound(clip, exp):
         exp.setdefault("sound", {})["drone_sound"] = False
     sim = exp.setdefault("simulation", {})
-    if clip.get("time") is not None:
-        sim["time"] = clip["time"]
+    if clip.get("time") is not None or not sim.get("time"):     # the experiment's own time, else the clip's
+        sim["time"] = clip_time(clip)
     if clip.get("weather") is not None:
         sim["weather"] = clip["weather"]
     sim["real_time"] = bool(clip["real_time"] if clip["kind"] == "film" else True)
@@ -574,7 +601,8 @@ def _run_clip(ctx, clip):
             lf = open(wd / f"station_{v['role']}.log", "w")
             stations.append((subprocess.Popen(sargv, cwd=ROOT, stdout=lf, stderr=subprocess.STDOUT,
                                               start_new_session=True), lf))
-    timeout = (float(clip["start_s"]) + float(clip["duration_s"])) * 12 + 900
+    # (+ the film's wait for its vehicle to get onto its road, film.max_wait_s)
+    timeout = (float(clip["start_s"]) + float(clip["duration_s"]) + 30.0) * 12 + 900
     try:
         host.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -617,6 +645,12 @@ def collect_frames(ctx, clip, rec):
     if clip["kind"] == "film":
         d = trial / "film" / ((clip.get("camera") or clip["cameras"][0]).get("name", "main"))
         film = json.loads((trial / "film" / "film.json").read_text())
+        if film.get("start_s") is not None and abs(float(film["start_s"]) - float(clip["start_s"])) > 1e-3:
+            # the camera waited for its vehicle to get onto its road (film.py): the QA and the sound follow the
+            # frames
+            ctx.log(f"{clip['name']}: the film started at t = {float(film['start_s']):.2f} s, not "
+                    f"{float(clip['start_s']):g} s (its vehicle was not on its road yet)")
+            clip["start_s"] = float(film["start_s"])
         chk = film["cameras"][d.name]
         if chk.get("realism"):      # look.py: an empty world, a black or glaring clip is never shown
             ctx.log(f"{clip['name']}: REJECTED by the realism guard: {'; '.join(chk['realism'])}")

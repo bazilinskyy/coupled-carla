@@ -313,6 +313,11 @@ DEFAULTS = {
             "crossings_per_km": 2.0, # crossings per km walked where CROWD's crossing share is the median city's
             "speed_mps": "auto",     # median walking speed, or "auto": the place's CROWD crossing speed
             "jaywalk_share": "auto", # share of crossings mid-block, or "auto": the country's in CROWD
+            "looks": {               # who the walkers are (coupledcarla/walkerlooks.py: the place's street mix);
+                                     # false: any walker blueprint
+                "enabled": True, "place": "auto", "mix": None, "family_same_group": 0.9, "also_weight": 0.25,
+                "seed": None,
+            },
             "window": {              # the crowd where a driver sees it (coupledcarla/crowdwindow.py): walkers at
                                      # walkers_per_km along the drivers' routes, those left behind reappear ahead
                 "enabled": "auto",   # "auto": on when a participant drives (driver, av_passenger); false: planned
