@@ -2046,7 +2046,12 @@ python tools/trial_buildings.py logs/shibuya_twin/<trial> [--start 30 --duration
 
 It tests every vehicle (two corners of its body, shrunk by 0.3 m) and walker (its centre, 0.2 m inside) of
 `frames.csv` against those footprints (`buildings.json` for maps without them) and lists each stay with its time and
-place (`coupledcarla/inbuildings.py`; `footprints_path()` gives the clip checks the same file).
+place (`coupledcarla/inbuildings.py`; `footprints_path()` gives the clip checks the same file). A road that the twin builds
+through a building after that cut (the landmarks step's passages: De Zaale under Atlas on the TU/e campus) is still
+inside the footprint in that file, so both read a twin's footprints with the lanes of `map.xodr` cut out where they
+run at the building's street level (`inbuildings.footprint_records`): the clearance check fails a twin with a lane
+blocked by a building, so a footprint over one of its lanes is a passage. 2026-11-29: the TU/e clip's car, cars and a
+cyclist in the Atlas passage counted as inside Atlas once the clip QA knew CARLA 1.0's vehicle sizes.
 
 **Download the Eindhoven twin.** The release
 [twin-eindhoven-2026-11-15](https://github.com/bazilinskyy/coupled-carla/releases/tag/twin-eindhoven-2026-11-15)
