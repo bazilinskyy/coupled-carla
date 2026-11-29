@@ -2928,7 +2928,9 @@ the land use of the street the route runs on. Please cite CROWD when you use the
    hidden(): the camera's frustum to 110 m, 45 m around participants), so they walk into the picture from beside or
    behind it or round a corner instead of popping up. Other new walkers appear from 120 m ahead (was 200 m), just
    beyond the picture. The bike window adds its bikes the same way, wherever nobody sees them, from 20 m, on cycle
-   tracks first. Before 2026-11-29 the TU/e clip had its campus crowd 180 m and more ahead of the car.
+   tracks first, and fills its own near field first (`traffic.cycling.window.field_m`): bikes on lanes that run along
+   the route, placed out of sight beside or behind the camera and routed 250-450 m on along it, so they ride past the
+   camera into its picture, as cyclists overtake a car. Before 2026-11-29 the TU/e clip had its campus crowd 180 m and more ahead of the car.
 
    Checked without rendering on lin5080 (CARLA 1.0, `-nullrhi`; 40 s of each clip's drive, its chase camera's
    frustum up to 50 m, unique road users per minute; `tools/traffic_seen.py --max-m 50`), against CROWD's persons and
