@@ -21,3 +21,40 @@ def test_no_water_leaves_the_opendrive_alone():
     assert placement.carla_xodr(XODR, keep_lights=True)[0] == XODR
     assert placement.with_water(XODR, [{"level": 1.0, "rings": [[[0, 0], [1, 1]]]}]) == XODR      # too few points
     assert placement.with_water("<not-opendrive/>", [{"level": 1.0, "rings": [SQUARE]}]) == "<not-opendrive/>"
+
+
+def test_water_stays_loaded_all_trial(monkeypatch, tmp_path):
+    """The water is spawned at the start and kept, whatever the participants' distance: streamed by cell, the river
+    beyond radius_m was left bare and ships sailed over the grey ground slab (Hoek van Holland, 2026-11-30)."""
+    import sys
+    import types
+    from types import SimpleNamespace
+
+    from coupledcarla import scenery
+    m = types.ModuleType("carla")
+    m.Location = lambda x=0.0, y=0.0, z=0.0: SimpleNamespace(x=x, y=y, z=z)
+    m.Rotation = lambda pitch=0.0, yaw=0.0, roll=0.0: SimpleNamespace(pitch=pitch, yaw=yaw, roll=roll)
+    m.Transform = lambda loc, rot: SimpleNamespace(location=loc, rotation=rot)
+    m.command = SimpleNamespace(SpawnActor=lambda bp, tf: SimpleNamespace(tf=tf),
+                                DestroyActor=lambda a: SimpleNamespace(actor=a))
+    monkeypatch.setitem(sys.modules, "carla", m)
+
+    class Client:
+        spawned = []
+
+        def apply_batch_sync(self, cmds, _due=False):
+            if cmds and hasattr(cmds[0], "tf"):
+                self.spawned += [(c.tf.location.x, c.tf.location.y) for c in cmds]
+            return [SimpleNamespace(actor_id=len(self.spawned) * 100 + i + 1, error="") for i in range(len(cmds))]
+
+    world = SimpleNamespace(get_blueprint_library=lambda: SimpleNamespace(
+        find=lambda k: SimpleNamespace(set_attribute=lambda *a: None)))
+    data = {"meshes": ["/Game/Lake.Lake", "/Game/Tree.Tree"], "cell_m": 100.0,
+            "items": [[0, 2000.0, 0.0, 1.0, 0.0, 0.4, "water"], [1, 2000.0, 50.0, 1.0, 0.0, 1.0, "tree"],
+                      [0, 10.0, 0.0, 1.0, 0.0, 0.4, "water"]]}
+    client = Client()
+    sc = scenery.Scenery(client, world, tmp_path, {"radius_m": 100.0}, lambda m: None, data=data)
+    assert sorted(client.spawned) == [(10.0, 0.0), (2000.0, 0.0)]      # both water tiles at once, not the far tree
+    sc.update([SimpleNamespace(x=0.0, y=0.0)])
+    sc.update([SimpleNamespace(x=-5000.0, y=0.0)])                    # far from everything: the water stays
+    assert ("always",) in sc.loaded and len(sc.loaded[("always",)]) == 2

@@ -25,10 +25,13 @@ clips:
     experiment: experiments/hoek_van_holland_ships.yaml
     time: "2026-06-17 12:30"
     start_s: 90
-    duration_s: 20
+    duration_s: 24
+    edit: cut                  # 8 s from each camera: shore, dike, aerial
     cameras:
-      - {name: shore, kind: tripod, at: {lat: 51.97735, lon: 4.12390, height_m: 1.7},
-         look: {lat: 51.97290, lon: 4.12050, height_m: 8}}
+      # on the channel's north bank west of the Berghaven: from the old spot (51.97735, 4.12390, at the basin) the
+      # pier between the basin and the channel hid the tanker's hull
+      - {name: shore, kind: tripod, at: {lat: 51.97724, lon: 4.12137, height_m: 1.7},
+         look: {lat: 51.97275, lon: 4.12381, height_m: 6}}
       - {name: dike, kind: tripod, at: {lat: 51.97760, lon: 4.12600, height_m: 12},
          look: {lat: 51.97290, lon: 4.12050, height_m: 0}}
       - {name: aerial, kind: tripod, at: {lat: 51.97700, lon: 4.11700, height_m: 140},
