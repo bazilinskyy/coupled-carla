@@ -134,6 +134,7 @@ def prepare(cfg, map_dir, work, duration_s, log=print):
             "    " + drivers.bike_red_runner(bp, tc["car_following"]) + "\n" for bp in tc["bike_types"]) +
             "</additional>\n")
         additional.append("variants.add.xml")
+    teleport_s, teleport_remove = 120, False
     try:     # busy and scramble crossings: one light per junction, an all-pedestrian phase (pedsignals.py)
         from . import pedsignals
         x_net, scramble = pedsignals.prepare(map_dir, sumo_net, work, log, cfg)
@@ -142,6 +143,12 @@ def prepare(cfg, map_dir, work, duration_s, log=print):
             from .signalplan import tls_states_additional
             if "tls_states.add.xml" in additional:      # the record of the lights: the new net's ids
                 tls_states_additional(x_net, work)
+            # a vehicle may wait through more than one cycle (a scramble's is 120-130 s): SUMO's 120 s teleport put
+            # cars that had waited that long into the scramble box during the walk (Shibuya, 2026-11-29)
+            # and a vehicle that has waited too long at a scramble junction's net is taken off instead: SUMO teleports
+            # it onto the next edge, inside the box (Shibuya's south approach: a car that waited 240 s behind the lane
+            # drop at node 382.333 reappeared on the crosswalk during the walk)
+            teleport_s, teleport_remove = pedsignals.teleport_after(x_net, with_scramble=True)
         if scramble:
             additional.append(scramble)
     except Exception as err:  # noqa: BLE001 - a refinement: never fail the trial for it
@@ -267,7 +274,14 @@ def prepare(cfg, map_dir, work, duration_s, log=print):
             f"{tot[2]} entering later ({tot[1]} would have arrived already)")
     # The router behind --validate copies the vehicle types into each route file, so types.add.xml
     # is not loaded again here (SUMO refuses a type defined twice).
+    try:     # nobody departs inside a scramble box (boxguard.py)
+        if teleport_s != 120 or str(sumo_net) != str(net):
+            from . import boxguard
+            boxguard.clear_departures([work / r for r in routes], sumo_net, log)
+    except Exception as err:  # noqa: BLE001 - a refinement: never fail the trial for it
+        log(f"box guard: departures not checked ({type(err).__name__}: {err})")
     cfg_file = work / "trial.sumocfg"
+    remove_xml = '\n    <time-to-teleport.remove value="true"/>' if teleport_remove else ""
     additional_xml = f'\n    <additional-files value="{",".join(additional)}"/>' if additional else ""
     stop_xml = '\n    <stop-output value="sumo_stops.xml"/>' if pt else ""
     cfg_file.write_text(f"""<configuration>
@@ -277,7 +291,7 @@ def prepare(cfg, map_dir, work, duration_s, log=print):
   </input>
   <processing>
     <ignore-route-errors value="true"/>
-    <time-to-teleport value="120"/>
+    <time-to-teleport value="{teleport_s}"/>{remove_xml}
   </processing>
   <output>
     <fcd-output value="sumo_fcd.xml.gz"/>

@@ -1356,6 +1356,29 @@ direction at once, both diagonals included.
   at a signalised junction outside the Netherlands never had its cars stopped for more than 3 s, and at Shibuya only
   5 of the junction's links had a light at all. With `busy_lights: auto` such nets get signalplan.py's junction
   controllers everywhere (static: walkers read the phases ahead).
+- **Stages without conflicts, a box that clears** (2026-11-29; a minibus turning on its yielding green held the
+  taxi inside Shibuya's box, and minibuses stood in it through the walk). These controllers are designed
+  `strict`: no two streams whose paths cross or that are SUMO foes share a stage, not even a turn that would yield
+  ('g'); streams merging into one lane keep their right of way. In a junction of several nodes the inner streams
+  (also over short lanes through nodes without a choice, e.g. Shibuya's south approach: a stop line 3.6 m in front
+  of the junction's own) are green wherever the streams feeding them are and stay green after them until a car that
+  entered on amber is through ("inner-clear"). Before the scramble's walk every approach is red for "box-clear"
+  (the box's span plus a car at 6 m/s: 8 s at Shibuya) while the inner streams drive out; the walkers wait for it.
+  A vehicle whose exit beyond the box has no room for it and one more car beyond the crosswalk stops at the entry
+  stop line on its green (`boxguard.py`; SUMO keeps a junction clear only within one node, and 1465's own stop line
+  for the south approach lies on the crosswalk); a car at an entry stop line on red is held there (SUMO let a car
+  standing at its stop offset drive into the box on red after half a minute); nobody departs inside the box or on
+  an exit's first 12 m. SUMO's time-to-teleport is 2.5 x the longest cycle, and at a scramble net a vehicle that
+  waited too long is taken off instead (SUMO put such cars onto the next edge: into the box, during the walk).
+  SUMO alone (seed 43): vehicles standing in the box during the walks 4, 2 and 4 before (three walks, counted in the
+  crosswalks' hull), 0, 0, 0 and 1 now (four walks, by lane; the one: a car that entered behind a crawling exit
+  queue, 8 s on the exit's first metres). `python tools/stage_check.py maps/<map>` lists conflicting
+  greens and box traps (a stream green into the middle of a junction whose way on is red) of the lights a trial
+  would run; `python tools/box_check.py <trial> --map maps/<map> [--window A B]` the vehicles in the box during
+  each walk and how the driver crossed it. Shibuya twin: 236 conflicting greens in 47 of 74 lights before, 0 now;
+  box traps 61 in 10 lights before, 9 in 2 lights 400 m from the crossing now (a feeder whose two inner streams
+  cross: no stage serves both); Salamanca 0 and 0, New York 0 conflicts and 8 traps in one light. The strict
+  stages make more of them (Shibuya's scramble: 5 vehicle stages, a 131.5 s cycle, the walk 86.5-121.5 s).
 - **Where they wait.** A site's kerb ends are the junction ends of the crowd's kerbs within 40 m; consecutive ends of
   different roads are one block corner. A scramble site joins every pair of corners (side crossings and diagonals),
   a busy site crosses each approach road. Walkers arrive along the pavements and take the free spot nearest their

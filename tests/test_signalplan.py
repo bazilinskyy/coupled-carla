@@ -361,3 +361,19 @@ def test_typical_period_with_two_greens_a_cycle():
                      (t + timedelta(seconds=b + 3), "vri1", g, "r")]
     tls = signaldata.timelines(sorted(rows), "vri1")
     assert signaldata.typical_period(tls, {"21", "2"}, start, start + timedelta(minutes=30)) == 90.0
+
+
+def test_strict_stages_never_share_a_green_across_a_path(net, prog, tmp_path):
+    # Dutch design: a turn may share its green with a stream it yields to ('g'); stage_check counts that
+    out = tmp_path / "dutch.net.xml"
+    signalplan.write_net(CROSS, out, [prog])
+    dutch = signalplan.stage_check(junctions.read_net(out))
+    assert dutch["conflicts"]
+    # strict (non-Dutch nets and scramble crossings, pedsignals.py): no two crossing streams green at once
+    strict = signalplan.design(net, ["C"], "C", strict=True)
+    out2 = tmp_path / "strict.net.xml"
+    signalplan.write_net(CROSS, out2, [strict])
+    res = signalplan.stage_check(junctions.read_net(out2))
+    assert res == {"conflicts": [], "traps": []}
+    assert {g["name"] for g in strict["groups"]} == {n for st in strict["stages"] for n in st}   # all get green
+    assert len(strict["stages"]) >= len(prog["stages"])

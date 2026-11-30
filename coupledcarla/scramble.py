@@ -1367,7 +1367,9 @@ class CrossingCrowd:
         if self.signals is None:
             return False, 0.0
         if site.kind == "scramble" and site.ctl:
-            red, rem, _ = self.signals.red_remaining(site.ctl)
+            red, rem, name = self.signals.red_remaining(site.ctl)
+            if name == "box-clear":    # all red, but the box is still emptying of cars (pedsignals.box_clear_s)
+                return False, 0.0
             return red, rem
         ctl = self.signals.controlling((lg.a.p[0], lg.a.p[1]), (lg.b.p[0], lg.b.p[1]))
         if not ctl:

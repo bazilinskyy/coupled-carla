@@ -72,8 +72,9 @@ def test_pedsignals_red_remaining():
 def test_scramble_programme_in_step():
     a = {"id": "s0", "nodes": ["1"], "links": [], "type": "actuated",
          "phases": [{"duration": 20.0, "state": "GGrr", "minDur": 6, "maxDur": 40},
-                    {"duration": 3.0, "state": "yyrr"}, {"duration": 2.0, "state": "rrrr"},
-                    {"duration": 25.0, "state": "rrGG"}, {"duration": 3.0, "state": "rryy"}]}
+                    {"duration": 3.0, "state": "yyrr", "name": "amber"},
+                    {"duration": 2.0, "state": "rrrr", "name": "all-red"},
+                    {"duration": 25.0, "state": "rrGG"}, {"duration": 3.0, "state": "rryy", "name": "amber"}]}
     b = {"id": "s1", "nodes": ["2"], "links": [], "type": "static",
          "phases": [{"duration": 43.0, "state": "Gg"}]}
     cyc = P.site_cycle([a, b], TIMING)
@@ -84,7 +85,10 @@ def test_scramble_programme_in_step():
         assert sum(p["duration"] for p in prog["phases"]) == pytest.approx(120.0)
         last = prog["phases"][-1]
         assert last["name"] == "scramble" and set(last["state"]) == {"r"} and last["duration"] == 47.0
-    assert pb["phases"][-2]["name"] == "amber" and pb["phases"][-2]["state"] == "yy"   # green before: amber first
+    assert pb["phases"][-3]["name"] == "amber" and pb["phases"][-3]["state"] == "yy"   # green before: amber first
+    for prog in (pa, pb):       # then the box empties (all red; no inner streams here) before the walk
+        assert prog["phases"][-2]["name"] == "box-clear" and set(prog["phases"][-2]["state"]) == {"r"}
+        assert prog["phases"][-2]["duration"] == P.box_clear_s(prog) == 3.0
     # both all-red phases start at 73 s: in step
     assert sum(p["duration"] for p in pa["phases"][:-1]) == pytest.approx(73.0)
     assert sum(p["duration"] for p in pb["phases"][:-1]) == pytest.approx(73.0)
@@ -515,7 +519,7 @@ def test_a_signalised_node_inside_the_scramble_joins_its_controller(tmp_path):
     class _Net:
         tls, edges, lanes = {}, {}, {}
 
-    def fake_design(net, nodes, cid, log=None):
+    def fake_design(net, nodes, cid, log=None, strict=False):
         seen[cid] = sorted(nodes)
         return {"id": cid, "nodes": sorted(nodes), "phases": [{"duration": 30.0, "state": "Gr"}]}
     import coupledcarla.junctions as J
@@ -528,3 +532,82 @@ def test_a_signalised_node_inside_the_scramble_joins_its_controller(tmp_path):
     finally:
         J.read_net, SP.node_info, SP.design, SP.controllers = old
     assert seen["scramble0"] == ["A", "M"] and summ["scramble_nodes"] == 2
+
+
+def test_box_clear_keeps_inner_streams_going():
+    prog = {"id": "s0", "type": "static", "phases": [{"duration": 30.0, "state": "GGr", "name": "fc01"},
+                                                     {"duration": 3.0, "state": "yyr", "name": "amber"}],
+            "links": [{"k": 0, "shape": [(0.0, 0.0), (5.0, 0.0)], "internal_from": False},
+                      {"k": 1, "shape": [(40.0, 0.0), (45.0, 0.0)], "internal_from": False},
+                      {"k": 2, "shape": [(20.0, 0.0), (25.0, 0.0)], "internal_from": True}]}
+    assert P.box_clear_s(prog) == 8.0                    # (40 m + a car) at 6 m/s
+    out = P.scramble_programme(prog, TIMING, 120.0)
+    box = [p for p in out["phases"] if p["name"] == "box-clear"][0]
+    assert box["state"] == "rrg"                          # the stream inside the box drives out of it
+    assert sum(p["duration"] for p in out["phases"]) == pytest.approx(120.0)
+
+
+# -- the scramble box: no vehicle enters what it cannot leave (boxguard.py) -----------------------------------------
+
+def test_boxguard_rules():
+    from coupledcarla import boxguard as BG
+    assert BG.exit_room([], 30.0) == 30.0
+    assert BG.exit_room([(12.0, 4.5), (30.0, 4.5)], 40.0) == pytest.approx(7.5)    # the rear of the last one in
+    assert BG.must_wait(5.0, 4.5) and not BG.must_wait(7.0, 4.5)
+    assert BG.stopping_ok(20.0, 8.0) and not BG.stopping_ok(5.0, 12.0)            # 12 m/s needs 24 m at 3 m/s2
+
+
+def test_box_lanes_entries_and_exits():
+    from coupledcarla import boxguard as BG
+
+    class E:
+        def __init__(self, i):
+            self.i = i
+
+        def getID(self):
+            return self.i
+
+    class L:
+        def __init__(self, i, length, edge):
+            self.i, self.length, self.edge, self.out = i, length, E(edge), []
+
+        def getID(self):
+            return self.i
+
+        def getLength(self):
+            return self.length
+
+        def getEdge(self):
+            return self.edge
+
+        def getOutgoing(self):
+            return [type("C", (), {"getToLane": (lambda s, ln=ln: ln)})() for ln in self.out]
+
+    # south approach a_0 -> (light) -> b_0 (2 m) -> (light) -> c_0 out; west w_0 -> (light) -> c_0
+    a, b, c, w = L("a_0", 50, "a"), L("b_0", 2, "b"), L("c_0", 80, "c"), L("w_0", 50, "w")
+
+    class T:
+        def __init__(self, i, conns):
+            self.i, self.conns = i, conns
+
+        def getID(self):
+            return self.i
+
+        def getConnections(self):
+            return self.conns
+    net = type("N", (), {"getTrafficLights": lambda s: [T("scramble0", [(a, b, 0), (b, c, 1), (w, c, 2)]),
+                                                        T("tls9", [(c, a, 0)])]})()
+    entries, exits = BG.box_lanes(net, ["scramble0"])
+    assert entries == ["a_0", "w_0"]            # b_0 lies inside the box (reached from a_0's link)
+    assert exits == ["c"]
+
+
+def test_teleport_after_follows_the_longest_cycle(tmp_path):
+    f = tmp_path / "n.net.xml"
+    f.write_text('<net><tlLogic id="a" type="static" programID="0" offset="0"><phase duration="60" state="G"/>'
+                 '<phase duration="67" state="r"/></tlLogic><tlLogic id="b" type="static" programID="0" offset="0">'
+                 '<phase duration="30" state="G"/></tlLogic></net>')
+    assert P.teleport_after(f) == round(2.5 * 127)
+    f.write_text('<net><tlLogic id="b" type="static" programID="0" offset="0"><phase duration="30" state="G"/>'
+                 '</tlLogic></net>')
+    assert P.teleport_after(f) == 120

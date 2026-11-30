@@ -325,7 +325,8 @@ def controller_links(net, nodes):
                         "edge": edge, "dir": lk["dir"] or "s", "turn": TURNS.get(lk["dir"] or "s", "s"),
                         "mode": mode, "speed": lane.get("speed", 13.89), "shape": lk["shape"],
                         "length": lk["length"], "bearing": _bearing(shp) if len(shp) >= 2 else 0.0,
-                        "internal_from": (net.edges.get(edge) or {}).get("from") in nodeset})
+                        "internal_from": (net.edges.get(edge) or {}).get("from") in nodeset,
+                        "from_length": lane.get("length", 10.0)})
     return out
 
 
@@ -354,7 +355,7 @@ def signal_groups(links):
     return out
 
 
-def split_groups(groups, links, lc):
+def split_groups(groups, links, lc, strict=False, merges=()):
     """A group whose lanes' paths cross (the net's lanes of one approach that swap sides inside the junction, where
     neither yields) is split into groups whose lanes do not: each lane joins the first part it conflicts with
     nowhere. Groups are renamed in order."""
@@ -445,7 +446,12 @@ def link_conflicts(net, links):
                 elif a["req"] in rb[0] and _may_yield(b, a):
                     kind = "b"
                 out[(a["k"], b["k"])] = kind
+                if a["to"] == b["to"] and not J.crossing(a["shape"], b["shape"]):
+                    MERGES.add((id(net), a["node"], a["k"], b["k"]))
     return out
+
+
+MERGES = set()     # (id(net), node, a, b): link pairs of link_conflicts that only merge into one lane
 
 
 def _may_yield(a, b):
@@ -460,9 +466,15 @@ def _may_yield(a, b):
     return True
 
 
-def design(net, nodes, cid="tls", inner=True, log=_log):
+def design(net, nodes, cid="tls", inner=True, log=_log, strict=False):
     """The Dutch programme of one controller. Returns {id, links, groups, stages, phases, cycle, max_cycle, type}:
-    phases [{duration, state, minDur, maxDur, name}] for SUMO (state: one character per link index)."""
+    phases [{duration, state, minDur, maxDur, name}] for SUMO (state: one character per link index).
+    strict (the junction controllers pedsignals.py gives non-Dutch nets and scramble crossings): no two streams that
+    cross, merge or are foes share a stage, not even a turn that would yield ('g'): a turn waiting inside the box
+    blocked it (Shibuya, 2026-11-29: a minibus turning on its 'g' held the taxi in the scramble box); a stream into
+    the middle of a multi-node junction takes on the conflicts of the streams it feeds (FEEDERS), and those inner
+    streams stay green after their feeders end until a vehicle that entered on amber is through (phase
+    "inner-clear"), then get their own amber and all-red."""
     links = controller_links(net, nodes)
     if not links:
         return None
@@ -473,28 +485,54 @@ def design(net, nodes, cid="tls", inner=True, log=_log):
             gof[k] = gi
             links[k]["own_left"] = g["kind"] == "l"
     lc = link_conflicts(net, links)
-    groups = split_groups(groups, links, lc)
+    merges = {(a, b) for (a, b) in lc if (id(net), links[a]["node"], a, b) in MERGES}
+    serial = serial_links(net, links) if strict else {}
+    groups = split_groups(groups, links, lc, strict, merges)
+    feeder_of = {}                 # feeder group -> [groups ahead]
+    if serial:     # a stop line a few metres in front of the junction's own: its links feed the streams ahead
+        groups, feeder_of = serial_groups(groups, serial)
     gof = {k: gi for gi, g in enumerate(groups) for k in g["links"]}
     n = len(groups)
     full = [[False] * n for _ in range(n)]
+
+    def merge_only(a, b):
+        return (a, b) in merges
     for (a, b), kind in lc.items():
         ga, gb = gof[a], gof[b]
-        if ga != gb and kind == "full":
+        # strict: a yield is no excuse to share a green where paths cross; two streams merging into one lane keep
+        # their right of way ('g' behind 'G', as at any junction)
+        if ga != gb and (kind == "full" or (strict and not merge_only(a, b))):
             full[ga][gb] = full[gb][ga] = True
+    for gf, gds in feeder_of.items():    # a feeder at a serial stop line conflicts with what its streams ahead do
+        for x in range(n):
+            if x != gf and x not in gds and any(full[gd][x] for gd in gds):
+                full[gf][x] = full[x][gf] = True
     # a junction of several nodes (dual carriageways): a stream that drives into the middle must be able to leave it,
     # so a group may not share a stage with what conflicts with the inner group it feeds (vehicles stood inside the
     # junction, blocking it: 8 teleports in 900 s at Kennedylaan/Fellenoord)
     feeds = []
-    for gb, b in enumerate(groups if FEEDERS else []):
+    if strict:    # what feeds what over the box's own short lanes (links_ahead), also through nodes without a choice
+        ahead = links_ahead(net, links)
+        for g in groups:
+            g["internal"] = g["internal"] or any(k in ks for ks in ahead.values() for k in g["links"])
+        for ga, a in enumerate(groups):
+            fed = {gof[k2] for k in a["links"] for k2 in ahead.get(k, ())}
+            feeds += [(ga, gb) for gb in sorted(fed) if gb != ga]
+    for gb, b in enumerate(groups if (FEEDERS and not strict) else []):
         if not b["internal"]:
             continue
         for ga, a in enumerate(groups):
             if ga != gb and any(links[k]["to"].rsplit("_", 1)[0] == b["edge"] for k in a["links"]):
                 feeds.append((ga, gb))
     base = [row[:] for row in full]
+    fed_by = {}
+    for ga, gb in feeds:
+        fed_by.setdefault(ga, set()).add(gb)
     for ga, gb in feeds:
         for x in range(n):
-            if x != ga and base[gb][x]:
+            # not against another stream it feeds itself: two inner streams of one feeder that cross cannot both be
+            # green with it, and the feeder would then share a stage with neither (strict; it gets the first)
+            if x != ga and base[gb][x] and not (strict and x in fed_by.get(ga, ())):
                 full[ga][x] = full[x][ga] = True
 
     # stages: groups that may be green together (make_stages), each filled with every group that conflicts with none
@@ -503,6 +541,20 @@ def design(net, nodes, cid="tls", inner=True, log=_log):
         return g["lanes"] * (2.0 if g["mode"] == "car" else 1.0) * (1.3 if g["speed"] >= MAIN_ROAD_SPEED else 1.0) \
             * (0.5 if g["internal"] else 1.0)
     stages = make_stages(full, [weight(g) for g in groups], edges=[g["edge"] for g in groups])
+    if strict and feeds:      # an inner stream is green wherever a stream that feeds it is (no stop in the box)
+        fed = {}
+        for ga, gb in feeds:
+            fed.setdefault(ga, []).append(gb)
+        for st in stages:
+            grown = True
+            while grown:
+                grown = False
+                for ga in list(st):
+                    for gb in fed.get(ga, ()):
+                        if gb not in st and not any(full[gb][x] for x in st):
+                            st.append(gb)
+                            grown = True
+            st.sort()
     ped_stage = len(stages) == 1          # a crossing on a straight road: a red for the road (pedestrians cross)
     if ped_stage:
         stages.append([])
@@ -604,6 +656,10 @@ def design(net, nodes, cid="tls", inner=True, log=_log):
                        "name": "+".join(groups[gi]["name"] for gi in sorted(st)) or "pedestrians"})
         t = trans[i]
         ending_links = {k for gi in t["ending"] for k in groups[gi]["links"]}
+        inner_end = {gi for gi in t["ending"] if groups[gi]["internal"]} if strict else set()
+        if inner_end and t["ending"] - inner_end:
+            phases += inner_transition(t, s_green, inner_end, groups, links, g_amber)
+            continue
         prev = 0.0
         for a in t["ambers"]:             # amber, in steps where the ending groups' ambers differ
             still = {k for gi in t["ending"] if g_amber(gi) >= a for k in groups[gi]["links"]}
@@ -629,6 +685,229 @@ def design(net, nodes, cid="tls", inner=True, log=_log):
             "cycle": round(sum(p["duration"] for p in phases), 1),
             "max_cycle": round(sum((p["maxDur"] or p["duration"]) for p in phases), 1),
             "type": "actuated" if any(p["maxDur"] for p in phases) else "static", "offset": 0.0}
+
+
+SERIAL_M = 40.0           # a light this close in front of another of the same controller, with no junction between
+
+
+def _reverse(edge):
+    return edge[1:] if edge.startswith("-") else "-" + edge
+
+
+def next_lanes(net):
+    """{lane: [lanes it continues into]} over the net's normal connections, turnarounds (an edge into its reverse,
+    e.g. at a dead end) left out."""
+    out = {}
+    for c in net.conns:
+        if not c["from"].startswith(":") and c.get("fromLane") is not None and c.get("toLane") is not None \
+                and c["to"] != _reverse(c["from"]):
+            out.setdefault(f"{c['from']}_{c['fromLane']}", []).append(f"{c['to']}_{c['toLane']}")
+    return out
+
+
+def lanes_to_links(net, lane, by_lane, nxt, reach=SERIAL_M, skip=None):
+    """The controller links (by_lane: from lane -> link indices) that `lane` leads to within reach m, over every
+    continuation (a node with several lanes onwards: all of them must get there), or None when one branch leaves
+    the junction first."""
+    out, frontier, seen = set(), [(lane, 0.0)], set()
+    while frontier:
+        ln, dist = frontier.pop()
+        if ln in seen:
+            continue
+        seen.add(ln)
+        if ln in by_lane and ln != skip:
+            out.update(by_lane[ln])
+            continue
+        d = dist + (net.lanes.get(ln) or {}).get("length", 1e9)
+        cont = nxt.get(ln) or []
+        if not cont:      # a lane that goes nowhere: its vehicles change into the edge's other lanes
+            edge = (net.lanes.get(ln) or {}).get("edge")
+            cont = [o for o, info in net.lanes.items() if info.get("edge") == edge and o != ln and nxt.get(o)]
+            d = dist
+        if d > reach or not cont:
+            return None
+        frontier += [(c, d) for c in cont]
+    return sorted(out) or None
+
+
+def links_ahead(net, links, reach=SERIAL_M):
+    """{k: [links of the same controller whose stop lines k's lane reaches within reach m]}: the streams a link
+    feeds inside a multi-node junction (lanes_to_links)."""
+    by_lane = {}
+    for lk in links:
+        by_lane.setdefault(lk["from"], []).append(lk["k"])
+    nxt = next_lanes(net)
+    out = {}
+    for lk in links:
+        ahead = lanes_to_links(net, lk["to"], by_lane, nxt, reach, skip=lk["from"])
+        if ahead:
+            out[lk["k"]] = ahead
+    return out
+
+
+def serial_links(net, links, reach=SERIAL_M):
+    """{k: [links ahead]} for a controller's links at a node with a single approach (a light on a straight road,
+    e.g. a stop line a few metres in front of the junction's own: Shibuya's 9.380, 3.6 m before 1465) whose lane
+    leads within reach m to the stop lines of other links of the same controller."""
+    approaches = {}
+    for c in net.conns:
+        if not c["from"].startswith(":"):
+            e = net.edges.get(c["from"]) or {}
+            approaches.setdefault(e.get("to"), set()).add(c["from"])
+    ahead = links_ahead(net, links, reach)
+    return {k: ds for k, ds in ahead.items() if len(approaches.get(links[k]["node"], ())) == 1}
+
+
+def serial_groups(groups, serial):
+    """Groups with each serial link (serial_links: k -> the links ahead) moved into a feeder group of the one group
+    its links ahead belong to; (groups, {feeder group index: group ahead index}). The group ahead is then inner (it
+    stays green after its feeder ends: inner_transition), so a vehicle that passed the first stop line on amber is
+    not held at the second one inside the junction (Shibuya, 2026-11-29: the south approach's stop line 9.380 lies
+    3.6 m in front of 1465's; cars waited on the crosswalk between them through the walk)."""
+    gof = {k: gi for gi, g in enumerate(groups) for k in g["links"]}
+    new, moved = {}, set()
+    for k, ds in sorted(serial.items()):
+        dg = sorted({gof[d] for d in ds if d in gof})
+        if not dg or k not in gof:
+            continue
+        d0 = tuple(dg)
+        if gof[k] in d0:
+            continue
+        key = (groups[gof[k]]["edge"], d0)
+        g = new.setdefault(key, {**groups[gof[k]], "links": [], "lanes": 0, "internal": False, "_ahead": d0})
+        g["links"].append(k)
+        moved.add(k)
+    if not new:
+        return groups, {}
+    keep = []
+    for gi, g in enumerate(groups):
+        rest = [k for k in g["links"] if k not in moved]
+        if rest:
+            keep.append(({**g, "links": rest}, gi))
+    index = {old: i for i, (_g, old) in enumerate(keep)}
+    out = [g for g, _ in keep]
+    feeder_of = {}
+    for (_edge, d0), g in sorted(new.items(), key=lambda kv: str(kv[0])):
+        ahead = [index[d] for d in d0 if d in index]
+        if not ahead:
+            continue
+        g = dict(g)
+        g.pop("_ahead", None)
+        g["lanes"] = len(g["links"])
+        out.append(g)
+        feeder_of[len(out) - 1] = ahead
+        for d in ahead:
+            out[d]["internal"] = True
+    for i, g in enumerate(out):
+        g["name"] = f"{'fc' if g['mode'] == 'car' else g['mode']}{i + 1:02d}"
+    return out, feeder_of
+
+
+def inner_transition(t, s_green, inner_end, groups, links, g_amber):
+    """A strict design's transition where inner streams of a multi-node junction end with their feeders: the outer
+    streams' amber, then all red but the inner streams (green until a vehicle that entered on amber has crossed to
+    the inner stop line: the inner lanes' length and a bus at INNER_CLEAR_MPS, phase "inner-clear"), then the inner
+    streams' amber
+    and the all-red clearance of the whole transition."""
+    outer = t["ending"] - inner_end
+    outer_links = {k for gi in outer for k in groups[gi]["links"]}
+    inner_links = {k for gi in inner_end for k in groups[gi]["links"]}
+    out, prev = [], 0.0
+    for a in sorted({g_amber(gi) for gi in outer}):
+        still = {k for gi in outer if g_amber(gi) >= a for k in groups[gi]["links"]}
+        st = ["y" if k in still else "r" if k in outer_links else c for k, c in enumerate(s_green)]
+        out.append({"duration": round(a - prev, 1), "state": "".join(st), "minDur": None, "maxDur": None,
+                    "name": "amber"})
+        prev = a
+    run = max([links[k].get("from_length", 10.0) for k in inner_links] + [4.0])
+    st = ["r" if k in outer_links else c for k, c in enumerate(s_green)]
+    out.append({"duration": round_half_up((run + LENGTH["bus"]) / INNER_CLEAR_MPS), "state": "".join(st),
+                "minDur": None, "maxDur": None, "name": "inner-clear"})
+    st2 = ["y" if k in inner_links else ("r" if k in outer_links else c) for k, c in enumerate(s_green)]
+    out.append({"duration": max(g_amber(gi) for gi in inner_end), "state": "".join(st2), "minDur": None,
+                "maxDur": None, "name": "amber"})
+    if t["red"] > 0:
+        ending = outer_links | inner_links
+        st3 = ["r" if (k in ending or c in "yY") else c for k, c in enumerate(s_green)]
+        out.append({"duration": t["red"], "state": "".join(st3), "minDur": None, "maxDur": None,
+                    "name": "all-red"})
+    return [p for p in out if p["duration"] > 0]
+
+
+INNER_CLEAR_MPS = 3.0     # a bus that set off from the first stop line at the end of its amber, crawling through
+                          # (2026-11-29: a Toei bus stood in Shibuya's box after a 1 s inner-clear)
+GREEN = "Gg"
+ENTERING = "GgyY"          # a vehicle may still enter on amber
+
+
+def stage_check(net):
+    """Conflicting greens and box traps of every traffic light of a junctions.Net (tools/stage_check.py):
+    {"conflicts": [(tl, phase, node, link a, link b, why)], "traps": [(tl, phase, link, onward link)]}.
+    A conflict: two links of one node green at once ('G' or 'g', a yielding 'g' too) whose paths cross or that are
+    foes in SUMO's request matrix, or that merge into one lane with neither yielding. A trap: a link a vehicle may enter (green or amber)
+    into an edge whose onward links on the same light are all red in that phase (it would stop inside a multi-node
+    junction)."""
+    by_tl = {}
+    for jid, j in net.junctions.items():
+        if j["type"] == "internal":
+            continue
+        for lk in J.links(net, jid):
+            if lk["tl"] and lk["linkIndex"] is not None and lk["from"]:
+                by_tl.setdefault(lk["tl"], []).append((jid, lk))
+    conflicts, traps = [], []
+    for tl, lks in by_tl.items():
+        states = net.tls.get(tl) or []
+        by_node = {}
+        for jid, lk in lks:
+            by_node.setdefault(jid, []).append(lk)
+        pairs = []
+        for jid, nl in by_node.items():
+            reqs = net.junctions[jid]["requests"]
+            for i, a in enumerate(nl):
+                for b in nl[i + 1:]:
+                    if a["from"] == b["from"]:
+                        continue
+                    ra, rb = reqs.get(a["index"], (set(), set(), False)), reqs.get(b["index"], (set(), set(), False))
+                    why = "merge" if a["to"] == b["to"] else "cross" if J.crossing(a["shape"], b["shape"]) else \
+                        "foe" if (b["index"] in ra[1] or a["index"] in rb[1]) else None
+                    if why:
+                        pairs.append((jid, a, b, why))
+        onward = {}
+        for jid, lk in lks:
+            onward.setdefault(lk["from"], []).append(lk["linkIndex"])
+        nxt = next_lanes(net)
+
+        def ahead(lane):
+            dist = 0.0
+            for _ in range(6):
+                if lane in onward:
+                    return onward[lane]
+                dist += (net.lanes.get(lane) or {}).get("length", 1e9)
+                cont = nxt.get(lane) or []
+                if dist > SERIAL_M or len(cont) != 1:
+                    return None
+                lane = cont[0]
+            return None
+        for p, st in enumerate(states):
+            def at(k):
+                return st[k] if k < len(st) else "r"
+            for jid, a, b, why in pairs:
+                sa, sb = at(a["linkIndex"]), at(b["linkIndex"])
+                if sa in GREEN and sb in GREEN:
+                    same_approach = a["from"].rsplit("_", 1)[0] == b["from"].rsplit("_", 1)[0]
+                    if why == "merge" or same_approach:   # one lane, or two lanes of one approach: fine when one
+                        # of them yields ('g' with a response bit)
+                        reqs = net.junctions[jid]["requests"]
+                        ra = reqs.get(a["index"], (set(), set(), False))
+                        rb = reqs.get(b["index"], (set(), set(), False))
+                        if (sa == "g" and b["index"] in ra[0]) or (sb == "g" and a["index"] in rb[0]):
+                            continue
+                    conflicts.append((tl, p, jid, a["linkIndex"], b["linkIndex"], why))
+            for jid, lk in lks:
+                nx = ahead(lk["to"])
+                if nx and at(lk["linkIndex"]) in ENTERING and all(at(k) in "rRs" for k in nx):
+                    traps.append((tl, p, lk["linkIndex"], nx[0]))
+    return {"conflicts": conflicts, "traps": traps}
 
 
 def max_red(prog):

@@ -107,6 +107,7 @@ class SumoYield:
     def __init__(self, every=2):
         self.every, self._tick = every, 0
         self.held = {}             # sumo id -> time the path was last blocked
+        self.keep = set()          # sumo ids another hook holds (boxguard.py): never released here
         self.hard = set()          # sumo ids with the max-decel check off (speed mode 27)
         self.events = []
         self.t = 0.0
@@ -183,7 +184,8 @@ class SumoYield:
 
     def _release(self, sid):
         try:
-            traci.vehicle.setSpeed(sid, -1)
+            if sid not in self.keep:
+                traci.vehicle.setSpeed(sid, -1)
             if sid in self.hard:
                 traci.vehicle.setSpeedMode(sid, 31)
         except traci.TraCIException:

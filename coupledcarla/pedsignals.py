@@ -473,30 +473,71 @@ def uncoordinated(net):
     return False
 
 
+FIXED_PHASES = ("amber", "all-red", "inner-clear", "box-clear", "scramble")
+BOX_EXIT_MPS = 6.0          # a vehicle leaving the scramble box (turning, after its amber)
+
+
+def box_clear_s(prog):
+    """Seconds a vehicle that entered the junction at the end of its amber needs to leave the whole box: the
+    longest distance between two of the controller's stop lines (its links' first points) plus a car length, at
+    BOX_EXIT_MPS; 3-12 s."""
+    pts = [lk["shape"][0] for lk in prog.get("links") or [] if lk.get("shape")]
+    span = max((math.hypot(a[0] - b[0], a[1] - b[1]) for a in pts for b in pts), default=0.0)
+    return float(min(12.0, max(3.0, math.ceil((span + 6.0) / BOX_EXIT_MPS))))
+
+
 def scramble_programme(prog, timing, cycle):
-    """A signalplan.design() controller's programme as a static one with an all-pedestrian phase at its end: greens
-    scaled so that the programme lasts `cycle` s (the junction's controllers in step), then amber for streams still
-    green, then all red for lead + walk + flashing + clearance (phase name "scramble")."""
-    phases = [(float(p["duration"]), p["state"]) for p in prog["phases"]]
+    """A signalplan.design() controller's programme as a static one with an all-pedestrian phase at its end: the
+    stages' greens scaled so that the programme lasts `cycle` s (the junction's controllers in step), then amber for
+    streams still green, then "box-clear" (every approach red, the streams inside a multi-node junction green: a
+    vehicle still in the box leaves it, box_clear_s), then all red for lead + walk + flashing + clearance (phase
+    "scramble"). Shibuya 2026-11-29: minibuses stood in the box through the walk."""
+    named = [(float(p["duration"]), p["state"], p.get("name") or "stage") for p in prog["phases"]]
     sec = timing["lead_s"] + timing["walk_s"] + timing["flash_s"] + timing["clear_s"]
-    last = phases[-1][1]
-    extra = (AMBER_S if any(c in "Gg" for c in last) else 0.0) + sec
-    phases = scale_greens(phases, cycle - extra)
-    out = [{"duration": d, "state": st, "name": "stage"} for d, st in phases]
-    if any(c in "Gg" for c in last):
-        out.append({"duration": float(AMBER_S), "state": "".join("y" if c in "Gg" else c for c in last),
-                    "name": "amber"})
+    box = box_clear_s(prog)
+    last = named[-1][1]
+    inner = {lk["k"] for lk in prog.get("links") or [] if lk.get("internal_from")}
+    extra = (AMBER_S if any(c in "Gg" for c in last) else 0.0) + box + sec
+    fixed = sum(d for d, _st, n in named if n in FIXED_PHASES)
+    green = sum(d for d, _st, n in named if n not in FIXED_PHASES) or 1.0
+    f = max(0.2, (cycle - extra - fixed) / green)
+    out = [{"duration": d if n in FIXED_PHASES else max(5.0, round(d * f, 1)), "state": st, "name": n}
+           for d, st, n in named]
+    k = max((i for i, p in enumerate(out) if p["name"] not in FIXED_PHASES), key=lambda i: out[i]["duration"],
+            default=None)
+    if k is not None:          # rounding: the longest green takes the remainder
+        out[k]["duration"] = max(5.0, round(out[k]["duration"] + cycle - extra - sum(p["duration"] for p in out), 1))
+    if any(c in "Gg" for c in last):     # streams still green end now (an amber already shown goes red)
+        out.append({"duration": float(AMBER_S), "state": "".join("y" if c in "Gg" else "r" if c in "yY" else c
+                                                                  for c in last), "name": "amber"})
+    out.append({"duration": box, "state": "".join("g" if i in inner else "r" for i in range(len(last))),
+                "name": "box-clear"})
     out.append({"duration": float(sec), "state": "r" * len(last), "name": "scramble"})
     return {**prog, "type": "static", "offset": 0.0, "cycle": round(sum(p["duration"] for p in out), 1),
             "phases": [{**p, "minDur": None, "maxDur": None} for p in out]}
+
+
+def teleport_after(net_file, base=120, cycles=2.5, with_scramble=False):
+    """SUMO's time-to-teleport for a net: base, or cycles x its longest signal cycle when that is longer; with
+    with_scramble also whether the net has a scramble light (pedsignals' scramble<k>)."""
+    longest, scramble = 0.0, False
+    for _, el in ET.iterparse(str(net_file), events=("end",)):
+        if el.tag == "tlLogic":
+            longest = max(longest, sum(float(ph.get("duration") or 0) for ph in el.findall("phase")))
+            scramble = scramble or (el.get("id") or "").startswith("scramble")
+            el.clear()
+        elif el.tag in ("edge", "junction", "connection"):
+            el.clear()
+    t = int(max(base, round(cycles * longest)))
+    return (t, scramble) if with_scramble else t
 
 
 def site_cycle(progs, timing):
     """One cycle (s) for a scramble junction's controllers: timing's cycle_s, longer when a controller's fixed
     phases and half its greens do not fit."""
     sec = timing["lead_s"] + timing["walk_s"] + timing["flash_s"] + timing["clear_s"] + AMBER_S
-    need = [sum(p["duration"] * (0.5 if any(c in "Gg" for c in p["state"]) and not any(c in "yY" for c in p["state"])
-                                 else 1.0) for p in pr["phases"]) + sec for pr in progs]
+    need = [sum(p["duration"] * (1.0 if (p.get("name") or "stage") in FIXED_PHASES else 0.5) for p in pr["phases"])
+            + sec + box_clear_s(pr) for pr in progs]
     return max([float(timing["cycle_s"])] + need)
 
 
@@ -522,7 +563,7 @@ def controller_programmes(map_dir, net_file, centres_xy, timing, busy=True, log=
         groups.setdefault(sid, []).append(n)
     progs, scramble_ids = [], []
     for sid, nodes in sorted(groups.items()):
-        p = SP.design(net, sorted(nodes), sid, log=log)
+        p = SP.design(net, sorted(nodes), sid, log=log, strict=True)
         if p is not None:
             progs.append(p)
             scramble_ids.append(sid)
@@ -530,7 +571,7 @@ def controller_programmes(map_dir, net_file, centres_xy, timing, busy=True, log=
     if busy:      # every other signalised junction: one controller each (signalplan's grouping and design)
         for c in SP.controllers(net, [], None, log):
             nodes = [n for n in c["nodes"] if n not in owner]     # a scramble node stays in its own controller
-            p = SP.design(net, nodes, c["id"], log=log) if nodes else None
+            p = SP.design(net, nodes, c["id"], log=log, strict=True) if nodes else None
             if p is not None:
                 progs.append(p)
     if scramble_ids:
@@ -623,7 +664,8 @@ def prepare(map_dir, net_file, work, log=print, cfg=None):
     return None, "scramble.add.xml"
 
 
-SCRAMBLE_VERSION = 2       # 2: signalised two-edge nodes in the crossing join its controller (2026-11-29)
+SCRAMBLE_VERSION = 3       # 2: signalised two-edge nodes in the crossing join its controller (2026-11-29)
+                           # 3: strict stages, inner-clear, box-clear before the all-pedestrian phase (2026-11-29)
 
 
 def _keep_sumo_lights(net, skip_nodes):
