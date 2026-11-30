@@ -77,6 +77,21 @@ def _tree_infer(data, sources):
     return FEATURES["tree_climate"]["version"]
 
 
+def _bikes_applies(mc, sc, place):
+    """Parked bikes: wherever the scenery's parked_bikes is not off (thinned by the place's cycling outside NL)."""
+    return sc.get("parked_bikes", "auto") not in (False, "off", None)
+
+
+def _bikes_infer(data, sources):
+    """1 when a file built before stamps has parked bikes (stands, facades, lamp posts: the first version); a
+    CARLA 0.9.16 catalogue has no bike meshes: nothing to add there."""
+    if str(data.get("catalog", "")).startswith("0.9"):
+        return FEATURES["parked_bikes"]["version"]
+    if any(str(k).startswith("bikes_") for k in data.get("counts") or {}):
+        return 1
+    return 1 if "parked_bikes" in sources else 0
+
+
 FEATURES = {
     "signage": {
         "version": 1, "since": "2026-11-28", "kind": "layer",
@@ -85,6 +100,15 @@ FEATURES = {
         "counts": ("signage_", "screens_", "signs_vertical", "shop_signs"),
         "needs": ("real/osm_streetlife.json",),
         "applies": _signage_applies, "infer": _signage_infer,
+    },
+    "parked_bikes": {
+        "version": 3, "since": "2026-11-29", "kind": "layer",   # 3: a bike park's share of the bikes capped
+        "what": "parked bikes: OSM bike parks filled to their capacity, campus buildings' racks, every place by its "
+                "cycling (streetlife.parked_bikes; version 1: Dutch stands, facades and lamp posts only)",
+        "sources": ("parked_bikes",), "replaces": (),
+        "counts": ("bikes_",),
+        "needs": ("real/osm_streetlife.json", "real/landuse.json"),
+        "applies": _bikes_applies, "infer": _bikes_infer,
     },
     "tree_climate": {
         "version": 2, "since": "2026-11-28", "kind": "in_place",      # 2 (2026-11-29): no palm-like broadleaves

@@ -37,8 +37,15 @@ BIKE_COLOUR_SHARE = (0.46, 0.18, 0.14, 0.12, 0.10)     # black dominates Dutch c
 BIKE_SWAPFIETS = 0.12      # Swapfiets' share of bikes in Dutch cities (about 1 in 8)
 BIKE_MEN = 0.4             # diamond ("opafiets") frames; the rest step-through
 BIKES_AT = {               # (cluster chance per facade stretch, bikes per cluster min, max)
-    "station": (0.95, 5, 14), "shop": (0.6, 2, 7), "cafe": (0.6, 2, 6), "home": (0.12, 1, 3)}
-STAND_OCCUPANCY = {"station": 0.95, "shop": 0.75, "home": 0.5}
+    "station": (0.95, 5, 14), "campus": (0.7, 4, 16), "shop": (0.6, 2, 7), "cafe": (0.6, 2, 6), "home": (0.12, 1, 3)}
+STAND_OCCUPANCY = {"station": 0.95, "campus": 0.85, "shop": 0.75, "home": 0.5}
+# an OSM bicycle_parking's capacity filled to this share by its context (stations and campuses nearly full by day:
+# NS station bike parks run 80-95 % on weekdays; elsewhere stands half full), x the place's cycling (bike_share)
+RACK_OCCUPANCY = {"station": 0.9, "campus": 0.8, "shop": 0.6, "cafe": 0.6, "home": 0.45}
+RACK_DEFAULT_CAPACITY = 10
+RACK_MAX_BIKES = 150       # per bike park (Utrecht's has 12,500 places; a twin's camera sees a few rows of it, and
+                           # a station's park of thousands must not take the whole map's budget)
+NL_BIKES_PER_MOTOR = 0.2   # bike_share 1.0 at this CROWD bicycles-per-motor-vehicle rate (Dutch cities: 0.2-0.6)
 LAMP_BIKE = 0.05           # share of lamp posts near shops with a bike leaning against them
 CLINKER_OSM = {"paving_stones", "bricks", "brick", "clinker", "paved:bricks"}
 SETT_OSM = {"sett", "cobblestone", "unhewn_cobblestone", "cobblestone:flattened"}
@@ -126,12 +133,58 @@ class Near:
                         out.add(kind)
         return out
 
+    campus = None          # (x, y) -> bool: inside a university or college area (landuse.py's OSM polygons)
+
     def context(self, x, y):
-        """"station" within 150 m, else "cafe" or "shop" within 30 m, else "home"."""
+        """"station" within 150 m, else "campus" inside one, else "cafe" or "shop" within 30 m, else "home"."""
         if "station" in self.kinds(x, y, 150.0):
             return "station"
+        if self.campus is not None and self.campus(x, y):
+            return "campus"
         k = self.kinds(x, y, 30.0)
         return "cafe" if "cafe" in k else "shop" if "shop" in k else "home"
+
+
+def bike_share(iso3, bbox):
+    """How much of a Dutch city's parked bikes a place gets: CROWD's bicycles per motor vehicle of the place / a
+    Dutch city's, in [0.03, 1] (1 in the Netherlands, ~0.1 in Spain)."""
+    try:
+        from . import crowdtraffic
+        p = crowdtraffic.plan_for(iso3, (bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2)
+        return max(0.03, min(1.0, p["bikes_per_motor"] / NL_BIKES_PER_MOTOR))
+    except Exception:  # noqa: BLE001 - no CROWD table: a little
+        return 0.1
+
+
+def bike_racks(landuse_data, geo):
+    """[(x, y, capacity or None, yaw of the parking area's long side or None)] of OSM's bicycle parking."""
+    out = []
+    for lat, lon, cap, ring in (landuse_data or {}).get("bike_parking", []):
+        x, y = geo.to_carla(lat, lon)
+        yaw = None
+        if ring:
+            pts = [geo.to_carla(a, b) for a, b in ring]
+            best = max(zip(pts, pts[1:]), key=lambda ab: math.hypot(ab[1][0] - ab[0][0], ab[1][1] - ab[0][1]))
+            yaw = math.degrees(math.atan2(best[1][1] - best[0][1], best[1][0] - best[0][0]))
+        out.append((x, y, cap, yaw))
+    return out
+
+
+def campus_test(landuse_data, geo):
+    """(x, y) -> inside an OSM university/college area, or None without one."""
+    rings = [pg["ring"] for pg in (landuse_data or {}).get("polygons", []) if pg.get("kind") == "campus"]
+    if not rings:
+        return None
+    from shapely.geometry import Point, Polygon
+    from shapely.prepared import prep
+    polys = []
+    for r in rings:
+        try:
+            g = Polygon([geo.to_carla(a, b) for a, b in r])
+            polys.append(prep(g if g.is_valid else g.buffer(0)))
+        except ValueError:
+            continue
+    return lambda x, y: any(g.contains(Point(x, y)) for g in polys)
 
 
 class Taken:
@@ -526,9 +579,51 @@ def place_bike(pl, cat, taken, x, y, yaw, z, key, out, where):
     return True
 
 
-def parked_bikes(pl, cat, blds, near, taken, free, max_bikes=4000):
-    """Bikes in the bike stands (by the stands' context: stations nearly full), in rows against facades near shops,
-    cafes and stations (and a few at homes), and against some lamp posts near shops. Returns {where: count}."""
+def rack_rows(pl, cat, taken, free, racks, near, share, out, budget):
+    """The bikes of OSM's bicycle parking: capacity (default 10, at most RACK_MAX_BIKES) x RACK_OCCUPANCY of its
+    context x share, in rows 0.65 m apart (12 a row), rows 2.0 m apart on alternating sides, along the parking
+    area's long side (else the nearest stand's hoops, else east-west). Returns the bikes placed."""
+    placed = 0
+    stands = [(it[1], it[2], it[4]) for it in pl.items
+              if pl_name(pl, it[0]).startswith(("SM_CC_NL_Nietje", "SM_BikeParking"))]
+    for x0, y0, cap, yaw0 in racks:
+        if placed >= budget:
+            break
+        ctx = near.context(x0, y0)
+        n = int(round(min(cap or RACK_DEFAULT_CAPACITY, RACK_MAX_BIKES) * RACK_OCCUPANCY.get(ctx, 0.5) * share))
+        n -= sum(1 for it in pl.items if (it[6] == "furniture" and math.hypot(it[1] - x0, it[2] - y0) <= 4.0
+                                          and "Bike" in pl_name(pl, it[0]) and "Parking" not in pl_name(pl, it[0])))
+        if n <= 0:
+            continue
+        if yaw0 is None:
+            near_stand = min(stands, key=lambda s: (s[0] - x0) ** 2 + (s[1] - y0) ** 2, default=None)
+            yaw0 = near_stand[2] if near_stand and math.hypot(near_stand[0] - x0, near_stand[1] - y0) < 4.0 else 0.0
+        r = math.radians(yaw0)
+        ux, uy, vx, vy = math.cos(r), math.sin(r), -math.sin(r), math.cos(r)
+        k, row = 0, 0
+        while k < n and row < 40 and placed < budget:
+            off = ((row + 1) // 2) * 2.0 * (1 if row % 2 else -1)
+            for i in range(12):
+                if k >= n:
+                    break
+                t = (i - 5.5) * 0.65
+                x, y = x0 + ux * t + vx * off, y0 + uy * t + vy * off
+                z = pl.ground(x, y)
+                if pl.on_lane(x, y, z) or not bike_fits(pl, taken, free, x, y, yaw0 + 90.0, z):
+                    continue
+                if place_bike(pl, cat, taken, x, y, yaw0 + 90.0 + (_rng(x, y, "a") - 0.5) * 6, z,
+                              (round(x, 1), round(y, 1)), out, "bike parks"):
+                    k += 1
+                    placed += 1
+            row += 1
+    return placed
+
+
+def parked_bikes(pl, cat, blds, near, taken, free, max_bikes=6000, share=1.0, racks=()):
+    """Bikes in the bike stands (by the stands' context: stations nearly full), in OSM's bike parks to their
+    capacity (rack_rows), in rows against facades near stations, campus buildings, shops and cafes (and a few at
+    homes), and against some lamp posts near shops; share (bike_share) thins all of it where few people cycle.
+    Returns {where: count}."""
     out = {}
     if bike_mesh(cat, 0) is None:
         return out
@@ -539,7 +634,8 @@ def parked_bikes(pl, cat, blds, near, taken, free, max_bikes=4000):
         if not name.startswith("SM_CC_NL_Nietje_x"):
             continue
         n = int(name.rsplit("x", 1)[1])
-        occ = STAND_OCCUPANCY.get("shop" if near.context(it[1], it[2]) == "cafe" else near.context(it[1], it[2]), 0.5)
+        occ = share * STAND_OCCUPANCY.get("shop" if near.context(it[1], it[2]) == "cafe" else
+                                          near.context(it[1], it[2]), 0.5)
         r = math.radians(it[4])
         ux, uy = math.cos(r), math.sin(r)
         for k in range(n):
@@ -550,6 +646,8 @@ def parked_bikes(pl, cat, blds, near, taken, free, max_bikes=4000):
                 x, y = it[1] + ux * (off + side), it[2] + uy * (off + side)
                 total += place_bike(pl, cat, taken, x, y, it[4] + 90.0, it[3], (round(x, 1), round(y, 1)), out,
                                     "stands")
+    # 1b. OSM's bike parks to their capacity
+    total += rack_rows(pl, cat, taken, free, racks, near, share, out, min(max_bikes // 2, max_bikes - total))
     # 2. against facades: walk each building edge that faces a pavement
     for b in blds:
         if total >= max_bikes:
@@ -568,7 +666,7 @@ def parked_bikes(pl, cat, blds, near, taken, free, max_bikes=4000):
             ctx = near.context(mx, my)
             chance, lo, hi = BIKES_AT[ctx]
             key = (round(mx), round(my))
-            if _rng(key, "cluster") >= chance:
+            if _rng(key, "cluster") >= chance * share:
                 continue
             k = lo + int(_rng(key, "n") * (hi - lo + 1))
             start = _rng(key, "start") * max(0.0, L - k * 0.7)
@@ -587,7 +685,7 @@ def parked_bikes(pl, cat, blds, near, taken, free, max_bikes=4000):
     for it in list(pl.items):
         if it[6] != "lamp" or total >= max_bikes or near.context(it[1], it[2]) not in ("shop", "cafe"):
             continue
-        if _rng(it[1], it[2], "lampbike") >= LAMP_BIKE * 4:
+        if _rng(it[1], it[2], "lampbike") >= LAMP_BIKE * 4 * share:
             continue
         yaw = _rng(it[2], it[1]) * 360
         r = math.radians(yaw + 90)
@@ -690,8 +788,17 @@ def add_to_scenery(pl, cat, cmap, carla, geo, mc, sc, mdir, blds, region, bgt_da
         if got:
             said.append("grime " + ", ".join(f"{k} {v}" for k, v in sorted(got.items())))
     bikes = sc.get("parked_bikes", "auto")
-    if bikes is True or (bikes == "auto" and region == "NL"):
-        got = parked_bikes(pl, cat, blds, near, taken, free)
+    if bikes not in (False, "off", None):
+        lu = None
+        try:        # OSM's bike parks and campus areas (landuse.py's cache; the trial fetches it before the scenery)
+            from . import landuse
+            lp = rdir / "landuse.json"
+            lu = json.loads(lp.read_text()) if lp.exists() else None
+        except (OSError, ValueError):
+            lu = None
+        near.campus = campus_test(lu, geo)
+        share = 1.0 if (bikes is True or region == "NL") else bike_share(iso3, mc["bbox"])
+        got = parked_bikes(pl, cat, blds, near, taken, free, share=share, racks=bike_racks(lu, geo))
         for k, v in got.items():
             pl.counts[f"bikes_{k.replace(' ', '_')}"] = v
         if got:

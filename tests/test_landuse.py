@@ -84,11 +84,16 @@ def test_parse_overpass_elements():
         {"type": "node", "lat": LAT, "lon": LON, "tags": {"railway": "station"}},
         {"type": "node", "lat": LAT, "lon": LON, "tags": {"shop": "bakery"}},
         {"type": "way", "tags": {"highway": "primary"}, "geometry": [{"lat": LAT, "lon": LON},
-                                                                    {"lat": LAT + D, "lon": LON}]}]}
+                                                                    {"lat": LAT + D, "lon": LON}]},
+        {"type": "node", "lat": LAT, "lon": LON, "tags": {"amenity": "bicycle_parking", "capacity": "120"}},
+        {"type": "way", "tags": {"amenity": "bicycle_parking"},
+         "geometry": [{"lat": a, "lon": b} for a, b in _box(LAT, LON, D, D)]}]}
     out = L.parse(data)
     assert [p["kind"] for p in out["polygons"]] == ["campus", "industrial", "pedestrian_area"]
     assert len(out["pedestrian"]) == 1 and len(out["arterials"]) == 1
     assert out["stations"] == [[LAT, LON]] and out["shops"] == [[LAT, LON]]
+    assert out["bike_parking"][0] == [LAT, LON, 120, None]
+    assert out["bike_parking"][1][2] is None and len(out["bike_parking"][1][3]) == 5
 
 
 def test_plan_from_the_cache_and_fixed_type(tmp_path):

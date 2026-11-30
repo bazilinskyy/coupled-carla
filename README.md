@@ -690,7 +690,15 @@ bricks or paving stones get red-brown clay clinkers in herringbone (setts for `s
 strips across the carriageway at the stones' real size. Gutters get a dirt band, more on shopping streets; litter and
 gum stains lie around bins, benches, cafes and stations; puddles stand in the gutters only when the road is wet. Dutch
 city bikes (step-through and diamond frames, five colours, 12 % Swapfiets with the blue front tyre) stand in the bike
-stands, in rows against facades near shops, cafes and stations, and against lamp posts (at most 4,000 per map). OSM's
+stands, in rows against facades near shops, cafes, stations and campus buildings, and against lamp posts (at most
+6,000 per map, half of them in bike parks). OSM's bike parks (`amenity=bicycle_parking`) are filled to their
+`capacity` (10 where untagged, at most 150 shown per park) by their context: stations 90 % (NS station bike parks run 80-95 % full on weekdays),
+campuses 80 %, shops 60 %, homes 45 %, in rows of 12 bikes 0.65 m apart along the park's long side, never on a lane.
+Outside the Netherlands the same bikes stand thinned by the place's cycling: CROWD's bicycles per motor vehicle / a
+Dutch city's 0.2 (Spain about 0.1 of the Dutch numbers). Maps built before get them at their next trial
+(`sceneryfeatures.py`: parked_bikes version 3), and the trial's `parked.csv` lists them for `tools/traffic_seen.py`,
+which compares moving plus parked bicycles in a camera's view with CROWD's bicycle tracks (which count parked bikes
+too). OSM's
 advertising columns become Morris columns with posters, and on baked twins each shop and cafe gets a fascia sign with
 its trade in Dutch. Options in `map.scenery`: `stone_roads`, `grime`, `parked_bikes`, `shop_signs`. All procedural
 (MIT), from OSM and the BGT; nothing from Street View.

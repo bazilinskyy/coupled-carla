@@ -99,3 +99,51 @@ def test_level_paving_reads_the_twin_marker(tmp_path):
     assert streetlife.level_paving(x) == {"clinker", "sett"}
     x.write_text('<OpenDRIVE><header name="T"/></OpenDRIVE>')
     assert streetlife.level_paving(x) == set()
+
+
+class _Geo:
+    def to_carla(self, lat, lon):          # the tests use metres directly
+        return lon, lat
+
+
+def test_bike_parks_filled_to_their_capacity_by_context(cat10):
+    pytest.importorskip("shapely")
+    pl = Placer(cat10)
+    taken = streetlife.Taken(pl)
+
+    def free(x, y, r=0.6, masks=None):
+        return y > -6.0
+    near = streetlife.Near([(0.0, 300.0, "station", {})])
+    racks = [(0.0, 300.0, 100, 0.0), (500.0, 20.0, None, None)]      # a station's bike park, a stand of unknown size
+    got = streetlife.parked_bikes(pl, cat10, [], near, taken, free, racks=racks)
+    station = [it for it in pl.items if abs(it[2] - 300.0) < 40.0]
+    home = [it for it in pl.items if abs(it[1] - 500.0) < 40.0]
+    assert len(station) == 90 and len(home) == round(10 * 0.45)       # 100 x 0.9; 10 x 0.45
+    assert got["bike parks"] == len(station) + len(home)
+    assert all(it[2] > -6.0 for it in pl.items)                        # never on the road
+    xs = sorted({round(it[1], 2) for it in station})
+    assert len(xs) == 12 and xs[1] - xs[0] == pytest.approx(0.65, abs=0.01)   # rows of 12, 0.65 m apart
+    # a place where few people cycle: thinned
+    pl2 = Placer(cat10)
+    streetlife.parked_bikes(pl2, cat10, [], near, streetlife.Taken(pl2), free, racks=racks[:1], share=0.1)
+    assert len(pl2.items) == 9
+
+
+def test_campus_context_and_racks_from_landuse(cat10):
+    pytest.importorskip("shapely")
+    lu = {"polygons": [{"kind": "campus", "ring": [[0, 0], [0, 100], [100, 100], [100, 0], [0, 0]]}],
+          "bike_parking": [[50.0, 50.0, 40, [[48, 40], [48, 60], [52, 60], [52, 40], [48, 40]]], [300.0, 0.0, None, None]]}
+    geo = _Geo()
+    near = streetlife.Near([])
+    near.campus = streetlife.campus_test(lu, geo)
+    assert near.context(50.0, 50.0) == "campus" and near.context(500.0, 500.0) == "home"
+    racks = streetlife.bike_racks(lu, geo)
+    assert racks[0][:3] == (50.0, 50.0, 40) and racks[0][3] == pytest.approx(0.0, abs=1e-6)   # its long side
+    assert racks[1] == (0.0, 300.0, None, None)
+    assert streetlife.campus_test({"polygons": []}, geo) is None
+
+
+def test_bike_share_by_place():
+    assert streetlife.bike_share("NLD", [51.43, 5.47, 51.45, 5.49]) == 1.0
+    esp = streetlife.bike_share("ESP", [40.96, -5.67, 40.97, -5.66])
+    assert 0.03 <= esp < 0.3

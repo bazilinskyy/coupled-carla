@@ -39,7 +39,7 @@ def _new():
 def test_stamp_and_what_an_unstamped_file_has():
     assert sf.have({"features": {"signage": 1}}) == {"signage": 1}
     old = _old()
-    assert sf.have(old) == {"signage": 0, "tree_climate": 2}
+    assert sf.have(old) == {"signage": 0, "parked_bikes": 0, "tree_climate": 2}
     assert sf.have(dict(old, tree_climate={"coldest_month_c": 4.1}))["tree_climate"] == 1   # before 29 Nov
     assert sf.have(_new())["signage"] == 1
     assert sf.have({"items": [], "counts": {"signage_fascia": 3}})["signage"] == 1     # built after d24c15d
@@ -53,13 +53,13 @@ def test_stamp_and_what_an_unstamped_file_has():
 
 def test_status_only_where_the_feature_applies(tmp_path):
     old = dict(_old(), place={"iso3": "NLD"})
-    assert [k for k, _h, _w in sf.status(old, TWIN["map"], tmp_path)] == ["signage"]
+    assert [k for k, _h, _w in sf.status(old, TWIN["map"], tmp_path)] == ["signage", "parked_bikes"]
     osm_map = {"name": "lyon", "bbox": [45.7, 4.8, 45.8, 4.9]}        # generated map: signage is for twins
-    assert sf.status(old, osm_map, tmp_path) == []
-    off = dict(TWIN["map"], scenery={"signage": False, "screens": False})
+    assert sf.status(old, osm_map, tmp_path) == [("parked_bikes", 0, sf.FEATURES["parked_bikes"]["version"])]     # parked bikes everywhere (thinned)
+    off = dict(TWIN["map"], scenery={"signage": False, "screens": False, "parked_bikes": False})
     assert sf.status(old, off, tmp_path) == []
     assert sf.status(dict(old, features=sf.stamp()), TWIN["map"], tmp_path) == []
-    older = dict(old, features={"signage": 0, "tree_climate": 2})
+    older = dict(old, features={"signage": 0, "parked_bikes": sf.FEATURES["parked_bikes"]["version"], "tree_climate": 2})
     assert sf.status(older, TWIN["map"], tmp_path) == [("signage", 0, 1)]
     msg = sf.describe(sf.status(old, TWIN["map"], tmp_path), old)
     assert "lacks signage" in msg and "2026-11-28" in msg
@@ -101,6 +101,7 @@ def _map(tmp_path, data=None, cached=True):
     (m / "real" / "crowdpeds_country.json").write_text(json.dumps({"iso2": "NL"}))
     if cached:
         (m / "real" / "osm_streetlife.json").write_text(json.dumps({"elements": []}))
+        (m / "real" / "landuse.json").write_text(json.dumps({"version": 3, "bike_parking": [], "polygons": []}))
     return m
 
 
@@ -120,7 +121,9 @@ def test_ensure_modes(tmp_path):
     assert sf.ensure(TWIN, m, 1, msgs.append, rebuild) == "updated" and calls == [m]
     got = json.loads((m / "scenery.json").read_text())
     assert got["features"] == sf.stamp() and got["place"] == {"iso3": "NLD"} and len(got["items"]) == 4
-    assert got["snapped"]["layers_added"] and (m / "scenery.json.before-signage").read_text() == before
+    backups = sorted(m.glob("scenery.json.before-*"))
+    assert got["snapped"]["layers_added"] and len(backups) == 1 and "signage" in backups[0].name
+    assert backups[0].read_text() == before
     assert any("2 items added" in s for s in msgs)
     assert sf.ensure(TWIN, m, 1, msgs.append, rebuild) == "ok" and len(calls) == 1      # stamped: no second time
 
@@ -143,7 +146,8 @@ def test_ensure_fixes_the_tree_climate_in_place(tmp_path):
             "counts": {"signage_fascia": 1}}
     m = _map(tmp_path, data)
     msgs = []
-    assert sf.ensure(TWIN, m, 1, msgs.append, lambda c, d: pytest.fail("no layer to rebuild")) == "updated"
+    no_bikes = {**TWIN, "map": dict(TWIN["map"], scenery=dict(TWIN["map"].get("scenery") or {}, parked_bikes=False))}
+    assert sf.ensure(no_bikes, m, 1, msgs.append, lambda c, d: pytest.fail("no layer to rebuild")) == "updated"
     got = json.loads((m / "scenery.json").read_text())
     assert "SM_Pine01_" not in got["meshes"][got["items"][0][0]] and got["items"][0][1:5] == [10.0, 20.0, 17.0, 90]
     assert "SM_Beech01_A" not in got["meshes"][got["items"][2][0]]          # reads as a palm from a drone
