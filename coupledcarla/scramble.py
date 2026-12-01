@@ -601,6 +601,31 @@ def steer_many(reqs, others, keep_left=False, a=0.9, b=0.3, obstacles=()):
     return [((float(dx), float(dy)), float(s)) for (dx, dy), s in zip(dirs, speed)]
 
 
+def keep_out_step(p, zones, margin=0.3):
+    """(dx, dy): the way out of the nearest zone p stands in, or None. zones [(points [(s, x, y)], half width)]: the
+    paths ahead of vehicles that have stood a while for the walkers in them (yielding.SumoYield.keepout); a walker
+    within half width + margin of a path's point steps away from the path, square to it."""
+    best = None
+    for pts, half in zones or ():
+        for j, (_s, x, y) in enumerate(pts):
+            d = math.hypot(p[0] - x, p[1] - y)
+            if d <= half + margin and (best is None or d < best[0]):
+                a = pts[max(0, j - 1)]
+                b = pts[min(len(pts) - 1, j + 1)]
+                best = (d, x, y, b[1] - a[1], b[2] - a[2])
+    if best is None:
+        return None
+    d, x, y, tx, ty = best
+    tn = math.hypot(tx, ty)
+    if tn < 1e-9:
+        return ((p[0] - x) / d, (p[1] - y) / d) if d > 1e-6 else (1.0, 0.0)
+    tx, ty = tx / tn, ty / tn
+    nx, ny = -ty, tx                                # square to the path, to the walker's side of it
+    if (p[0] - x) * nx + (p[1] - y) * ny < 0.0:
+        nx, ny = -nx, -ny
+    return nx, ny
+
+
 def car_discs(poses, centres, reach=90.0):
     """Vehicles near the sites as discs [(x, y, radius, hx, hy)] for the steering: a row of discs of the vehicle's half
     width along its length; (hx, hy) the heading on a standing vehicle's front disc (steer_many: walkers there step
@@ -1240,6 +1265,7 @@ class CrossingCrowd:
         self.queue = None                # a carla.command -> None (the tick's batch)
         self.viewers = None              # () -> [actors]: participants and cameras
         self.hidden = None               # (x, y, occluder) -> bool (living city; run.py), else livingcity.unseen
+        self.keepout = None              # () -> [(path points, half width)] (yielding.SumoYield.keepout; run.py)
         self._views, self._views_t, self.t_now = [], None, 0.0
         self.vehicles = None             # () -> [(x, y, vx, vy)]
         self.poses = None                # the bridge's SUMO vehicle poses {id: (x, y, yaw, speed, hl, hw)}
@@ -1452,6 +1478,14 @@ class CrossingCrowd:
             return self._unseen(x, y)
         self.model.obstacles = car_discs(self.poses, [s.centre for s in self.model.sites])
         cmds = self.model.step(t, pos, self._signal, self.vehicles, hidden, views[:1], dt)
+        zones = self.keepout() if self.keepout is not None else None
+        if zones:      # a vehicle has stood a while for the walkers in its path: those who wait there step out
+            for i, c in list(cmds.items()):
+                if c[0] == "teleport" or (c[0] == "walk" and c[2] > 0.2) or i not in pos:
+                    continue
+                way = keep_out_step(pos[i], zones)
+                if way is not None:
+                    cmds[i] = ("walk", way, STEP_ASIDE)
         for i, c in cmds.items():
             a = self.actors[i]
             if a is None:
@@ -1711,9 +1745,18 @@ def make(sim, tc, mdir, geo, signals, centres_xy, log=_log):
     walls = walls_of(mdir)
     segs = kerb_segments(geo.net, walls=walls)
     lanes = LaneIndex(geo.net)
+    drive = None      # the lanes SUMO's vehicles drive (map.net.xml, junction paths too): a twin's geo.net is OSM's
+    try:              # net, not its OpenDRIVE; at Shibuya a bus line's path across the junction ran through a corner's
+        import sumolib    # waiting crowd (2026-12-01)
+        dnet = sumolib.net.readNet(str(Path(mdir) / "map.net.xml"), withInternal=True)
+        drive = (LaneIndex(dnet, areas=False), dnet.getLocationOffset())
+    except Exception:  # noqa: BLE001 - no driving net to read: geo.net's lanes only
+        drive = None
 
     def spot_ok(x, y):          # CARLA x, y -> net x, -y: not on a lane, not in or against a building
-        return not lanes.on_lane(x, -y, SPOT_ROAD_M) and (walls is None or not walls(x, -y))
+        if lanes.on_lane(x, -y, SPOT_ROAD_M) or (walls is not None and walls(x, -y)):
+            return False
+        return drive is None or not drive[0].on_lane(x + drive[1][0], drive[1][1] - y, SPOT_ROAD_M)
     pois = []
     ext = getattr(sim, "extend", None) or {}
     for x, y, w in ext.get("pois") or []:

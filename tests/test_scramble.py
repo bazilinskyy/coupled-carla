@@ -652,6 +652,18 @@ def test_clear_departures_keeps_departedge_on_the_route(tmp_path, monkeypatch):
     assert v["warm_past"].find("route").get("edges") == "b1 b2 x y z" and v["warm_past"].get("departEdge") == "4"
 
 
+def test_walkers_step_out_of_a_waiting_vehicles_path():
+    # walkers waiting at a kerb that SUMO's path across Shibuya's junction cut held a bus 200 s (2026-12-01)
+    path = [(float(k), 0.0, float(k)) for k in range(9)]           # along +y from (0, 0)
+    zones = [(path, 1.25 + 0.9)]
+    dx, dy = S.keep_out_step((1.0, 5.0), zones)
+    assert dx == pytest.approx(1.0) and dy == pytest.approx(0.0, abs=1e-9)   # square to the path, its own side
+    dx, dy = S.keep_out_step((-0.5, 3.0), zones)
+    assert dx == pytest.approx(-1.0)
+    assert S.keep_out_step((3.0, 5.0), zones) is None                 # clear of it
+    assert S.keep_out_step((0.0, 20.0), zones) is None                # beyond its end
+
+
 def test_neighbour_lights_run_in_step_with_the_scramble():
     # Shibuya 2026-11-30: the light before the scramble ran 78 s beside its 131.5 s; a car it let go met the
     # scramble's red at random. Its direct neighbours take the scramble's cycle (or a part) and a green-wave offset;

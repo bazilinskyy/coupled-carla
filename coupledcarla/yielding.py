@@ -7,7 +7,9 @@ car, and a car at 50 km/h, told to stop 6 m before a pedestrian with SUMO's 4.5 
 clip). Now:
 
 - poses and speeds come from SUMO (the bridge's poses), walkers' positions and velocities from CARLA;
-- the vehicle's path is an arc at its current turn rate; a walker conflicts when it stands in the path's corridor
+- the vehicle's path is an arc at its current turn rate, or below SLOW_PATH_MPS its SUMO lanes ahead (a standing
+  vehicle's arc is a straight line: a bus halfway along a curved path through Shibuya's junction "saw" the crowd
+  waiting on the kerb 15 m straight ahead and stood there for 200 s, 2026-12-01); a walker conflicts when it stands in the path's corridor
   (half the vehicle's width + CORRIDOR_M) within the look-ahead, or will be there when the vehicle arrives (walker
   moving at its velocity, up to PREDICT_S ahead);
 - the vehicle brakes to stop STOP_GAP_M before the walker: at the deceleration that needs, at least COMFORT and,
@@ -27,6 +29,8 @@ EMERGENCY = 8.0        # m/s^2: the hardest (cars; SUMO's own emergencyDecel cap
 PREDICT_S = 4.0        # how far ahead a walker's motion is extrapolated
 CLEAR_S = 1.0          # the path must be clear this long before the vehicle drives on
 NEAR_M = 70.0          # vehicles farther than this from every walker are not checked
+SLOW_PATH_MPS = 2.0    # a vehicle slower than this checks along its SUMO lanes ahead instead of an arc
+STANDOFF_S = 5.0       # a vehicle standing this long for walkers in its path asks them out of it (keepout)
 
 
 def look_ahead(speed, decel=COMFORT):
@@ -52,10 +56,30 @@ def path_points(x, y, yaw_deg, yaw_rate_deg, speed, front, length, step=1.0):
     return pts
 
 
-def first_conflict(pose, yaw_rate_deg, walkers):
+def along(polylines, pos, length, step=1.0):
+    """[(s, x, y)]: points every step m along consecutive polylines [[(x, y), ...], ...] from pos m along the first
+    (s = 0 there) for length m."""
+    pts, target, walked = [], 0.0, -max(0.0, pos)      # walked: s at the current segment's start
+    for line in polylines:
+        for (ax, ay), (bx, by) in zip(line, line[1:]):
+            seg = math.hypot(bx - ax, by - ay)
+            if seg < 1e-9:
+                continue
+            while target <= walked + seg + 1e-9:
+                f = (target - walked) / seg
+                pts.append((round(target, 6), ax + f * (bx - ax), ay + f * (by - ay)))
+                target += step
+                if target > length + 1e-9:
+                    return pts
+            walked += seg
+    return pts
+
+
+def first_conflict(pose, yaw_rate_deg, walkers, path=None):
     """Distance (m, from the front bumper) to the first walker in the vehicle's path, or None.
 
-    pose: (x, y, yaw_deg, speed, half_length, half_width) in CARLA coordinates; walkers: [(x, y, vx, vy)].
+    pose: (x, y, yaw_deg, speed, half_length, half_width) in CARLA coordinates; walkers: [(x, y, vx, vy)];
+    path: [(s, x, y)] from the front bumper (its lanes ahead, along()), else an arc at the turn rate.
     """
     x, y, yaw, speed, hl, hw = pose
     reach = look_ahead(speed)
@@ -63,7 +87,8 @@ def first_conflict(pose, yaw_rate_deg, walkers):
     if not near:
         return None
     half = hw + CORRIDOR_M
-    for s, px, py in path_points(x, y, yaw, yaw_rate_deg, speed, hl, reach):
+    pts = [p for p in path if p[0] <= reach + 1e-9] if path else path_points(x, y, yaw, yaw_rate_deg, speed, hl, reach)
+    for s, px, py in pts:
         t = s / max(speed, 1.0)
         for wx, wy, vx, vy in near:
             if (wx - px) ** 2 + (wy - py) ** 2 <= (half - 0.3) ** 2:      # in the corridor now
@@ -112,6 +137,8 @@ class SumoYield:
         self.events = []
         self.t = 0.0
         self._yaw = {}
+        self._paths = {}           # sumo id -> ((lane, position), path along its lanes): a standing vehicle's stays
+        self._block = {}           # sumo id -> (since, path points, half width): standing for walkers in its path
 
     def step(self, sync, world, walkers, dt=0.02):
         self._tick += 1
@@ -145,7 +172,14 @@ class SumoYield:
                 if sid in self.held:
                     self._release(sid)
                 continue
-            d = first_conflict(pose, rate, near)
+            path = self._lane_path(sid, look_ahead(speed)) if speed < SLOW_PATH_MPS else None
+            d = first_conflict(pose, rate, near, path)
+            if d is not None and speed < 0.1:
+                pts = path or path_points(x, y, yaw, rate, speed, pose[4], look_ahead(speed))
+                since = self._block.get(sid, (self.t,))[0]
+                self._block[sid] = (since, pts, pose[5] + CORRIDOR_M)
+            else:
+                self._block.pop(sid, None)
             if d is None:
                 if sid in self.held:
                     if self.t - self.held[sid] >= CLEAR_S:
@@ -169,6 +203,44 @@ class SumoYield:
             except traci.TraCIException:
                 self.held.pop(sid, None)
         self._yaw = {c: v for c, v in self._yaw.items() if c in poses}
+        if len(self._paths) > 2 * len(poses) + 50:
+            live = set(sync.sumo2carla_ids)
+            self._paths = {k: v for k, v in self._paths.items() if k in live}
+
+    def _lane_path(self, sid, length):
+        """[(s, x, y)] (CARLA) from the vehicle's front along its SUMO lanes ahead (its lane, the lanes of its next
+        links) for length m, or None (along())."""
+        try:
+            lane = traci.vehicle.getLaneID(sid)
+            pos = traci.vehicle.getLanePosition(sid)
+            key = (lane, round(pos, 1))
+            hit = self._paths.get(sid)
+            if hit is not None and hit[0] == key:
+                return hit[1]
+            lanes = [lane]
+            if lane.startswith(":"):                 # an internal lane leads to one lane
+                links = traci.lane.getLinks(lane)
+                if links:
+                    lanes.append(links[0][0])
+            for lk in traci.vehicle.getNextLinks(sid):
+                for ln in (lk[1], lk[0]):            # the junction's internal lane, then the lane after it
+                    if ln and ln not in lanes:
+                        lanes.append(ln)
+                if len(lanes) > 6:
+                    break
+            shapes, total = [], -pos
+            for ln in lanes:
+                shapes.append(traci.lane.getShape(ln))
+                total += traci.lane.getLength(ln)
+                if total >= length:
+                    break
+        except Exception:  # noqa: BLE001 - lanes not readable (gone, a TraCI without them): the arc
+            return None
+        from .bridge.sumo_integration.bridge_helper import BridgeHelper
+        off = BridgeHelper.offset
+        path = along([[(x - off[0], -(y - off[1])) for x, y in sh] for sh in shapes], pos, length) or None
+        self._paths[sid] = (key, path)
+        return path
 
     def _command(self, sid, speed, decel, period):
         """Slows from speed at decel over the period until the next check (slowDown spreads it over the steps; a
@@ -192,3 +264,11 @@ class SumoYield:
             pass
         self.held.pop(sid, None)
         self.hard.discard(sid)
+        self._block.pop(sid, None)
+
+    def keepout(self):
+        """[(path points [(s, x, y)], half width)] ahead of the vehicles that have stood STANDOFF_S or longer for walkers
+        in their path: the crossings' crowd steps out of them (scramble.keep_out_step). Walkers waiting at a kerb
+        that SUMO's path across a junction cuts held a bus for 200 s at Shibuya, waiting while it waited for them
+        (2026-12-01)."""
+        return [(pts, half) for since, pts, half in self._block.values() if self.t - since >= STANDOFF_S]

@@ -1392,7 +1392,16 @@ direction at once, both diagonals included.
   ringed by walkers who waited for it while it waited for them: `yielding.py` holds a SUMO vehicle for a walker in its
   path, and the crowd stood still at a car's side, where CARLA 1.0 kills a walker when the car moves). A walker at a
   standing vehicle's front steps sideways out of its path at 0.8 m/s, to the side of its goal (`scramble.steer_many`);
-  at a vehicle's side, or in front of a moving one, it still waits. The crossings' crowd vanishes and reappears only
+  at a vehicle's side, or in front of a moving one, it still waits. The bus itself waited for the crowd on the kerb:
+  standing halfway along its curved path through the junction, its look-ahead (an arc at its turn rate) was a
+  straight line into the waiting crowd 15 m ahead; below 2 m/s a vehicle now looks along its SUMO lanes ahead
+  (`yielding.SumoYield._lane_path`). Those lanes still crossed the corner where the crowd waited (SUMO's internal
+  lane cuts it; some walkers stood on a mapped lane), so a vehicle that has stood 5 s for walkers in its path now
+  asks them out: the crossings' walkers who wait inside that path step square out of it (`SumoYield.keepout`,
+  `scramble.keep_out_step`). The cause: waiting spots kept 1.2 m off the lanes of `geo.net.xml`, which for a twin is
+  OSM's net, not the OpenDRIVE net SUMO's vehicles drive; they now keep off `map.net.xml`'s lanes too, its paths
+  across junctions included (at Shibuya the bus line's path crossed the north-west corner's waiting rows). The
+  crossings' crowd vanishes and reappears only
   out of every viewer's sight, film cameras included (the living city's rule, `livingcity.unseen`; its check was never
   wired, so four walkers jumped 10 m in the scramble clip's picture).
 - **Where they wait.** A site's kerb ends are the junction ends of the crowd's kerbs within 40 m; consecutive ends of

@@ -715,6 +715,8 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                     viewers=lambda: [r.camera for r in (film.rigs if film is not None else [])     # what is
                                      if getattr(r, "camera", None) is not None] + list(focus_actors),   # in view
                     log=log)
+                if getattr(crowd, "crossings", None) is not None and sumo_yield is not None:
+                    crowd.crossings.keepout = sumo_yield.keepout     # a vehicle that stood for them: out of its path
         # Controls and light states of the host's participants, agents and crowd go with the tick's batch (one
         # call per tick; on CARLA 1.0 several separate ones stall the tick, see side.py).
         queue = carla_sim.queue

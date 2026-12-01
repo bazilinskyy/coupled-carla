@@ -364,11 +364,11 @@ class LaneIndex:
     areas (node shapes: turning cars cut across them, 2026-11-29 a Mini turning at Shibuya killed walkers waiting at
     the corner) on a grid, for point queries in the net's x, y: is a point on a carriageway?"""
 
-    def __init__(self, net, cell=10.0):
+    def __init__(self, net, cell=10.0, areas=True):
         self.cell, self.grid, self.lanes = cell, {}, []
         self.jgrid, self.junctions = {}, []
         try:
-            nodes = net.getNodes()
+            nodes = net.getNodes() if areas else []      # areas False: lanes only
         except AttributeError:
             nodes = []
         for nd in nodes:
