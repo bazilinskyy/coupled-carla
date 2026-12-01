@@ -227,15 +227,25 @@ def clear_departures(route_files, net_file, log=print):
                 continue
             r = el.find("route")
             edges = (r.get("edges") or "").split() if r is not None else routes.get(el.get("route"), [])
-            first = el.get("from") or (edges[0] if edges else None)
+            try:      # the warm-up (warmup.py) places a vehicle further along its route: departEdge
+                de = int(el.get("departEdge") or 0)
+            except ValueError:
+                de = 0
+            de = de if 0 <= de < len(edges) else 0
+            first = el.get("from") or (edges[de] if edges else None)
             if first in inner and r is not None and len(edges) > 1:    # departs inside the box: from its exit on
-                k = next((i for i, e in enumerate(edges) if e not in inner), None)
+                k = next((i for i, e in enumerate(edges) if i >= de and e not in inner), None)
                 if k is None:
                     continue
-                r.set("edges", " ".join(edges[k:]))
-                el.attrib.pop("departLane", None)
+                if de == 0:       # the route starts in the box: it starts at the box's exit
+                    r.set("edges", " ".join(edges[k:]))
+                    edges, de = edges[k:], 0
+                    el.attrib.pop("departEdge", None)
+                else:             # the warm-up put it inside the box: the edge after it (its route stays whole:
+                    el.set("departEdge", str(k))    # cutting it left departEdge past its end, SUMO quit, 2026-11-29)
+                    de = k
                 el.set("departLane", "best")
-                edges, first, changed, n = edges[k:], edges[k], True, n + 1
+                first, changed, n = edges[de], True, n + 1
             if first not in length or length[first] < EXIT_CLEAR_M + 3.0:
                 continue
             try:

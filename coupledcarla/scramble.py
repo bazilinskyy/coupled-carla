@@ -63,6 +63,7 @@ DEFAULTS = {
     "busy_lights": "auto",    # one controller per junction where SUMO's per-signal lights give walkers no time
     "fetch": True,            # ask Overpass for a twin's crossings once (real/osm_crossings.json)
     "lead_s": 2.0, "walk_s": 35.0, "flash_s": 7.0, "clear_s": 3.0, "cycle_s": 120.0,
+    "coordinate": True,       # the lights around a scramble junction in step with it (pedsignals.coordinate)
     "max_walkers": 420,       # all crossing crowds together (server cost: tools/crossing_report.py, README)
     "site_max": 360,          # one scramble site
     "busy_site_max": 24,      # one busy junction
@@ -97,6 +98,8 @@ UPRIGHT_DEG = 8.0            # a walker tipped further than this (pitch or roll)
 SPOT_ROAD_M = 1.2            # waiting spots keep this far off every lane and junction area (CARLA's kill distance
                              # from a passing car's side is about 0.85 m from a walker's centre)
 SLOT_GAP = 0.85              # waiting spots of different kerb ends (a corner's two arms) keep this far apart
+STEP_ASIDE = 0.8             # m/s: a walker in front of a standing vehicle steps out of its path this fast
+STANDING = 0.3               # m/s: a vehicle slower than this stands (its front disc: walkers step aside there)
 CAR_CLEAR_M = 0.8            # nobody appears (teleport, re-plan) closer than this to a vehicle's box
 CAR_KEEP_M = 0.9             # a walker keeps this far off a vehicle's side: CARLA 1.0 kills a walker (it falls and
                              # stays down) when a vehicle moving 0.5 m/s or more comes within its capsule + 50 cm
@@ -123,6 +126,7 @@ def settings(tc):
     wc = ((tc or {}).get("traffic") or {}).get("walkers") or {}
     sc = {**DEFAULTS, **(wc.get("crossings") or {})}
     sc["enabled"] = sc["enabled"] not in (False, "off", "false", None)
+    sc["coordinate"] = sc["coordinate"] not in (False, "off", "false", None)
     for k in ("lead_s", "walk_s", "flash_s", "clear_s", "cycle_s", "reach_m"):
         sc[k] = float(sc[k])
     return sc
@@ -516,8 +520,11 @@ def steer(px, py, gx, gy, v0, neighbours, keep_left=False, spacing=SPACING_M, a=
 
 def steer_many(reqs, others, keep_left=False, a=0.9, b=0.3, obstacles=()):
     """steer() for many walkers at once (numpy): reqs [((x, y), (gx, gy), v0, spacing)], others [(x, y, vx, vy)] (the
-    walker itself among them: skipped at distance 0); obstacles [(x, y, radius)]: vehicles as discs (a walker keeps
-    CAR_KEEP_M off their edge). Returns [((dx, dy), speed)]."""
+    walker itself among them: skipped at distance 0); obstacles [(x, y, radius[, hx, hy])]: vehicles as discs (a walker
+    keeps CAR_KEEP_M off their edge; (hx, hy) is the heading of a standing vehicle's front disc, else (0, 0)). A walker
+    at a disc's edge waits (a moving car kills it), except in front of a standing vehicle: that vehicle waits for it
+    (yielding.SumoYield), so it steps aside out of the vehicle's path at STEP_ASIDE speed (2026-12-01: a bus stood in
+    Shibuya's box for 200 s with the crowd frozen at its front bumper). Returns [((dx, dy), speed)]."""
     try:
         import numpy as np
     except ImportError:          # the same, one by one
@@ -555,8 +562,9 @@ def steer_many(reqs, others, keep_left=False, a=0.9, b=0.3, obstacles=()):
             coming = np.bincount(k[front & (along < -0.15)], minlength=len(P)).astype(float)
             L = np.stack([E[:, 1], -E[:, 0]], axis=1) if keep_left else np.stack([-E[:, 1], E[:, 0]], axis=1)
             F += L * (0.7 * coming)[:, None]
+    aside = np.zeros((len(P), 2))          # the step-aside direction of a walker in front of a standing vehicle
     if len(obstacles):
-        B = np.array(obstacles, float).reshape(-1, 3)
+        B = np.array([tuple(o) + (0.0, 0.0)[:5 - len(o)] for o in obstacles], float).reshape(-1, 5)
         dx = P[:, 0:1] - B[None, :, 0]
         dy = P[:, 1:2] - B[None, :, 1]
         d = np.hypot(dx, dy)
@@ -567,28 +575,71 @@ def steer_many(reqs, others, keep_left=False, a=0.9, b=0.3, obstacles=()):
             mag = 2.0 * a * np.exp((CAR_KEEP_M - gap[k, m]) / b)
             F[:, 0] += np.bincount(k, mag * dx[k, m] / dd, minlength=len(P))
             F[:, 1] += np.bincount(k, mag * dy[k, m] / dd, minlength=len(P))
-            np.minimum.at(slow, k[gap[k, m] < CAR_KEEP_M + 0.1], 0.0)   # at a car's side: wait, do not push in
+            touch = gap[k, m] < CAR_KEEP_M + 0.1
+            hx, hy = B[m, 3], B[m, 4]
+            front = touch & (hx * dx[k, m] + hy * dy[k, m] > 0.0)       # in front of a standing vehicle's front disc
+            np.minimum.at(slow, k[touch & ~front], 0.0)                 # at a car's side: wait, do not push in
+            if front.any():
+                kf, mf = k[front], m[front]
+                lat = -hy[front] * dx[kf, mf] + hx[front] * dy[kf, mf]  # its offset to the left of the heading
+                side = np.where(lat >= 0.0, 1.0, -1.0)
+                goal = -hy[front] * E[kf, 0] + hx[front] * E[kf, 1]     # unless its goal lies clearly the other way
+                side = np.where(np.abs(goal) > 0.5, np.sign(goal), side)
+                aside[kf, 0] = -hy[front] * side + 0.3 * hx[front]
+                aside[kf, 1] = hx[front] * side + 0.3 * hy[front]
     fwd = F[:, 0] * E[:, 0] + F[:, 1] * E[:, 1]
     F += E * np.maximum(0.0, PROGRESS * v0 - fwd)[:, None] * (slow > 0)[:, None]
     n = np.hypot(F[:, 0], F[:, 1])
     ok = (n > 1e-6) & ~still
     dirs = np.where(ok[:, None], F / np.where(ok, n, 1.0)[:, None], E)
     speed = np.where(ok, np.minimum(np.minimum(n, slow), v0 * 1.3), 0.0)
+    na = np.hypot(aside[:, 0], aside[:, 1])
+    step = (na > 1e-6) & (slow > 0)
+    if step.any():
+        dirs[step] = aside[step] / na[step, None]
+        speed[step] = np.minimum(np.minimum(STEP_ASIDE, v0[step]), slow[step])
     return [((float(dx), float(dy)), float(s)) for (dx, dy), s in zip(dirs, speed)]
 
 
+def keep_out_step(p, zones, margin=0.3):
+    """(dx, dy): the way out of the nearest zone p stands in, or None. zones [(points [(s, x, y)], half width)]: the
+    paths ahead of vehicles that have stood a while for the walkers in them (yielding.SumoYield.keepout); a walker
+    within half width + margin of a path's point steps away from the path, square to it."""
+    best = None
+    for pts, half in zones or ():
+        for j, (_s, x, y) in enumerate(pts):
+            d = math.hypot(p[0] - x, p[1] - y)
+            if d <= half + margin and (best is None or d < best[0]):
+                a = pts[max(0, j - 1)]
+                b = pts[min(len(pts) - 1, j + 1)]
+                best = (d, x, y, b[1] - a[1], b[2] - a[2])
+    if best is None:
+        return None
+    d, x, y, tx, ty = best
+    tn = math.hypot(tx, ty)
+    if tn < 1e-9:
+        return ((p[0] - x) / d, (p[1] - y) / d) if d > 1e-6 else (1.0, 0.0)
+    tx, ty = tx / tn, ty / tn
+    nx, ny = -ty, tx                                # square to the path, to the walker's side of it
+    if (p[0] - x) * nx + (p[1] - y) * ny < 0.0:
+        nx, ny = -nx, -ny
+    return nx, ny
+
+
 def car_discs(poses, centres, reach=90.0):
-    """Vehicles near the sites as discs [(x, y, radius)] for the steering: a row of discs of the vehicle's half width
-    along its length. poses: the bridge's {id: (x, y, yaw deg, speed, half length, half width)}."""
+    """Vehicles near the sites as discs [(x, y, radius, hx, hy)] for the steering: a row of discs of the vehicle's half
+    width along its length; (hx, hy) the heading on a standing vehicle's front disc (steer_many: walkers there step
+    aside), else (0, 0). poses: the bridge's {id: (x, y, yaw deg, speed, half length, half width)}."""
     out = []
-    for x, y, yaw, _sp, hl, hw in (poses or {}).values():
+    for x, y, yaw, sp, hl, hw in (poses or {}).values():
         if not any(abs(x - cx) < reach and abs(y - cy) < reach for cx, cy in centres):
             continue
         c, s_ = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
         n = max(1, int(math.ceil((hl - hw) / max(0.3, hw))) + 1) if hl > hw else 1
         for k in range(n):
             f = (-(hl - hw) + 2 * (hl - hw) * k / (n - 1)) if n > 1 else 0.0
-            out.append((x + c * f, y + s_ * f, hw))
+            h = (c, s_) if k == n - 1 and abs(sp) < STANDING else (0.0, 0.0)
+            out.append((x + c * f, y + s_ * f, hw) + h)
     return out
 
 
@@ -648,7 +699,7 @@ class CrossingModel:
         self.phases, self.crossings = [], []            # finished records (crossing_phases.csv, crossings.csv)
         self.jay = float(params.get("jaywalk_share", 0.0) or 0.0)
         self.t = 0.0
-        self.obstacles = []          # [(x, y, radius)]: vehicles near the sites this step (car_discs)
+        self.obstacles = []          # [(x, y, radius, hx, hy)]: vehicles near the sites this step (car_discs)
         self._vlist = None
         for k, (site, units) in enumerate(zip(sites, units_by_site)):
             for u, unit in enumerate(units):
@@ -1213,7 +1264,9 @@ class CrossingCrowd:
         self.send = None                 # (actor, WalkerControl) -> None
         self.queue = None                # a carla.command -> None (the tick's batch)
         self.viewers = None              # () -> [actors]: participants and cameras
-        self.hidden = None               # (x, y, occluder) -> bool (living city)
+        self.hidden = None               # (x, y, occluder) -> bool (living city; run.py), else livingcity.unseen
+        self.keepout = None              # () -> [(path points, half width)] (yielding.SumoYield.keepout; run.py)
+        self._views, self._views_t, self.t_now = [], None, 0.0
         self.vehicles = None             # () -> [(x, y, vx, vy)]
         self.poses = None                # the bridge's SUMO vehicle poses {id: (x, y, yaw, speed, hl, hw)}
         self.events = []
@@ -1381,7 +1434,7 @@ class CrossingCrowd:
         carla = self.carla
         send = self.send or (lambda actor, ctl: actor.apply_control(ctl))
         dt = 0.08 if self._last_t is None else max(1e-3, t - self._last_t)
-        self._last_t = t
+        self._last_t = self.t_now = t
         pos = {}
         from .crowdpeds import upright
         for i, a in enumerate(self.actors):
@@ -1422,11 +1475,17 @@ class CrossingCrowd:
         poses = self.poses
 
         def hidden(x, y):        # a walker appears or vanishes only unseen, and never in or against a vehicle
-            if poses and blocked(x, y, poses, margin=CAR_CLEAR_M):
-                return False
-            return self.hidden is None or self.hidden(x, y, None)
+            return self._unseen(x, y)
         self.model.obstacles = car_discs(self.poses, [s.centre for s in self.model.sites])
         cmds = self.model.step(t, pos, self._signal, self.vehicles, hidden, views[:1], dt)
+        zones = self.keepout() if self.keepout is not None else None
+        if zones:      # a vehicle has stood a while for the walkers in its path: those who wait there step out
+            for i, c in list(cmds.items()):
+                if c[0] == "teleport" or (c[0] == "walk" and c[2] > 0.2) or i not in pos:
+                    continue
+                way = keep_out_step(pos[i], zones)
+                if way is not None:
+                    cmds[i] = ("walk", way, STEP_ASIDE)
         for i, c in cmds.items():
             a = self.actors[i]
             if a is None:
@@ -1469,10 +1528,20 @@ class CrossingCrowd:
         self._write()
 
     def _unseen(self, x, y):
+        """Nobody sees (x, y) and no vehicle stands there: the living city's hidden, or without the living city the
+        same rule for self.viewers (livingcity.unseen). Before 2026-12-01 nothing set hidden here and every spot
+        counted as unseen: four walkers jumped 10 m in the scramble clip's picture."""
         from .crowdpeds import blocked
         if self.poses and blocked(x, y, self.poses, margin=CAR_CLEAR_M):
             return False
-        return self.hidden is None or bool(self.hidden(x, y, None))
+        if self.hidden is not None:
+            return bool(self.hidden(x, y, None))
+        if self.viewers is None:
+            return True
+        from .livingcity import unseen, viewer_transforms
+        if self._views_t != self.t_now:
+            self._views, self._views_t = viewer_transforms(self.viewers()), self.t_now
+        return unseen(self._views, x, y)
 
     def _replace(self, i):
         """A dead walker (killed by a vehicle: it lies on the road and takes no control) goes; the same walker of the
@@ -1676,9 +1745,18 @@ def make(sim, tc, mdir, geo, signals, centres_xy, log=_log):
     walls = walls_of(mdir)
     segs = kerb_segments(geo.net, walls=walls)
     lanes = LaneIndex(geo.net)
+    drive = None      # the lanes SUMO's vehicles drive (map.net.xml, junction paths too): a twin's geo.net is OSM's
+    try:              # net, not its OpenDRIVE; at Shibuya a bus line's path across the junction ran through a corner's
+        import sumolib    # waiting crowd (2026-12-01)
+        dnet = sumolib.net.readNet(str(Path(mdir) / "map.net.xml"), withInternal=True)
+        drive = (LaneIndex(dnet, areas=False), dnet.getLocationOffset())
+    except Exception:  # noqa: BLE001 - no driving net to read: geo.net's lanes only
+        drive = None
 
     def spot_ok(x, y):          # CARLA x, y -> net x, -y: not on a lane, not in or against a building
-        return not lanes.on_lane(x, -y, SPOT_ROAD_M) and (walls is None or not walls(x, -y))
+        if lanes.on_lane(x, -y, SPOT_ROAD_M) or (walls is not None and walls(x, -y)):
+            return False
+        return drive is None or not drive[0].on_lane(x + drive[1][0], drive[1][1] - y, SPOT_ROAD_M)
     pois = []
     ext = getattr(sim, "extend", None) or {}
     for x, y, w in ext.get("pois") or []:

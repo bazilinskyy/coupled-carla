@@ -414,3 +414,31 @@ def test_hidden_counts_a_film_cameras_picture_however_far():
     assert hidden(-60.0, 0.0)                # behind the camera
     assert hidden(30.0, 60.0)                # beside it, out of the picture and beyond HIDE_M
     assert hidden(150.0, 0.0)                # beyond what the camera is counted to see
+
+
+def test_crossing_crowd_appears_only_unseen():
+    """The scramble crowd's walkers teleported back into its supply in a film camera's picture (four walkers jumped
+    10 m in the 2026-11-30 scramble clip): its hidden was never set. Now the living city's, else the same rule for the
+    crowd's own viewers."""
+    from coupledcarla import scramble as S
+    from coupledcarla import livingcity as L
+
+    class _Tf:
+        def __init__(self, x, y, yaw):
+            self.location = types.SimpleNamespace(x=x, y=y, z=20.0)
+            self.rotation = types.SimpleNamespace(yaw=yaw, pitch=-25.0, roll=0.0)
+
+    class _Cam:
+        id, type_id, attributes = 7, "sensor.camera.rgb", {"fov": "90"}
+
+        def get_transform(self):
+            return _Tf(0.0, 0.0, 0.0)
+
+    cc = S.CrossingCrowd.__new__(S.CrossingCrowd)
+    cc.poses, cc.hidden, cc.viewers = {}, None, lambda: [_Cam()]
+    cc._views, cc._views_t, cc.t_now = [], None, 1.0
+    assert not cc._unseen(60.0, 5.0)              # in the picture
+    assert cc._unseen(-60.0, 0.0)                 # behind the camera
+    cc.hidden = lambda x, y, occ: True            # the living city's answer wins when it is set
+    assert cc._unseen(60.0, 5.0)
+    assert L.unseen([], 1.0, 1.0)                 # nobody looks

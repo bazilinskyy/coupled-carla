@@ -158,6 +158,30 @@ def test_first_conflict_ahead_and_beside(yielding):
     assert yielding.first_conflict(pose, 0.0, [(-10.0, 0.0, 0.0, 0.0)]) is None     # behind
 
 
+def test_a_standing_vehicle_checks_along_its_lanes(yielding):
+    # a bus halfway along a curved path through Shibuya's junction stood 200 s for the crowd waiting on the kerb
+    # straight ahead of it (2026-12-01): standing, its arc is a straight line; its lanes turn away from the kerb
+    pose = (0.0, 0.0, 0.0, 0.0, 5.5, 1.25)                       # standing, facing +x, front at x = 5.5
+    kerb = [(13.0, 0.5, 0.0, 0.0)]                                # 7.5 m before its front, straight ahead
+    assert yielding.first_conflict(pose, 0.0, kerb) is not None
+    bend = yielding.along([[(5.5, 0.0), (8.0, 0.0), (10.0, 6.0)]], 0.0, 12.0)    # its lanes turn left at once
+    assert bend[0][1:] == (5.5, 0.0) and bend[-1][0] == pytest.approx(8.0)       # stops where the lanes end
+    assert yielding.first_conflict(pose, 0.0, kerb, path=bend) is None
+    assert yielding.first_conflict(pose, 0.0, [(9.0, 3.0, 0.0, 0.0)], path=bend) is not None   # on its way
+
+
+def test_keepout_after_a_standoff(yielding):
+    sy = yielding.SumoYield()
+    pts = [(0.0, 0.0, 0.0), (1.0, 1.0, 0.0)]
+    sy._block["bus"] = (0.0, pts, 2.15)
+    sy.t = 3.0
+    assert sy.keepout() == []                                         # not long enough yet
+    sy.t = yielding.STANDOFF_S + 0.1
+    assert sy.keepout() == [(pts, 2.15)]
+    sy._release("bus")
+    assert sy.keepout() == []
+
+
 def test_braking_levels(yielding):
     a, em = yielding.braking(10.0, 50.0)
     assert (a, em) == (0.0, False)                                # far: no need yet

@@ -715,6 +715,8 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                     viewers=lambda: [r.camera for r in (film.rigs if film is not None else [])     # what is
                                      if getattr(r, "camera", None) is not None] + list(focus_actors),   # in view
                     log=log)
+                if getattr(crowd, "crossings", None) is not None and sumo_yield is not None:
+                    crowd.crossings.keepout = sumo_yield.keepout     # a vehicle that stood for them: out of its path
         # Controls and light states of the host's participants, agents and crowd go with the tick's batch (one
         # call per tick; on CARLA 1.0 several separate ones stall the tick, see side.py).
         queue = carla_sim.queue
@@ -748,6 +750,8 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                                                              if getattr(r, "camera", None) is not None]
                 if city.crowd is not None:
                     city.crowd.hidden = city.hidden
+                    if getattr(city.crowd, "crossings", None) is not None:     # the crossings' crowd too (scramble.py)
+                        city.crowd.crossings.hidden = city.hidden
                 log(f"living city: {city.start()}")
                 react = reactions.make(city, parts, sync, city.crowd, cmap, sumo_yield)
         except Exception as err:  # noqa: BLE001 - the trial without it rather than no trial

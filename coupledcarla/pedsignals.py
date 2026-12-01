@@ -517,6 +517,145 @@ def scramble_programme(prog, timing, cycle):
             "phases": [{**p, "minDur": None, "maxDur": None} for p in out]}
 
 
+COORD_M = 200.0             # a light whose streams reach a scramble junction (or come from it) within this, with no
+                            # other light between, is coordinated
+COORD_STEP_S = 0.5          # the offsets tried and the time grid of the scoring
+COORD_SPEED = 0.8           # platoons travel at this share of the lanes' speed limit ...
+COORD_START_S = 2.0         # ... after this start-up time
+
+
+def rescale(prog, total):
+    """A static programme's vehicle greens (phases not in FIXED_PHASES, nor its pedestrian phase: walkers need their
+    crossing time) scaled so that it lasts `total` s, each at least 5 s; None when the rest does not fit."""
+    ph = prog["phases"]
+    keep = FIXED_PHASES + ("pedestrians",)
+    fixed = sum(float(p["duration"]) for p in ph if (p.get("name") or "stage") in keep)
+    greens = [i for i, p in enumerate(ph) if (p.get("name") or "stage") not in keep]
+    if not greens or fixed + 5.0 * len(greens) > total + 1e-6:
+        return None
+    green = sum(float(ph[i]["duration"]) for i in greens) or 1.0
+    f = (total - fixed) / green
+    out = [dict(p) for p in ph]
+    for i in greens:
+        out[i]["duration"] = max(5.0, round(float(ph[i]["duration"]) * f, 1))
+    k = max(greens, key=lambda i: out[i]["duration"])
+    out[k]["duration"] = max(5.0, round(out[k]["duration"] + total - sum(p["duration"] for p in out), 1))
+    if abs(sum(p["duration"] for p in out) - total) > 0.05:
+        return None
+    return {**prog, "phases": [{**q, "minDur": None, "maxDur": None} for q in out], "type": "static",
+            "cycle": round(total, 1)}
+
+
+def _green_at(prog, k, step=COORD_STEP_S):
+    """[bool] per step over one cycle: link k of the programme green ('G' or 'g') at programme time i * step."""
+    out = []
+    for p in prog["phases"]:
+        n = int(round(float(p["duration"]) / step))
+        g = k < len(p["state"]) and p["state"][k] in "Gg"
+        out += [g] * n
+    return out or [False]
+
+
+def _reach(net, start, goals, stops=(), limit=COORD_M):
+    """{goal lane: metres from the start of lane `start` to the end of that lane} along the net's connections
+    (normal lanes, within limit m); the goals are lanes that end at a stop line, and the search ends at the stops
+    (other lights' stop lines: only neighbours count)."""
+    succ = {}
+    for c in net.conns:
+        if c.get("from", "").startswith(":"):
+            continue
+        succ.setdefault(f"{c['from']}_{c['fromLane']}", set()).add(f"{c['to']}_{c['toLane']}")
+    best, todo = {}, [(0.0, start)]
+    seen = {}
+    import heapq
+    while todo:
+        d, ln = heapq.heappop(todo)
+        if ln in seen and seen[ln] <= d:
+            continue
+        seen[ln] = d
+        d2 = d + (net.lanes.get(ln) or {}).get("length", 0.0)
+        if d2 > limit:
+            continue
+        if ln in goals:          # the start itself when the two junctions are next to each other
+            best[ln] = min(best.get(ln, 1e9), d2)
+            continue
+        if ln in stops:
+            continue
+        for nx in succ.get(ln, ()):
+            heapq.heappush(todo, (d2, nx))
+    return best
+
+
+def coordinate(progs, n_scr, net, log=print):
+    """The lights around each scramble junction in step with it (Shibuya 2026-11-30: the light 70 m before the
+    scramble ran a 78 s cycle beside its 131.5 s, so a car it let go met the scramble's red or its walk at random).
+    A controller of progs[n_scr:] with a stream that reaches a scramble controller's stop line within COORD_M (in)
+    or that a scramble stream reaches (out) gets the scramble's cycle divided by 1, 2 or 3 (the one nearest its own
+    that fits its fixed phases and 5 s greens) and the offset that lets the most of those streams through on green:
+    in, a platoon its green lets go meets the scramble's green; out, a platoon the scramble lets go meets its green
+    (a queue at its red backs up into the box); travel at COORD_SPEED of the speed limit after COORD_START_S.
+    Changes progs in place; returns how many were coordinated."""
+    n = 0
+    stops = {lk["from"] for p in progs for lk in p.get("links") or []}
+    for si in range(n_scr):
+        S = progs[si]
+        C = float(S["cycle"])
+        s_in = {lk["from"]: lk["k"] for lk in S.get("links") or [] if not lk.get("internal_from")}
+        s_out = {}
+        for lk in S.get("links") or []:
+            s_out.setdefault(lk["to"], lk["k"])
+        sg = {k: _green_at(S, k) for k in set(s_in.values()) | set(s_out.values())}
+        if not sg:
+            continue
+        for pi in range(n_scr, len(progs)):
+            P = progs[pi]
+            p_from = {lk["from"]: lk["k"] for lk in P.get("links") or []}
+            pairs = []                # (direction, P link, S link, travel s)
+            for lk in P.get("links") or []:
+                for goal, d in _reach(net, lk["to"], s_in, stops).items():
+                    pairs.append(("in", lk["k"], s_in[goal], d / max(1.0, COORD_SPEED * lk.get("speed", 13.89))
+                                  + COORD_START_S))
+            for to_lane, k in s_out.items():
+                for goal, d in _reach(net, to_lane, p_from, stops).items():
+                    sp = (net.lanes.get(to_lane) or {}).get("speed", 13.89)
+                    pairs.append(("out", p_from[goal], k, d / max(1.0, COORD_SPEED * sp) + COORD_START_S))
+            if not pairs:
+                continue
+            own = float(P.get("cycle") or sum(float(p["duration"]) for p in P["phases"]))
+            options = [q for q in (rescale(P, C / div) for div in (1, 2, 3)) if q is not None]
+            if not options:
+                continue
+            Q = min(options, key=lambda q: abs(q["cycle"] - own))
+            T, st = Q["cycle"], COORD_STEP_S
+            pg = {k: _green_at(Q, k) for k in {p[1] for p in pairs}}
+            nC, nT = len(next(iter(sg.values()))), len(next(iter(pg.values())))
+
+            def score(off_steps):
+                hit = tot = 0
+                for dirn, a, b, tt in pairs:
+                    lag = int(round(tt / st))
+                    if dirn == "in":       # P green at P time u -> absolute t = off + u -> at S at t + lag
+                        for t in range(nC):
+                            if pg[a][(t - off_steps) % nT]:
+                                tot += 1
+                                hit += sg[b][(t + lag) % nC]
+                    else:                  # S green at t -> at P at t + lag
+                        for t in range(nC):
+                            if sg[b][t]:
+                                tot += 1
+                                hit += pg[a][(t + lag - off_steps) % nT]
+                return hit / tot if tot else 0.0
+            before = score(0) if abs(T - own) < 0.05 else None
+            best = max(range(nT), key=score)
+            Q["offset"] = round(best * st, 1)
+            progs[pi] = Q
+            n += 1
+            log(f"signals: {P['id']} in step with {S['id']}: cycle {own:g} -> {T:g} s, offset {Q['offset']:g} s, "
+                f"{len(pairs)} streams, {100 * score(best):.0f} % on green"
+                + (f" (was {100 * before:.0f} %)" if before is not None else ""))
+    return n
+
+
 def teleport_after(net_file, base=120, cycles=2.5, with_scramble=False):
     """SUMO's time-to-teleport for a net: base, or cycles x its longest signal cycle when that is longer; with
     with_scramble also whether the net has a scramble light (pedsignals' scramble<k>)."""
@@ -579,8 +718,9 @@ def controller_programmes(map_dir, net_file, centres_xy, timing, busy=True, log=
         progs[:n_scr] = [scramble_programme(p, timing, cyc) for p in progs[:n_scr]]
     for p in progs[n_scr:]:          # static: walkers read the phases ahead (actuated greens would not be known)
         p["type"] = "static"
+    n_coord = coordinate(progs, n_scr, net, log) if scramble_ids and timing.get("coordinate", True) else 0
     summary = {"scramble_controllers": n_scr, "scramble_nodes": sum(len(p["nodes"]) for p in progs[:n_scr]),
-               "busy_controllers": len(progs) - n_scr, "old_lights": len(net.tls)}
+               "busy_controllers": len(progs) - n_scr, "old_lights": len(net.tls), "coordinated": n_coord}
     return progs, scramble_ids, summary
 
 
@@ -626,7 +766,7 @@ def prepare(map_dir, net_file, work, log=print, cfg=None):
     if plain and (busy or centres) and uncoordinated(jn):
         key = _key(SCRAMBLE_VERSION, str(net_file), Path(net_file).stat().st_size, int(Path(net_file).stat().st_mtime),
                    [(round(x, 1), round(y, 1)) for x, y, *_ in centres], bool(busy),
-                   {k: sc[k] for k in ("lead_s", "walk_s", "flash_s", "clear_s", "cycle_s")})
+                   {k: sc[k] for k in ("lead_s", "walk_s", "flash_s", "clear_s", "cycle_s", "coordinate")})
         out = map_dir / "signals" / f"scramble_{key}.net.xml"
         if not out.exists():
             from . import signalplan as SP
@@ -664,8 +804,9 @@ def prepare(map_dir, net_file, work, log=print, cfg=None):
     return None, "scramble.add.xml"
 
 
-SCRAMBLE_VERSION = 3       # 2: signalised two-edge nodes in the crossing join its controller (2026-11-29)
+SCRAMBLE_VERSION = 4       # 2: signalised two-edge nodes in the crossing join its controller (2026-11-29)
                            # 3: strict stages, inner-clear, box-clear before the all-pedestrian phase (2026-11-29)
+                           # 4: the lights around a scramble junction in step with it (coordinate, 2026-12-01)
 
 
 def _keep_sumo_lights(net, skip_nodes):
