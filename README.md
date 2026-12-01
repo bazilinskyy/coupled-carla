@@ -2059,7 +2059,12 @@ the US; GSI's photo and DEM and PLATEAU in Japan), Overture Maps' buildings and 
 is no open global aerial photo at street scale, so there the ground keeps CARLA's materials). Footprint buildings get
 roof shapes where the data has them and facade styles by region (sandstone and warm render in southern Europe).
 Left-hand countries get left-hand twins: the lane graph is built in the mirror image of the place and mirrored back,
-and the OpenDRIVE says `rule="LHT"`, which CARLA 1.0 reads. One command makes the twin and, on a machine with the CARLA
+and the OpenDRIVE says `rule="LHT"`, which CARLA 1.0 reads. SUMO's netconvert reads every OpenDRIVE as right-hand
+traffic, and its `--lefthand` mirrors each road's lanes across the reference line, which is right only on two-way
+roads with the same lanes on both sides. So SUMO's net is built from a copy with each road's left and right lanes swapped
+(`coupledcarla/lhtxodr.py`), which `--lefthand` then mirrors back: on Shibuya all 675 car lanes lie on CARLA's lanes in
+CARLA's direction (before: 234 off them, 82 running 3-74 m through buildings, one-way streets driven the wrong way).
+A net built the old way is rebuilt at the next trial. One command makes the twin and, on a machine with the CARLA
 1.0 editor, bakes it; the map maker's `--twin` runs it and writes the experiment
 ([Make a map of any place](#make-a-map-of-any-place)):
 

@@ -8,7 +8,8 @@
 #
 # coupled-carla: vendored from CARLA 0.9.16 (Co-Simulation/Sumo/util), which CARLA 1.0 no longer ships;
 # adds --no-sidewalks (the OpenDRIVE keeps its sidewalks for CARLA's walkers, the SUMO net leaves them out:
-# SUMO crashes when the bridge moves a car with moveToXY on a net with sidewalks).
+# SUMO crashes when the bridge moves a car with moveToXY on a net with sidewalks); --lefthand for a left-hand
+# OpenDRIVE (coupledcarla/lhtxodr.py).
 """
 Script to generate sumo nets based on opendrive files. Internally, it uses netconvert to generate
 the net and inserts, manually, the traffic light landmarks retrieved from the opendrive.
@@ -364,7 +365,7 @@ class SumoTrafficLight(object):
 # ==================================================================================================
 
 
-def _netconvert_carla_impl(xodr_file, output, tmpdir, guess_tls=False, sidewalks=True, extra=()):
+def _netconvert_carla_impl(xodr_file, output, tmpdir, guess_tls=False, sidewalks=True, extra=(), lefthand=False):
     """
     Implements netconvert carla.
     """
@@ -373,11 +374,18 @@ def _netconvert_carla_impl(xodr_file, output, tmpdir, guess_tls=False, sidewalks
     # ----------
     basename = os.path.splitext(os.path.basename(xodr_file))[0]
     tmp_sumo_net = os.path.join(tmpdir, basename + '.net.xml')
+    sumo_xodr = xodr_file
+    if lefthand:   # coupled-carla: a left-hand OpenDRIVE, its sides swapped for netconvert (lhtxodr.py)
+        sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))))
+        import lhtxodr
+        sumo_xodr = os.path.join(tmpdir, basename + '.swapped.xodr')
+        lhtxodr.swap_sides(xodr_file, sumo_xodr)
+        extra = [a for a in extra if a != '--lefthand'] + ['--lefthand']
 
     try:
         basedir = os.path.dirname(os.path.realpath(__file__))
         result = subprocess.call(['netconvert',
-            '--opendrive', xodr_file,
+            '--opendrive', sumo_xodr,
             '--output-file', tmp_sumo_net,
             '--geometry.min-radius.fix',
             '--geometry.remove',
@@ -396,6 +404,9 @@ def _netconvert_carla_impl(xodr_file, output, tmpdir, guess_tls=False, sidewalks
     else:
         if result != 0:
             raise RuntimeError('There was an error when executing netconvert.')
+
+    if lefthand:
+        lhtxodr.restore_orig_ids(tmp_sumo_net)
 
     # --------
     # Sumo net
@@ -511,7 +522,7 @@ def _netconvert_carla_impl(xodr_file, output, tmpdir, guess_tls=False, sidewalks
     tree.write(output, pretty_print=True, encoding='UTF-8', xml_declaration=True)
 
 
-def netconvert_carla(xodr_file, output, guess_tls=False, sidewalks=True, extra=()):
+def netconvert_carla(xodr_file, output, guess_tls=False, sidewalks=True, extra=(), lefthand=False):
     """
     Generates sumo net.
 
@@ -522,7 +533,7 @@ def netconvert_carla(xodr_file, output, guess_tls=False, sidewalks=True, extra=(
     """
     try:
         tmpdir = tempfile.mkdtemp()
-        _netconvert_carla_impl(xodr_file, output, tmpdir, guess_tls, sidewalks, extra)
+        _netconvert_carla_impl(xodr_file, output, tmpdir, guess_tls, sidewalks, extra, lefthand)
 
     finally:
         if os.path.exists(tmpdir):
@@ -544,6 +555,9 @@ if __name__ == '__main__':
                            help='leave the OpenDRIVE sidewalk lanes out of the SUMO net (coupled-carla)')
     argparser.add_argument('--netconvert-args', default='',
                            help='more netconvert options, one string (coupled-carla)')
+    argparser.add_argument('--lefthand', action='store_true',
+                           help='a left-hand OpenDRIVE (rule=LHT): lanes where it has them (lhtxodr.py; coupled-carla)')
     args = argparser.parse_args()
 
-    netconvert_carla(args.xodr_file, args.output, args.guess_tls, not args.no_sidewalks, args.netconvert_args.split())
+    netconvert_carla(args.xodr_file, args.output, args.guess_tls, not args.no_sidewalks, args.netconvert_args.split(),
+                     args.lefthand)

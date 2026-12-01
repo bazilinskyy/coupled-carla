@@ -410,16 +410,19 @@ def _xodr_hash(out):
     return levelxodr.map_signature(out)["hash"]
 
 
-def stamp_net(out, tracks=None):
-    """Records which map.xodr (its signature: roads, lanes, geometry) map.net.xml was just built from, and whether
-    the OSM cycle tracks were added (tracks: cycletracks.add's summary, {} when there were none to add)."""
+def stamp_net(out, tracks=None, lht=False):
+    """Records which map.xodr (its signature: roads, lanes, geometry) map.net.xml was just built from, whether
+    the OSM cycle tracks were added (tracks: cycletracks.add's summary, {} when there were none to add) and, for a
+    left-hand OpenDRIVE (lht), how its sides were read (lhtxodr.VERSION)."""
     out = Path(out)
     try:
-        from . import cycletracks
+        from . import cycletracks, lhtxodr
         stamp = {"xodr_hash": _xodr_hash(out), "net_size": (out / "map.net.xml").stat().st_size,
                  "built": time.strftime("%Y-%m-%d %H:%M:%S")}
         if tracks is not None:
             stamp["cycle_tracks"] = {"version": cycletracks.VERSION, **tracks}
+        if lht:
+            stamp["lht"] = lhtxodr.VERSION
     except (OSError, ValueError) as err:
         log(f"net stamp not written ({err})")
         return None
@@ -454,6 +457,11 @@ def net_status(out, cycle_tracks=False):
             return False, "map.net.xml was replaced after it was built"
         if xodr_lefthand(xodr) and not _lefthand(net):
             return False, "map.net.xml drives on the right, its left-hand map.xodr (rule=LHT) on the left"
+        if xodr_lefthand(xodr) and not _lefthand(out / "geo.net.xml"):
+            from . import lhtxodr
+            if stamp.get("lht") != lhtxodr.VERSION:
+                return False, ("map.net.xml has the left-hand map.xodr's one-sided roads mirrored off the road "
+                               "(built with --lefthand alone, lhtxodr.py)")
         if cycle_tracks:
             from . import cycletracks
             if (stamp.get("cycle_tracks") or {}).get("version") != cycletracks.VERSION:
@@ -548,13 +556,16 @@ def sumo_net(out, guess_tls=True, internal_junctions=False, smooth=True, drop_ut
         from . import levelxodr
         levelxodr.store_signature(out)       # same roads (the signature ignores the geoid), new size
     extra = ([] if internal_junctions else NO_INTERNAL_JUNCTIONS) + (netsmooth.NET_ARGS if smooth else [])
-    if xodr_lefthand(out / "map.xodr") and not _lefthand(out / "geo.net.xml"):
+    lht = xodr_lefthand(out / "map.xodr") and not _lefthand(out / "geo.net.xml")
+    if lht:
         # a left-hand twin's own OpenDRIVE (rule="LHT"; its geo.net.xml, if any, is not the net it was written from):
-        # netconvert reads OpenDRIVE as right-hand traffic unless told, and SUMO's cars then drove on the right
-        # half of every road in Shibuya (2026-11-29: 331 of 332 two-way roads; with --lefthand 344 of 348 on the
-        # left, as CARLA 1.0 reads the same file)
+        # netconvert reads OpenDRIVE as right-hand traffic, and SUMO's cars then drove on the right half of every
+        # road in Shibuya (2026-11-29: 331 of 332 two-way roads). --lefthand alone mirrors each road's lanes across
+        # its reference line, which put one-sided roads' lanes off the road (2026-12-01: 209 lanes through
+        # buildings); netconvert_carla.py --lefthand swaps the sides first (lhtxodr.py), so the lanes lie where
+        # CARLA has them. The later passes re-read a left-hand SUMO net: they keep --lefthand.
         extra = extra + ["--lefthand"]
-        log("left-hand OpenDRIVE (rule=LHT): SUMO's net built with --lefthand")
+        log("left-hand OpenDRIVE (rule=LHT): SUMO's net built with its sides swapped and --lefthand (lhtxodr.py)")
     if _lefthand(out / "geo.net.xml"):
         if extra:
             netconvert("--sumo-net-file", str(out / "geo.net.xml"), *extra, "-o", str(out / "map.net.xml"))
@@ -565,7 +576,9 @@ def sumo_net(out, guess_tls=True, internal_junctions=False, smooth=True, drop_ut
         subprocess.check_call([sys.executable, str(Path(__file__).parent / "bridge" / "util" / "netconvert_carla.py"),
                                str(out / "map.xodr"), "--output", str(out / "map.net.xml"),
                                *(["--guess-tls"] if guess_tls else []), "--no-sidewalks",
-                               *([f"--netconvert-args={' '.join(extra)}"] if extra else [])])
+                               *(["--lefthand"] if lht else []),
+                               *([f"--netconvert-args={' '.join(a for a in extra if a != '--lefthand')}"]
+                                 if [a for a in extra if a != '--lefthand'] else [])])
         log("OpenDRIVE -> CARLA-consistent SUMO net" + ("" if internal_junctions else " (no internal junctions)"))
     tracks = None
     if cycle_tracks:   # the real cycle tracks beside the roads, for bikes only (cycletracks.py)
@@ -584,7 +597,7 @@ def sumo_net(out, guess_tls=True, internal_junctions=False, smooth=True, drop_ut
         except Exception as err:  # noqa: BLE001 - the net as netconvert made it still drives
             log(f"net smoothing failed ({err}); map.net.xml as netconvert made it")
     strip_geoid_file(out / "map.net.xml")
-    stamp_net(out, tracks)
+    stamp_net(out, tracks, lht)
 
 
 def build_transit(cfg, out, meta):

@@ -703,6 +703,14 @@ def test_neighbour_lights_run_in_step_with_the_scramble():
     assert progs[3]["cycle"] == 46.0 and progs[3]["offset"] == 0.0
     assert any("near in step with scramble0" in m for m in msgs)
     assert P.rescale(near, 10.0) is None                                 # two 5 s greens and the ambers do not fit
+    # a light whose own cycle is 74 s (nearer the half cycle, 50 s) keeps its capacity: the whole 100 s, not 50 s
+    # (2026-12-01, Shibuya tls1479: 88.5 -> 60 s left a stream out of the scramble 8.6 s of green a minute)
+    long = light("long", "u_0", "a_0")
+    long["cycle"] = 74.0
+    long["phases"] = [ph(34.0, "Gr", "fc01"), ph(3.0, "yr", "amber"), ph(34.0, "rG", "fc02"), ph(3.0, "ry", "amber")]
+    progs = [dict(scr), long]
+    assert P.coordinate(progs, 1, net, log=msgs.append) == 1
+    assert progs[1]["cycle"] == 100.0
 
 
 def test_teleport_after_follows_the_longest_cycle(tmp_path):

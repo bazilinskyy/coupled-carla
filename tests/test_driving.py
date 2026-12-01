@@ -215,6 +215,19 @@ def test_sumo_yield_brakes_holds_and_releases(yielding):
     assert yielding.calls["speed"]["veh7"] == -1 and yielding.calls["mode"]["veh7"] == 31 and not y.held
 
 
+def test_sumo_yield_ignores_a_walker_never_placed(yielding):
+    """A walker CARLA reports at exactly (0, 0, 0) (its transform never took; on a twin the origin is the map's
+    centre: Shibuya's scramble box) holds no car driving over it."""
+    sync = types.SimpleNamespace(sumo2carla_ids={"veh7": 70}, poses={70: (-6.0, 0.0, 0.0, 0.0, 2.2, 0.9)})
+    y = yielding.SumoYield(every=1)
+    origin = types.SimpleNamespace(get_location=lambda: _Loc(x=0.0, y=0.0, z=0.0),
+                                   get_velocity=lambda: _Loc(x=0.0, y=0.0))
+    y.step(sync, None, [origin])
+    assert "veh7" not in y.held
+    y.step(sync, None, [_walker(0.0, 0.0)])       # a walker there (with a height) still holds it
+    assert "veh7" in y.held
+
+
 def test_sumo_yield_releases_cars_that_leave_carla(yielding):
     sync = types.SimpleNamespace(sumo2carla_ids={"veh7": 70}, poses={70: (0.0, 0.0, 0.0, 5.0, 2.2, 0.9)})
     y = yielding.SumoYield(every=1)

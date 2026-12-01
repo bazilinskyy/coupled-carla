@@ -326,7 +326,10 @@ def test_left_hand_opendrive_needs_a_left_hand_net(tmp_path):
     ok, why = mapbuild.net_status(tmp_path)
     assert not ok and "left" in why
     (tmp_path / "map.net.xml").write_text('<net version="1.20" lefthand="true"><location netOffset="0,0"/></net>')
-    mapbuild.stamp_net(tmp_path)
+    mapbuild.stamp_net(tmp_path)              # --lefthand alone (before 2026-12-01): one-sided roads mirrored
+    ok, why = mapbuild.net_status(tmp_path)
+    assert not ok and "mirrored" in why
+    mapbuild.stamp_net(tmp_path, lht=True)    # sides swapped first (lhtxodr.py)
     assert mapbuild.net_status(tmp_path)[0]
     (tmp_path / "map.xodr").write_text(xodr.replace(' rule="LHT"', ""))
     assert not mapbuild.xodr_lefthand(tmp_path / "map.xodr")
