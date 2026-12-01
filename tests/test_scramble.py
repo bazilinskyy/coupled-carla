@@ -434,6 +434,27 @@ def test_car_discs_and_walkers_keep_off_cars():
     assert 0.0 < v < 1.25                         # 1.7 m off its side: slowed by it
 
 
+def test_walkers_step_out_of_a_standing_vehicles_path():
+    # a bus stood in Shibuya's box while the crowd waited at its front bumper (2026-12-01): the bus yields to the
+    # walkers in its path, so they step aside; at its side, or in front of a moving vehicle, they still wait
+    bus = {1: (0.0, 0.0, 0.0, 0.0, 5.5, 1.25)}
+    discs = S.car_discs(bus, [(0.0, 0.0)])
+    assert discs[-1][3:] == (1.0, 0.0) and all(d[3:] == (0.0, 0.0) for d in discs[:-1])
+    p, goal = (6.0, 0.3), (-20.0, 0.3)            # 1.75 m before its front, heading through it
+    (dx, dy), v = S.steer_many([(p, goal, 1.3, 0.95)], [], obstacles=discs)[0]
+    assert v > 0.3 and abs(dy) > 0.9              # sideways, out of its path
+    for _ in range(40):
+        discs = S.car_discs(bus, [(0.0, 0.0)])
+        (dx, dy), v = S.steer_many([(p, goal, 1.3, 0.95)], [], obstacles=discs)[0]
+        p = (p[0] + dx * v * 0.1, p[1] + dy * v * 0.1)
+    assert abs(p[1]) > 1.25 + 0.6                 # out of the corridor yielding.first_conflict checks
+    moving = S.car_discs({1: (0.0, 0.0, 0.0, 2.0, 5.5, 1.25)}, [(0.0, 0.0)])
+    (dx, dy), v = S.steer_many([((6.0, 0.3), goal, 1.3, 0.95)], [], obstacles=moving)[0]
+    assert v == 0.0
+    (dx, dy), v = S.steer_many([((0.0, -2.2), (0.0, 10.0), 1.3, 0.95)], [], obstacles=discs)[0]
+    assert v == 0.0                               # at its side: waits (it may drive off)
+
+
 def test_unsignalised_leg_uses_gap_acceptance():
     site = S.make_site("busy", four_way(), (0.0, 0.0), carla=False)
     sc = S.settings({})
@@ -600,6 +621,76 @@ def test_box_lanes_entries_and_exits():
     entries, exits = BG.box_lanes(net, ["scramble0"])
     assert entries == ["a_0", "w_0"]            # b_0 lies inside the box (reached from a_0's link)
     assert exits == ["c"]
+
+
+def test_clear_departures_keeps_departedge_on_the_route(tmp_path, monkeypatch):
+    """A route that starts in the box starts at its exit; a warm-up departEdge inside the box moves to the exit; a
+    departEdge past the box is kept (Shibuya 2026-11-29: the route was cut under a departEdge 15, SUMO quit)."""
+    import sys
+    import types
+    from coupledcarla import boxguard as BG
+    edge = type("Ed", (), {"getLength": lambda s: 80.0})()
+    net = type("N", (), {"getTrafficLights": lambda s: [type("T", (), {"getID": lambda s: "scramble0"})()],
+                         "getEdge": lambda s, e: edge})()
+    fake = types.ModuleType("sumolib")      # no sumolib needed: the net is a stand-in
+    fake.net = types.SimpleNamespace(readNet=lambda *a, **k: net)
+    monkeypatch.setitem(sys.modules, "sumolib", fake)
+    monkeypatch.setattr(BG, "box_lanes", lambda net, ids: ([], ["x"]))
+    monkeypatch.setattr(BG, "box_inner_edges", lambda net, ids: {"b1", "b2"})
+    f = tmp_path / "car.rou.xml"
+    f.write_text('<routes>'
+                 '<vehicle id="start" depart="0"><route edges="b1 b2 x y"/></vehicle>'
+                 '<vehicle id="warm_in_box" depart="0" departEdge="2"><route edges="a b1 b2 x y"/></vehicle>'
+                 '<vehicle id="warm_past" depart="0" departEdge="4" departPos="random_free">'
+                 '<route edges="b1 b2 x y z"/></vehicle>'
+                 '</routes>')
+    BG.clear_departures([f], "net.xml", log=lambda *a: None)
+    v = {el.get("id"): el for el in ET.parse(f).getroot().iter("vehicle")}
+    assert v["start"].find("route").get("edges") == "x y" and v["start"].get("departEdge") is None
+    assert v["start"].get("departPos") == f"{BG.EXIT_CLEAR_M:g}"
+    assert v["warm_in_box"].find("route").get("edges") == "a b1 b2 x y" and v["warm_in_box"].get("departEdge") == "3"
+    assert v["warm_past"].find("route").get("edges") == "b1 b2 x y z" and v["warm_past"].get("departEdge") == "4"
+
+
+def test_neighbour_lights_run_in_step_with_the_scramble():
+    # Shibuya 2026-11-30: the light before the scramble ran 78 s beside its 131.5 s; a car it let go met the
+    # scramble's red at random. Its direct neighbours take the scramble's cycle (or a part) and a green-wave offset;
+    # a light behind another light is left alone
+    from coupledcarla import junctions as J
+
+    def ph(d, st, name):
+        return {"duration": d, "state": st, "name": name, "minDur": None, "maxDur": None}
+    scr = {"id": "scramble0", "cycle": 100.0, "offset": 0.0, "type": "static",
+           "links": [{"k": 0, "from": "a_0", "to": "b_0", "speed": 10.0}],
+           "phases": [ph(20.0, "G", "fc01"), ph(3.0, "y", "amber"), ph(77.0, "r", "scramble")]}
+
+    def light(cid, frm, to):
+        return {"id": cid, "type": "static", "offset": 0.0, "cycle": 46.0,
+                "links": [{"k": 0, "from": frm, "to": to, "speed": 10.0}, {"k": 1, "from": "z_0", "to": "y_0"}],
+                "phases": [ph(20.0, "Gr", "fc01"), ph(3.0, "yr", "amber"), ph(20.0, "rG", "fc02"),
+                           ph(3.0, "ry", "amber")]}
+    net = J.Net()
+    for ln, length in (("a_0", 50.0), ("b_0", 30.0), ("c_0", 40.0), ("y_0", 10.0)):
+        net.lanes[ln] = {"edge": ln[0], "length": length, "speed": 10.0}
+    net.conns = [{"from": "c", "fromLane": "0", "to": "a", "toLane": "0"}]
+    progs = [scr, light("near", "u_0", "a_0"), light("next", "w_0", "c_0"), light("behind", "v_0", "x_0")]
+    net.conns.append({"from": "x", "fromLane": "0", "to": "w", "toLane": "0"})
+    net.lanes["x_0"] = {"edge": "x", "length": 20.0, "speed": 10.0}
+    msgs = []
+    # "near" leads straight onto the scramble's approach a_0, "next" through c_0 (no light between), "behind" only
+    # through w_0, the stop line of "next": left alone
+    assert P.coordinate(progs, 1, net, log=msgs.append) == 2
+    near = progs[1]
+    assert near["cycle"] == 50.0 and sum(p["duration"] for p in near["phases"]) == pytest.approx(50.0)
+    tt = 50.0 / (P.COORD_SPEED * 10.0) + P.COORD_START_S
+    green = P._green_at(near, 0)
+    sent = [t * 0.5 for t in range(200) if green[int(round((t * 0.5 - near["offset"]) / 0.5)) % len(green)]]
+    met = [t for t in sent if (t + tt) % 100.0 < 20.0]
+    assert len(met) >= 0.4 * len(sent), (near["offset"], len(met), len(sent))   # its platoons meet the green
+    assert progs[2]["cycle"] == 50.0
+    assert progs[3]["cycle"] == 46.0 and progs[3]["offset"] == 0.0
+    assert any("near in step with scramble0" in m for m in msgs)
+    assert P.rescale(near, 10.0) is None                                 # two 5 s greens and the ambers do not fit
 
 
 def test_teleport_after_follows_the_longest_cycle(tmp_path):

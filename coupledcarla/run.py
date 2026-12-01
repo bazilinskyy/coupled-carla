@@ -748,6 +748,8 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                                                              if getattr(r, "camera", None) is not None]
                 if city.crowd is not None:
                     city.crowd.hidden = city.hidden
+                    if getattr(city.crowd, "crossings", None) is not None:     # the crossings' crowd too (scramble.py)
+                        city.crowd.crossings.hidden = city.hidden
                 log(f"living city: {city.start()}")
                 react = reactions.make(city, parts, sync, city.crowd, cmap, sumo_yield)
         except Exception as err:  # noqa: BLE001 - the trial without it rather than no trial

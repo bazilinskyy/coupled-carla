@@ -815,8 +815,8 @@ On CARLA 1.0 the lit lamps get that colour and flux through the LightManager (`s
 `set_intensity`/`set_color` to its own record only, not to the light (the lamp blueprints' `UpdateLights` graphs
 never reach their light components; only on/off was enforced), so without it every lamp keeps CARLA's 27,000 lm
 and warm white. The fix is three lines in `UCarlaLight::SetLightState`:
-[`unreal/patches/CarlaLight_SetLightState.patch`](unreal/patches/CarlaLight_SetLightState.patch) (not yet built
-into the lin5080 editor or the win5090 package). Lamps under 1,000 lm are sent as 1,000: CARLA reads smaller
+[`unreal/patches/CarlaLight_SetLightState.patch`](unreal/patches/CarlaLight_SetLightState.patch) (built into the
+lin5080 editor since 2026-11-26 and win5090's editor and package since their builds of 2026-11-28 and -30). Lamps under 1,000 lm are sent as 1,000: CARLA reads smaller
 street-light values as kilolumens. Why the lamps were dark before: they were spawned 100 m up and moved down, which
 a Static root mesh ignores (fixed by spawning them in place, above); CARLA's own fixes in ue58-dev made old
 UE4-unit lamps, switched-off light components, light-masking IES profiles and lamp heads that shadowed their own
@@ -1379,6 +1379,22 @@ direction at once, both diagonals included.
   box traps 61 in 10 lights before, 9 in 2 lights 400 m from the crossing now (a feeder whose two inner streams
   cross: no stage serves both); Salamanca 0 and 0, New York 0 conflicts and 8 traps in one light. The strict
   stages make more of them (Shibuya's scramble: 5 vehicle stages, a 131.5 s cycle, the walk 86.5-121.5 s).
+- **The lights next to a scramble in step with it** (2026-12-01; the light 70 m before Shibuya's crossing ran 78 s
+  beside its 131.5 s, so a car it let go met the scramble's red or its walk at random, and the twin_shibuya clip's
+  taxi only crossed in its window by luck). A controller with a stream that reaches a scramble controller's stop line
+  within 200 m, or that a scramble stream reaches, with no other light between, takes the scramble's cycle divided
+  by 1, 2 or 3 (the one nearest its own that keeps its ambers, all-reds, pedestrian phase and 5 s greens) and the
+  offset that lets the most of those streams through on green: a platoon it lets go meets the scramble's green, a
+  platoon the scramble lets go meets its own (a queue at its red backs into the box); platoons at 80 % of the speed
+  limit after 2 s (`pedsignals.coordinate`, `traffic.walkers.crossings.coordinate`). Shibuya: four neighbours,
+  tls1457 78 -> 65.75 s.
+- **Walkers and cars that wait for each other** (2026-12-01; a bus stood 200 s in Shibuya's box, its front bumper
+  ringed by walkers who waited for it while it waited for them: `yielding.py` holds a SUMO vehicle for a walker in its
+  path, and the crowd stood still at a car's side, where CARLA 1.0 kills a walker when the car moves). A walker at a
+  standing vehicle's front steps sideways out of its path at 0.8 m/s, to the side of its goal (`scramble.steer_many`);
+  at a vehicle's side, or in front of a moving one, it still waits. The crossings' crowd vanishes and reappears only
+  out of every viewer's sight, film cameras included (the living city's rule, `livingcity.unseen`; its check was never
+  wired, so four walkers jumped 10 m in the scramble clip's picture).
 - **Where they wait.** A site's kerb ends are the junction ends of the crowd's kerbs within 40 m; consecutive ends of
   different roads are one block corner. A scramble site joins every pair of corners (side crossings and diagonals),
   a busy site crosses each approach road. Walkers arrive along the pavements and take the free spot nearest their

@@ -363,6 +363,7 @@ DEFAULTS = {
                 "fetch": True,       # a twin (no map.osm) asks Overpass for its crossings once
                 "lead_s": 2.0, "walk_s": 35.0, "flash_s": 7.0, "clear_s": 3.0,   # the all-pedestrian phase: all
                 "cycle_s": 120.0,    # red, walk, flashing green, clearance (LIVE JAPAN: 40-50 s; every 2 min)
+                "coordinate": True,  # the lights next to a scramble junction take its cycle and a green-wave offset
                 "max_walkers": 420, "site_max": 360, "busy_site_max": 24,   # walkers (server cost: README)
                 "busy_sites": 10, "reach_m": 150.0,  # busy junctions this close to the participants / routes
                 "rows": 4,           # rows of waiting walkers behind the kerb

@@ -764,27 +764,12 @@ class LivingCity:
     CAMERA_MARGIN_DEG = 15.0
 
     def _viewer_transforms(self):
-        """[(transform, horizontal fov in degrees or None)] of the viewers: a camera (sensor.camera.*) with its field
-        of view, a participant or free camera without."""
-        actors = list(self.viewers()) if self.viewers is not None else [p.actor for p in self.parts]
-        out, seen = [], set()
-        for a in actors:
-            if a is None or a.id in seen:
-                continue
-            seen.add(a.id)
-            try:
-                fov = None
-                if str(getattr(a, "type_id", "")).startswith("sensor.camera"):
-                    fov = float((getattr(a, "attributes", None) or {}).get("fov", 90.0))
-                out.append((a.get_transform(), fov))
-            except (RuntimeError, ValueError, TypeError):
-                pass
-        return out
+        """[(transform, horizontal fov in degrees or None)] of the viewers (viewer_transforms)."""
+        return viewer_transforms(list(self.viewers()) if self.viewers is not None else [p.actor for p in self.parts])
 
     def hidden(self, x, y, occluder=None):
-        """Whether something can appear or vanish at (x, y) without anyone seeing it: for every viewer (participant,
-        film or free camera) it is farther than HIDE_M, behind it (over 110 deg off its heading), or behind the
-        occluder (an actor id: the bus or car a walker gets into or out of) on the line of sight."""
+        """Whether something can appear or vanish at (x, y) without anyone seeing it (unseen), the occluder an actor
+        id: the bus or car a walker gets into or out of."""
         box = None
         if occluder:
             a = self.world.get_actor(int(occluder))
@@ -794,23 +779,7 @@ class LivingCity:
                     box = (tf.location.x, tf.location.y, math.radians(tf.rotation.yaw), ext.x + 0.1, ext.y + 0.1)
                 except RuntimeError:
                     box = None
-        for tf, fov in self._viewer_transforms():
-            vx, vy = tf.location.x, tf.location.y
-            dx, dy = x - vx, y - vy
-            d = math.hypot(dx, dy)
-            if fov is not None and in_frustum(tf, fov, x, y, self.CAMERA_VIEW_M, self.CAMERA_MARGIN_DEG):
-                if box is not None and _segment_hits_box(vx, vy, x, y, box):
-                    continue
-                return False          # in a film camera's picture, however far (an orbit 46 m out, 2026-11-29)
-            if d > self.HIDE_M:
-                continue
-            yaw = math.radians(tf.rotation.yaw)
-            if d > 2.0 and (dx * math.cos(yaw) + dy * math.sin(yaw)) / d < -0.34:
-                continue
-            if box is not None and _segment_hits_box(vx, vy, x, y, box):
-                continue
-            return False
-        return True
+        return unseen(self._viewer_transforms(), x, y, box, self.HIDE_M, self.CAMERA_VIEW_M, self.CAMERA_MARGIN_DEG)
 
     def at(self, t, fn, *args):
         self.todo.append((t, fn, args))
@@ -2118,6 +2087,48 @@ def make(tc, world, client, geo, mdir, crowd, sync, carla_sim, parked, parts, du
             json.loads((Path(mdir) / "buildings.json").read_text()))).values())
     log(f"living city: on ({lc['why']}), seed {lc['seed']}")
     return city
+
+
+def viewer_transforms(actors):
+    """[(transform, horizontal fov in degrees or None)] of viewer actors: a camera (sensor.camera.*) with its field of
+    view, a participant or free camera without."""
+    out, seen = [], set()
+    for a in actors or []:
+        if a is None or a.id in seen:
+            continue
+        seen.add(a.id)
+        try:
+            fov = None
+            if str(getattr(a, "type_id", "")).startswith("sensor.camera"):
+                fov = float((getattr(a, "attributes", None) or {}).get("fov", 90.0))
+            out.append((a.get_transform(), fov))
+        except (RuntimeError, ValueError, TypeError):
+            pass
+    return out
+
+
+def unseen(views, x, y, box=None, hide_m=LivingCity.HIDE_M, view_m=LivingCity.CAMERA_VIEW_M,
+           margin_deg=LivingCity.CAMERA_MARGIN_DEG):
+    """Whether (x, y) is out of every viewer's sight (views: viewer_transforms): outside a film camera's picture
+    (however far: an orbit 46 m out, 2026-11-29) and, for every viewer, farther than hide_m or behind it (over 110 deg
+    off its heading); box (x, y, yaw rad, half length, half width) on the line of sight hides it too."""
+    for tf, fov in views:
+        vx, vy = tf.location.x, tf.location.y
+        dx, dy = x - vx, y - vy
+        d = math.hypot(dx, dy)
+        if fov is not None and in_frustum(tf, fov, x, y, view_m, margin_deg):
+            if box is not None and _segment_hits_box(vx, vy, x, y, box):
+                continue
+            return False
+        if d > hide_m:
+            continue
+        yaw = math.radians(tf.rotation.yaw)
+        if d > 2.0 and (dx * math.cos(yaw) + dy * math.sin(yaw)) / d < -0.34:
+            continue
+        if box is not None and _segment_hits_box(vx, vy, x, y, box):
+            continue
+        return False
+    return True
 
 
 def in_frustum(tf, fov_deg, x, y, view_m, margin_deg=15.0):
