@@ -15,7 +15,8 @@ window stops the encode (work/<clip>/qa.json says what and when); --force encode
 
 A clip (experiments/videos/clips.yaml) names an experiment and trial, overrides (time, weather, traffic, participants via
 `set` and `patch`), a camera (coupledcarla/film.py: attach, follow, tripod, orbit, path, drone) or `kind: stations`
-(the host plus one bot station per view, composed into a grid), the start in trial time and the length. The trial
+(the host plus one bot station per view, composed into a grid), the start in trial time and the length. A film
+clip with several cameras shows the first, or with `edit: cut` each in turn for an equal share of the clip. The trial
 runs headless with a film section: frames at `fps` on a grid of simulation time (film.py), so they are evenly spaced
 whatever the real-time factor. Sound: the runner's own `--record-audio` (audio.wav from trial time 0) when it has the
 flag, else the station soundscape rendered offline from frames.csv at the camera (filmaudio.py). ffmpeg makes the
@@ -69,6 +70,7 @@ CLIP_DEFAULTS = {
     "local": False,            # run station participants on the host as bots (run --local)
     "real_time": False,        # the runner's real-time sleep (stations: true, so bots keep up)
     "set": {}, "patch": {}, "camera": None, "cameras": [], "hold": {}, "attributes": {},
+    "edit": "first",           # film with several cameras: first (only the first is shown) | cut (each in turn)
     "stations": {"views": [], "layout": [2, 2], "control_port": 2510},
 }
 
@@ -85,6 +87,8 @@ def load_clips(path=CLIPS):
             raise ValueError(f"a clip needs a name and an experiment: {raw}")
         if c["kind"] not in ("film", "stations"):
             raise ValueError(f"clip {c['name']}: kind {c['kind']!r} is not film or stations")
+        if c["edit"] not in ("first", "cut"):
+            raise ValueError(f"clip {c['name']}: edit {c['edit']!r} is not first or cut")
         if c["kind"] == "film" and not (c.get("camera") or c.get("cameras")):
             raise ValueError(f"clip {c['name']}: a film clip needs a camera")
         if c["kind"] == "stations" and not c["stations"].get("views"):
@@ -299,6 +303,23 @@ def remux_cmd(video, audio, out, audio_ss=0.0, duration=None, audio_kbps=96, ffm
 
 
 # -- frames ---------------------------------------------------------------------------------------------------------
+
+def cut_frames(folders, n, out, pattern="{:06d}.jpg"):
+    """A clip cut between cameras (edit: cut): frames 0..n-1 of the cameras' folders in turn, each camera an equal
+    share of the clip in the order given, written to out as NNNNNN.jpg (hard links, else copies). Returns out."""
+    out = Path(out)
+    if out.exists():
+        shutil.rmtree(out)
+    out.mkdir(parents=True)
+    for k in range(n):
+        src = Path(folders[min(k * len(folders) // n, len(folders) - 1)]) / pattern.format(k)
+        dst = out / pattern.format(k)
+        try:
+            os.link(src, dst)
+        except OSError:
+            shutil.copyfile(src, dst)
+    return out
+
 
 def fill_gaps(folder, n, pattern="{:06d}.jpg"):
     """Makes NNNNNN.jpg exist for 0..n-1 (ffmpeg's image2 stops at a gap): a missing frame repeats the one before
@@ -647,7 +668,6 @@ def collect_frames(ctx, clip, rec):
     step = float(yaml.safe_load((trial / "config.yaml").read_text())["simulation"]["step"])
     n = clip["frames"]
     if clip["kind"] == "film":
-        d = trial / "film" / ((clip.get("camera") or clip["cameras"][0]).get("name", "main"))
         film = json.loads((trial / "film" / "film.json").read_text())
         if film.get("start_s") is not None and abs(float(film["start_s"]) - float(clip["start_s"])) > 1e-3:
             # the camera waited for its vehicle to get onto its road (film.py): the QA and the sound follow the
@@ -655,11 +675,19 @@ def collect_frames(ctx, clip, rec):
             ctx.log(f"{clip['name']}: the film started at t = {float(film['start_s']):.2f} s, not "
                     f"{float(clip['start_s']):g} s (its vehicle was not on its road yet)")
             clip["start_s"] = float(film["start_s"])
-        chk = film["cameras"][d.name]
-        if chk.get("realism"):      # look.py: an empty world, a black or glaring clip is never shown
-            ctx.log(f"{clip['name']}: REJECTED by the realism guard: {'; '.join(chk['realism'])}")
-        filled = fill_gaps(d, n)
-        return d, {"step": step, "check": chk, "filled": len(filled)}
+        names = [c.get("name", "main") for c in ([clip["camera"]] if clip.get("camera") else clip["cameras"])]
+        if clip.get("edit") != "cut" or len(names) < 2:
+            names = names[:1]
+        for name in names:
+            if film["cameras"][name].get("realism"):    # look.py: an empty world, a black or glaring clip is never shown
+                ctx.log(f"{clip['name']}: REJECTED by the realism guard ({name}): "
+                        f"{'; '.join(film['cameras'][name]['realism'])}")
+        filled = sum(len(fill_gaps(trial / "film" / name, n)) for name in names)
+        if len(names) == 1:
+            return trial / "film" / names[0], {"step": step, "check": film["cameras"][names[0]], "filled": filled}
+        d = cut_frames([trial / "film" / name for name in names], n, wd / "cut")
+        return d, {"step": step, "check": {name: film["cameras"][name] for name in names}, "filled": filled,
+                   "cut": names}
     st = clip["stations"]
     frame0 = trial_frame0(trial / "frames.csv", step)
     folders = {v["role"]: wd / "st" / "stations" / f"{v['role']}_trial0_frames" for v in st["views"]}

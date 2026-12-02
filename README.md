@@ -915,7 +915,11 @@ banks: at Hoek van Holland 218 more water pieces, 1.1 % of the scenery), writes 
 [`unreal/patches/OpenDriveGenerator_WaterTerrain.patch`](unreal/patches/OpenDriveGenerator_WaterTerrain.patch) makes
 CARLA lower its terrain 3 m under them. On lin5080 (2026-11-27) it lowered 100,520 of 411,635 terrain vertices; rays
 over the channel then met the terrain at -1.9 m under water at 1.1 m, and the land stayed as it was. A server without
-the patch ignores the userData.
+the patch ignores the userData. Two fixes after the first render (win5090, 2026-11-30): the water stays loaded all
+trial (streamed by cell like the rest of the scenery, the river beyond `radius_m` of the participants was left bare and
+ships sailed over the grey ground slab), and a water tile outside the water bodies (the BGT's water along their banks)
+lies flat at the nearest body's level within 80 m, else at the lowest terrain under it (tilted to the terrain, 24 such
+tiles stood up to 4.6 m above the river as slanted plates).
 
 **Trees that fit the climate.** A tree's family comes from the city's register (Eindhoven's bomen, NYC's street tree
 census and, since 2026-11-28, Amsterdam's bomen register: 366 trees with species and height class around the Dam,
@@ -2533,10 +2537,15 @@ imported headless by [`tools/ue_ship_assets.py`](tools/ue_ship_assets.py) into `
 server reads it there; the release package needs the street content pack built again, not done yet). Tested headless on lin5080
 (CARLA 1.0 editor server, `-nullrhi`, 2026-11-27): both tankers of the Hoek van Holland experiment sailed with the mesh
 at 0.1 ms per tick for the two, with the current slowing the inbound one to 7.2 kn over the ground and speeding the
-outbound one to 8.8 kn. Not yet seen rendered: the clip `hoek_van_holland_ships` in
-[`experiments/videos/ships.yaml`](experiments/videos/ships.yaml) (a camera on the shore, on the dike and from the
-air) waits for a free GPU ([`tools/render_when_free.sh`](tools/render_when_free.sh)). Any other server gets `shapes`: boxes a beam wide along the hull, a deckhouse and a funnel
-(CARLA's basic shapes scale only uniformly).
+outbound one to 8.8 kn. First rendered on win5090's CARLA 1.0 editor server (2026-11-30, the clip
+`hoek_van_holland_ships` in [`experiments/videos/ships.yaml`](experiments/videos/ships.yaml)): both ships on their
+meshes, the tanker at her waterline with her reflection. That render showed three faults, now fixed: the river beyond
+400 m of the participants was not loaded (a grey plane), water tiles along the banks stood as slanted plates (both in
+[Water on CARLA 1.0](#scenery-on-carla-10-and-on-baked-levels)), and the shore camera stood by the Berghaven, whose
+pier hid the tanker's hull (it now stands on the channel's bank west of it). The clip now cuts between its three
+cameras (shore, dike, air; `edit: cut` in [`tools/make_videos.py`](tools/make_videos.py), 8 s each); before, a film
+clip showed only its first camera. The render with these fixes waits for win5090's desk to be free. Any other server
+gets `shapes`: boxes a beam wide along the hull, a deckhouse and a funnel (CARLA's basic shapes scale only uniformly).
 
 Figures are clickable: each opens an interactive version (the ship can be turned round).
 

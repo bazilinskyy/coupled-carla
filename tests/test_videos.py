@@ -175,6 +175,26 @@ def test_station_plan_aligns_parity():
     assert plan["b"][5] is None and plan["b"][6] == 1313
 
 
+def test_cut_between_cameras(tmp_path):
+    a, b, c = (tmp_path / n for n in "abc")
+    for d in (a, b, c):
+        d.mkdir()
+        for k in range(7):
+            (d / f"{k:06d}.jpg").write_bytes(d.name.encode())
+    out = mv.cut_frames([a, b, c], 7, tmp_path / "cut")
+    assert [(out / f"{k:06d}.jpg").read_bytes() for k in range(7)] == [b"a", b"a", b"a", b"b", b"b", b"c", b"c"]
+    assert mv.cut_frames([a, b], 7, tmp_path / "cut") == out and len(list(out.iterdir())) == 7     # made again
+
+
+def test_edit_must_be_first_or_cut(tmp_path):
+    p = tmp_path / "v.yaml"
+    p.write_text("clips:\n  - {name: a, experiment: x.yaml, camera: {kind: tripod}, edit: fade}\n")
+    with pytest.raises(ValueError, match="edit"):
+        mv.load_clips(p)
+    p.write_text("clips:\n  - {name: a, experiment: x.yaml, cameras: [{name: s}, {name: t}], edit: cut}\n")
+    assert mv.load_clips(p)[0]["edit"] == "cut"
+
+
 def test_fill_gaps(tmp_path):
     for k in (0, 1, 4):
         (tmp_path / f"{k:06d}.jpg").write_bytes(bytes([k]))

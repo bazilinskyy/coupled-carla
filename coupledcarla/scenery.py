@@ -181,6 +181,7 @@ GROUND_MESH = {"green": GRASS, "open": PAVING, "closed": CONCRETE, "unpaved": DI
 LAMP_MIN_M = 1.5        # lamps closer than this are one lamp mapped twice
 WATER_LEVEL_PCT = 20     # a water body's flat level: this percentile of the terrain model inside it
 WATER_BIG_TILE_M = 160.0 # water away from the roads: squares this big where they lie wholly on water
+WATER_NEAR_M = 80.0      # a water tile outside the water bodies takes the level of one this close (else lies flat)
 LOWER_MAX, TILE_MIN = 0.3, 10.0    # a ground square sinks at most this under the terrain for a road, else it splits
 SPLIT_SHARE = 0.6     # a BGT tile whose main kind covers less than this of its ground is split in four
 GREEN_LANDUSE = {"grass", "forest", "meadow", "village_green", "recreation_ground", "cemetery", "allotments",
@@ -1513,16 +1514,32 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
             +1.3 m mid-channel over AHN's -0.4 m)."""
             p = Point(x, y)
             for k, poly in enumerate(water_polys):
-                if not poly.contains(p):
-                    continue
-                if k not in water_levels:
-                    x0, y0, x1, y1 = poly.bounds
-                    step = max(5.0, math.sqrt(poly.area / 400.0))
-                    zs = [ground(a, b) for a in np.arange(x0, x1, step) for b in np.arange(y0, y1, step)
-                          if poly.contains(Point(a, b))]
-                    water_levels[k] = float(np.percentile(zs, WATER_LEVEL_PCT)) if zs else ground(x, y)
-                return water_levels[k]
+                if poly.contains(p):
+                    return body_level(k, x, y)
             return None
+
+        def body_level(k, x, y):
+            if k not in water_levels:
+                poly = water_polys[k]
+                x0, y0, x1, y1 = poly.bounds
+                step = max(5.0, math.sqrt(poly.area / 400.0))
+                zs = [ground(a, b) for a in np.arange(x0, x1, step) for b in np.arange(y0, y1, step)
+                      if poly.contains(Point(a, b))]
+                water_levels[k] = float(np.percentile(zs, WATER_LEVEL_PCT)) if zs else ground(x, y)
+            return water_levels[k]
+
+        def loose_water_level(x, y, T):
+            """The level of a water tile outside OSM's water bodies (the BGT's water along their banks, ditches,
+            ponds): the nearest body's level within WATER_NEAR_M, else the lowest terrain at the tile's corners and
+            centre. Tilted to the terrain these stood up to 4.6 m over the river as slanted plates (Hoek van
+            Holland, 24 tiles)."""
+            p = Point(x, y)
+            near = [(poly.distance(p), k) for k, poly in enumerate(water_polys)]
+            near = [(d, k) for d, k in near if d <= WATER_NEAR_M]
+            if near:
+                return body_level(min(near)[1], x, y)
+            h = T / 2
+            return min(ground(x + a, y + b) for a, b in ((0, 0), (-h, -h), (-h, h), (h, -h), (h, h)))
 
         def lay(kind, x, y, T):
             """One square of ground: tilted to the terrain, under the road surface, covered by its mesh. A square
@@ -1535,8 +1552,9 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
             zy = (ground(x, y + T / 2) - ground(x, y - T / 2)) / T if dem is not None else 0.0
             if kind == "water" and dem is not None:      # flat, at its water body's level (the tile's top)
                 wl = water_level(x, y)
-                if wl is not None:
-                    z, zx, zy = wl + 0.5, 0.0, 0.0
+                if wl is None:
+                    wl = loose_water_level(x, y, T)
+                z, zx, zy = wl + 0.5, 0.0, 0.0
             key = (int(x // TILE), int(y // TILE))
             near = [q for i in (-1, 0, 1) for j in (-1, 0, 1) for q in road.get((key[0] + i, key[1] + j), [])
                     if abs(q[0] - x) <= T / 2 + 1 and abs(q[1] - y) <= T / 2 + 1]
@@ -1807,7 +1825,10 @@ class Scenery:
         for it in items:
             if it is None:
                 continue
-            if it[6] == "landmark" and "building" in kinds:
+            if it[6] == "landmark" and "building" in kinds or it[6] == "water" and "water" in kinds:
+                # tall buildings (the skyline) and the water stay loaded all trial: water streamed by cell left
+                # the river beyond radius_m bare (Hoek van Holland 2026-11-30: ships sailed over the grey ground
+                # slab); a few hundred flat tiles
                 self.always.append(it)
             elif it[6] not in kinds:
                 continue

@@ -284,8 +284,10 @@ closed consumer app with nothing reusable; its AIS comes from aisstream.io.)
      package still needs the patch and the street content pack rebuilt with the ship assets.
    - `main` crashed at every trial's start (a local `from . import look` in run_trial shadowed the module used
      earlier); fixed on this branch.
-   - Still open: the rendered look (no GPU was free: the `hoek_van_holland_ships` clip waits for one with
-     `tools/render_when_free.sh`), `ships.visible_m` (CARLA's own view distance has not been measured for 300 m
+   - Rendered on win5090 (2026-11-30; ship meshes and the water patch added to its editor tree): the ships look
+     right; the faults it showed (water beyond 400 m not loaded, slanted water plates along the banks, the shore
+     camera behind the Berghaven pier, only the first camera in the video) are fixed, the render with the fixes is
+     pending. Still open: `ships.visible_m` (CARLA's own view distance has not been measured for 300 m
      ships), and KVLCC2 as a stand-in: a laden VLCC would not use the Nieuwe Waterweg.
 4. Seen from the shore: triggers, navigation lights, sound, `ship_in_view` / `ship_passed` events, the trial viewer.
    Then the ship passenger.
