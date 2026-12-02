@@ -2544,8 +2544,9 @@ meshes, the tanker at her waterline with her reflection. That render showed thre
 [Water on CARLA 1.0](#scenery-on-carla-10-and-on-baked-levels)), and the shore camera stood by the Berghaven, whose
 pier hid the tanker's hull (it now stands on the channel's bank west of it). The clip now cuts between its three
 cameras (shore, dike, air; `edit: cut` in [`tools/make_videos.py`](tools/make_videos.py), 8 s each); before, a film
-clip showed only its first camera. The render with these fixes waits for win5090's desk to be free. Any other server
-gets `shapes`: boxes a beam wide along the hull, a deckhouse and a funnel (CARLA's basic shapes scale only uniformly).
+clip showed only its first camera. Rendered again with the fixes (2026-11-30): the river is reflective across the
+map and the shore camera sees the tanker's whole hull; beyond the map's edge the water stops in 40 m steps and the
+grey ground slab shows (seen from the air). Any other server gets `shapes`: boxes a beam wide along the hull, a deckhouse and a funnel (CARLA's basic shapes scale only uniformly).
 
 Figures are clickable: each opens an interactive version (the ship can be turned round).
 
