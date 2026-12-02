@@ -197,6 +197,24 @@ def test_realism_guard_rejects_an_empty_world_and_bad_exposure():
     assert any("glare" in p for p in look.realism_problems(glare))
 
 
+def test_realism_guard_water_and_carla10_content():
+    """A river with ships is a world (water, tag 23); on CARLA 1.0 coupled-carla's own meshes are tag 0 (CARLA labels
+    by folder), which then count as scenery (Hoek van Holland, 2026-11-30: every camera was rejected)."""
+    h, w = 90, 160
+    tags = np.full((h, w), 11, np.uint8)            # sky ...
+    tags[45:] = 23                                  # ... over a river
+    tags[40:48, 60:150] = 0                         # a ship (our mesh: unlabelled on CARLA 1.0)
+    assert look.semantic_problems(tags) == []
+    shore = np.full((h, w), 11, np.uint8)
+    shore[45:] = 10                                 # terrain under the sky ...
+    shore[20:80, 10:70] = 0                         # ... and our regional lamps, signs and props
+    assert look.semantic_problems(shore)                            # 0.9.16: unlabelled is nothing
+    assert look.semantic_problems(shore, unlabelled_scene=True) == []
+    s = look.tag_shares([tags, shore], top=3)
+    assert list(s) == [11, 23, 10] and abs(sum(look.tag_shares([tags]).values()) - 1.0) < 1e-3
+    assert look.tag_shares([]) == {}
+
+
 def test_semantic_shares_and_cli(tmp_path):
     s = look.semantic_shares(np.array([[3, 9], [11, 14]]))
     assert s == {"scene": 0.75, "fixed": 0.5, "empty": 0.25}

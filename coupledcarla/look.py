@@ -212,10 +212,14 @@ def save_frame(image, path, size=None, quality=90):
 
 # --- realism guard for screenshots and videos (tools/scenery_shots.py, python -m coupledcarla.look FILES) ------
 # A shot of an empty world (white ground to the horizon, no buildings) or a black / blown-out / glaring frame is
-# never shown (Pavlo, 2026-11-15). CARLA 0.9.14+ semantic tags:
-SCENE_TAGS = {3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 26, 28}   # buildings ... vehicles, static
-FIXED_TAGS = {3, 4, 5, 6, 7, 8, 9, 20, 26, 28}       # the same without people and vehicles (an ego car is not a city)
+# never shown (Pavlo, 2026-11-15). CARLA 0.9.14+ semantic tags (the same numbers on CARLA 1.0). Water (23) and rock
+# (29) are a world too: a river with ships was "empty" (Hoek van Holland, 2026-11-30).
+SCENE_TAGS = {3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 23, 26, 28, 29}   # buildings ... vehicles
+FIXED_TAGS = {3, 4, 5, 6, 7, 8, 9, 20, 23, 26, 28, 29}   # the same without people and vehicles (an ego car is no city)
 EMPTY_TAGS = {0, 1, 2, 10, 11, 22, 24, 25}           # unlabelled, roads, sidewalks, terrain, sky, other, ground
+# CARLA labels a mesh by its folder (Tagger::GetLabelByFolderName: /Game/Carla/Static/<Label>/...), so on CARLA 1.0
+# coupled-carla's own content (/Game/CoupledCarla/Street/NL, /Signs, /Ships, the regional props) is tag 0: there
+# unlabelled = our scenery (film.py passes unlabelled_scene for a CARLA 1.0 server)
 LIMITS = {"scene": 0.10, "fixed": 0.05, "empty": 0.80, "dark": 35.0, "bright": 205.0, "white": 0.05, "black": 0.30,
           "glow": 0.06}       # glow: the README's glaring passenger view had 10.8 %, the sunlit red-brick junction
                               # with a blue car on the TU/e campus 3.2 % (at max channel >= 180 they were 16 and 8.7 %:
@@ -223,14 +227,32 @@ LIMITS = {"scene": 0.10, "fixed": 0.05, "empty": 0.80, "dark": 35.0, "bright": 2
 GLOW_MIN = 200      # max channel of a glaring pixel
 
 
-def semantic_shares(tags):
-    """{scene, fixed, empty}: shares of the frame (an H x W array of semantic tags) covered by each group."""
+def semantic_shares(tags, unlabelled_scene=False):
+    """{scene, fixed, empty}: shares of the frame (an H x W array of semantic tags) covered by each group.
+    unlabelled_scene: tag 0 counts as scene and fixed, not empty (CARLA 1.0 with coupled-carla's content)."""
     import numpy as np
     t = np.asarray(tags)
     n = float(t.size) or 1.0
-    return {"scene": float(np.isin(t, list(SCENE_TAGS)).sum()) / n,
-            "fixed": float(np.isin(t, list(FIXED_TAGS)).sum()) / n,
-            "empty": float(np.isin(t, list(EMPTY_TAGS)).sum()) / n}
+    scene, fixed, empty = set(SCENE_TAGS), set(FIXED_TAGS), set(EMPTY_TAGS)
+    if unlabelled_scene:
+        scene, fixed, empty = scene | {0}, fixed | {0}, empty - {0}
+    return {"scene": float(np.isin(t, list(scene)).sum()) / n,
+            "fixed": float(np.isin(t, list(fixed)).sum()) / n,
+            "empty": float(np.isin(t, list(empty)).sum()) / n}
+
+
+def tag_shares(samples, top=8):
+    """{tag: mean share of the frame} over semantic samples (H x W arrays), the top shares, rounded: what a camera's
+    segmentation saw (film.json), to check the guard against."""
+    import numpy as np
+    if not samples:
+        return {}
+    tot = {}
+    for s in samples:
+        v, c = np.unique(np.asarray(s), return_counts=True)
+        for k, m in zip(v.tolist(), c.tolist()):
+            tot[int(k)] = tot.get(int(k), 0.0) + m / float(np.asarray(s).size)
+    return {k: round(x / len(samples), 4) for k, x in sorted(tot.items(), key=lambda kv: -kv[1])[:top]}
 
 
 def image_stats(rgb, tags=None):
@@ -248,11 +270,11 @@ def image_stats(rgb, tags=None):
             "glow": float(glow.mean())}
 
 
-def semantic_problems(tags, limits=None):
+def semantic_problems(tags, limits=None, unlabelled_scene=False):
     """Why the frame shows an empty world, from its semantic tags (H x W, any size): [] when it does not."""
     lim = {**LIMITS, **(limits or {})}
     out = []
-    s = semantic_shares(tags)
+    s = semantic_shares(tags, unlabelled_scene)
     if s["scene"] < lim["scene"]:
         out.append(f"empty world: buildings, trees, poles, signs and vehicles cover {100 * s['scene']:.0f}% "
                    f"of the frame (< {100 * lim['scene']:.0f}%)")

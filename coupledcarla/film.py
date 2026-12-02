@@ -413,9 +413,10 @@ def check_frames(rows, fps, step, n=None):
 
 # -- the cameras on a running trial -----------------------------------------------------------------------------
 
-def realism(rig, n):
+def realism(rig, n, unlabelled_scene=False):
     """The realism guard (look.py) on a film camera: an empty world in most of its semantic samples, or a dark,
-    bright, clipped or glaring frame at 10, 50 and 90 % of the clip. [] when it may be shown."""
+    bright, clipped or glaring frame at 10, 50 and 90 % of the clip. [] when it may be shown. unlabelled_scene: tag 0
+    is coupled-carla's content (CARLA 1.0, look.py)."""
     from PIL import Image
     from . import look
     out = []
@@ -428,7 +429,7 @@ def realism(rig, n):
             all(np.array_equal(np.asarray(t), np.asarray(tags[0])) for t in tags[1:]):
         tags = []
     if tags:
-        empty = [p for p in (look.semantic_problems(t) for t in tags) if p]
+        empty = [p for p in (look.semantic_problems(t, unlabelled_scene=unlabelled_scene) for t in tags) if p]
         if len(empty) > len(tags) / 2:
             out.append(f"{len(empty)} of {len(tags)} semantic samples: {empty[0][0]}")
     for k in sorted({int(n * q) for q in (0.1, 0.5, 0.9)}):
@@ -759,8 +760,10 @@ class Rig:
 class Film:
     """The film cameras of one trial. tick(t, snap) once per tick after the world tick; close() at the end."""
 
-    def __init__(self, fc, world, geo, out, log, actors, step, queue_cmd, drone_world=None, focus=None):
+    def __init__(self, fc, world, geo, out, log, actors, step, queue_cmd, drone_world=None, focus=None,
+                 server_major=0):
         self.fc = spec(fc)
+        self.server_major = int(server_major)     # 1: CARLA 1.0 (the realism guard reads tag 0 as our content)
         self.world, self.geo, self.log, self.step = world, geo, log, float(step)
         self.cmap = world.get_map()
         self.actors = actors                # name -> actor (participant roles, agent ids)
@@ -989,7 +992,9 @@ class Film:
             summary[r.name]["poses"] = len(r.poses)
             self.log(f"film: {r.name} kept {chk['frames']} of {self.n} frames, even {chk['even']}, "
                      f"missing {len(chk['missing'])}")
-            summary[r.name]["realism"] = realism(r, self.n)
+            summary[r.name]["realism"] = realism(r, self.n, unlabelled_scene=self.server_major >= 1)
+            from . import look
+            summary[r.name]["semantic_tags"] = look.tag_shares(r.sem_tags)      # what the guard saw
             if summary[r.name]["realism"]:
                 self.log(f"film: {r.name} REJECTED by the realism guard: {'; '.join(summary[r.name]['realism'])}")
         import json

@@ -619,8 +619,12 @@ motion blur or lens flare, bloom 0.3, and on CARLA 0.9.x a manual exposure from 
 twice the sharpness, a grey road instead of a white one, readable dusk. Three headless stations: real-time factor
 0.94 → 0.82; set `capture: false` or `supersample: 1` for timing-critical runs. `python tools/look_check.py` measures
 camera variants; `python -m coupledcarla.look FRAMES` and the shot tools reject empty worlds (with a
-semantic-segmentation camera: too little building, tree, pole or vehicle in view) and dark, blown-out or glaring
-frames. On CARLA 0.9.16 the roads generated from OpenDRIVE stay plain grey: their meshes cannot be reached by the
+semantic-segmentation camera: too little building, tree, pole, vehicle or water in view) and dark, blown-out or
+glaring frames. CARLA labels a mesh by its folder (`/Game/Carla/Static/<Label>/`), so on CARLA 1.0 coupled-carla's own
+meshes (`/Game/CoupledCarla/...`: Dutch street furniture and signs, regional props, ships) and, on win5090's build, the
+spawned trees come out unlabelled; there unlabelled pixels count as scenery (2026-12-02: the dike shot of the ships
+clip, 35 % unlabelled trees and lamps, was rejected as an empty world). Each film camera writes the shares of the
+labels it saw to `film.json` (`semantic_tags`). On CARLA 0.9.16 the roads generated from OpenDRIVE stay plain grey: their meshes cannot be reached by the
 texture API. SUMO's traffic lights show as signal heads on kerb poles (CARLA's own pole and backboard meshes), one
 per approach, with the lit lamp in SUMO's colour (`simulation.traffic_lights.style: head`; `marker` for the old
 glowing points). On CARLA 1.0 use the `CoupledClean` post-process profile (`coupledcarla/data/postprocess`).
@@ -920,7 +924,10 @@ the patch ignores the userData. Two fixes after the first render (win5090, 2026-
 trial (streamed by cell like the rest of the scenery, the river beyond `radius_m` of the participants was left bare and
 ships sailed over the grey ground slab), and a water tile outside the water bodies (the BGT's water along their banks)
 lies flat at the nearest body's level within 80 m, else at the lowest terrain under it (tilted to the terrain, 24 such
-tiles stood up to 4.6 m above the river as slanted plates).
+tiles stood up to 4.6 m above the river as slanted plates). A water body that reaches the map's edge goes on straight
+out for 1.5 km in 320 m squares (`scenery.water_beyond_edge`; Hoek van Holland: 84 squares), also lowering CARLA's
+terrain under them; it does not follow the real coast beyond the map (at Hoek van Holland it also covers the
+Rozenburg land tongue south of the channel).
 
 **Trees that fit the climate.** A tree's family comes from the city's register (Eindhoven's bomen, NYC's street tree
 census and, since 2026-11-28, Amsterdam's bomen register: 366 trees with species and height class around the Dam,
@@ -2546,8 +2553,11 @@ meshes, the tanker at her waterline with her reflection. That render showed thre
 pier hid the tanker's hull (it now stands on the channel's bank west of it). The clip now cuts between its three
 cameras (shore, dike, air; `edit: cut` in [`tools/make_videos.py`](tools/make_videos.py), 8 s each); before, a film
 clip showed only its first camera. Rendered again with the fixes (2026-11-30): the river is reflective across the
-map and the shore camera sees the tanker's whole hull; beyond the map's edge the water stops in 40 m steps and the
-grey ground slab shows (seen from the air). Any other server gets `shapes`: boxes a beam wide along the hull, a deckhouse and a funnel (CARLA's basic shapes scale only uniformly).
+map and the shore camera sees the tanker's whole hull. Rendered a third time (2026-12-02) with the water carried on
+past the map's edge and the realism guard reading water and CARLA 1.0's unlabelled meshes: from the air the river goes
+on to the horizon's haze, with the grey ground slab left on land beyond the scenery tiles (the Rozenburg land tongue)
+and past the 1.5 km; the guard passes the dike and air cameras and still rejects the shore one, whose sky and grass fill
+80 % of the frame. Any other server gets `shapes`: boxes a beam wide along the hull, a deckhouse and a funnel (CARLA's basic shapes scale only uniformly).
 
 Figures are clickable: each opens an interactive version (the ship can be turned round).
 

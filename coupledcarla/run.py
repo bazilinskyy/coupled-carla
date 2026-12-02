@@ -788,7 +788,7 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             names = {**{p.role: p.actor for p in parts},
                      **{a.id: getattr(a, "vehicle", None) or getattr(a, "walker", None) for a in agents}}
             film = Film(fc, world, geo, out, log, names.get, step, queue, drone_world,
-                        focus=focus_actors)
+                        focus=focus_actors, server_major=compat.server_major(client))
             film.hold(parts)
             if scenery is not None:     # chase cameras keep their boom clear of the scenery's trees (film.py)
                 try:

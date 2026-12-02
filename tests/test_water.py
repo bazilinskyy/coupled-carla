@@ -58,3 +58,20 @@ def test_water_stays_loaded_all_trial(monkeypatch, tmp_path):
     sc.update([SimpleNamespace(x=0.0, y=0.0)])
     sc.update([SimpleNamespace(x=-5000.0, y=0.0)])                    # far from everything: the water stays
     assert ("always",) in sc.loaded and len(sc.loaded[("always",)]) == 2
+
+
+def test_water_goes_on_beyond_the_map_edge():
+    """A water body that reaches the map's edge goes on straight out (scenery.water_beyond_edge); land at the edge
+    does not; nothing inside the map or farther than the reach."""
+    from shapely.geometry import box
+
+    from coupledcarla import scenery
+    river = box(-100.0, 400.0, 1100.0, 600.0)          # crosses the map (0..1000 square) from west to east
+    lake = box(300.0, 100.0, 400.0, 200.0)             # inside, away from the edges
+    sq = scenery.water_beyond_edge([river, lake], 0.0, 0.0, 1000.0, 1000.0, reach=700.0, size=100.0)
+    xs = {round(x) for x, y, k in sq}
+    assert sq and all(k == 0 for _, _, k in sq)                         # only the river, never the lake
+    assert all(400 <= y <= 600 for _, y, _ in sq)                       # straight out: the river's width
+    assert min(xs) == -650 and max(xs) == 1650                          # out to the reach on both sides
+    assert all(x < 0 or x > 1000 for x, _, _ in sq)                     # nothing inside the map
+    assert scenery.water_beyond_edge([lake], 0.0, 0.0, 1000.0, 1000.0) == []
