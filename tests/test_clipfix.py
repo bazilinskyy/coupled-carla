@@ -400,3 +400,28 @@ def test_bikes_are_wider_in_sumo_by_their_side_space():
     w = float(a.split('width="')[1].split('"')[0])
     body = min(clipcheck_sizes()["vehicle.gazelle.omafiets"]["width"], drivers.MAX_WIDTH["bicycle"])
     assert abs(w - (body + 2 * drivers.BIKE_SIDE_M)) < 0.01
+
+
+def test_boom_does_not_pull_in_for_a_vehicle_on_the_line_ahead(monkeypatch):
+    """The boom's look-ahead (0.6 s) casts its ray on today's world: a bus following the taxi into the scramble box
+    lay on it, and the boom pulled in to 0.18 with a jolt the clip QA flagged (2026-12-01). A vehicle there moves on
+    with the target: only what stands still is seen coming."""
+    ns = types.SimpleNamespace
+    monkeypatch.setitem(sys.modules, "carla", ns(Location=lambda x, y, z: ns(x=x, y=y, z=z)))
+    ahead_x = 20.0
+
+    def cast_ray(a, b, label):
+        if abs(a.x - ahead_x) < 1e-6:         # only the look-ahead ray hits it, 3 m from its pivot
+            return [ns(label=label, location=ns(x=a.x - 3.0, y=a.y, z=a.z))]
+        return []
+
+    def run(label):
+        rig = film.Rig.__new__(film.Rig)
+        rig.name, rig.boom, rig.target = "main", 1.0, ns(bounding_box=ns(location=ns(z=0.7), extent=ns(z=0.7)))
+        rig.film = ns(world=ns(cast_ray=lambda a, b: cast_ray(a, b, label)), t=0.0, log=lambda m: None)
+        loc, pos = (0.0, 0.0, 0.0), (-8.5, 0.0, 3.4)
+        for _ in range(25):
+            rig._boom(loc, pos, 0.04, 0.6, ahead=((ahead_x, 0.0, 0.0), (ahead_x - 8.5, 0.0, 3.4)))
+        return rig.boom
+    assert run("CityObjectLabel.Bus") > 0.98                  # a vehicle: no pull-in
+    assert run("CityObjectLabel.Buildings") < 0.6             # a wall coming: in smoothly beforehand

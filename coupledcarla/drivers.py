@@ -57,10 +57,15 @@ MAX_WIDTH = {"bus": 2.55, "passenger": 2.1, "delivery": 2.3, "bicycle": 0.8}
 # SUMO's minGapLat (bodies touched at a 0.45 m SUMO gap: Eindhoven rush hour, buses turning onto -6110).
 BODY_WIDTH = {"vehicle.mitsubishi.fusorosa": 3.18}
 
+# lcMaxSpeedLatStanding: a vehicle that stopped half way over to another lane edges over the rest of the way. The
+# sublane model moves it over gradually, by default not at all while it stands: a van that began a lane change for
+# its route at 1 m/s stopped straddling two lanes for the rest of the clip and the next car drove up beside it
+# through its body (Shibuya scramble clip, 2026-12-01; lcLaneDiscipline did not stop that change: it governs
+# speed-gain changes only)
 CAR = {"accel": 2.6, "decel": 3.4, "emergencyDecel": 8.0, "apparentDecel": 3.4, "tau": 1.2, "minGap": 2.0,
-       "jmIgnoreFoeProb": 0, "impatience": 0}
+       "jmIgnoreFoeProb": 0, "impatience": 0, "lcMaxSpeedLatStanding": 0.3}
 BUS = {"accel": 1.0, "decel": 2.0, "emergencyDecel": 6.0, "apparentDecel": 2.0, "tau": 1.2, "minGap": 2.0,
-       "jmIgnoreFoeProb": 0, "impatience": 0}
+       "jmIgnoreFoeProb": 0, "impatience": 0, "lcMaxSpeedLatStanding": 0.3}
 BIKE = {"accel": 1.0, "decel": 2.5, "emergencyDecel": 5.0, "apparentDecel": 2.5, "tau": 1.0, "minGap": 1.0,
         "jmIgnoreFoeProb": 0, "impatience": 0}
 

@@ -722,7 +722,12 @@ class Rig:
             if ahead is not None:
                 apv = (ahead[0][0], ahead[0][1], ahead[0][2] + self._pivot_up)
                 acam = (ahead[1][0], ahead[1][1], ahead[1][2] + self._raise)
-                soon = hit_share(apv, acam)[0]
+                s_ahead, _, s_veh = hit_share(apv, acam)
+                # only what stands still is seen coming: a vehicle on that line now (the bus following the taxi
+                # into the box) moves on with the target; the boom pulled in to 0.18 for it with a jolt QA flagged
+                # (2026-12-01, twin_shibuya 44-47 s). Vehicles in the way now: the rise above
+                if not s_veh:
+                    soon = s_ahead
         except (RuntimeError, AttributeError):      # an older server without cast_ray: as before
             return pos
         self.boom, self._boom_v = boom_step(self.boom, getattr(self, "_boom_v", 0.0), now, soon, dt, release_s)
