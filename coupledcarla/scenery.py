@@ -182,6 +182,8 @@ LAMP_MIN_M = 1.5        # lamps closer than this are one lamp mapped twice
 WATER_LEVEL_PCT = 20     # a water body's flat level: this percentile of the terrain model inside it
 WATER_BIG_TILE_M = 160.0 # water away from the roads: squares this big where they lie wholly on water
 WATER_NEAR_M = 80.0      # a water tile outside the water bodies takes the level of one this close (else lies flat)
+WATER_REACH_M = 1500.0   # water reaching the map's edge goes on this far beyond it (the sea OSM has no area for)
+WATER_FAR_TILE_M = 320.0 # ... in squares this big
 LOWER_MAX, TILE_MIN = 0.3, 10.0    # a ground square sinks at most this under the terrain for a road, else it splits
 SPLIT_SHARE = 0.6     # a BGT tile whose main kind covers less than this of its ground is split in four
 GREEN_LANDUSE = {"grass", "forest", "meadow", "village_green", "recreation_ground", "cemetery", "allotments",
@@ -588,6 +590,33 @@ class Placer:
             self.prov_of[id(self.items[-1])] = self.prov_of[id(item)]
         k = next((i for i in range(len(self.items) - 2, -1, -1) if self.items[i] is item), None)
         self.bases.append(self.bases[k] if k is not None else None)
+
+
+def water_beyond_edge(polys, x0, y0, x1, y1, reach=WATER_REACH_M, size=WATER_FAR_TILE_M):
+    """[(x, y, k)]: centres of size x size squares beyond the map's box (x0..x1, y0..y1), within reach of it, that
+    carry water body k (polys[k]) on outward: the square's centre lies in it, or the nearest point of the box does
+    (a river or the sea reaching the map's edge goes on straight out). Squares on a grid from (x0, y0), so the first
+    row and column abut the box; those overlapping its far edges are laid under the map's own water tiles. Before,
+    the water stopped in steps at the map's edge and the grey ground slab showed beyond (Hoek van Holland, from
+    the air, 2026-11-30)."""
+    from shapely.geometry import Point
+    out = []
+    nx0, nx1 = math.floor(-reach / size), math.ceil((x1 - x0 + reach) / size)
+    ny0, ny1 = math.floor(-reach / size), math.ceil((y1 - y0 + reach) / size)
+    for i in range(nx0, nx1):
+        for j in range(ny0, ny1):
+            x, y = x0 + (i + 0.5) * size, y0 + (j + 0.5) * size
+            if x0 <= x <= x1 and y0 <= y <= y1:
+                continue
+            ex, ey = min(max(x, x0 + 1.0), x1 - 1.0), min(max(y, y0 + 1.0), y1 - 1.0)
+            if math.hypot(x - ex, y - ey) > reach:
+                continue
+            for p in (Point(x, y), Point(ex, ey)):
+                k = next((k for k, poly in enumerate(polys) if poly.contains(p)), None)
+                if k is not None:
+                    out.append((x, y, k))
+                    break
+    return out
 
 
 def tile_cover(size, T):
@@ -1541,7 +1570,7 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
             h = T / 2
             return min(ground(x + a, y + b) for a, b in ((0, 0), (-h, -h), (-h, h), (h, -h), (h, h)))
 
-        def lay(kind, x, y, T):
+        def lay(kind, x, y, T, level=None):
             """One square of ground: tilted to the terrain, under the road surface, covered by its mesh. A square
             that would have to sink more than LOWER_MAX under the terrain for a road crossing it is split in four
             (down to TILE_MIN): a whole 40 m tile lowered for one low road left pits beside the other roads on it,
@@ -1550,7 +1579,9 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
             z = ground(x, y) - 0.05
             zx = (ground(x + T / 2, y) - ground(x - T / 2, y)) / T if dem is not None else 0.0
             zy = (ground(x, y + T / 2) - ground(x, y - T / 2)) / T if dem is not None else 0.0
-            if kind == "water" and dem is not None:      # flat, at its water body's level (the tile's top)
+            if kind == "water" and level is not None:    # beyond the map's edge: given, a little under the map's own
+                z, zx, zy = level - 0.03 + 0.5, 0.0, 0.0
+            elif kind == "water" and dem is not None:    # flat, at its water body's level (the tile's top)
                 wl = water_level(x, y)
                 if wl is None:
                     wl = loose_water_level(x, y, T)
@@ -1645,10 +1676,22 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
             if extra or big_n:
                 log(f"scenery: water beyond the roads' reach: {big_n} squares of {big:.0f} m and {extra} tiles of "
                     f"{TILE:.0f} m")
-            box_xy = box(mx0 - 200.0, my0 - 200.0, mx1 + 200.0, my1 + 200.0)
+            far = water_beyond_edge(water_polys, mx0, my0, mx1, my1)
+            far_sq = defaultdict(list)
+            for x, y, k in far:
+                lay("water", x, y, WATER_FAR_TILE_M, level=body_level(k, x, y))
+                h = WATER_FAR_TILE_M / 2
+                far_sq[k].append(box(x - h, y - h, x + h, y + h))
+            if far:
+                log(f"scenery: water on beyond the map's edge: {len(far)} squares of {WATER_FAR_TILE_M:.0f} m, up to "
+                    f"{WATER_REACH_M:.0f} m out")
+            reach = WATER_REACH_M + WATER_FAR_TILE_M
+            box_xy = box(mx0 - reach, my0 - reach, mx1 + reach, my1 + reach)
             for k, poly in enumerate(water_polys):
                 if k not in water_levels:
                     continue
+                if far_sq.get(k):       # the terrain is lowered under the water beyond the edge too (the patch)
+                    poly = unary_union([poly] + far_sq[k])
                 part = poly.intersection(box_xy).simplify(1.0)
                 rings = []
                 for g in getattr(part, "geoms", [part]):
