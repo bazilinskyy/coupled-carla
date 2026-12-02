@@ -521,7 +521,8 @@ COORD_M = 200.0             # a light whose streams reach a scramble junction (o
                             # other light between, is coordinated
 COORD_STEP_S = 0.5          # the offsets tried and the time grid of the scoring
 COORD_SPEED = 0.8           # platoons travel at this share of the lanes' speed limit ...
-COORD_START_S = 2.0         # ... after this start-up time
+COORD_START_S = 2.0
+COORD_MIN_SHARE = 0.9   # a coordinated light keeps at least this share of its own cycle (capacity)         # ... after this start-up time
 
 
 def rescale(prog, total):
@@ -590,8 +591,8 @@ def coordinate(progs, n_scr, net, log=print):
     """The lights around each scramble junction in step with it (Shibuya 2026-11-30: the light 70 m before the
     scramble ran a 78 s cycle beside its 131.5 s, so a car it let go met the scramble's red or its walk at random).
     A controller of progs[n_scr:] with a stream that reaches a scramble controller's stop line within COORD_M (in)
-    or that a scramble stream reaches (out) gets the scramble's cycle divided by 1, 2 or 3 (the one nearest its own
-    that fits its fixed phases and 5 s greens) and the offset that lets the most of those streams through on green:
+    or that a scramble stream reaches (out) gets the scramble's cycle divided by 1, 2 or 3 (the shortest of those that
+    fit its fixed phases and 5 s greens and keep COORD_MIN_SHARE of its own cycle, else the longest) and the offset that lets the most of those streams through on green:
     in, a platoon its green lets go meets the scramble's green; out, a platoon the scramble lets go meets its green
     (a queue at its red backs up into the box); travel at COORD_SPEED of the speed limit after COORD_START_S.
     Changes progs in place; returns how many were coordinated."""
@@ -625,7 +626,11 @@ def coordinate(progs, n_scr, net, log=print):
             options = [q for q in (rescale(P, C / div) for div in (1, 2, 3)) if q is not None]
             if not options:
                 continue
-            Q = min(options, key=lambda q: abs(q["cycle"] - own))
+            # the shortest that keeps COORD_MIN_SHARE of its own cycle (else its longest): a cycle cut from 88.5 to
+            # 60 s left a stream out of the scramble 8.6 s of green a minute, its queue filled the exit and the box
+            # guard held the scramble's own green traffic (2026-12-01, Shibuya tls1479)
+            keep = [q for q in options if q["cycle"] >= COORD_MIN_SHARE * own]
+            Q = min(keep, key=lambda q: q["cycle"]) if keep else max(options, key=lambda q: q["cycle"])
             T, st = Q["cycle"], COORD_STEP_S
             pg = {k: _green_at(Q, k) for k in {p[1] for p in pairs}}
             nC, nT = len(next(iter(sg.values()))), len(next(iter(pg.values())))
@@ -804,9 +809,10 @@ def prepare(map_dir, net_file, work, log=print, cfg=None):
     return None, "scramble.add.xml"
 
 
-SCRAMBLE_VERSION = 4       # 2: signalised two-edge nodes in the crossing join its controller (2026-11-29)
+SCRAMBLE_VERSION = 5       # 2: signalised two-edge nodes in the crossing join its controller (2026-11-29)
                            # 3: strict stages, inner-clear, box-clear before the all-pedestrian phase (2026-11-29)
                            # 4: the lights around a scramble junction in step with it (coordinate, 2026-12-01)
+                           # 5: ... keeping at least COORD_MIN_SHARE of their own cycle (2026-12-01)
 
 
 def _keep_sumo_lights(net, skip_nodes):

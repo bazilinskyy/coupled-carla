@@ -103,6 +103,13 @@ def first_conflict(pose, yaw_rate_deg, walkers, path=None):
 GRID_M = 20.0
 
 
+def unplaced(loc):
+    """A walker CARLA reports at exactly the world origin (0, 0, 0): spawned, but its transform never took (2026-12-01,
+    Shibuya: a bus-stop waiter of the living city stood there all trial). On a twin the origin is the map's centre
+    (Shibuya: inside the scramble box, under the road), so it held the cars driving over it for minutes."""
+    return abs(loc.x) < 1e-3 and abs(loc.y) < 1e-3 and abs(getattr(loc, "z", 1.0)) < 1e-3
+
+
 def near_walkers(grid, x, y, reach):
     """The walkers of grid {(cell x, cell y): [(x, y, vx, vy)]} (GRID_M cells) within reach m of (x, y)."""
     r2, n = reach * reach, int(reach // GRID_M) + 1
@@ -150,6 +157,8 @@ class SumoYield:
             try:
                 loc, vel = w.get_location(), w.get_velocity()
             except RuntimeError:
+                continue
+            if unplaced(loc):
                 continue
             wl.append((loc.x, loc.y, vel.x, vel.y))
         poses = getattr(sync, "poses", {})

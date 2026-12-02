@@ -519,7 +519,9 @@ clips:
           route: [[35.659438, 139.700986], [35.659416, 139.700860], [35.659501, 139.700084]]
     hold:
       driver: 20
-    start_s: 24
+    # 2026-12-01, SUMO's net with the left-hand lanes where the OpenDRIVE has them (13 links, three stages, 120 s
+    # cycle; the eastern approach's green 40-60 s): at the stop line from 28 s, in the box 44.6-49.9 s (no-render check)
+    start_s: 30
     duration_s: 25
     qa: {max_still_share: 0.6}
     camera: {kind: follow, target: driver, offset: [-8.5, 0, 3.4], look_ahead_m: 12, look_up_m: 1.5, smooth_s: 0.8}
@@ -537,10 +539,10 @@ clips:
     # midday at the place (JST): without a time the sun stayed where the level left it, low and orange (2026-11-29)
     time: "2026-09-22 12:30"
     set: {simulation: {camera_profile: CoupledReal}, traffic: {seed: 43}}
-    # the all-pedestrian phase after the strict stages and the box-clear (2026-11-29, net with cycle tracks):
-    # box-clear 76.5-84.5 s, the walk 86.5-121.5 s of the 131.5 s cycle; the window shows the box empty, the wave
-    # from 86.5 s and 20 s of crossing
-    start_s: 81
+    # the all-pedestrian phase after the strict stages and the box-clear (2026-12-01, SUMO's net with the left-hand
+    # lanes where the OpenDRIVE has them: 13 links, three stages, a 120 s cycle): box-clear 64-73 s, the walk 75-120 s;
+    # the window shows the box empty, the wave from 75 s and 20 s of crossing (before, 131.5 s cycle: start 81)
+    start_s: 70
     duration_s: 25
     # from the south-west round to the south (165-210 deg): further round, from ~228 deg, a crown in front of the
     # camera hid the middle of the crossing (refilm46, 2026-11-29)

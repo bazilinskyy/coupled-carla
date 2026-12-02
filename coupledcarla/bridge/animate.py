@@ -298,6 +298,7 @@ class Trailer:
     def __init__(self):
         self.rx = self.ry = None
         self.anchor = None          # where the front was when the direction of travel was last measured
+        self.prev = None            # the front at the last step
 
     def _start(self, fx, fy, yaw_deg, d):
         h = math.radians(yaw_deg)
@@ -325,6 +326,15 @@ class Trailer:
             elif speed > TRAILER_TRUST_MPS and abs(wrap_deg(body - sumo_yaw)) > TRAILER_TURNED_DEG and \
                     (travel is None or abs(wrap_deg(sumo_yaw - travel)) < 90.0):
                 self.rx = None          # dragged round while standing (SUMO shuffled the front sideways)
+            elif self.prev is not None and abs(wrap_deg(body - sumo_yaw)) < 90.0:
+                b = math.radians(body)
+                px, py = fx - self.prev[0], fy - self.prev[1]
+                if abs(-px * math.sin(b) + py * math.cos(b)) > TRAILER_HOP_M:
+                    # SUMO changed lanes in one step (the front hopped sideways): the body dragged after it stood
+                    # 33 deg off its lane between the two lanes, across the next car, as long as it waited (a van
+                    # crawling at 0.75 m/s, Shibuya scramble clip 2026-12-01): the body starts again on the new lane
+                    self.rx = None
+        self.prev = front
         if self.rx is None:
             self._start(fx, fy, sumo_yaw if travel is None or abs(wrap_deg(sumo_yaw - travel)) < 90.0 else travel, d)
         dx, dy = fx - self.rx, fy - self.ry
@@ -340,6 +350,7 @@ TRAILER_TURNED_DEG = 45.0
 TRAILER_ONLY_M = 7.0      # longer vehicles keep SUMO's pose (PathSmoother)
 TRAILER_TRUST_MPS = 2.0
 TRAILER_JUMP_M = 2.0   # the front moved this much farther than the body's length allows: start again
+TRAILER_HOP_M = 1.0    # the front moved this far sideways in one step (a lane change in SUMO): start again
 
 
 class LaneShapes:

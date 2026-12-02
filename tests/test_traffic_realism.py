@@ -72,6 +72,23 @@ def test_trailer_cuts_inside_a_turn():
     assert r < 9.5
 
 
+def test_trailer_straightens_after_a_lane_change_hop_while_crawling():
+    """SUMO changes lanes in one step: a van crawling to a stop at 0.75 m/s hopped 3.25 m sideways and its dragged
+    body stood 33 deg off the lane between the two lanes, across the next car, for the rest of the clip (Shibuya
+    scramble 2026-12-01). The body starts again on the new lane along SUMO's heading."""
+    tr = animate.Trailer()
+    for i in range(40):                                  # crawling east along y = 0
+        tr.step((0.03 * i, 0.0), 0.0, 5.9, speed=0.75)
+    for _ in range(50):                                  # hopped onto the next lane (y = 3.25), standing
+        x, y, yaw = tr.step((1.2, 3.25), 0.0, 5.9, speed=0.0)
+    assert abs(yaw) < 1.0 and abs(y - 3.25) < 0.05
+    tr2 = animate.Trailer()                              # a slow bend still drags the body as before
+    for i in range(60):
+        a = i / 59.0 * math.pi / 4
+        tr2.step((8.0 * math.sin(a), 8.0 - 8.0 * math.cos(a)), 0.0, 5.9, speed=0.75)
+    assert tr2.rx is not None
+
+
 def test_fillet_and_bezier_have_no_kinks():
     sh = [(0.0, 0.0), (20.0, 0.0), (20.0, 20.0)]
     f = netsmooth.fillet(sh)
