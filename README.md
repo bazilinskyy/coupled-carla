@@ -257,6 +257,7 @@ participant hears (`--record-audio`), outside cameras what can be heard where th
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/chernihiv_avenue.mp4"><img src="docs/img/videos/chernihiv_avenue.jpg" alt="Down prospekt Myru, Chernihiv"></a><br>🇺🇦&nbsp;<b>Down prospekt Myru, Chernihiv</b><br><sub>Chernihiv, Ukraine (made with the map maker) · driver (autopilot), chase camera · 20 s, 22.0 MB<br>a map made by typing "Chernihiv" into the map maker; prospekt Myru towards the centre, a bus stopping, people boarding</sub></td>
 </tr>
 <tr>
+<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/hoek_van_holland_ships.mp4"><img src="docs/img/videos/hoek_van_holland_ships.jpg" alt="A tanker passes Hoek van Holland"></a><br>🇳🇱&nbsp;<b>A tanker passes Hoek van Holland</b><br><sub>Nieuwe Waterweg, Netherlands, CARLA 1.0 · tripod cameras on the shore, the dike and in the air · 24 s, 8.0 MB<br>a KVLCC2 tanker inbound and a KCS container ship outbound, sailed by the ship model in an ebb current (<a href="#ships">Ships</a>)</sub></td>
 <td width="50%" valign="top"></td>
 </tr>
 </table>
