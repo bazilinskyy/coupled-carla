@@ -11,3 +11,6 @@ twins/
 # this machine's settings and API keys (copied from default.config / default.secret)
 /config
 /secret
+
+# AIS recordings and replays made from them (tools/ais_record.py, tools/ais_tracks.py): they stay out of git
+ais/

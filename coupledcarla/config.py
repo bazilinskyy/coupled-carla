@@ -426,6 +426,10 @@ DEFAULTS = {
         "fleet": [],                 # {id, hull (kvlcc2), route: [[lat, lon], ...], speed_kn (default the hull's
                                      # service speed), start_s, advance_s (already under way: sailed this long
                                      # before the trial starts), at_end: stop | loop | remove}
+                                     # or track: [[t_s, lat, lon, heading_deg, sog_kn], ...] (a replayed AIS
+                                     # track, no route; tools/ais_tracks.py)
+        "fleet_file": None,          # a YAML file whose ships.fleet is added to fleet (a replay from the AIS
+                                     # recording, which stays out of git), relative to the current folder
         "visual": "auto",            # auto | mesh (tools/ship_mesh.py in the content pack) | shapes | none
         "water_z": "auto",           # the waterline's CARLA height: auto = the Water surface under the ship
         "environment": {             # uniform for the whole map

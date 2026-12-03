@@ -14,6 +14,11 @@ Looks (`ships.visual`):
   is possible, so the boxes are a beam wide and reach below the water), the deckhouse as a box and the funnel as a
   cylinder, moved as one.
 - `auto`: mesh if the server has it, else shapes. `none`: no actors (logs only).
+
+Replay (`track` instead of `route`): a real ship's recorded AIS track, [[t_s, lat, lon, heading_deg, sog_kn], ...]
+with t_s in trial time, played as it happened (TrackPlayer: positions interpolated between the fixes, the heading
+from AIS or else from the motion), no model; tools/ais_tracks.py writes such entries from the AIS recording. The ship
+appears at its first fix and at its last does what `at_end` says (stop: stays; remove: goes).
 """
 import csv
 import json
@@ -26,7 +31,7 @@ from . import shipmodel as sm
 MESH_PATH = "/Game/CoupledCarla/Ships/SM_CCShip_{0}.SM_CCShip_{0}"
 CUBE = "/Engine/BasicShapes/Cube.Cube"
 CYLINDER = "/Engine/BasicShapes/Cylinder.Cylinder"
-SHIP_KEYS = {"id", "hull", "route", "speed_kn", "start_s", "advance_s", "at_end"}
+SHIP_KEYS = {"id", "hull", "route", "speed_kn", "start_s", "advance_s", "at_end", "track", "mmsi", "name"}
 ENV_KEYS = {"current_mps", "current_to_deg", "wind_mps", "wind_from_deg", "wave_hs", "wave_tp", "wave_from_deg"}
 AT_END = {"stop", "loop", "remove"}
 ESTIMATE_KEYS = {"name", "lpp", "beam", "draught", "cb", "service_speed_kn", "d_prop", "a_rudder", "h_rudder", "x_g",
@@ -201,6 +206,109 @@ def spawn_visual(world, mode, hull, at, yaw_deg, role, log=print):
 
 # -- the ships ---------------------------------------------------------------------------------------------------
 
+class _TrackPilot:
+    """What the run loop reads of an autopilot: done once the track has ended; index of the next fix."""
+
+    def __init__(self):
+        self.done, self.index = False, 0
+
+
+class TrackPlayer:
+    """A recorded track played back in the model's earth frame (x north, y east, metres), with the attributes of a
+    shipmodel.Ship that ShipWorld reads (pose, speeds, course, the controls at rest). fixes: [(t, north, east,
+    heading rad or None, sog m/s or None), ...] sorted by t; the player's clock starts at the first fix."""
+
+    def __init__(self, fixes):
+        if len(fixes) < 2:
+            raise ValueError("a track needs at least two fixes")
+        self.fixes = fixes
+        self.t = fixes[0][0]
+        self.x, self.y = fixes[0][1], fixes[0][2]
+        self.psi = self._heading(0, 0.0)
+        self.vn = self.ve = 0.0
+        self.u = self.vm = self.r = self.delta = self.n = self.rudder_cmd = 0.0
+        self.wave_force = (0.0, 0.0, 0.0)
+        self.autopilot = _TrackPilot()
+        self._k = 0
+
+    def _course(self, k):
+        (t0, n0, e0, *_), (t1, n1, e1, *_) = self.fixes[k], self.fixes[k + 1]
+        return math.atan2(e1 - e0, n1 - n0) if math.hypot(e1 - e0, n1 - n0) > 0.5 else None
+
+    def _heading(self, k, f):
+        h0, h1 = self.fixes[k][3], self.fixes[min(k + 1, len(self.fixes) - 1)][3]
+        if h0 is None or h1 is None:
+            c = self._course(min(k, len(self.fixes) - 2))
+            return c if c is not None else getattr(self, "psi", 0.0)
+        d = (h1 - h0 + math.pi) % (2 * math.pi) - math.pi          # the short way round
+        return h0 + f * d
+
+    def step(self, dt):
+        self.t += dt
+        fx = self.fixes
+        while self._k < len(fx) - 2 and self.t >= fx[self._k + 1][0]:
+            self._k += 1
+        k = self._k
+        (t0, n0, e0, *_), (t1, n1, e1, *_) = fx[k], fx[k + 1]
+        if self.t >= fx[-1][0]:
+            self.autopilot.done = True
+            f, (n, e) = 1.0, (fx[-1][1], fx[-1][2])
+        else:
+            f = min(1.0, max(0.0, (self.t - t0) / max(t1 - t0, 1e-6)))
+            n, e = n0 + f * (n1 - n0), e0 + f * (e1 - e0)
+        if dt > 0:
+            self.vn, self.ve = (n - self.x) / dt, (e - self.y) / dt
+        self.x, self.y = n, e
+        self.psi = self._heading(k, f)
+        self.autopilot.index = k + 1
+        c, s = math.cos(self.psi), math.sin(self.psi)
+        self.u, self.vm = self.vn * c + self.ve * s, -self.vn * s + self.ve * c
+
+    def velocity_ne(self):
+        return self.vn, self.ve
+
+    @property
+    def speed(self):
+        return math.hypot(self.u, self.vm)
+
+    @property
+    def speed_over_ground(self):
+        return math.hypot(self.vn, self.ve)
+
+    @property
+    def course(self):
+        return math.atan2(self.ve, self.vn) if self.speed_over_ground > 0.05 else self.psi
+
+    def order_speed(self, kn):          # a replayed ship cannot be ordered: it does what it did
+        pass
+
+
+def fleet_of(cfg):
+    """The trial's ships: `fleet` plus the `ships.fleet` of `fleet_file` (a YAML file, relative to the current folder,
+    e.g. tools/ais_tracks.py's replay of the AIS recording, which stays out of git)."""
+    fleet = list(cfg.get("fleet") or [])
+    path = cfg.get("fleet_file")
+    if path:
+        import yaml
+        doc = yaml.safe_load(Path(path).expanduser().read_text()) or {}
+        fleet += list(((doc.get("ships") or {}).get("fleet")) or doc.get("fleet") or [])
+    return fleet
+
+
+def track_fixes(geo, track):
+    """[[t_s, lat, lon, heading_deg, sog_kn], ...] -> TrackPlayer fixes in the model's earth frame."""
+    out = []
+    for row in sorted(track, key=lambda r: float(r[0])):
+        t, lat, lon = float(row[0]), float(row[1]), float(row[2])
+        hdg = row[3] if len(row) > 3 else None
+        sog = row[4] if len(row) > 4 else None
+        x, y = geo.to_carla(lat, lon)
+        n, e = earth_from_carla(x, y)
+        out.append((t, n, e, None if hdg is None or not 0 <= float(hdg) < 360 else math.radians(float(hdg)),
+                    None if sog is None else float(sog) * sm.KNOT))
+    return out
+
+
 class AIShip:
     def __init__(self, spec, hull, route, ship, z):
         self.spec, self.hull, self.route, self.ship, self.z = spec, hull, route, ship, z
@@ -311,13 +419,15 @@ class ShipWorld:
         t0 = time.time()
         self.env = self.environment()
         pts = []
-        for spec in self.cfg.get("fleet") or []:
+        fleet = fleet_of(self.cfg)
+        for spec in fleet:
             try:
-                pts += [(e, -n) for n, e in route_points(self.geo, spec.get("route") or [])]
+                pts += [(e, -n) for n, e in route_points(self.geo, spec.get("route") or
+                                                         [r[1:3] for r in (spec.get("track") or [])[::10]])]
             except (TypeError, ValueError, IndexError):
                 pass
         self.level = self.water_level(pts)
-        for spec in self.cfg.get("fleet") or []:
+        for spec in fleet:
             try:
                 self._add(spec)
             except Exception as err:  # noqa: BLE001 - one bad ship must not stop the trial
@@ -334,6 +444,15 @@ class ShipWorld:
 
     def _add(self, spec):
         hull = hull_of(spec)
+        if spec.get("track"):                     # a replayed AIS track: no model, no route
+            player = TrackPlayer(track_fixes(self.geo, spec["track"]))
+            s = AIShip({**spec, "start_s": player.fixes[0][0],
+                        "speed_kn": (spec.get("speed_kn") or hull.service_speed_kn)},
+                       hull, [(f[1], f[2]) for f in player.fixes], player, self.level)
+            if hull.name not in self.modes:
+                self.modes[hull.name] = available_mode(self.world, self.cfg.get("visual", "auto"), hull.name, self.log)
+            self.ships.append(s)
+            return
         route = route_points(self.geo, spec["route"])
         if len(route) < 2:
             raise ValueError("a route needs at least two points")
@@ -394,6 +513,12 @@ class ShipWorld:
             sh.x, sh.y, sh.psi = n0, e0, math.atan2(e1 - e0, n1 - n0)
             sh.u, sh.vm, sh.r, sh.delta, sh.rudder_cmd = s.speed_kn * sm.KNOT, 0.0, 0.0, 0.0, 0.0
             sh.autopilot = sm.Autopilot(waypoints=s.route[1:], reach_m=0.5 * s.hull.lpp)
+        elif isinstance(s.ship, TrackPlayer):     # a replayed ship: stays at her last fix, or goes
+            if s.at_end == "remove":
+                s.visual.destroy(self.carla, self.client)
+                s.state = "removed"
+            else:
+                s.state = "stopping"
         elif s.at_end == "remove":
             s.visual.destroy(self.carla, self.client)
             s.state = "removed"
@@ -474,7 +599,13 @@ def check_config(tc, where, error, warn, points):
         error(f"{w} visual", f"{cfg.get('visual')!r} is not auto, mesh, shapes or none")
     for k in set(cfg.get("environment") or {}) - ENV_KEYS:
         error(f"{w} environment", f"unknown key {k!r} ({', '.join(sorted(ENV_KEYS))})")
-    for i, spec in enumerate(cfg.get("fleet") or []):
+    fleet = list(cfg.get("fleet") or [])
+    if cfg.get("fleet_file"):
+        try:
+            fleet = fleet_of(cfg)
+        except (OSError, ValueError) as err:
+            warn(f"{w} fleet_file", f"cannot read {cfg['fleet_file']} ({err}); make it with tools/ais_tracks.py")
+    for i, spec in enumerate(fleet):
         ws = f"{w} fleet[{i}]"
         if not isinstance(spec, dict):
             error(ws, "needs a mapping")
@@ -498,7 +629,17 @@ def check_config(tc, where, error, warn, points):
             except ValueError as err:
                 error(f"{ws} hull", str(err))
         route = spec.get("route") or []
-        if len(route) < 2:
+        track = spec.get("track") or []
+        if track:
+            if route:
+                error(ws, "a route or a track, not both")
+            if len(track) < 2 or any(not isinstance(r, (list, tuple)) or len(r) < 3 for r in track):
+                error(f"{ws} track", "needs at least two [t_s, lat, lon(, heading_deg, sog_kn)] fixes")
+            elif any(float(b[0]) < float(a[0]) for a, b in zip(track, track[1:])):
+                error(f"{ws} track", "fixes must be in time order")
+            if spec.get("at_end", "stop") == "loop":
+                error(f"{ws} at_end", "a replayed track cannot loop (stop or remove)")
+        elif len(route) < 2:
             error(f"{ws} route", "needs at least two [lat, lon] points")
         else:
             points(f"{ws} route", route, "any")     # on water: only the map box is checked

@@ -2664,6 +2664,25 @@ pip install websockets
 python tools/ais_record.py --bbox 51.955 4.06 51.995 4.19 --out ais/hoek_van_holland --days 7
 ```
 
+**Replaying real ships.** A fleet entry can carry a `track` instead of a `route`: a ship's recorded AIS positions,
+`[[t_s, lat, lon, heading_deg, sog_kn], ...]` in trial time, which [`ships.py`](coupledcarla/ships.py) plays back as
+it happened (`TrackPlayer`: positions interpolated between the fixes, the AIS heading or else the course, no model;
+the ship appears at her first fix and stays or leaves at her last). [`tools/ais_tracks.py`](tools/ais_tracks.py) turns
+a time window of the recording into such a fleet: every ship that moved, with a look picked from its AIS type and
+length; fixes on land (with a port tile's water layer) and impossible jumps are dropped, and a track is split where the
+feed leaves a gap of more than two minutes, so that no ship crosses a quay on a straight line. The anonymous feed is
+thinned (a moving ship every 30-60 s), so tracks are coarse. The tracks stay out of git: an experiment points at them
+with `ships.fleet_file` ([`experiments/hoek_van_holland_replay.yaml`](experiments/hoek_van_holland_replay.yaml)).
+Between 08:00 and 09:00 UTC on 3 December 2026, 32 moving ships in the Maasmond tile: feeders and cargo ships, tugs
+and the boatmen's launches, two large ro-ro ships.
+
+[![An hour of real ship tracks at the port entrance, drawn over the aerial photo and coloured by their look in the replay](docs/img/ais_replay.png)](https://htmlpreview.github.io/?https://github.com/bazilinskyy/coupled-carla/blob/main/docs/img/ais_replay.html)
+
+```bash
+python tools/ais_tracks.py ais/hoek_van_holland --start 2026-12-03T08:00:00Z --minutes 60 --bbox 51.94 4.02 52.00 4.16 \
+    --water ~/port-twin/maasmond/water_5m.npz --out ais/hoek_van_holland_replay.yaml --figure docs/img/ais_replay --tile ~/port-twin/maasmond
+```
+
 ### A twin of the port of Rotterdam (planning)
 
 The next step is a 1:1 twin of the port of Rotterdam, from the North Sea to the city: the Maasmond, the Nieuwe

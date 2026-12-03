@@ -196,6 +196,17 @@ bearing); `tools/port_mesh.py` draws a banded tower (10 m, scaled per structure)
 colour, their placements in `port_meshes.json` (lights at their heights; lights without a height on the top) and
 `docs/img/port_lights.png`.
 
+## Ships: the AIS replay (2026-12-03)
+
+`tools/ais_tracks.py` turns a window of the recording into a replay fleet (`track` entries, played by
+`ships.py`'s `TrackPlayer`); `experiments/hoek_van_holland_replay.yaml` reads it through `ships.fleet_file` (the tracks
+stay out of git, in `ais/`). Learned from the first day: the anonymous feed is thinned (a moving ship every 30-60 s,
+moored ones every few minutes), so a ship needs 3 fixes in the window, a gap of more than 120 s splits its track
+(straight chords through longer gaps cut across quays), and fixes without navigable water within 30 m (the water
+layer) are dropped. 08:00-09:00 UTC on 3 December: 32 moving ships in the tile (`docs/img/ais_replay.png`). The looks
+come from the AIS type and length; there is no small tanker or bulker mesh yet (a 135 m tanker looks like the feeder).
+Next: a replay clip on win5090; the traffic generator from the week's statistics after 9 December.
+
 ## Open questions (for Shadab and Pavlo)
 
 - Pipeline: the city twin has no water step (checked 2026-12-03: AHN's water cells are filled from their neighbours);
