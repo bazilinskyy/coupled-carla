@@ -283,6 +283,12 @@ class TrackPlayer:
         pass
 
 
+def has_ships(tc):
+    """Whether a trial sails ships: a `fleet` or a `fleet_file` (run.py starts ShipWorld on this)."""
+    cfg = tc.get("ships") or {}
+    return bool(cfg.get("fleet") or cfg.get("fleet_file"))
+
+
 def fleet_of(cfg):
     """The trial's ships: `fleet` plus the `ships.fleet` of `fleet_file` (a YAML file, relative to the current folder,
     e.g. tools/ais_tracks.py's replay of the AIS recording, which stays out of git)."""

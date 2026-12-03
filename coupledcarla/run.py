@@ -32,7 +32,7 @@ from .bridge.synchronization import BridgeHelper, CarlaSimulation, SimulationSyn
 from .coupling import ControlServer
 from .display import View
 from .drones import DroneView, DroneWorld
-from .ships import ShipWorld
+from .ships import ShipWorld, has_ships as ships_has
 from .geo import Geo, ground, heading_to_yaw, nearest_waypoint
 from .logger import TrialLogger
 from .routing import SafeGlobalRoutePlanner
@@ -551,7 +551,7 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
         # drones: participants of kind drone and the AI drones of `drones.missions` (drones.py)
         if any(p.kind == "drone" for p in parts) or (tc.get("drones") or {}).get("missions"):
             drone_world = DroneWorld(world, client, geo, tc, mdir, out, log, side.debug)
-        if (tc.get("ships") or {}).get("fleet"):      # AI ships (ships.py)
+        if ships_has(tc):                             # AI ships (ships.py): a fleet or a fleet_file
             ship_world = ShipWorld(world, client, geo, tc, mdir, out, log)
 
         def watch_collisions(actor, role):
