@@ -12,8 +12,9 @@ faster than 40 kn between fixes is dropped (a bad position), and with --water (a
 navigable water within 30 m; a gap of more than 120 s splits a track into pieces (each its own fleet entry: the ship
 leaves and comes back rather than crossing land on a straight chord). Its look (`hull`) is the preset nearest its type and
 length: passenger ships the ro-pax ferry (or the cruise ship from 250 m), tugs, pilot boats and port tenders the
-tug, inland-sized ships (under 135 m and 12 m wide) the barge, the rest by length: feeder (to 180 m), KCS (to 280 m),
-KVLCC2. There is no small tanker or bulker mesh yet, so a 135 m tanker looks like the feeder. Credits: every event
+tug, inland-sized ships (under 135 m and 12 m wide) the barge, tankers under 250 m the product tanker, the rest by
+length: feeder (to 180 m), KCS (to 280 m), KVLCC2. There is no bulker mesh yet: bulk carriers look like the feeder
+or KCS by length. Credits: every event
 carries its source and licence (aisstream.io, AISHub, volunteer receivers via Open Waters); a figure or video made
 from a replay credits them.
 """
@@ -63,6 +64,8 @@ def pick_hull(ship_type, length, beam):
         return "tug"
     if 0 < length < 135 and 0 < beam < 12:
         return "barge"
+    if 80 <= t <= 89 and length < 250:
+        return "tanker"
     if length <= 180:
         return "feeder"
     if length <= 280:

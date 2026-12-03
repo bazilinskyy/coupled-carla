@@ -5,7 +5,7 @@
         -script="<repo>/tools/ue_ship_assets.py --src /tmp/ships" -unattended -nosplash -nullrhi -nosound
 
 Writes /Game/CoupledCarla/Ships:
-  SM_CCShip_<Hull>          the ships (KVLCC2, KCS, ROPAX, BARGE, TUG, FEEDER, CRUISE), no collision, for ships.py's `mesh` look (static.prop.mesh + mass)
+  SM_CCShip_<Hull>          the ships (KVLCC2, KCS, ROPAX, BARGE, TUG, FEEDER, CRUISE, TANKER), no collision, for ships.py's `mesh` look (static.prop.mesh + mass)
   M_CCShip_Lit, M_CCShip_Light and MI_CCShip_* instances: antifouling, boot-top, topsides, deck, accommodation,
       glass, funnel, masts, rudder, propeller, white topsides, hatch covers (lit), and the navigation lights (emissive: red, green, white)
 Prints the imported mesh's bounds so the axes can be checked (x forward, y right, z up in Unreal, origin amidships
@@ -22,7 +22,7 @@ import unreal
 DEST = "/Game/CoupledCarla/Ships"
 EAL = unreal.EditorAssetLibrary
 MEL = unreal.MaterialEditingLibrary
-HULLS = ("KVLCC2", "KCS", "ROPAX", "BARGE", "TUG", "FEEDER", "CRUISE")
+HULLS = ("KVLCC2", "KCS", "ROPAX", "BARGE", "TUG", "FEEDER", "CRUISE", "TANKER")
 # linear base colours (the preview's sRGB colours of tools/ship_mesh.py, squared about)
 LIT = {
     "Antifouling": ((0.30, 0.025, 0.015), 0.7, 0.0), "Boottop": ((0.010, 0.010, 0.012), 0.6, 0.0),

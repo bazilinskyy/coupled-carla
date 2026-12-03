@@ -360,11 +360,14 @@ TUG = _generic("TUG", 30.0, 12.5, 4.5, 0.50, 12.0, 2.8, 6.0, 5.8, 8.0, 0.40, 9.0
                "a generic harbour tug (32 x 12.5 m), its azimuth thrusters as one screw and rudder")
 FEEDER = _generic("FEEDER", 140.0, 22.5, 8.2, 0.68, 18.0, 5.2, 22.0, 11.5, 8.0, 0.80, 20.0, "container_loaded", -5.0,
                   150.0, "a generic container feeder (150 m, about 1,000 TEU), three tiers on deck")
+TANKER = _generic("TANKER", 135.0, 22.5, 8.5, 0.80, 14.5, 5.0, 20.0, 12.0, 14.0, 0.15, 18.0, "tanker_loaded", -50.0,
+                  142.0, "a generic product / chemical tanker (142 m overall, about 20,000 dwt: the most common tanker "
+                  "of the Nieuwe Waterweg in the AIS recording, median 135 m), its accommodation aft")
 CRUISE = _generic("CRUISE", 270.0, 32.2, 8.2, 0.66, 21.0, 6.0, 60.0, 14.0, 35.0, 0.88, 32.0, "passenger_liner", 0.0,
                   290.0, "a generic cruise ship (290 m overall; the hull up to 14 m), twin screws as one")
 
 PRESETS = {"kvlcc2": KVLCC2, "kvlcc2_l7": KVLCC2_L7, "kcs": KCS, "ropax": ROPAX, "barge": BARGE, "tug": TUG,
-           "feeder": FEEDER, "cruise": CRUISE}
+           "feeder": FEEDER, "cruise": CRUISE, "tanker": TANKER}
 
 
 def preset(name):

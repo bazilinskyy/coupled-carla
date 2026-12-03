@@ -124,7 +124,7 @@ under CC0, CC BY 4.0, Licence Ouverte, ODbL or their open data terms). See
 | **Two CARLA generations** | The same experiment files for CARLA 0.9.16 (UE 4.26) and CARLA 1.0 (UE 5.8): renamed blueprints are mapped to their closest stand-ins, and the scenery has a mesh catalogue per version. |
 | **Study tools** | Counterbalanced trial plans per participant, an experiment validator, continuous responses (hold button, slider), take-over requests in automated driving, a session dashboard to run a whole experiment from a browser, station sound (vehicles, AVAS, spoken eHMIs), in-car displays, haptic cues and eHMIs from design files: coupled-sim's study tools on CARLA ([Study tools](#study-tools)). |
 | **Eindhoven digital twin** | Central Eindhoven baked into a CARLA 1.0 level from Dutch open data (AHN terrain, 3DBAG buildings, OSM roads with lane markings, kerbs and sidewalks), driven with SUMO traffic on its own OpenDRIVE ([The Eindhoven digital twin](#the-eindhoven-digital-twin)). |
-| **Ships** | AI ships on routes, seen from the shore: an MMG manoeuvring model with current, wind and waves; seven hulls (a VLCC tanker, container ships large and small, a ro-pax ferry, an inland barge, a tug, a cruise ship) or any ship from its dimensions; meshes made from the hulls for CARLA 1.0; traffic from a recorded week of real AIS at Hoek van Holland ([Ships](#ships)). |
+| **Ships** | AI ships on routes or replayed from real AIS tracks, seen from the shore: an MMG manoeuvring model with current, wind and waves; eight hulls (a VLCC tanker and a product tanker, container ships large and small, a ro-pax ferry, an inland barge, a tug, a cruise ship) or any ship from its dimensions; meshes made from the hulls for CARLA 1.0; traffic from a recorded week of real AIS at Hoek van Holland ([Ships](#ships)). |
 
 ## Make a map of any place
 
@@ -2565,6 +2565,8 @@ sails a tanker and a container ship past Hoek van Holland on the Nieuwe Waterweg
   and `cruise` (a cruise ship, 290 m). They hold their speed and answer the rudder, but on tight bends the barge,
   the cruise ship and the tug turn about twice as wide as real ones (tactical diameter 8, 8 and 4.6 lengths: the
   estimate makes full shallow hulls too steady, and a real tug steers with azimuth thrusters, which the model lacks).
+  A sixth, `tanker` (a product / chemical tanker, 142 m, 2026-12-03), came from the AIS recording, where tankers of
+  about 135 m are the second most common ships after cargo ships; its tactical diameter is 3.4 lengths.
   All five sail in the clip *Five kinds of ship pass Hoek van Holland* (`experiments/hoek_van_holland_fleet.yaml`,
   rendered on win5090 on 2026-12-03, with the meshes imported into the editor tree the same day).
 - **Current:** uniform and steady; it moves the track over the ground and leaves the ship's handling through the
@@ -2587,7 +2589,8 @@ On CARLA 1.0, a mesh made from the hull's particulars by [`tools/ship_mesh.py`](
 (numpy, no third-party model: a generic VLCC of KVLCC2's size, a container ship of KCS's with 40 ft containers
 four tiers high, and since 2026-12-03 the five generic ships, each in its own style: the ferry and the cruise ship
 with their decks of windows and lifeboats, the barge with hatch covers, the feeder with three tiers, the tug; 11,600
-to 19,400 triangles each, with navigation lights; all seven imported on win5090's CARLA 1.0 tree on 2026-12-03) and
+to 19,400 triangles each, with navigation lights; the seven of 2 December imported on win5090's CARLA 1.0 tree on
+2026-12-03; the product tanker, added the same day, not yet) and
 imported headless by [`tools/ue_ship_assets.py`](tools/ue_ship_assets.py) into `/Game/CoupledCarla/Ships` (an editor
 server reads it there; the release package needs the street content pack built again, not done yet). Tested headless on lin5080
 (CARLA 1.0 editor server, `-nullrhi`, 2026-11-27): both tankers of the Hoek van Holland experiment sailed with the mesh
@@ -2610,7 +2613,7 @@ ground tiles too (Hoek van Holland: 43), and a cut clip's sound follows its came
 
 Figures are clickable: each opens an interactive version (the ship can be turned round).
 
-[![The seven ships at one scale: KVLCC2, the cruise ship, KCS, the ro-pax ferry, the feeder, the barge and the tug](docs/img/ships_fleet.png)](https://htmlpreview.github.io/?https://github.com/bazilinskyy/coupled-carla/blob/main/docs/img/ships_fleet.html)
+[![The eight ships at one scale: KVLCC2, the cruise ship, KCS, the ro-pax ferry, the feeder, the product tanker, the barge and the tug](docs/img/ships_fleet.png)](https://htmlpreview.github.io/?https://github.com/bazilinskyy/coupled-carla/blob/main/docs/img/ships_fleet.html)
 
 [![The KVLCC2 tanker and KCS container ship meshes: red antifouling below the waterline, the accommodation and funnel aft, containers on the KCS](docs/img/ships_look.png)](https://htmlpreview.github.io/?https://github.com/bazilinskyy/coupled-carla/blob/main/docs/img/ships_look.html)
 
