@@ -2700,7 +2700,12 @@ tanks from BGT with their heights from AHN's surface model (716 measured, median
 ship-to-shore, 189 yard gantries; lidar rarely hits a boom, so most get a typical height for their role, marked as
 assumed), 46 wind turbines and 6 lighthouses. [`tools/port_mesh.py`](tools/port_mesh.py) makes their meshes: the
 buoys in IALA region A's shapes and colours, cardinal marks with their black topmarks, and a tank scaled per tank.
-Cranes, fixed lights and container stacks are next.
+For the cranes, OSM's 58 seamark points are ship-to-shore cranes, its ~300 m outlines are yard crane runways and its
+long lines are crane rails, so the catalogue places 126 ship-to-shore cranes (booms towards the nearest navigable
+water), 378 yard gantries and 43 bulk machines, with generic meshes for each (counts on runways and rails assumed).
+Fixed lights and container stacks are next.
+
+[![Port cranes for the twin: a ship-to-shore crane over a 230 m container ship, a yard gantry and a bulk machine on rails, at one scale](docs/img/port_cranes.png)](https://htmlpreview.github.io/?https://github.com/bazilinskyy/coupled-carla/blob/main/docs/img/port_cranes.html)
 
 [![The Maasmond's fairway buoys at one scale: conical green, can red, spars, cardinal marks, preferred-channel spheres and a pillar buoy](docs/img/port_objects.png)](https://htmlpreview.github.io/?https://github.com/bazilinskyy/coupled-carla/blob/main/docs/img/port_objects.html)
 

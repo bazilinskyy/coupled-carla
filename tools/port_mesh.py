@@ -4,13 +4,16 @@ buoys in their IALA shapes and colours, and a storage tank to be scaled per tank
     python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json OUT_DIR [--figure docs/img]
 
 Writes OUT_DIR/SM_CCPort_Buoy_<Shape>_<Colours>.glb (one per shape and colour pattern in the catalogue),
-SM_CCPort_Tank.glb (diameter 1 m, height 1 m: scaled by each tank's diameter and height) and port_meshes.json
-(which mesh each catalogue entry uses). Origin on the waterline (buoys) or on the ground (tank), x forward, y left,
+SM_CCPort_Tank.glb (diameter 1 m, height 1 m: scaled by each tank's diameter and height), the cranes
+SM_CCPort_CraneSTS.glb (container ship-to-shore, boom at 50 m), SM_CCPort_CraneYard.glb (rail-mounted yard gantry,
+span 30 m, 25 m high) and SM_CCPort_CraneBulk.glb (a bulk machine on rails, 40 m), and port_meshes.json (which mesh
+each catalogue entry uses, and each crane's placement: position, yaw = the boom's or span's compass bearing, scale). Origin on the waterline (buoys) or on the ground (tank), x forward, y left,
 z up, metres (as tools/ship_mesh.py). Buoy sizes are generic Dutch fairway buoys, not measured: a can or conical
 float 2.4 m across and about 2.5 m above the water with its lantern on a short frame, a spar 0.9 m across and 6 m
 tall, a spherical buoy 2 m across, a pillar buoy with a 4 m pillar on a 2.4 m float; IALA region A (red to port,
 green to starboard inbound). Material slots: Buoy<Colour> (Red, Green, Yellow, Black, White), BuoyFrame, Lantern,
-Light<Colour> (emissive), TankShell, TankRoof, TankStair.
+Light<Colour> (emissive), TankShell, TankRoof, TankStair, CraneSteel, CraneHouse, CraneDark, CraneYellow,
+LightAviation (emissive). The cranes are generic, not particular machines.
 """
 import json
 import math
@@ -27,7 +30,10 @@ COLOURS = {      # previews (Unreal gets materials): sRGB 0-1
     "BuoyBlack": (0.06, 0.06, 0.07), "BuoyWhite": (0.94, 0.94, 0.92), "BuoyFrame": (0.30, 0.30, 0.32),
     "Lantern": (0.15, 0.15, 0.16), "LightRed": (1.0, 0.2, 0.15), "LightGreen": (0.2, 1.0, 0.35),
     "LightWhite": (1.0, 0.97, 0.85), "LightYellow": (1.0, 0.85, 0.2),
-    "TankShell": (0.88, 0.88, 0.86), "TankRoof": (0.74, 0.74, 0.72), "TankStair": (0.40, 0.40, 0.42)}
+    "TankShell": (0.88, 0.88, 0.86), "TankRoof": (0.74, 0.74, 0.72), "TankStair": (0.40, 0.40, 0.42),
+    "CraneSteel": (0.55, 0.68, 0.80), "CraneHouse": (0.93, 0.93, 0.91), "CraneDark": (0.16, 0.16, 0.18),
+    "CraneYellow": (0.93, 0.74, 0.10), "LightAviation": (1.0, 0.12, 0.08)}
+STS_BOOM_M, YARD_SPAN_M, YARD_HEIGHT_M, BULK_HEIGHT_M = 50.0, 30.0, 25.0, 40.0
 SHAPES = ("can", "conical", "spar", "spherical", "pillar")
 
 
@@ -120,6 +126,115 @@ def tank(seg=48):
     return m
 
 
+def _beam(m, mat, a, b, w, h=None):
+    """A box beam from a to b (w wide, h deep; h = w by default)."""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    d = b - a
+    length = float(np.linalg.norm(d))
+    if length < 1e-6:
+        return
+    yaw = math.atan2(d[1], d[0])
+    if abs(d[2]) / length > 0.9:                     # a leg: a tube reads better
+        tube(m, mat, a, b, w / 2, seg=8)
+        return
+    if abs(d[2]) > 1e-6:                             # inclined: a tube
+        tube(m, mat, a, b, w / 2, seg=8)
+        return
+    box(m, mat, (a + b) / 2, (length, w, h or w), rot_z=yaw)
+
+
+def sts_crane(boom_z=STS_BOOM_M):
+    """A container ship-to-shore crane: x along the boom (+x over the water), y along the rails, z up, origin at the
+    portal's centre on the ground. Portal 30 m between the rails (gauge) and 18 m between the legs along them, the
+    boom at boom_z from 25 m behind (backreach) to 65 m out (outreach), the A-frame and its stays, the machinery
+    house, the trolley and the spreader, an aviation light on the apex. Generic, not a particular crane."""
+    m = Mesh()
+    g2, l2 = 15.0, 9.0
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            _beam(m, "CraneSteel", (sx * g2, sy * l2, 1.5), (sx * g2, sy * l2, boom_z - 2), 2.2)
+            box(m, "CraneDark", (sx * g2, sy * l2, 0.75), (4.0, 3.0, 1.5))            # the bogies
+        _beam(m, "CraneSteel", (sx * g2, -l2, 13.0), (sx * g2, l2, 13.0), 1.6)          # sill beams
+        _beam(m, "CraneSteel", (sx * g2, -l2, boom_z - 2), (sx * g2, l2, boom_z - 2), 2.0)
+    for sy in (-1, 1):
+        _beam(m, "CraneSteel", (-g2, sy * l2, boom_z - 2), (g2, sy * l2, boom_z - 2), 2.0)
+        _beam(m, "CraneSteel", (-g2, sy * l2, 13.0), (g2, sy * l2, 13.0), 1.4)
+    for sy in (-2.6, 2.6):                                                              # the boom's two girders
+        box(m, "CraneSteel", (20.0, sy, boom_z + 1.0), (90.0, 1.4, 3.0))
+    for x in range(-24, 66, 6):
+        box(m, "CraneSteel", (x, 0, boom_z + 2.4), (0.5, 5.2, 0.4))
+    apex = np.array([-g2 + 3.0, 0, boom_z + 30.0])
+    for sy in (-l2, l2):
+        _beam(m, "CraneSteel", (-g2, sy, boom_z - 2), apex, 1.6)
+        _beam(m, "CraneSteel", (g2 - 6, sy, boom_z - 2), apex, 1.4)
+    for x_end in (64.0, 35.0, -24.0):                                                   # the stays
+        _beam(m, "CraneSteel", apex, (x_end, 0, boom_z + 2.5), 0.5)
+    box(m, "CraneHouse", (-17.0, 0, boom_z + 6.0), (12.0, 8.0, 5.0))                    # machinery house
+    box(m, "CraneHouse", (28.0, 0, boom_z - 2.0), (6.0, 6.0, 3.0))                      # the trolley ...
+    box(m, "CraneHouse", (26.0, 3.5, boom_z - 4.5), (3.0, 2.5, 2.5))                    # ... and its cabin
+    for sy in (-1.2, 1.2):
+        _beam(m, "CraneDark", (28.0, sy, boom_z - 3.5), (28.0, sy, boom_z - 26.0), 0.12)
+    box(m, "CraneYellow", (28.0, 0, boom_z - 26.5), (12.2, 2.4, 1.0))                   # spreader
+    sphere(m, "LightAviation", apex + np.array([0, 0, 1.0]), 0.6, nu=10, nv=6)
+    return m
+
+
+def yard_crane(span=YARD_SPAN_M, height=YARD_HEIGHT_M):
+    """A rail-mounted yard gantry over a container block: x across the block (the span), y along the rails, origin at
+    the centre on the ground; two portal frames 14 m apart along the rails, the girders, the trolley and its cabin."""
+    m = Mesh()
+    s2, l2 = span / 2, 7.0
+    for sy in (-l2, l2):
+        for sx in (-s2, s2):
+            _beam(m, "CraneSteel", (sx, sy - 2.5, 1.0), (sx, sy, height - 1.5), 1.2)
+            _beam(m, "CraneSteel", (sx, sy + 2.5, 1.0), (sx, sy, height - 1.5), 1.2)
+            box(m, "CraneDark", (sx, sy, 0.5), (2.0, 7.0, 1.0))
+        _beam(m, "CraneSteel", (-s2 - 3, sy, height - 1.0), (s2 + 3, sy, height - 1.0), 1.6, 2.4)
+    for sx in (-s2, s2):
+        _beam(m, "CraneSteel", (sx, -l2, height - 1.0), (sx, l2, height - 1.0), 1.4)
+    box(m, "CraneHouse", (s2 * 0.3, 0, height - 2.6), (5.0, 2 * l2 + 1.5, 2.0))       # the trolley
+    box(m, "CraneHouse", (s2 * 0.3 + 3.0, l2 - 1.5, height - 5.0), (2.5, 2.5, 2.5))
+    box(m, "CraneYellow", (s2 * 0.3, 0, height * 0.45), (2.4, 12.2, 0.8))
+    for sy in (-1.5, 1.5):
+        _beam(m, "CraneDark", (s2 * 0.3, sy, height - 3.6), (s2 * 0.3, sy, height * 0.45 + 0.4), 0.1)
+    return m
+
+
+def bulk_crane(height=BULK_HEIGHT_M):
+    """A bulk machine on rails (a stacker-reclaimer, or an unloader at a quay): x along the boom, y along the rails;
+    a portal on the rails, a slewing tower, a boom 45 m out at `height` and a counterweight arm."""
+    m = Mesh()
+    for sx in (-5, 5):
+        for sy in (-6, 6):
+            _beam(m, "CraneSteel", (sx, sy, 1.0), (0.6 * sx, 0.6 * sy, 9.0), 1.0)
+            box(m, "CraneDark", (sx, sy, 0.5), (2.0, 4.0, 1.0))
+    box(m, "CraneSteel", (0, 0, 9.5), (9.0, 9.0, 1.4))
+    tube(m, "CraneSteel", (0, 0, 10), (0, 0, height * 0.55), 2.2, seg=12)
+    box(m, "CraneHouse", (0, 0, height * 0.55 + 2.0), (8.0, 6.0, 4.0))
+    _beam(m, "CraneSteel", (2.0, 0, height * 0.55 + 1.0), (45.0, 0, height * 0.75), 1.6)
+    _beam(m, "CraneSteel", (0, 0, height * 0.55 + 4.0), (0, 0, height), 1.0)
+    _beam(m, "CraneSteel", (0, 0, height), (45.0, 0, height * 0.75 + 0.5), 0.35)
+    _beam(m, "CraneSteel", (-2.0, 0, height * 0.55 + 1.0), (-18.0, 0, height * 0.6), 1.2)
+    box(m, "CraneDark", (-18.0, 0, height * 0.6), (4.0, 4.0, 4.0))
+    tube(m, "CraneYellow", (45.0, 0, height * 0.75 - 1.0), (47.0, 0, height * 0.75 - 1.0), 3.0, seg=14)  # bucket wheel
+    sphere(m, "LightAviation", (0, 0, height + 0.6), 0.5, nu=10, nv=6)
+    return m
+
+
+CRANES = {"sts": ("SM_CCPort_CraneSTS", sts_crane, {"boom_z": STS_BOOM_M}),
+          "yard": ("SM_CCPort_CraneYard", yard_crane, {"span": YARD_SPAN_M, "height": YARD_HEIGHT_M}),
+          "bulk": ("SM_CCPort_CraneBulk", bulk_crane, {"height": BULK_HEIGHT_M})}
+
+
+def crane_scale(inst):
+    """The instance's scale (x, y, z) on its mesh: yard gantries stretched to their runway's span; heights by z."""
+    if inst["mesh"] == "sts":
+        return (1.0, 1.0, round(inst["height_m"] / STS_BOOM_M, 3))
+    if inst["mesh"] == "yard":
+        return (round(inst["span_m"] / YARD_SPAN_M, 3), 1.0, round(inst["height_m"] / YARD_HEIGHT_M, 3))
+    return (1.0, 1.0, round(inst["height_m"] / BULK_HEIGHT_M, 3))
+
+
 def build(catalogue, out_dir):
     cat = json.loads(Path(catalogue).expanduser().read_text())
     out = Path(out_dir).expanduser()
@@ -141,7 +256,15 @@ def build(catalogue, out_dir):
                               "triangles": write_glb(tank(), out / "SM_CCPort_Tank.glb")}
     for t in cat["tanks"]:
         used[t["id"]] = "SM_CCPort_Tank"
-    (out / "port_meshes.json").write_text(json.dumps({"meshes": info, "uses": used}, indent=1))
+    placements = []
+    for kind, (name, fn, kw) in CRANES.items():
+        info[name] = {"kind": f"crane_{kind}", "defaults": kw, "triangles": write_glb(fn(**kw), out / f"{name}.glb")}
+    for inst in cat.get("crane_instances", []):
+        placements.append({"mesh": CRANES[inst["mesh"]][0], "x": inst["x"], "y": inst["y"],
+                           "yaw_deg": inst["yaw_deg"], "scale": crane_scale(inst), "source": inst["source"],
+                           "assumed": inst["assumed"]})
+    (out / "port_meshes.json").write_text(json.dumps({"meshes": info, "uses": used, "crane_placements": placements},
+                                                    indent=1))
     for k, v in info.items():
         print(f"{k}: {v['triangles']} triangles")
     return info
@@ -192,6 +315,53 @@ def figure(catalogue, out_dir, name="port_objects"):
     print(f"wrote {out / name}.{{png,html}}")
 
 
+def figure_cranes(out_dir, name="port_cranes"):
+    """The three crane meshes at one scale, the ship-to-shore crane with the KCS container ship (230 m) alongside, as
+    a PNG and an interactive HTML with Plotly embedded."""
+    import plotly.graph_objects as go
+    from coupledcarla import shipmodel as sm
+    from tools import ship_mesh
+    traces = []
+    traces += _traces(sts_crane(), (0, 0, 0), (1, 1, 1))
+    ship, f, info = ship_mesh.build_ship(sm.KCS)
+    turned = Mesh()
+    turned.extend(ship, offset=(52.0, -20.0, 0.0), rot_z=math.pi / 2)        # moored along the quay, under the boom
+    colours = {**COLOURS, **ship_mesh.COLOURS}
+    for mat, (v, n, uv, idx) in sorted(turned.merged().items()):
+        r, g, b = (int(255 * c) for c in colours[mat])
+        tri = idx.reshape(-1, 3)
+        traces.append(go.Mesh3d(x=v[:, 0], y=v[:, 1], z=v[:, 2], i=tri[:, 0], j=tri[:, 1], k=tri[:, 2],
+                                color=f"rgb({r},{g},{b})", flatshading=True, hoverinfo="skip",
+                                lighting=dict(ambient=0.55, diffuse=0.8, specular=0.05, roughness=0.9)))
+    traces += _traces(yard_crane(), (-75.0, 0, 0), (1, 1, 1))
+    traces += _traces(bulk_crane(), (-150.0, 0, 0), (1, 1, 1))
+    traces.append(go.Mesh3d(x=[22, 120, 120, 22], y=[-150, -150, 110, 110], z=[0] * 4, i=[0, 0], j=[1, 2], k=[2, 3],
+                            color="rgb(70,120,160)", opacity=0.3, hoverinfo="skip"))
+    traces.append(go.Mesh3d(x=[-200, 22, 22, -200], y=[-150, -150, 110, 110], z=[0] * 4, i=[0, 0], j=[1, 2],
+                            k=[2, 3], color="rgb(190,186,176)", opacity=0.5, hoverinfo="skip"))
+    notes = [dict(x=0, y=0, z=95, text="ship-to-shore crane<br>(boom at 50 m, 65 m outreach)", showarrow=False),
+             dict(x=-75, y=0, z=38, text="yard gantry<br>(span 30 m, 25 m)", showarrow=False),
+             dict(x=-150, y=0, z=52, text="bulk machine on rails<br>(40 m)", showarrow=False),
+             dict(x=60, y=-130, z=30, text="KCS, 230 m", showarrow=False)]
+    for nt in notes:
+        nt["font"] = dict(size=12, color="#0b0b0b")
+    fig = go.Figure(traces)
+    k = 1.55                       # orthographic: the scene box's size, not the camera's distance, sets the zoom
+    fig.update_layout(title=dict(text="Port cranes for the twin (tools/port_mesh.py), with a 230 m container ship for "
+                                      "scale; generic machines, placed from OSM", x=0.01, font=dict(size=15)),
+                      scene=dict(aspectmode="manual", aspectratio=dict(x=320 / 200 * k, y=260 / 200 * k, z=95 / 200 * k), xaxis_visible=False, yaxis_visible=False, zaxis_visible=False,
+                                 camera=dict(eye=dict(x=0.36, y=-0.5, z=0.3), center=dict(x=0, y=0, z=-0.05),
+                                             projection=dict(type="orthographic")),
+                                 annotations=notes, bgcolor="#fcfcfb"),
+                      paper_bgcolor="#fcfcfb", showlegend=False, height=640, width=1500,
+                      margin=dict(l=0, r=0, t=50, b=0), font=dict(family="Helvetica, Arial"))
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    fig.write_html(out / f"{name}.html", include_plotlyjs=True, full_html=True)
+    fig.write_image(out / f"{name}.png", scale=1.5)
+    print(f"wrote {out / name}.{{png,html}}")
+
+
 def _traces(m, offset, scale):
     import plotly.graph_objects as go
     out = []
@@ -208,4 +378,5 @@ def _traces(m, offset, scale):
 if __name__ == "__main__":
     if len(sys.argv) > 3 and sys.argv[3] == "--figure":
         figure(sys.argv[1], sys.argv[4] if len(sys.argv) > 4 else "docs/img")
+        figure_cranes(sys.argv[4] if len(sys.argv) > 4 else "docs/img")
     build(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "build/port")
