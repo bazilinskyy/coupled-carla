@@ -309,3 +309,14 @@ def test_realism_ignores_a_drone_cameras_frozen_semantic_samples(tmp_path):
     assert film.realism(Rig, 10) == []
     Rig.kind = "tripod"                                    # a fixed camera's samples count
     assert film.realism(Rig, 10)
+
+
+@pytest.mark.parametrize("path", sorted((ROOT / "experiments" / "videos").glob("*.yaml")), ids=lambda p: p.name)
+def test_every_clip_file_loads(path):
+    """Each clip list parses and names an experiment that exists (a colon in a caption broke ships.yaml on win5090,
+    2026-12-03, after the tests had passed)."""
+    clips = mv.load_clips(path)
+    assert clips
+    for c in clips:
+        if c.get("experiment"):
+            assert (ROOT / c["experiment"]).exists(), c["experiment"]

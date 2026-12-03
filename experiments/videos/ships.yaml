@@ -61,3 +61,35 @@ clips:
          look: {lat: 51.97290, lon: 4.12050, height_m: 0}}
       - {name: aerial, kind: tripod, at: {lat: 51.97700, lon: 4.11700, height_m: 140},
          look: {lat: 51.97290, lon: 4.12100, height_m: 0}}
+
+  - name: hoek_van_holland_station
+    title: Traffic at Hoek van Holland Haven, ships behind
+    place: Hoek van Holland Haven (station and Stena Line terminal), Netherlands
+    role: someone at the station (over the roundabout, by the ferry terminal, a crane); the driver on autopilot
+    when: afternoon
+    agents: cars, buses and cyclists on the N220 Hoeksebaan and the Stationsweg; a ro-pax ferry, a tug and a pilot
+      boat outbound, a container feeder and a river barge inbound (the mix of the AIS recording's first day)
+    notice: needs CARLA 1.0 with the ship assets and the water-terrain patch; the metro line is not in the map
+    experiment: experiments/hoek_van_holland_station.yaml
+    time: "2026-06-17 16:00"
+    start_s: 90
+    duration_s: 24
+    edit: cut                  # 8 s from each camera: station, terminal, crane
+    cameras:
+      # Spots from the scenery's 3DBAG buildings, its own building meshes and its trees (crowns from the mesh sizes),
+      # with the camera's height counted from the nearest lane as film.py does: ships 10 m up along the channel
+      # between lon 4.122 and 4.133 seen past all of them. Earlier tries (2026-12-03): a camera in a tree's crown
+      # (only 3DBAG checked), one over the dike behind apartment blocks (the scenery's meshes and the lane height
+      # not checked), one at eye height that was mostly grass and sky (rejected by the realism guard).
+      # 10 m up just north of the station's roundabout: the roundabout and the Stationsweg 34-43 m in front (in the
+      # frame's lower part with the 90 deg lens tilted down), 18 of 24 channel points clear, no tree crown in the frame
+      # (try 4 from 14 m at 51.97604, 4.12800 had a branch on the left and the roads under the frame's edge)
+      - {name: station, kind: tripod, at: {lat: 51.97620, lon: 4.12780, height_m: 10}, fov: 90,
+         look: {lat: 51.97350, lon: 4.12720, height_m: 0}}
+      # by the Stena Line terminal south of the roundabout, 3 m up, a longer lens on the passing ships
+      - {name: terminal, kind: tripod, at: {lat: 51.97548, lon: 4.12640, height_m: 3}, fov: 55,
+         look: {lat: 51.97280, lon: 4.12720, height_m: 3}}
+      # a crane rising over the roundabout towards the water (t: seconds into the clip; cut: its 8 s are 16-24)
+      - {name: crane, kind: path, keys: [
+           {t: 16, lat: 51.97900, lon: 4.13050, height_m: 20, look: {lat: 51.97450, lon: 4.12800, height_m: 0}},
+           {t: 24, lat: 51.97850, lon: 4.12950, height_m: 50, look: {lat: 51.97400, lon: 4.12750, height_m: 0}}]}

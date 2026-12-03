@@ -210,6 +210,9 @@ def test_realism_guard_water_and_carla10_content():
     shore[20:80, 10:70] = 0                         # ... and our regional lamps, signs and props
     assert look.semantic_problems(shore)                            # 0.9.16: unlabelled is nothing
     assert look.semantic_problems(shore, unlabelled_scene=True) == []
+    leaves = np.full((h, w), 0, np.uint8)            # a camera in a tree's crown (CARLA 1.0: trees are tag 0 too)
+    leaves[:10] = 11
+    assert any("blocked view" in p for p in look.semantic_problems(leaves, unlabelled_scene=True))
     s = look.tag_shares([tags, shore], top=3)
     assert list(s) == [11, 23, 10] and abs(sum(look.tag_shares([tags]).values()) - 1.0) < 1e-3
     assert look.tag_shares([]) == {}
