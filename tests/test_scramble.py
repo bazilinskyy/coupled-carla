@@ -610,6 +610,14 @@ def test_boxguard_holds_a_vehicle_that_cannot_clear_the_box_before_its_light_end
     assert not BG.too_late(40.0, 13.0, 2.6, 13.9, 2.0, 3.0)                     # fast: through in about 3 s
 
 
+def test_boxguard_keeps_braking_a_held_vehicle_to_the_line():
+    # 2026-12-03, Shibuya: a held bus still rolling at 0.4 m/s when its one slowDown ran out crossed the line
+    from coupledcarla import boxguard as BG
+    assert BG.keep_held(1.2, 0.05) is None and BG.keep_held(0.6, 0.8) is None     # stands
+    assert BG.keep_held(1.5, 0.37) == pytest.approx(2.0 * 1.0 / 0.5)              # brakes on to the line
+    assert BG.keep_held(20.5, 4.0) == pytest.approx(10.0)
+
+
 def test_box_lanes_entries_and_exits():
     from coupledcarla import boxguard as BG
 
