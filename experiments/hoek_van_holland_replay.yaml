@@ -1,0 +1,38 @@
+# Real ships replayed at Hoek van Holland: the ships of the AIS recording (tools/ais_record.py) in a time window,
+# each on its recorded track as it happened (coupledcarla/ships.py TrackPlayer), seen from the shore. The tracks stay
+# out of git (the recording is the lab's); make them first, e.g. an hour of 3 December 2026 from 08:00 UTC:
+#   python tools/ais_tracks.py <recording folder> --start 2026-12-03T08:00:00Z --minutes 60 \
+#       --bbox 51.94 4.02 52.00 4.16 --water ~/port-twin/maasmond/water_5m.npz --out ais/hoek_van_holland_replay.yaml
+# Trial time 0 = the window's start. Credits: AIS via Open Waters (aisstream.io, AISHub, volunteer receivers).
+# Run it:  python -m coupledcarla.run experiments/hoek_van_holland_replay.yaml --input autopilot --headless
+name: hoek_van_holland_replay
+city:
+  name: hoek_van_holland
+  country: Netherlands
+  continent: Europe
+  size: small
+  population: 10212
+  lat: 51.9755
+  lon: 4.125
+  drive: right
+  country_code: NL
+map:
+  name: hoek_van_holland
+  bbox: [51.96921, 4.11479, 51.98179, 4.13521]
+  lefthand: false
+traffic:
+  cars_per_hour: 1000
+  bikes_per_hour: 500
+  buses_per_hour: 10
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+ships:
+  visual: auto
+  fleet_file: ais/hoek_van_holland_replay.yaml   # tools/ais_tracks.py's output (not in git)
+  environment:
+    wind_mps: auto
+trials:
+- duration_s: 600
