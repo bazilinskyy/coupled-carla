@@ -205,7 +205,10 @@ moored ones every few minutes), so a ship needs 3 fixes in the window, a gap of 
 (straight chords through longer gaps cut across quays), and fixes without navigable water within 30 m (the water
 layer) are dropped. 08:00-09:00 UTC on 3 December: 32 moving ships in the tile (`docs/img/ais_replay.png`). The looks
 come from the AIS type and length; there is no small tanker or bulker mesh yet (a 135 m tanker looks like the feeder).
-Next: a replay clip on win5090; the traffic generator from the week's statistics after 9 December.
+`tools/ais_stats.py` counts gate crossings (Nieuwe Waterweg at Hoek van Holland; Calandkanaal mouth): in the first 28
+hours 55 in, 52 out, about two an hour each way, outbound in the north half and inbound in the south half (keep
+right), feeders 7.8 kn in and 10 kn out (median). Next: a replay clip on win5090; the traffic generator from the
+week's statistics after 9 December.
 
 ## Open questions (for Shadab and Pavlo)
 
