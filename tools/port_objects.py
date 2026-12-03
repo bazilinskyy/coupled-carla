@@ -6,7 +6,8 @@ position, size and what it should look like, for the twin's export.
 
 Writes into the tile folder:
   ahn_dsm_2m/             AHN 0.5 m surface model (PDOK WCS dsm_05m) sampled at 2 m, in 2 km tiles (cached)
-  port_objects.json       {"marks", "tanks", "cranes", "crane_instances", "wind_turbines", "lighthouses", "summary"};
+  port_objects.json       {"marks", "tanks", "cranes", "crane_instances", "container_blocks", "wind_turbines",
+                          "lighthouses", "summary"};
                           positions in RD New
                           (x, y) and WGS84 (lat, lon), heights in metres above the ground around the object
 Sources and choices:
@@ -31,6 +32,7 @@ import json
 import math
 import sys
 import time
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -278,6 +280,45 @@ def crane_instances(osm, cats, water_dir):
     return out
 
 
+BLOCK_END_M = 12.0          # each end of a yard runway: the transfer zone, left free of containers
+SEGMENT_M = 4 * (12.19 + 0.4)   # a stack segment: four 40 ft bays
+ROW_M = 2.44 + 0.30         # a container row with its gap
+CRANE_LEG_M = 1.6           # kept clear inside each side of the crane span
+
+
+def container_blocks(osm, cats):
+    """The container stacks under the yard crane runways (automated stacking blocks): each runway outline filled with
+    50 m segments of four 40 ft bays from one transfer zone to the other, as many rows as fit between the crane's legs
+    (2-12). Each segment: x, y (its centre, RD), yaw_deg (compass bearing of the rails), rows, seed (which of the
+    mesh variants: tools/port_mesh.py draws each with its own stack heights and colours). Stacks outside the runways
+    (straddle-carrier and empty-container yards) are not covered."""
+    by_id = {c["id"]: c for c in cats}
+    out = []
+    for f in osm:
+        if f["properties"].get("man_made") != "crane" or f["id"] not in by_id or f["geometry"]["type"] != "Polygon":
+            continue
+        rect = rd_geom(f["geometry"]).minimum_rotated_rectangle
+        xs, ys = rect.exterior.coords.xy
+        p0, p1, p2 = np.array([xs[0], ys[0]]), np.array([xs[1], ys[1]]), np.array([xs[2], ys[2]])
+        a, b = p1 - p0, p2 - p1
+        rail, across, start = (a, b, p0) if np.linalg.norm(a) >= np.linalg.norm(b) else (b, a, p1)
+        length, span = float(np.linalg.norm(rail)), float(np.linalg.norm(across))
+        rows = int(min(12, max(2, (span - 2 * CRANE_LEG_M) // ROW_M)))
+        usable = length - 2 * BLOCK_END_M
+        n = int(usable // SEGMENT_M)
+        if n < 1:
+            continue
+        u = rail / length
+        yaw = math.degrees(math.atan2(u[0], u[1])) % 360
+        first = BLOCK_END_M + (usable - n * SEGMENT_M) / 2 + SEGMENT_M / 2
+        for k in range(n):
+            q = start + u * (first + k * SEGMENT_M) + across / 2
+            out.append({"source": f["id"], "x": round(float(q[0]), 2), "y": round(float(q[1]), 2),
+                        "yaw_deg": round(yaw, 1), "rows": rows,
+                        "seed": int(zlib.crc32(f"{f['id']}/{k}".encode()) % 4)})
+    return out
+
+
 def water_direction(d):
     """bearing(x, y): the compass bearing (degrees) from (x, y) towards the most navigable water within 20-90 m,
     or None when there is none (tools/port_water.py's layer)."""
@@ -366,6 +407,7 @@ def main(argv=None):
            "cranes": cranes(d, dsm, dtm, osm, water_lookup(d)), "wind_turbines": turbines(d, dsm, dtm),
            "lighthouses": lighthouses(osm)}
     cat["crane_instances"] = crane_instances(osm, cat["cranes"], water_direction(d))
+    cat["container_blocks"] = container_blocks(osm, cat["cranes"])
 
     def stat(xs, k):
         v = [x[k] for x in xs if x.get(k) is not None]
@@ -379,6 +421,10 @@ def main(argv=None):
                   "vs_osm_height": {"n": len(tank_check), "median_diff_m": round(float(np.median([a - b for a, b in tank_check])), 1) if tank_check else None}},
         "cranes": {**stat(cat["cranes"], "height_seen_m"), "height_assumed": sum(c["height_assumed"] for c in cat["cranes"]), "roles": {r: sum(c["role"] == r for c in cat["cranes"]) for r in sorted({c["role"] for c in cat["cranes"]})}},
         "crane_instances": {m: sum(i["mesh"] == m for i in cat["crane_instances"]) for m in ("sts", "yard", "bulk")},
+        "container_blocks": {"segments": len(cat["container_blocks"]),
+                             "runways": len({s["source"] for s in cat["container_blocks"]}),
+                             "rows": {r: sum(s["rows"] == r for s in cat["container_blocks"])
+                                      for r in sorted({s["rows"] for s in cat["container_blocks"]})}},
         "wind_turbines": stat(cat["wind_turbines"], "height_seen_m"), "lighthouses": len(cat["lighthouses"])}
     (d / "port_objects.json").write_text(json.dumps(cat, indent=1, ensure_ascii=False))
     print(json.dumps(cat["summary"], indent=1))
