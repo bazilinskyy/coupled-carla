@@ -1,6 +1,7 @@
 # A twin of the port of Rotterdam (plan)
 
-Status: plan, 2026-12-03 (Shadab). Tile 1's open data pulled and checked (below); nothing exported or baked yet. Builds on the ships work (`docs/ships.md`), the AIS recording
+Status: plan, 2026-12-03 (Shadab). Tile 1's open data pulled and checked, its water layer made (below); nothing
+exported or baked yet. Builds on the ships work (`docs/ships.md`), the AIS recording
 (README, *Real ship traffic*) and Pavlo's twin pipeline (carla-digitaltwins, branch `citytwin`/`campus-landmarks`).
 
 ## Goal
@@ -105,10 +106,38 @@ authority sounds them, Rijkswaterstaat only the river and the sea access; ask th
 (3) the sea access channel's grid is in LAT (convert to NAP before merging); (4) OSM and BGT disagree on tanks
 (601 vs 834) and wind turbines (17 vs 46): BGT is the register, OSM adds the crane types.
 
+## Tile 1: the water layer (2026-12-03)
+
+carla-digitaltwins' TwinModel has no water step: it fills AHN's empty cells (water and buildings) from their
+neighbours (`twinmodel/ingest/elevation.py`, `_ahn_wcs`), so the river and the basins would come out as
+interpolated land. `tools/port_water.py ~/port-twin/maasmond --figure docs/img` makes the water layer instead, on the
+tile's 5 m grid (`water_5m.npz`: height in m NAP, its source, the water and navigable masks; `water.geojson`: the
+BGT water areas; `water.json`: the numbers), figure `docs/img/port_maasmond_water.png`:
+
+| | km2 |
+|---|---|
+| Water (BGT) | 32.6, of it navigable (sea, river, harbours, watercourses of 0.02 km2 or more) 31.8 |
+| Bed measured, 1 m NAP (Nieuwe Waterweg region) | 9.9 |
+| Bed measured, 1 m LAT (sea access channel), shifted to NAP | 2.0 |
+| Bed measured, 20 m (coast) | 7.2 |
+| Bed estimated (nearest measured: the port basins) | 12.8 |
+| No bed (ditches, ponds, lakes) | 0.7 |
+
+The LAT-to-NAP shift is measured, not assumed: the median difference where the LAT grid overlaps an NAP grid,
+-1.10 m (LAT lies 1.1 m below NAP at Hoek van Holland). Heights are now known for 96 % of the box (77 % before).
+Measured beds: the Nieuwe Waterweg's median -17.6 m NAP, the sea access channel's -24.9 m. The basins' estimates
+(median -7.7 m) come from the nearest shallower water and are surely too shallow for Europoort's docks: they are
+placeholders until the port's soundings or the basins' design depths replace them.
+
+For the export: the twin takes `height` where the source is AHN, keeps the navigable water free of terrain and lays
+a water surface over it at one level (NAP 0 for now; tides later), with the bed from `height` under it, as coupled-carla
+does for its OpenDRIVE maps (`unreal/patches/OpenDriveGenerator_WaterTerrain.patch`). How that goes into TwinModel's
+export is Pavlo's call.
+
 ## Open questions (for Shadab and Pavlo)
 
-- Pipeline: can carla-digitaltwins' city twin take a water-dominated tile as it is, or does the water need its own
-  export step? (Pavlo)
+- Pipeline: the city twin has no water step (checked 2026-12-03: AHN's water cells are filled from their neighbours);
+  how should the water layer (`tools/port_water.py`) go into TwinModel's export? (Pavlo)
 - AIS: register an Open Waters account (or another source) for the whole port, or stay within tiles 1-3?
 - Port authority data (berths, quay walls, depths per berth): ask the Port of Rotterdam, and through whom?
 - TU Delft: when to show it, and what they would need to see first (likely the replay against the AIS and the

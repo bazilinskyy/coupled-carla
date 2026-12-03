@@ -2684,9 +2684,20 @@ quay walls in BGT, so their edges come from the water's edge.
 
 [![The Maasmond tile: the aerial photo with cranes, tanks, buoys, jetties and quay walls, and the ground and bed heights from AHN and Rijkswaterstaat](docs/img/port_maasmond.png)](https://htmlpreview.github.io/?https://github.com/bazilinskyy/coupled-carla/blob/main/docs/img/port_maasmond.html)
 
+Twins built with carla-digitaltwins have no water: AHN leaves the water empty and the pipeline fills it from the land
+around it. [`tools/port_water.py`](tools/port_water.py) makes a tile's water layer for the export: the BGT water areas,
+and under them one bed in NAP from Rijkswaterstaat's grids (the sea access channel's LAT grid shifted by the -1.10 m
+measured where it overlaps an NAP grid). In the Maasmond tile 19 of the 32.6 km² of water have a measured bed (the
+Nieuwe Waterweg at a median -17.6 m NAP, the sea access channel at -24.9 m); the port basins, 12.8 km², get the
+nearest measured bed as a marked placeholder until the port's soundings or design depths replace it; ditches and
+ponds keep their outline without a bed. With it, heights are known for 96 % of the tile.
+
+[![The Maasmond tile's water layer: where each height comes from (AHN, the 1 m and 20 m bed grids, estimated basins) and the ground and bed heights](docs/img/port_maasmond_water.png)](https://htmlpreview.github.io/?https://github.com/bazilinskyy/coupled-carla/blob/main/docs/img/port_maasmond_water.html)
+
 ```bash
 python tools/port_tile_data.py maasmond --out ~/port-twin/maasmond     # the open data of a tile (outside git)
 python tools/port_tile_figure.py ~/port-twin/maasmond --out docs/img   # its coverage figure (plotly, kaleido)
+python tools/port_water.py ~/port-twin/maasmond --figure docs/img     # its water layer: water areas, bed in NAP, sources
 ```
 
 ## Traffic
