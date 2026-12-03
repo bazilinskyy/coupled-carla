@@ -423,7 +423,7 @@ def test_model_keeps_its_crowd_when_nobody_may_vanish():
 
 
 def test_car_discs_and_walkers_keep_off_cars():
-    discs = S.car_discs({1: (10.0, 0.0, 0.0, 0.0, 2.3, 0.9), 2: (500.0, 0.0, 0.0, 0.0, 2.3, 0.9)}, [(0.0, 0.0)])
+    discs = S.car_discs({1: (10.0, 0.0, 0.0, 2.0, 2.3, 0.9), 2: (500.0, 0.0, 0.0, 2.0, 2.3, 0.9)}, [(0.0, 0.0)])
     assert len(discs) >= 3 and all(abs(d[1]) < 1e-9 and d[2] == 0.9 for d in discs)
     assert min(d[0] for d in discs) == pytest.approx(10.0 - 1.4) and max(d[0] for d in discs) == pytest.approx(11.4)
     # a walker heading straight at a car's side stops beside it instead of pushing into it
@@ -440,7 +440,7 @@ def test_walkers_step_out_of_a_standing_vehicles_path():
     # walkers in its path, so they step aside; at its side, or in front of a moving vehicle, they still wait
     bus = {1: (0.0, 0.0, 0.0, 0.0, 5.5, 1.25)}
     discs = S.car_discs(bus, [(0.0, 0.0)])
-    assert discs[-1][3:] == (1.0, 0.0) and all(d[3:] == (0.0, 0.0) for d in discs[:-1])
+    assert discs[-1][3:5] == (1.0, 0.0) and all(d[3:5] == (0.0, 0.0) for d in discs[:-1])
     p, goal = (6.0, 0.3), (-20.0, 0.3)            # 1.75 m before its front, heading through it
     (dx, dy), v = S.steer_many([(p, goal, 1.3, 0.95)], [], obstacles=discs)[0]
     assert v > 0.3 and abs(dy) > 0.9              # sideways, out of its path
@@ -452,8 +452,22 @@ def test_walkers_step_out_of_a_standing_vehicles_path():
     moving = S.car_discs({1: (0.0, 0.0, 0.0, 2.0, 5.5, 1.25)}, [(0.0, 0.0)])
     (dx, dy), v = S.steer_many([((6.0, 0.3), goal, 1.3, 0.95)], [], obstacles=moving)[0]
     assert v == 0.0
-    (dx, dy), v = S.steer_many([((0.0, -2.2), (0.0, 10.0), 1.3, 0.95)], [], obstacles=discs)[0]
-    assert v == 0.0                               # at its side: waits (it may drive off)
+    (dx, dy), v = S.steer_many([((0.0, -2.2), (0.0, 10.0), 1.3, 0.95)], [], obstacles=moving)[0]
+    assert v == 0.0                               # at a moving one's side: waits
+
+
+def test_walkers_go_round_a_standing_vehicle():
+    # a truck stood in Shibuya's scramble box through the walk; the crowd waited at its side, pushed and walked into
+    # it (2026-12-03): people walk round a car caught in the crossing
+    bus = {1: (0.0, 0.0, 0.0, 0.0, 5.5, 1.25)}
+    p, goal = (1.5, -2.3), (1.5, 10.0)                # beside it, its goal straight through it
+    for _ in range(200):
+        discs = S.car_discs(bus, [(0.0, 0.0)])
+        (dx, dy), v = S.steer_many([(p, goal, 1.3, 0.95)], [], obstacles=discs)[0]
+        assert min(math.hypot(p[0] - d[0], p[1] - d[1]) - d[2] for d in discs) > 0.5     # never into it
+        p = (p[0] + dx * v * 0.1, p[1] + dy * v * 0.1)
+    assert p[1] > 1.25                                # round its end, on the far side
+    assert abs(p[0]) > 5.5 or p[1] > 2.0
 
 
 def test_unsignalised_leg_uses_gap_acceptance():
@@ -594,6 +608,14 @@ def test_boxguard_holds_a_vehicle_that_cannot_clear_the_box_before_its_light_end
     assert BG.too_late(40.0, 3.8, 2.6, 13.9, 1.3, 3.0)
     assert not BG.too_late(40.0, 3.8, 2.6, 13.9, 20.0, 3.0)
     assert not BG.too_late(40.0, 13.0, 2.6, 13.9, 2.0, 3.0)                     # fast: through in about 3 s
+
+
+def test_boxguard_keeps_braking_a_held_vehicle_to_the_line():
+    # 2026-12-03, Shibuya: a held bus still rolling at 0.4 m/s when its one slowDown ran out crossed the line
+    from coupledcarla import boxguard as BG
+    assert BG.keep_held(1.2, 0.05) is None and BG.keep_held(0.6, 0.8) is None     # stands
+    assert BG.keep_held(1.5, 0.37) == pytest.approx(2.0 * 1.0 / 0.5)              # brakes on to the line
+    assert BG.keep_held(20.5, 4.0) == pytest.approx(10.0)
 
 
 def test_box_lanes_entries_and_exits():
@@ -828,3 +850,21 @@ def test_far_unseen_walkers_move_without_physics_and_walk_again_in_sight():
     assert not cc._far(0, actor, walk, (30.0, 0.0), views, 3.0, 0.08)
     assert not cc._far(0, actor, walk, (30.0, 0.0), views, 5.0, 0.08)
     assert not cc._far(0, actor, walk, (100.0, 0.0), [], 9.0, 0.08)           # no viewers known: walks
+
+
+def test_pavement_paths_are_moved_off_the_lanes_sumo_drives():
+    # at Shibuya an OSM pavement ran 1.2 m off the middle of a turning lane and the walkers leaving that corner
+    # walked to and fro in front of a truck for 25 s (2026-12-03)
+    from coupledcarla.crowdpeds import LaneIndex
+    idx = object.__new__(LaneIndex)
+    idx.cell, idx.grid, idx.lanes, idx.jgrid, idx.junctions = 10.0, {}, [([(0.0, 0.0), (30.0, 0.0)], 1.6)], {}, []
+    for gx in range(-1, 4):
+        for gy in range(-1, 2):
+            idx.grid[(gx, gy)] = {0}
+    x, y = idx.push_off(5.0, 1.2, 0.6)
+    assert x == pytest.approx(5.0) and y == pytest.approx(2.2, abs=0.01)
+    assert idx.push_off(5.0, -0.5, 0.6)[1] == pytest.approx(-2.2, abs=0.01)    # to its own side
+    assert idx.push_off(5.0, 4.0, 0.6) == (5.0, 4.0)                            # clear already
+    arm = S.fix_arm([(0.0, 1.0), (10.0, 1.0)], lambda px, py: idx.push_off(px, py, 0.6))
+    assert arm[0] == (0.0, 1.0) and len(arm) == 11                              # the kerb end stays
+    assert all(not idx.on_lane(px, py, 0.5) for px, py in arm[1:])

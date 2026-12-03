@@ -95,6 +95,8 @@ VIEW_M, VIEW_DEG = 90.0, 50.0
 TURN_DEG, TURN_SPEED = 25.0, 0.08        # a standing walker more than this off its facing creeps round
 TURN_MAX_S = 2.0             # ... for at most this long (a walker that does not come round stops pushing on)
 UPRIGHT_DEG = 8.0            # a walker tipped further than this (pitch or roll) is stood up again (crowdpeds.upright)
+ARM_LANE_M = 1.0             # pavement paths keep this far off the lanes SUMO drives (fix_arm; a truck checks its half
+                             # width + 0.9 m: yielding.CORRIDOR_M)
 SPOT_ROAD_M = 1.2            # waiting spots keep this far off every lane and junction area (CARLA's kill distance
                              # from a passing car's side is about 0.85 m from a walker's centre)
 SLOT_GAP = 0.85              # waiting spots of different kerb ends (a corner's two arms) keep this far apart
@@ -320,6 +322,20 @@ def kerb_ends(segments, centre, reach=REACH_M, carla=True):
     return out
 
 
+def fix_arm(arm, fix, step=1.0):
+    """The pavement polyline arm (from its kerb end) resampled every step m with each point but the kerb end moved
+    by fix (off the lanes SUMO drives: at Shibuya an OSM pavement ran 1.2 m off the middle of a turning lane, and the
+    walkers leaving that corner walked to and fro in front of a truck for 25 s, 2026-12-03)."""
+    if not arm:
+        return arm
+    pts = [tuple(arm[0][:2])]
+    for (ax, ay), (bx, by) in zip([tuple(p[:2]) for p in arm], [tuple(p[:2]) for p in arm[1:]]):
+        L = math.hypot(bx - ax, by - ay)
+        n = max(1, int(math.ceil(L / step)))
+        pts += [(ax + (bx - ax) * k / n, ay + (by - ay) * k / n) for k in range(1, n + 1)]
+    return [pts[0]] + [fix(x, y) for x, y in pts[1:]]
+
+
 def corners_of(ends, centre):
     """Groups the kerb ends into block corners: consecutive ends around the centre that belong to different roads
     and are within CORNER_MAX_M; sets each end's corner index; returns [[ends]]."""
@@ -372,9 +388,13 @@ def legs_of(ends, corners, kind):
     return legs
 
 
-def make_site(kind, segments, centre, name="", reach=REACH_M, rows=4, carla=True, ok=None):
-    """A Site from crowdpeds kerb segments, or None when it has no leg. ok(x, y): where a walker may wait."""
+def make_site(kind, segments, centre, name="", reach=REACH_M, rows=4, carla=True, ok=None, arm_fix=None):
+    """A Site from crowdpeds kerb segments, or None when it has no leg. ok(x, y): where a walker may wait;
+    arm_fix(x, y) -> (x, y): where a pavement point beyond the kerb end really lies (off the driving lanes)."""
     ends = kerb_ends(segments, centre, reach, carla)
+    if arm_fix is not None:
+        for e in ends:
+            e.arm = fix_arm(e.arm, arm_fix)
     corners = corners_of(ends, centre)
     legs = legs_of(ends, corners, kind)
     if not legs:
@@ -532,9 +552,10 @@ def steer(px, py, gx, gy, v0, neighbours, keep_left=False, spacing=SPACING_M, a=
 
 def steer_many(reqs, others, keep_left=False, a=0.9, b=0.3, obstacles=()):
     """steer() for many walkers at once (numpy): reqs [((x, y), (gx, gy), v0, spacing)], others [(x, y, vx, vy)] (the
-    walker itself among them: skipped at distance 0); obstacles [(x, y, radius[, hx, hy])]: vehicles as discs (a walker
-    keeps CAR_KEEP_M off their edge; (hx, hy) is the heading of a standing vehicle's front disc, else (0, 0)). A walker
-    at a disc's edge waits (a moving car kills it), except in front of a standing vehicle: that vehicle waits for it
+    walker itself among them: skipped at distance 0); obstacles [(x, y, radius[, hx, hy, standing, ...])]: car_discs
+    (a walker keeps CAR_KEEP_M off their edge; (hx, hy) is the heading of a standing vehicle's front disc, else (0, 0)).
+    A walker at a disc's edge waits (a moving car kills it), goes round a standing vehicle along its side, and in
+    front of a standing vehicle: that vehicle waits for it
     (yielding.SumoYield), so it steps aside out of the vehicle's path at STEP_ASIDE speed (2026-12-01: a bus stood in
     Shibuya's box for 200 s with the crowd frozen at its front bumper). Returns [((dx, dy), speed)]."""
     try:
@@ -576,7 +597,7 @@ def steer_many(reqs, others, keep_left=False, a=0.9, b=0.3, obstacles=()):
             F += L * (0.7 * coming)[:, None]
     aside = np.zeros((len(P), 2))          # the step-aside direction of a walker in front of a standing vehicle
     if len(obstacles):
-        B = np.array([tuple(o) + (0.0, 0.0)[:5 - len(o)] for o in obstacles], float).reshape(-1, 5)
+        B = np.array([tuple(o) + (0.0,) * (10 - len(o)) for o in obstacles], float).reshape(-1, 10)
         dx = P[:, 0:1] - B[None, :, 0]
         dy = P[:, 1:2] - B[None, :, 1]
         d = np.hypot(dx, dy)
@@ -590,7 +611,26 @@ def steer_many(reqs, others, keep_left=False, a=0.9, b=0.3, obstacles=()):
             touch = gap[k, m] < CAR_KEEP_M + 0.1
             hx, hy = B[m, 3], B[m, 4]
             front = touch & (hx * dx[k, m] + hy * dy[k, m] > 0.0)       # in front of a standing vehicle's front disc
-            np.minimum.at(slow, k[touch & ~front], 0.0)                 # at a car's side: wait, do not push in
+            parked = B[m, 5] > 0.0
+            rh = np.stack([dx[k, m] / dd, dy[k, m] / dd], axis=1)       # from the disc's centre to the walker
+            towards = rh[:, 0] * E[k, 0] + rh[:, 1] * E[k, 1] < 0.3
+            # at a moving car's side: wait, do not push in; at a standing one's: round it, along its side towards the
+            # end nearer the goal (a crowd walking at a truck that stood in Shibuya's box during the walk waited at
+            # it, pushed and walked into it, 2026-12-03); in front of one: the step aside below
+            np.minimum.at(slow, k[touch & ~front & ~parked], 0.0)
+            rnd = touch & ~front & parked & towards
+            if rnd.any():
+                kr, mr = k[rnd], m[rnd]
+                ax, ay, hl = B[mr, 6], B[mr, 7], B[mr, 9]
+                cx, cy = B[mr, 0] - ax * B[mr, 8], B[mr, 1] - ay * B[mr, 8]          # the vehicle's centre
+                reach = hl + CAR_KEEP_M + 0.6
+                ways = []
+                for sg in (1.0, -1.0):          # past either end: the shorter way to the goal
+                    ex_, ey_ = cx + sg * ax * reach, cy + sg * ay * reach
+                    ways.append(np.hypot(ex_ - P[kr, 0], ey_ - P[kr, 1]) + np.hypot(G[kr, 0] - ex_, G[kr, 1] - ey_))
+                sgn = np.where(ways[0] <= ways[1], 1.0, -1.0)
+                out = 0.2 + 0.8 * np.clip((CAR_KEEP_M - gap[k, m][rnd]) / 0.3, 0.0, 1.0)
+                np.add.at(aside, kr, np.stack([ax * sgn + rh[rnd, 0] * out, ay * sgn + rh[rnd, 1] * out], axis=1))
             if front.any():
                 kf, mf = k[front], m[front]
                 lat = -hy[front] * dx[kf, mf] + hx[front] * dy[kf, mf]  # its offset to the left of the heading
@@ -695,7 +735,8 @@ def step_out_of_the_way(cmds, pos, peds, zones, t=0.0, blocked=None, discs=()):
 def car_discs(poses, centres, reach=90.0):
     """Vehicles near the sites as discs [(x, y, radius, hx, hy)] for the steering: a row of discs of the vehicle's half
     width along its length; (hx, hy) the heading on a standing vehicle's front disc (steer_many: walkers there step
-    aside), else (0, 0). poses: the bridge's {id: (x, y, yaw deg, speed, half length, half width)}."""
+    aside), else (0, 0); then 1 for a standing vehicle (walkers go round it) with its heading (ax, ay), the disc's
+    place along it from its centre and its half length, else 0. poses: the bridge's {id: (x, y, yaw deg, speed, half length, half width)}."""
     out = []
     for x, y, yaw, sp, hl, hw in (poses or {}).values():
         if not any(abs(x - cx) < reach and abs(y - cy) < reach for cx, cy in centres):
@@ -705,7 +746,7 @@ def car_discs(poses, centres, reach=90.0):
         for k in range(n):
             f = (-(hl - hw) + 2 * (hl - hw) * k / (n - 1)) if n > 1 else 0.0
             h = (c, s_) if k == n - 1 and abs(sp) < STANDING else (0.0, 0.0)
-            out.append((x + c * f, y + s_ * f, hw) + h)
+            out.append((x + c * f, y + s_ * f, hw) + h + ((1.0, c, s_, f, hl) if abs(sp) < STANDING else (0.0,)))
     return out
 
 
@@ -1756,7 +1797,8 @@ class CrossingCrowd:
 
 # --- set-up for a trial ----------------------------------------------------------------------------------------------
 
-def find_sites(tc, mdir, geo, signals, segments, centres_xy, params, pois=(), log=_log, fetch=True, spot_ok=None):
+def find_sites(tc, mdir, geo, signals, segments, centres_xy, params, pois=(), log=_log, fetch=True, spot_ok=None,
+               arm_fix=None):
     """The trial's crossing sites (CARLA x, y): scramble junctions (OSM, or a light with an all-pedestrian phase),
     then busy signalised junctions near the participants and their routes (centres_xy), with their crowd sizes."""
     sc = settings(tc)
@@ -1787,7 +1829,8 @@ def find_sites(tc, mdir, geo, signals, segments, centres_xy, params, pois=(), lo
                 scr.append((c, None))
     used = set()
     for (cx, cy), ll in scr:
-        site = make_site("scramble", segments, (cx, cy), name="scramble", rows=int(sc["rows"]), ok=spot_ok)
+        site = make_site("scramble", segments, (cx, cy), name="scramble", rows=int(sc["rows"]), ok=spot_ok,
+                         arm_fix=arm_fix)
         if site is None:
             log(f"crossings: scramble junction at {cx:.0f}, {cy:.0f} has no kerbs around it")
             continue
@@ -1814,7 +1857,7 @@ def find_sites(tc, mdir, geo, signals, segments, centres_xy, params, pois=(), lo
             if any(math.hypot(x - s.centre[0], y - s.centre[1]) < 25.0 for s in sites):
                 continue
             site = make_site("busy", segments, (x, y), name=f"busy {t}", reach=30.0, rows=min(3, int(sc["rows"])),
-                             ok=spot_ok)
+                             ok=spot_ok, arm_fix=arm_fix)
             if site is None:
                 continue
             site.tls = [t]
@@ -1870,11 +1913,21 @@ def make(sim, tc, mdir, geo, signals, centres_xy, log=_log):
         if lanes.on_lane(x, -y, SPOT_ROAD_M) or (walls is not None and walls(x, -y)):
             return False
         return drive is None or not drive[0].on_lane(x + drive[1][0], drive[1][1] - y, SPOT_ROAD_M)
+
+    def arm_fix(x, y):          # a pavement point inside a lane SUMO drives: moved off it, unless into a building
+        if drive is None:
+            return x, y
+        nx, ny = drive[0].push_off(x + drive[1][0], drive[1][1] - y, ARM_LANE_M)
+        nx, ny = nx - drive[1][0], drive[1][1] - ny
+        if (nx, ny) != (x, y) and walls is not None and walls(nx, -ny):
+            return x, y
+        return nx, ny
     pois = []
     ext = getattr(sim, "extend", None) or {}
     for x, y, w in ext.get("pois") or []:
         pois.append((x, -y, w))
-    sites = find_sites(tc, mdir, geo, signals, segs, centres_xy, sim.params, pois, log, spot_ok=spot_ok)
+    sites = find_sites(tc, mdir, geo, signals, segs, centres_xy, sim.params, pois, log, spot_ok=spot_ok,
+                       arm_fix=arm_fix)
     sites = [s for s in sites if s.target > 0]
     if not sites:
         log("crossings: no busy or scramble crossing near the participants")

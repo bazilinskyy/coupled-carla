@@ -131,6 +131,16 @@ def too_late(dist_out, speed, accel, vmax, green, amber, margin=LATE_MARGIN_S):
     return time_to_cover(dist_out, speed, accel, vmax) + margin > green + amber
 
 
+def keep_held(dist, speed):
+    """How to keep a held vehicle dist m before the line at speed: None to stand (setSpeed 0: slow already, or at the
+    line), else the seconds of a slowDown to 0 that ends at the line. A single slowDown ran out while a bus still
+    rolled at 0.4 m/s behind a crawling queue; SUMO drove it on over the line, out of the guard's sight, and it
+    reached the box's far crosswalk as the walk began and stood there 80 s (2026-12-03, Shibuya, pt30_0)."""
+    if speed < 0.1 or dist < 1.0:
+        return None
+    return max(0.5, 2.0 * max(0.0, dist - 0.5) / max(speed, 0.5))
+
+
 def stopping_ok(dist, speed, decel=DECEL):
     """Whether a vehicle dist m before the line at speed can still stop at it comfortably."""
     return speed * speed / (2.0 * decel) <= max(0.0, dist - 0.5)
@@ -211,8 +221,11 @@ class BoxGuard:
                     if rooms[ex] < need or late:
                         speed = traci.vehicle.getSpeed(v)
                         if v in self.held:
-                            if speed < 0.1:
+                            how = keep_held(dist, speed)
+                            if how is None:
                                 traci.vehicle.setSpeed(v, 0.0)
+                            else:
+                                traci.vehicle.slowDown(v, 0.0, how)
                             continue
                         # only on its green: a vehicle stopped by us on amber kept SUMO's go-ahead and drove on
                         # through the red when released (2026-11-29)

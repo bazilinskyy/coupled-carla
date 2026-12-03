@@ -182,6 +182,20 @@ def test_keepout_after_a_standoff(yielding):
     assert sy.keepout() == []
 
 
+def test_creeping_by_turns_keeps_the_standoff_clock(yielding):
+    # a truck edging up and stopping again by turns restarted the standoff clock each time: the walkers in its path
+    # were never asked out of it and it took 48 s through Shibuya's junction, into the walk (2026-12-03)
+    sync = types.SimpleNamespace(sumo2carla_ids={"truck": 70}, poses={70: (0.0, 0.0, 0.0, 0.0, 2.2, 0.9)})
+    y = yielding.SumoYield(every=1)
+    t = 0.0
+    while t < yielding.STANDOFF_S + 1.0:
+        creeping = int(t) % 2 == 0
+        sync.poses = {70: (0.0, 0.0, 0.0, 0.8 if creeping else 0.0, 2.2, 0.9)}
+        y.step(sync, None, [_walker(9.2 if creeping else 5.5, 0.0)])
+        t += 0.02
+    assert "truck" in y.held and y.keepout()
+
+
 def test_creep_speed(yielding):
     # drivers roll forward through the last walkers of a crossing; a dead stop 10 m short left the walkers and the
     # vehicle waiting for each other (2026-12-03, Shibuya)

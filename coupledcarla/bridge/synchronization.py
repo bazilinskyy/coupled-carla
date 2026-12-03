@@ -371,17 +371,17 @@ class SimulationSynchronization(object):
         return keep
 
     def _lane_yaw(self, sumo_actor_id):
-        """coupled-carla: CARLA yaw of the vehicle's SUMO lane where it is (animate.lane_yaw), None when unknown (no
-        lane shapes, not subscribed)."""
+        """coupled-carla: (CARLA yaw of the vehicle's SUMO lane where it is (animate.lane_yaw), the lane's id), Nones
+        when unknown (no lane shapes, not subscribed)."""
         if getattr(self, "lane_shapes", None) is None:
-            return None
+            return None, None
         try:
             st = self.sumo.get_lane_state(sumo_actor_id)
         except Exception:  # noqa: BLE001 - no subscription results for it
-            return None
+            return None, None
         if st is None:
-            return None
-        return animate.lane_yaw(self.lane_shapes.shapes.get(st[0]), st[1])
+            return None, None
+        return animate.lane_yaw(self.lane_shapes.shapes.get(st[0]), st[1]), st[0]
 
     def _note_model(self, carla_actor_id, blueprint):
         """coupled-carla: remembers a SUMO vehicle's CARLA blueprint for _model_extent."""
@@ -457,13 +457,17 @@ class SimulationSynchronization(object):
                                       animate.velocity(sumo_actor.extent.x, yaw))
                 loc.x, loc.y = loc.x + ox - nx, loc.y + oy - ny
                 carla_transform.rotation.yaw = yaw
+            align = None
             if sumo_actor.speed < 0.1:
                 # coupled-carla: a standing vehicle along its lane: SUMO keeps a stopped vehicle's last heading, and
                 # one that finished a lane change sideways while standing (lcMaxSpeedLatStanding) kept the change's
                 # angle, 27 deg across its lane with its nose in the next (2026-12-03, Shibuya: a car drove into it)
-                ly = self._lane_yaw(sumo_actor_id)
+                ly, lane = self._lane_yaw(sumo_actor_id)
                 off = animate.wrap_deg(ly - yaw) if ly is not None else 0.0
                 if animate.STANDING_YAW_DEG < abs(off) < animate.STANDING_YAW_MAX:
+                    # the smoothed body too, off a junction (mid-turn the lane's heading at the front is not the
+                    # body's): it kept its rear in the lane it left (animate.Trailer.step align)
+                    align = ly if lane and not lane.startswith(":") else None
                     (ox, oy), (nx, ny) = (animate.velocity(sumo_actor.extent.x, yaw),
                                           animate.velocity(sumo_actor.extent.x, ly))
                     loc.x, loc.y = loc.x + ox - nx, loc.y + oy - ny     # the front bumper stays where SUMO has it
@@ -479,7 +483,7 @@ class SimulationSynchronization(object):
                 aim = self._aim(sumo_actor_id, sumo_actor.speed)
                 loc.x, loc.y, yaw, yaw_rate, speed = sm.step((loc.x, loc.y, yaw), sumo_actor.speed,
                                                              2.0 * sumo_actor.extent.x, self.carla.step_length,
-                                                             aim=aim)
+                                                             aim=aim, align=align)
                 carla_transform.rotation.yaw = yaw
             self.velocity[carla_actor_id] = animate.velocity(speed, yaw)
             hl, hw = model_extent(sumo_actor.extent.x, sumo_actor.extent.y, self._model_extent(carla_actor_id))

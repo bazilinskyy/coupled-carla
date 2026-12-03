@@ -106,6 +106,30 @@ def test_trailer_straightens_after_a_lane_change_hop_while_crawling():
     assert tr2.rx is not None
 
 
+def test_a_standing_body_turns_onto_its_lane():
+    """A Sprinter changed lanes while slowing to a stop and stood 23 deg off its lane with its rear in the lane it
+    left, where SUMO let a Kia drive up beside it (Shibuya scramble, 2026-12-03): standing, the body turns onto
+    its lane about its front, no faster than STANDING_ALIGN_DEG_S."""
+    tr = animate.Trailer()
+    for i in range(60):                                   # drifting left (+y) onto the next lane while slowing
+        tr.step((0.08 * i, 0.05 * i), 0.0, 5.9, speed=1.0)
+    front = (0.08 * 59, 0.05 * 59)
+    x, y, yaw = tr.step(front, 0.0, 5.9, speed=0.0)
+    assert abs(yaw) > 15.0                                 # dragged round: its rear in the old lane
+    dt, yaws = 0.05, []
+    for _ in range(200):                                   # 10 s standing, the lane along yaw 0
+        yaws.append(tr.step(front, 0.0, 5.9, speed=0.0, align=0.0, dt=dt)[2])
+    assert all(abs(a - b) <= animate.STANDING_ALIGN_DEG_S * dt + 1e-6 for a, b in zip([yaw] + yaws, yaws))
+    assert abs(yaws[-1]) < 0.5
+    cx, cy, _ = tr.step(front, 0.0, 5.9, speed=0.0, align=0.0, dt=dt)
+    assert math.isclose(cx + 0.5 * 5.9, front[0], abs_tol=1e-6) and math.isclose(cy, front[1], abs_tol=1e-6)
+    tr2 = animate.Trailer()                                # no align (mid-turn, or moving): as before
+    for i in range(60):
+        tr2.step((0.08 * i, 0.05 * i), 0.0, 5.9, speed=1.0)
+    before = tr2.step(front, 0.0, 5.9, speed=0.0)[2]
+    assert tr2.step(front, 0.0, 5.9, speed=0.0, align=None, dt=dt)[2] == before
+
+
 def test_fillet_and_bezier_have_no_kinks():
     sh = [(0.0, 0.0), (20.0, 0.0), (20.0, 20.0)]
     f = netsmooth.fillet(sh)

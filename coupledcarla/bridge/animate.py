@@ -25,6 +25,8 @@ MAX_STEER_DEG = 60.0  # steer 1.0 as a front-wheel angle (CARLA cars: 60-70 deg)
 UNSTABLE_TELEPORTS = 2        # this many put-backs within UNSTABLE_TICKS: placed with physics off instead ...
 UNSTABLE_TICKS = 150
 UNSTABLE_PAUSE_TICKS = 500    # ... for this many ticks (10 s at 50 Hz)
+STILL_MPS = 0.05             # a followed vehicle slower than this ...
+STILL_TICKS = 25             # ... for this many ticks stands placed, with physics off (no crowd pushes it)
 FLIP_DEG = 60.0               # a SUMO heading that jumps more than this in one tick is a flip, not a turn
 
 
@@ -157,9 +159,10 @@ class PathSmoother:
         self.x, self.y, self.h, self.k, self.wz = rx, ry, h, 0.0, 0.0
         self.vs = None
 
-    def step(self, target, speed, length, dt, aim=None):
+    def step(self, target, speed, length, dt, aim=None, align=None):
         """aim: a point on SUMO's path ahead of its front bumper (path_ahead()), to steer at; default the front
-        bumper itself (a shorter look-ahead: kinks are smoothed over the body's length only)."""
+        bumper itself (a shorter look-ahead: kinks are smoothed over the body's length only). align: a standing
+        vehicle's lane yaw (Trailer.step)."""
         ro = rear_offset(length)
         if length > TRAILER_ONLY_M and not self.participant_mode:
             # a bus or truck is shown as SUMO places it: the pursuit below swung a 10 m bus's body off its path, and
@@ -187,7 +190,7 @@ class PathSmoother:
         front = (target[0] + 0.5 * length * math.cos(h0), target[1] + 0.5 * length * math.sin(h0))
         if self.trailer is None:
             self.trailer = Trailer()
-        target = self.trailer.step(front, target[2], length, speed)
+        target = self.trailer.step(front, target[2], length, speed, align=align, dt=dt)
         ht = math.radians(target[2])
         ct, st = math.cos(ht), math.sin(ht)
         tx, ty = target[0] - ro * ct, target[1] - ro * st            # the rear axle to follow
@@ -324,9 +327,12 @@ class Trailer:
         h = math.radians(yaw_deg)
         self.rx, self.ry = fx - d * math.cos(h), fy - d * math.sin(h)
 
-    def step(self, front, sumo_yaw, length, speed=10.0):
+    def step(self, front, sumo_yaw, length, speed=10.0, align=None, dt=0.0):
         """speed: SUMO's (m/s); slower than TRAILER_TRUST_MPS SUMO's heading is not trusted (a bus leaving a stop
-        turned 169 -> 20 deg within 0.1 s at 0.4 m/s)."""
+        turned 169 -> 20 deg within 0.1 s at 0.4 m/s). align: the yaw of a standing vehicle's lane, to turn its body
+        onto about the front at STANDING_ALIGN_DEG_S (dt s per step): a car that changed lanes while slowing to a
+        stop stood with its rear in the lane it left, where SUMO lets cars pass (2026-12-03, Shibuya scramble: a
+        Sprinter 23 deg off its lane, a Kia drove up beside it through its tail)."""
         d = 0.5 * length + rear_offset(length)       # front bumper to rear axle
         fx, fy = front
         travel = None                                 # the direction the front moves in (deg), when measurable
@@ -357,6 +363,10 @@ class Trailer:
         self.prev = front
         if self.rx is None:
             self._start(fx, fy, sumo_yaw if travel is None or abs(wrap_deg(sumo_yaw - travel)) < 90.0 else travel, d)
+        elif align is not None and speed < 0.1 and dt > 0.0:
+            body = math.degrees(math.atan2(fy - self.ry, fx - self.rx))
+            turn = STANDING_ALIGN_DEG_S * dt
+            self._start(fx, fy, body + max(-turn, min(turn, wrap_deg(align - body))), d)
         dx, dy = fx - self.rx, fy - self.ry
         n = math.hypot(dx, dy)
         ux, uy = dx / n, dy / n
@@ -371,6 +381,8 @@ TRAILER_ONLY_M = 7.0      # longer vehicles keep SUMO's pose (PathSmoother)
 TRAILER_TRUST_MPS = 2.0
 TRAILER_JUMP_M = 2.0   # the front moved this much farther than the body's length allows: start again
 TRAILER_HOP_M = 1.0    # the front moved this far sideways in one step (a lane change in SUMO): start again
+STANDING_ALIGN_DEG_S = 4.0   # a standing body turns onto its lane this fast (Trailer.step align): the rear edges over
+# as fast as SUMO edges a standing car sideways (drivers.CAR lcMaxSpeedLatStanding 0.3 m/s over a 4.5 m body)
 
 
 class LaneShapes:
