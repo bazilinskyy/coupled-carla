@@ -2683,6 +2683,22 @@ python tools/ais_tracks.py ais/hoek_van_holland --start 2026-12-03T08:00:00Z --m
     --water ~/port-twin/maasmond/water_5m.npz --out ais/hoek_van_holland_replay.yaml --figure docs/img/ais_replay --tile ~/port-twin/maasmond
 ```
 
+**Traffic statistics.** [`tools/ais_stats.py`](tools/ais_stats.py) counts the ships crossing a gate line across the
+channel and gives, per direction, crossings per hour of day, the looks and lengths, speeds, where in the channel they
+cross and the time between ships: the input for generated traffic. From the first 28 hours (2 December 15:00 to
+3 December 18:50 UTC) at Hoek van Holland: 55 ships in and 52 out, about two an hour each way; outbound ships keep to
+the north half of the channel (330-490 m from the north bank), inbound ones to the south half (460-590 m), the
+boatmen's launches along the north bank; feeders at a median 7.8 kn in and 10 kn out with the ebb. The thinned feed
+can miss a ship that passes the gate in a gap, so counts are a lower bound. The week's statistics follow after
+9 December.
+
+[![Ships crossing the Nieuwe Waterweg at Hoek van Holland: crossings by hour, where in the channel they cross, and speeds by look](docs/img/ais_stats.png)](https://htmlpreview.github.io/?https://github.com/bazilinskyy/coupled-carla/blob/main/docs/img/ais_stats.html)
+
+```bash
+python tools/ais_stats.py ais/hoek_van_holland --gate nieuwe_waterweg --from 2026-12-02T15:00:00Z --to 2026-12-09T14:41:47Z \
+    --water ~/port-twin/maasmond/water_5m.npz --out ais/stats_nieuwe_waterweg.json --figure docs/img/ais_stats
+```
+
 ### A twin of the port of Rotterdam (planning)
 
 The next step is a 1:1 twin of the port of Rotterdam, from the North Sea to the city: the Maasmond, the Nieuwe

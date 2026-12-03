@@ -95,3 +95,23 @@ def test_ais_tracks_from_a_recording(tmp_path):
     assert at.pick_hull(70, 300, 48) == "kvlcc2" and at.pick_hull(80, 120, 11) == "barge"
     assert at.pick_hull(52, 30, 10) == "tug" and at.pick_hull(70, 230, 32) == "kcs"
     assert at.parse_time("2026-12-03T12:00:00.123456789Z").microsecond == 123456
+
+
+def test_gate_crossings_direction_place_and_speed():
+    spec2 = importlib.util.spec_from_file_location("ais_stats", ROOT / "tools" / "ais_stats.py")
+    st = importlib.util.module_from_spec(spec2)
+    spec2.loader.exec_module(st)
+    gate = ((51.9772, 4.1250), (51.9705, 4.1250))             # north bank to the south dam
+    m = 1 / (111320 * math.cos(math.radians(51.974)))
+    t0 = datetime(2026, 12, 3, 12, 0, tzinfo=timezone.utc)
+    inbound = {"mmsi": 1, "name": "IN", "hull": "feeder", "track": [[0, 51.972, 4.1250 - 200 * m], [60, 51.972, 4.1250 + 100 * m]]}
+    outbound = {"mmsi": 2, "name": "OUT", "hull": "kcs", "track": [[0, 51.976, 4.1250 + 150 * m], [30, 51.976, 4.1250 - 150 * m]]}
+    beside = {"mmsi": 3, "name": "PAST", "hull": "tug", "track": [[0, 51.980, 4.124], [60, 51.980, 4.126]]}   # north of the gate
+    cx = st.crossings([inbound, outbound, beside], gate, t0)
+    assert [(c["name"], c["direction"]) for c in cx] == [("OUT", "out"), ("IN", "in")]
+    c_in = cx[1]
+    assert c_in["lateral_m"] == pytest.approx((51.9772 - 51.972) * 111320, abs=2)    # from the north bank
+    assert c_in["sog_kn"] == pytest.approx(300 / 60 / 0.514444, rel=0.01)
+    assert c_in["time"].startswith("2026-12-03T12:00:40")
+    s = st.summarise(cx, 1.0)
+    assert s["in"]["crossings"] == 1 and s["out"]["looks"] == {"kcs": 1}
