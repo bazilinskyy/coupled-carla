@@ -185,6 +185,17 @@ segment's placement to `port_meshes.json`. `docs/img/port_stacks.png` checks the
 they lie on the real blocks of Euromax and ECT Delta. Not covered: stacks outside the runways (ECT Delta's
 straddle-carrier yard, empty-container depots), which need the aerial photo or OSM outlines.
 
+### Fixed lights (2026-12-03)
+
+Rijkswaterstaat's 30 fixed marks are lights on 17 structures (marks within 2 m are one structure; fixed marks keep
+their light colour in `licht_kl` and a leading line's direction in `licht_rich`): 6 leading-line towers in pairs
+(front 32 m, rear 46-49.5 m, red/white or black/white, lines at 107°, 112° and 116°), 9 harbour and bank lights
+(7-28 m, the pier heads with aviation, helipad and emergency lights), 2 groyne beacons. `light_structures` in the
+catalogue gives each its height (highest light + 2 m), daymark colours and lights (colour, height, rhythm, period,
+bearing); `tools/port_mesh.py` draws a banded tower (10 m, scaled per structure), a small emissive sphere per light
+colour, their placements in `port_meshes.json` (lights at their heights; lights without a height on the top) and
+`docs/img/port_lights.png`.
+
 ## Open questions (for Shadab and Pavlo)
 
 - Pipeline: the city twin has no water step (checked 2026-12-03: AHN's water cells are filled from their neighbours);

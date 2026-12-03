@@ -2705,7 +2705,11 @@ long lines are crane rails, so the catalogue places 126 ship-to-shore cranes (bo
 water), 378 yard gantries and 43 bulk machines, with generic meshes for each (counts on runways and rails assumed).
 The automated stacking blocks under the yard runways get container stacks: 901 segments of four 40 ft bays, 6-12 rows
 wide, stacks 0-5 high in mixed colours (heights and colours assumed); on the aerial photo they fall on the real
-blocks of ECT Delta and Euromax. Fixed lights are next.
+blocks of ECT Delta and Euromax. The 30 fixed lights stand on 17 structures: three pairs of leading-line towers (32 m
+in front, up to 49.5 m behind, red/white and black/white, lines at 107°, 112° and 116°), harbour and bank lights and
+two groyne beacons, each with its lights at their heights.
+
+[![The Maasmond's fixed light structures at their heights: leading-line towers, harbour lights and beacons with their lights](docs/img/port_lights.png)](https://htmlpreview.github.io/?https://github.com/bazilinskyy/coupled-carla/blob/main/docs/img/port_lights.html)
 
 [![Container stacks: the segments and yard gantries drawn over the aerial photo of ECT Delta and Euromax, and one block in 3D](docs/img/port_stacks.png)](https://htmlpreview.github.io/?https://github.com/bazilinskyy/coupled-carla/blob/main/docs/img/port_stacks.html)
 

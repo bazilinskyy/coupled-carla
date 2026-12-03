@@ -7,7 +7,9 @@ Writes OUT_DIR/SM_CCPort_Buoy_<Shape>_<Colours>.glb (one per shape and colour pa
 SM_CCPort_Tank.glb (diameter 1 m, height 1 m: scaled by each tank's diameter and height), the cranes
 SM_CCPort_CraneSTS.glb (container ship-to-shore, boom at 50 m), SM_CCPort_CraneYard.glb (rail-mounted yard gantry,
 span 30 m, 25 m high) and SM_CCPort_CraneBulk.glb (a bulk machine on rails, 40 m), the container stacks SM_CCPort_Stack<rows>_<variant>.glb
-(a 50 m segment of an automated stacking block: four 40 ft bays, 2-12 rows, stacks 0-5 high), and port_meshes.json (which mesh
+(a 50 m segment of an automated stacking block: four 40 ft bays, 2-12 rows, stacks 0-5 high), the fixed light
+structures SM_CCPort_LightTower_<Colours>.glb (10 m, scaled per structure) with their lights
+SM_CCPort_LightPoint_<Colour>.glb, and port_meshes.json (which mesh
 each catalogue entry uses, and each crane's placement: position, yaw = the boom's or span's compass bearing, scale). Origin on the waterline (buoys) or on the ground (tank), x forward, y left,
 z up, metres (as tools/ship_mesh.py). Buoy sizes are generic Dutch fairway buoys, not measured: a can or conical
 float 2.4 m across and about 2.5 m above the water with its lantern on a short frame, a spar 0.9 m across and 6 m
@@ -228,6 +230,35 @@ def bulk_crane(height=BULK_HEIGHT_M):
     return m
 
 
+TOWER_UNIT_M = 10.0      # a light tower's mesh is 10 m high; placements scale it to the structure's height
+
+
+def light_tower(colours):
+    """A light tower or beacon 10 m high (scaled per structure): a tapered column in horizontal daymark bands (top
+    colour first, as Rijkswaterstaat lists them; six bands for two colours, else one), a gallery and the lantern
+    housing on top; its lights are separate meshes placed at their heights."""
+    m = Mesh()
+    cs = colours or ["white"]
+    n = 6 if len(cs) > 1 else 1
+    bands = [f"Buoy{cs[(n - 1 - k) % len(cs)].capitalize()}" for k in range(n)]   # bottom up; top band = colours[0]
+    h = TOWER_UNIT_M - 1.2
+    for k, mat in enumerate(bands):
+        z0, z1 = k * h / n, (k + 1) * h / n
+        tube(m, mat, (0, 0, z0), (0, 0, z1), 0.9 - 0.35 * z0 / h, 0.9 - 0.35 * z1 / h, seg=16)
+    tube(m, "BuoyFrame", (0, 0, h), (0, 0, h + 0.12), 0.95, seg=16)                    # the gallery
+    tube(m, "Lantern", (0, 0, h + 0.12), (0, 0, h + 1.0), 0.4, seg=12)
+    tube(m, "Lantern", (0, 0, h + 1.0), (0, 0, h + 1.2), 0.45, 0.05, seg=12)
+    box(m, "CraneDark", (0, 0, -0.25), (2.4, 2.4, 0.5))
+    return m
+
+
+def light_point(colour):
+    """A light as a small emissive sphere (0.4 m) for placing at its height on its structure."""
+    m = Mesh()
+    sphere(m, f"Light{colour.capitalize()}", (0, 0, 0), 0.4, nu=12, nv=8)
+    return m
+
+
 def container_segment(rows, seed):
     """A 50 m segment of an automated stacking block: four 40 ft bays along x (the rails), `rows` rows across y, each
     stack 0-5 containers high (TIER_P), colours from the ships' palette; origin at the segment's centre on the
@@ -294,12 +325,30 @@ def build(catalogue, out_dir):
             info[name] = {"kind": "container_stack", "rows": seg["rows"], "seed": seg["seed"],
                           "triangles": write_glb(container_segment(seg["rows"], seg["seed"]), out / f"{name}.glb")}
         stacks.append({"mesh": name, "x": seg["x"], "y": seg["y"], "yaw_deg": seg["yaw_deg"], "source": seg["source"]})
+    lights = []
+    for s in cat.get("light_structures", []):
+        name = f"SM_CCPort_LightTower_{''.join(c.capitalize() for c in (s['colours'] or ['white']))}"
+        if name not in info:
+            info[name] = {"kind": "light_tower", "colours": s["colours"], "unit_height_m": TOWER_UNIT_M,
+                          "triangles": write_glb(light_tower(s["colours"]), out / f"{name}.glb")}
+        w = round(min(2.5, max(0.6, s["height_m"] / 20.0)), 3)
+        lights.append({"mesh": name, "x": s["x"], "y": s["y"], "z": 0.0, "yaw_deg": 0.0,
+                       "scale": (w, w, round(s["height_m"] / TOWER_UNIT_M, 3)), "source": s["id"]})
+        for li in s["lights"]:
+            col = li["colour"] if li["colour"] in ("red", "green", "white", "yellow") else "white"
+            pname = f"SM_CCPort_LightPoint_{col.capitalize()}"
+            if pname not in info:
+                info[pname] = {"kind": "light", "colour": col, "triangles": write_glb(light_point(col), out / f"{pname}.glb")}
+            z = li["height_m"] if li["height_m"] else s["height_m"] - 0.6     # no height: on the top
+            lights.append({"mesh": pname, "x": s["x"], "y": s["y"], "z": round(z, 2), "yaw_deg": li["bearing_deg"] or 0.0,
+                           "scale": (1, 1, 1), "source": s["id"], "light": li})
     for inst in cat.get("crane_instances", []):
         placements.append({"mesh": CRANES[inst["mesh"]][0], "x": inst["x"], "y": inst["y"],
                            "yaw_deg": inst["yaw_deg"], "scale": crane_scale(inst), "source": inst["source"],
                            "assumed": inst["assumed"]})
     (out / "port_meshes.json").write_text(json.dumps({"meshes": info, "uses": used, "crane_placements": placements,
-                                                     "stack_placements": stacks}, indent=1))
+                                                     "stack_placements": stacks, "light_placements": lights},
+                                                    indent=1))
     for k, v in info.items():
         print(f"{k}: {v['triangles']} triangles")
     return info
@@ -342,6 +391,45 @@ def figure(catalogue, out_dir, name="port_objects"):
                                              projection=dict(type="orthographic")),
                                  annotations=notes, bgcolor="#fcfcfb"),
                       paper_bgcolor="#fcfcfb", showlegend=False, height=520, width=1500,
+                      margin=dict(l=0, r=0, t=50, b=0), font=dict(family="Helvetica, Arial"))
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    fig.write_html(out / f"{name}.html", include_plotlyjs=True, full_html=True)
+    fig.write_image(out / f"{name}.png", scale=1.5)
+    print(f"wrote {out / name}.{{png,html}}")
+
+
+def figure_lights(catalogue, out_dir, name="port_lights"):
+    """The tile's fixed light structures at their heights, one of each kind and height, with their lights, as a PNG
+    and an interactive HTML with Plotly embedded."""
+    import plotly.graph_objects as go
+    cat = json.loads(Path(catalogue).expanduser().read_text())
+    seen, traces, notes, x = set(), [], [], 0.0
+    for s in sorted(cat["light_structures"], key=lambda s: -s["height_m"]):
+        key = (s["kind"], tuple(s["colours"]), s["height_m"])
+        if key in seen:
+            continue
+        seen.add(key)
+        w = min(2.5, max(0.6, s["height_m"] / 20.0))
+        traces += _traces(light_tower(s["colours"]), (x, 0, 0), (w, w, s["height_m"] / TOWER_UNIT_M))
+        for li in s["lights"]:
+            col = li["colour"] if li["colour"] in ("red", "green", "white", "yellow") else "white"
+            z = li["height_m"] if li["height_m"] else s["height_m"] - 0.6
+            traces += _traces(light_point(col), (x + 1.4 * w, 0, z), (1.6, 1.6, 1.6))
+        brg = next((li["bearing_deg"] for li in s["lights"] if li["bearing_deg"]), None)
+        notes.append(dict(x=x, y=0, z=-7.5, text=f"{s['kind'].replace('_', ' ')}<br>{s['height_m']:.0f} m"
+                          + (f"<br>{brg:.0f}°" if brg else ""), showarrow=False, font=dict(size=11, color="#0b0b0b")))
+        x += 9.0
+    fig = go.Figure(traces)
+    k = 1.0
+    fig.update_layout(title=dict(text=f"Fixed lights of tile {cat['tile']} (Rijkswaterstaat's marks, tools/port_mesh.py): "
+                                      f"{len(cat['light_structures'])} structures, their daymarks and lights at "
+                                      "their heights (leading lines with their bearings)", x=0.01, font=dict(size=15)),
+                      scene=dict(aspectmode="data", xaxis_visible=False, yaxis_visible=False, zaxis_visible=False,
+                                 camera=dict(eye=dict(x=0.0, y=-0.55, z=0.1), center=dict(x=0, y=0, z=-0.05),
+                                             projection=dict(type="orthographic")),
+                                 annotations=notes, bgcolor="#fcfcfb"),
+                      paper_bgcolor="#fcfcfb", showlegend=False, height=600, width=1500,
                       margin=dict(l=0, r=0, t=50, b=0), font=dict(family="Helvetica, Arial"))
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -486,5 +574,6 @@ if __name__ == "__main__":
     if len(sys.argv) > 3 and sys.argv[3] == "--figure":
         figure(sys.argv[1], sys.argv[4] if len(sys.argv) > 4 else "docs/img")
         figure_cranes(sys.argv[4] if len(sys.argv) > 4 else "docs/img")
+        figure_lights(sys.argv[1], sys.argv[4] if len(sys.argv) > 4 else "docs/img")
         figure_stacks(Path(sys.argv[1]).expanduser().parent, sys.argv[4] if len(sys.argv) > 4 else "docs/img")
     build(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "build/port")

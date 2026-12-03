@@ -6,8 +6,8 @@ position, size and what it should look like, for the twin's export.
 
 Writes into the tile folder:
   ahn_dsm_2m/             AHN 0.5 m surface model (PDOK WCS dsm_05m) sampled at 2 m, in 2 km tiles (cached)
-  port_objects.json       {"marks", "tanks", "cranes", "crane_instances", "container_blocks", "wind_turbines",
-                          "lighthouses", "summary"};
+  port_objects.json       {"marks", "tanks", "cranes", "crane_instances", "container_blocks", "light_structures",
+                          "wind_turbines", "lighthouses", "summary"};
                           positions in RD New
                           (x, y) and WGS84 (lat, lon), heights in metres above the ground around the object
 Sources and choices:
@@ -127,6 +127,43 @@ def ground_around(dtm, geom, inner=3.0, outer=12.0):
     return float(np.median(v)) if len(v) else None
 
 
+def _num(v):
+    """'44,0' -> 44.0; None or unreadable -> None."""
+    try:
+        return float(str(v).replace(",", ".")) if v not in (None, "", "#", "X") else None
+    except ValueError:
+        return None
+
+
+def light_structures(marks_):
+    """The fixed marks grouped by position (within 2 m): one structure (a light tower, a beacon, a mast) carries one
+    or more lights (a leading light, aviation and flood lights). Each: x, y, height_m (the highest light + 2 m, at
+    least 5 m), colours (its daymark bands, top first), kind (leading_line | harbour | beacon | structure: aviation,
+    flood and emergency lights sit on something else), lights (colour, height, rhythm, period, function, bearing)."""
+    groups = []
+    for m in (m for m in marks_ if m["kind"] == "light"):
+        for g in groups:
+            if abs(g["x"] - m["x"]) < 2 and abs(g["y"] - m["y"]) < 2:
+                g["marks"].append(m)
+                break
+        else:
+            groups.append({"x": m["x"], "y": m["y"], "marks": [m]})
+    out = []
+    for g in groups:
+        fns = {m["function"] for m in g["marks"]}
+        hs = [m["light"]["height_m"] for m in g["marks"] if m["light"] and m["light"].get("height_m")]
+        kind = "leading_line" if "Lichtenlijn" in fns else "harbour" if fns & {"Havenlicht", "Oeverlicht", "Lichtopstand"} \
+            else "beacon" if "Kribbaken" in fns else "structure"
+        out.append({"id": g["marks"][0]["id"], "x": g["x"], "y": g["y"], "lat": g["marks"][0]["lat"],
+                    "lon": g["marks"][0]["lon"], "kind": kind, "height_m": round(max([5.0] + [h + 2.0 for h in hs]), 1),
+                    "height_known": bool(hs), "colours": next((m["colours"] for m in g["marks"] if m["colours"]), []),
+                    "lights": [{"colour": (m["light"] or {}).get("colour"), "height_m": (m["light"] or {}).get("height_m"),
+                                "rhythm": (m["light"] or {}).get("rhythm"), "period_s": (m["light"] or {}).get("period_s"),
+                                "function": m["function"], "bearing_deg": (m["light"] or {}).get("bearing_deg"),
+                                "name": m["name"]} for m in g["marks"]]})
+    return out
+
+
 def marks(d):
     out = []
     for f in json.loads((d / "marks.geojson").read_text())["features"]:
@@ -148,10 +185,11 @@ def marks(d):
             "pattern": {"Horizontaal": "horizontal bands", "Verticaal": "vertical stripes"}.get(p.get("kleurpatr"),
                                                                                             None),
             "topmark": None if p.get("tt_toptek") in (None, "X") else p.get("tt_toptek"),
-            "light": None if p.get("licht_klr") in (None, "X") else {
-                "colour": COLOURS.get(p.get("licht_klr"), p.get("licht_klr")),
+            "light": None if (p.get("licht_klr") or p.get("licht_kl")) in (None, "X") else {   # buoys: licht_klr, fixed: licht_kl
+                "colour": COLOURS.get(p.get("licht_klr") or p.get("licht_kl"), p.get("licht_klr") or p.get("licht_kl")),
                 "rhythm": p.get("sign_kar"), "group": p.get("sign_groep"), "period_s": p.get("sign_perio"),
-                "height_m": float(str(p.get("licht_hgt")).replace(",", ".")) if p.get("licht_hgt") else None},
+                "height_m": _num(p.get("licht_hgt")),
+                "bearing_deg": _num(p.get("licht_rich")) or None},          # a leading line's direction
             "fairway": p.get("vaarwater"), "iala_category": p.get("iala_categorie"),
             "source": "Rijkswaterstaat Vaarwegmarkeringen (CC0)"})
     return out
@@ -408,6 +446,7 @@ def main(argv=None):
            "lighthouses": lighthouses(osm)}
     cat["crane_instances"] = crane_instances(osm, cat["cranes"], water_direction(d))
     cat["container_blocks"] = container_blocks(osm, cat["cranes"])
+    cat["light_structures"] = light_structures(cat["marks"])
 
     def stat(xs, k):
         v = [x[k] for x in xs if x.get(k) is not None]
@@ -425,6 +464,8 @@ def main(argv=None):
                              "runways": len({s["source"] for s in cat["container_blocks"]}),
                              "rows": {r: sum(s["rows"] == r for s in cat["container_blocks"])
                                       for r in sorted({s["rows"] for s in cat["container_blocks"]})}},
+        "light_structures": {k: sum(s["kind"] == k for s in cat["light_structures"])
+                             for k in ("leading_line", "harbour", "beacon", "structure")},
         "wind_turbines": stat(cat["wind_turbines"], "height_seen_m"), "lighthouses": len(cat["lighthouses"])}
     (d / "port_objects.json").write_text(json.dumps(cat, indent=1, ensure_ascii=False))
     print(json.dumps(cat["summary"], indent=1))
