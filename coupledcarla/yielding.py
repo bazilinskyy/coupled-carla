@@ -15,6 +15,8 @@ clip). Now:
 - the vehicle brakes to stop STOP_GAP_M before the walker: at the deceleration that needs, at least COMFORT and,
   if that is more than the vehicle's planned deceleration, as hard as needed up to its emergency deceleration
   (SUMO's speed mode then lets it brake harder than decel; logged as sumo_emergency_stop);
+- a slow or standing vehicle whose walker is further than STOP_GAP_M + CREEP_ROOM_M ahead edges up at walking pace
+  (creep_speed) instead of standing, as drivers roll through the last walkers of a crossing;
 - it waits until its path has been clear for CLEAR_S (a walker leaving the look-ahead for a moment did not start
   it again: the stop/go flicker of README's lessons) and then drives on.
 """
@@ -31,6 +33,10 @@ CLEAR_S = 1.0          # the path must be clear this long before the vehicle dri
 NEAR_M = 70.0          # vehicles farther than this from every walker are not checked
 SLOW_PATH_MPS = 2.0    # a vehicle slower than this checks along its SUMO lanes ahead instead of an arc
 STANDOFF_S = 5.0       # a vehicle standing this long for walkers in its path asks them out of it (keepout)
+CREEP_MPS = 1.5        # a vehicle held for walkers further ahead than STOP_GAP_M + CREEP_ROOM_M edges up at this ...
+CREEP_ROOM_M = 1.5     # ... (drivers roll forward through the last walkers of a crossing; a dead stop 10 m short
+                       # left the walkers and the vehicle waiting for each other, 2026-12-03)
+MOVING_WALKER = 0.5    # m/s: a walker slower than this is where it is (no extrapolation: a waiting crowd shuffles)
 
 
 def look_ahead(speed, decel=COMFORT):
@@ -95,7 +101,7 @@ def first_conflict(pose, yaw_rate_deg, walkers, path=None):
                 return s
             tp = min(t, PREDICT_S)
             qx, qy = wx + vx * tp, wy + vy * tp
-            if (qx - px) ** 2 + (qy - py) ** 2 <= half * half and math.hypot(vx, vy) > 0.2:
+            if (qx - px) ** 2 + (qy - py) ** 2 <= half * half and math.hypot(vx, vy) > MOVING_WALKER:
                 return s                                                  # there when the vehicle arrives
     return None
 
@@ -116,6 +122,15 @@ def near_walkers(grid, x, y, reach):
     gx, gy = int(x // GRID_M), int(y // GRID_M)
     return [w for dx in range(-n, n + 1) for dy in range(-n, n + 1) for w in grid.get((gx + dx, gy + dy), ())
             if (w[0] - x) ** 2 + (w[1] - y) ** 2 <= r2]
+
+
+def creep_speed(speed, dist):
+    """The speed a slow or standing vehicle may edge up at towards a walker dist m ahead of its front (stopping
+    STOP_GAP_M short of it at COMFORT), or None when the walker is too close for that (it stays)."""
+    room = dist - STOP_GAP_M
+    if speed > CREEP_MPS + 0.5 or room <= CREEP_ROOM_M:
+        return None
+    return min(CREEP_MPS, math.sqrt(2.0 * COMFORT * (room - CREEP_ROOM_M)))
 
 
 def braking(speed, dist, decel=3.4, emergency=EMERGENCY):
@@ -139,6 +154,7 @@ class SumoYield:
     def __init__(self, every=2):
         self.every, self._tick = every, 0
         self.held = {}             # sumo id -> time the path was last blocked
+        self.creeping = set()      # sumo ids edging up to walkers (creep_speed)
         self.keep = set()          # sumo ids another hook holds (boxguard.py): never released here
         self.hard = set()          # sumo ids with the max-decel check off (speed mode 27)
         self.events = []
@@ -196,6 +212,19 @@ class SumoYield:
                     else:       # not clear for long enough: keep slowing (a SUMO speed command stays until changed)
                         self._command(sid, speed, COMFORT, dt * self.every)
                 continue
+            creep = creep_speed(speed, d) if sid not in self.keep else None
+            if creep is not None and creep > 0.2:
+                try:                     # roll up to the walkers, as drivers do (creep_speed)
+                    if sid not in self.creeping:
+                        self.events.append(("sumo_creeps", f"{sid} (carla {cid}) walker {d:.1f} m"))
+                        self.creeping.add(sid)
+                    traci.vehicle.setSpeed(sid, creep)
+                    self.held[sid] = self.t
+                    self._block.pop(sid, None)
+                except traci.TraCIException:
+                    self.held.pop(sid, None)
+                continue
+            self.creeping.discard(sid)
             a, emergency = braking(speed, d)
             if a <= 0.0 and sid not in self.held:
                 continue
@@ -232,8 +261,11 @@ class SumoYield:
                 if links:
                     lanes.append(links[0][0])
             for lk in traci.vehicle.getNextLinks(sid):
-                for ln in (lk[1], lk[0]):            # the junction's internal lane, then the lane after it
-                    if ln and ln not in lanes:
+                # (lane, hasPrio, isOpen, hasFoe, approachedInternal, ...): the junction's internal lane, then the
+                # lane after it (lk[1] was read as the internal lane: SUMO was asked for lane 'True' and the path
+                # fell back to the straight arc, 1,174 TraCI errors in a 250 s Shibuya drive, 2026-12-02)
+                for ln in ((lk[4] if len(lk) > 4 else None), lk[0]):
+                    if isinstance(ln, str) and ln and ln not in lanes:
                         lanes.append(ln)
                 if len(lanes) > 6:
                     break
@@ -273,6 +305,7 @@ class SumoYield:
             pass
         self.held.pop(sid, None)
         self.hard.discard(sid)
+        self.creeping.discard(sid)
         self._block.pop(sid, None)
 
     def keepout(self):

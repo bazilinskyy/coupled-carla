@@ -41,6 +41,16 @@ from . import pipeline  # pylint: disable=wrong-import-position
 # ==================================================================================================
 
 
+def model_extent(sumo_hl, sumo_hw, model, cap=2.0):
+    """coupled-carla: half extents for a SUMO vehicle's pose: the larger of SUMO's and its CARLA model's (model (half
+    length, half width) or None), the model's at most cap times SUMO's (an odd bounding box). 2026-12-02, Shibuya:
+    a SUMO car drawn as CARLA's Carlacola truck; walkers kept off the car's discs and walked through the truck's
+    front."""
+    if not model:
+        return sumo_hl, sumo_hw
+    return (max(sumo_hl, min(model[0], cap * sumo_hl)), max(sumo_hw, min(model[1], cap * sumo_hw)))
+
+
 class SimulationSynchronization(object):
     """
     SimulationSynchronization class is responsible for the synchronization of sumo and carla
@@ -214,6 +224,7 @@ class SimulationSynchronization(object):
                 carla_actor_id = self.carla.spawn_actor(carla_blueprint, carla_transform)
                 if carla_actor_id != INVALID_ACTOR_ID:
                     self.sumo2carla_ids[sumo_actor_id] = carla_actor_id
+                    self._note_model(carla_actor_id, carla_blueprint)
                 elif lod:
                     self.sumo.unsubscribe(sumo_actor_id)   # SUMO adds to a subscription: drop it first
                     self.sumo.subscribe_pose(sumo_actor_id)
@@ -359,6 +370,40 @@ class SimulationSynchronization(object):
             keep.add(vid)
         return keep
 
+    def _lane_yaw(self, sumo_actor_id):
+        """coupled-carla: CARLA yaw of the vehicle's SUMO lane where it is (animate.lane_yaw), None when unknown (no
+        lane shapes, not subscribed)."""
+        if getattr(self, "lane_shapes", None) is None:
+            return None
+        try:
+            st = self.sumo.get_lane_state(sumo_actor_id)
+        except Exception:  # noqa: BLE001 - no subscription results for it
+            return None
+        if st is None:
+            return None
+        return animate.lane_yaw(self.lane_shapes.shapes.get(st[0]), st[1])
+
+    def _note_model(self, carla_actor_id, blueprint):
+        """coupled-carla: remembers a SUMO vehicle's CARLA blueprint for _model_extent."""
+        if not hasattr(self, "_actor_bp"):
+            self._actor_bp, self._bp_extent = {}, {}
+        self._actor_bp[carla_actor_id] = getattr(blueprint, "id", None)
+
+    def _model_extent(self, carla_actor_id):
+        """(half length, half width) of the CARLA model of a SUMO vehicle's actor from the measured blueprint sizes
+        (drivers.sizes: data/blueprint_sizes_*.json; a SUMO type CARLA lacks is drawn as another model, e.g. a car as
+        CARLA 1.0's 8 m Carlacola truck), None when unknown. Poses carry the larger of this and SUMO's size
+        (model_extent), so walkers keep off the body CARLA shows. (The actor's own bounding box is no help: a client
+        does not see the bridge's vehicles on CARLA 1.0, world.get_actor gives None.)"""
+        bp_id = getattr(self, "_actor_bp", {}).get(carla_actor_id)
+        if bp_id is None:
+            return None
+        if bp_id not in self._bp_extent:
+            from coupledcarla import drivers  # pylint: disable=import-outside-toplevel
+            sz = drivers.sizes("1.0").get(bp_id) or drivers.sizes().get(bp_id)
+            self._bp_extent[bp_id] = (0.5 * float(sz["length"]), 0.5 * float(sz["width"])) if sz else None
+        return self._bp_extent[bp_id]
+
     def _aim(self, sumo_actor_id, speed):
         """coupled-carla: the CARLA point on the vehicle's SUMO path animate.look_ahead(speed) beyond its front
         bumper (its lane, then the lanes it takes next), or None. None on the pipelined tick (bridge/pipeline.py):
@@ -412,6 +457,17 @@ class SimulationSynchronization(object):
                                       animate.velocity(sumo_actor.extent.x, yaw))
                 loc.x, loc.y = loc.x + ox - nx, loc.y + oy - ny
                 carla_transform.rotation.yaw = yaw
+            if sumo_actor.speed < 0.1:
+                # coupled-carla: a standing vehicle along its lane: SUMO keeps a stopped vehicle's last heading, and
+                # one that finished a lane change sideways while standing (lcMaxSpeedLatStanding) kept the change's
+                # angle, 27 deg across its lane with its nose in the next (2026-12-03, Shibuya: a car drove into it)
+                ly = self._lane_yaw(sumo_actor_id)
+                off = animate.wrap_deg(ly - yaw) if ly is not None else 0.0
+                if animate.STANDING_YAW_DEG < abs(off) < animate.STANDING_YAW_MAX:
+                    (ox, oy), (nx, ny) = (animate.velocity(sumo_actor.extent.x, yaw),
+                                          animate.velocity(sumo_actor.extent.x, ly))
+                    loc.x, loc.y = loc.x + ox - nx, loc.y + oy - ny     # the front bumper stays where SUMO has it
+                    yaw = carla_transform.rotation.yaw = ly
             yaw_rate = animate.yaw_rate(self._prev_yaw.get(carla_actor_id, yaw), yaw, self.carla.step_length)
             self._prev_yaw[carla_actor_id] = yaw
             speed = sumo_actor.speed
@@ -426,8 +482,8 @@ class SimulationSynchronization(object):
                                                              aim=aim)
                 carla_transform.rotation.yaw = yaw
             self.velocity[carla_actor_id] = animate.velocity(speed, yaw)
-            self.poses[carla_actor_id] = (loc.x, loc.y, yaw, speed, sumo_actor.extent.x,
-                                          sumo_actor.extent.y)
+            hl, hw = model_extent(sumo_actor.extent.x, sumo_actor.extent.y, self._model_extent(carla_actor_id))
+            self.poses[carla_actor_id] = (loc.x, loc.y, yaw, speed, hl, hw)
             animated = False
             if self.animate_radius > 0 and (centres or sumo_actor_id in self.adopted):
                 reach = self.animate_radius + (10.0 if carla_actor_id in self.carla._physics else 0.0)
@@ -583,6 +639,7 @@ class SimulationSynchronization(object):
         carla_actor_id = self.carla.spawn_actor(carla_blueprint, carla_transform)
         if carla_actor_id != INVALID_ACTOR_ID:
             self.sumo2carla_ids[sumo_actor_id] = carla_actor_id
+            self._note_model(carla_actor_id, carla_blueprint)
         elif lod:
             self.sumo.unsubscribe(sumo_actor_id)
             if not self.near:

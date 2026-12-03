@@ -99,11 +99,23 @@ SPOT_ROAD_M = 1.2            # waiting spots keep this far off every lane and ju
                              # from a passing car's side is about 0.85 m from a walker's centre)
 SLOT_GAP = 0.85              # waiting spots of different kerb ends (a corner's two arms) keep this far apart
 STEP_ASIDE = 0.8             # m/s: a walker in front of a standing vehicle steps out of its path this fast
+FRONT_CLEAR_M = 0.7          # ... and crosses in front of it only this far ahead of its bumper (steer_many)
+BLOCKED_MPS = 0.35           # m/s: a walker told to walk but moving slower than this is blocked (keepout)
+BLOCKED_S = 2.0              # s: ... for this long
+STEP_AHEAD_M = 1.0           # a step aside must leave this far clear of every vehicle
+TOWARDS_M = 1.5              # ... and not head towards a vehicle's disc closer than its radius + this
+TOWARDS_COS = 0.3            # (cosine of the angle between the step and the way to the disc)
 STANDING = 0.3               # m/s: a vehicle slower than this stands (its front disc: walkers step aside there)
 CAR_CLEAR_M = 0.8            # nobody appears (teleport, re-plan) closer than this to a vehicle's box
 CAR_KEEP_M = 0.9             # a walker keeps this far off a vehicle's side: CARLA 1.0 kills a walker (it falls and
                              # stays down) when a vehicle moving 0.5 m/s or more comes within its capsule + 50 cm
                              # (WalkerBase.cpp CheckVehicleImpact; 7 walkers beside creeping cars, 2026-11-29)
+# Level of detail: a walking walker costs the server ~0.11 ms a tick (CARLA 1.0 character movement: 400 walking 45 ms,
+# lin5080 -nullrhi, 2026-12-03), one with physics off moved by a transform at each crowd step (every 4th tick) ~0.03
+# ms. Walkers nobody sees and farther than LOD_M from every viewer for LOD_HOLD_S are moved that way (they slide, not
+# animate: unseen); in sight or nearer they walk again at once. 1/4 walking and 3/4 moved: 24 instead of 45 ms.
+LOD_M = 60.0
+LOD_HOLD_S = 1.0
 DEAD_RETIP_S = 3.0           # a walker that tips over again this soon after being stood up, twice, is dead: replaced
 BIKE_SIDE_M, WALKER_HALF_M = 0.55, 0.92   # a pushed bicycle's offset to the walker's right; walker origin height   # "in view": within this distance and half-angle of a viewer's heading
 
@@ -585,8 +597,17 @@ def steer_many(reqs, others, keep_left=False, a=0.9, b=0.3, obstacles=()):
                 side = np.where(lat >= 0.0, 1.0, -1.0)
                 goal = -hy[front] * E[kf, 0] + hx[front] * E[kf, 1]     # unless its goal lies clearly the other way
                 side = np.where(np.abs(goal) > 0.5, np.sign(goal), side)
-                aside[kf, 0] = -hy[front] * side + 0.3 * hx[front]
-                aside[kf, 1] = hx[front] * side + 0.3 * hy[front]
+                # across the front only once clear of the bumper (the front disc's far edge): a disc leaves the
+                # body's corners out, and walkers who set off across from beside a corner walked through the front
+                # of a standing truck (2026-12-02, Shibuya: 6 walkers through CARLA 1.0's 8 m Carlacola); until
+                # then forward and out, away from the body
+                ahead = hx[front] * dx[kf, mf] + hy[front] * dy[kf, mf]
+                inward = side * lat < 0.0
+                early = inward & (ahead < B[mf, 2] + FRONT_CLEAR_M)
+                side = np.where(early, np.where(lat >= 0.0, 1.0, -1.0), side)
+                fwd = np.where(early, 1.0, 0.3)
+                aside[kf, 0] = -hy[front] * side + fwd * hx[front]
+                aside[kf, 1] = hx[front] * side + fwd * hy[front]
     fwd = F[:, 0] * E[:, 0] + F[:, 1] * E[:, 1]
     F += E * np.maximum(0.0, PROGRESS * v0 - fwd)[:, None] * (slow > 0)[:, None]
     n = np.hypot(F[:, 0], F[:, 1])
@@ -624,6 +645,51 @@ def keep_out_step(p, zones, margin=0.3):
     if (p[0] - x) * nx + (p[1] - y) * ny < 0.0:
         nx, ny = -nx, -ny
     return nx, ny
+
+
+def step_clear(p, way, discs):
+    """A step aside from p along the unit vector way keeps clear of every vehicle disc (car_discs): no point of it
+    (to STEP_AHEAD_M) within a disc's radius + 0.3 m, and it does not head towards a disc within its radius +
+    TOWARDS_M (cosine over TOWARDS_COS): a vehicle's discs leave its box's corners uncovered, and a walker beside a
+    truck's front corner stepped across the bumper, inside the box (2026-12-02, Shibuya: 2 walkers through car
+    23403 in the scramble clip)."""
+    for d in discs:
+        dx, dy = d[0] - p[0], d[1] - p[1]
+        dist = math.hypot(dx, dy)
+        if dist < d[2] + TOWARDS_M and (dist < 1e-6 or (dx * way[0] + dy * way[1]) / dist > TOWARDS_COS):
+            return False
+        for k in (0.25, 0.5, 0.75, 1.0):
+            tx, ty = p[0] + way[0] * STEP_AHEAD_M * k, p[1] + way[1] * STEP_AHEAD_M * k
+            if (tx - d[0]) ** 2 + (ty - d[1]) ** 2 < (d[2] + 0.3) ** 2:
+                return False
+    return True
+
+
+def step_out_of_the_way(cmds, pos, peds, zones, t=0.0, blocked=None, discs=()):
+    """cmds with the walkers in the zones (keep_out_step) stepping out of them: those standing, and those told to
+    walk but not getting anywhere for BLOCKED_S (slower than BLOCKED_MPS: a crosser steering round a car's discs
+    stood against it while the car waited for it; 2026-12-02, Shibuya: 4 cars in the box through a whole walk,
+    walkers stuck on the east crossing 30-50 s). blocked {i: since} is kept by the caller. A step that would lead
+    into or towards a vehicle's disc (discs, car_discs; step_clear) is not taken: the steering's way round stays (5
+    walkers passed through a standing truck when every slow crosser in the walk was sent aside, 2026-12-02)."""
+    out = dict(cmds)
+    blocked = {} if blocked is None else blocked
+    for i, c in cmds.items():
+        slow = c[0] == "walk" and c[2] > 0.2 and math.hypot(*peds[i].vel) <= BLOCKED_MPS
+        if slow:
+            since = blocked.setdefault(i, t)
+        else:
+            blocked.pop(i, None)
+        walking = c[0] == "walk" and c[2] > 0.2 and not (slow and t - since >= BLOCKED_S)
+        if c[0] == "teleport" or walking or i not in pos:
+            continue
+        way = keep_out_step(pos[i], zones)
+        if way is None:
+            continue
+        if not step_clear(pos[i], way, discs):
+            continue
+        out[i] = ("walk", way, STEP_ASIDE)
+    return out
 
 
 def car_discs(poses, centres, reach=90.0):
@@ -1273,10 +1339,14 @@ class CrossingCrowd:
         self._last_t, self._csv, self._ph = None, None, None
         self._face = {}
         self._turn = {}                  # walker -> (facing it turns to, time it began)
+        self._blocked = {}               # walker -> time it began to be blocked (step_out_of_the_way)
         self._z = {}                     # walker -> its height when last upright
         self._upr = {}                   # walker -> (time last stood up, times it tipped again soon after)
         self.uprighted = self.replaced = 0
         self._ground = None
+        self.lod = True                  # far, unseen walkers moved without physics (LOD_M)
+        self._lod = {}                   # walker -> its height above the ground while moved without physics
+        self._lod_since = {}             # walker -> time it was first far and unseen
         self.dead_ids = set()            # actor ids whose controls came back "dead" (CrowdSim passes the bridge's)
 
     def start(self, on_spawn=None):
@@ -1406,6 +1476,8 @@ class CrossingCrowd:
                 tf = a.get_transform()
             except RuntimeError:
                 continue
+            if abs(tf.location.x) < 1e-3 and abs(tf.location.y) < 1e-3 and abs(tf.location.z) < 1e-3:
+                continue          # spawned this tick: not placed yet (reads the origin)
             yaw = math.radians(tf.rotation.yaw)
             fx, fy = math.cos(yaw), math.sin(yaw)
             rx, ry = -fy, fx                               # right of the heading in CARLA's x, y
@@ -1480,17 +1552,14 @@ class CrossingCrowd:
         cmds = self.model.step(t, pos, self._signal, self.vehicles, hidden, views[:1], dt)
         zones = self.keepout() if self.keepout is not None else None
         if zones:      # a vehicle has stood a while for the walkers in its path: those who wait there step out
-            for i, c in list(cmds.items()):
-                if c[0] == "teleport" or (c[0] == "walk" and c[2] > 0.2) or i not in pos:
-                    continue
-                way = keep_out_step(pos[i], zones)
-                if way is not None:
-                    cmds[i] = ("walk", way, STEP_ASIDE)
+            cmds = step_out_of_the_way(cmds, pos, self.model.peds, zones, t, self._blocked, self.model.obstacles or ())
         for i, c in cmds.items():
             a = self.actors[i]
             if a is None:
                 continue
             try:
+                if self._far(i, a, c, pos.get(i), views, t, dt):
+                    continue
                 if c[0] == "walk":
                     (dx, dy), sp = c[1], c[2]
                     send(a, carla.WalkerControl(direction=carla.Vector3D(dx, dy, 0.0), speed=float(sp)))
@@ -1514,6 +1583,8 @@ class CrossingCrowd:
                         send(a, carla.WalkerControl(speed=0.0))
                 elif c[0] == "teleport":
                     loc = a.get_location()
+                    if self._lod.get(i) is not None:     # physics off (LOD_M): nothing brings it down to the ground
+                        loc.z = self._ground(c[1], c[2]) + self._lod[i]
                     self._transform(a, carla.Transform(carla.Location(x=c[1], y=c[2], z=loc.z),
                                                        carla.Rotation(yaw=float(c[3]))))
                     self.model.peds[i].pos = (c[1], c[2])
@@ -1526,6 +1597,46 @@ class CrossingCrowd:
         self.events.extend(self.model.events)
         self.model.events.clear()
         self._write()
+
+    def _far(self, i, a, c, p, views, t, dt):
+        """Level of detail (LOD_M): True when walker i is far and unseen and was moved here without physics (its
+        command done); False when it walks as usual (physics back on if it was off)."""
+        carla = self.carla
+        if c[0] not in ("walk", "stand"):       # a teleport (only unseen) keeps its physics as it is
+            return False
+        far = False
+        if self.lod and views and p is not None:
+            near = min((p[0] - v[0]) ** 2 + (p[1] - v[1]) ** 2 for v in views) < LOD_M * LOD_M
+            far = not near and self._unseen(*p)
+        if not far:
+            self._lod_since.pop(i, None)
+            if i in self._lod:
+                del self._lod[i]
+                self._command(carla.command.SetSimulatePhysics(a.id, True), lambda: a.set_simulate_physics(True))
+            return False
+        if i not in self._lod:
+            since = self._lod_since.setdefault(i, t)
+            if t - since < LOD_HOLD_S:
+                return False
+            z = a.get_location().z
+            self._lod[i] = z - self._ground(*p) if self._ground is not None else None
+            (self.send or (lambda actor, ctl: actor.apply_control(ctl)))(a, carla.WalkerControl(speed=0.0))
+            self._command(carla.command.SetSimulatePhysics(a.id, False), lambda: a.set_simulate_physics(False))
+        if c[0] != "walk":
+            return True
+        (dx, dy), sp = c[1], float(c[2])
+        x, y = p[0] + dx * sp * dt, p[1] + dy * sp * dt
+        z_off = self._lod[i]
+        z = self._ground(x, y) + z_off if z_off is not None else a.get_location().z
+        self._transform(a, carla.Transform(carla.Location(x=x, y=y, z=z),
+                                           carla.Rotation(yaw=math.degrees(math.atan2(dy, dx)))))
+        return True
+
+    def _command(self, cmd, direct):
+        if self.queue is not None:
+            self.queue(cmd)
+        else:
+            direct()
 
     def _unseen(self, x, y):
         """Nobody sees (x, y) and no vehicle stands there: the living city's hidden, or without the living city the
@@ -1578,6 +1689,8 @@ class CrossingCrowd:
         except RuntimeError:
             pass
         self.actors[i] = None
+        self._lod.pop(i, None)
+        self._lod_since.pop(i, None)
         self.replaced += 1
         self.events.append(("crossing_dead", f"walker {i} killed by a vehicle at {here[0]:.1f}, {here[1]:.1f}: "
                                              f"replaced"))

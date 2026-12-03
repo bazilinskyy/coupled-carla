@@ -3,6 +3,7 @@ model run kinematically without CARLA."""
 import json
 import math
 import random
+import types
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -578,6 +579,23 @@ def test_boxguard_rules():
     assert BG.stopping_ok(20.0, 8.0) and not BG.stopping_ok(5.0, 12.0)            # 12 m/s needs 24 m at 3 m/s2
 
 
+def test_boxguard_holds_a_vehicle_that_cannot_clear_the_box_before_its_light_ends():
+    # don't block the box: 2026-12-02, Shibuya's 250 s drive: car5859 drove in at 3.8 m/s 1.3 s before the walk and
+    # stood in the box all of it, with two others
+    from coupledcarla import boxguard as BG
+    assert BG.time_to_cover(20.0, 10.0, 2.0, 10.0) == pytest.approx(2.0)
+    assert BG.time_to_cover(4.0, 0.0, 2.0, 10.0) == pytest.approx(2.0)          # d = a t^2 / 2
+    assert BG.time_to_cover(35.0, 0.0, 2.0, 10.0) == pytest.approx(5.0 + 1.0)   # 25 m to reach 10 m/s, then 1 s
+    states, durations = ["Gr", "Gr", "yr", "rr", "rG"], [10.0, 5.0, 3.0, 2.0, 20.0]
+    assert BG.green_left(states, durations, 0, 4.0, 0) == (9.0, 3.0)            # 4 s of this phase, 5 of the next
+    assert BG.green_left(states, durations, 2, 1.0, 0) == (0.0, 0.0)            # on amber: not green
+    assert BG.green_left(["G"], [30.0], 0, 7.0, 0)[0] >= 1e8                    # never ends
+    # 40 m to leave the box at 3.8 m/s with 1.3 s of green and 3 s of amber left: held; early in its green: let go
+    assert BG.too_late(40.0, 3.8, 2.6, 13.9, 1.3, 3.0)
+    assert not BG.too_late(40.0, 3.8, 2.6, 13.9, 20.0, 3.0)
+    assert not BG.too_late(40.0, 13.0, 2.6, 13.9, 2.0, 3.0)                     # fast: through in about 3 s
+
+
 def test_box_lanes_entries_and_exits():
     from coupledcarla import boxguard as BG
 
@@ -722,3 +740,91 @@ def test_teleport_after_follows_the_longest_cycle(tmp_path):
     f.write_text('<net><tlLogic id="b" type="static" programID="0" offset="0"><phase duration="30" state="G"/>'
                  '</tlLogic></net>')
     assert P.teleport_after(f) == 120
+
+
+def test_a_walker_blocked_in_a_waiting_vehicles_path_steps_out_too():
+    # a crosser told to walk but stuck against a car's discs, the car waiting for it: neither moved for a whole walk
+    # (2026-12-02, Shibuya: 4 cars in the box, walkers stuck on the east crossing). Blocked counts as standing
+    import types
+    peds = [types.SimpleNamespace(vel=(0.1, 0.05)), types.SimpleNamespace(vel=(1.2, 0.0))]
+    cmds = {0: ("walk", (1.0, 0.0), 1.3), 1: ("walk", (1.0, 0.0), 1.3)}
+    pos = {0: (1.0, 5.0), 1: (-1.0, 5.0)}
+    path = [(float(k), 0.0, float(k)) for k in range(9)]
+    zones, blocked = [(path, 2.15)], {}
+    out = S.step_out_of_the_way(cmds, pos, peds, zones, 10.0, blocked)
+    assert out[0] == cmds[0]                          # slow for a moment only: its own way still
+    out = S.step_out_of_the_way(cmds, pos, peds, zones, 10.0 + S.BLOCKED_S, blocked)
+    assert out[0][0] == "walk" and out[0][2] == S.STEP_ASIDE and out[0][1] == pytest.approx((1.0, 0.0))
+    assert out[1] == ("walk", (1.0, 0.0), 1.3)        # walking past at its pace: left alone
+    # a step that would lead into a vehicle (a truck standing beside the path) is not taken
+    truck = [(2.0, 5.0, 1.2, 0.0, 0.0)]
+    out = S.step_out_of_the_way(cmds, pos, peds, zones, 10.0 + S.BLOCKED_S, blocked, truck)
+    assert out[0] == cmds[0]
+    # ... nor one across a truck's front: its end is clear of the discs, but it heads past the front disc, over the
+    # corner the discs leave uncovered (2026-12-02, Shibuya: 2 walkers through a standing truck)
+    front = [(2.2, 3.0, 1.2, 0.0, 1.0)]
+    assert math.hypot(2.0 - 2.2, 5.0 - 3.0) > 1.2 + 0.3
+    out = S.step_out_of_the_way(cmds, pos, peds, zones, 10.0 + S.BLOCKED_S, blocked, front)
+    assert out[0] == cmds[0]
+    # a step away from a vehicle is taken
+    behind = [(-0.5, 5.0, 1.2, 0.0, 1.0)]
+    out = S.step_out_of_the_way(cmds, pos, peds, zones, 10.0 + S.BLOCKED_S, blocked, behind)
+    assert out[0][2] == S.STEP_ASIDE
+
+
+def test_a_walker_crosses_a_standing_trucks_front_only_clear_of_its_bumper():
+    # 2026-12-02, Shibuya: walkers beside the front corner of a standing 8 m truck set off across its front and
+    # walked through it (a disc row leaves the body's corners out). Until clear of the bumper: forward and out
+    hl, hw = 4.0, 1.456
+    truck = [(-(hl - hw), 0.0, hw, 0.0, 0.0), (0.0, 0.0, hw, 0.0, 0.0), (hl - hw, 0.0, hw, 1.0, 0.0)]  # standing, +x
+    beside = (4.3, 1.7)                          # by the front left corner, its goal across to the right
+    (dx, dy), sp = S.steer_many([(beside, (4.5, -10.0), 1.3, 0.5)], [beside + (0.0, 0.0)], obstacles=truck)[0]
+    assert sp == pytest.approx(S.STEP_ASIDE) and dx > 0.5 and dy > 0.5          # ahead and out first
+    ahead = (4.8, 0.6)                           # clear of the bumper: across
+    (dx, dy), sp = S.steer_many([(ahead, (4.5, -10.0), 1.3, 0.5)], [ahead + (0.0, 0.0)], obstacles=truck)[0]
+    assert sp == pytest.approx(S.STEP_ASIDE) and dy < -0.5
+
+
+def test_far_unseen_walkers_move_without_physics_and_walk_again_in_sight():
+    # level of detail (2026-12-03): 400 walking walkers cost the server 45 ms a tick, physics off and moved by a
+    # transform every 4th tick 14 ms; only walkers nobody sees and far from every viewer are moved that way
+    from coupledcarla import scramble as S
+    ns = types.SimpleNamespace
+    sent, queued = [], []
+
+    class Cmd:
+        @staticmethod
+        def SetSimulatePhysics(i, on):
+            return ("physics", i, on)
+
+        @staticmethod
+        def ApplyTransform(i, tf):
+            return ("tf", i, tf.location.x, tf.location.y, tf.location.z, tf.rotation.yaw)
+
+    fake = ns(command=Cmd, WalkerControl=lambda **k: ("ctl", k),
+              Transform=lambda location, rotation: ns(location=location, rotation=rotation),
+              Location=lambda **k: ns(**k), Rotation=lambda **k: ns(**k))
+    actor = ns(id=5, get_location=lambda: ns(x=100.0, y=0.0, z=1.9))
+    cc = S.CrossingCrowd.__new__(S.CrossingCrowd)
+    cc.carla, cc.lod, cc._lod, cc._lod_since = fake, True, {}, {}
+    cc.send, cc.queue = (lambda a, c: sent.append(c)), queued.append
+    cc._ground = lambda x, y: 1.0
+    seen = {"v": False}
+    cc._unseen = lambda x, y: not seen["v"]
+    views = [(0.0, 0.0, 0.0)]
+    walk = ("walk", (1.0, 0.0), 1.25)
+    assert not cc._far(0, actor, walk, (100.0, 0.0), views, 0.0, 0.08)        # far and unseen: not yet (hold)
+    assert cc._far(0, actor, walk, (100.0, 0.0), views, 1.2, 0.08)            # now moved without physics
+    assert ("physics", 5, False) in queued
+    tf = [q for q in queued if q[0] == "tf"][-1]
+    assert tf[2] == pytest.approx(100.1) and tf[4] == pytest.approx(1.9) and tf[5] == pytest.approx(0.0)
+    assert cc._far(0, actor, ("stand", None), (100.1, 0.0), views, 1.3, 0.08)  # standing: nothing to send
+    assert not cc._far(0, actor, ("teleport", 5.0, 5.0, 0.0), (100.1, 0.0), views, 1.35, 0.08)
+    assert 0 in cc._lod                                       # a teleport (unseen) leaves its physics off
+    seen["v"] = True                                                          # the camera turns towards it
+    assert not cc._far(0, actor, walk, (100.1, 0.0), views, 1.4, 0.08)
+    assert queued[-1] == ("physics", 5, True) and 0 not in cc._lod
+    seen["v"] = False                                                         # near a viewer: walks
+    assert not cc._far(0, actor, walk, (30.0, 0.0), views, 3.0, 0.08)
+    assert not cc._far(0, actor, walk, (30.0, 0.0), views, 5.0, 0.08)
+    assert not cc._far(0, actor, walk, (100.0, 0.0), [], 9.0, 0.08)           # no viewers known: walks

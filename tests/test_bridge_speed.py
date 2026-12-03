@@ -352,3 +352,15 @@ def test_rpc_sockets_finds_the_connection_and_leaves_it_open(mods):
         peer.close()
         srv.close()
 
+
+
+# -- vehicle sizes for the walkers ------------------------------------------------------------------------------
+
+def test_poses_carry_the_carla_models_size_when_larger(mods):
+    # 2026-12-02, Shibuya: SUMO's car6670 drawn as CARLA's Carlacola truck; walkers kept off the car's discs and
+    # walked through the truck's front (clip check: walkers inside car 11088)
+    me = mods.sync.model_extent
+    assert me(2.25, 0.9, None) == (2.25, 0.9)                     # model not known yet: SUMO's
+    assert me(2.25, 0.9, (2.7, 1.3)) == (2.7, 1.3)                # a bigger model: its size
+    assert me(2.25, 0.9, (1.9, 0.8)) == (2.25, 0.9)               # a smaller one: SUMO's
+    assert me(2.25, 0.9, (40.0, 0.9)) == (4.5, 0.9)               # an odd bounding box: at most twice SUMO's

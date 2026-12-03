@@ -182,6 +182,18 @@ def test_keepout_after_a_standoff(yielding):
     assert sy.keepout() == []
 
 
+def test_creep_speed(yielding):
+    # drivers roll forward through the last walkers of a crossing; a dead stop 10 m short left the walkers and the
+    # vehicle waiting for each other (2026-12-03, Shibuya)
+    assert yielding.creep_speed(0.0, 20.0) == yielding.CREEP_MPS
+    assert yielding.creep_speed(0.0, yielding.STOP_GAP_M + yielding.CREEP_ROOM_M) is None     # close: stays
+    assert 0.0 < yielding.creep_speed(1.0, yielding.STOP_GAP_M + yielding.CREEP_ROOM_M + 0.3) < 1.2
+    assert yielding.creep_speed(10.0, 20.0) is None                                          # driving: brakes
+    # a waiting crowd that shuffles in place is where it is: not extrapolated into the path
+    pose = (0.0, 0.0, 0.0, 0.0, 2.2, 0.9)
+    assert yielding.first_conflict(pose, 0.0, [(8.0, 2.6, 0.0, -0.35)]) is None
+
+
 def test_braking_levels(yielding):
     a, em = yielding.braking(10.0, 50.0)
     assert (a, em) == (0.0, False)                                # far: no need yet
@@ -207,8 +219,11 @@ def test_sumo_yield_brakes_holds_and_releases(yielding):
     assert yielding.calls["speed"]["veh7"] < 12.0 and "veh7" in y.held
     assert yielding.calls["mode"].get("veh7") == 27                 # 144 / (2 * 15.3) = 4.7 > 3.4: emergency
     assert any(n == "sumo_emergency_stop" for n, _ in y.events)
-    sync.poses = {70: (0.0, 0.0, 0.0, 0.0, 2.2, 0.9)}                # stopped; walker still there
-    y.step(sync, None, [_walker(20.0, 0.0)])
+    sync.poses = {70: (0.0, 0.0, 0.0, 0.0, 2.2, 0.9)}                # stopped; walker 7 m ahead of its front
+    y.step(sync, None, [_walker(9.2, 0.0)])
+    assert yielding.calls["speed"]["veh7"] == yielding.CREEP_MPS     # edges up towards it, as drivers do
+    assert any(n == "sumo_creeps" for n, _ in y.events) and "veh7" in y.held
+    y.step(sync, None, [_walker(5.5, 0.0)])                          # 3.3 m ahead of its front: stays
     assert yielding.calls["speed"]["veh7"] == 0.0
     for _ in range(int(yielding.CLEAR_S / 0.02) + 2):              # walker gone: released after CLEAR_S
         y.step(sync, None, [_walker(20.0, 30.0)])
@@ -404,3 +419,40 @@ def test_steady_yaw_hides_flips():
     assert animate.steady_yaw(57.0, -144.0, 8.0) == 57.0        # flipped round: keep the heading
     assert animate.steady_yaw(57.0, 60.0, 8.0) == 60.0          # a turn
     assert animate.steady_yaw(57.0, -144.0, 0.0) == -144.0      # standing: SUMO's (it may just have been placed)
+
+
+def test_lane_path_follows_sumos_next_links(yielding, monkeypatch):
+    # getNextLinks gives (lane, hasPrio, isOpen, hasFoe, approachedInternal, state, direction, length): lk[1] read as
+    # the internal lane asked SUMO for lane 'True' and the path fell back to the straight arc (2026-12-02)
+    import sys
+    import types
+    helper = types.ModuleType("bridge_helper")         # the real one needs carla
+    helper.BridgeHelper = types.SimpleNamespace(offset=(0.0, 0.0))
+    monkeypatch.setitem(sys.modules, "coupledcarla.bridge.sumo_integration.bridge_helper", helper)
+    shapes = {"a_0": [(0.0, 0.0), (10.0, 0.0)], ":j_0_0": [(10.0, 0.0), (14.0, 4.0)], "b_0": [(14.0, 4.0), (14.0, 30.0)]}
+    asked = []
+
+    def shape(ln):
+        asked.append(ln)
+        return shapes[ln]
+    yielding.traci.vehicle.getLaneID = lambda s: "a_0"
+    yielding.traci.vehicle.getLanePosition = lambda s: 2.0
+    yielding.traci.vehicle.getNextLinks = lambda s: [("b_0", True, True, False, ":j_0_0", "G", "l", 4.0)]
+    yielding.traci.lane = types.SimpleNamespace(getShape=shape, getLength=lambda ln: {"a_0": 10.0, ":j_0_0": 5.7, "b_0": 26.0}[ln],
+                                                getLinks=lambda ln: [])
+    sy = yielding.SumoYield()
+    path = sy._lane_path("v1", 20.0)
+    assert asked == ["a_0", ":j_0_0", "b_0"]
+    assert path is not None and path[-1][2] < -1.0          # turned with the lanes (CARLA y = -SUMO y)
+
+
+def test_a_standing_vehicle_is_shown_along_its_lane():
+    # SUMO keeps a stopped vehicle's last heading: a van that finished a lane change sideways while standing kept the
+    # change's angle, 27 deg across its lane, and a car in the next lane drove into its nose (2026-12-03, Shibuya)
+    from coupledcarla.bridge import animate as A
+    east = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)]          # SUMO: east 10 m, then north
+    assert A.lane_yaw(east, 4.0) == pytest.approx(0.0)
+    assert A.lane_yaw(east, 15.0) == pytest.approx(-90.0)   # north in SUMO is -y in CARLA
+    assert A.lane_yaw(east, 99.0) == pytest.approx(-90.0)   # past the end: its last piece
+    assert A.lane_yaw([(1.0, 1.0)], 0.0) is None
+    assert A.STANDING_YAW_DEG < 27.0 < A.STANDING_YAW_MAX
