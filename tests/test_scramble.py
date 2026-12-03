@@ -423,7 +423,7 @@ def test_model_keeps_its_crowd_when_nobody_may_vanish():
 
 
 def test_car_discs_and_walkers_keep_off_cars():
-    discs = S.car_discs({1: (10.0, 0.0, 0.0, 0.0, 2.3, 0.9), 2: (500.0, 0.0, 0.0, 0.0, 2.3, 0.9)}, [(0.0, 0.0)])
+    discs = S.car_discs({1: (10.0, 0.0, 0.0, 2.0, 2.3, 0.9), 2: (500.0, 0.0, 0.0, 2.0, 2.3, 0.9)}, [(0.0, 0.0)])
     assert len(discs) >= 3 and all(abs(d[1]) < 1e-9 and d[2] == 0.9 for d in discs)
     assert min(d[0] for d in discs) == pytest.approx(10.0 - 1.4) and max(d[0] for d in discs) == pytest.approx(11.4)
     # a walker heading straight at a car's side stops beside it instead of pushing into it
@@ -440,7 +440,7 @@ def test_walkers_step_out_of_a_standing_vehicles_path():
     # walkers in its path, so they step aside; at its side, or in front of a moving vehicle, they still wait
     bus = {1: (0.0, 0.0, 0.0, 0.0, 5.5, 1.25)}
     discs = S.car_discs(bus, [(0.0, 0.0)])
-    assert discs[-1][3:] == (1.0, 0.0) and all(d[3:] == (0.0, 0.0) for d in discs[:-1])
+    assert discs[-1][3:5] == (1.0, 0.0) and all(d[3:5] == (0.0, 0.0) for d in discs[:-1])
     p, goal = (6.0, 0.3), (-20.0, 0.3)            # 1.75 m before its front, heading through it
     (dx, dy), v = S.steer_many([(p, goal, 1.3, 0.95)], [], obstacles=discs)[0]
     assert v > 0.3 and abs(dy) > 0.9              # sideways, out of its path
@@ -452,8 +452,22 @@ def test_walkers_step_out_of_a_standing_vehicles_path():
     moving = S.car_discs({1: (0.0, 0.0, 0.0, 2.0, 5.5, 1.25)}, [(0.0, 0.0)])
     (dx, dy), v = S.steer_many([((6.0, 0.3), goal, 1.3, 0.95)], [], obstacles=moving)[0]
     assert v == 0.0
-    (dx, dy), v = S.steer_many([((0.0, -2.2), (0.0, 10.0), 1.3, 0.95)], [], obstacles=discs)[0]
-    assert v == 0.0                               # at its side: waits (it may drive off)
+    (dx, dy), v = S.steer_many([((0.0, -2.2), (0.0, 10.0), 1.3, 0.95)], [], obstacles=moving)[0]
+    assert v == 0.0                               # at a moving one's side: waits
+
+
+def test_walkers_go_round_a_standing_vehicle():
+    # a truck stood in Shibuya's scramble box through the walk; the crowd waited at its side, pushed and walked into
+    # it (2026-12-03): people walk round a car caught in the crossing
+    bus = {1: (0.0, 0.0, 0.0, 0.0, 5.5, 1.25)}
+    p, goal = (1.5, -2.3), (1.5, 10.0)                # beside it, its goal straight through it
+    for _ in range(200):
+        discs = S.car_discs(bus, [(0.0, 0.0)])
+        (dx, dy), v = S.steer_many([(p, goal, 1.3, 0.95)], [], obstacles=discs)[0]
+        assert min(math.hypot(p[0] - d[0], p[1] - d[1]) - d[2] for d in discs) > 0.5     # never into it
+        p = (p[0] + dx * v * 0.1, p[1] + dy * v * 0.1)
+    assert p[1] > 1.25                                # round its end, on the far side
+    assert abs(p[0]) > 5.5 or p[1] > 2.0
 
 
 def test_unsignalised_leg_uses_gap_acceptance():
