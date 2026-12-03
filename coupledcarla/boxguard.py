@@ -7,7 +7,8 @@ the box is everything between a scramble light's entry stop lines and its exits 
 scramble<k>): a vehicle within APPROACH_M of an entry stop line whose route leaves the box on an exit edge without
 room for it (the free length at the exit's start, over its lanes, under EXIT_CLEAR_M + twice its own length + GAP_M, or the exit's whole length when shorter) is brought to a stop
 at the line (slowDown, comfortable deceleration) and released when room appears or its light turns red (then the
-light holds it anyway). yielding.SumoYield leaves a held vehicle's speed alone (its keep set).
+light holds it anyway). So is a vehicle on its green that could not leave the box before that green and the amber
+after it end (too_late: don't block the box; it would stand there through the walk), until its next green. yielding.SumoYield leaves a held vehicle's speed alone (its keep set).
 """
 import math
 
@@ -16,6 +17,7 @@ RED_HOLD_M = 8.0      # a vehicle this close to the line on red is held until gr
 GAP_M = 1.5           # room beyond the vehicle's length that its exit must have
 DECEL = 3.0           # m/s^2: the deceleration a hold may ask for (else the vehicle is past stopping: let it go)
 CHAIN_M = 40.0        # lanes this far beyond a link still belong to the box when they lead to another of its links
+LATE_MARGIN_S = 1.0   # a vehicle enters the box only when it can leave it this long before its green and amber end
 
 
 def box_lanes(net, tls_ids):
@@ -90,6 +92,45 @@ def must_wait(room, own_length, gap=GAP_M):
     return room < own_length + gap
 
 
+def time_to_cover(d, speed, accel, vmax):
+    """Seconds to drive d m from speed, accelerating at accel up to vmax."""
+    speed, vmax, accel = max(0.0, speed), max(0.5, vmax), max(0.1, accel)
+    if speed >= vmax:
+        return d / vmax
+    d_acc = (vmax * vmax - speed * speed) / (2.0 * accel)
+    if d <= d_acc:
+        return (math.sqrt(speed * speed + 2.0 * accel * d) - speed) / accel
+    return (vmax - speed) / accel + (d - d_acc) / vmax
+
+
+def green_left(states, durations, phase, left, link):
+    """(seconds of green left for link, seconds of amber after it) in a light's programme: states, durations its
+    phases, phase the current one with left seconds to go. A link not green now has 0 green left."""
+    n = len(states)
+    if not n or link >= len(states[phase]) or states[phase][link] not in "Gg":
+        return 0.0, 0.0
+    green, k = max(0.0, left), phase
+    for _ in range(n - 1):
+        k = (k + 1) % n
+        st = states[k][link] if link < len(states[k]) else "r"
+        if st not in "Gg":
+            amber = 0.0
+            while st in "yY":
+                amber += durations[k]
+                k = (k + 1) % n
+                st = states[k][link] if link < len(states[k]) else "r"
+            return green, amber
+        green += durations[k]
+    return 1e9, 0.0                                   # green all round
+
+
+def too_late(dist_out, speed, accel, vmax, green, amber, margin=LATE_MARGIN_S):
+    """A vehicle dist_out m from leaving the box (past its exit's start, its own length included) that cannot do
+    so before its green and amber end (with margin): it would stand in the box when the walk begins (2026-12-02,
+    Shibuya: car5859 drove in at 3.8 m/s 1.3 s before the walk and stood there all of it)."""
+    return time_to_cover(dist_out, speed, accel, vmax) + margin > green + amber
+
+
 def stopping_ok(dist, speed, decel=DECEL):
     """Whether a vehicle dist m before the line at speed can still stop at it comfortably."""
     return speed * speed / (2.0 * decel) <= max(0.0, dist - 0.5)
@@ -103,6 +144,7 @@ class BoxGuard:
         self.held = {}                   # vehicle -> exit edge it waits for
         self.keep = keep if keep is not None else set()      # yielding.SumoYield.keep: do not release these
         self.events, self.log = [], log
+        self._progs = {}                 # (light, programme) -> (phase states, durations)
 
     @classmethod
     def from_net(cls, net, keep=None, log=print):
@@ -165,7 +207,8 @@ class BoxGuard:
                     # room for itself and one more car beyond the crosswalk: a queue that is still moving closes up
                     # (2026-11-29: a car that entered behind a crawling queue stood 6 m into the exit)
                     need = min(EXIT_CLEAR_M + 2.0 * (traci.vehicle.getLength(v) + GAP_M), rooms[ex + "#len"] - 0.5)
-                    if rooms[ex] < need:
+                    late = light in "Gg" and self._late(traci, v, ex, tls[0] if tls else None)
+                    if rooms[ex] < need or late:
                         speed = traci.vehicle.getSpeed(v)
                         if v in self.held:
                             if speed < 0.1:
@@ -177,8 +220,9 @@ class BoxGuard:
                             traci.vehicle.slowDown(v, 0.0, max(0.5, 2.0 * max(0.0, dist - 0.5) / max(speed, 0.5)))
                             self.held[v] = ex
                             self.keep.add(v)
-                            self.events.append(("box_hold", f"{v} {dist:.1f} m before the box, exit {ex} full "
-                                                            f"({rooms[ex]:.1f} m free)"))
+                            self.events.append(("box_hold", f"{v} {dist:.1f} m before the box, "
+                                                + ("too late to clear it before its light ends" if late else
+                                                   f"exit {ex} full ({rooms[ex]:.1f} m free)")))
                     elif v in self.held and light in "Gg":     # released on a green only (see above)
                         self._release(traci, v, f"room on {ex}")
                 except traci.TraCIException:
@@ -186,6 +230,35 @@ class BoxGuard:
                     self.keep.discard(v)
         for v in [v for v in self.held if v not in seen]:       # gone (or past the line: it may not be)
             self._release(traci, v, "gone")
+
+    def _programme(self, traci, tl):
+        """(phase states, durations) of a light's current programme, cached per programme."""
+        key = (tl, traci.trafficlight.getProgram(tl))
+        if key not in self._progs:
+            logic = next((lg for lg in traci.trafficlight.getAllProgramLogics(tl) if lg.programID == key[1]), None)
+            self._progs[key] = ([ph.state for ph in logic.phases], [ph.duration for ph in logic.phases]) \
+                if logic is not None else ([], [])
+        return self._progs[key]
+
+    def _late(self, traci, v, ex, tls):
+        """Whether v, on its green, cannot leave the box (reach ex and its own length beyond) before that green and
+        the amber after it end (too_late)."""
+        if tls is None:
+            return False
+        try:
+            states, durations = self._programme(traci, tls[0])
+            now = traci.simulation.getTime()
+            green, amber = green_left(states, durations, traci.trafficlight.getPhase(tls[0]),
+                                      traci.trafficlight.getNextSwitch(tls[0]) - now, tls[1])
+            if green >= 1e8:
+                return False
+            d = traci.vehicle.getDrivingDistance(v, ex, 0.0)
+            if d is None or d < 0 or d > 1e6:          # INVALID_DOUBLE_VALUE: not on its route
+                return False
+            return too_late(d + traci.vehicle.getLength(v), traci.vehicle.getSpeed(v), traci.vehicle.getAccel(v),
+                            traci.vehicle.getAllowedSpeed(v), green, amber)
+        except (traci.TraCIException, AttributeError, IndexError):
+            return False
 
     def _release(self, traci, v, why=""):
         try:

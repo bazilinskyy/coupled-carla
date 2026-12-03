@@ -1442,11 +1442,15 @@ class CrowdSim:
         send(actor, carla.WalkerControl(speed=0.0))
         st["moved"] = None                  # standing on purpose: the stuck clock starts again when it walks
         if face is not None and st.get("face") != face:   # turn to face (a shop window, the road), once
-            st["face"] = face
             try:
-                actor.set_transform(carla.Transform(actor.get_location(), carla.Rotation(yaw=face)))
+                here = actor.get_location()
+                # a walker spawned this tick reads (0, 0, 0) until the next snapshot: turned "there" it stood at the
+                # world origin all trial (2026-12-02, Shibuya: all 9 bus-stop waiters, under the scramble box)
+                if not (abs(here.x) < 1e-3 and abs(here.y) < 1e-3 and abs(here.z) < 1e-3):
+                    actor.set_transform(carla.Transform(here, carla.Rotation(yaw=face)))
+                    st["face"] = face
             except (RuntimeError, AttributeError):
-                pass
+                st["face"] = face
         st["cmd"] = 0.0
         if st["standing"] != kind:
             st["standing"] = kind
