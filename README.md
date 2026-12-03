@@ -258,7 +258,7 @@ participant hears (`--record-audio`), outside cameras what can be heard where th
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/hoek_van_holland_ships.mp4"><img src="docs/img/videos/hoek_van_holland_ships.jpg" alt="A tanker passes Hoek van Holland"></a><br>🇳🇱&nbsp;<b>A tanker passes Hoek van Holland</b><br><sub>Nieuwe Waterweg, Netherlands, CARLA 1.0 · tripod cameras on the shore, the dike and in the air · 24 s, 8.3 MB<br>a KVLCC2 tanker inbound and a KCS container ship outbound, sailed by the ship model in an ebb current (<a href="#ships">Ships</a>)</sub></td>
-<td width="50%" valign="top"></td>
+<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/hoek_van_holland_fleet.mp4"><img src="docs/img/videos/hoek_van_holland_fleet.jpg" alt="Five kinds of ship pass Hoek van Holland"></a><br>🇳🇱&nbsp;<b>Five kinds of ship pass Hoek van Holland</b><br><sub>Nieuwe Waterweg, Netherlands, CARLA 1.0 · tripod cameras on the shore, the dike and in the air · 24 s, 10.5 MB<br>a container feeder and a river barge inbound, a ro-pax ferry, a tug and a cruise ship outbound: the five generic hulls (<a href="#ships">Ships</a>)</sub></td>
 </tr>
 </table>
 
@@ -2535,6 +2535,8 @@ sails a tanker and a container ship past Hoek van Holland on the Nieuwe Waterweg
   and `cruise` (a cruise ship, 290 m). They hold their speed and answer the rudder, but on tight bends the barge,
   the cruise ship and the tug turn about twice as wide as real ones (tactical diameter 8, 8 and 4.6 lengths: the
   estimate makes full shallow hulls too steady, and a real tug steers with azimuth thrusters, which the model lacks).
+  All five sail in the clip *Five kinds of ship pass Hoek van Holland* (`experiments/hoek_van_holland_fleet.yaml`,
+  rendered on win5090 on 2026-12-03, with the meshes imported into the editor tree the same day).
 - **Current:** uniform and steady; it moves the track over the ground and leaves the ship's handling through the
   water unchanged.
 - **Wind:** Blendermann (1994) with his parameters for 17 ship types (from Fossen's MSS toolbox) on each hull's

@@ -1,0 +1,64 @@
+# Ships on the Nieuwe Waterweg at Hoek van Holland: the five generic hulls (shipmodel ROPAX, BARGE, TUG, FEEDER,
+# CRUISE; tools/ship_mesh.py) on the routes of hoek_van_holland_ships.yaml, timed (advance_s, start_s) so that all
+# five are near the shore and dike cameras between 90 s and 114 s of the trial (the clip in experiments/videos/ships.yaml).
+# Inbound (south half): a container feeder at 10 kn, a river barge at 7 kn 33 m further south. Outbound (north half):
+# a ro-pax ferry at 12 kn, a tug at 9 kn 45 m further north, a cruise ship at 9 kn.
+# Run it:  python -m coupledcarla.run experiments/hoek_van_holland_fleet.yaml --input autopilot --headless
+name: hoek_van_holland_fleet
+city:
+  name: hoek_van_holland
+  country: Netherlands
+  continent: Europe
+  size: small
+  population: 10212
+  lat: 51.9755
+  lon: 4.125
+  drive: right
+  country_code: NL
+map:
+  name: hoek_van_holland
+  bbox: [51.96921, 4.11479, 51.98179, 4.13521]
+  lefthand: false
+traffic:
+  cars_per_hour: 300
+  bikes_per_hour: 150
+  buses_per_hour: 4
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+ships:
+  visual: auto                     # the mesh where the server has it (CARLA 1.0 + tools/ue_ship_assets.py), else shapes
+  environment:
+    wind_mps: auto                 # the trial's real wind with weather real, else CARLA's
+    current_mps: 0.4               # the ebb setting out to sea (to the west-north-west)
+    current_to_deg: 290
+  fleet:
+  - id: feeder
+    hull: feeder
+    speed_kn: 10
+    advance_s: 21.5
+    route: [[51.9744, 4.1160], [51.9721, 4.1230], [51.9705, 4.1290], [51.9697, 4.1330]]
+  - id: barge
+    hull: barge
+    speed_kn: 7
+    start_s: 53
+    route: [[51.9741, 4.1160], [51.9718, 4.1230], [51.9702, 4.1290], [51.9694, 4.1330]]
+  - id: ropax
+    hull: ropax
+    speed_kn: 12
+    advance_s: 51
+    route: [[51.9715, 4.1335], [51.9732, 4.1280], [51.9750, 4.1220], [51.9768, 4.1160]]
+  - id: tug
+    hull: tug
+    speed_kn: 9
+    advance_s: 7
+    route: [[51.9719, 4.1335], [51.9736, 4.1280], [51.9754, 4.1220], [51.9772, 4.1160]]
+  - id: cruise
+    hull: cruise
+    speed_kn: 9
+    start_s: 56
+    route: [[51.9715, 4.1335], [51.9732, 4.1280], [51.9750, 4.1220], [51.9768, 4.1160]]
+trials:
+- duration_s: 300
