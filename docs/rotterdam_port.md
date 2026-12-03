@@ -146,14 +146,32 @@ docs/img` makes the meshes (glTF) and `docs/img/port_objects.png`:
 | Fairway buoys (Rijkswaterstaat) | 27 in 9 kinds of shape and colour (9 conical green, 6 can red, 9 spar incl. 3 cardinal marks, 2 spherical preferred-channel marks, 1 pillar); IALA region A, with topmarks and lights (colour, rhythm, period). One mesh per kind |
 | Fixed marks | 30 lights (leading lines, harbour lights, aviation lights on structures): positions and light heights, no mesh yet |
 | Storage tanks (BGT) | 831; height from AHN for 716 (median 12 m, up to 66 m: silos), median 15 m across. One unit mesh scaled per tank |
-| Cranes (OSM) | 269: 60 ship-to-shore (within 60 m of navigable water), 189 yard gantries, 7 bulk, 13 other; footprint, heading, height. AHN rarely hits a boom, so 198 carry a typical height for their role, marked assumed. No mesh yet |
+| Cranes (OSM) | 269 features: 58 ship-to-shore points, 189 yard runways, 20 crane rails; placed as 547 cranes (below). AHN rarely hits a boom, so most carry a typical height for their role, marked assumed |
 | Wind turbines (BGT) | 46; the height AHN sees is a lower bound |
 | Lighthouses (OSM) | 6 |
 
 Learned: OSM's tank heights in the box are all 20.0 m (a blanket value, no check); a tank footprint can catch a
 chimney (169 m: above 100 m is now unknown); Rijkswaterstaat writes colour patterns top first ("Zwart/geel": black
-over yellow, a north cardinal) and its second colour in lower case. Next: meshes for ship-to-shore and yard cranes,
-fixed lights, container stacks in the terminal areas.
+over yellow, a north cardinal) and its second colour in lower case.
+
+### Cranes (2026-12-03)
+
+OSM maps the port's cranes in three ways, so the catalogue's `crane_instances` places them in three ways:
+
+| OSM | What it is | Placed |
+|---|---|---|
+| 58 points (seamark cranes) | ship-to-shore cranes at the quays | one each, the boom towards the most navigable water within 20-90 m (`tools/port_objects.py`, `water_direction`) |
+| 189 outlines, ~300 x 20-32 m | yard crane runways over container blocks, not single cranes | two yard gantries per runway (assumed), spanning its width |
+| 20 lines, 0.3-2.3 km | crane rails | one crane every 200 m (assumed): a ship-to-shore crane where water lies within 90 m (68), else a bulk machine with its boom across the rail (a stacker-reclaimer in a stockyard) |
+
+In the Maasmond that gives 126 ship-to-shore cranes, 378 yard gantries and 43 bulk machines. Meshes
+(`tools/port_mesh.py`, generic, not particular machines): `SM_CCPort_CraneSTS` (portal 30 m between the rails, boom
+at 50 m from 25 m behind to 65 m out, A-frame and stays, machinery house, trolley and spreader, an aviation light),
+`SM_CCPort_CraneYard` (span 30 m, 25 m high, stretched to each runway's span) and `SM_CCPort_CraneBulk` (40 m, a
+45 m boom); each placement in `port_meshes.json` has the mesh, position, yaw (the boom's or span's compass bearing)
+and scale. Figure: `docs/img/port_cranes.png`, with KCS (230 m) moored under the ship-to-shore crane for scale.
+Open: the crane counts on the rails and runways are assumed (the aerial photo or the terminals' published equipment
+lists would give the real ones); fixed lights and container stacks still need meshes.
 
 ## Open questions (for Shadab and Pavlo)
 

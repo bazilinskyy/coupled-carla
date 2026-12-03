@@ -6,7 +6,8 @@ position, size and what it should look like, for the twin's export.
 
 Writes into the tile folder:
   ahn_dsm_2m/             AHN 0.5 m surface model (PDOK WCS dsm_05m) sampled at 2 m, in 2 km tiles (cached)
-  port_objects.json       {"marks", "tanks", "cranes", "wind_turbines", "lighthouses", "summary"}; positions in RD New
+  port_objects.json       {"marks", "tanks", "cranes", "crane_instances", "wind_turbines", "lighthouses", "summary"};
+                          positions in RD New
                           (x, y) and WGS84 (lat, lon), heights in metres above the ground around the object
 Sources and choices:
   marks          Rijkswaterstaat's fairway marks (CC0): floating buoys with their shape (obj_vorm: spits conical,
@@ -222,6 +223,85 @@ def cranes(d, dsm, dtm, osm, water):
     return out
 
 
+YARD_PER_RUNWAY = 2         # yard gantries placed on each OSM crane runway (an outline over a container block)
+RAIL_SPACING_M = 200.0      # bulk unloaders / quay cranes placed this far apart along an OSM crane rail line
+
+
+def crane_instances(osm, cats, water_dir):
+    """The cranes to place: one per OSM seamark crane point (a ship-to-shore crane, its boom towards the nearest
+    navigable water); YARD_PER_RUNWAY yard gantries on each runway outline, spanning its width; along a crane rail
+    line one crane every RAIL_SPACING_M (bulk unloaders on coal-crane rails, quay cranes on untyped rails), booms
+    towards the water. Each entry: mesh (sts | yard | bulk), x, y (RD), yaw_deg (compass bearing of the boom or the
+    span), span_m, height_m, and what was assumed."""
+    by_id = {c["id"]: c for c in cats}
+    out = []
+    for f in osm:
+        if f["properties"].get("man_made") != "crane" or f["id"] not in by_id:
+            continue
+        c = by_id[f["id"]]
+        g = rd_geom(f["geometry"])
+        if g.geom_type == "Point":
+            yaw = water_dir(g.x, g.y) if water_dir else None
+            out.append({"source": c["id"], "mesh": "sts", "x": round(g.x, 2), "y": round(g.y, 2),
+                        "yaw_deg": None if yaw is None else round(yaw, 1), "span_m": 30.0,
+                        "height_m": c["height_m"], "assumed": ["height"] * c["height_assumed"] +
+                        (["boom direction"] if yaw is None else [])})
+        elif g.geom_type == "Polygon":
+            rect = g.minimum_rotated_rectangle
+            xs, ys = rect.exterior.coords.xy
+            p0, p1, p2 = np.array([xs[0], ys[0]]), np.array([xs[1], ys[1]]), np.array([xs[2], ys[2]])
+            a, b = p1 - p0, p2 - p1
+            rail, across = (a, b) if np.linalg.norm(a) >= np.linalg.norm(b) else (b, a)
+            start = p0 if np.linalg.norm(a) >= np.linalg.norm(b) else p1
+            span = float(np.linalg.norm(across))
+            yaw = math.degrees(math.atan2(across[0], across[1])) % 360
+            for k in range(YARD_PER_RUNWAY):
+                q = start + rail * (k + 1) / (YARD_PER_RUNWAY + 1) + across / 2
+                out.append({"source": c["id"], "mesh": "yard", "x": round(float(q[0]), 2), "y": round(float(q[1]), 2),
+                            "yaw_deg": round(yaw, 1), "span_m": round(span, 1), "height_m": c["height_m"],
+                            "assumed": ["placement on the runway"] + ["height"] * c["height_assumed"]})
+        elif g.geom_type == "LineString":
+            n = max(1, int(g.length // RAIL_SPACING_M))
+            for k in range(n):
+                s = (k + 0.5) * g.length / n
+                q = g.interpolate(s)
+                q2 = g.interpolate(min(s + 1.0, g.length)) if s + 1.0 <= g.length else g.interpolate(s - 1.0)
+                rail_deg = math.degrees(math.atan2(q2.x - q.x, q2.y - q.y)) % 360
+                yaw = water_dir(q.x, q.y) if water_dir else None
+                mesh = "bulk" if c["role"] == "coal_crane" or yaw is None else "sts"
+                # no water within 90 m: a stockyard machine (stacker-reclaimer), its boom across the rail
+                out.append({"source": c["id"], "mesh": mesh, "x": round(q.x, 2), "y": round(q.y, 2),
+                            "yaw_deg": round(yaw if yaw is not None else (rail_deg + 90) % 360, 1),
+                            "span_m": 30.0, "height_m": c["height_m"],
+                            "assumed": ["placement along the rail"] + ["height"] * c["height_assumed"] +
+                            (["boom across the rail (stockyard)"] if yaw is None else [])})
+    return out
+
+
+def water_direction(d):
+    """bearing(x, y): the compass bearing (degrees) from (x, y) towards the most navigable water within 20-90 m,
+    or None when there is none (tools/port_water.py's layer)."""
+    p = d / "water_5m.npz"
+    if not p.exists():
+        return None
+    z = np.load(p)
+    nav, x0, y1, cell = z["navigable"], float(z["x0"]), float(z["y1"]), float(z["cell"])
+    dists = np.arange(20.0, 91.0, 5.0)
+
+    def bearing(x, y):
+        best, best_n = None, 0
+        for deg in range(0, 360, 5):
+            r = math.radians(deg)
+            cs = ((x + np.sin(r) * dists - x0) / cell).astype(int)
+            rs = ((y1 - (y + np.cos(r) * dists)) / cell).astype(int)
+            ok = (cs >= 0) & (cs < nav.shape[1]) & (rs >= 0) & (rs < nav.shape[0])
+            n = int(nav[rs[ok], cs[ok]].sum())
+            if n > best_n:
+                best, best_n = deg, n
+        return float(best) if best is not None else None
+    return bearing
+
+
 def turbines(d, dsm, dtm):
     out = []
     for f in json.loads((d / "bgt_overigbouwwerk.geojson").read_text())["features"]:
@@ -285,6 +365,7 @@ def main(argv=None):
            "marks": marks(d), "tanks": tanks(d, dsm, dtm, osm),
            "cranes": cranes(d, dsm, dtm, osm, water_lookup(d)), "wind_turbines": turbines(d, dsm, dtm),
            "lighthouses": lighthouses(osm)}
+    cat["crane_instances"] = crane_instances(osm, cat["cranes"], water_direction(d))
 
     def stat(xs, k):
         v = [x[k] for x in xs if x.get(k) is not None]
@@ -297,6 +378,7 @@ def main(argv=None):
         "tanks": {**stat(cat["tanks"], "height_m"), "diameter_median": round(float(np.median([t["diameter_m"] for t in cat["tanks"]])), 1),
                   "vs_osm_height": {"n": len(tank_check), "median_diff_m": round(float(np.median([a - b for a, b in tank_check])), 1) if tank_check else None}},
         "cranes": {**stat(cat["cranes"], "height_seen_m"), "height_assumed": sum(c["height_assumed"] for c in cat["cranes"]), "roles": {r: sum(c["role"] == r for c in cat["cranes"]) for r in sorted({c["role"] for c in cat["cranes"]})}},
+        "crane_instances": {m: sum(i["mesh"] == m for i in cat["crane_instances"]) for m in ("sts", "yard", "bulk")},
         "wind_turbines": stat(cat["wind_turbines"], "height_seen_m"), "lighthouses": len(cat["lighthouses"])}
     (d / "port_objects.json").write_text(json.dumps(cat, indent=1, ensure_ascii=False))
     print(json.dumps(cat["summary"], indent=1))
