@@ -7,7 +7,7 @@ ships_turning      KVLCC2 (full scale) turning with 35 deg rudder in still water
 ships_validation   the 7 m KVLCC2 model against Yasukawa & Yoshimura (2015), Tables 4 and 5 (calculated)
 ships_waves        KVLCC2's added resistance in regular waves (IMO MEPC.1/Circ.850/Rev.3) by wave direction
 ships_look         the KVLCC2 and KCS meshes of tools/ship_mesh.py (what the `mesh` look shows in CARLA)
-ships_fleet        all seven hulls' meshes side by side at one scale (KVLCC2, KCS and the five generic ships)
+ships_fleet        all eight hulls' meshes side by side at one scale (KVLCC2, KCS and the six generic ships)
 ships_forces       the forces on KVLCC2 in a turn, in wind and waves, drawn where they act
 ships_estimate     turning circles with measured and with estimated coefficients (shipmodel.estimate_hull)
 
@@ -238,7 +238,7 @@ def forces(out):
 
 def fleet(out):
     """All seven hulls side by side at one scale, longest first, bows to the right."""
-    hulls = sorted((sm.preset(n) for n in ("kvlcc2", "kcs", "ropax", "barge", "tug", "feeder", "cruise")),
+    hulls = sorted((sm.preset(n) for n in ("kvlcc2", "kcs", "ropax", "barge", "tug", "feeder", "cruise", "tanker")),
                    key=lambda h: -h.lpp)
     traces, y, labels = [], 0.0, []
     for hull in hulls:
@@ -262,7 +262,7 @@ def fleet(out):
                                textfont=dict(size=13, color=INK)))
     fig = go.Figure(traces)
     _style(fig, "", 700)
-    fig.update_layout(title=dict(text="The seven ships at one scale (tools/ship_mesh.py): what CARLA shows"),
+    fig.update_layout(title=dict(text="The eight ships at one scale (tools/ship_mesh.py): what CARLA shows"),
                       scene=dict(aspectmode="data", xaxis_visible=False, yaxis_visible=False, zaxis_visible=False,
                                  camera=dict(eye=dict(x=-0.5, y=-1.1, z=1.0), center=dict(x=0.08, y=0, z=0),
                                              projection=dict(type="orthographic")),

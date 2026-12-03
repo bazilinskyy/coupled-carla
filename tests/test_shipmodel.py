@@ -365,7 +365,7 @@ def test_generic_hulls_sail_and_turn():
     """The generic waterway ships (ferry, barge, tug, feeder, cruise ship): estimated, they hold their service speed
     on a straight course, answer the rudder the right way and finish a 35 deg turn; their windage is a ship type of
     Blendermann's and lies above the waterline."""
-    for name in ("ropax", "barge", "tug", "feeder", "cruise"):
+    for name in ("ropax", "barge", "tug", "feeder", "cruise", "tanker"):
         hull = sm.preset(name)
         assert hull.kijima is not None and hull.freeboard > 0 and hull.windage.kind in sm.BLENDERMANN
         assert 0 < hull.windage.s_h < hull.freeboard + 40 and hull.windage.a_lateral > hull.windage.a_front

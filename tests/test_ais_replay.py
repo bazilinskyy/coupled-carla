@@ -94,6 +94,7 @@ def test_ais_tracks_from_a_recording(tmp_path):
     assert ts[2]["name"] == "TUGGY" and ts[2]["track"][0][3] is None and ts[2]["moved_m"] < 1
     assert at.pick_hull(70, 300, 48) == "kvlcc2" and at.pick_hull(80, 120, 11) == "barge"
     assert at.pick_hull(52, 30, 10) == "tug" and at.pick_hull(70, 230, 32) == "kcs"
+    assert at.pick_hull(80, 135, 22) == "tanker" and at.pick_hull(80, 330, 60) == "kvlcc2"
     assert at.parse_time("2026-12-03T12:00:00.123456789Z").microsecond == 123456
 
 
