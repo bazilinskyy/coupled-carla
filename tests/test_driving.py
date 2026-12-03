@@ -196,6 +196,22 @@ def test_creeping_by_turns_keeps_the_standoff_clock(yielding):
     assert "truck" in y.held and y.keepout()
 
 
+def test_no_creeping_towards_a_light_that_is_not_green(yielding, monkeypatch):
+    # cars creeping up to walkers at the end of their green rolled into Shibuya's scramble box as the walk began
+    # (2026-12-03): they creep only on green
+    light = {"state": "r"}
+    monkeypatch.setattr(yielding.traci.vehicle, "getNextTLS", lambda s: [("tls", 0, 9.0, light["state"])],
+                        raising=False)
+    assert not yielding.green_ahead("car", 20.0) and yielding.green_ahead("car", 5.0)   # beyond reach: may go
+    sync = types.SimpleNamespace(sumo2carla_ids={"car": 70}, poses={70: (0.0, 0.0, 0.0, 0.0, 2.2, 0.9)})
+    y = yielding.SumoYield(every=1)
+    y.step(sync, None, [_walker(9.2, 0.0)])
+    assert yielding.calls["speed"]["car"] == 0.0 and not any(n == "sumo_creeps" for n, _ in y.events)
+    light["state"] = "G"
+    y.step(sync, None, [_walker(9.2, 0.0)])
+    assert yielding.calls["speed"]["car"] == yielding.CREEP_MPS
+
+
 def test_creep_speed(yielding):
     # drivers roll forward through the last walkers of a crossing; a dead stop 10 m short left the walkers and the
     # vehicle waiting for each other (2026-12-03, Shibuya)

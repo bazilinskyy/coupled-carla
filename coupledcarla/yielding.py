@@ -36,6 +36,7 @@ STANDOFF_S = 5.0       # a vehicle standing this long for walkers in its path as
 CREEP_MPS = 1.5        # a vehicle held for walkers further ahead than STOP_GAP_M + CREEP_ROOM_M edges up at this ...
 CREEP_ROOM_M = 1.5     # ... (drivers roll forward through the last walkers of a crossing; a dead stop 10 m short
                        # left the walkers and the vehicle waiting for each other, 2026-12-03)
+CREEP_TLS_M = 10.0     # ... unless a light within the walker's distance + this is not green for it (green_ahead)
 MOVING_WALKER = 0.5    # m/s: a walker slower than this is where it is (no extrapolation: a waiting crowd shuffles)
 
 
@@ -133,6 +134,19 @@ def creep_speed(speed, dist):
     return min(CREEP_MPS, math.sqrt(2.0 * COMFORT * (room - CREEP_ROOM_M)))
 
 
+def green_ahead(sid, reach):
+    """Whether a vehicle may move up: no traffic light within reach m ahead, or that light shows it green. Cars
+    creeping up to walkers at the end of their green rolled into Shibuya's scramble box as the walk began and stood
+    there through it (2026-12-03, 250 s drive: three vehicles, two walks)."""
+    try:
+        tls = traci.vehicle.getNextTLS(sid)
+    except Exception:  # noqa: BLE001 - no TraCI answer (a stand-in, a vehicle gone): as before
+        return True
+    if not tls or tls[0][2] > reach:
+        return True
+    return str(tls[0][3]) in "Gg"
+
+
 def braking(speed, dist, decel=3.4, emergency=EMERGENCY):
     """(deceleration to use m/s^2, emergency?) to stop STOP_GAP_M before a walker dist m ahead of the front, or
     (0, False) when it can wait: further than a comfortable stop needs."""
@@ -216,6 +230,8 @@ class SumoYield:
                         self._command(sid, speed, COMFORT, dt * self.every)
                 continue
             creep = creep_speed(speed, d) if sid not in self.keep else None
+            if creep is not None and not green_ahead(sid, d + CREEP_TLS_M):
+                creep = None             # its light is not green: it waits where it is (no creeping on red)
             if creep is not None and creep > 0.2:
                 try:                     # roll up to the walkers, as drivers do (creep_speed)
                     if sid not in self.creeping:
