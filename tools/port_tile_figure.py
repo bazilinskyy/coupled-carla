@@ -64,8 +64,10 @@ def main(argv=None):
     beds = sorted(d.glob("bathy_*NAP*_5m.tif"))
     coast = sorted(d.glob("bathy_bodemhoogte_20mtr*_5m.tif"))
     beds += [p for p in coast if p.name == "bathy_bodemhoogte_20mtr_5m.tif"] or coast[-1:]
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from port_water import onto
     for p in beds:
-        g = resample(read_grid(p), h.shape)
+        g = onto(p, (x0, y0, x1, y1), h.shape)
         h = np.where(np.isnan(h), g, h)
     step = max(1, round(h.shape[1] / 700))
     hs = h[::step, ::step]
