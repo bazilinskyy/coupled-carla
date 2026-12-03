@@ -7,6 +7,7 @@ ships_turning      KVLCC2 (full scale) turning with 35 deg rudder in still water
 ships_validation   the 7 m KVLCC2 model against Yasukawa & Yoshimura (2015), Tables 4 and 5 (calculated)
 ships_waves        KVLCC2's added resistance in regular waves (IMO MEPC.1/Circ.850/Rev.3) by wave direction
 ships_look         the KVLCC2 and KCS meshes of tools/ship_mesh.py (what the `mesh` look shows in CARLA)
+ships_fleet        all seven hulls' meshes side by side at one scale (KVLCC2, KCS and the five generic ships)
 ships_forces       the forces on KVLCC2 in a turn, in wind and waves, drawn where they act
 ships_estimate     turning circles with measured and with estimated coefficients (shipmodel.estimate_hull)
 
@@ -235,6 +236,41 @@ def forces(out):
     _save(fig, out, "ships_forces")
 
 
+def fleet(out):
+    """All seven hulls side by side at one scale, longest first, bows to the right."""
+    hulls = sorted((sm.preset(n) for n in ("kvlcc2", "kcs", "ropax", "barge", "tug", "feeder", "cruise")),
+                   key=lambda h: -h.lpp)
+    traces, y, labels = [], 0.0, []
+    for hull in hulls:
+        m, f, info = ship_mesh.build_ship(hull)
+        for mat, (v, n, uv, idx) in sorted(m.merged().items()):
+            r, g, b = (int(255 * c) for c in ship_mesh.COLOURS[mat])
+            t = idx.reshape(-1, 3)
+            traces.append(go.Mesh3d(x=v[:, 0], y=v[:, 1] + y, z=v[:, 2], i=t[:, 0], j=t[:, 1], k=t[:, 2],
+                                    color=f"rgb({r},{g},{b})", flatshading=True, name=f"{hull.name}: {mat}",
+                                    hoverinfo="name", lighting=dict(ambient=0.5, diffuse=0.8, specular=0.05,
+                                                                    roughness=0.9)))
+        labels.append((hull, y))
+        y -= hull.beam + 30.0
+    xs, ys = [-180.0, 250.0], [y, 40.0]
+    traces.append(go.Mesh3d(x=[xs[0], xs[1], xs[1], xs[0]], y=[ys[0], ys[0], ys[1], ys[1]], z=[0, 0, 0, 0],
+                            i=[0, 0], j=[1, 2], k=[2, 3], color="rgb(70,120,160)", opacity=0.35, name="Waterline",
+                            hoverinfo="name"))
+    traces.append(go.Scatter3d(x=[175.0] * len(labels), y=[hl[1] for hl in labels],
+                               z=[0.5] * len(labels), mode="text", hoverinfo="skip",
+                               text=[f"{h.name}  {h.lpp:.0f} m" for h, _ in labels], textposition="middle right",
+                               textfont=dict(size=13, color=INK)))
+    fig = go.Figure(traces)
+    _style(fig, "", 700)
+    fig.update_layout(title=dict(text="The seven ships at one scale (tools/ship_mesh.py): what CARLA shows"),
+                      scene=dict(aspectmode="data", xaxis_visible=False, yaxis_visible=False, zaxis_visible=False,
+                                 camera=dict(eye=dict(x=-0.5, y=-1.1, z=1.0), center=dict(x=0.08, y=0, z=0),
+                                             projection=dict(type="orthographic")),
+                                 bgcolor=SURFACE),
+                      showlegend=False, margin=dict(l=0, r=0, t=60, b=0))
+    _save(fig, out, "ships_fleet")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", default=os.path.join("docs", "img"))
@@ -244,6 +280,7 @@ def main():
     validation(a.out)
     waves(a.out)
     look(a.out)
+    fleet(a.out)
     forces(a.out)
     estimate(a.out)
 

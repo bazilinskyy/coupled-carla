@@ -3,7 +3,7 @@
 <p align="center">
   <b>A human-factors driving simulator for real places.</b><br>
   Type a place, get a drivable world built from open data, and put drivers, pedestrians, cyclists, AV passengers
-  and drone pilots in it together.
+  and drone pilots in it together, with ships sailing its rivers and ports.
 </p>
 
 <p align="center">
@@ -29,6 +29,7 @@
   <a href="#session-dashboard">Session dashboard</a> ·
   <a href="#phase-3-carla-10-and-the-eindhoven-digital-twin">Digital twin</a> ·
   <a href="#drones">Drones</a> ·
+  <a href="#ships">Ships</a> ·
   <a href="docs/lab_guide.md">Lab guide</a> ·
   <a href="#support-coupled-carla">Support</a>
 </p>
@@ -49,6 +50,18 @@ Engine 5.8 with a Dutch digital twin of Eindhoven: AHN terrain, 8 cm aerial phot
 real roof shapes (see [Phase 3](#phase-3-carla-10-and-the-eindhoven-digital-twin)); the code is ready for both
 CARLA 0.9.16 and 1.0.
 
+**Ships** sail in the same worlds: tankers, container ships, ferries, barges, tugs and cruise ships, each moved by a
+ship-manoeuvring model (MMG, with current, wind and waves) and drawn as a mesh made from its dimensions, seen by the
+people on shore. Their traffic comes from real AIS records of the place (a week recorded at Hoek van Holland), and a
+twin of the port of Rotterdam is being planned (see [Ships](#ships)).
+
+<table>
+<tr>
+<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/hoek_van_holland_station.mp4"><img src="docs/img/videos/hoek_van_holland_station.gif" alt="Cars and cyclists at Hoek van Holland Haven with a ferry and a container feeder passing behind"></a><br><sub><b>Traffic at Hoek van Holland Haven, ships behind</b> (CARLA 1.0): cars and cyclists at the station's roundabout, a ro-pax ferry and a container feeder on the Nieuwe Waterweg. Click for the video.</sub></td>
+<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/hoek_van_holland_fleet.mp4"><img src="docs/img/videos/hoek_van_holland_fleet.gif" alt="Five kinds of ship on the Nieuwe Waterweg seen from the air"></a><br><sub><b>Five kinds of ship pass Hoek van Holland</b> (CARLA 1.0): a ferry, a container feeder, a barge, a tug and a cruise ship, sailed by the ship model in an ebb current. Click for the video.</sub></td>
+</tr>
+</table>
+
 ![Eindhoven centre in the trial viewer: OSM buildings, roads, cycleways (red), the participant (red) and SUMO cars (blue)](docs/img/eindhoven_overview_127.png)
 
 *Eindhoven city centre, replayed in the browser trial viewer (three.js) from a logged trial: 3,758 OSM buildings,
@@ -63,6 +76,7 @@ the drivable road network, cycleways in red, the participant in red and SUMO tra
 - [Maps](#cities): [19 cities](#cities), [real-world scenery, terrain and weather](#real-world-scenery-terrain-and-weather), [parked cars](#parked-cars), [night and rain](#night-and-rain), [scenery on CARLA 1.0](#scenery-on-carla-10-and-on-baked-levels), [public transport](#public-transport), [standard CARLA maps](#standard-carla-maps)
 - [Experiments](#experiment-files): [experiment files](#experiment-files), [participants, inputs and views](#participants-inputs-and-views), [coupled experiments](#coupled-experiments-phase-2), [the Eindhoven crossing](#running-the-eindhoven-crossing), [study tools](#study-tools), [simulated humans](#simulated-humans-optional), [session dashboard](#session-dashboard), [VR stations](docs/lab_guide.md#vr-stations), [sound, in-car displays and eHMIs](#sound-in-car-displays-and-designed-ehmis), [drones](#drones), [ships](#ships)
 - [CARLA 1.0 and the digital twin](#phase-3-carla-10-and-the-eindhoven-digital-twin): [running on CARLA 1.0](#running-on-carla-10), [the Eindhoven twin](#the-eindhoven-digital-twin)
+- [Ships](#ships): [the ship model](#how-a-ship-moves), [how ships look](#how-a-ship-looks), [real ship traffic (AIS)](#real-ship-traffic-an-ais-recording), [a twin of the port of Rotterdam](#a-twin-of-the-port-of-rotterdam-planning) · [Drones](#drones)
 - [Traffic](#traffic) · [Who the pedestrians are](#who-the-pedestrians-are) · [Traffic lights](#traffic-lights)
 - [Data](#logging-and-data): [logging](#logging-and-data), [analysis](#analysis), [trial viewer](#trial-viewer)
 - [Performance](#performance) · [coupled-sim features](#coupled-sim-features-in-coupled-carla) · [Known limits](#known-limits) · [Roadmap](#roadmap)
@@ -110,6 +124,7 @@ under CC0, CC BY 4.0, Licence Ouverte, ODbL or their open data terms). See
 | **Two CARLA generations** | The same experiment files for CARLA 0.9.16 (UE 4.26) and CARLA 1.0 (UE 5.8): renamed blueprints are mapped to their closest stand-ins, and the scenery has a mesh catalogue per version. |
 | **Study tools** | Counterbalanced trial plans per participant, an experiment validator, continuous responses (hold button, slider), take-over requests in automated driving, a session dashboard to run a whole experiment from a browser, station sound (vehicles, AVAS, spoken eHMIs), in-car displays, haptic cues and eHMIs from design files: coupled-sim's study tools on CARLA ([Study tools](#study-tools)). |
 | **Eindhoven digital twin** | Central Eindhoven baked into a CARLA 1.0 level from Dutch open data (AHN terrain, 3DBAG buildings, OSM roads with lane markings, kerbs and sidewalks), driven with SUMO traffic on its own OpenDRIVE ([The Eindhoven digital twin](#the-eindhoven-digital-twin)). |
+| **Ships** | AI ships on routes, seen from the shore: an MMG manoeuvring model with current, wind and waves; seven hulls (a VLCC tanker, container ships large and small, a ro-pax ferry, an inland barge, a tug, a cruise ship) or any ship from its dimensions; meshes made from the hulls for CARLA 1.0; traffic from a recorded week of real AIS at Hoek van Holland ([Ships](#ships)). |
 
 ## Make a map of any place
 
@@ -2490,8 +2505,17 @@ a 0.9.16 server.
 
 ## Ships
 
-AI ships sail in a trial, to be seen from the shore ([`ships.py`](coupledcarla/ships.py)); a ship passenger (like
-the AV passenger) and a ship participant on the bridge come later. The design is in [docs/ships.md](docs/ships.md).
+AI ships sail in a trial, to be seen from the shore ([`ships.py`](coupledcarla/ships.py)): drivers, cyclists and
+pedestrians on the quays and dikes see real-sized ships pass, sailed by a ship-manoeuvring model. A ship passenger
+(like the AV passenger) and a ship participant on the bridge come later.
+
+<table>
+<tr>
+<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/hoek_van_holland_station.mp4"><img src="docs/img/videos/hoek_van_holland_station.jpg" alt="Traffic at Hoek van Holland Haven with ships behind"></a><br><sub><b>Traffic at Hoek van Holland Haven, ships behind</b>: road traffic at the station, a ferry, a tug, a pilot boat, a feeder and a barge in the mix of the AIS recording's first day (<code>experiments/hoek_van_holland_station.yaml</code>)</sub></td>
+<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/hoek_van_holland_ships.mp4"><img src="docs/img/videos/hoek_van_holland_ships.jpg" alt="A tanker passes Hoek van Holland"></a><br><sub><b>A tanker passes Hoek van Holland</b>: KVLCC2 inbound and KCS outbound in an ebb current, from the shore, the dike and the air (<code>experiments/hoek_van_holland_ships.yaml</code>)</sub></td>
+</tr>
+</table>
+ The design is in [docs/ships.md](docs/ships.md).
 Like the drones, the ships are not CARLA physics: the host steps a ship model every tick
 ([`shipmodel.py`](coupledcarla/shipmodel.py)) and sends each ship's pose in the tick's batch.
 
@@ -2517,7 +2541,9 @@ tick (kind `ship_ai`), and `ship_spawn` / `ship_arrived` events. [`experiments/h
 sails a tanker and a container ship past Hoek van Holland on the Nieuwe Waterweg (map: `python -m coupledcarla.mapmaker "51.9755,
 4.1250" --size medium --name hoek_van_holland`).
 
-**How a ship moves** ([`shipmodel.py`](coupledcarla/shipmodel.py), no CARLA):
+### How a ship moves
+
+([`shipmodel.py`](coupledcarla/shipmodel.py), no CARLA)
 
 - **Manoeuvring:** the MMG standard method (Yasukawa & Yoshimura 2015, J. Mar. Sci. Technol. 20(1) 37-52) in
   surge, sway and yaw, with hull, propeller and rudder forces, a rate-limited rudder, lagged engine orders and an
@@ -2555,9 +2581,13 @@ sails a tanker and a container ship past Hoek van Holland on the Nieuwe Waterweg
 ([Scenery on CARLA 1.0](#scenery-on-carla-10-and-on-baked-levels)); ships take its water level (`scenery.json`
 "water").
 
-**How a ship looks:** on CARLA 1.0, a mesh made from the hull's particulars by [`tools/ship_mesh.py`](tools/ship_mesh.py)
-(numpy, no third-party model: a generic VLCC of KVLCC2's size and a container ship of KCS's with 40 ft containers
-four tiers high, 13,300 and 20,000 triangles, with navigation lights) and
+### How a ship looks
+
+On CARLA 1.0, a mesh made from the hull's particulars by [`tools/ship_mesh.py`](tools/ship_mesh.py)
+(numpy, no third-party model: a generic VLCC of KVLCC2's size, a container ship of KCS's with 40 ft containers
+four tiers high, and since 2026-12-03 the five generic ships, each in its own style: the ferry and the cruise ship
+with their decks of windows and lifeboats, the barge with hatch covers, the feeder with three tiers, the tug; 11,600
+to 19,400 triangles each, with navigation lights; all seven imported on win5090's CARLA 1.0 tree on 2026-12-03) and
 imported headless by [`tools/ue_ship_assets.py`](tools/ue_ship_assets.py) into `/Game/CoupledCarla/Ships` (an editor
 server reads it there; the release package needs the street content pack built again, not done yet). Tested headless on lin5080
 (CARLA 1.0 editor server, `-nullrhi`, 2026-11-27): both tankers of the Hoek van Holland experiment sailed with the mesh
@@ -2580,6 +2610,8 @@ ground tiles too (Hoek van Holland: 43), and a cut clip's sound follows its came
 
 Figures are clickable: each opens an interactive version (the ship can be turned round).
 
+[![The seven ships at one scale: KVLCC2, the cruise ship, KCS, the ro-pax ferry, the feeder, the barge and the tug](docs/img/ships_fleet.png)](https://htmlpreview.github.io/?https://github.com/bazilinskyy/coupled-carla/blob/main/docs/img/ships_fleet.html)
+
 [![The KVLCC2 tanker and KCS container ship meshes: red antifouling below the waterline, the accommodation and funnel aft, containers on the KCS](docs/img/ships_look.png)](https://htmlpreview.github.io/?https://github.com/bazilinskyy/coupled-carla/blob/main/docs/img/ships_look.html)
 
 [![The forces on KVLCC2 holding her course in wind and waves, drawn where they act](docs/img/ships_forces.png)](https://htmlpreview.github.io/?https://github.com/bazilinskyy/coupled-carla/blob/main/docs/img/ships_forces.html)
@@ -2598,7 +2630,9 @@ python -m tools.ship_figures                                    # these figures 
 python -m tools.ship_mesh build/ships                           # the ship meshes (glTF), then tools/ue_ship_assets.py
 ```
 
-**Real ship traffic: an AIS recording (in progress).** Studies that simulate realistic ship traffic build it from
+### Real ship traffic: an AIS recording
+
+Studies that simulate realistic ship traffic build it from
 historical AIS records turned into statistics per route: ships per hour and the time between them, ship types and
 dimensions, speeds, courses and lateral positions (Xiao, van Gelder & Ligteringen 2015, Ocean Engineering, for a
 Rotterdam port channel; also a published procedure for marine traffic simulation with AIS data, and replayed AIS
@@ -2613,6 +2647,7 @@ routes or timings. As no open historical AIS covers the Nieuwe Waterweg, coupled
 | Source | [Open Waters AIS](https://openwaters.io/ais/) (anonymous WebSocket, no key; free for non-commercial use), which merges the aisstream.io feed, AISHub and volunteer receivers |
 | Recorder | [`tools/ais_record.py`](tools/ais_record.py), on the lab's Mac mini |
 | First minute | 178 messages from 82 ships |
+| First day | 41,162 messages by 2026-12-03 15:32 CET; 313 ships on 3 December up to then (cargo ships and tankers about 135 m at about 8 kn, tugs, pilot boats, the Stena ferries at about 12 kn); six dropped connections, each taken up again within seconds |
 
 Each line of the recording is one AIS event with two times, both UTC: `time`, when Open Waters received the message
 (ISO 8601, nanoseconds), and `recv_utc`, when the recorder received it (ISO 8601, microseconds); the decoded message
@@ -2627,6 +2662,31 @@ week, and a generator that draws a trial's ships from them onto the hulls above.
 ```bash
 pip install websockets
 python tools/ais_record.py --bbox 51.955 4.06 51.995 4.19 --out ais/hoek_van_holland --days 7
+```
+
+### A twin of the port of Rotterdam (planning)
+
+The next step is a 1:1 twin of the port of Rotterdam, from the North Sea to the city: the Maasmond, the Nieuwe
+Waterweg, Europoort, the Maasvlakte, the Botlek and the river up to Waalhaven, with its roads, terminals, quays and
+cranes, real ship traffic on its real channels, and people on shore and on board. The area is about 40 x 27 km,
+roughly 15 times the Eindhoven city twin, so it is built as tiles of the city twin's size, the first being the
+Maasmond (Hoek van Holland and the port entrance). The plan, the data and the checks a tile must pass are in
+[docs/rotterdam_port.md](docs/rotterdam_port.md).
+
+[`tools/port_tile_data.py`](tools/port_tile_data.py) pulls a tile's open data and reports what each source covers;
+[`tools/port_tile_figure.py`](tools/port_tile_figure.py) draws it. For the Maasmond tile (67 km², 2026-12-03):
+13,860 3DBAG buildings; AHN terrain over the land; Rijkswaterstaat's bed levels over the river, the port entrance and
+the sea (1 m and 20 m grids, CC0), so heights are known for 77 % of the box; 57 buoys and beacons (Rijkswaterstaat,
+CC0); in BGT 275 jetties, 52 pontoons, 20 breakwaters, 834 storage tanks and 46 wind turbines, quay walls and sheet
+piles in places; in OpenStreetMap 269 gantry cranes and 601 storage tanks. Two gaps: the port's own basins have no
+open depths (the white areas on the right; the port authority keeps them), and most terminal quays are not drawn as
+quay walls in BGT, so their edges come from the water's edge.
+
+[![The Maasmond tile: the aerial photo with cranes, tanks, buoys, jetties and quay walls, and the ground and bed heights from AHN and Rijkswaterstaat](docs/img/port_maasmond.png)](https://htmlpreview.github.io/?https://github.com/bazilinskyy/coupled-carla/blob/main/docs/img/port_maasmond.html)
+
+```bash
+python tools/port_tile_data.py maasmond --out ~/port-twin/maasmond     # the open data of a tile (outside git)
+python tools/port_tile_figure.py ~/port-twin/maasmond --out docs/img   # its coverage figure (plotly, kaleido)
 ```
 
 ## Traffic

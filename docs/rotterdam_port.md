@@ -1,0 +1,125 @@
+# A twin of the port of Rotterdam (plan)
+
+Status: plan, 2026-12-03 (Shadab). Tile 1's open data pulled and checked (below); nothing exported or baked yet. Builds on the ships work (`docs/ships.md`), the AIS recording
+(README, *Real ship traffic*) and Pavlo's twin pipeline (carla-digitaltwins, branch `citytwin`/`campus-landmarks`).
+
+## Goal
+
+A 1:1 twin of the port of Rotterdam from the North Sea to the city: Maasmond, Nieuwe Waterweg, Europoort,
+Maasvlakte, Botlek and the river up to Waalhaven. Roads, terminals, quays and cranes as they are; real ship
+traffic on real channels; drivers, cyclists and pedestrians on shore, and a ship's bridge or passenger deck at sea.
+Good enough that people who simulate this area for a living (TU Delft ME, Maritime and Transport Technology) would
+use it: channel widths, depths, quays, buoys and traffic that match the charts and the AIS.
+
+## Size
+
+The area is about 40 x 27 km (51.84-52.08 N, 3.95-4.55 E), roughly 15 times EhvCity (7.8 x 9.0 km), the largest
+twin so far: one World Partition level, baked in chunks (carla-digitaltwins `ue/bake_city.py`, blocks of 6 x 6
+tiles), streaming around the participants. So the port is built as **tiles of about EhvCity's size**, each its own
+level with the neighbours as its far ring (carla-digitaltwins `tools/far_ring.py`), in this order:
+
+| # | Tile | Box (approx.) | Why this order |
+|---|---|---|---|
+| 1 | **Maasmond**: Hoek van Holland, the port entrance, the mouths of the Nieuwe Waterweg and the Calandkanaal | 51.94-52.00 N, 4.02-4.16 E (6.7 x 9.6 km) | every ship to or from Rotterdam passes; the station, the Stena terminal and the dikes are already in the Hoek van Holland map and clips; our AIS box covers it |
+| 2 | Nieuwe Waterweg to Maassluis | 51.90-51.97 N, 4.14-4.27 E | the river channel: inland shipping, ferries, the Maeslantkering |
+| 3 | Europoort and Rozenburg (Calandkanaal, Beerkanaal) | 51.90-51.97 N, 4.02-4.20 E | tankers, the refineries, the Calandbrug |
+| 4 | Maasvlakte (container terminals) | 51.93-52.00 N, 3.96-4.06 E | the largest ships (366 m), automated terminals |
+| 5 | Botlek, Vlaardingen, Schiedam, Pernis, Waalhaven | 51.86-51.93 N, 4.26-4.48 E | chemical industry, the city's edge, the A4/A15 |
+
+Tile 1 is the first deliverable. The rest follow only if tile 1 holds up against the checks below.
+
+## Data (all open unless said otherwise)
+
+| What | Source | Notes |
+|---|---|---|
+| Buildings | 3DBAG (LoD 1.3/2.2) | as in EhvCity; covers port buildings, not tanks or cranes |
+| Terrain | AHN4/AHN5 | dikes, dunes, the Maasvlakte's raised ground |
+| Ground photo | PDOK luchtfoto (8-25 cm) | as in the Dutch twins |
+| Roads, water areas, piers, quays | BGT (PDOK), OSM | BGT `waterdeel` for the water bodies; quay walls from BGT `kunstwerkdeel` and OSM (to check) |
+| Channel depths | Rijkswaterstaat bathymetry, 1 m inland waters and the Rotterdam sea access channel; 20 m coast (CC0, WMS/WCS) | the sea access channel is in LAT, the others in NAP: convert before use; feeds the ship model's water depth (shallow-water squat and turning) |
+| Buoys and beacons | Rijkswaterstaat *Vaarwegmarkeringen Nederland* (PDOK, CC0, daily; WFS, OGC API) | floating and fixed marks with type, colour and light character |
+| Cranes, tanks, berths | OSM: in the port mouth alone 357 cranes (333 gantry cranes), 984 storage tanks, 322 piers, 54 breakwaters, 569 moorings, 201 berths (Overpass, 2026-12-03) | crane heights are not tagged: types and sizes from the terminals' public specs; tank heights from AHN |
+| Berths and terminal names | Port of Rotterdam (via Portbase API) | not open data; the names standard is public. Ask the port authority before relying on it |
+| Ship traffic | AIS: our recorder (Open Waters, anonymous) | the anonymous box is capped (two connections, about 100 km2 each): enough for tiles 1-3; the whole port needs a registered account or another source |
+
+Everything gets an `ATTRIBUTION.md` entry as the existing twins do; AIS figures and videos credit the AIS sources.
+
+## What is new compared with a city twin
+
+1. **Water as the main surface.** Water bodies from BGT at their real level (the water-terrain patch already lowers
+   CARLA's terrain under them), the bed from the bathymetry so the ship model knows the depth, and the quay edges,
+   breakwaters and piers as solid meshes. The look of open water and wakes is still open (`docs/ships.md`).
+2. **Port objects.** Gantry cranes (ship-to-shore and yard), storage tanks, container stacks, silos, wind turbines on
+   the Maasvlakte, lighthouses, buoys and beacons with their lights. Most are procedural from footprints and types
+   (cylinders for tanks; boxes for container stacks in the terminal areas); the cranes need a few real meshes.
+3. **Ships from the AIS.** Two uses of the recording:
+   - *replay*: the recorded tracks played back as they happened (the reference for validation; no model needed);
+   - *generate*: traffic drawn from the recording's statistics per route and direction (types, lengths, speeds,
+     times, lateral positions), sailed by the MMG model (`shipmodel.py`), as in AIS-based port traffic simulation
+     (Xiao, van Gelder & Ligteringen 2015, a Rotterdam channel).
+   The hull library needs the ships that dominate the recording: product tankers and bulkers about 135 m, big
+   container ships to 366 m, LNG carriers (presets from `estimate_hull` with meshes from `tools/ship_mesh.py`).
+4. **Port roads and trucks.** The A15 and N15, the terminal gates, truck demand to the terminals (SUMO).
+5. **Not planned:** trains (CARLA has none: the Hoekse Lijn metro and the Betuweroute stay out), tides (one water
+   level per tile for now), weather on the water beyond CARLA's wind and waves.
+
+## Checks before a tile counts as done
+
+- Channel widths, quay lines and buoy positions against the charts (BGT, Rijkswaterstaat marks): within a few metres.
+- Depths along the channels against the bathymetry.
+- Replayed AIS ships stay on water and pass the buoys on the right side; generated traffic matches the recording's
+  counts per hour and direction, its types and its speeds.
+- Views from known spots against real photos (`tools/realism_score.py`, as for the city twins); the clip QA and the
+  realism guard on every demo clip.
+- Runs in real time with a driver on shore and ships in view on win5090 (the tick budget as in EhvCity).
+
+## Tile 1 (Maasmond): steps
+
+1. Data pull for the box (3DBAG, AHN, photo, BGT, OSM port objects, bathymetry, marks) and a check of what each
+   covers there.
+2. Export with TwinModel as for EhvCity (with Pavlo: it is his pipeline), plus the water: water bodies, bed, quays.
+3. Port objects: buoys and beacons first (positions and types are exact), then tanks and container stacks, then
+   cranes.
+4. Bake on win5090 (chunked, outside working hours as the other bakes).
+5. Ships: AIS replay first (one recorded day), then generated traffic from the week's statistics.
+6. Checks above; a demo clip (the port entrance from the Noorderdam, a ship's bridge entering the Maasmond).
+
+## Tile 1: what the open data covers (2026-12-03)
+
+`tools/port_tile_data.py maasmond --out ~/port-twin/maasmond` (67 km2), figure `docs/img/port_maasmond.png`
+(`tools/port_tile_figure.py`):
+
+| Source | In the box |
+|---|---|
+| 3DBAG | 13,860 buildings |
+| AHN (5 m sample of the 0.5 m terrain) | the land: 49 % of the box |
+| Rijkswaterstaat bed levels | the river, the port entrance and the sea: 1 m grids `WNZ_noord_NAP` (14 % of the box, to -32.9 m NAP), `ZD_zeetoegangsgeul_Rotterdam_LAT` (9 %, LAT), `ZD_noordzee_zuid_NAP`; the 20 m coast grid (31 %). With AHN, heights known for 77 % of the box |
+| Rijkswaterstaat fairway marks | 57 (27 floating, 30 fixed), as MultiPoints with name, colour and light |
+| BGT | water parts 1,136 (sea, river, ditches); jetties 275, pontoons 52, breakwaters 20 (`kunstwerkdeel_vlak`); storage tanks 834 and wind turbines 46 (`overigbouwwerk`); quay walls 113 lines + 70 areas, sheet piles 98, bank protection 1,714 (`scheiding`, field `type`) |
+| OSM | 269 gantry cranes, 601 storage tanks, 252 piers, 31 breakwaters, 17 wind turbines, 345 moorings, 129 berths, buoys and beacons (no crane heights) |
+| PDOK aerial photo | the whole box |
+
+Gaps: (1) the port basins (Europoort's docks, the Calandkanaal's harbours) have no open bed levels: the port
+authority sounds them, Rijkswaterstaat only the river and the sea access; ask the port, or use design depths;
+(2) BGT draws quay walls only in places: most terminal quays must come from the edge of the water parts;
+(3) the sea access channel's grid is in LAT (convert to NAP before merging); (4) OSM and BGT disagree on tanks
+(601 vs 834) and wind turbines (17 vs 46): BGT is the register, OSM adds the crane types.
+
+## Open questions (for Shadab and Pavlo)
+
+- Pipeline: can carla-digitaltwins' city twin take a water-dominated tile as it is, or does the water need its own
+  export step? (Pavlo)
+- AIS: register an Open Waters account (or another source) for the whole port, or stay within tiles 1-3?
+- Port authority data (berths, quay walls, depths per berth): ask the Port of Rotterdam, and through whom?
+- TU Delft: when to show it, and what they would need to see first (likely the replay against the AIS and the
+  depths).
+
+## Sources
+
+- Rijkswaterstaat bathymetry on data.overheid.nl: [inland waters 1 m](https://data.overheid.nl/en/dataset/58187-bathymetrie-nederland---binnenwateren-1-mtr--nederland---maart-2025),
+  [Rotterdam sea access channel 1 m](https://data.overheid.nl/dataset/54524-bathymetrie-nederland---binnenwateren-1-mtr--rws-zee-en-delta-zeetoegangsgeul-rotterdam),
+  [coast 20 m](https://data.overheid.nl/en/dataset/61446-bathymetrie-nederland---kust-en-vaklodingen-20-mtr)
+- [Vaarwegmarkeringen Nederland (PDOK)](https://www.pdok.nl/introductie/-/article/noordzee-vaarwegmarkeringen-),
+  [OGC API](https://api.pdok.nl/rws/vaarwegmarkeringen-nederland/ogc/v1)
+- [Port of Rotterdam berth data via Portbase](https://portbase.com/de/?p=13197); [Rotterdam Open Data](https://dataportals.org/portal/rotterdam)
+- OpenStreetMap via Overpass (cranes, tanks, piers, seamarks), 2026-12-03
