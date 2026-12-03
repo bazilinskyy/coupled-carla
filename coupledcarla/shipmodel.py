@@ -335,7 +335,36 @@ KCS = estimate_hull(
                     source="estimated: freeboard x length plus 10 m of containers"),
     source="SIMMAN KCS (Lpp, B, T, volume, D_P, A_R); depth 19.0 m, Loa 243 m estimated")
 
-PRESETS = {"kvlcc2": KVLCC2, "kvlcc2_l7": KVLCC2_L7, "kcs": KCS}
+# Generic ships of the kinds that use a waterway like the Nieuwe Waterweg, estimated (estimate_hull) from typical
+# particulars (not particular ships); their windage from the hull above the water plus the superstructure's
+# outline. Twin-screw ships (the ferry, the cruise ship) and the tug's azimuth thrusters are treated as one screw and
+# one rudder of the same total area, and the tug (L/B 2.4) lies outside the range Kijima's formulas were fitted to:
+# read their handling as roughly right.
+def _generic(name, lpp, beam, draught, cb, kn, d_prop, a_rudder, depth, house_h, house_share, house_w, kind, s_l,
+             loa, note):
+    fb = depth - draught
+    w = Windage(a_front=beam * fb + house_w * house_h, a_lateral=lpp * fb + house_share * lpp * house_h, loa=loa,
+                s_l=s_l, s_h=(fb * fb / 2 + house_h * (fb + house_h / 2) * house_share) / (fb + house_h * house_share),
+                kind=kind, source=f"estimated: freeboard x length plus {house_h:g} m of superstructure over "
+                                  f"{100 * house_share:.0f} % of it")
+    return estimate_hull(name, lpp=lpp, beam=beam, draught=draught, cb=cb, service_speed_kn=kn, d_prop=d_prop,
+                         a_rudder=a_rudder, depth=depth, windage=w, source=note)
+
+
+ROPAX = _generic("ROPAX", 215.0, 32.0, 6.4, 0.60, 22.0, 5.2, 40.0, 15.0, 17.0, 0.78, 30.0, "ferry", -5.0, 230.0,
+                 "a generic ro-ro passenger ferry of the North Sea routes (230 m overall; the hull closed up to "
+                 "15 m over its vehicle decks), twin screws as one")
+BARGE = _generic("BARGE", 108.0, 11.45, 3.5, 0.88, 11.0, 1.9, 8.0, 4.6, 7.0, 0.12, 9.0, "cargo_loaded", -48.0,
+                 110.0, "a CEMT class Va inland motor cargo vessel (110 x 11.45 m, the Rhine's standard ship)")
+TUG = _generic("TUG", 30.0, 12.5, 4.5, 0.50, 12.0, 2.8, 6.0, 5.8, 8.0, 0.40, 9.0, "tender", 2.0, 32.0,
+               "a generic harbour tug (32 x 12.5 m), its azimuth thrusters as one screw and rudder")
+FEEDER = _generic("FEEDER", 140.0, 22.5, 8.2, 0.68, 18.0, 5.2, 22.0, 11.5, 8.0, 0.80, 20.0, "container_loaded", -5.0,
+                  150.0, "a generic container feeder (150 m, about 1,000 TEU), three tiers on deck")
+CRUISE = _generic("CRUISE", 270.0, 32.2, 8.2, 0.66, 21.0, 6.0, 60.0, 14.0, 35.0, 0.88, 32.0, "passenger_liner", 0.0,
+                  290.0, "a generic cruise ship (290 m overall; the hull up to 14 m), twin screws as one")
+
+PRESETS = {"kvlcc2": KVLCC2, "kvlcc2_l7": KVLCC2_L7, "kcs": KCS, "ropax": ROPAX, "barge": BARGE, "tug": TUG,
+           "feeder": FEEDER, "cruise": CRUISE}
 
 
 def preset(name):

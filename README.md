@@ -2529,6 +2529,12 @@ sails a tanker and a container ship past Hoek van Holland on the Nieuwe Waterweg
   estimated KCS turns wider than the IMO limit to port, which the real ship does not, so read estimated hulls as
   roughly right. KCS's own coefficients (Okuda, Yasukawa & Matsuda 2023) are not open access. Twin-screw ships
   (ferries, cruise ships) and catamarans need model extensions; an estimate treats them as single-screw.
+  Five generic ships of a waterway like the Nieuwe Waterweg are presets too (estimated from typical particulars, not
+  particular ships; 2026-12-02): `ropax` (a North Sea ro-ro passenger ferry, 230 m), `barge` (a CEMT class Va inland
+  motor cargo vessel, 110 x 11.45 m), `tug` (a harbour tug, 32 m), `feeder` (a container feeder, 150 m, three tiers)
+  and `cruise` (a cruise ship, 290 m). They hold their speed and answer the rudder, but on tight bends the barge,
+  the cruise ship and the tug turn about twice as wide as real ones (tactical diameter 8, 8 and 4.6 lengths: the
+  estimate makes full shallow hulls too steady, and a real tug steers with azimuth thrusters, which the model lacks).
 - **Current:** uniform and steady; it moves the track over the ground and leaves the ship's handling through the
   water unchanged.
 - **Wind:** Blendermann (1994) with his parameters for 17 ship types (from Fossen's MSS toolbox) on each hull's
@@ -2560,9 +2566,11 @@ cameras (shore, dike, air; `edit: cut` in [`tools/make_videos.py`](tools/make_vi
 clip showed only its first camera. Rendered again with the fixes (2026-11-30): the river is reflective across the
 map and the shore camera sees the tanker's whole hull. Rendered a third time (2026-12-02) with the water carried on
 past the map's edge and the realism guard reading water and CARLA 1.0's unlabelled meshes: from the air the river goes
-on to the horizon's haze, with the grey ground slab left on land beyond the scenery tiles (the Rozenburg land tongue)
-and past the 1.5 km; the guard passes the dike and air cameras and still rejects the shore one, whose sky and grass fill
-80 % of the frame. Any other server gets `shapes`: boxes a beam wide along the hull, a deckhouse and a funnel (CARLA's basic shapes scale only uniformly).
+on to the horizon's haze, with the grey ground slab left on land beyond the map's edge (the Rozenburg land tongue)
+and past the 1.5 km; the guard passed the dike and air cameras and rejected the shore one, whose sky and grass filled
+80 % of the frame. Rendered a fourth time (2026-12-02 16:05) with the shore camera 1 m from the water's edge (water 44 %
+of its frame, grass 4 %): the guard passes all three cameras. Land beyond the roads' reach inside the map now gets
+ground tiles too (Hoek van Holland: 43), and a cut clip's sound follows its cameras. Any other server gets `shapes`: boxes a beam wide along the hull, a deckhouse and a funnel (CARLA's basic shapes scale only uniformly).
 
 Figures are clickable: each opens an interactive version (the ship can be turned round).
 
@@ -2582,6 +2590,37 @@ Figures are clickable: each opens an interactive version (the ship can be turned
 python -m pytest tests/test_shipmodel.py tests/test_ships.py   # the model and the trial side (no CARLA)
 python -m tools.ship_figures                                    # these figures (plotly, kaleido)
 python -m tools.ship_mesh build/ships                           # the ship meshes (glTF), then tools/ue_ship_assets.py
+```
+
+**Real ship traffic: an AIS recording (in progress).** Studies that simulate realistic ship traffic build it from
+historical AIS records turned into statistics per route: ships per hour and the time between them, ship types and
+dimensions, speeds, courses and lateral positions (Xiao, van Gelder & Ligteringen 2015, Ocean Engineering, for a
+Rotterdam port channel; also a published procedure for marine traffic simulation with AIS data, and replayed AIS
+in bridge simulators). Density
+maps such as EMODnet's vessel density (AIS hours per km², 1 km grid) cover only sea waters, not rivers, and give no
+routes or timings. As no open historical AIS covers the Nieuwe Waterweg, coupled-carla records its own:
+
+| | |
+|---|---|
+| Place | Hoek van Holland and the Nieuwe Waterweg: 51.955-51.995 N, 4.06-4.19 E |
+| Period | 2026-12-02 15:41:47 to 2026-12-09 15:41:47 CET (14:41:47 UTC both), seven days; a first run of five minutes before it (14:34-14:39 UTC, 327 events) is kept apart |
+| Source | [Open Waters AIS](https://openwaters.io/ais/) (anonymous WebSocket, no key; free for non-commercial use), which merges the aisstream.io feed, AISHub and volunteer receivers |
+| Recorder | [`tools/ais_record.py`](tools/ais_record.py), on the lab's Mac mini |
+| First minute | 178 messages from 82 ships |
+
+Each line of the recording is one AIS event with two times, both UTC: `time`, when Open Waters received the message
+(ISO 8601, nanoseconds), and `recv_utc`, when the recorder received it (ISO 8601, microseconds); the decoded message
+adds the AIS second of the minute (`Timestamp`). Position reports carry position, speed and course over ground and the
+heading; static messages the name, ship type and dimensions. One gzip file per UTC day of reception, appended once a
+minute in closed blocks, so it can be read while recording and a crash loses at most a minute; `status.json` gives
+the events and ships so far and the first and last event's time. The recording is not in this repository (it stays on
+the lab machine). Every event names its source and licence: a figure or video made from it credits aisstream.io,
+AISHub and the volunteer receivers as Open Waters asks. Next: the statistics per direction and time of day from the
+week, and a generator that draws a trial's ships from them onto the hulls above.
+
+```bash
+pip install websockets
+python tools/ais_record.py --bbox 51.955 4.06 51.995 4.19 --out ais/hoek_van_holland --days 7
 ```
 
 ## Traffic

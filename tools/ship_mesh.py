@@ -31,9 +31,14 @@ COLOURS = {      # for previews (Unreal gets materials): sRGB 0-1
     "Rudder": (0.55, 0.13, 0.10), "Propeller": (0.72, 0.53, 0.25), "NavRed": (1.0, 0.1, 0.1),
     "NavGreen": (0.1, 1.0, 0.2), "NavWhite": (1.0, 1.0, 0.95),
     "BoxRed": (0.62, 0.16, 0.12), "BoxBlue": (0.12, 0.28, 0.55), "BoxGreen": (0.18, 0.42, 0.25),
-    "BoxGrey": (0.55, 0.56, 0.57), "BoxWhite": (0.86, 0.86, 0.84), "BoxOrange": (0.85, 0.45, 0.12)}
+    "BoxGrey": (0.55, 0.56, 0.57), "BoxWhite": (0.86, 0.86, 0.84), "BoxOrange": (0.85, 0.45, 0.12),
+    "HullWhite": (0.90, 0.91, 0.92), "Hatch": (0.42, 0.30, 0.20)}
 BOXES = ["BoxRed", "BoxBlue", "BoxGreen", "BoxGrey", "BoxWhite", "BoxOrange"]
-STYLES = {"KVLCC2": "tanker", "KCS": "container"}       # others: tanker
+STYLES = {"KVLCC2": "tanker", "KCS": "container", "FEEDER": "container", "ROPAX": "ropax", "CRUISE": "cruise",
+          "BARGE": "barge", "TUG": "tug"}       # others: tanker
+# per style: topside paint, forecastle height (m), bulbous bow, container tiers
+STYLE_HULL = {"tanker": ("Hull", 3.0, True, 0), "container": ("Hull", 3.0, True, 4), "ropax": ("HullWhite", 2.0, True, 0),
+              "cruise": ("HullWhite", 2.0, True, 0), "barge": ("Hull", 0.0, False, 0), "tug": ("Hull", 1.6, False, 0)}
 BOOTTOP_M = 2.0          # black band above the waterline (the light-ballast waterline lies below the design one)
 
 
@@ -43,8 +48,9 @@ class HullForm:
     """Half-breadth y(x, z) of a full-form tanker from its particulars. x from midship (forward +), z from the design
     waterline (up +)."""
 
-    def __init__(self, hull):
+    def __init__(self, hull, forecastle=3.0, topside="Hull"):
         self.h = hull
+        self.forecastle, self.topside = forecastle, topside
         L, B = hull.lpp, hull.beam
         self.L, self.b, self.d, self.fb = L, B / 2, hull.draught, hull.freeboard
         mid = min(0.6, max(0.0, 2.4 * hull.cb - 1.4))          # parallel middle body share: about 0.54 for C_b 0.81
@@ -79,8 +85,8 @@ class HullForm:
         return min(self.b, b * flare)
 
     def deck_z(self, x):
-        """The deck: the forecastle 3 m higher over the bow."""
-        return self.fb + (3.0 if x > self.L / 2 - 0.09 * self.L else 0.0)
+        """The deck: the forecastle (3 m on a tanker) higher over the bow."""
+        return self.fb + (self.forecastle if x > self.L / 2 - 0.09 * self.L else 0.0)
 
     def waterline(self, n=200):
         xs = np.linspace(self.x_ap, self.x_fp, n)
@@ -105,7 +111,8 @@ def hull_shell(m, f, nx=140):
     # stations: denser at the ends
     u = np.linspace(-1.0, 1.0, nx)
     xs = 0.5 * (f.x_fp + f.x_ap) + 0.5 * f.loa * np.sign(u) * (1.0 - (1.0 - np.abs(u)) ** 1.6)
-    zs = np.unique(np.concatenate([np.linspace(-f.d, 0.0, 18), [BOOTTOP_M], np.linspace(BOOTTOP_M, 1.0, 2)]))
+    boot = min(BOOTTOP_M, 0.45 * f.fb)                  # on a low inland ship the band stays under the deck
+    zs = np.unique(np.concatenate([np.linspace(-f.d, 0.0, 18), [boot]]))
     for k in range(len(zs) - 1):
         z0, z1 = zs[k], zs[k + 1]
         mat = "Antifouling" if z1 <= 0 else "Boottop"
@@ -116,9 +123,9 @@ def hull_shell(m, f, nx=140):
     # topsides up to the deck (the forecastle steps up)
     top = [(x, f.deck_z(x)) for x in xs]
     for side in (1, -1):
-        a = [(x, side * f.section(x, BOOTTOP_M), BOOTTOP_M) for x in xs]
+        a = [(x, side * f.section(x, boot), boot) for x in xs]
         b = [(x, side * f.section(x, min(z, f.fb)), z) for x, z in top]
-        _strip(m, "Hull", a, b, flip=side < 0)
+        _strip(m, f.topside, a, b, flip=side < 0)
     # deck
     a = [(x, -f.section(x, f.fb), z) for x, z in top]
     b = [(x, f.section(x, f.fb), z) for x, z in top]
@@ -130,7 +137,7 @@ def hull_shell(m, f, nx=140):
     c = np.mean(np.array(ring), axis=0)
     for i in range(len(ring) - 1):
         p = np.array([c, ring[i + 1], ring[i]])
-        m.add("Hull", p, np.tile((-1.0, 0.0, 0.0), (3, 1)), [[0.5, 0.5], [0, 0], [1, 0]], [0, 1, 2])
+        m.add(f.topside, p, np.tile((-1.0, 0.0, 0.0), (3, 1)), [[0.5, 0.5], [0, 0], [1, 0]], [0, 1, 2])
 
 
 def superstructure(m, f, decks=5, width=0.72):
@@ -185,19 +192,23 @@ def deck_gear(m, f):
         box(m, "Mast", (f.L / 2 - 0.02 * L, y, f.deck_z(fx) + 0.9), (3.0, 2.5, 1.8))
 
 
-def appendages(m, f):
+def appendages(m, f, bulb=True):
     h = f.h
-    xr = f.x_ap + 0.01 * f.L + 2.0                                                   # rudder at the stern
-    chord, span = 8.65, h.h_rudder                                                   # Table 2: B_R 8.65 m
-    box(m, "Rudder", (xr, 0, -f.d + 0.8 + span / 2), (chord, 1.2, span))
-    xp = xr + chord / 2 + 3.0                                                        # propeller ahead of it
-    zp = -f.d + h.d_prop / 2 + 0.6
-    tube(m, "Propeller", (xp - 1.0, 0, zp), (xp + 1.2, 0, zp), 1.0, 1.1)             # hub
+    span = min(h.h_rudder, 0.95 * f.d)
+    chord = h.a_rudder / span                                                        # KVLCC2: 8.65 m (Table 2)
+    xr = f.x_ap + 0.01 * f.L + chord / 4                                             # rudder at the stern
+    box(m, "Rudder", (xr, 0, -f.d + 0.05 * f.d + span / 2), (chord, max(0.3, 0.14 * chord), span))
+    xp = xr + chord / 2 + 0.35 * h.d_prop                                            # propeller ahead of it
+    zp = -f.d + h.d_prop / 2 + 0.03 * f.d
+    tube(m, "Propeller", (xp - 0.1 * h.d_prop, 0, zp), (xp + 0.12 * h.d_prop, 0, zp), 0.1 * h.d_prop,
+         0.11 * h.d_prop)                                                            # hub
     for k in range(4):
         a = k * math.pi / 2 + math.pi / 4
         tip = (xp, h.d_prop / 2 * math.cos(a), zp + h.d_prop / 2 * math.sin(a))
-        tube(m, "Propeller", (xp, 0, zp), tip, 0.9, 0.5, seg=8)
-    superellipsoid(m, "Antifouling", (f.x_fp - 1.0, 0, -0.62 * f.d), (7.0, 4.6, 4.6), e1=1.0, e2=1.0)    # bulb
+        tube(m, "Propeller", (xp, 0, zp), tip, 0.11 * h.d_prop, 0.06 * h.d_prop, seg=8)
+    if bulb:                                                                         # KVLCC2: 7 x 4.6 x 4.6 m
+        superellipsoid(m, "Antifouling", (f.x_fp - 0.003 * f.L, 0, -0.62 * f.d),
+                       (0.022 * f.L, 0.08 * 2 * f.b, 0.22 * f.d), e1=1.0, e2=1.0)
 
 
 def containers(m, f, house_end, tiers=4, seed=7):
@@ -222,26 +233,149 @@ def containers(m, f, house_end, tiers=4, seed=7):
     return n
 
 
+def _windows(m, x0, x1, z, half_w, h=0.9):
+    """Window bands along both sides of a block (x0..x1) at height z, and across its front at x1."""
+    for side in (1, -1):
+        box(m, "Glass", ((x0 + x1) / 2, side * (half_w + 0.02), z), (0.94 * (x1 - x0), 0.06, h))
+    box(m, "Glass", (x1 + 0.02, 0, z), (0.06, 1.8 * half_w, h))
+
+
+def _bridge_and_lights(m, f, x_front, z_top, half_w, mast_h):
+    """The bridge's wings, a mast on its roof with the masthead light, sidelights, the stern light."""
+    box(m, "House", (x_front - 1.5, 0, z_top - 1.0), (3.0, 2 * f.b * 0.98, 1.4))           # wings
+    mx = x_front - 0.3 * half_w
+    tube(m, "Mast", (mx, 0, z_top), (mx, 0, z_top + mast_h), 0.03 * mast_h + 0.1, 0.02 * mast_h + 0.08)
+    box(m, "NavWhite", (mx, 0, z_top + mast_h + 0.25), (0.5, 0.5, 0.5))
+    for side, mat in ((1, "NavRed"), (-1, "NavGreen")):
+        box(m, mat, (x_front - 1.5, side * (f.b * 0.98 - 0.3), z_top - 0.1), (0.6, 0.4, 0.5))
+    box(m, "NavWhite", (f.x_ap + 0.3, 0, f.fb + 1.0), (0.3, 0.5, 0.5))
+
+
+def ropax(m, f, decks=5):
+    """A ro-ro passenger ferry: the superstructure over most of the length (cabins and lounges in window bands),
+    the bridge forward on top, the funnel aft, the stern door."""
+    L, fb, hw = f.L, f.fb, f.b * 0.96
+    x0, x1, dh = f.x_ap + 0.06 * L, f.x_ap + 0.80 * L, 2.8
+    for k in range(decks):
+        a, b = x0 + 0.01 * L * k, x1 - 0.012 * L * k
+        box(m, "House", ((a + b) / 2, 0, fb + dh * (k + 0.5)), (b - a, 2 * hw * (1 - 0.02 * k), dh))
+        _windows(m, a, b, fb + dh * (k + 0.55), hw * (1 - 0.02 * k))
+    z = fb + dh * decks
+    xb = x1 - 0.012 * L * decks
+    box(m, "House", (xb - 0.06 * L, 0, z + dh / 2), (0.12 * L, 2 * hw * 0.85, dh))         # bridge deck
+    box(m, "Glass", (xb + 0.02, 0, z + dh * 0.6), (0.06, 2 * hw * 0.8, 1.3))
+    _bridge_and_lights(m, f, xb, z + dh, hw, 8.0)
+    fx = x0 + 0.12 * L
+    for y in (-0.25 * hw, 0.25 * hw):                                                    # twin funnels
+        tube(m, "Funnel", (fx, y, z), (fx - 1.5, y, z + 9.0), 2.2, 2.0)
+        tube(m, "FunnelBand", (fx - 1.1, y, z + 6.5), (fx - 1.3, y, z + 8.0), 2.06, 2.03)
+    box(m, "Hull", (f.x_ap + 0.2, 0, fb / 2 + 1.0), (0.3, 0.55 * 2 * f.b, fb + 2.0))       # stern door
+    return {"bridge_x": xb, "bridge_z": z + dh, "house_x0": x0, "house_len": x1 - x0}
+
+
+def cruise(m, f, decks=11):
+    """A cruise ship: a tall superstructure in tiers of balconies and windows, lifeboats along its sides, the
+    bridge forward, the funnel aft."""
+    L, fb, hw = f.L, f.fb, f.b * 0.99
+    x0, x1, dh = f.x_ap + 0.04 * L, f.x_ap + 0.88 * L, 2.9
+    for k in range(decks):
+        a = x0 + 0.004 * L * k
+        b = x1 - (0.006 * L * k if k < decks - 3 else 0.012 * L * k)
+        w = hw * (1 - 0.012 * k)
+        box(m, "House", ((a + b) / 2, 0, fb + dh * (k + 0.5)), (b - a, 2 * w, dh))
+        _windows(m, a, b, fb + dh * (k + 0.5), w, h=1.4 if 3 <= k < decks - 2 else 0.9)
+    for k in range(10):                                                                  # lifeboats (deck 4)
+        x = x0 + 0.15 * L + k * 0.06 * L
+        for side in (1, -1):
+            box(m, "BoxOrange", (x, side * (hw + 1.4), fb + dh * 3.4), (0.04 * L, 3.2, 2.6))
+    z = fb + dh * decks
+    xb = x1 - 0.012 * L * decks
+    _bridge_and_lights(m, f, xb, z, hw, 10.0)
+    fx = x0 + 0.14 * L
+    box(m, "Funnel", (fx, 0, z + 5.5), (0.07 * L, 0.32 * 2 * hw, 11.0))
+    box(m, "FunnelBand", (fx, 0, z + 9.5), (0.072 * L, 0.33 * 2 * hw, 1.8))
+    return {"bridge_x": xb, "bridge_z": z, "house_x0": x0, "house_len": x1 - x0}
+
+
+def barge(m, f):
+    """An inland motor cargo vessel: hatch covers over the hold from the bow to the accommodation, the
+    accommodation aft with the wheelhouse raised above it, a small exhaust, the mast forward."""
+    L, fb, b = f.L, f.fb, f.b
+    hx0, hx1 = f.x_ap + 0.14 * L, f.x_fp - 0.07 * L
+    box(m, "Hatch", ((hx0 + hx1) / 2, 0, fb + 0.8), (hx1 - hx0, 2 * b * 0.86, 1.6))       # hatch covers
+    for k in range(1, 12):                                                               # their seams
+        x = hx0 + k * (hx1 - hx0) / 12
+        box(m, "Mast", (x, 0, fb + 1.62), (0.15, 2 * b * 0.86, 0.06))
+    ax0, ax1 = f.x_ap + 0.01 * L, f.x_ap + 0.12 * L
+    box(m, "House", ((ax0 + ax1) / 2, 0, fb + 1.3), (ax1 - ax0, 2 * b * 0.84, 2.6))      # accommodation
+    _windows(m, ax0, ax1, fb + 1.5, b * 0.84)
+    wx = ax1 - 2.5
+    box(m, "House", (wx, 0, fb + 2.6 + 2.6), (4.2, 2 * b * 0.6, 2.4))                   # wheelhouse, raised
+    tube(m, "Mast", (wx, 0, fb + 2.6), (wx, 0, fb + 4.0), 0.6, 0.6)                    # its column
+    for side in (1, -1):
+        box(m, "Glass", (wx, side * (b * 0.6 + 0.02), fb + 5.4), (3.8, 0.06, 1.2))
+    box(m, "Glass", (wx + 2.12, 0, fb + 5.4), (0.06, 2 * b * 0.56, 1.2))
+    tube(m, "Funnel", (ax0 + 2.0, b * 0.5, fb + 2.6), (ax0 + 2.0, b * 0.5, fb + 5.0), 0.35)
+    mx = f.x_fp - 0.04 * L                                                               # foremast
+    tube(m, "Mast", (mx, 0, fb), (mx, 0, fb + 6.0), 0.15, 0.1)
+    box(m, "NavWhite", (mx, 0, fb + 6.2), (0.35, 0.35, 0.35))
+    for side, mat in ((1, "NavRed"), (-1, "NavGreen")):
+        box(m, mat, (wx, side * (b * 0.6 + 0.2), fb + 6.3), (0.4, 0.3, 0.4))
+    box(m, "NavWhite", (f.x_ap + 0.3, 0, fb + 1.2), (0.3, 0.4, 0.4))
+    return {"bridge_x": wx + 2.1, "bridge_z": fb + 6.4, "house_x0": ax0, "house_len": ax1 - ax0}
+
+
+def tug(m, f):
+    """A harbour tug: a deckhouse forward of midship, the wheelhouse on it with windows all round, fenders along
+    the sheer and a thick bow fender, the towing winch and staple aft, twin exhausts."""
+    L, fb, b = f.L, f.fb, f.b
+    x0, x1 = -0.12 * L, 0.22 * L
+    box(m, "House", ((x0 + x1) / 2, 0, fb + 1.4), (x1 - x0, 2 * b * 0.66, 2.8))
+    _windows(m, x0, x1, fb + 1.6, b * 0.66)
+    wx0, wx1 = 0.02 * L, 0.2 * L
+    box(m, "House", ((wx0 + wx1) / 2, 0, fb + 2.8 + 1.4), (wx1 - wx0, 2 * b * 0.6, 2.8))
+    for side in (1, -1):
+        box(m, "Glass", ((wx0 + wx1) / 2, side * (b * 0.6 + 0.02), fb + 4.5), (0.9 * (wx1 - wx0), 0.06, 1.4))
+    for x in (wx0 - 0.02, wx1 + 0.02):
+        box(m, "Glass", (x, 0, fb + 4.5), (0.06, 2 * b * 0.56, 1.4))
+    xs = np.linspace(f.x_ap + 0.5, f.x_fp - 0.5, 40)                                     # sheer fender
+    for side in (1, -1):
+        for xa, xb in zip(xs[:-1], xs[1:]):
+            tube(m, "Boottop", (xa, side * f.section(xa, fb), fb - 0.3), (xb, side * f.section(xb, fb), fb - 0.3),
+                 0.35, seg=8, caps=False)
+    superellipsoid(m, "Boottop", (f.x_fp - 0.4, 0, fb - 0.6), (1.2, 0.5 * b, 1.4), e1=1.0, e2=1.0)
+    box(m, "Mast", (-0.3 * L, 0, fb + 0.8), (2.4, 3.0, 1.6))                             # towing winch
+    box(m, "Mast", (-0.4 * L, 0, fb + 2.0), (0.4, 2 * b * 0.7, 0.4))                     # towing staple
+    for y in (-0.3 * b, 0.3 * b):
+        tube(m, "Funnel", (x0 + 1.0, y, fb + 2.8), (x0 + 0.6, y, fb + 6.5), 0.35, 0.3)
+    _bridge_and_lights(m, f, wx1, fb + 5.6, b * 0.6, 5.0)
+    return {"bridge_x": wx1, "bridge_z": fb + 5.6, "house_x0": x0, "house_len": x1 - x0}
+
+
 def build_ship(hull, style=None):
     """The mesh of a hull: style tanker (a pipe deck) or container (stacks of containers); default by name."""
     style = style or STYLES.get(hull.name, "tanker")
-    f = HullForm(hull)
+    topside, forecastle, bulb, tiers = STYLE_HULL[style]
+    f = HullForm(hull, forecastle=forecastle, topside=topside)
     m = Mesh()
     hull_shell(m, f)
     if style == "container":
-        info = superstructure(m, f, decks=7, width=0.8)
-        info["containers"] = containers(m, f, info["house_x0"] + info["house_len"])
+        small = hull.lpp < 180.0                                         # a feeder: five decks, three tiers
+        info = superstructure(m, f, decks=5 if small else 7, width=0.8)
+        info["containers"] = containers(m, f, info["house_x0"] + info["house_len"], tiers=3 if small else tiers)
+    elif style in ("ropax", "cruise", "barge", "tug"):
+        info = {"ropax": ropax, "cruise": cruise, "barge": barge, "tug": tug}[style](m, f)
     else:
         info = superstructure(m, f)
         deck_gear(m, f)
     info["style"] = style
-    appendages(m, f)
+    appendages(m, f, bulb=bulb)
     info.update({"loa": f.loa, "x_ap": f.x_ap, "x_fp": f.x_fp, "freeboard": f.fb, "draught": f.d,
                  "beam": 2 * f.b})
     return m, f, info
 
 
-def build(out_dir, hulls=("KVLCC2", "KCS")):
+def build(out_dir, hulls=("KVLCC2", "KCS", "ROPAX", "BARGE", "TUG", "FEEDER", "CRUISE")):
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     info = {}

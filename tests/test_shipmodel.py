@@ -359,3 +359,42 @@ def test_kcs_particulars():
     assert k.cb == pytest.approx(0.6505, abs=1e-4) and k.volume == pytest.approx(52030.0)
     assert "estimated" in k.source and k.kijima is not None
     assert sm.preset("KCS") is k
+
+
+def test_generic_hulls_sail_and_turn():
+    """The generic waterway ships (ferry, barge, tug, feeder, cruise ship): estimated, they hold their service speed
+    on a straight course, answer the rudder the right way and finish a 35 deg turn; their windage is a ship type of
+    Blendermann's and lies above the waterline."""
+    for name in ("ropax", "barge", "tug", "feeder", "cruise"):
+        hull = sm.preset(name)
+        assert hull.kijima is not None and hull.freeboard > 0 and hull.windage.kind in sm.BLENDERMANN
+        assert 0 < hull.windage.s_h < hull.freeboard + 40 and hull.windage.a_lateral > hull.windage.a_front
+        ship = sm.Ship.at_speed(hull)
+        u0 = ship.u
+        for _ in range(300):
+            ship.step(0.5)
+        assert ship.u == pytest.approx(u0, rel=2e-3) and abs(ship.psi) < 1e-9
+        ship.rudder_cmd = math.radians(20)
+        for _ in range(200):
+            ship.step(0.5)
+        assert ship.r > 0 and ship.psi > 0
+        assert sm.turning_circle(hull)["tactical_diameter"] is not None
+
+
+def test_ship_meshes_of_every_style():
+    """tools/ship_mesh.py builds every preset ship, its style's parts in place: containers on the feeder, white
+    topsides on the ferry and the cruise ship, hatch covers on the barge, no bulb on the barge and the tug."""
+    import importlib
+    smesh = importlib.import_module("tools.ship_mesh")
+    for name, style in smesh.STYLES.items():
+        m, f, info = smesh.build_ship(sm.preset(name))
+        mats = set(m.parts)
+        assert info["style"] == style and {"Antifouling", "Deck", "House", "Glass", "NavRed", "NavGreen"} <= mats
+        v = np.concatenate([np.concatenate(p[0]) for p in m.parts.values()])
+        assert v[:, 0].max() - v[:, 0].min() == pytest.approx(f.loa, rel=0.05)       # the length overall
+        assert v[:, 2].min() >= -f.d - 0.5                                           # nothing below the keel
+        if style in ("ropax", "cruise"):
+            assert "HullWhite" in mats
+        if style == "barge":
+            assert "Hatch" in mats and v[:, 2].max() < f.fb + 8.0
+    assert smesh.build_ship(sm.preset("FEEDER"))[2]["containers"] > 100

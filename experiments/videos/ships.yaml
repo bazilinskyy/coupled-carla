@@ -28,9 +28,10 @@ clips:
     duration_s: 24
     edit: cut                  # 8 s from each camera: shore, dike, aerial
     cameras:
-      # on the channel's north bank west of the Berghaven: from the old spot (51.97735, 4.12390, at the basin) the
-      # pier between the basin and the channel hid the tanker's hull
-      - {name: shore, kind: tripod, at: {lat: 51.97724, lon: 4.12137, height_m: 1.7},
+      # on the channel's north bank west of the Berghaven, 1 m from the water: from the basin (51.97735, 4.12390) the
+      # pier hid the tanker's hull; 14 m inland (51.97724, 4.12137) grass filled a third of the frame and the realism
+      # guard rejected the shot (sky and ground 80 %)
+      - {name: shore, kind: tripod, at: {lat: 51.977127, lon: 4.121433, height_m: 1.7},
          look: {lat: 51.97275, lon: 4.12381, height_m: 6}}
       - {name: dike, kind: tripod, at: {lat: 51.97760, lon: 4.12600, height_m: 12},
          look: {lat: 51.97290, lon: 4.12050, height_m: 0}}
