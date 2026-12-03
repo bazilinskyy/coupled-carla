@@ -2694,10 +2694,22 @@ ponds keep their outline without a bed. With it, heights are known for 96 % of t
 
 [![The Maasmond tile's water layer: where each height comes from (AHN, the 1 m and 20 m bed grids, estimated basins) and the ground and bed heights](docs/img/port_maasmond_water.png)](https://htmlpreview.github.io/?https://github.com/bazilinskyy/coupled-carla/blob/main/docs/img/port_maasmond_water.html)
 
+The port's objects come into one catalogue ([`tools/port_objects.py`](tools/port_objects.py)): in the Maasmond 27
+fairway buoys and 30 fixed lights from Rijkswaterstaat (shape, colours, topmark, light and its rhythm), 831 storage
+tanks from BGT with their heights from AHN's surface model (716 measured, median 12 m), 269 cranes from OSM (60
+ship-to-shore, 189 yard gantries; lidar rarely hits a boom, so most get a typical height for their role, marked as
+assumed), 46 wind turbines and 6 lighthouses. [`tools/port_mesh.py`](tools/port_mesh.py) makes their meshes: the
+buoys in IALA region A's shapes and colours, cardinal marks with their black topmarks, and a tank scaled per tank.
+Cranes, fixed lights and container stacks are next.
+
+[![The Maasmond's fairway buoys at one scale: conical green, can red, spars, cardinal marks, preferred-channel spheres and a pillar buoy](docs/img/port_objects.png)](https://htmlpreview.github.io/?https://github.com/bazilinskyy/coupled-carla/blob/main/docs/img/port_objects.html)
+
 ```bash
 python tools/port_tile_data.py maasmond --out ~/port-twin/maasmond     # the open data of a tile (outside git)
 python tools/port_tile_figure.py ~/port-twin/maasmond --out docs/img   # its coverage figure (plotly, kaleido)
 python tools/port_water.py ~/port-twin/maasmond --figure docs/img     # its water layer: water areas, bed in NAP, sources
+python tools/port_objects.py ~/port-twin/maasmond                    # its port objects: marks, tanks, cranes, turbines
+python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --figure docs/img   # their meshes
 ```
 
 ## Traffic

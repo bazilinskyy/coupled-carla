@@ -1,7 +1,7 @@
 # A twin of the port of Rotterdam (plan)
 
-Status: plan, 2026-12-03 (Shadab). Tile 1's open data pulled and checked, its water layer made (below); nothing
-exported or baked yet. Builds on the ships work (`docs/ships.md`), the AIS recording
+Status: plan, 2026-12-03 (Shadab). Tile 1's open data pulled and checked, its water layer and port-object catalogue made
+(below); nothing exported or baked yet. Builds on the ships work (`docs/ships.md`), the AIS recording
 (README, *Real ship traffic*) and Pavlo's twin pipeline (carla-digitaltwins, branch `citytwin`/`campus-landmarks`).
 
 ## Goal
@@ -133,6 +133,27 @@ For the export: the twin takes `height` where the source is AHN, keeps the navig
 a water surface over it at one level (NAP 0 for now; tides later), with the bed from `height` under it, as coupled-carla
 does for its OpenDRIVE maps (`unreal/patches/OpenDriveGenerator_WaterTerrain.patch`). How that goes into TwinModel's
 export is Pavlo's call.
+
+## Tile 1: the port objects (2026-12-03)
+
+`tools/port_objects.py ~/port-twin/maasmond` makes the catalogue `port_objects.json` (positions in RD New and WGS84,
+sizes, looks, sources), with heights from AHN's surface model (0.5 m `dsm_05m`, sampled at 2 m in 2 km tiles) minus
+the ground around each object; `python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json <dir> --figure
+docs/img` makes the meshes (glTF) and `docs/img/port_objects.png`:
+
+| Objects | In the Maasmond |
+|---|---|
+| Fairway buoys (Rijkswaterstaat) | 27 in 9 kinds of shape and colour (9 conical green, 6 can red, 9 spar incl. 3 cardinal marks, 2 spherical preferred-channel marks, 1 pillar); IALA region A, with topmarks and lights (colour, rhythm, period). One mesh per kind |
+| Fixed marks | 30 lights (leading lines, harbour lights, aviation lights on structures): positions and light heights, no mesh yet |
+| Storage tanks (BGT) | 831; height from AHN for 716 (median 12 m, up to 66 m: silos), median 15 m across. One unit mesh scaled per tank |
+| Cranes (OSM) | 269: 60 ship-to-shore (within 60 m of navigable water), 189 yard gantries, 7 bulk, 13 other; footprint, heading, height. AHN rarely hits a boom, so 198 carry a typical height for their role, marked assumed. No mesh yet |
+| Wind turbines (BGT) | 46; the height AHN sees is a lower bound |
+| Lighthouses (OSM) | 6 |
+
+Learned: OSM's tank heights in the box are all 20.0 m (a blanket value, no check); a tank footprint can catch a
+chimney (169 m: above 100 m is now unknown); Rijkswaterstaat writes colour patterns top first ("Zwart/geel": black
+over yellow, a north cardinal) and its second colour in lower case. Next: meshes for ship-to-shore and yard cranes,
+fixed lights, container stacks in the terminal areas.
 
 ## Open questions (for Shadab and Pavlo)
 
