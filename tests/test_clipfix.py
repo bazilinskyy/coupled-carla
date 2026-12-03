@@ -206,6 +206,14 @@ def test_boom_pulls_in_smoothly_when_seen_coming_and_fast_when_not():
     k, kv = film.boom_step(0.9, 0.0, 0.3, 0.3, 0.02, 0.6)      # appeared without warning: at most 5 % beyond
     assert k <= 0.3 + film.BOOM_OVERSHOOT + 1e-9
     assert film.boom_step(None, 0.0, 0.7, 0.2, 0.02, 0.6) == (0.7, 0.0)
+    # only a vehicle in the way: no jump (the camera jumped 0.9 m in a frame behind the taxi at Shibuya's red,
+    # 2026-12-03), in over BOOM_IN_S
+    k, kv, seq = 0.9, 0.0, []
+    for _ in range(60):
+        k, kv = film.boom_step(k, kv, 0.3, 0.3, 0.02, 0.6, hard=False)
+        seq.append(k)
+    steps = [a - b for a, b in zip([0.9] + seq, seq)]
+    assert max(steps) < 0.05 and seq[-1] < 0.35
 
 
 def test_follow_camera_measures_a_placed_cars_velocity():

@@ -201,6 +201,7 @@ def boom_share(prev, hit_dists, full, dt, release_s):
 
 BOOM_IN_S = 0.25        # a wall seen coming pulls the boom in over this time constant
 BOOM_VEHICLES = {"Car", "Bus", "Truck", "Train", "Motorcycle", "Vehicles"}
+BOOM_STATIC = BOOM_BLOCKERS - BOOM_VEHICLES     # what the camera must never see through: caught at once
 BOOM_RAISE_M = (1.5, 3.0)   # a camera blocked only by vehicles rises this much over them, if that clears it ...
 BOOM_RAISE_S = 0.4          # ... smoothly (a spring with this time constant)
 
@@ -209,20 +210,22 @@ BOOM_CATCH_S = 0.08      # a wall not seen coming: the boom catches up this fast
 BOOM_OVERSHOOT = 0.05    # ... and is never more than this share longer than what is clear now
 
 
-def boom_step(k, kv, now, soon, dt, release_s, in_s=BOOM_IN_S):
+def boom_step(k, kv, now, soon, dt, release_s, in_s=BOOM_IN_S, hard=True):
     """The boom's share and its rate this tick: a critically damped spring toward the shorter of what is clear now
     and soon (in over in_s, out over release_s; above what is clear now, toward it over BOOM_CATCH_S), at most
     BOOM_OVERSHOOT longer than what is clear now. A spring: no kinks where it starts moving (the first version
-    pulled in with a first-order lag clamped to what was clear: 2-5 cm wobbles the clip QA flags)."""
+    pulled in with a first-order lag clamped to what was clear: 2-5 cm wobbles the clip QA flags). hard False (only
+    vehicles block it now): caught up over in_s and not clamped, as a vehicle is no wall to see through (the camera
+    jumped 0.9 m in a frame every 2 s behind the taxi waiting at Shibuya's red, 2026-12-03)."""
     if k is None:
         return now, 0.0
     if k > now + 1e-6:
-        target, tau = now, BOOM_CATCH_S
+        target, tau = now, (BOOM_CATCH_S if hard else in_s)
     else:
         target = min(now, soon)
         tau = in_s if target < k else release_s
     (k,), (kv,) = steady_step((k,), (kv,), (target,), (0.0,), dt, max(tau, dt))
-    if k > now + BOOM_OVERSHOOT:
+    if hard and k > now + BOOM_OVERSHOOT:
         k, kv = now + BOOM_OVERSHOOT, min(kv, 0.0)
     return max(0.0, min(1.0, k)), kv
 
@@ -701,12 +704,15 @@ class Rig:
         def hit_share(pv, cam):
             hits = self.film.world.cast_ray(carla.Location(*pv), carla.Location(*cam))
             names = {str(h.label).split(".")[-1] for h in hits}
+            self._hits = [(str(h.label).split(".")[-1], round(math.dist(pv, (h.location.x, h.location.y,
+                                                                            h.location.z)), 1)) for h in hits]
             blocking = [h for h in hits if str(h.label).split(".")[-1] in BOOM_BLOCKERS]
             dists = [math.dist(pv, (h.location.x, h.location.y, h.location.z)) for h in blocking]
             vehicles_only = bool(blocking) and all(str(h.label).split(".")[-1] in BOOM_VEHICLES for h in blocking)
             return boom_share(None, dists, max(0.5, math.dist(pv, cam)), dt, release_s), names, vehicles_only
         try:
             now, names, veh = hit_share(pivot, pos)
+            hits_now = self._hits
             # a van, lorry or bus behind the target (a queue at a light): the camera rises over it rather than
             # pulling in to its roof (2026-11-29 test: the boom came in to 3 m behind the Shibuya taxi at a red light)
             want_up = 0.0
@@ -722,6 +728,7 @@ class Rig:
             if self._raise > 0.01:
                 pos = (pos[0], pos[1], pos[2] + self._raise)
                 now, names, veh = hit_share(pivot, pos)
+                hits_now = self._hits
             soon = now
             if ahead is not None:
                 apv = (ahead[0][0], ahead[0][1], ahead[0][2] + self._pivot_up)
@@ -734,10 +741,16 @@ class Rig:
                     soon = s_ahead
         except (RuntimeError, AttributeError):      # an older server without cast_ray: as before
             return pos
-        self.boom, self._boom_v = boom_step(self.boom, getattr(self, "_boom_v", 0.0), now, soon, dt, release_s)
+        hard = not veh or bool(names & BOOM_STATIC)
+        f = self.film
+        if self.boom is not None and self.boom > now + 0.02 and f.t - getattr(self, "_catch_log", -1e9) >= 0.5:
+            self._catch_log = f.t       # what pulls the boom in where nothing did before (QA: camera jitter)
+            f.log(f"film {self.name}: boom caught in from {self.boom:.2f} to {now:.2f} at t = {f.t:.2f} s, raised "
+                  f"{self._raise:.1f} m, soon {soon:.2f}, {'hard' if hard else 'soft'}; hits {hits_now}")
+        self.boom, self._boom_v = boom_step(self.boom, getattr(self, "_boom_v", 0.0), now, soon, dt, release_s,
+                                            hard=hard)
         self.boom_hits = names
         k = self.boom
-        f = self.film
         if (k < 0.9 or self._raise > 0.3) and f.t - getattr(self, "_boom_log", -1e9) >= 2.0:
             self._boom_log = f.t
             f.log(f"film {self.name}: boom {k:.2f}, raised {self._raise:.1f} m at t = {f.t:.1f} s "
