@@ -53,6 +53,23 @@ def test_slow_traffic_shows_sumo_pose():
         math.isclose(sm.step((1.0, 2.0, 30.0), 0.5, 4.5, 0.02)[2], 30.0, abs_tol=1e-6)
 
 
+def test_a_participant_stopping_off_sumos_path_does_not_slide_sideways():
+    # twin_shibuya, 2026-12-03: the taxi braked hard mid-turn 1 m off SUMO's path; pulled onto SUMO's pose in 0.3 s it
+    # slid sideways at 9 km/h (5.3 m/s^2)
+    sm = animate.PathSmoother.participant()
+    out, x, y, v = [], 0.0, 0.0, 3.0
+    for i in range(300):
+        vy = 0.75 if 60 <= i < 100 else 0.0                     # SUMO changes lane (the smoother lags it) ...
+        if i >= 100:
+            v = max(0.0, 2.2 - 2.0 * (i - 100) * 0.02)       # ... then brakes hard
+        x, y = x + v * 0.02, y + vy * 0.02
+        out.append(sm.step((x, y, math.degrees(math.atan2(vy, max(v, 0.1)))), v, 4.9, 0.02)[:3])
+    series = [(i * 0.02, p[0], p[1], p[2]) for i, p in enumerate(out)]
+    peak = max((d[1] for d in clipcheck.dynamics(series) if d[3] > 0.5 and d[0] > 1.9), default=0.0)
+    assert peak < 2.0
+    assert sm.snaps == 0
+
+
 def test_path_point_follows_the_next_lanes_and_shifts_left():
     shapes = [[(0, 0), (10, 0)], [(10, 0), (10, 10)]]
     assert animate.path_point(shapes, 8.0, 4.0) == (10.0, 2.0)

@@ -116,10 +116,12 @@ SPEED_DOWN = 9.0     # ... and down (an emergency stop)
 SNAP_M = 3.0         # farther off than this: start again at SUMO's pose
 TURNED_DEG = 60.0    # or heading this far from SUMO's
 SLOW_MPS = 2.5       # traffic slower than this glides onto SUMO's pose as it is ...
-BLEND_S = 0.3        # ... with this time constant
+BLEND_S = 0.3        # ... with this time constant, along its heading; sideways at most
+GLIDE_LAT_MPS = 0.4  # this fast (a participant's car: 0.15)
+GLIDE_YAW_ACC = 1.0  # rad/s^2: how fast a participant's car's yaw rate changes while gliding
 # a participant's car on the SUMO driver (the camera's subject): gentler, and may fall further behind SUMO's path
 PARTICIPANT = {"a_lat": 3.0, "a_lat_hard": 3.5, "hard_m": 3.0, "snap_m": 8.0, "k_rate": 0.08, "lag_s": 0.3,
-               "participant_mode": True, "long_s": 1.0}
+               "participant_mode": True, "long_s": 1.0, "glide_lat": 0.15}
 REAR_AXLE = 0.3      # rear axle behind the centre as a share of the length (cars, bikes); buses REAR_AXLE_LONG
 REAR_AXLE_LONG = 0.25
 
@@ -133,12 +135,13 @@ class PathSmoother:
     -> (x, y, yaw, yaw rate deg/s, speed) of the body centre to show. snaps counts the restarts."""
 
     def __init__(self, a_lat=A_LAT, a_lat_hard=A_LAT_HARD, lag_s=LAG_S, k_rate=K_RATE, hard_m=HARD_M,
-                 snap_m=SNAP_M, participant_mode=False, long_s=LONG_S):
+                 snap_m=SNAP_M, participant_mode=False, long_s=LONG_S, glide_lat=GLIDE_LAT_MPS):
         self.a_lat, self.a_lat_hard, self.lag_s, self.k_rate = a_lat, a_lat_hard, lag_s, k_rate
+        self.glide_lat = glide_lat
         self.long_s = long_s
         self.hard_m, self.snap_m, self.participant_mode = hard_m, snap_m, participant_mode
         self.x = self.y = self.h = None      # rear axle position, heading (rad)
-        self.k = 0.0
+        self.k = self.wz = 0.0
         self.vs = None
         self._last_yaw = None
         self._anchor = self._travel = None
@@ -151,7 +154,7 @@ class PathSmoother:
         return cls(**PARTICIPANT)
 
     def reset(self, rx, ry, h):
-        self.x, self.y, self.h, self.k = rx, ry, h, 0.0
+        self.x, self.y, self.h, self.k, self.wz = rx, ry, h, 0.0, 0.0
         self.vs = None
 
     def step(self, target, speed, length, dt, aim=None):
@@ -199,14 +202,30 @@ class PathSmoother:
         turned = abs(wrap_deg(math.degrees(ht - self.h)))
         if v < SLOW_MPS and max(off, abs(behind)) < self.snap_m and turned < 120.0:
             # walking pace: glide onto SUMO's own pose (nothing to smooth at this speed; no jump when slowing down)
+            # along its own heading only, and sideways no faster than glide_lat: pulled straight onto SUMO's pose,
+            # a car stopping hard mid-turn 1 m off SUMO's path slid sideways at 9 km/h (5.3 m/s^2, the twin_shibuya
+            # taxi, 2026-12-03); one left off the path a little stands there, as drivers do
             w = min(1.0, dt / BLEND_S)
-            self.x += (tx - self.x) * w
-            self.y += (ty - self.y) * w
-            self.h += math.radians(wrap_deg(math.degrees(ht - self.h))) * w
-            self.k = 0.0
+            ch, sh = math.cos(self.h), math.sin(self.h)
+            e_long, e_lat = ex * ch + ey * sh, -ex * sh + ey * ch
+            cap = self.glide_lat * dt * (min(1.0, v) if self.participant_mode else 1.0)   # the subject stands still
+            step_long, step_lat = e_long * w, max(-cap, min(cap, e_lat * w))
+            self.x += step_long * ch - step_lat * sh
+            self.y += step_long * sh + step_lat * ch
+            err = math.radians(wrap_deg(math.degrees(ht - self.h)))
+            if self.participant_mode:      # the subject turns as a car does: its yaw rate goes on from the turn it
+                lim = v * K_MAX            # was in and changes gradually (no turning on the spot)
+                want = max(-lim, min(lim, err / BLEND_S))
+                self.wz += max(-GLIDE_YAW_ACC * dt, min(GLIDE_YAW_ACC * dt, want - self.wz))
+                dh = self.wz * dt
+                self.k = max(-K_MAX, min(K_MAX, self.wz / max(v, 0.5)))
+            else:
+                dh = err * w
+                self.k = 0.0
+            self.h += dh
             self.vs = v
             cx, cy = self.x + ro * math.cos(self.h), self.y + ro * math.sin(self.h)
-            return cx, cy, wrap_deg(math.degrees(self.h)), 0.0, v
+            return cx, cy, wrap_deg(math.degrees(self.h)), math.degrees(dh / dt) if dt > 0 else 0.0, v
         if max(off, behind, -behind - lag - 1.0) > self.snap_m or turned > TURNED_DEG:
             self.snaps += 1
             self.why = "off" if off > self.snap_m else "behind" if behind > self.snap_m else \
@@ -238,6 +257,7 @@ class PathSmoother:
         self.k += max(-rate, min(rate, k_cmd - self.k))
         self.k = max(-k_lim, min(k_lim, self.k))
         wz = vs * self.k                       # rad/s
+        self.wz = wz
         self.h += wz * dt
         self.x += vs * math.cos(self.h) * dt
         self.y += vs * math.sin(self.h) * dt
@@ -402,6 +422,27 @@ class LaneShapes:
     def forget(self, vid):
         self.cache.pop(vid, None)
 
+
+
+def lane_yaw(shape, pos):
+    """CARLA yaw (deg) of a SUMO lane shape [(x, y), ...] at lane position pos (m along it), or None. SUMO's y points
+    north, CARLA's south: yaw = -atan2(dy, dx)."""
+    if not shape or len(shape) < 2:
+        return None
+    run = 0.0
+    for (x0, y0), (x1, y1) in zip(shape, shape[1:]):
+        seg = math.hypot(x1 - x0, y1 - y0)
+        if seg < 1e-6:
+            continue
+        if run + seg >= pos:
+            return -math.degrees(math.atan2(y1 - y0, x1 - x0))
+        run += seg
+    (x0, y0), (x1, y1) = shape[-2], shape[-1]
+    return -math.degrees(math.atan2(y1 - y0, x1 - x0)) if math.hypot(x1 - x0, y1 - y0) > 1e-6 else None
+
+
+STANDING_YAW_DEG = 3.0     # a standing SUMO vehicle further off its lane's heading than this is shown along it ...
+STANDING_YAW_MAX = 60.0    # ... unless further off than this (turning on the spot, a U-turn: SUMO's own then)
 
 
 GLIDE_M = 0.2       # a vehicle off its pose slides back at most this far per tick (10 m/s at 50 Hz) ...

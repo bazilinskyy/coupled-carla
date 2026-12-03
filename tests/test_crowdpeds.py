@@ -447,3 +447,28 @@ def test_kerb_ends_inside_a_junction_are_trimmed_and_walls_pull_kerbs_to_the_roa
     s2 = next(s for s in cp.kerb_segments(_Net([east, west]), walls=walls) if s.id == "7")
     north = max((0, 1), key=lambda k: s2.sides[k][10][1])
     assert s2.sides[north][10][1] == pytest.approx(4.7 - 0.3) and s2.walkable == [True, True]
+
+
+def test_a_waiter_turned_in_its_first_tick_stays_where_it_was_spawned(monkeypatch):
+    # CARLA reads a walker spawned this tick at (0, 0, 0) until the next snapshot; the turn to face the road set it
+    # there: all 9 bus-stop waiters of the Shibuya drive stood at the world origin, under the scramble box (2026-12-02)
+    import sys
+    import types
+    fake = _fake_carla()
+    fake.Rotation = lambda yaw=0.0, **k: types.SimpleNamespace(yaw=yaw)
+    monkeypatch.setitem(sys.modules, "carla", fake)
+    seg = _street(n=9, width=8.0, crossings=(4,))
+    plan = [{"xy": (12.0, 3.0), "yaw": 90.0, "speed": 1.3, "legs": [("stop", None, 30.0, 90.0), ("wait", "s1")]}]
+    world = _World()
+    sim = cp.CrowdSim(world, None, [seg], plan, {}, log=lambda m: None)
+    (w,) = sim.walkers
+    placed, moves = w.loc, []
+    w.loc = _V(0.0, 0.0, 0.0)                         # not in a snapshot yet
+    w.set_transform = lambda tf: moves.append(tf.location)
+    sim.step(0.0)
+    assert moves == []                                # not turned "at the origin"
+    w.loc = placed                                    # the next tick: where it was spawned
+    sim.step(0.1)
+    assert len(moves) == 1 and (moves[0].x, moves[0].y) == (12.0, 3.0)
+    sim.step(0.2)
+    assert len(moves) == 1                            # turned once
