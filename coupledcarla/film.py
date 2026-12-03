@@ -519,9 +519,12 @@ class Rig:
                          ("sensor_tick", 1.0)):
                 sbp.set_attribute(k, str(v))
             self.sem = world.spawn_actor(sbp, carla.Transform(), attach_to=self.camera)
+            # only once the film runs: a sample from before (the camera just spawned, the world not drawn yet) was
+            # all sky or nothing and said "empty world" (the ships clip's shore camera, 2026-12-02)
             self.sem.listen(lambda img: self.sem_tags.append(
                 np.frombuffer(img.raw_data, dtype=np.uint8).reshape(img.height, img.width, 4)[:, :, 2].copy())
-                if len(self.sem_tags) < 120 else None)
+                if len(self.sem_tags) < 120 and self.film.ts0 is not None and img.timestamp >= self.film.ts0
+                else None)
         except RuntimeError:
             self.sem = None
         if f.focus_list is not None and self.kind in ("tripod", "orbit", "path", "follow") and self.c.get("focus", True):

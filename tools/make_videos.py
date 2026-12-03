@@ -321,6 +321,21 @@ def cut_frames(folders, n, out, pattern="{:06d}.jpg"):
     return out
 
 
+def splice_cut(tracks, n):
+    """One sound track from the cameras' tracks (same length, one per camera in cut order): camera i's track over the
+    frames cut_frames gives it (frame k shows camera min(k * m // n, m - 1) of m), so each part is heard where its
+    camera stands."""
+    import numpy as np
+    m, length = len(tracks), len(tracks[0])
+    out = np.array(tracks[0], copy=True)
+    for i in range(1, m):
+        k0 = -(-i * n // m)                     # the first frame of camera i
+        k1 = -(-(i + 1) * n // m) if i < m - 1 else n
+        a, b = round(k0 / n * length), round(k1 / n * length)
+        out[a:b] = np.asarray(tracks[i])[a:b]
+    return out
+
+
 def fill_gaps(folder, n, pattern="{:06d}.jpg"):
     """Makes NNNNNN.jpg exist for 0..n-1 (ffmpeg's image2 stops at a gap): a missing frame repeats the one before
     (a hard link, else a copy). Returns the indices filled."""
@@ -726,6 +741,18 @@ def make_audio(ctx, clip, rec, frames_info):
         listener = filmaudio.read_listener(trial / "film" / cam.get("name", "main") / "camera.csv")
         if own is None and cam.get("kind") == "attach" and cam.get("mount") in ("driver", "passenger"):
             own = cam.get("target")
+        cams = clip.get("cameras") or []
+        if clip.get("edit") == "cut" and not clip.get("camera") and len(cams) > 1:
+            # each camera's share of the clip heard where that camera is (as cut_frames shows it)
+            tracks = [filmaudio.render(trial / "frames.csv", t0, t1, sound=sound, log=lambda m: None,
+                                       listener=filmaudio.read_listener(trial / "film" / c.get("name", "main") /
+                                                                        "camera.csv")) for c in cams]
+            x = splice_cut(tracks, clip["frames"])
+            x = filmaudio.highpass(x, audio_highpass(clip))
+            x = filmaudio.normalise(x, float(clip["loudness_db"]))
+            path = ctx.work / clip["name"] / "audio.wav"
+            filmaudio.write(path, x)
+            return path, 0.0
     else:
         v0 = clip["stations"]["views"][0]
         own = own or v0.get("own")

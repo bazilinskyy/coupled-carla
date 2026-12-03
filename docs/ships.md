@@ -287,7 +287,7 @@ closed consumer app with nothing reusable; its AIS comes from aisstream.io.)
    - Rendered on win5090 (2026-11-30; ship meshes and the water patch added to its editor tree): the ships look
      right; the faults it showed (water beyond 400 m not loaded, slanted water plates along the banks, the shore
      camera behind the Berghaven pier, only the first camera in the video) are fixed and rendered again the same
-     day. Water reaching the map's edge goes on 1.5 km beyond it (2026-12-02); still open: the grey ground slab on land beyond the scenery tiles and past those 1.5 km, the shore camera's framing (the realism guard rejects its sky and grass), `ships.visible_m` (CARLA's own view distance has not been measured for 300 m
+     day. Water reaching the map's edge goes on 1.5 km beyond it (2026-12-02); still open: the grey ground slab on land beyond the scenery tiles and past those 1.5 km, `ships.visible_m` (CARLA's own view distance has not been measured for 300 m
      ships), and KVLCC2 as a stand-in: a laden VLCC would not use the Nieuwe Waterweg.
 4. Seen from the shore: triggers, navigation lights, sound, `ship_in_view` / `ship_passed` events, the trial viewer.
    Then the ship passenger.

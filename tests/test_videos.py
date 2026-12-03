@@ -186,6 +186,15 @@ def test_cut_between_cameras(tmp_path):
     assert mv.cut_frames([a, b], 7, tmp_path / "cut") == out and len(list(out.iterdir())) == 7     # made again
 
 
+def test_cut_sound_follows_the_cameras():
+    """Each camera's part of a cut clip is heard from that camera: the same frames cut_frames gives it."""
+    tracks = [np.full((70, 2), v, np.float32) for v in (1.0, 2.0, 3.0)]
+    out = mv.splice_cut(tracks, 7)                       # frames 0-2, 3-4, 5-6 (as in test_cut_between_cameras)
+    assert out.shape == (70, 2) and out[:30, 0].tolist() == [1.0] * 30
+    assert out[30:50, 0].tolist() == [2.0] * 20 and out[50:, 1].tolist() == [3.0] * 20
+    assert tracks[0][40, 0] == 1.0                       # the first camera's track is left as it was
+
+
 def test_edit_must_be_first_or_cut(tmp_path):
     p = tmp_path / "v.yaml"
     p.write_text("clips:\n  - {name: a, experiment: x.yaml, camera: {kind: tripod}, edit: fade}\n")

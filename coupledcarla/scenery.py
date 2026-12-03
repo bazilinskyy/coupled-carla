@@ -1642,13 +1642,49 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
                 for px, py, T, kind in parts:
                     lay(kind, px, py, T)
                 tiles += 1
+        # the land beyond that grid but inside the map: ground there too, so nothing stands on the grey slab beyond
+        # the tiles (Hoek van Holland, 2026-12-02: the Rozenburg land tongue south of the channel, far from any road,
+        # was grey from the air). 160 m squares (TILE on hilly maps) where a square lies wholly on land outside the
+        # grid, TILE tiles along the banks and next to the grid; the water is laid below.
+        s_, w_, n_, e_ = mc["bbox"]
+        corners = [geo.to_carla(a, b) for a, b in ((s_, w_), (s_, e_), (n_, w_), (n_, e_))]
+        mx0, mx1 = min(c[0] for c in corners), max(c[0] for c in corners)
+        my0, my1 = min(c[1] for c in corners), max(c[1] for c in corners)
+
+        def land_kind(x, y, T):
+            if surf is not None:
+                kind = surf.classify(x, y, T)[0]
+                if kind is not None:
+                    return kind
+            return "green" if green_u is not None and green_u.contains(Point(x, y)) else "open"
+
+        big = WATER_BIG_TILE_M if TILE >= TILE_M else TILE
+        land_big = land_small = 0
+        for bx in np.arange(math.floor(mx0 / big) * big + big / 2, mx1, big):
+            for by in np.arange(math.floor(my0 / big) * big + big / 2, my1, big):
+                sq = box(bx - big / 2, by - big / 2, bx + big / 2, by + big / 2)
+                clear = bx + big / 2 <= gx0 or bx - big / 2 >= gx1 or by + big / 2 <= gy0 or by - big / 2 >= gy1
+                if clear and (water_u is None or not water_u.intersects(sq)):
+                    lay(land_kind(bx, by, big), bx, by, big)
+                    land_big += 1
+                    continue
+                n = int(round(big / TILE))
+                for i in range(n):
+                    for j in range(n):
+                        x = bx - big / 2 + (i + 0.5) * TILE
+                        y = by - big / 2 + (j + 0.5) * TILE
+                        if gx0 <= x < gx1 and gy0 <= y < gy1:
+                            continue
+                        if water_u is not None and water_u.contains(Point(x, y)):
+                            continue
+                        lay(land_kind(x, y, TILE), x, y, TILE)
+                        land_small += 1
+        if land_big or land_small:
+            log(f"scenery: land beyond the roads' reach: {land_big} squares of {big:.0f} m and {land_small} tiles of "
+                f"{TILE:.0f} m")
         # the water beyond that grid but inside the map: a river or harbour reaches out of the roads' reach (Hoek
         # van Holland: the middle of the 600 m Nieuwe Waterweg is more than 160 m from any road)
         if water_polys:
-            s_, w_, n_, e_ = mc["bbox"]
-            corners = [geo.to_carla(a, b) for a, b in ((s_, w_), (s_, e_), (n_, w_), (n_, e_))]
-            mx0, mx1 = min(c[0] for c in corners), max(c[0] for c in corners)
-            my0, my1 = min(c[1] for c in corners), max(c[1] for c in corners)
             # 160 m squares where the square lies wholly on water and outside the roads' grid (a tile costs about
             # three meshes whatever its size: 1,133 meshes at Hoek van Holland in 40 m tiles), 40 m tiles along the
             # banks and next to that grid, so no water spills onto the land

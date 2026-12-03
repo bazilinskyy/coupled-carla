@@ -5,9 +5,9 @@
         -script="<repo>/tools/ue_ship_assets.py --src /tmp/ships" -unattended -nosplash -nullrhi -nosound
 
 Writes /Game/CoupledCarla/Ships:
-  SM_CCShip_<Hull>          the ships (KVLCC2, KCS), no collision, for ships.py's `mesh` look (static.prop.mesh + mass)
+  SM_CCShip_<Hull>          the ships (KVLCC2, KCS, ROPAX, BARGE, TUG, FEEDER, CRUISE), no collision, for ships.py's `mesh` look (static.prop.mesh + mass)
   M_CCShip_Lit, M_CCShip_Light and MI_CCShip_* instances: antifouling, boot-top, topsides, deck, accommodation,
-      glass, funnel, masts, rudder, propeller (lit), and the navigation lights (emissive: red, green, white)
+      glass, funnel, masts, rudder, propeller, white topsides, hatch covers (lit), and the navigation lights (emissive: red, green, white)
 Prints the imported mesh's bounds so the axes can be checked (x forward, y right, z up in Unreal, origin amidships
 on the waterline). The materials follow tools/ue_drone_assets.py; tools/content_pack.py packs /Game/CoupledCarla
 for the release package (an editor server reads the tree directly).
@@ -22,7 +22,7 @@ import unreal
 DEST = "/Game/CoupledCarla/Ships"
 EAL = unreal.EditorAssetLibrary
 MEL = unreal.MaterialEditingLibrary
-HULLS = ("KVLCC2", "KCS")
+HULLS = ("KVLCC2", "KCS", "ROPAX", "BARGE", "TUG", "FEEDER", "CRUISE")
 # linear base colours (the preview's sRGB colours of tools/ship_mesh.py, squared about)
 LIT = {
     "Antifouling": ((0.30, 0.025, 0.015), 0.7, 0.0), "Boottop": ((0.010, 0.010, 0.012), 0.6, 0.0),
@@ -33,7 +33,8 @@ LIT = {
     "Propeller": ((0.55, 0.32, 0.10), 0.3, 1.0),
     "BoxRed": ((0.35, 0.03, 0.015), 0.6, 0.3), "BoxBlue": ((0.015, 0.06, 0.25), 0.6, 0.3),
     "BoxGreen": ((0.03, 0.15, 0.05), 0.6, 0.3), "BoxGrey": ((0.27, 0.28, 0.29), 0.6, 0.3),
-    "BoxWhite": ((0.70, 0.70, 0.68), 0.6, 0.3), "BoxOrange": ((0.69, 0.18, 0.015), 0.6, 0.3)}
+    "BoxWhite": ((0.70, 0.70, 0.68), 0.6, 0.3), "BoxOrange": ((0.69, 0.18, 0.015), 0.6, 0.3),
+    "HullWhite": ((0.78, 0.79, 0.80), 0.4, 0.0), "Hatch": ((0.15, 0.08, 0.035), 0.7, 0.2)}
 LIGHTS = {"NavRed": ((1.0, 0.03, 0.01), 60.0), "NavGreen": ((0.02, 1.0, 0.06), 60.0),
           "NavWhite": ((1.0, 0.95, 0.85), 80.0)}
 
