@@ -828,3 +828,21 @@ def test_far_unseen_walkers_move_without_physics_and_walk_again_in_sight():
     assert not cc._far(0, actor, walk, (30.0, 0.0), views, 3.0, 0.08)
     assert not cc._far(0, actor, walk, (30.0, 0.0), views, 5.0, 0.08)
     assert not cc._far(0, actor, walk, (100.0, 0.0), [], 9.0, 0.08)           # no viewers known: walks
+
+
+def test_pavement_paths_are_moved_off_the_lanes_sumo_drives():
+    # at Shibuya an OSM pavement ran 1.2 m off the middle of a turning lane and the walkers leaving that corner
+    # walked to and fro in front of a truck for 25 s (2026-12-03)
+    from coupledcarla.crowdpeds import LaneIndex
+    idx = object.__new__(LaneIndex)
+    idx.cell, idx.grid, idx.lanes, idx.jgrid, idx.junctions = 10.0, {}, [([(0.0, 0.0), (30.0, 0.0)], 1.6)], {}, []
+    for gx in range(-1, 4):
+        for gy in range(-1, 2):
+            idx.grid[(gx, gy)] = {0}
+    x, y = idx.push_off(5.0, 1.2, 0.6)
+    assert x == pytest.approx(5.0) and y == pytest.approx(2.2, abs=0.01)
+    assert idx.push_off(5.0, -0.5, 0.6)[1] == pytest.approx(-2.2, abs=0.01)    # to its own side
+    assert idx.push_off(5.0, 4.0, 0.6) == (5.0, 4.0)                            # clear already
+    arm = S.fix_arm([(0.0, 1.0), (10.0, 1.0)], lambda px, py: idx.push_off(px, py, 0.6))
+    assert arm[0] == (0.0, 1.0) and len(arm) == 11                              # the kerb end stays
+    assert all(not idx.on_lane(px, py, 0.5) for px, py in arm[1:])

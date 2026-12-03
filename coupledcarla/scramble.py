@@ -95,6 +95,8 @@ VIEW_M, VIEW_DEG = 90.0, 50.0
 TURN_DEG, TURN_SPEED = 25.0, 0.08        # a standing walker more than this off its facing creeps round
 TURN_MAX_S = 2.0             # ... for at most this long (a walker that does not come round stops pushing on)
 UPRIGHT_DEG = 8.0            # a walker tipped further than this (pitch or roll) is stood up again (crowdpeds.upright)
+ARM_LANE_M = 1.0             # pavement paths keep this far off the lanes SUMO drives (fix_arm; a truck checks its half
+                             # width + 0.9 m: yielding.CORRIDOR_M)
 SPOT_ROAD_M = 1.2            # waiting spots keep this far off every lane and junction area (CARLA's kill distance
                              # from a passing car's side is about 0.85 m from a walker's centre)
 SLOT_GAP = 0.85              # waiting spots of different kerb ends (a corner's two arms) keep this far apart
@@ -320,6 +322,20 @@ def kerb_ends(segments, centre, reach=REACH_M, carla=True):
     return out
 
 
+def fix_arm(arm, fix, step=1.0):
+    """The pavement polyline arm (from its kerb end) resampled every step m with each point but the kerb end moved
+    by fix (off the lanes SUMO drives: at Shibuya an OSM pavement ran 1.2 m off the middle of a turning lane, and the
+    walkers leaving that corner walked to and fro in front of a truck for 25 s, 2026-12-03)."""
+    if not arm:
+        return arm
+    pts = [tuple(arm[0][:2])]
+    for (ax, ay), (bx, by) in zip([tuple(p[:2]) for p in arm], [tuple(p[:2]) for p in arm[1:]]):
+        L = math.hypot(bx - ax, by - ay)
+        n = max(1, int(math.ceil(L / step)))
+        pts += [(ax + (bx - ax) * k / n, ay + (by - ay) * k / n) for k in range(1, n + 1)]
+    return [pts[0]] + [fix(x, y) for x, y in pts[1:]]
+
+
 def corners_of(ends, centre):
     """Groups the kerb ends into block corners: consecutive ends around the centre that belong to different roads
     and are within CORNER_MAX_M; sets each end's corner index; returns [[ends]]."""
@@ -372,9 +388,13 @@ def legs_of(ends, corners, kind):
     return legs
 
 
-def make_site(kind, segments, centre, name="", reach=REACH_M, rows=4, carla=True, ok=None):
-    """A Site from crowdpeds kerb segments, or None when it has no leg. ok(x, y): where a walker may wait."""
+def make_site(kind, segments, centre, name="", reach=REACH_M, rows=4, carla=True, ok=None, arm_fix=None):
+    """A Site from crowdpeds kerb segments, or None when it has no leg. ok(x, y): where a walker may wait;
+    arm_fix(x, y) -> (x, y): where a pavement point beyond the kerb end really lies (off the driving lanes)."""
     ends = kerb_ends(segments, centre, reach, carla)
+    if arm_fix is not None:
+        for e in ends:
+            e.arm = fix_arm(e.arm, arm_fix)
     corners = corners_of(ends, centre)
     legs = legs_of(ends, corners, kind)
     if not legs:
@@ -1756,7 +1776,8 @@ class CrossingCrowd:
 
 # --- set-up for a trial ----------------------------------------------------------------------------------------------
 
-def find_sites(tc, mdir, geo, signals, segments, centres_xy, params, pois=(), log=_log, fetch=True, spot_ok=None):
+def find_sites(tc, mdir, geo, signals, segments, centres_xy, params, pois=(), log=_log, fetch=True, spot_ok=None,
+               arm_fix=None):
     """The trial's crossing sites (CARLA x, y): scramble junctions (OSM, or a light with an all-pedestrian phase),
     then busy signalised junctions near the participants and their routes (centres_xy), with their crowd sizes."""
     sc = settings(tc)
@@ -1787,7 +1808,8 @@ def find_sites(tc, mdir, geo, signals, segments, centres_xy, params, pois=(), lo
                 scr.append((c, None))
     used = set()
     for (cx, cy), ll in scr:
-        site = make_site("scramble", segments, (cx, cy), name="scramble", rows=int(sc["rows"]), ok=spot_ok)
+        site = make_site("scramble", segments, (cx, cy), name="scramble", rows=int(sc["rows"]), ok=spot_ok,
+                         arm_fix=arm_fix)
         if site is None:
             log(f"crossings: scramble junction at {cx:.0f}, {cy:.0f} has no kerbs around it")
             continue
@@ -1814,7 +1836,7 @@ def find_sites(tc, mdir, geo, signals, segments, centres_xy, params, pois=(), lo
             if any(math.hypot(x - s.centre[0], y - s.centre[1]) < 25.0 for s in sites):
                 continue
             site = make_site("busy", segments, (x, y), name=f"busy {t}", reach=30.0, rows=min(3, int(sc["rows"])),
-                             ok=spot_ok)
+                             ok=spot_ok, arm_fix=arm_fix)
             if site is None:
                 continue
             site.tls = [t]
@@ -1870,11 +1892,21 @@ def make(sim, tc, mdir, geo, signals, centres_xy, log=_log):
         if lanes.on_lane(x, -y, SPOT_ROAD_M) or (walls is not None and walls(x, -y)):
             return False
         return drive is None or not drive[0].on_lane(x + drive[1][0], drive[1][1] - y, SPOT_ROAD_M)
+
+    def arm_fix(x, y):          # a pavement point inside a lane SUMO drives: moved off it, unless into a building
+        if drive is None:
+            return x, y
+        nx, ny = drive[0].push_off(x + drive[1][0], drive[1][1] - y, ARM_LANE_M)
+        nx, ny = nx - drive[1][0], drive[1][1] - ny
+        if (nx, ny) != (x, y) and walls is not None and walls(nx, -ny):
+            return x, y
+        return nx, ny
     pois = []
     ext = getattr(sim, "extend", None) or {}
     for x, y, w in ext.get("pois") or []:
         pois.append((x, -y, w))
-    sites = find_sites(tc, mdir, geo, signals, segs, centres_xy, sim.params, pois, log, spot_ok=spot_ok)
+    sites = find_sites(tc, mdir, geo, signals, segs, centres_xy, sim.params, pois, log, spot_ok=spot_ok,
+                       arm_fix=arm_fix)
     sites = [s for s in sites if s.target > 0]
     if not sites:
         log("crossings: no busy or scramble crossing near the participants")

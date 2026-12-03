@@ -199,7 +199,10 @@ class SumoYield:
                 continue
             path = self._lane_path(sid, look_ahead(speed)) if speed < SLOW_PATH_MPS else None
             d = first_conflict(pose, rate, near, path)
-            if d is not None and speed < 0.1:
+            if d is not None and (speed < 0.1 or sid in self.held):
+                # held (creeping, slowing) counts as standing: a truck edging up and stopping by turns restarted
+                # the clock each time, so the walkers in its path were never asked out of it and it took 48 s
+                # through Shibuya's junction, into the walk (2026-12-03)
                 pts = path or path_points(x, y, yaw, rate, speed, pose[4], look_ahead(speed))
                 since = self._block.get(sid, (self.t,))[0]
                 self._block[sid] = (since, pts, pose[5] + CORRIDOR_M)
@@ -220,7 +223,6 @@ class SumoYield:
                         self.creeping.add(sid)
                     traci.vehicle.setSpeed(sid, creep)
                     self.held[sid] = self.t
-                    self._block.pop(sid, None)
                 except traci.TraCIException:
                     self.held.pop(sid, None)
                 continue

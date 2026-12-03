@@ -402,6 +402,33 @@ class LaneIndex:
                         for gy in range(int(min(ay, by) // cell) - 1, int(max(ay, by) // cell) + 2):
                             self.grid.setdefault((gx, gy), set()).add(k)
 
+    def push_off(self, x, y, margin=0.6, tries=4):
+        """(x, y) moved square off the lanes it lies on (within half width + margin of a lane's middle line) to that
+        distance; unchanged when on none. Junction areas are not lanes here."""
+        for _ in range(tries):
+            best = None
+            for k in self.grid.get((int(x // self.cell), int(y // self.cell)), ()):
+                shape, hw = self.lanes[k]
+                for (ax, ay), (bx, by) in zip(shape, shape[1:]):
+                    dx, dy = bx - ax, by - ay
+                    L = dx * dx + dy * dy
+                    u = 0.0 if L == 0 else max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / L))
+                    fx, fy = ax + u * dx, ay + u * dy
+                    d = math.hypot(x - fx, y - fy)
+                    over = hw + margin - d
+                    if over > 0.0 and (best is None or over > best[0]):
+                        if d > 1e-6:
+                            nx, ny = (x - fx) / d, (y - fy) / d
+                        else:
+                            n = math.sqrt(L) or 1.0
+                            nx, ny = -dy / n, dx / n
+                        best = (over, nx, ny)
+            if best is None:
+                break
+            over, nx, ny = best
+            x, y = x + nx * (over + 1e-3), y + ny * (over + 1e-3)
+        return x, y
+
     def on_lane(self, x, y, margin=0.25):
         """Whether (x, y) is on a road lane or in a junction area, or within margin of their edges."""
         from .inbuildings import dist_to_ring, point_in_ring

@@ -364,3 +364,33 @@ def test_poses_carry_the_carla_models_size_when_larger(mods):
     assert me(2.25, 0.9, (2.7, 1.3)) == (2.7, 1.3)                # a bigger model: its size
     assert me(2.25, 0.9, (1.9, 0.8)) == (2.25, 0.9)               # a smaller one: SUMO's
     assert me(2.25, 0.9, (40.0, 0.9)) == (4.5, 0.9)               # an odd bounding box: at most twice SUMO's
+
+
+def test_a_standing_followed_vehicle_is_placed_so_no_crowd_shoves_it(mods, monkeypatch):
+    # a truck standing in Shibuya's scramble box with physics on swung 0.9 m and 15 deg among the crowd (2026-12-03)
+    cs, c = mods.cs, mods.carla
+    cmd = c.command
+    monkeypatch.setattr(cmd, "SetSimulatePhysics", lambda i, on: ("physics", i, on), raising=False)
+    monkeypatch.setattr(cmd, "ApplyTargetVelocity", lambda i, v: ("velocity", i), raising=False)
+    lifts = []
+    monkeypatch.setattr(cs, "_lifted", lambda tf, dz=0.15: lifts.append(dz) or tf)
+    sim = object.__new__(cs.CarlaSimulation)
+    sim._pending, sim._physics, sim._teleports, sim._unstable, sim._glide = [], set(), {}, {}, {}
+    sim._still, sim._snapped_still, sim._lights, sim.snapshot = {}, set(), {}, None
+    sim.road_z = lambda *a: None
+    placed = []
+
+    def place(i, tf, lights=None):
+        placed.append(i)
+        sim._physics.discard(i)
+    sim.place_vehicle = place
+    tf = c.Transform(c.Location(1.0, 2.0, 0.0), c.Rotation(yaw=10.0))
+    for f in range(30):
+        sim.tick_frame = f
+        sim.follow_vehicle(5, tf, 0.0, 0.0, 4.5)
+    from coupledcarla.bridge import animate
+    assert len(placed) == 30 - animate.STILL_TICKS and 5 not in sim._physics    # standing: placed
+    assert set(lifts) == {0.15}                         # moved with physics before (no snapshot here: each tick)
+    sim.tick_frame = 31
+    sim.follow_vehicle(5, tf, 3.0, 0.0, 4.5)                                   # pulls away: physics again,
+    assert 5 in sim._physics and lifts[-1] == 0.02 and 5 not in sim._still     # without a drop

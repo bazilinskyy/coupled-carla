@@ -53,6 +53,8 @@ class CarlaSimulation(object):
         self._physics = set()    # coupled-carla: SUMO vehicles moved with physics on (bridge/animate.py)
         self._teleports, self._unstable = {}, {}     # coupled-carla: recent follow teleports; placed-until frame
         self._glide = {}         # coupled-carla: vehicles sliding back onto their pose: {id: (x, y, z, yaw) shown}
+        self._still = {}         # coupled-carla: animated vehicles standing since frame (placed after STILL_TICKS)
+        self._snapped_still = set()      # coupled-carla: ... and placed so
         self.check_level = False   # coupled-carla: SUMO's heights match CARLA's roads: keep cars on their level (levels.py)
         self.level_teleports = 0   # coupled-carla: put back for being off their level or tipped (levels.py)
         self._road_z = {}          # coupled-carla: vehicle -> (frame, CARLA road height under its SUMO pose)
@@ -233,11 +235,22 @@ class CarlaSimulation(object):
                                         transform.rotation)
         if self._unstable.get(vehicle_id, -1) > frame:      # it kept leaving its pose: placed for a while
             return self.place_vehicle(vehicle_id, transform, lights)
+        if abs(speed) < animate.STILL_MPS:
+            # standing a while: placed with physics off, so walkers around it cannot shove it (2026-12-03, Shibuya: a
+            # truck standing in the scramble box swung 0.9 m and 15 deg among the crowd, 7.4 m/s^2, twice)
+            if frame - self._still.setdefault(vehicle_id, frame) >= animate.STILL_TICKS:
+                self._snapped_still.add(vehicle_id)
+                return self.place_vehicle(vehicle_id, transform, lights)
+        else:
+            self._still.pop(vehicle_id, None)
+        resumed = vehicle_id not in self._physics and vehicle_id in self._snapped_still
         snap = self.snapshot.find(vehicle_id) if self.snapshot is not None else None
         if vehicle_id not in self._physics or snap is None:
             self._physics.add(vehicle_id)
             self._pending.append(cmd.SetSimulatePhysics(vehicle_id, True))
-            self._pending.append(cmd.ApplyTransform(vehicle_id, _lifted(transform)))
+            # pulling away after standing placed (on the road already): no drop from the usual lift
+            self._pending.append(cmd.ApplyTransform(vehicle_id, _lifted(transform, 0.02 if resumed else 0.15)))
+            self._snapped_still.discard(vehicle_id)
             vx, vy = animate.velocity(speed, transform.rotation.yaw)
             self._pending.append(cmd.ApplyTargetVelocity(vehicle_id, carla.Vector3D(vx, vy, 0.0)))
         else:
@@ -351,6 +364,8 @@ class CarlaSimulation(object):
             self._physics.discard(gone)
             self._teleports.pop(gone, None)
             self._unstable.pop(gone, None)
+            self._still.pop(gone, None)
+            self._snapped_still.discard(gone)
         current_actors = {i for i in ids if self._kinds.get(i)}
         self.spawned_actors = current_actors.difference(self._active_actors)
         self.destroyed_actors = self._active_actors.difference(current_actors)
