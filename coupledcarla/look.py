@@ -221,10 +221,12 @@ EMPTY_TAGS = {0, 1, 2, 10, 11, 22, 24, 25}           # unlabelled, roads, sidewa
 # coupled-carla's own content (/Game/CoupledCarla/Street/NL, /Signs, /Ships, the regional props) is tag 0: there
 # unlabelled = our scenery (film.py passes unlabelled_scene for a CARLA 1.0 server)
 LIMITS = {"scene": 0.10, "fixed": 0.05, "empty": 0.80, "dark": 35.0, "bright": 205.0, "white": 0.05, "black": 0.30,
-          "glow": 0.06}       # glow: the README's glaring passenger view had 10.8 %, the sunlit red-brick junction
+          "glow": 0.06, "blocked": 0.60}       # glow: the README's glaring passenger view had 10.8 %, the sunlit red-brick junction
                               # with a blue car on the TU/e campus 3.2 % (at max channel >= 180 they were 16 and 8.7 %:
                               # that vivid but not glaring frame was rejected); eHMI views and sunset skies lower
 GLOW_MIN = 200      # max channel of a glaring pixel
+# blocked: on CARLA 1.0 the spawned trees are unlabelled (tag 0) like coupled-carla's own meshes; a camera in a tree's
+# crown saw 78 % tag 0 (Hoek van Holland station, 2026-12-03), good ship views 1-8 %, a tree at the frame's side 37-42 %
 
 
 def semantic_shares(tags, unlabelled_scene=False):
@@ -283,6 +285,12 @@ def semantic_problems(tags, limits=None, unlabelled_scene=False):
                    f"(< {100 * lim['fixed']:.0f}%; the rest is vehicles)")
     if s["empty"] > lim["empty"]:
         out.append(f"empty world: road, ground and sky fill {100 * s['empty']:.0f}% (> {100 * lim['empty']:.0f}%)")
+    if unlabelled_scene:
+        import numpy as np
+        u = float((np.asarray(tags) == 0).mean())
+        if u > lim["blocked"]:
+            out.append(f"blocked view: unlabelled meshes fill {100 * u:.0f}% (> {100 * lim['blocked']:.0f}%; on CARLA 1.0 "
+                       f"its trees too: a camera in a crown or against a wall)")
     return out
 
 

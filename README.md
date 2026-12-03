@@ -260,6 +260,10 @@ participant hears (`--record-audio`), outside cameras what can be heard where th
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/hoek_van_holland_ships.mp4"><img src="docs/img/videos/hoek_van_holland_ships.jpg" alt="A tanker passes Hoek van Holland"></a><br>🇳🇱&nbsp;<b>A tanker passes Hoek van Holland</b><br><sub>Nieuwe Waterweg, Netherlands, CARLA 1.0 · tripod cameras on the shore, the dike and in the air · 24 s, 8.3 MB<br>a KVLCC2 tanker inbound and a KCS container ship outbound, sailed by the ship model in an ebb current (<a href="#ships">Ships</a>)</sub></td>
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/hoek_van_holland_fleet.mp4"><img src="docs/img/videos/hoek_van_holland_fleet.jpg" alt="Five kinds of ship pass Hoek van Holland"></a><br>🇳🇱&nbsp;<b>Five kinds of ship pass Hoek van Holland</b><br><sub>Nieuwe Waterweg, Netherlands, CARLA 1.0 · tripod cameras on the shore, the dike and in the air · 24 s, 10.5 MB<br>a container feeder and a river barge inbound, a ro-pax ferry, a tug and a cruise ship outbound: the five generic hulls (<a href="#ships">Ships</a>)</sub></td>
 </tr>
+<tr>
+<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/hoek_van_holland_station.mp4"><img src="docs/img/videos/hoek_van_holland_station.jpg" alt="Traffic at Hoek van Holland Haven, ships behind"></a><br>🇳🇱&nbsp;<b>Traffic at Hoek van Holland Haven, ships behind</b><br><sub>Hoek van Holland Haven, Netherlands, CARLA 1.0 · cameras over the roundabout, by the Stena terminal, on a crane · 24 s, 17.0 MB<br>cars, buses and cyclists at the station; a ro-pax ferry, a tug, a pilot boat, a feeder and a barge on the Nieuwe Waterweg, the mix of the AIS recording's first day</sub></td>
+<td width="50%" valign="top"></td>
+</tr>
 </table>
 
 Re-render a clip (or `--all`), or put new sound on one without re-encoding the picture:
