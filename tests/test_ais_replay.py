@@ -116,3 +116,13 @@ def test_gate_crossings_direction_place_and_speed():
     assert c_in["time"].startswith("2026-12-03T12:00:40")
     s = st.summarise(cx, 1.0)
     assert s["in"]["crossings"] == 1 and s["out"]["looks"] == {"kcs": 1}
+
+
+def test_a_fleet_file_alone_starts_the_ships():
+    """run.py starts the ships on has_ships: a replay experiment has only a fleet_file (2026-12-03: the first replay
+    render sailed no ships because run.py looked at `fleet` only)."""
+    assert ships.has_ships({"ships": {"fleet_file": "ais/replay.yaml"}})
+    assert ships.has_ships({"ships": {"fleet": [{"id": "a"}]}})
+    assert not ships.has_ships({"ships": {"fleet": []}}) and not ships.has_ships({})
+    src = (ROOT / "coupledcarla" / "run.py").read_text()
+    assert "if ships_has(tc):" in src and 'get("ships") or {}).get("fleet"):' not in src
