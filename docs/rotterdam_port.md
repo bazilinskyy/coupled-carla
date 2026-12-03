@@ -171,7 +171,19 @@ at 50 m from 25 m behind to 65 m out, A-frame and stays, machinery house, trolle
 45 m boom); each placement in `port_meshes.json` has the mesh, position, yaw (the boom's or span's compass bearing)
 and scale. Figure: `docs/img/port_cranes.png`, with KCS (230 m) moored under the ship-to-shore crane for scale.
 Open: the crane counts on the rails and runways are assumed (the aerial photo or the terminals' published equipment
-lists would give the real ones); fixed lights and container stacks still need meshes.
+lists would give the real ones).
+
+### Container stacks (2026-12-03)
+
+The container terminals in the tile are ECT Delta, Delta 2 and Euromax (OSM `landuse=port`, 400 ha with P&O's ferry
+terminal). Their automated stacking blocks lie under the yard crane runways (130 ha), so `container_blocks` in the
+catalogue fills each runway with 50 m segments of four 40 ft bays, leaving 12 m transfer zones at both ends, as many
+rows as fit between the crane's legs: 901 segments on the 189 runways (627 of 6 rows, 260 of 10, 14 of 12).
+`tools/port_mesh.py` draws 12 segment meshes (rows x 4 variants; 720-2,016 triangles), each stack 0-5 containers
+high and coloured from the ships' container palette (heights and colours assumed: a busy block), and writes each
+segment's placement to `port_meshes.json`. `docs/img/port_stacks.png` checks the placements on the aerial photo:
+they lie on the real blocks of Euromax and ECT Delta. Not covered: stacks outside the runways (ECT Delta's
+straddle-carrier yard, empty-container depots), which need the aerial photo or OSM outlines.
 
 ## Open questions (for Shadab and Pavlo)
 

@@ -2703,7 +2703,11 @@ buoys in IALA region A's shapes and colours, cardinal marks with their black top
 For the cranes, OSM's 58 seamark points are ship-to-shore cranes, its ~300 m outlines are yard crane runways and its
 long lines are crane rails, so the catalogue places 126 ship-to-shore cranes (booms towards the nearest navigable
 water), 378 yard gantries and 43 bulk machines, with generic meshes for each (counts on runways and rails assumed).
-Fixed lights and container stacks are next.
+The automated stacking blocks under the yard runways get container stacks: 901 segments of four 40 ft bays, 6-12 rows
+wide, stacks 0-5 high in mixed colours (heights and colours assumed); on the aerial photo they fall on the real
+blocks of ECT Delta and Euromax. Fixed lights are next.
+
+[![Container stacks: the segments and yard gantries drawn over the aerial photo of ECT Delta and Euromax, and one block in 3D](docs/img/port_stacks.png)](https://htmlpreview.github.io/?https://github.com/bazilinskyy/coupled-carla/blob/main/docs/img/port_stacks.html)
 
 [![Port cranes for the twin: a ship-to-shore crane over a 230 m container ship, a yard gantry and a bulk machine on rails, at one scale](docs/img/port_cranes.png)](https://htmlpreview.github.io/?https://github.com/bazilinskyy/coupled-carla/blob/main/docs/img/port_cranes.html)
 
