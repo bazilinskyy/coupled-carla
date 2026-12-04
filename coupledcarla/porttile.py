@@ -35,6 +35,27 @@ CREST_ABOVE_WATER_M = {"breakwater": 3.5, "groyne": 1.2, "pier": 3.0}
 LINE_WIDTH_M = {"breakwater": 12.0, "groyne": 8.0, "pier": 4.0}
 AHN_SHARE_MIN = 0.5        # a structure takes AHN's crest when AHN measured at least this share of it
 SAMPLE_M = 5.0             # the tile's cell: squares are sampled about this densely (at least 4 x 4)
+# the land around the map is laid as flat squares of 40-320 m; each at its own median height, neighbours stood up to
+# 6 m apart (dunes, dikes, the raised Maasvlakte) with open gaps under the higher one: from the station the far bank
+# was a patchwork of steps (2026-12-04). Now each square is a plane fitted to AHN smoothed over this window (m), so
+# neighbours meet; slopes are capped (a dike's 1:3 face over a 40 m square would tip it)
+SURFACE_WINDOW_M = 160.0
+SLOPE_MAX = 0.2
+PLANE_MISS_M = 0.5         # a land square whose plane misses the smoothed land by more along its edge is split
+
+
+def _box(a, r):
+    """The sum of a over a (2r+1) x (2r+1) window around every cell (zeros beyond the edge), with cumulative sums."""
+    for ax in (0, 1):
+        pad = [(0, 0), (0, 0)]
+        pad[ax] = (r + 1, r)
+        c = np.cumsum(np.pad(a, pad), axis=ax)
+        n = c.shape[ax]
+        hi = [slice(None)] * 2
+        lo = [slice(None)] * 2
+        hi[ax], lo[ax] = slice(2 * r + 1, n), slice(0, n - 2 * r - 1)
+        a = c[tuple(hi)] - c[tuple(lo)]
+    return a
 
 
 def _features(path):
@@ -71,6 +92,7 @@ class PortTile:
         self.x0, self.y1, self.cell = float(z["x0"]), float(z["y1"]), float(z["cell"])
         self.ny, self.nx = self.water.shape
         self.A = None       # CARLA (x, y, 1) -> RD (X, Y)
+        self._surface = None
 
     # -- frames ------------------------------------------------------------------------------------------------
     def bind(self, to_latlon, box):
@@ -133,6 +155,47 @@ class PortTile:
         h = self.height[i, j][self.source[i, j] == 1]
         h = h[np.isfinite(h)]
         return float(np.median(h)) if h.size else None
+
+    def surface(self):
+        """AHN's land heights (m NAP) smoothed over SURFACE_WINDOW_M (two box passes: a pyramid weight), from the land
+        cells only (no water beds), on the tile's grid; cells far from any land (more than 4 or 16 windows) take a
+        wider window, NaN where none reaches."""
+        if self._surface is None:
+            land = (self.source == 1) & ~self.navigable & np.isfinite(self.height)
+            h = np.where(land, self.height, 0.0).astype(float)
+            w = land.astype(float)
+            r0 = max(1, int(round(SURFACE_WINDOW_M / 2 / self.cell)))
+            out = np.full(h.shape, np.nan)
+            for k in (1, 4, 16):
+                r = r0 * k
+                num, den = _box(_box(h, r), r), _box(_box(w, r), r)
+                share = den / float(2 * r + 1) ** 4
+                fill = np.isnan(out) & (share > 0.05)
+                out[fill] = num[fill] / den[fill]
+            self._surface = out
+        return self._surface
+
+    def land_plane(self, x, y, T):
+        """(height m NAP at the centre, dz/dx, dz/dy in CARLA metres, the largest miss along its edge in m) of the
+        plane best fitting the smoothed land (surface) over the T x T square at (x, y), slopes at most SLOPE_MAX;
+        None where it has no land nearby."""
+        gx, gy = self._grid(x, y, T)
+        i, j, inside = self._cells(gx, gy)
+        H = self.surface()[i, j]
+        ok = inside & np.isfinite(H)
+        if ok.sum() < 3:
+            return None
+        if ok.mean() < 0.9:     # at the tile's edge: a plane fitted to part of the square tipped its far side (to -7 m)
+            return float(H[ok].mean()), 0.0, 0.0, 0.0
+        dx, dy = gx[ok] - x, gy[ok] - y
+        M = np.column_stack([np.ones(ok.sum()), dx, dy])
+        (a, b, c), *_ = np.linalg.lstsq(M, H[ok], rcond=None)
+        b, c = float(np.clip(b, -SLOPE_MAX, SLOPE_MAX)), float(np.clip(c, -SLOPE_MAX, SLOPE_MAX))
+        a = float(np.clip(a, H[ok].min(), H[ok].max()))
+        # how far the plane misses the land along the square's edge (where it meets its neighbours)
+        rim = np.maximum(np.abs(dx), np.abs(dy)) > T / 2 - SAMPLE_M
+        miss = float(np.abs(a + b * dx + c * dy - H[ok])[rim].max()) if rim.any() else 0.0
+        return float(a), b, c, miss
 
     # -- structures --------------------------------------------------------------------------------------------
     def structures(self, to_carla, box=None):
@@ -261,3 +324,33 @@ def block_row(rect, w_min=2.0, w_max=40.0):
             a = max(-L / 2 + e / 2, min(L / 2 - e / 2, a)) if L >= e else 0.0
             out.append((cx + a * ux + b * vx, cy + a * uy + b * vy, e, yaw))
     return out
+
+
+def edge_steps(sq, t_min):
+    """The height jumps (m) between neighbouring squares where they meet: sq [(x, y, T, z, dz/dx, dz/dy)] on one
+    lattice of t_min, compared at the middle of every t_min of shared edge (each square's plane there)."""
+    if not sq:
+        return np.zeros(0)
+    ox = min(x - T / 2 for x, y, T, *_ in sq)
+    oy = min(y - T / 2 for x, y, T, *_ in sq)
+    at = {}
+    for k, (x, y, T, *_) in enumerate(sq):
+        n = int(round(T / t_min))
+        i0, j0 = int(round((x - T / 2 - ox) / t_min)), int(round((y - T / 2 - oy) / t_min))
+        for a in range(n):
+            for b in range(n):
+                at[(i0 + a, j0 + b)] = k
+
+    def z(k, px, py):
+        x, y, _, h, zx, zy = sq[k]
+        return h + zx * (px - x) + zy * (py - y)
+    out = []
+    for (i, j), k in at.items():
+        for di, dj in ((1, 0), (0, 1)):
+            m = at.get((i + di, j + dj))
+            if m is None or m == k:
+                continue
+            px = ox + (i + 0.5 + 0.5 * di) * t_min
+            py = oy + (j + 0.5 + 0.5 * dj) * t_min
+            out.append(abs(z(k, px, py) - z(m, px, py)))
+    return np.array(out)

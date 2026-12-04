@@ -113,3 +113,30 @@ def test_a_line_structure_gets_its_kind_width(tmp_path):
     pier = next(s for s in tile.structures(to_carla) if s["kind"] == "pier")
     assert pier["src"] == "osm" and pier["poly"].area == pytest.approx(100 * pt.LINE_WIDTH_M["pier"], rel=0.05)
     assert isinstance(pier["poly"], Polygon)
+
+
+def test_land_planes_follow_a_slope_and_meet_their_neighbours(tmp_path):
+    tile, _ = make_tile(tmp_path)
+    rows = np.arange(tile.ny)[:, None] + 0.5
+    Y = tile.y1 - rows * tile.cell                               # RD Y of each row
+    land = ~tile.navigable
+    tile.height = np.where(land, 2.0 + 0.02 * (Y - 446000.0), tile.height).astype("float32")   # rising north
+    tile._surface = None
+    a, zx, zy, miss = tile.land_plane(0.0, -500.0, 160.0)
+    assert a == pytest.approx(12.0, abs=0.3)                     # RD Y 446500
+    assert zx == pytest.approx(0.0, abs=0.005) and zy == pytest.approx(-0.02, abs=0.003)   # CARLA y points south
+    assert miss < 0.3
+    sq = [(0.0, y, 160.0) + tile.land_plane(0.0, y, 160.0)[:3] for y in (-500.0, -660.0)]
+    assert pt.edge_steps(sq, 40.0).max() < 0.3                   # the two planes meet
+    flat = tile.land_plane(0.0, -960.0, 160.0)                  # a quarter off the tile's north edge: flat
+    assert flat[1] == 0.0 and flat[2] == 0.0
+    assert tile.land_plane(0.0, 600.0, 160.0) is not None        # over the water the land nearby still reaches
+
+
+def test_edge_steps_between_flat_squares():
+    sq = [(20.0, 20.0, 40.0, 1.0, 0.0, 0.0), (60.0, 20.0, 40.0, 3.0, 0.0, 0.0),
+          (40.0, 80.0, 80.0, 1.0, 0.0, 0.0)]                     # a big square under the two small ones
+    st = pt.edge_steps(sq, 40.0)
+    assert sorted(st.round(6)) == [0.0, 2.0, 2.0]               # 1 | 3 side by side; 3 over 1 below; 1 over 1
+    assert pt.edge_steps([], 40.0).size == 0
+

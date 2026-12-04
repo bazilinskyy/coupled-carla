@@ -252,9 +252,18 @@ others stand 3.5 m (breakwater), 1.2 m (groyne) or 3.0 m (jetty) over the water 
 For Hoek van Holland: 1232 water and 2282 land squares, 3715 cubes; about 9,400 pieces stay loaded all trial (670
 before). The traffic clip re-rendered with it (win5090, 2026-12-04) shows the Splitsingsdam, Rozenburg and the
 breakwaters as land across the channel; the trial took 3912 s against 3425 s (+14 %). Limits: the cubes have the
-paving look and vertical sides, not sloped stone; land squares are flat at their own height, so the far bank shows
-steps; past the tile's own edge (52.00 N, 4.16 E) and 3 km out the grey slab remains (a far ring from
-carla-digitaltwins would replace it).
+paving look and vertical sides, not sloped stone; past the tile's own edge (52.00 N, 4.16 E) and 3 km out the grey
+slab remains (a far ring from carla-digitaltwins would replace it).
+
+The far bank smoothed (2026-12-04, decision Shadab): each land square sat flat at its own AHN median, and neighbours
+stood up to 15 m apart (dunes, dikes, the raised Maasvlakte) with open gaps under the higher one, a patchwork of steps
+from the station. Now each square is the plane best fitting AHN smoothed over 160 m (land cells only, two box passes,
+numpy only; `PortTile.surface`, `land_plane`), its slopes at most 0.2 and its centre within the land's range, split in
+four while the plane misses the smoothed land along its edge by more than 0.5 m; a square the tile covers less than
+90 % of stays flat. The jump where neighbours meet (`porttile.edge_steps`, logged by the build): median 0.36 -> 0.04 m,
+95 % 4.68 -> 0.28 m, max 15.2 -> 0.78 m, with 2939 land squares instead of 2282. Tried: an 80 m window needed 4568
+squares for a 95 % of 0.31 m and kept 1.6 m steps. The traffic clip re-rendered with it (win5090, 2026-12-04
+14:57-15:42, trial 2642 s on a warm server, QA 0 blocking) shows the far bank as one surface.
 
 ## Open questions (for Shadab and Pavlo)
 
