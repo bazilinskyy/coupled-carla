@@ -630,7 +630,7 @@ PORT_PIER_REACH_M = 1500.0      # piers and jetties only this far past the map's
 def lay_port_tile(tile, geo, lay, water_polys, body_level, base, map_box, grid_box, reach, T_grid, log=print):
     """Lay the water and the land around the roads' grid from a port twin tile (porttile.py): squares of
     PORT_SQUARE_M over the map's box and reach metres around it, outside the grid (the grid has its own tiles), split
-    in four along the banks; water at its nearest water body's level, land flat at the tile's AHN height, both loaded
+    in four along the banks; water at its nearest water body's level, land on a plane fitted to the tile's smoothed AHN, both loaded
     all trial ("far_ground", like the water). Returns ({water body: [squares]} for the terrain patch, water squares,
     land squares)."""
     from shapely.geometry import Point, box
@@ -670,7 +670,18 @@ def lay_port_tile(tile, geo, lay, water_polys, body_level, base, map_box, grid_b
                     x, y = bx - big / 2 + (i + 0.5) * T_grid, by - big / 2 + (j + 0.5) * T_grid
                     if not in_grid(x, y, T_grid - 1e-6):
                         todo.append((x, y, T_grid))
-    from .porttile import squares
+    from .porttile import PLANE_MISS_M, edge_steps, squares
+    land = []
+
+    def land_planes(x, y, T):
+        """A land square as planes on the tile's smoothed land (porttile.land_plane), split in four while a plane
+        misses the land along its edge by more than PLANE_MISS_M (so neighbours meet without steps)."""
+        p = tile.land_plane(x, y, T)
+        if p is None:
+            return [(x, y, T, body_level(main, x, y) + 1.0 + base, 0.0, 0.0)]
+        if p[3] > PLANE_MISS_M and T / 2 >= PORT_TILE_MIN_M:
+            return [q for a in (-T / 4, T / 4) for b in (-T / 4, T / 4) for q in land_planes(x + a, y + b, T / 2)]
+        return [(x, y, T) + tuple(p[:3])]
     for bx, by, T0 in todo:
         for x, y, T, kind in squares(bx, by, T0, tile.classify, PORT_TILE_MIN_M):
             if kind == "water":
@@ -681,12 +692,16 @@ def lay_port_tile(tile, geo, lay, water_polys, body_level, base, map_box, grid_b
                 far_sq[k].append(box(x - h, y - h, x + h, y + h))
                 n_w += 1
             else:
-                hn = tile.land_height(x, y, T)
-                top = hn - base if hn is not None else body_level(main, x, y) + 1.0
-                lay("green", x, y, T, top=top, keep=True)
-                n_l += 1
+                for p in land_planes(x, y, T):
+                    lay("green", p[0], p[1], p[2], top=p[3] - base, slope=p[4:6], keep=True)
+                    land.append(p[:6])
+                    n_l += 1
     log(f"scenery: port tile {tile.folder.name}: {n_w} water and {n_l} land squares ({PORT_TILE_MIN_M:.0f}-{big:.0f} m) "
         f"around the roads, {reach:.0f} m past the map's edge")
+    st = edge_steps(land, PORT_TILE_MIN_M)
+    if st.size:
+        log(f"scenery: port tile land steps between neighbours: median {np.median(st):.2f} m, 95 % "
+            f"{np.percentile(st, 95):.2f} m, max {st.max():.2f} m ({st.size} edge points)")
     return far_sq, n_w, n_l
 
 
@@ -1682,7 +1697,7 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
             h = T / 2
             return min(ground(x + a, y + b) for a, b in ((0, 0), (-h, -h), (-h, h), (h, -h), (h, h)))
 
-        def lay(kind, x, y, T, level=None, top=None, keep=False):
+        def lay(kind, x, y, T, level=None, top=None, keep=False, slope=None):
             """One square of ground: tilted to the terrain, under the road surface, covered by its mesh. A square
             that would have to sink more than LOWER_MAX under the terrain for a road crossing it is split in four
             (down to TILE_MIN): a whole 40 m tile lowered for one low road left pits beside the other roads on it,
@@ -1693,8 +1708,8 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
             zy = (ground(x, y + T / 2) - ground(x, y - T / 2)) / T if dem is not None else 0.0
             if kind == "water" and level is not None:    # beyond the map's edge: given, a little under the map's own
                 z, zx, zy = level - 0.03 + 0.5, 0.0, 0.0
-            elif top is not None:       # land beyond the map's edge: flat at the port tile's AHN height (porttile.py)
-                z, zx, zy = top - 0.05, 0.0, 0.0
+            elif top is not None:       # land beyond the map's edge: the port tile's land plane (porttile.py)
+                z, (zx, zy) = top - 0.05, (slope if slope is not None else (0.0, 0.0))
             elif kind == "water" and dem is not None:    # flat, at its water body's level (the tile's top)
                 wl = water_level(x, y)
                 if wl is None:

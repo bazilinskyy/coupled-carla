@@ -2772,8 +2772,9 @@ ponds keep their outline without a bed. With it, heights are known for 96 % of t
 A generated map near the port can take its surroundings from a tile: `map.scenery.port_tile: ~/port-twin/maasmond`
 under the place's `map:` ([`coupledcarla/porttile.py`](coupledcarla/porttile.py), as in
 [`experiments/places/hoek_van_holland.yaml`](experiments/places/hoek_van_holland.yaml)). For 3 km past the map's edge
-the scenery then lays water only where the tile's water layer has navigable water and grass at AHN's height
-elsewhere (320 m squares, split to 40 m along the banks), and builds the breakwaters, groynes and jetties from OSM
+the scenery then lays water only where the tile's water layer has navigable water and grass elsewhere (320 m squares,
+split to 40 m along the banks), each land square a plane on AHN smoothed over 160 m and split further where the plane
+misses it by more than 0.5 m, so neighbouring squares meet without steps; and it builds the breakwaters, groynes and jetties from OSM
 and BGT as rows of cubes as wide as the structure, their crests from AHN where it measured them (else an assumed
 height above the water; jetties more than 1.5 km out are left out). The land and structures stay loaded all trial,
 like the water, so the far bank shows instead of the run's grey ground slab. The tile's files must be on the machine
