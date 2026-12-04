@@ -132,6 +132,50 @@ def rear_offset(length):
     return (REAR_AXLE_LONG if length > 7.0 else REAR_AXLE) * length
 
 
+# -- bodies inside SUMO's footprint -----------------------------------------------------------------------------------
+# SUMO's sublane model keeps vehicles apart as rectangles along their lanes, but the heading it reports adds the
+# angle of the lateral speed: a car edging into the next lane at walking pace (lcMaxSpeedLatStanding 0.3 m/s at
+# 0.1 m/s forward) moved 3.25 m sideways in 1.3 m of travel and SUMO kept it 21-32 deg off its lane after the change;
+# the body dragged behind its front (Trailer) turned as far. SUMO's rectangle was in the new lane, so SUMO let a car
+# pass in the old one, through the body CARLA showed sticking a metre into it (twin_shibuya, 2026-12-05: a Tesla
+# through a Mini and a Sprinter). Slower than SLOW_MPS, off junctions, a body turns at most lane_yaw_cap() off its
+# lane path's heading about its front bumper (SUMO's exact point), so its rear corner sticks out of SUMO's rectangle
+# by at most FOOTPRINT_EXT_M; faster, SUMO's lane-change angle is small (atan(v_lat / v)) and left alone.
+FOOTPRINT_EXT_M = 0.4      # a lane-centred neighbour (3.25 m lanes, 2.1 m cars) still has 0.75 m, the QA asks 0.3
+FOOTPRINT_MAX_DEG = 90.0   # further off than this it is not a lane change (reversing, SUMO's heading flipped)
+PATH_BEND_DEG = 15.0       # the lane path under the body turns more than this (a body still in a turn): no cap
+
+
+def lane_yaw_cap(length, width, ext=FOOTPRINT_EXT_M):
+    """deg: how far a body (length, width m) may turn about the middle of its front off a rectangle of its size
+    before its rear corner sticks out of the rectangle's side by more than ext: L sin(d) + w/2 cos(d) <= w/2 + ext."""
+    hw = 0.5 * width
+    r = math.hypot(length, hw)
+    return math.degrees(math.asin(min(1.0, (hw + ext) / r)) - math.atan2(hw, length))
+
+
+def capped_yaw(yaw, lane, cap):
+    """yaw turned back to at most cap deg off lane (all CARLA deg); as it is when within cap, or when more than
+    FOOTPRINT_MAX_DEG off."""
+    off = wrap_deg(yaw - lane)
+    if abs(off) <= cap or abs(off) >= FOOTPRINT_MAX_DEG:
+        return yaw
+    return lane + math.copysign(cap, off)
+
+
+def in_footprint(target, lane, length, width):
+    """A body (centre x, y, yaw) turned about its front bumper to at most lane_yaw_cap() off its lane path's heading
+    `lane` (None: unchanged)."""
+    if lane is None:
+        return target
+    yaw = capped_yaw(target[2], lane, lane_yaw_cap(length, width))
+    if yaw == target[2]:
+        return target
+    h0, h = math.radians(target[2]), math.radians(yaw)
+    fx, fy = target[0] + 0.5 * length * math.cos(h0), target[1] + 0.5 * length * math.sin(h0)
+    return fx - 0.5 * length * math.cos(h), fy - 0.5 * length * math.sin(h), yaw
+
+
 class PathSmoother:
     """One vehicle's smoothed pose. step((x, y, yaw) of SUMO's body centre in CARLA coordinates, speed, length, dt)
     -> (x, y, yaw, yaw rate deg/s, speed) of the body centre to show. snaps counts the restarts."""
@@ -159,11 +203,15 @@ class PathSmoother:
         self.x, self.y, self.h, self.k, self.wz = rx, ry, h, 0.0, 0.0
         self.vs = None
 
-    def step(self, target, speed, length, dt, aim=None, align=None):
+    def step(self, target, speed, length, dt, aim=None, align=None, lane=None, width=2.0):
         """aim: a point on SUMO's path ahead of its front bumper (path_ahead()), to steer at; default the front
         bumper itself (a shorter look-ahead: kinks are smoothed over the body's length only). align: a standing
-        vehicle's lane yaw (Trailer.step)."""
+        vehicle's lane yaw (Trailer.step). lane: the CARLA yaw of its lane path under the body, off junctions
+        (LaneShapes.body_yaw): slower than SLOW_MPS the body keeps within lane_yaw_cap() of it (in_footprint);
+        width: the body's (m)."""
         ro = rear_offset(length)
+        if speed >= SLOW_MPS:
+            lane = None
         if length > TRAILER_ONLY_M and not self.participant_mode:
             # a bus or truck is shown as SUMO places it: the pursuit below swung a 10 m bus's body off its path, and
             # a trailer-style body turned round where SUMO's heading pointed backwards (Eindhoven rush hour, trial
@@ -181,6 +229,7 @@ class PathSmoother:
             if self._travel is not None and speed > 0.5 and abs(wrap_deg(target[2] - self._travel)) > 120.0:
                 h = math.radians(self._travel)
                 target = (front[0] - 0.5 * length * math.cos(h), front[1] - 0.5 * length * math.sin(h), self._travel)
+            target = in_footprint(target, lane, length, width)
             yr = wrap_deg(target[2] - self._last_yaw) / dt if self._last_yaw is not None and dt > 0 else 0.0
             self._last_yaw = target[2]
             return target[0], target[1], target[2], yr, self.vs
@@ -190,7 +239,7 @@ class PathSmoother:
         front = (target[0] + 0.5 * length * math.cos(h0), target[1] + 0.5 * length * math.sin(h0))
         if self.trailer is None:
             self.trailer = Trailer()
-        target = self.trailer.step(front, target[2], length, speed, align=align, dt=dt)
+        target = self.trailer.step(front, target[2], length, speed, align=align, dt=dt, lane=lane, width=width)
         ht = math.radians(target[2])
         ct, st = math.cos(ht), math.sin(ht)
         tx, ty = target[0] - ro * ct, target[1] - ro * st            # the rear axle to follow
@@ -327,12 +376,14 @@ class Trailer:
         h = math.radians(yaw_deg)
         self.rx, self.ry = fx - d * math.cos(h), fy - d * math.sin(h)
 
-    def step(self, front, sumo_yaw, length, speed=10.0, align=None, dt=0.0):
+    def step(self, front, sumo_yaw, length, speed=10.0, align=None, dt=0.0, lane=None, width=2.0):
         """speed: SUMO's (m/s); slower than TRAILER_TRUST_MPS SUMO's heading is not trusted (a bus leaving a stop
         turned 169 -> 20 deg within 0.1 s at 0.4 m/s). align: the yaw of a standing vehicle's lane, to turn its body
         onto about the front at STANDING_ALIGN_DEG_S (dt s per step): a car that changed lanes while slowing to a
         stop stood with its rear in the lane it left, where SUMO lets cars pass (2026-12-03, Shibuya scramble: a
-        Sprinter 23 deg off its lane, a Kia drove up beside it through its tail)."""
+        Sprinter 23 deg off its lane, a Kia drove up beside it through its tail). lane: the yaw of its lane path
+        under the body (None: on a junction, or not slow): the body turns at most lane_yaw_cap(length, width) off it
+        about the front (in_footprint), its rear edging over with it."""
         d = 0.5 * length + rear_offset(length)       # front bumper to rear axle
         fx, fy = front
         travel = None                                 # the direction the front moves in (deg), when measurable
@@ -370,8 +421,12 @@ class Trailer:
         dx, dy = fx - self.rx, fy - self.ry
         n = math.hypot(dx, dy)
         ux, uy = dx / n, dy / n
-        self.rx, self.ry = fx - d * ux, fy - d * uy
         yaw = math.degrees(math.atan2(uy, ux))
+        capped = yaw if lane is None else capped_yaw(yaw, lane, lane_yaw_cap(length, width))
+        if capped != yaw:
+            yaw = capped
+            ux, uy = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+        self.rx, self.ry = fx - d * ux, fy - d * uy
         return fx - 0.5 * length * ux, fy - 0.5 * length * uy, yaw
 
 
@@ -414,6 +469,44 @@ class LaneShapes:
             elif el.tag == "edge":
                 el.clear()
         self.cache = {}         # vehicle -> (lane, [lane ids ahead])
+        self.behind = {}        # vehicle -> (lane, the lane it came onto it from, or None)
+
+    def body_yaw(self, vid, lane, pos, length, want=True):
+        """CARLA yaw of the vehicle's lane path under its body (the chord from `length` m behind lane position `pos`
+        to it, back onto the lane it came from when that joins this one's start), or None on a junction (internal
+        lane) or without a shape. SUMO's rectangle for the vehicle lies along this chord. want=False: only notes
+        the lane (call it every tick: the lane it came from is known then)."""
+        if not lane or lane.startswith(":"):
+            if lane:
+                self.behind[vid] = (lane, None)
+            return None
+        shape = self.shapes.get(lane)
+        if not shape or len(shape) < 2:
+            return None
+        b = self.behind.get(vid)
+        if b is None or b[0] != lane:
+            prev = b[0] if b is not None else None
+            ps = self.shapes.get(prev) if prev else None
+            # the lane before only when its end is this lane's start (a lane change keeps the old upstream lane out)
+            self.behind[vid] = b = (lane, prev if ps and math.dist(ps[-1], shape[0]) < 1.0 else None)
+        if not want:
+            return None
+        front = _along(shape, pos)
+        back_pos = pos - length
+        if back_pos >= 0.0 or b[1] is None:
+            back = _along(shape, max(0.0, back_pos))
+            back_yaw = lane_yaw(shape, max(0.0, back_pos))
+        else:
+            ps = self.shapes[b[1]]
+            back = _along(ps, max(0.0, _length(ps) + back_pos))
+            back_yaw = lane_yaw(ps, max(0.0, _length(ps) + back_pos))
+        front_yaw = lane_yaw(shape, pos)
+        if back_yaw is not None and front_yaw is not None and abs(wrap_deg(front_yaw - back_yaw)) > PATH_BEND_DEG:
+            return None      # the body still in a turn (out of a junction, a U-turn): the dragged body's own
+        dx, dy = front[0] - back[0], front[1] - back[1]
+        if math.hypot(dx, dy) < 0.5:          # at the very start of a lane with none behind: the lane's heading
+            return lane_yaw(shape, pos)
+        return -math.degrees(math.atan2(dy, dx))
 
     def lat_left(self, lat):
         """SUMO's lateral lane position as metres to the left (path_point), whatever side the net drives on."""
@@ -446,6 +539,23 @@ class LaneShapes:
 
     def forget(self, vid):
         self.cache.pop(vid, None)
+        self.behind.pop(vid, None)
+
+
+def _length(shape):
+    return sum(math.dist(a, b) for a, b in zip(shape, shape[1:]))
+
+
+def _along(shape, pos):
+    """The point pos m along a shape (its end beyond it)."""
+    run = 0.0
+    for (x0, y0), (x1, y1) in zip(shape, shape[1:]):
+        seg = math.hypot(x1 - x0, y1 - y0)
+        if seg > 1e-9 and run + seg >= pos:
+            u = (pos - run) / seg
+            return x0 + u * (x1 - x0), y0 + u * (y1 - y0)
+        run += seg
+    return shape[-1]
 
 
 

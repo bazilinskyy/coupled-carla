@@ -146,6 +146,90 @@ def test_a_standing_body_turns_onto_its_lane():
     assert tr2.step(front, 0.0, 5.9, speed=0.0, align=None, dt=dt)[2] == before
 
 
+def test_lane_yaw_cap_keeps_the_rear_inside_sumos_rectangle():
+    for length, width in ((4.55, 2.1), (5.92, 1.99), (10.27, 3.18)):
+        cap = animate.lane_yaw_cap(length, width)
+        r = math.radians(cap)
+        assert 1.0 < cap < 8.0
+        assert length * math.sin(r) + 0.5 * width * math.cos(r) == pytest.approx(0.5 * width + animate.FOOTPRINT_EXT_M)
+    assert animate.capped_yaw(30.0, 0.0, 5.0) == 5.0 and animate.capped_yaw(-30.0, 0.0, 5.0) == -5.0
+    assert animate.capped_yaw(3.0, 0.0, 5.0) == 3.0 and animate.capped_yaw(150.0, 0.0, 5.0) == 150.0
+    assert animate.in_footprint((0.0, 0.0, 20.0), None, 4.5, 2.0) == (0.0, 0.0, 20.0)
+    x, y, yaw = animate.in_footprint((0.0, 0.0, 20.0), 0.0, 4.5, 2.0)      # turned about the front bumper
+    h0 = math.radians(20.0)
+    assert yaw == pytest.approx(animate.lane_yaw_cap(4.5, 2.0))
+    assert x + 2.25 * math.cos(math.radians(yaw)) == pytest.approx(2.25 * math.cos(h0))
+    assert y + 2.25 * math.sin(math.radians(yaw)) == pytest.approx(2.25 * math.sin(h0))
+
+
+def crab_change(smoother, lane=0.0, length=4.55, width=2.1, dt=0.02):
+    """A Mini edging 3.25 m left onto the next lane at walking pace, as SUMO's sublane model did it
+    (lcMaxSpeedLatStanding 0.3 m/s; twin_shibuya 2026-12-05: 3.25 m sideways in 1.3 m of travel), then standing:
+    [(t, front (x, y), drawn (x, y, yaw))]. Lanes run along x (CARLA yaw 0), centres at y = 0 and 3.25."""
+    out, fx, fy, t = [], 0.0, 0.0, 0.0
+    while t < 16.0:
+        v = 0.5 if t < 1.0 else 0.1 if fy < 3.25 else 0.0
+        fx += v * dt
+        fy = min(3.25, fy + (0.3 * dt if t >= 1.0 else 0.0))
+        sumo_yaw = math.degrees(math.atan2(0.3, v)) if 0.0 < fy < 3.25 else (30.0 if fy >= 3.25 else 0.0)
+        h = math.radians(sumo_yaw)
+        centre = (fx - 0.5 * length * math.cos(h), fy - 0.5 * length * math.sin(h), sumo_yaw)
+        x, y, yaw, _, _ = smoother.step(centre, v, length, dt, lane=lane, width=width)
+        out.append((t, (fx, fy), (x, y, yaw)))
+        t += dt
+    return out
+
+
+def test_a_car_edging_over_at_walking_pace_stays_in_its_sumo_rectangle():
+    """SUMO's sublane model moved a Mini and a Sprinter 3.25 m sideways at 0.1 m/s and kept them 21-32 deg off their
+    lane; drawn so (SUMO's angle, the dragged body) their noses stuck a metre into the lane they had left, and a Tesla
+    that SUMO let pass there drove through both (twin_shibuya, 2026-12-05). The body now turns at most
+    lane_yaw_cap() off its lane, so a car passing in the old lane at its centre keeps clear."""
+    from coupledcarla.drivecheck import obb_overlap
+    cap = animate.lane_yaw_cap(4.55, 2.1)
+    run = crab_change(animate.PathSmoother())
+    assert max(abs(p[2][2]) for p in run) <= cap + 1e-6
+    for (_, _, a), (_, _, b) in zip(run, run[1:]):          # no jumps: the drawn centre moves smoothly
+        assert math.dist(a[:2], b[:2]) < 0.05
+    end = run[-1][2]
+    assert abs(end[1] + 0.5 * 4.55 * math.sin(math.radians(end[2])) - 3.25) < 0.05    # the front where SUMO has it
+    for x in range(-12, 12):                                # a Tesla passing along the old lane's centre
+        assert not obb_overlap((end[0] + x * 0.5, 0.0, 0.0, 2.35, 1.05), (end[0], end[1], end[2], 2.28, 1.05), 0.0)
+    old = crab_change(animate.PathSmoother(), lane=None)    # as before (no lane path known: on a junction)
+    assert max(abs(p[2][2]) for p in old) > 15.0
+    bus = animate.PathSmoother()                            # a bus is placed as SUMO has it, turned back too
+    assert max(abs(p[2][2]) for p in crab_change(bus, length=10.27, width=3.18)) <= \
+        animate.lane_yaw_cap(10.27, 3.18) + 1e-6
+    fast = animate.PathSmoother()                           # faster than SLOW_MPS SUMO's angle is not touched
+    fast.step((0.0, 0.0, 0.0), 8.0, 4.55, 0.02, lane=0.0)
+    assert fast.trailer is not None
+
+
+def test_lane_shapes_give_the_lane_path_under_the_body(tmp_path):
+    """LaneShapes.body_yaw: the chord of the vehicle's path under its body, back onto the junction lane it came
+    from; a lane change leaves the parallel lane out; None on a junction and while the body is still in a turn."""
+    a = math.radians(10.0)
+    f = tmp_path / "n.net.xml"
+    f.write_text(f'<net version="1.20"><edge id=":j_0" function="internal"><lane id=":j_0_0" index="0" length="10" '
+                 f'shape="{-10 * math.cos(a):.4f},{-10 * math.sin(a):.4f} 0.00,0.00"/><lane id=":j_0_1" index="1" '
+                 f'length="10" shape="-7.07,-7.07 0.00,0.00"/></edge><edge id="e"><lane id="e_0" index="0" '
+                 f'length="100" shape="0.00,0.00 100.00,0.00"/><lane id="e_1" index="1" length="100" '
+                 f'shape="0.00,3.20 100.00,3.20"/></edge></net>')
+    ls = animate.LaneShapes(str(f))
+    assert ls.body_yaw("v", ":j_0_0", 5.0, 4.0) is None
+    yaw = ls.body_yaw("v", "e_0", 2.0, 4.0)                 # the rear still on the junction lane, 10 deg off
+    bx, by = -2.0 * math.cos(a), -2.0 * math.sin(a)
+    assert yaw == pytest.approx(-math.degrees(math.atan2(0.0 - by, 2.0 - bx)), abs=1e-3)   # CARLA's y points south
+    assert ls.body_yaw("v", "e_0", 20.0, 4.0) == pytest.approx(0.0)
+    assert ls.body_yaw("v", "e_1", 2.5, 4.0) == pytest.approx(0.0)       # changed lanes: not back onto e_0
+    ls.forget("v")
+    assert "v" not in ls.behind
+    assert ls.body_yaw("w", ":j_0_1", 5.0, 4.0) is None and ls.body_yaw("w", "e_0", 2.0, 4.0) is None  # in a 45 deg turn
+    assert ls.body_yaw("w", "e_0", 6.0, 4.0) == pytest.approx(0.0)
+    ls.body_yaw("u", ":j_0_0", 9.0, 4.0, want=False)         # through the junction too fast to want it: still noted
+    assert ls.body_yaw("u", "e_0", 1.0, 4.0, want=False) is None and ls.behind["u"] == ("e_0", ":j_0_0")
+
+
 def test_fillet_and_bezier_have_no_kinks():
     sh = [(0.0, 0.0), (20.0, 0.0), (20.0, 20.0)]
     f = netsmooth.fillet(sh)

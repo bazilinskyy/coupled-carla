@@ -383,6 +383,19 @@ class SimulationSynchronization(object):
             return None, None
         return animate.lane_yaw(self.lane_shapes.shapes.get(st[0]), st[1]), st[0]
 
+    def _path_yaw(self, sumo_actor_id, length, want=True):
+        """coupled-carla: CARLA yaw of the vehicle's SUMO lane path under its body (animate.LaneShapes.body_yaw), None
+        on a junction or when unknown; want=False only notes its lane (every tick)."""
+        if getattr(self, "lane_shapes", None) is None:
+            return None
+        try:
+            st = self.sumo.get_lane_state(sumo_actor_id)
+        except Exception:  # noqa: BLE001 - no subscription results for it
+            return None
+        if st is None:
+            return None
+        return self.lane_shapes.body_yaw(sumo_actor_id, st[0], st[1], length, want)
+
     def _note_model(self, carla_actor_id, blueprint):
         """coupled-carla: remembers a SUMO vehicle's CARLA blueprint for _model_extent."""
         if not hasattr(self, "_actor_bp"):
@@ -475,6 +488,10 @@ class SimulationSynchronization(object):
             yaw_rate = animate.yaw_rate(self._prev_yaw.get(carla_actor_id, yaw), yaw, self.carla.step_length)
             self._prev_yaw[carla_actor_id] = yaw
             speed = sumo_actor.speed
+            hl, hw = model_extent(sumo_actor.extent.x, sumo_actor.extent.y, self._model_extent(carla_actor_id))
+            # coupled-carla: slow, off junctions, the body keeps to SUMO's rectangle along its lane path (a car
+            # edging over at walking pace was drawn 21-36 deg across its lane, into the next: animate.in_footprint)
+            path_yaw = self._path_yaw(sumo_actor_id, 2.0 * sumo_actor.extent.x, sumo_actor.speed < animate.SLOW_MPS)
             if getattr(self, "smooth_paths", False):
                 sm = self.smoothers.get(carla_actor_id)
                 if sm is None:
@@ -483,10 +500,13 @@ class SimulationSynchronization(object):
                 aim = self._aim(sumo_actor_id, sumo_actor.speed)
                 loc.x, loc.y, yaw, yaw_rate, speed = sm.step((loc.x, loc.y, yaw), sumo_actor.speed,
                                                              2.0 * sumo_actor.extent.x, self.carla.step_length,
-                                                             aim=aim, align=align)
+                                                             aim=aim, align=align, lane=path_yaw, width=2.0 * hw)
+                carla_transform.rotation.yaw = yaw
+            elif path_yaw is not None:
+                loc.x, loc.y, yaw = animate.in_footprint((loc.x, loc.y, yaw), path_yaw, 2.0 * sumo_actor.extent.x,
+                                                         2.0 * hw)
                 carla_transform.rotation.yaw = yaw
             self.velocity[carla_actor_id] = animate.velocity(speed, yaw)
-            hl, hw = model_extent(sumo_actor.extent.x, sumo_actor.extent.y, self._model_extent(carla_actor_id))
             self.poses[carla_actor_id] = (loc.x, loc.y, yaw, speed, hl, hw)
             animated = False
             if self.animate_radius > 0 and (centres or sumo_actor_id in self.adopted):
@@ -510,9 +530,10 @@ class SimulationSynchronization(object):
             del self._prev_yaw[gone]
         for gone in [i for i in getattr(self, "smoothers", {}) if i not in self.velocity]:
             del self.smoothers[gone]
-        if getattr(self, "lane_shapes", None) is not None and len(self.lane_shapes.cache) > 2 * len(self.sumo2carla_ids) + 50:
+        if getattr(self, "lane_shapes", None) is not None and \
+                len(self.lane_shapes.cache) + len(self.lane_shapes.behind) > 4 * len(self.sumo2carla_ids) + 100:
             live = set(self.sumo2carla_ids)
-            for vid in [v for v in self.lane_shapes.cache if v not in live]:
+            for vid in [v for v in set(self.lane_shapes.cache) | set(self.lane_shapes.behind) if v not in live]:
                 self.lane_shapes.forget(vid)
 
     # ---------------------------------------------------------------------------------------------------------------
