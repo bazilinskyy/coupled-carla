@@ -42,6 +42,7 @@ SAMPLE_M = 5.0             # the tile's cell: squares are sampled about this den
 SURFACE_WINDOW_M = 160.0
 SLOPE_MAX = 0.2
 PLANE_MISS_M = 0.5         # a land square whose plane misses the smoothed land by more along its edge is split
+EDGE_SAMPLE_M, EDGE_ALONG_M, EDGE_FADE_M = 10.0, 40.0, 160.0    # EdgeBlend: the land bent into the map's own ground
 
 
 def _box(a, r):
@@ -175,13 +176,20 @@ class PortTile:
             self._surface = out
         return self._surface
 
-    def land_plane(self, x, y, T):
+    def smooth_at(self, x, y):
+        """The smoothed land (surface, m NAP) at CARLA points, NaN off the tile."""
+        i, j, inside = self._cells(x, y)
+        return np.where(inside, self.surface()[i, j], np.nan)
+
+    def land_plane(self, x, y, T, adjust=None):
         """(height m NAP at the centre, dz/dx, dz/dy in CARLA metres, the largest miss along its edge in m) of the
         plane best fitting the smoothed land (surface) over the T x T square at (x, y), slopes at most SLOPE_MAX;
-        None where it has no land nearby."""
+        None where it has no land nearby. adjust(xs, ys) -> metres added to the land there (EdgeBlend)."""
         gx, gy = self._grid(x, y, T)
         i, j, inside = self._cells(gx, gy)
         H = self.surface()[i, j]
+        if adjust is not None:
+            H = H + adjust(gx, gy)
         ok = inside & np.isfinite(H)
         if ok.sum() < 3:
             return None
@@ -324,6 +332,51 @@ def block_row(rect, w_min=2.0, w_max=40.0):
             a = max(-L / 2 + e / 2, min(L / 2 - e / 2, a)) if L >= e else 0.0
             out.append((cx + a * ux + b * vx, cy + a * uy + b * vy, e, yaw))
     return out
+
+
+class EdgeBlend:
+    """Bends the tile's smoothed land into the map's own ground at the edge of the map's ground grid: along the
+    grid's box (x0, y0, x1, y1) the difference (map ground - tile land) every EDGE_SAMPLE_M, averaged over
+    +-EDGE_ALONG_M along the edge, fading linearly to nothing EDGE_FADE_M out. Where the map's ground has no land at
+    the edge (water there), no change. (The map's ground follows its own terrain model, the tile AHN smoothed over
+    160 m: where they met, 95 % of the steps were within 2.8 m, the largest 3.5 m; 2026-12-04.)"""
+
+    def __init__(self, box, tile, map_ground):
+        x0, y0, x1, y1 = box
+        self.box = box
+        per = []
+        for a, b, c, d in ((x0, y0, x1, y0), (x1, y0, x1, y1), (x1, y1, x0, y1), (x0, y1, x0, y0)):
+            n = max(1, int(math.hypot(c - a, d - b) // EDGE_SAMPLE_M))
+            t = (np.arange(n) + 0.5) / n
+            per += list(zip(a + (c - a) * t, b + (d - b) * t))
+        bx, by = np.array(per).T
+        g = np.array([np.nan if (v := map_ground(px, py)) is None else v for px, py in zip(bx, by)])
+        delta = g - tile.smooth_at(bx, by)
+        k = int(EDGE_ALONG_M // EDGE_SAMPLE_M)          # average along the edge (it is a closed loop)
+        ext = np.concatenate([delta[-k:], delta, delta[:k]]) if k else delta
+        ok = np.isfinite(ext)
+        num = np.convolve(np.where(ok, ext, 0.0), np.ones(2 * k + 1), "valid")
+        den = np.convolve(ok.astype(float), np.ones(2 * k + 1), "valid")
+        self.bx, self.by = bx, by
+        self.delta = np.where(den > 0, num / np.maximum(den, 1), 0.0)
+
+    def near(self, x, y, T):
+        x0, y0, x1, y1 = self.box
+        dx = max(x0 - (x + T / 2), (x - T / 2) - x1, 0.0)
+        dy = max(y0 - (y + T / 2), (y - T / 2) - y1, 0.0)
+        return math.hypot(dx, dy) < EDGE_FADE_M
+
+    def __call__(self, xs, ys):
+        x0, y0, x1, y1 = self.box
+        xs, ys = np.asarray(xs, float), np.asarray(ys, float)
+        px, py = np.clip(xs, x0, x1), np.clip(ys, y0, y1)
+        d = np.hypot(xs - px, ys - py)
+        out = np.zeros(xs.shape)
+        m = d < EDGE_FADE_M
+        if m.any():
+            k = np.argmin((px[m, None] - self.bx[None]) ** 2 + (py[m, None] - self.by[None]) ** 2, axis=1)
+            out[m] = self.delta[k] * (1.0 - d[m] / EDGE_FADE_M)
+        return out
 
 
 def edge_steps(sq, t_min):

@@ -265,6 +265,11 @@ four while the plane misses the smoothed land along its edge by more than 0.5 m;
 squares for a 95 % of 0.31 m and kept 1.6 m steps. The traffic clip re-rendered with it (win5090, 2026-12-04
 14:57-15:42, trial 2642 s on a warm server, QA 0 blocking) shows the far bank as one surface.
 
+Where the tile's land meets the map's own ground grid (the map's terrain model against AHN smoothed over 160 m) the
+steps were median 0.47 m, 95 % 2.80 m, max 3.52 m; `porttile.EdgeBlend` now adds to the tile's land the difference
+along the grid's edge (sampled every 10 m, averaged over +-40 m along it, none where the map has water there), fading
+out over 160 m: median 0.11 m, 95 % 0.45 m, max 2.32 m (the largest where the map's own tiles change 4.5 m in 40 m).
+
 ## Open questions (for Shadab and Pavlo)
 
 - Pipeline: the city twin has no water step (checked 2026-12-03: AHN's water cells are filled from their neighbours);
