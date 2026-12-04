@@ -162,6 +162,7 @@ class SumoYield:
         self._yaw = {}
         self._paths = {}           # sumo id -> ((lane, position), path along its lanes): a standing vehicle's stays
         self._block = {}           # sumo id -> (since, path points, half width): standing for walkers in its path
+        self._block_cid = {}       # sumo id -> its CARLA id (waiting())
 
     def step(self, sync, world, walkers, dt=0.02):
         self._tick += 1
@@ -206,6 +207,7 @@ class SumoYield:
                 pts = path or path_points(x, y, yaw, rate, speed, pose[4], look_ahead(speed))
                 since = self._block.get(sid, (self.t,))[0]
                 self._block[sid] = (since, pts, pose[5] + CORRIDOR_M)
+                self._block_cid[sid] = cid
             else:
                 self._block.pop(sid, None)
             if d is None:
@@ -309,6 +311,12 @@ class SumoYield:
         self.hard.discard(sid)
         self.creeping.discard(sid)
         self._block.pop(sid, None)
+
+    def waiting(self):
+        """CARLA ids of the vehicles that have stood STANDOFF_S or longer for walkers in their path (keepout): the
+        crossings' crowd goes round their rear (scramble.car_discs)."""
+        return {self._block_cid[sid] for sid, (since, _p, _h) in self._block.items()
+                if self.t - since >= STANDOFF_S and sid in self._block_cid}
 
     def keepout(self):
         """[(path points [(s, x, y)], half width)] ahead of the vehicles that have stood STANDOFF_S or longer for walkers

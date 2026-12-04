@@ -470,6 +470,22 @@ def test_walkers_go_round_a_standing_vehicle():
     assert abs(p[0]) > 5.5 or p[1] > 2.0
 
 
+def test_walkers_go_round_the_rear_of_a_vehicle_waiting_for_them():
+    # a bus stood on Shibuya's east crossing; the crowd went round its front as often as its rear, its path never
+    # cleared and it stood there through two walks (2026-12-04): behind a vehicle that waits to drive on
+    bus = {1: (0.0, 0.0, 0.0, 0.0, 5.5, 1.25)}        # heading +x: its front at x = 5.5
+    for waiting, rear in (((), False), ({1}, True)):
+        p, goal = (3.0, -2.3), (3.0, 10.0)            # beside its front half: the front end is the shorter way
+        for _ in range(250):
+            discs = S.car_discs(bus, [(0.0, 0.0)], waiting=waiting)
+            (dx, dy), v = S.steer_many([(p, goal, 1.3, 0.95)], [], obstacles=discs)[0]
+            assert min(math.hypot(p[0] - d[0], p[1] - d[1]) - d[2] for d in discs) > 0.5
+            p = (p[0] + dx * v * 0.1, p[1] + dy * v * 0.1)
+            if abs(p[1]) < 1.0:                       # passing an end of it: which one
+                break
+        assert (p[0] < 0.0) == rear, (waiting, p)
+
+
 def test_unsignalised_leg_uses_gap_acceptance():
     site = S.make_site("busy", four_way(), (0.0, 0.0), carla=False)
     sc = S.settings({})
