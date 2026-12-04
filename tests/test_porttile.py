@@ -155,6 +155,49 @@ def test_edge_blend_bends_the_land_into_the_map_ground(tmp_path):
     assert np.all(none(xs, ys) == 0.0)
 
 
+def test_port_objects_are_placed_on_the_water_and_the_ground(tmp_path):
+    from coupledcarla import scenery
+    tile, to_carla = make_tile(tmp_path)
+    (tmp_path / "port_objects.json").write_text(json.dumps({"marks": [
+        {"id": "B1", "kind": "buoy", "x": 61000.0, "y": 445500.0},           # in the water (CARLA y 500)
+        {"id": "B2", "kind": "buoy", "x": 69000.0, "y": 445500.0}]}))       # far off: outside the box
+    (tmp_path / "port_meshes.json").write_text(json.dumps({
+        "uses": {"B1": "SM_CCPort_Buoy_Can_Red", "B2": "SM_CCPort_Buoy_Can_Red"},
+        "tank_placements": [{"mesh": "SM_CCPort_Tank_y100_z30", "x": 61000.0, "y": 446500.0, "scale": 40.0,
+                             "ground_m_nap": 4.0}],
+        "crane_placements": [{"mesh": "SM_CCPort_CraneSTS", "x": 61200.0, "y": 446300.0, "yaw_deg": 90.0,
+                              "scale": 1.0}],
+        "stack_placements": [{"mesh": "SM_CCPort_Stack06_1", "x": 61300.0, "y": 446300.0, "yaw_deg": 0.0}],
+        "light_placements": [{"mesh": "SM_CCPort_LightPoint_Red", "x": 61100.0, "y": 446200.0, "z": 12.0,
+                              "yaw_deg": 0.0, "scale": 1.0}]}))
+
+    class Cat:
+        def __contains__(self, name):
+            return name != "SM_CCPort_Stack06_1"          # one mesh not measured yet
+
+    class Pl:
+        items = []
+
+        def add(self, kind, mesh, x, y, yaw, scale, z=None, anchor="bottom"):
+            self.items.append((kind, mesh, x, y, yaw, scale, z, anchor))
+    pl = Pl()
+    n = scenery.place_port_objects(tile, pl, Cat(), 1.1, -2.0, (-900, -900, 900, 900), log=lambda *a: None)
+    assert n == {"buoy": 1, "tank": 1, "crane": 1, "stack_no_mesh": 1, "light": 1}
+    got = {it[1]: it for it in pl.items}
+    assert all(it[0] == "harbour" and it[7] == "pivot" for it in pl.items)
+    assert got["SM_CCPort_Buoy_Can_Red"][6] == pytest.approx(1.1)              # on the water
+    assert got["SM_CCPort_Tank_y100_z30"][6] == pytest.approx(6.0)             # 4 m NAP, base -2
+    assert got["SM_CCPort_Tank_y100_z30"][5] == 40.0
+    assert got["SM_CCPort_CraneSTS"][6] == pytest.approx(4.0)                  # AHN 2 m NAP under it
+    assert got["SM_CCPort_LightPoint_Red"][6] == pytest.approx(16.0)           # 12 m up the structure
+    # RD north points along CARLA -y here (yaw -90): a crane with its boom east (bearing 90) has yaw 0
+    assert got["SM_CCPort_CraneSTS"][4] == pytest.approx(0.0, abs=0.5) or \
+        got["SM_CCPort_CraneSTS"][4] == pytest.approx(360.0, abs=0.5)
+    x, y = got["SM_CCPort_Buoy_Can_Red"][2:4]
+    assert (x, y) == pytest.approx(to_carla(*__import__("pyproj").Transformer.from_crs(
+        "EPSG:28992", "EPSG:4326", always_xy=True).transform(61000.0, 445500.0)[::-1]), abs=0.5)
+
+
 def test_rock_flank_lines_both_sides():
     pts = pt.rock_flank((0.0, 0.0, 100.0, 12.0, 0.0), 4.0)
     ys = sorted({round(y, 3) for _, y in pts})

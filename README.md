@@ -2780,8 +2780,10 @@ and BGT as rows of cubes as wide as the structure, their crests from AHN where i
 height above the water; jetties more than 1.5 km out are left out). The land and structures stay loaded all trial,
 like the water, so the far bank shows instead of the run's grey ground slab. The tile's files must be on the machine
 that builds the scenery (`python -m coupledcarla.mapbuild <place> --scenery`); without them it falls back to
-carrying the river on past the edge. The breakwaters and groynes get rubble flanks of CARLA's rocks
-(`map.scenery.port_rocks: false` leaves them out).
+carrying the river on past the edge. The breakwaters and groynes get rubble flanks of CARLA's rocks, and the tile's
+port objects stand in the map too: buoys, storage tanks, cranes, container stacks and light towers, from
+[`tools/port_mesh.py`](tools/port_mesh.py) imported with [`tools/ue_port_assets.py`](tools/ue_port_assets.py) as
+`/Game/CoupledCarla/Port` (`map.scenery.port_rocks: false` or `port_objects: false` leave them out).
 
 The port's objects come into one catalogue ([`tools/port_objects.py`](tools/port_objects.py)): in the Maasmond 27
 fairway buoys and 30 fixed lights from Rijkswaterstaat (shape, colours, topmark, light and its rhythm), 831 storage

@@ -717,6 +717,60 @@ def lay_port_tile(tile, geo, lay, water_polys, body_level, base, map_box, grid_b
     return far_sq, n_w, n_l
 
 
+def place_port_objects(tile, pl, cat, water_level, base, box_xy, log=print):
+    """The port tile's objects (tools/port_objects.py, meshes from tools/port_mesh.py imported by
+    tools/ue_port_assets.py as /Game/CoupledCarla/Port): fairway buoys on the water, storage tanks, cranes, container
+    stacks and the fixed light structures with their lights, within box_xy (x0, y0, x1, y1, CARLA metres). Each mesh
+    stands on its origin (the waterline for buoys, the ground for the rest): the ground from the catalogue (tanks),
+    else AHN under it, else the water level (a quay). Kind "harbour": loaded all trial. Needs port_objects.json and
+    port_meshes.json in the tile's folder and the meshes measured into the catalogue (tools/mesh_catalog.py);
+    whatever is missing is counted and left out."""
+    folder = tile.folder
+    try:
+        objs = json.loads((folder / "port_objects.json").read_text())
+        meshes = json.loads((folder / "port_meshes.json").read_text())
+    except (OSError, ValueError):
+        log("scenery: port objects: no port_objects.json / port_meshes.json in the tile")
+        return {}
+    x0, y0, x1, y1 = box_xy
+    # the yaw of RD north in the map (the affine's rotation): a compass bearing b is this + b
+    nx, ny = tile.carla(np.array([0.0, 0.0]) + 65000.0, np.array([440000.0, 440001.0]))
+    north = math.degrees(math.atan2(ny[1] - ny[0], nx[1] - nx[0]))
+    n = defaultdict(int)
+
+    def put(what, mesh, X, Y, bearing, scale, z_nap=None, above=0.0, buoy=False):
+        x, y = (float(v) for v in tile.carla(X, Y))
+        if not (x0 <= x <= x1 and y0 <= y <= y1):
+            return
+        if mesh not in cat:
+            n[f"{what}_no_mesh"] += 1
+            return
+        if buoy:
+            z = water_level
+        else:
+            g = z_nap if z_nap is not None else tile.land_height(x, y, 10.0)
+            z = (g - base) if g is not None else water_level + 3.0
+        pl.add("harbour", mesh, x, y, (north + float(bearing or 0.0)) % 360.0, float(scale), z=z + above,
+               anchor="pivot")
+        n[what] += 1
+
+    for mk in objs.get("marks", []):
+        name = meshes.get("uses", {}).get(mk["id"])
+        if name and mk.get("kind") == "buoy":
+            put("buoy", name, mk["x"], mk["y"], 0.0, 1.0, buoy=True)
+    for t in meshes.get("tank_placements", []):
+        put("tank", t["mesh"], t["x"], t["y"], 0.0, t["scale"], z_nap=t.get("ground_m_nap"))
+    for c in meshes.get("crane_placements", []):
+        put("crane", c["mesh"], c["x"], c["y"], c["yaw_deg"], c["scale"])
+    for st in meshes.get("stack_placements", []):
+        put("stack", st["mesh"], st["x"], st["y"], st["yaw_deg"], 1.0)
+    for li in meshes.get("light_placements", []):
+        put("light", li["mesh"], li["x"], li["y"], li["yaw_deg"], li["scale"], above=float(li.get("z") or 0.0))
+    if n:
+        log("scenery: port objects from the tile: " + ", ".join(f"{k} {v}" for k, v in sorted(n.items())))
+    return dict(n)
+
+
 def place_port_structures(tile, geo, pl, cat, ms, water_level, base, box_xy, map_box=None, log=print,
                           sc_rocks=True):
     """The port tile's breakwaters, groynes and piers (porttile.py) as rows of cubes (PORT_BLOCK, uniformly scaled:
@@ -1915,6 +1969,10 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
                 pl.counts.update({f"port_{k}": v for k, v in place_port_structures(
                     tile, geo, pl, cat, ms, body_level(main_k, 0.0, 0.0), base, box_xy.bounds,
                     (mx0, my0, mx1, my1), log, sc_rocks=sc.get("port_rocks", True)).items()})
+            if tile is not None and sc.get("port_objects", True):
+                main_k = max(range(len(water_polys)), key=lambda k: water_polys[k].area)
+                pl.counts.update({f"port_{k}": v for k, v in place_port_objects(
+                    tile, pl, cat, body_level(main_k, 0.0, 0.0), base, box_xy.bounds, log).items()})
         if surf is not None:
             log(f"scenery: BGT chose {bgt_tiles} of {tiles} tiles ({changed} changed from OSM, {split} split in four)"
                 f": {', '.join(f'{k} {v}' for k, v in sorted(kinds.items()))}; squares changed "

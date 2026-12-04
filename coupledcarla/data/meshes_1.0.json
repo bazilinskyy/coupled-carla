@@ -18720,6 +18720,1631 @@
 0.05,
 -0.04
 ]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Buoy_Can_Red.SM_CCPort_Buoy_Can_Red": {
+"cat": "port",
+"ext": [
+1.2,
+1.2,
+2.38
+],
+"off": [
+0.0,
+0.0,
+1.38
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Buoy_Conical_Green.SM_CCPort_Buoy_Conical_Green": {
+"cat": "port",
+"ext": [
+1.2,
+1.2,
+2.38
+],
+"off": [
+0.0,
+0.0,
+1.38
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Buoy_Pillar_YellowBlackYellow.SM_CCPort_Buoy_Pillar_YellowBlackYellow": {
+"cat": "port",
+"ext": [
+1.2,
+1.2,
+4.1
+],
+"off": [
+0.0,
+0.0,
+3.1
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Buoy_Spar_BlackYellow.SM_CCPort_Buoy_Spar_BlackYellow": {
+"cat": "port",
+"ext": [
+0.45,
+0.45,
+4.65
+],
+"off": [
+0.0,
+0.0,
+3.15
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Buoy_Spar_Green.SM_CCPort_Buoy_Spar_Green": {
+"cat": "port",
+"ext": [
+0.45,
+0.45,
+4.38
+],
+"off": [
+0.0,
+0.0,
+2.88
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Buoy_Spar_Yellow.SM_CCPort_Buoy_Spar_Yellow": {
+"cat": "port",
+"ext": [
+0.45,
+0.45,
+4.03
+],
+"off": [
+0.0,
+0.0,
+2.52
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Buoy_Spar_YellowBlackYellow.SM_CCPort_Buoy_Spar_YellowBlackYellow": {
+"cat": "port",
+"ext": [
+0.45,
+0.45,
+4.65
+],
+"off": [
+0.0,
+0.0,
+3.15
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Buoy_Spherical_GreenRed.SM_CCPort_Buoy_Spherical_GreenRed": {
+"cat": "port",
+"ext": [
+1.0,
+1.0,
+2.12
+],
+"off": [
+0.0,
+0.0,
+1.72
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Buoy_Spherical_RedGreen.SM_CCPort_Buoy_Spherical_RedGreen": {
+"cat": "port",
+"ext": [
+1.0,
+1.0,
+2.15
+],
+"off": [
+0.0,
+0.0,
+1.75
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_CraneBulk.SM_CCPort_CraneBulk": {
+"cat": "port",
+"ext": [
+33.5,
+8.0,
+20.55
+],
+"off": [
+13.5,
+0.0,
+20.55
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_CraneBulk_y100_z51.SM_CCPort_CraneBulk_y100_z51": {
+"cat": "port",
+"ext": [
+33.5,
+8.0,
+10.44
+],
+"off": [
+13.5,
+0.0,
+10.44
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_CraneSTS.SM_CCPort_CraneSTS": {
+"cat": "port",
+"ext": [
+45.0,
+10.5,
+40.8
+],
+"off": [
+20.0,
+0.0,
+40.8
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_CraneSTS_y100_z107.SM_CCPort_CraneSTS_y100_z107": {
+"cat": "port",
+"ext": [
+45.0,
+10.5,
+43.66
+],
+"off": [
+20.0,
+0.0,
+43.66
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_CraneSTS_y100_z131.SM_CCPort_CraneSTS_y100_z131": {
+"cat": "port",
+"ext": [
+45.0,
+10.5,
+53.49
+],
+"off": [
+20.0,
+0.0,
+53.49
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_CraneSTS_y100_z150.SM_CCPort_CraneSTS_y100_z150": {
+"cat": "port",
+"ext": [
+45.0,
+10.5,
+61.24
+],
+"off": [
+20.0,
+0.0,
+61.24
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_CraneSTS_y100_z172.SM_CCPort_CraneSTS_y100_z172": {
+"cat": "port",
+"ext": [
+45.0,
+10.5,
+70.09
+],
+"off": [
+20.0,
+0.0,
+70.09
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_CraneSTS_y100_z39.SM_CCPort_CraneSTS_y100_z39": {
+"cat": "port",
+"ext": [
+45.0,
+10.5,
+15.83
+],
+"off": [
+20.0,
+0.0,
+15.83
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_CraneSTS_y100_z44.SM_CCPort_CraneSTS_y100_z44": {
+"cat": "port",
+"ext": [
+45.0,
+10.5,
+18.12
+],
+"off": [
+20.0,
+0.0,
+18.12
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_CraneSTS_y100_z54.SM_CCPort_CraneSTS_y100_z54": {
+"cat": "port",
+"ext": [
+45.0,
+10.5,
+22.2
+],
+"off": [
+20.0,
+0.0,
+22.2
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_CraneSTS_y100_z71.SM_CCPort_CraneSTS_y100_z71": {
+"cat": "port",
+"ext": [
+45.0,
+10.5,
+29.09
+],
+"off": [
+20.0,
+0.0,
+29.09
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_CraneSTS_y100_z76.SM_CCPort_CraneSTS_y100_z76": {
+"cat": "port",
+"ext": [
+45.0,
+10.5,
+31.13
+],
+"off": [
+20.0,
+0.0,
+31.13
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_CraneSTS_y100_z94.SM_CCPort_CraneSTS_y100_z94": {
+"cat": "port",
+"ext": [
+45.0,
+10.5,
+38.15
+],
+"off": [
+20.0,
+0.0,
+38.15
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_CraneYard.SM_CCPort_CraneYard": {
+"cat": "port",
+"ext": [
+18.0,
+10.5,
+12.6
+],
+"off": [
+0.0,
+0.0,
+12.6
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_CraneYard_y140_z140.SM_CCPort_CraneYard_y140_z140": {
+"cat": "port",
+"ext": [
+18.0,
+14.73,
+17.68
+],
+"off": [
+0.0,
+0.0,
+17.68
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_CraneYard_y140_z150.SM_CCPort_CraneYard_y140_z150": {
+"cat": "port",
+"ext": [
+18.0,
+14.73,
+18.91
+],
+"off": [
+0.0,
+0.0,
+18.91
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_CraneYard_y150_z150.SM_CCPort_CraneYard_y150_z150": {
+"cat": "port",
+"ext": [
+18.0,
+15.76,
+18.91
+],
+"off": [
+0.0,
+0.0,
+18.91
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_CraneYard_y150_z161.SM_CCPort_CraneYard_y150_z161": {
+"cat": "port",
+"ext": [
+18.0,
+15.76,
+20.24
+],
+"off": [
+0.0,
+0.0,
+20.24
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_CraneYard_y67_z67.SM_CCPort_CraneYard_y67_z67": {
+"cat": "port",
+"ext": [
+18.0,
+6.99,
+8.39
+],
+"off": [
+0.0,
+0.0,
+8.39
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_CraneYard_y94_z100.SM_CCPort_CraneYard_y94_z100": {
+"cat": "port",
+"ext": [
+18.0,
+9.82,
+12.6
+],
+"off": [
+0.0,
+0.0,
+12.6
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_CraneYard_y94_z107.SM_CCPort_CraneYard_y94_z107": {
+"cat": "port",
+"ext": [
+18.0,
+9.82,
+13.48
+],
+"off": [
+0.0,
+0.0,
+13.48
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_CraneYard_y94_z94.SM_CCPort_CraneYard_y94_z94": {
+"cat": "port",
+"ext": [
+18.0,
+9.82,
+11.78
+],
+"off": [
+0.0,
+0.0,
+11.78
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_LightPoint_Green.SM_CCPort_LightPoint_Green": {
+"cat": "port",
+"ext": [
+0.4,
+0.4,
+0.4
+],
+"off": [
+0.0,
+0.0,
+0.0
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_LightPoint_Red.SM_CCPort_LightPoint_Red": {
+"cat": "port",
+"ext": [
+0.4,
+0.4,
+0.4
+],
+"off": [
+0.0,
+0.0,
+0.0
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_LightPoint_White.SM_CCPort_LightPoint_White": {
+"cat": "port",
+"ext": [
+0.4,
+0.4,
+0.4
+],
+"off": [
+0.0,
+0.0,
+0.0
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_LightTower_BlackWhite.SM_CCPort_LightTower_BlackWhite": {
+"cat": "port",
+"ext": [
+1.2,
+1.2,
+5.25
+],
+"off": [
+0.0,
+0.0,
+4.75
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_LightTower_BlackWhite_y100_z197.SM_CCPort_LightTower_BlackWhite_y100_z197": {
+"cat": "port",
+"ext": [
+1.2,
+1.2,
+10.33
+],
+"off": [
+0.0,
+0.0,
+9.34
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_LightTower_Green.SM_CCPort_LightTower_Green": {
+"cat": "port",
+"ext": [
+1.2,
+1.2,
+5.25
+],
+"off": [
+0.0,
+0.0,
+4.75
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_LightTower_GreenWhite.SM_CCPort_LightTower_GreenWhite": {
+"cat": "port",
+"ext": [
+1.2,
+1.2,
+5.25
+],
+"off": [
+0.0,
+0.0,
+4.75
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_LightTower_GreenWhite_y100_z123.SM_CCPort_LightTower_GreenWhite_y100_z123": {
+"cat": "port",
+"ext": [
+1.2,
+1.2,
+6.43
+],
+"off": [
+0.0,
+0.0,
+5.82
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_LightTower_GreenWhite_y100_z197.SM_CCPort_LightTower_GreenWhite_y100_z197": {
+"cat": "port",
+"ext": [
+1.2,
+1.2,
+10.33
+],
+"off": [
+0.0,
+0.0,
+9.34
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_LightTower_Green_y100_z150.SM_CCPort_LightTower_Green_y100_z150": {
+"cat": "port",
+"ext": [
+1.2,
+1.2,
+7.88
+],
+"off": [
+0.0,
+0.0,
+7.13
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_LightTower_Red.SM_CCPort_LightTower_Red": {
+"cat": "port",
+"ext": [
+1.2,
+1.2,
+5.25
+],
+"off": [
+0.0,
+0.0,
+4.75
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_LightTower_RedWhite.SM_CCPort_LightTower_RedWhite": {
+"cat": "port",
+"ext": [
+1.2,
+1.2,
+5.25
+],
+"off": [
+0.0,
+0.0,
+4.75
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_LightTower_RedWhite_y100_z123.SM_CCPort_LightTower_RedWhite_y100_z123": {
+"cat": "port",
+"ext": [
+1.2,
+1.2,
+6.43
+],
+"off": [
+0.0,
+0.0,
+5.82
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_LightTower_RedWhite_y100_z197.SM_CCPort_LightTower_RedWhite_y100_z197": {
+"cat": "port",
+"ext": [
+1.2,
+1.2,
+10.33
+],
+"off": [
+0.0,
+0.0,
+9.34
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_LightTower_Red_y100_z150.SM_CCPort_LightTower_Red_y100_z150": {
+"cat": "port",
+"ext": [
+1.2,
+1.2,
+7.88
+],
+"off": [
+0.0,
+0.0,
+7.13
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_LightTower_Red_y100_z197.SM_CCPort_LightTower_Red_y100_z197": {
+"cat": "port",
+"ext": [
+1.2,
+1.2,
+10.33
+],
+"off": [
+0.0,
+0.0,
+9.34
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_LightTower_White.SM_CCPort_LightTower_White": {
+"cat": "port",
+"ext": [
+1.2,
+1.2,
+5.25
+],
+"off": [
+0.0,
+0.0,
+4.75
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_LightTower_White_y100_z82.SM_CCPort_LightTower_White_y100_z82": {
+"cat": "port",
+"ext": [
+1.2,
+1.2,
+4.28
+],
+"off": [
+0.0,
+0.0,
+3.88
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Stack06_0.SM_CCPort_Stack06_0": {
+"cat": "port",
+"ext": [
+24.95,
+8.05,
+6.45
+],
+"off": [
+0.0,
+0.0,
+6.47
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Stack06_1.SM_CCPort_Stack06_1": {
+"cat": "port",
+"ext": [
+24.95,
+8.05,
+6.45
+],
+"off": [
+0.0,
+0.0,
+6.47
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Stack06_2.SM_CCPort_Stack06_2": {
+"cat": "port",
+"ext": [
+24.95,
+8.05,
+6.45
+],
+"off": [
+0.0,
+0.0,
+6.47
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Stack06_3.SM_CCPort_Stack06_3": {
+"cat": "port",
+"ext": [
+24.95,
+8.05,
+6.45
+],
+"off": [
+0.0,
+0.0,
+6.47
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Stack10_0.SM_CCPort_Stack10_0": {
+"cat": "port",
+"ext": [
+24.95,
+13.53,
+6.45
+],
+"off": [
+0.0,
+0.0,
+6.47
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Stack10_1.SM_CCPort_Stack10_1": {
+"cat": "port",
+"ext": [
+24.95,
+13.53,
+6.45
+],
+"off": [
+0.0,
+0.0,
+6.47
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Stack10_2.SM_CCPort_Stack10_2": {
+"cat": "port",
+"ext": [
+24.95,
+13.53,
+6.45
+],
+"off": [
+0.0,
+0.0,
+6.47
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Stack10_3.SM_CCPort_Stack10_3": {
+"cat": "port",
+"ext": [
+24.95,
+13.53,
+6.45
+],
+"off": [
+0.0,
+0.0,
+6.47
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Stack12_0.SM_CCPort_Stack12_0": {
+"cat": "port",
+"ext": [
+24.95,
+16.27,
+6.45
+],
+"off": [
+0.0,
+0.0,
+6.47
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Stack12_1.SM_CCPort_Stack12_1": {
+"cat": "port",
+"ext": [
+24.95,
+16.27,
+6.45
+],
+"off": [
+0.0,
+0.0,
+6.47
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Stack12_2.SM_CCPort_Stack12_2": {
+"cat": "port",
+"ext": [
+24.95,
+16.27,
+6.45
+],
+"off": [
+0.0,
+0.0,
+6.47
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Stack12_3.SM_CCPort_Stack12_3": {
+"cat": "port",
+"ext": [
+24.95,
+16.27,
+6.45
+],
+"off": [
+0.0,
+0.0,
+6.47
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank.SM_CCPort_Tank": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.53
+],
+"off": [
+0.0,
+-0.01,
+0.53
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z10.SM_CCPort_Tank_y100_z10": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.05
+],
+"off": [
+0.0,
+-0.01,
+0.05
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z107.SM_CCPort_Tank_y100_z107": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.57
+],
+"off": [
+0.0,
+-0.01,
+0.56
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z11.SM_CCPort_Tank_y100_z11": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.06
+],
+"off": [
+0.0,
+-0.01,
+0.06
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z114.SM_CCPort_Tank_y100_z114": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.61
+],
+"off": [
+0.0,
+-0.01,
+0.6
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z12.SM_CCPort_Tank_y100_z12": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.07
+],
+"off": [
+0.0,
+-0.01,
+0.06
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z123.SM_CCPort_Tank_y100_z123": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.65
+],
+"off": [
+0.0,
+-0.01,
+0.65
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z13.SM_CCPort_Tank_y100_z13": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.07
+],
+"off": [
+0.0,
+-0.01,
+0.07
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z131.SM_CCPort_Tank_y100_z131": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.7
+],
+"off": [
+0.0,
+-0.01,
+0.69
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z14.SM_CCPort_Tank_y100_z14": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.08
+],
+"off": [
+0.0,
+-0.01,
+0.07
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z140.SM_CCPort_Tank_y100_z140": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.75
+],
+"off": [
+0.0,
+-0.01,
+0.74
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z15.SM_CCPort_Tank_y100_z15": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.08
+],
+"off": [
+0.0,
+-0.01,
+0.08
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z150.SM_CCPort_Tank_y100_z150": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.8
+],
+"off": [
+0.0,
+-0.01,
+0.79
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z16.SM_CCPort_Tank_y100_z16": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.09
+],
+"off": [
+0.0,
+-0.01,
+0.08
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z161.SM_CCPort_Tank_y100_z161": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.86
+],
+"off": [
+0.0,
+-0.01,
+0.85
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z17.SM_CCPort_Tank_y100_z17": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.09
+],
+"off": [
+0.0,
+-0.01,
+0.09
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z172.SM_CCPort_Tank_y100_z172": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.91
+],
+"off": [
+0.0,
+-0.01,
+0.91
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z18.SM_CCPort_Tank_y100_z18": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.1
+],
+"off": [
+0.0,
+-0.01,
+0.1
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z184.SM_CCPort_Tank_y100_z184": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.98
+],
+"off": [
+0.0,
+-0.01,
+0.97
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z197.SM_CCPort_Tank_y100_z197": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+1.05
+],
+"off": [
+0.0,
+-0.01,
+1.04
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z20.SM_CCPort_Tank_y100_z20": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.1
+],
+"off": [
+0.0,
+-0.01,
+0.1
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z21.SM_CCPort_Tank_y100_z21": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.11
+],
+"off": [
+0.0,
+-0.01,
+0.11
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z210.SM_CCPort_Tank_y100_z210": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+1.12
+],
+"off": [
+0.0,
+-0.01,
+1.11
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z225.SM_CCPort_Tank_y100_z225": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+1.2
+],
+"off": [
+0.0,
+-0.01,
+1.19
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z23.SM_CCPort_Tank_y100_z23": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.12
+],
+"off": [
+0.0,
+-0.01,
+0.12
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z24.SM_CCPort_Tank_y100_z24": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.13
+],
+"off": [
+0.0,
+-0.01,
+0.13
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z241.SM_CCPort_Tank_y100_z241": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+1.28
+],
+"off": [
+0.0,
+-0.01,
+1.27
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z258.SM_CCPort_Tank_y100_z258": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+1.37
+],
+"off": [
+0.0,
+-0.01,
+1.36
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z26.SM_CCPort_Tank_y100_z26": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.14
+],
+"off": [
+0.0,
+-0.01,
+0.14
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z276.SM_CCPort_Tank_y100_z276": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+1.47
+],
+"off": [
+0.0,
+-0.01,
+1.46
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z28.SM_CCPort_Tank_y100_z28": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.15
+],
+"off": [
+0.0,
+-0.01,
+0.15
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z295.SM_CCPort_Tank_y100_z295": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+1.57
+],
+"off": [
+0.0,
+-0.01,
+1.56
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z3.SM_CCPort_Tank_y100_z3": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.01
+],
+"off": [
+0.0,
+-0.01,
+0.01
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z30.SM_CCPort_Tank_y100_z30": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.16
+],
+"off": [
+0.0,
+-0.01,
+0.16
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z316.SM_CCPort_Tank_y100_z316": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+1.68
+],
+"off": [
+0.0,
+-0.01,
+1.67
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z32.SM_CCPort_Tank_y100_z32": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.17
+],
+"off": [
+0.0,
+-0.01,
+0.17
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z338.SM_CCPort_Tank_y100_z338": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+1.8
+],
+"off": [
+0.0,
+-0.01,
+1.78
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z34.SM_CCPort_Tank_y100_z34": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.18
+],
+"off": [
+0.0,
+-0.01,
+0.18
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z36.SM_CCPort_Tank_y100_z36": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.19
+],
+"off": [
+0.0,
+-0.01,
+0.19
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z362.SM_CCPort_Tank_y100_z362": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+1.93
+],
+"off": [
+0.0,
+-0.01,
+1.91
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z387.SM_CCPort_Tank_y100_z387": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+2.06
+],
+"off": [
+0.0,
+-0.01,
+2.04
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z39.SM_CCPort_Tank_y100_z39": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.21
+],
+"off": [
+0.0,
+-0.01,
+0.2
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z414.SM_CCPort_Tank_y100_z414": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+2.21
+],
+"off": [
+0.0,
+-0.01,
+2.18
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z42.SM_CCPort_Tank_y100_z42": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.22
+],
+"off": [
+0.0,
+-0.01,
+0.22
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z44.SM_CCPort_Tank_y100_z44": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.24
+],
+"off": [
+0.0,
+-0.01,
+0.23
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z48.SM_CCPort_Tank_y100_z48": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.25
+],
+"off": [
+0.0,
+-0.01,
+0.25
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z5.SM_CCPort_Tank_y100_z5": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.03
+],
+"off": [
+0.0,
+-0.01,
+0.03
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z507.SM_CCPort_Tank_y100_z507": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+2.7
+],
+"off": [
+0.0,
+-0.01,
+2.68
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z51.SM_CCPort_Tank_y100_z51": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.27
+],
+"off": [
+0.0,
+-0.01,
+0.27
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z54.SM_CCPort_Tank_y100_z54": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.29
+],
+"off": [
+0.0,
+-0.01,
+0.29
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z543.SM_CCPort_Tank_y100_z543": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+2.89
+],
+"off": [
+0.0,
+-0.01,
+2.86
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z58.SM_CCPort_Tank_y100_z58": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.31
+],
+"off": [
+0.0,
+-0.01,
+0.31
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z581.SM_CCPort_Tank_y100_z581": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+3.09
+],
+"off": [
+0.0,
+-0.01,
+3.06
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z6.SM_CCPort_Tank_y100_z6": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.03
+],
+"off": [
+0.0,
+-0.01,
+0.03
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z62.SM_CCPort_Tank_y100_z62": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.33
+],
+"off": [
+0.0,
+-0.01,
+0.33
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z67.SM_CCPort_Tank_y100_z67": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.35
+],
+"off": [
+0.0,
+-0.01,
+0.35
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z7.SM_CCPort_Tank_y100_z7": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.04
+],
+"off": [
+0.0,
+-0.01,
+0.04
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z71.SM_CCPort_Tank_y100_z71": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.38
+],
+"off": [
+0.0,
+-0.01,
+0.38
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z76.SM_CCPort_Tank_y100_z76": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.41
+],
+"off": [
+0.0,
+-0.01,
+0.4
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z8.SM_CCPort_Tank_y100_z8": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.04
+],
+"off": [
+0.0,
+-0.01,
+0.04
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z82.SM_CCPort_Tank_y100_z82": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.43
+],
+"off": [
+0.0,
+-0.01,
+0.43
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z87.SM_CCPort_Tank_y100_z87": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.46
+],
+"off": [
+0.0,
+-0.01,
+0.46
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z9.SM_CCPort_Tank_y100_z9": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.05
+],
+"off": [
+0.0,
+-0.01,
+0.05
+]
+},
+"/Game/CoupledCarla/Port/SM_CCPort_Tank_y100_z94.SM_CCPort_Tank_y100_z94": {
+"cat": "port",
+"ext": [
+0.52,
+0.51,
+0.5
+],
+"off": [
+0.0,
+-0.01,
+0.49
+]
 }
 },
 "server": "1.0-38b72cc52"
