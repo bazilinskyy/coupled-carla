@@ -285,6 +285,17 @@ in steps of 7 % (125 meshes from 34). `scenery.place_port_objects` puts them in 
 light towers on AHN's ground (else a quay 3 m over the water), lights at their heights; compass bearings turned into
 the map's frame. Hoek van Holland: 22 buoys, 598 tanks (Europoort), 64 cranes, 69 stack segments, 39 light parts.
 
+Far ring (2026-12-04): carla-digitaltwins' `tools/far_ring.py` built the land to the horizon around the map's 3 km of
+port scenery (lin4080, 457 s: 50 meshes, 965,632 triangles, 31,734 3DBAG buildings, 14 textures, ~157 MB on the
+GPU), baked with `ue/bake_far_ring.py --assets-only` as `/Game/Carla/Static/<Semantic>/FarRing/HoekVanHolland` and
+`/Game/CoupledCarla/FarRing/HoekVanHolland` (lin5080, 88 s), copied to win5090's content; `coupledcarla/farring.py`
+spawns it instead of the grey slab. A package needs both folders cooked.
+
+The traffic clip rendered with the seam blend, the rock flanks, the port objects and the ring (win5090, 2026-12-04
+15:57-16:47; trial 2956 s against 2642 s, +12 %; 24,812 meshes loaded around the cameras in 15 s; QA 0 blocking)
+shows a skyline to the horizon and the Europoort tanks across the channel; the rocks are too far from its cameras to
+make out one by one.
+
 ## Open questions (for Shadab and Pavlo)
 
 - Pipeline: the city twin has no water step (checked 2026-12-03: AHN's water cells are filled from their neighbours);

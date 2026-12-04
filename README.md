@@ -2783,7 +2783,8 @@ that builds the scenery (`python -m coupledcarla.mapbuild <place> --scenery`); w
 carrying the river on past the edge. The breakwaters and groynes get rubble flanks of CARLA's rocks, and the tile's
 port objects stand in the map too: buoys, storage tanks, cranes, container stacks and light towers, from
 [`tools/port_mesh.py`](tools/port_mesh.py) imported with [`tools/ue_port_assets.py`](tools/ue_port_assets.py) as
-`/Game/CoupledCarla/Port` (`map.scenery.port_rocks: false` or `port_objects: false` leave them out).
+`/Game/CoupledCarla/Port` (`map.scenery.port_rocks: false` or `port_objects: false` leave them out). Beyond the 3 km
+of port scenery, carla-digitaltwins' far ring (`coupledcarla/farring.py`) carries the land on to the horizon.
 
 The port's objects come into one catalogue ([`tools/port_objects.py`](tools/port_objects.py)): in the Maasmond 27
 fairway buoys and 30 fixed lights from Rijkswaterstaat (shape, colours, topmark, light and its rhythm), 831 storage
