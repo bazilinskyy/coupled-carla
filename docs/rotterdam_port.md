@@ -205,10 +205,31 @@ moored ones every few minutes), so a ship needs 3 fixes in the window, a gap of 
 (straight chords through longer gaps cut across quays), and fixes without navigable water within 30 m (the water
 layer) are dropped. 08:00-09:00 UTC on 3 December: 32 moving ships in the tile (`docs/img/ais_replay.png`). The looks
 come from the AIS type and length; there is no small tanker or bulker mesh yet (a 135 m tanker looks like the feeder).
-`tools/ais_stats.py` counts gate crossings (Nieuwe Waterweg at Hoek van Holland; Calandkanaal mouth): in the first 28
-hours 55 in, 52 out, about two an hour each way, outbound in the north half and inbound in the south half (keep
-right), feeders 7.8 kn in and 10 kn out (median). Next: a replay clip on win5090; the traffic generator from the
-week's statistics after 9 December.
+`tools/ais_stats.py` counts gate crossings (Nieuwe Waterweg at Hoek van Holland; Calandkanaal mouth). With the water
+layer it joins a ship's track pieces across feed gaps where the chord stays on navigable water (`ais_tracks.join_pieces`),
+which doubled the count: the first 38 hours (to 4 December 05:00 UTC) give 140 in and 143 out by 201 ships, about
+3.7 an hour each way, outbound in the north half and inbound in the south half (keep right), feeders 8.5 kn in and
+10 kn out (median). The replay clip was rendered on win5090 on 3 December (main 3deba58).
+
+## Ships: generated traffic (2026-12-04)
+
+`tools/ais_traffic.py fit` makes the traffic model at a gate (`ais/traffic_nieuwe_waterweg.json`, out of git): per
+direction the crossings per hour of day over the hours the recording covers (shrunk towards the overall rate as if
+2 more hours had been seen), and every crossing's look, speed at the gate and path (simplified to 15 m, with the
+crossing point kept). `tools/ais_traffic.py fleet` draws a fleet for an hour, length and seed: arrivals at the gate
+as a thinned Poisson process at least 120 s apart; each takes a random real crossing of its direction (bootstrap:
+look, speed and path together); the path is clipped to the map's box and sailed once by the hull's MMG model, which
+drops paths the hull cannot follow (more than max(40 m, half a length) off) and times the ship from the run; ships
+already under way start with `advance_s`; all are removed at the end. On 38 hours: 136 inbound and 139 outbound
+paths; 40 drawn fleets for the station map (230 ships) all reach their ends, at most 63 m off the path (median 15 m),
+at the gate within a second of the drawn time; figure `docs/img/ais_traffic.png` (hourly rates and headways against
+the recording, the paths).
+
+Learned on the way (both fixed in `coupledcarla/shipmodel.py`): the tug spun on the spot under the autopilot: at
+C_b B/L 0.21 it lies beyond Kijima's fitted range (to about 0.16), where N'_rr turns positive and the rudder's inflow
+terms collapse; `estimate_hull` now takes C_b B/L at most 0.16 (tug tactical diameter 1.8 lengths). And every hull
+circled a waypoint that lay inside its turning circle (a 60 deg bend at 8 kn); the autopilot now also takes a
+waypoint once past it. Next: refit on the full week after 9 December; a clip of generated traffic.
 
 ## Open questions (for Shadab and Pavlo)
 

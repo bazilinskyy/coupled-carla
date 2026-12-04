@@ -250,6 +250,9 @@ KVLCC2_L7 = replace(KVLCC2.scaled(45.7, w_p0=0.40), name="KVLCC2_L7", lpp=7.00, 
 NU_SEA = 1.19e-6          # kinematic viscosity of sea water, 15 deg C (ITTC)
 
 
+CBBL_MAX = 0.16     # C_b B / L in estimate_hull's formulas is limited to the range they were fitted on (the tug: 0.21)
+
+
 def estimate_hull(name, lpp, beam, draught, cb, service_speed_kn, d_prop, a_rudder, h_rudder=None, x_g=0.0,
                   depth=None, windage=None, rudder_rate_deg=2.32, source=""):
     """A hull for which no captive or free-running tests are published: its MMG coefficients estimated from its
@@ -275,7 +278,7 @@ def estimate_hull(name, lpp, beam, draught, cb, service_speed_kn, d_prop, a_rudd
     L, B, d = float(lpp), float(beam), float(draught)
     vol = cb * L * B * d
     k = 2.0 * d / L
-    cbbl = cb * B / L
+    cbbl = min(cb * B / L, CBBL_MAX)    # Kijima's fitted range: beyond it N'_rr turns positive and the hull spins
     m = 2.0 * vol / (L * L * d)                                    # m' = m / (1/2 rho L^2 d)
     # added masses (Brix; Clarke): their primes over 1/2 rho L^3 (L^5 for N_rdot), MMG's over 1/2 rho L^2 d
     mx = m / (math.pi * math.sqrt(L ** 3 / vol) - 14.0)
@@ -338,7 +341,8 @@ KCS = estimate_hull(
 # Generic ships of the kinds that use a waterway like the Nieuwe Waterweg, estimated (estimate_hull) from typical
 # particulars (not particular ships); their windage from the hull above the water plus the superstructure's
 # outline. Twin-screw ships (the ferry, the cruise ship) and the tug's azimuth thrusters are treated as one screw and
-# one rudder of the same total area, and the tug (L/B 2.4) lies outside the range Kijima's formulas were fitted to:
+# one rudder of the same total area, and the tug (L/B 2.4, C_b B/L 0.21) lies outside the range Kijima's formulas
+# were fitted to (estimate_hull takes C_b B/L at most CBBL_MAX: without that the tug spun under the autopilot):
 # read their handling as roughly right.
 def _generic(name, lpp, beam, draught, cb, kn, d_prop, a_rudder, depth, house_h, house_share, house_w, kind, s_l,
              loa, note):
@@ -705,7 +709,8 @@ def wrap(a):
 class Autopilot:
     """Heading autopilot (PD on the heading error, rudder limited), optionally following waypoints [(x, y)] in the
     earth frame: it steers for the next waypoint and takes the one after once within `reach_m` of it (default one
-    ship length). gains: rudder (rad) per rad of heading error and per rad/s of yaw rate; the integral term (per
+    ship length) or past it (across the line square to the leg through it: a waypoint inside the turning circle
+    would otherwise be circled for ever). gains: rudder (rad) per rad of heading error and per rad/s of yaw rate; the integral term (per
     rad s of error, only while the error is small) trims out a steady wind moment."""
     heading: float = 0.0
     kp: float = 2.0
@@ -717,6 +722,7 @@ class Autopilot:
     waypoints: list = field(default_factory=list)
     reach_m: float = 0.0
     index: int = 0
+    origin: tuple = None     # where the first leg starts: the ship's position at the first call
 
     @property
     def done(self):
@@ -724,9 +730,12 @@ class Autopilot:
 
     def rudder(self, ship, dt):
         if self.waypoints and self.index < len(self.waypoints):
+            if self.origin is None:
+                self.origin = (ship.x, ship.y)
             wx, wy = self.waypoints[self.index]
+            px, py = self.waypoints[self.index - 1] if self.index else self.origin
             reach = self.reach_m or ship.hull.lpp
-            if math.hypot(wx - ship.x, wy - ship.y) < reach:
+            if math.hypot(wx - ship.x, wy - ship.y) < reach or (ship.x - wx) * (wx - px) + (ship.y - wy) * (wy - py) > 0:
                 self.index += 1
             if self.index < len(self.waypoints):
                 wx, wy = self.waypoints[self.index]

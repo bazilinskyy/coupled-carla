@@ -2562,9 +2562,13 @@ sails a tanker and a container ship past Hoek van Holland on the Nieuwe Waterweg
   Five generic ships of a waterway like the Nieuwe Waterweg are presets too (estimated from typical particulars, not
   particular ships; 2026-12-02): `ropax` (a North Sea ro-ro passenger ferry, 230 m), `barge` (a CEMT class Va inland
   motor cargo vessel, 110 x 11.45 m), `tug` (a harbour tug, 32 m), `feeder` (a container feeder, 150 m, three tiers)
-  and `cruise` (a cruise ship, 290 m). They hold their speed and answer the rudder, but on tight bends the barge,
-  the cruise ship and the tug turn about twice as wide as real ones (tactical diameter 8, 8 and 4.6 lengths: the
-  estimate makes full shallow hulls too steady, and a real tug steers with azimuth thrusters, which the model lacks).
+  and `cruise` (a cruise ship, 290 m). They hold their speed and answer the rudder, but on tight bends the barge and
+  the cruise ship turn about twice as wide as real ones (tactical diameter 8 lengths: the estimate makes full shallow
+  hulls too steady). The tug (L/B 2.4, C_b B/L 0.21) lies beyond the range Kijima's formulas were fitted on (C_b B/L
+  up to about 0.16): there its yaw damping turned destabilising and the rudder lost its grip, so under the autopilot
+  it spun on the spot; the estimate now takes C_b B/L at most 0.16 (2026-12-04), which gives the tug a tactical
+  diameter of 1.8 lengths, about a harbour tug's. The autopilot also takes a waypoint once the ship is past it, not
+  only within reach, so a bend tighter than the ship's turning circle no longer makes it circle the waypoint.
   A sixth, `tanker` (a product / chemical tanker, 142 m, 2026-12-03), came from the AIS recording, where tankers of
   about 135 m are the second most common ships after cargo ships; its tactical diameter is 3.4 lengths.
   All five sail in the clip *Five kinds of ship pass Hoek van Holland* (`experiments/hoek_van_holland_fleet.yaml`,
@@ -2691,18 +2695,44 @@ python tools/ais_tracks.py ais/hoek_van_holland --start 2026-12-03T08:00:00Z --m
 
 **Traffic statistics.** [`tools/ais_stats.py`](tools/ais_stats.py) counts the ships crossing a gate line across the
 channel and gives, per direction, crossings per hour of day, the looks and lengths, speeds, where in the channel they
-cross and the time between ships: the input for generated traffic. From the first 28 hours (2 December 15:00 to
-3 December 18:50 UTC) at Hoek van Holland: 55 ships in and 52 out, about two an hour each way; outbound ships keep to
-the north half of the channel (330-490 m from the north bank), inbound ones to the south half (460-590 m), the
-boatmen's launches along the north bank; feeders at a median 7.8 kn in and 10 kn out with the ebb. The thinned feed
-can miss a ship that passes the gate in a gap, so counts are a lower bound. The week's statistics follow after
-9 December.
+cross and the time between ships: the input for generated traffic. With the water layer, a ship's track pieces are
+joined again across a feed gap where the straight line between them stays on navigable water, so a ship that passes
+the gate inside a gap is counted too (without it, the first day's count was half as high). From the first 38 hours
+(2 December 15:00 to 4 December 05:00 UTC) at Hoek van Holland: 140 crossings in and 143 out by 201 ships, about
+3.7 an hour each way; outbound ships keep to the north half of the channel (345-500 m from the north bank),
+inbound ones to the south half (500-610 m), the boatmen's launches along the north bank; feeders at a median
+8.5 kn in and 10 kn out with the ebb. The thinned feed can still miss a ship, so counts are a lower bound. The
+week's statistics follow after 9 December.
 
 [![Ships crossing the Nieuwe Waterweg at Hoek van Holland: crossings by hour, where in the channel they cross, and speeds by look](docs/img/ais_stats.png)](https://htmlpreview.github.io/?https://github.com/bazilinskyy/coupled-carla/blob/main/docs/img/ais_stats.html)
 
 ```bash
 python tools/ais_stats.py ais/hoek_van_holland --gate nieuwe_waterweg --from 2026-12-02T15:00:00Z --to 2026-12-09T14:41:47Z \
     --water ~/port-twin/maasmond/water_5m.npz --out ais/stats_nieuwe_waterweg.json --figure docs/img/ais_stats
+```
+
+**Generated traffic.** [`tools/ais_traffic.py`](tools/ais_traffic.py) fits a traffic model at the gate and draws
+fleets from it for any hour, length and seed, sailed by the MMG model rather than replayed (as in AIS-based port
+traffic simulation, Xiao, van Gelder & Ligteringen 2015). Ships arrive at the gate as a Poisson process per
+direction whose rate follows the hour of day, at least two minutes apart; each arrival takes a real crossing of the
+same direction at random, with its look, its speed at the gate and its path through the area, so looks, speeds,
+lanes and the routes into the harbours keep their real shares and belong together (a tug keeps a tug's path). The
+paths are clipped to the map's box and sailed once by the hull's MMG model: a path the hull cannot follow is left
+out, and each ship is timed from that run so it passes the gate when drawn, with ships already under way at the
+start set ahead (`advance_s`). Across 40 drawn fleets (230 ships) every ship reached the end of its route, at most
+63 m off its path (median 15 m), and passed the gate within a second of its drawn time. The figure checks the model
+against the recording: crossings per hour of day and the time between ships. Like the replays, the model and the
+fleets stay out of git ([`experiments/hoek_van_holland_traffic.yaml`](experiments/hoek_van_holland_traffic.yaml)
+reads one through `ships.fleet_file`). Drafted on 38 hours; it is fitted again on the full week after 9 December.
+
+[![Generated ship traffic against the AIS recording: crossings per hour of day, minutes between ships and the paths the generator draws from](docs/img/ais_traffic.png)](https://htmlpreview.github.io/?https://github.com/bazilinskyy/coupled-carla/blob/main/docs/img/ais_traffic.html)
+
+```bash
+python tools/ais_traffic.py fit ais/hoek_van_holland --gate nieuwe_waterweg --from 2026-12-02T15:00:00Z \
+    --to 2026-12-09T14:41:47Z --water ~/port-twin/maasmond/water_5m.npz --out ais/traffic_nieuwe_waterweg.json \
+    --figure docs/img/ais_traffic
+python tools/ais_traffic.py fleet ais/traffic_nieuwe_waterweg.json --hour 13 --minutes 10 --seed 1 \
+    --bbox 51.96921 4.11479 51.98179 4.13521 --out ais/hoek_van_holland_traffic.yaml
 ```
 
 ### A twin of the port of Rotterdam (planning)
