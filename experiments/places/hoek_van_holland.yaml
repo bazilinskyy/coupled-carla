@@ -24,6 +24,10 @@ map:
   - 51.98179
   - 4.13521
   lefthand: false
+  # the port twin tile (tools/port_tile_data.py + tools/port_water.py, out of git): its water and land around the map
+  # and the breakwaters, groynes and piers (coupledcarla/porttile.py)
+  scenery:
+    port_tile: ~/port-twin/maasmond
 traffic:
   cars_per_hour: 900
   bikes_per_hour: auto

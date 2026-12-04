@@ -1,0 +1,115 @@
+"""A port twin tile's water, land and harbour structures for a generated map's scenery (coupledcarla/porttile.py;
+no CARLA)."""
+import json
+import math
+
+import numpy as np
+import pytest
+from shapely.geometry import LineString, Polygon
+
+from coupledcarla import porttile as pt
+
+
+def test_squares_split_along_a_bank_down_to_the_minimum():
+    bank = 37.0                                                   # water south of y = 37
+
+    def classify(x, y, T):
+        lo, hi = y - T / 2, y + T / 2
+        return "water" if hi <= bank else "land" if lo >= bank else "mixed"
+    sq = pt.squares(0.0, 0.0, 320.0, classify, 20.0)
+    assert sum(T * T for *_, T, _ in sq) == pytest.approx(320.0 ** 2)          # covered once, no overlap
+    assert min(T for *_, T, _ in sq) == 20.0 and max(T for *_, T, _ in sq) == 160.0
+    for x, y, T, k in sq:
+        if T > 20.0:
+            assert k == classify(x, y, T)                        # whole squares are pure
+    mixed = [s for s in sq if s[2] == 20.0 and classify(*s[:3]) == "mixed"]
+    assert mixed and all(k == "land" for *_, k in mixed)        # a strip at the minimum stays dry (a dam)
+    assert pt.squares(0.0, 0.0, 320.0, lambda x, y, T: None, 20.0) == []
+
+
+def test_structure_rects_follow_a_bent_dam_and_blocks_cover_it():
+    dam = LineString([(0, 0), (1000, 0), (1700, 700)]).buffer(10, cap_style=2, join_style=2)
+    rects = pt.structure_rects(dam)
+    assert len(rects) >= 2
+    covered = sum(L * W for _, _, L, W, _ in rects)
+    assert covered == pytest.approx(dam.area, rel=0.25)
+    assert all(W < 40 for *_, W, _ in rects)
+    for r in rects:
+        blocks = pt.block_row(r)
+        e = blocks[0][2]
+        assert e == pytest.approx(min(r[3], 40.0)) and len(blocks) * e >= r[2] - 1e-6
+    wide = pt.block_row((0.0, 0.0, 100.0, 90.0, 0.0))            # wider than 40 m: three rows of 30 m
+    assert {round(b[2], 6) for b in wide} == {30.0} and len(wide) == 3 * 4
+
+
+def make_tile(tmp_path):
+    """A 2 x 2 km tile in RD New: water south of RD y = 445000 + 1000, land 2 m NAP north, a breakwater in the
+    water (AHN-measured at 5 m), a pier (OSM line) and the same pier mapped by BGT as an area."""
+    n, cell, x0, y1 = 400, 5.0, 60000.0, 447000.0
+    water = np.zeros((n, n), bool)
+    water[200:, :] = True                                      # rows from the north: the south half is water
+    height = np.where(water, -12.0, 2.0).astype("float32")
+    source = np.where(water, 2, 1).astype("uint8")
+    height[300:304, 100:300] = 5.0                              # a dam in the water, AHN-measured
+    source[300:304, 100:300] = 1
+    np.savez(tmp_path / "water_5m.npz", height=height, source=source, water=water, navigable=water,
+             x0=x0, y1=y1, cell=cell)
+    from pyproj import Transformer
+    to_ll = Transformer.from_crs("EPSG:28992", "EPSG:4326", always_xy=True).transform
+
+    def ll(X, Y):
+        return list(to_ll(X, Y))
+    dam = [ll(60500, 445495), ll(61500, 445495), ll(61500, 445480), ll(60500, 445480), ll(60500, 445495)]
+    pier = [ll(61800, 446000), ll(61800, 445900)]
+    pier_bgt = [ll(61798, 446000), ll(61802, 446000), ll(61802, 445900), ll(61798, 445900), ll(61798, 446000)]
+    (tmp_path / "osm_port.geojson").write_text(json.dumps({"features": [
+        {"properties": {"man_made": "breakwater", "name": "Dam"}, "geometry": {"type": "Polygon", "coordinates": [dam]}},
+        {"properties": {"man_made": "pier"}, "geometry": {"type": "LineString", "coordinates": pier}}]}))
+    (tmp_path / "bgt_kunstwerkdeel_vlak.geojson").write_text(json.dumps({"features": [
+        {"properties": {"type": "steiger"}, "geometry": {"type": "Polygon", "coordinates": [pier_bgt]}}]}))
+    # a stand-in map frame: CARLA x = RD X - 61000, y = -(RD Y - 446000) (y south, as CARLA)
+    rd_from_ll = Transformer.from_crs("EPSG:4326", "EPSG:28992", always_xy=True).transform
+
+    def to_latlon(x, y):
+        lon, lat = to_ll(x + 61000.0, 446000.0 - y)
+        return lat, lon
+
+    def to_carla(lat, lon):
+        X, Y = rd_from_ll(lon, lat)
+        return X - 61000.0, 446000.0 - Y
+    return pt.PortTile(tmp_path).bind(to_latlon, (-900, -900, 900, 900)), to_carla
+
+
+def test_tile_classifies_squares_and_finds_the_land_height(tmp_path):
+    tile, _ = make_tile(tmp_path)
+    assert tile.classify(0.0, 500.0, 100.0) == "water"           # RD Y 445500: south half
+    assert tile.classify(0.0, -500.0, 100.0) == "land"
+    assert tile.classify(0.0, 0.0, 100.0) == "mixed"             # on the bank (RD Y 446000)
+    assert tile.classify(5000.0, 0.0, 100.0) is None             # off the tile
+    assert tile.land_height(0.0, -500.0) == pytest.approx(2.0)
+    assert tile.land_height(0.0, 300.0) is None                  # no AHN on the water
+    sq = pt.squares(0.0, 0.0, 320.0, tile.classify, 20.0)
+    assert {k for *_, k in sq} == {"water", "land"}
+
+
+def test_tile_structures_with_crests_and_no_duplicate_pier(tmp_path):
+    tile, to_carla = make_tile(tmp_path)
+    st = tile.structures(to_carla, (-900, -900, 900, 900))
+    kinds = sorted(s["kind"] for s in st)
+    assert kinds == ["breakwater", "pier"]                       # the OSM pier line is the BGT jetty: left out
+    dam = next(s for s in st if s["kind"] == "breakwater")
+    assert dam["name"] == "Dam" and dam["poly"].area == pytest.approx(1000 * 15, rel=0.05)
+    assert tile.crest(dam["poly"], 0.0) == pytest.approx(5.0)    # AHN measured it
+    pier = next(s for s in st if s["kind"] == "pier")
+    assert pier["src"] == "bgt" and tile.crest(pier["poly"], 0.0) is None    # on water: the assumed height
+    far = tile.structures(to_carla, (5000, 5000, 6000, 6000))
+    assert far == []
+    assert math.isclose(pt.CREST_ABOVE_WATER_M["breakwater"], 3.5)
+
+
+def test_a_line_structure_gets_its_kind_width(tmp_path):
+    tile, to_carla = make_tile(tmp_path)
+    (tmp_path / "bgt_kunstwerkdeel_vlak.geojson").write_text(json.dumps({"features": []}))
+    pier = next(s for s in tile.structures(to_carla) if s["kind"] == "pier")
+    assert pier["src"] == "osm" and pier["poly"].area == pytest.approx(100 * pt.LINE_WIDTH_M["pier"], rel=0.05)
+    assert isinstance(pier["poly"], Polygon)

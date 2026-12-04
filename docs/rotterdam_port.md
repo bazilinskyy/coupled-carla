@@ -234,6 +234,28 @@ win5090, 6.8 MB, QA clean for the ships; re-rendered with the station camera at 
 40 deg lenses, after the first take had the feeder behind the terminal's roofs and as a speck from the crane) shows the fleet of hour 11 UTC, seed 38: the feeder outbound 360-400 m off
 the station, the product tanker coming in from the west. Next: refit on the full week after 9 December.
 
+## Tile 1: breakwaters, piers and the land around the map (2026-12-04)
+
+The first traffic clip showed flat grey slabs across the channel: beyond the map's 1.4 km box the scenery carried the
+river on in 320 m water squares (they covered the Nieuwe Noorderdam and the Splitsingsdam), and the rest was the run's
+20 km paving slab. With `map.scenery.port_tile` (`coupledcarla/porttile.py`, decision Shadab) the scenery reads the
+tile instead: for 3 km past the edge, water where `water_5m.npz` marks navigable water (ditches and ponds count as
+land, so they do not split it), grass at the median AHN height elsewhere, in squares of 320 m split to 40 m along the
+banks and aligned with the map's own ground grid. The breakwaters, groynes and jetties come from BGT (strekdam,
+steiger) and OSM (`man_made`, lines widened to 12, 8 and 4 m; an OSM area mostly covered by BGT is dropped). CARLA's
+props scale only evenly, so each structure is cut into rectangles along its length and built as rows of
+`SideWalkCube` cubes as wide as it is, tops at the crest and sunk below the water, breakwaters and groynes with a
+concrete top. The crest is AHN's 90th percentile where AHN covers at least half of it (30 of the 183 placed); the
+others stand 3.5 m (breakwater), 1.2 m (groyne) or 3.0 m (jetty) over the water (assumed). Jetties more than
+1.5 km past the map are left out (230).
+
+For Hoek van Holland: 1232 water and 2282 land squares, 3715 cubes; about 9,400 pieces stay loaded all trial (670
+before). The traffic clip re-rendered with it (win5090, 2026-12-04) shows the Splitsingsdam, Rozenburg and the
+breakwaters as land across the channel; the trial took 3912 s against 3425 s (+14 %). Limits: the cubes have the
+paving look and vertical sides, not sloped stone; land squares are flat at their own height, so the far bank shows
+steps; past the tile's own edge (52.00 N, 4.16 E) and 3 km out the grey slab remains (a far ring from
+carla-digitaltwins would replace it).
+
 ## Open questions (for Shadab and Pavlo)
 
 - Pipeline: the city twin has no water step (checked 2026-12-03: AHN's water cells are filled from their neighbours);

@@ -2769,6 +2769,17 @@ ponds keep their outline without a bed. With it, heights are known for 96 % of t
 
 [![The Maasmond tile's water layer: where each height comes from (AHN, the 1 m and 20 m bed grids, estimated basins) and the ground and bed heights](docs/img/port_maasmond_water.png)](https://htmlpreview.github.io/?https://github.com/bazilinskyy/coupled-carla/blob/main/docs/img/port_maasmond_water.html)
 
+A generated map near the port can take its surroundings from a tile: `map.scenery.port_tile: ~/port-twin/maasmond`
+under the place's `map:` ([`coupledcarla/porttile.py`](coupledcarla/porttile.py), as in
+[`experiments/places/hoek_van_holland.yaml`](experiments/places/hoek_van_holland.yaml)). For 3 km past the map's edge
+the scenery then lays water only where the tile's water layer has navigable water and grass at AHN's height
+elsewhere (320 m squares, split to 40 m along the banks), and builds the breakwaters, groynes and jetties from OSM
+and BGT as rows of cubes as wide as the structure, their crests from AHN where it measured them (else an assumed
+height above the water; jetties more than 1.5 km out are left out). The land and structures stay loaded all trial,
+like the water, so the far bank shows instead of the run's grey ground slab. The tile's files must be on the machine
+that builds the scenery (`python -m coupledcarla.mapbuild <place> --scenery`); without them it falls back to
+carrying the river on past the edge.
+
 The port's objects come into one catalogue ([`tools/port_objects.py`](tools/port_objects.py)): in the Maasmond 27
 fairway buoys and 30 fixed lights from Rijkswaterstaat (shape, colours, topmark, light and its rhythm), 831 storage
 tanks from BGT with their heights from AHN's surface model (716 measured, median 12 m), 269 cranes from OSM (60
