@@ -154,3 +154,11 @@ def test_edge_blend_bends_the_land_into_the_map_ground(tmp_path):
     none = pt.EdgeBlend(box, tile, lambda x, y: None)            # water at the map's edge: no change
     assert np.all(none(xs, ys) == 0.0)
 
+
+def test_rock_flank_lines_both_sides():
+    pts = pt.rock_flank((0.0, 0.0, 100.0, 12.0, 0.0), 4.0)
+    ys = sorted({round(y, 3) for _, y in pts})
+    assert ys == pytest.approx([-6 - 4 / 3, 6 + 4 / 3], abs=0.01)     # a third of a rock outside each edge
+    xs = sorted(x for x, y in pts if y > 0)
+    assert xs[0] == pytest.approx(-50) and xs[-1] == pytest.approx(50)
+    assert max(b - a for a, b in zip(xs, xs[1:])) <= pt.ROCK_STEP * 4.0 + 1e-9

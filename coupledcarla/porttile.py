@@ -334,6 +334,29 @@ def block_row(rect, w_min=2.0, w_max=40.0):
     return out
 
 
+ROCK_STEP = 1.3            # rocks along a flank this many rock heights apart (irregular: they still close up)
+ROCK_H_M = (2.5, 8.0)      # a flank rock's height, m: from the crest over the water (x ROCK_OVER_CREST), clamped
+ROCK_OVER_CREST = 1.6      # rock height / crest height over the water: the rock reaches from under the water to the
+                           # crest at the structure's edge (a rubble mound's flank; the cubes stay its core)
+
+
+def rock_flank(rect, h):
+    """[(x, y)]: where the rocks of a rubble flank of height h go along both long sides of a rectangle (cx, cy, L, W,
+    yaw), a third of a rock outside its edge."""
+    cx, cy, L, W, yaw = rect
+    r = math.radians(yaw)
+    ux, uy, vx, vy = math.cos(r), math.sin(r), -math.sin(r), math.cos(r)
+    step = max(0.5, ROCK_STEP * h)
+    n = max(1, int(math.ceil(L / step)))
+    out = []
+    for side in (-1.0, 1.0):
+        b = side * (W / 2 + h / 3)
+        for i in range(n + 1):
+            a = -L / 2 + i * L / n
+            out.append((cx + a * ux + b * vx, cy + a * uy + b * vy))
+    return out
+
+
 class EdgeBlend:
     """Bends the tile's smoothed land into the map's own ground at the edge of the map's ground grid: along the
     grid's box (x0, y0, x1, y1) the difference (map ground - tile land) every EDGE_SAMPLE_M, averaged over

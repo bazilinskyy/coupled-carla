@@ -18330,6 +18330,396 @@
 0.255,
 0.0
 ]
+},
+"/Game/Carla/Static/Rock/00_LegacyAssets/00_MapsSpecificAssets/Town02/SM_Rock03_Group01.SM_Rock03_Group01": {
+"cat": "rock",
+"ext": [
+47.12,
+25.73,
+3.53
+],
+"off": [
+46.63,
+-24.36,
+2.14
+]
+},
+"/Game/Carla/Static/Rock/00_LegacyAssets/00_MapsSpecificAssets/Town02/SM_Rock03_Group02.SM_Rock03_Group02": {
+"cat": "rock",
+"ext": [
+16.82,
+3.08,
+2.46
+],
+"off": [
+16.78,
+-1.74,
+1.52
+]
+},
+"/Game/Carla/Static/Rock/00_LegacyAssets/SM_Rock03_A.SM_Rock03_A": {
+"cat": "rock",
+"ext": [
+9.88,
+9.49,
+11.63
+],
+"off": [
+1.04,
+1.52,
+10.62
+]
+},
+"/Game/Carla/Static/Rock/00_LegacyAssets/SM_Rock03_B.SM_Rock03_B": {
+"cat": "rock",
+"ext": [
+6.75,
+8.07,
+8.06
+],
+"off": [
+1.37,
+3.67,
+5.18
+]
+},
+"/Game/Carla/Static/Rock/00_LegacyAssets/SM_Rock03_C.SM_Rock03_C": {
+"cat": "rock",
+"ext": [
+17.47,
+19.49,
+13.12
+],
+"off": [
+-0.18,
+4.95,
+6.98
+]
+},
+"/Game/Carla/Static/Rock/00_LegacyAssets/SM_Rock03_D.SM_Rock03_D": {
+"cat": "rock",
+"ext": [
+10.16,
+10.2,
+8.13
+],
+"off": [
+2.67,
+2.47,
+8.04
+]
+},
+"/Game/Carla/Static/Rock/SM_Rock01_A.SM_Rock01_A": {
+"cat": "rock",
+"ext": [
+1.85,
+2.4,
+2.16
+],
+"off": [
+0.01,
+0.21,
+-0.15
+]
+},
+"/Game/Carla/Static/Rock/SM_Rock01_B.SM_Rock01_B": {
+"cat": "rock",
+"ext": [
+1.99,
+2.06,
+2.19
+],
+"off": [
+0.15,
+-0.18,
+-0.52
+]
+},
+"/Game/Carla/Static/Rock/SM_Rock01_C.SM_Rock01_C": {
+"cat": "rock",
+"ext": [
+1.69,
+1.84,
+1.8
+],
+"off": [
+-0.2,
+0.07,
+0.08
+]
+},
+"/Game/Carla/Static/Rock/SM_Rock01_D.SM_Rock01_D": {
+"cat": "rock",
+"ext": [
+1.38,
+1.3,
+1.29
+],
+"off": [
+-0.0,
+-0.01,
+-0.2
+]
+},
+"/Game/Carla/Static/Rock/SM_Rock01_E.SM_Rock01_E": {
+"cat": "rock",
+"ext": [
+1.16,
+1.14,
+0.98
+],
+"off": [
+0.0,
+-0.0,
+0.02
+]
+},
+"/Game/Carla/Static/Rock/SM_Rock01_F.SM_Rock01_F": {
+"cat": "rock",
+"ext": [
+1.09,
+1.24,
+1.21
+],
+"off": [
+0.01,
+0.14,
+-0.62
+]
+},
+"/Game/Carla/Static/Rock/SM_Rock01_G.SM_Rock01_G": {
+"cat": "rock",
+"ext": [
+1.03,
+1.0,
+0.89
+],
+"off": [
+0.08,
+-0.01,
+-0.3
+]
+},
+"/Game/Carla/Static/Rock/SM_Rock01_H.SM_Rock01_H": {
+"cat": "rock",
+"ext": [
+0.98,
+1.18,
+1.03
+],
+"off": [
+0.0,
+0.0,
+-0.43
+]
+},
+"/Game/Carla/Static/Rock/SM_Rock02_A.SM_Rock02_A": {
+"cat": "rock",
+"ext": [
+0.31,
+0.42,
+0.24
+],
+"off": [
+-0.0,
+0.01,
+-0.14
+]
+},
+"/Game/Carla/Static/Rock/SM_Rock02_B.SM_Rock02_B": {
+"cat": "rock",
+"ext": [
+0.29,
+0.35,
+0.23
+],
+"off": [
+-0.0,
+0.0,
+-0.16
+]
+},
+"/Game/Carla/Static/Rock/SM_Rock02_C.SM_Rock02_C": {
+"cat": "rock",
+"ext": [
+0.25,
+0.32,
+0.22
+],
+"off": [
+0.0,
+-0.0,
+-0.17
+]
+},
+"/Game/Carla/Static/Rock/SM_Rock02_D.SM_Rock02_D": {
+"cat": "rock",
+"ext": [
+0.29,
+0.18,
+0.2
+],
+"off": [
+0.0,
+0.0,
+-0.18
+]
+},
+"/Game/Carla/Static/Rock/SM_Rock02_E.SM_Rock02_E": {
+"cat": "rock",
+"ext": [
+0.24,
+0.23,
+0.22
+],
+"off": [
+-0.0,
+0.0,
+-0.17
+]
+},
+"/Game/Carla/Static/Rock/SM_Rock02_F.SM_Rock02_F": {
+"cat": "rock",
+"ext": [
+0.25,
+0.25,
+0.22
+],
+"off": [
+0.0,
+-0.0,
+-0.16
+]
+},
+"/Game/Carla/Static/Rock/SM_Rock02_G.SM_Rock02_G": {
+"cat": "rock",
+"ext": [
+0.24,
+0.22,
+0.23
+],
+"off": [
+-0.0,
+0.0,
+-0.15
+]
+},
+"/Game/Carla/Static/Rock/SM_Rock02_H.SM_Rock02_H": {
+"cat": "rock",
+"ext": [
+0.24,
+0.21,
+0.22
+],
+"off": [
+0.0,
+0.0,
+-0.17
+]
+},
+"/Game/Carla/Static/Rock/SM_Rock04_A.SM_Rock04_A": {
+"cat": "rock",
+"ext": [
+4.0,
+4.19,
+4.08
+],
+"off": [
+0.0,
+0.0,
+-2.03
+]
+},
+"/Game/Carla/Static/Rock/SM_Rock04_B.SM_Rock04_B": {
+"cat": "rock",
+"ext": [
+3.09,
+2.66,
+2.54
+],
+"off": [
+0.09,
+-0.08,
+-1.42
+]
+},
+"/Game/Carla/Static/Rock/SM_Rock04_C.SM_Rock04_C": {
+"cat": "rock",
+"ext": [
+3.05,
+3.03,
+3.05
+],
+"off": [
+-0.13,
+-0.07,
+-2.18
+]
+},
+"/Game/Carla/Static/Rock/SM_Rock04_D.SM_Rock04_D": {
+"cat": "rock",
+"ext": [
+3.28,
+2.97,
+3.31
+],
+"off": [
+0.06,
+-0.03,
+-1.86
+]
+},
+"/Game/Carla/Static/Rock/SM_Rock04_E.SM_Rock04_E": {
+"cat": "rock",
+"ext": [
+2.04,
+1.86,
+2.05
+],
+"off": [
+-0.12,
+-0.05,
+-0.98
+]
+},
+"/Game/Carla/Static/Rock/SM_Rock04_F.SM_Rock04_F": {
+"cat": "rock",
+"ext": [
+1.55,
+1.44,
+1.48
+],
+"off": [
+-0.0,
+-0.0,
+-0.59
+]
+},
+"/Game/Carla/Static/Rock/SM_Rock04_G.SM_Rock04_G": {
+"cat": "rock",
+"ext": [
+1.36,
+1.41,
+1.33
+],
+"off": [
+0.01,
+0.01,
+-0.58
+]
+},
+"/Game/Carla/Static/Rock/SM_Rock04_H.SM_Rock04_H": {
+"cat": "rock",
+"ext": [
+1.1,
+1.13,
+1.06
+],
+"off": [
+-0.0,
+0.05,
+-0.04
+]
 }
 },
 "server": "1.0-38b72cc52"
