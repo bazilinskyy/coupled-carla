@@ -298,12 +298,23 @@ make out one by one.
 
 ## Open questions (for Shadab and Pavlo)
 
-- Pipeline: the city twin has no water step (checked 2026-12-03: AHN's water cells are filled from their neighbours);
-  how should the water layer (`tools/port_water.py`) go into TwinModel's export? (Pavlo)
-- AIS: register an Open Waters account (or another source) for the whole port, or stay within tiles 1-3?
-- Port authority data (berths, quay walls, depths per berth): ask the Port of Rotterdam, and through whom?
-- TU Delft: when to show it, and what they would need to see first (likely the replay against the AIS and the
-  depths).
+Where each stands (2026-12-04, Shadab's queue):
+
+- Pipeline (Pavlo): the city twin has no water step (checked 2026-12-03: AHN's water cells are filled from their
+  neighbours). Proposal: a TwinModel export step that reads a tile's `water_5m.npz` (`tools/port_water.py`), burns
+  the bed heights into the terrain under the navigable water and adds a water surface at the water body's level, so a
+  baked twin gets the same water as a generated map. Until then generated maps take the tile's water, land and
+  structures through `map.scenery.port_tile` (`coupledcarla/porttile.py`). Waiting for Pavlo's answer (shared notes).
+- AIS for the whole port: the recorder (`tools/ais_record.py`) uses Open Waters' anonymous access, which allows two
+  connections with a capped box area. The port from the Maasvlakte to Waalhaven (about 51.85-52.02 N, 3.95-4.50 E)
+  is likely beyond one box: either two boxes on the two anonymous connections, or a free key from aisstream.io (free
+  registration, a WebSocket with bounding boxes; its rate limits are not published) kept out of git and the notes.
+  Registering is Shadab's step (an account and a key); the recorder then needs a source option.
+- Port authority data: no open berth or quay-wall depth data set was found (2026-12-04). The Port of Rotterdam
+  publishes its survey depths and tides on its site within a day of a survey (with Rijkswaterstaat), and a quay-wall
+  data platform with TU Delft was announced in 2022; berth depths and quay levels would have to come from the port's
+  hydrography department on request, or from Portbase (the port community system, berth data for its members).
+  Until then the basins keep the nearest measured bed as a marked placeholder.
 
 ## Sources
 
@@ -314,3 +325,6 @@ make out one by one.
   [OGC API](https://api.pdok.nl/rws/vaarwegmarkeringen-nederland/ogc/v1)
 - [Port of Rotterdam berth data via Portbase](https://portbase.com/de/?p=13197); [Rotterdam Open Data](https://dataportals.org/portal/rotterdam)
 - OpenStreetMap via Overpass (cranes, tanks, piers, seamarks), 2026-12-03
+- [Port of Rotterdam hydro-meteo data](https://portofrotterdam.com/en/operational-information/hydrometeo-data);
+  [TU Delft and the Port of Rotterdam Authority on a data platform](https://www.tudelft.nl/en/2022/citg/tu-delft-ceg-and-port-of-rotterdam-authority-are-developing-a-data-platform)
+- [aisstream.io documentation](https://aisstream.io/documentation)
