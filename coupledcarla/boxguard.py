@@ -52,6 +52,22 @@ def box_lanes(net, tls_ids):
     return sorted(ins - reached), sorted(exits - through)
 
 
+def box_via_lanes(net, tls_ids):
+    """The internal (via) lanes of the lights' links: the box's own lanes, where a vehicle that has passed the line
+    drives to its exit."""
+    vias = set()
+    for tl in net.getTrafficLights():
+        if tl.getID() not in tls_ids:
+            continue
+        for in_lane, out_lane, _i in tl.getConnections():
+            for c in in_lane.getOutgoing():
+                if c.getToLane() is out_lane or c.getToLane().getID() == out_lane.getID():
+                    via = c.getViaLaneID()
+                    if via:
+                        vias.add(via)
+    return sorted(vias)
+
+
 def box_inner_edges(net, tls_ids):
     """Edges wholly inside the box: the edges of the lights' in-lanes that are reached from another of their links
     (box_lanes), e.g. Shibuya's 380 and 333 between nodes 9.380, 382.333 and 1465."""
@@ -149,8 +165,9 @@ def stopping_ok(dist, speed, decel=DECEL):
 class BoxGuard:
     """Runner hook: step() every few ticks with TraCI; events [(name, detail)] for the log."""
 
-    def __init__(self, entries, exits, keep=None, log=print):
+    def __init__(self, entries, exits, keep=None, log=print, inner=()):
         self.entries, self.exits = list(entries), set(exits)
+        self.inner = list(inner)         # the box's internal lanes (box_via_lanes): who is still crossing it
         self.held = {}                   # vehicle -> exit edge it waits for
         self.keep = keep if keep is not None else set()      # yielding.SumoYield.keep: do not release these
         self.events, self.log = [], log
@@ -164,8 +181,10 @@ class BoxGuard:
         entries, exits = box_lanes(net, ids)
         if not entries or not exits:
             return None
-        log(f"box guard: {len(entries)} entry lanes, {len(exits)} exits of the scramble box ({', '.join(ids)})")
-        return cls(entries, exits, keep, log)
+        inner = box_via_lanes(net, ids)
+        log(f"box guard: {len(entries)} entry lanes, {len(exits)} exits, {len(inner)} inner lanes of the scramble box "
+            f"({', '.join(ids)})")
+        return cls(entries, exits, keep, log, inner)
 
     def _room(self, traci, edge):
         """The free metres at the exit's start on its fullest lane that cars use (which lane a car's link leads to
@@ -181,10 +200,31 @@ class BoxGuard:
             least = r if least is None else min(least, r)
         return least if least is not None else 1e9
 
+    def _crossing(self, traci):
+        """{exit: metres} the vehicles still inside the box (on its internal lanes) will take on each exit: their
+        lengths + GAP_M. A bus let in behind another still crossing the box found 'room' on an empty exit, and both
+        stood in the box through the walk when the first stopped for walkers (2026-12-04, Shibuya: pt32_0, pt30_0)."""
+        out = {}
+        for ln in self.inner:
+            try:
+                vids = traci.lane.getLastStepVehicleIDs(ln)
+            except traci.TraCIException:
+                continue
+            for v in vids:
+                try:
+                    route, idx = traci.vehicle.getRoute(v), traci.vehicle.getRouteIndex(v)
+                    ex = next((e for e in route[idx + 1:idx + 6] if e in self.exits), None)
+                    if ex is not None:
+                        out[ex] = out.get(ex, 0.0) + traci.vehicle.getLength(v) + GAP_M
+                except traci.TraCIException:
+                    continue
+        return out
+
     def step(self):
         import traci
         seen = set()
         rooms = {}
+        crossing = self._crossing(traci) if self.inner else {}
         for lane in self.entries:
             try:
                 L = traci.lane.getLength(lane)
@@ -201,7 +241,7 @@ class BoxGuard:
                     if ex is None:
                         continue
                     if ex not in rooms:
-                        rooms[ex] = self._room(traci, ex)
+                        rooms[ex] = max(0.0, self._room(traci, ex) - crossing.get(ex, 0.0))
                         rooms[ex + "#len"] = traci.lane.getLength(f"{ex}_0")
                     seen.add(v)
                     tls = traci.vehicle.getNextTLS(v)

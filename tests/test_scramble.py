@@ -649,6 +649,38 @@ def test_boxguard_keeps_braking_a_held_vehicle_on_red(monkeypatch):
     assert calls == [("setSpeed", "bus", 0.0)] and not g.events
 
 
+def test_boxguard_counts_vehicles_still_crossing_the_box(monkeypatch):
+    # 2026-12-04, Shibuya: a bus was let in behind another still crossing the box to the same, empty exit
+    import sys
+    import types
+    from coupledcarla import boxguard as BG
+    calls = []
+    inbox = {"vids": ["bus1"]}
+    fake = types.ModuleType("traci")
+    fake.TraCIException = type("TraCIException", (Exception,), {})
+    lanes = {"in_0": ["bus2"], ":j_0_0": None, "out_0": []}
+    fake.lane = types.SimpleNamespace(getLength=lambda ln: {"in_0": 40.0, "out_0": 50.0}.get(ln, 30.0),
+                                      getLastStepVehicleIDs=lambda ln: inbox["vids"] if ln == ":j_0_0" else lanes[ln],
+                                      getAllowed=lambda ln: [])
+    fake.edge = types.SimpleNamespace(getLaneNumber=lambda e: 1)
+    fake.trafficlight = types.SimpleNamespace()
+    fake.vehicle = types.SimpleNamespace(
+        getLanePosition=lambda v: 25.0, getRoute=lambda v: ["in", "out"], getRouteIndex=lambda v: 0,
+        getNextTLS=lambda v: [("scramble0", 0, 15.0, "G")], getSpeed=lambda v: 5.0, getLength=lambda v: 12.0,
+        setSpeed=lambda v, sp: calls.append(("setSpeed", v, sp)),
+        slowDown=lambda v, sp, d: calls.append(("slowDown", v)))
+    monkeypatch.setitem(sys.modules, "traci", fake)
+    monkeypatch.setattr(BG.BoxGuard, "_late", lambda *a: False)
+    g = BG.BoxGuard(["in_0"], ["out"], log=lambda *a: None, inner=[":j_0_0"])
+    assert g._crossing(fake) == {"out": pytest.approx(12.0 + BG.GAP_M)}
+    g.step()                      # 50 m free - 13.5 m taken by bus1 < 12 + 2 x 13.5 needed: bus2 waits
+    assert ("slowDown", "bus2") in calls and "bus2" in g.held
+    calls.clear()
+    inbox["vids"] = []            # bus1 has left the box onto a long exit: room
+    g.step()
+    assert "bus2" not in g.held
+
+
 def test_box_lanes_entries_and_exits():
     from coupledcarla import boxguard as BG
 
