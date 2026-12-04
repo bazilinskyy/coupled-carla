@@ -285,6 +285,39 @@ CRANES = {"sts": ("SM_CCPort_CraneSTS", sts_crane, {"boom_z": STS_BOOM_M}),
           "bulk": ("SM_CCPort_CraneBulk", bulk_crane, {"height": BULK_HEIGHT_M})}
 
 
+# CARLA scales a static mesh prop by one factor (static.prop.mesh's scale): a placement's stretch (a tank's height to its
+# diameter, a light tower's height to its width, a crane's height to its span) is built into a variant of the mesh,
+# in steps of STRETCH_STEP (about 7 %), and the placement keeps one factor
+STRETCH_STEP = 1.07
+
+
+def stretched(mesh, sx, sy, sz):
+    """A copy of mesh with its vertices scaled by (sx, sy, sz) (normals by the inverse, renormalised)."""
+    out = Mesh()
+    s = np.array([sx, sy, sz], np.float32)
+    for mat, (vs, ns, uvs, ids, _) in mesh.parts.items():
+        for v, n, uv, ix in zip(vs, ns, uvs, ids):
+            nn = n / s
+            nn = nn / np.maximum(np.linalg.norm(nn, axis=1, keepdims=True), 1e-9)
+            out.add(mat, v * s, nn, uv, ix - ix.min() if len(ix) else ix)
+    return out
+
+
+def quantise(r):
+    """r rounded to a power of STRETCH_STEP (1.0 stays 1.0)."""
+    return round(STRETCH_STEP ** round(math.log(r) / math.log(STRETCH_STEP)), 3) if r > 0 else 1.0
+
+
+def uniform(name, scale):
+    """(variant name, (rx, ry, rz) built into it, the placement's one scale factor) for a stretched placement
+    (sx, sy, sz): the factor is sx, the rest is built in (quantised)."""
+    sx, sy, sz = (float(v) for v in scale)
+    r = (1.0, quantise(sy / sx), quantise(sz / sx))
+    if r == (1.0, 1.0, 1.0):
+        return name, r, sx
+    return f"{name}_y{round(r[1] * 100)}_z{round(r[2] * 100)}", r, sx
+
+
 def crane_scale(inst):
     """The instance's scale (x, y, z) on its mesh: yard gantries stretched to their runway's span; heights by z."""
     if inst["mesh"] == "sts":
@@ -313,11 +346,26 @@ def build(catalogue, out_dir):
                           "triangles": write_glb(mesh, out / f"{name}.glb")}
     info["SM_CCPort_Tank"] = {"kind": "tank", "unit": "diameter 1 m, height 1 m",
                               "triangles": write_glb(tank(), out / "SM_CCPort_Tank.glb")}
+    base = {"SM_CCPort_Tank": tank()}
+
+    def variant(name, scale, kind):
+        """The variant of a base mesh for a stretched placement (written once); (its name, the one scale factor)."""
+        vname, r, u = uniform(name, scale)
+        if vname not in info:
+            info[vname] = {"kind": kind, "of": name, "stretch": r,
+                           "triangles": write_glb(stretched(base[name], *r), out / f"{vname}.glb")}
+        return vname, u
+    tanks = []
     for t in cat["tanks"]:
-        used[t["id"]] = "SM_CCPort_Tank"
+        d, h = float(t["diameter_m"]), float(t.get("height_m") or 10.0)
+        vname, u = variant("SM_CCPort_Tank", (d, d, h), "tank")
+        used[t["id"]] = vname
+        tanks.append({"mesh": vname, "x": t["x"], "y": t["y"], "z": 0.0, "yaw_deg": 0.0, "scale": u,
+                      "ground_m_nap": t.get("ground_m_nap"), "source": t["id"]})
     placements = []
     for kind, (name, fn, kw) in CRANES.items():
-        info[name] = {"kind": f"crane_{kind}", "defaults": kw, "triangles": write_glb(fn(**kw), out / f"{name}.glb")}
+        base[name] = fn(**kw)
+        info[name] = {"kind": f"crane_{kind}", "defaults": kw, "triangles": write_glb(base[name], out / f"{name}.glb")}
     stacks = []
     for seg in cat.get("container_blocks", []):
         name = segment_name(seg["rows"], seg["seed"])
@@ -329,11 +377,13 @@ def build(catalogue, out_dir):
     for s in cat.get("light_structures", []):
         name = f"SM_CCPort_LightTower_{''.join(c.capitalize() for c in (s['colours'] or ['white']))}"
         if name not in info:
+            base[name] = light_tower(s["colours"])
             info[name] = {"kind": "light_tower", "colours": s["colours"], "unit_height_m": TOWER_UNIT_M,
-                          "triangles": write_glb(light_tower(s["colours"]), out / f"{name}.glb")}
+                          "triangles": write_glb(base[name], out / f"{name}.glb")}
         w = round(min(2.5, max(0.6, s["height_m"] / 20.0)), 3)
-        lights.append({"mesh": name, "x": s["x"], "y": s["y"], "z": 0.0, "yaw_deg": 0.0,
-                       "scale": (w, w, round(s["height_m"] / TOWER_UNIT_M, 3)), "source": s["id"]})
+        vname, u = variant(name, (w, w, round(s["height_m"] / TOWER_UNIT_M, 3)), "light_tower")
+        lights.append({"mesh": vname, "x": s["x"], "y": s["y"], "z": 0.0, "yaw_deg": 0.0,
+                       "scale": u, "source": s["id"]})
         for li in s["lights"]:
             col = li["colour"] if li["colour"] in ("red", "green", "white", "yellow") else "white"
             pname = f"SM_CCPort_LightPoint_{col.capitalize()}"
@@ -341,13 +391,15 @@ def build(catalogue, out_dir):
                 info[pname] = {"kind": "light", "colour": col, "triangles": write_glb(light_point(col), out / f"{pname}.glb")}
             z = li["height_m"] if li["height_m"] else s["height_m"] - 0.6     # no height: on the top
             lights.append({"mesh": pname, "x": s["x"], "y": s["y"], "z": round(z, 2), "yaw_deg": li["bearing_deg"] or 0.0,
-                           "scale": (1, 1, 1), "source": s["id"], "light": li})
+                           "scale": 1.0, "source": s["id"], "light": li})
     for inst in cat.get("crane_instances", []):
-        placements.append({"mesh": CRANES[inst["mesh"]][0], "x": inst["x"], "y": inst["y"],
-                           "yaw_deg": inst["yaw_deg"], "scale": crane_scale(inst), "source": inst["source"],
+        vname, u = variant(CRANES[inst["mesh"]][0], crane_scale(inst), "crane_" + inst["mesh"])
+        placements.append({"mesh": vname, "x": inst["x"], "y": inst["y"],
+                           "yaw_deg": inst["yaw_deg"], "scale": u, "source": inst["source"],
                            "assumed": inst["assumed"]})
     (out / "port_meshes.json").write_text(json.dumps({"meshes": info, "uses": used, "crane_placements": placements,
-                                                     "stack_placements": stacks, "light_placements": lights},
+                                                     "stack_placements": stacks, "light_placements": lights,
+                                                     "tank_placements": tanks},
                                                     indent=1))
     for k, v in info.items():
         print(f"{k}: {v['triangles']} triangles")

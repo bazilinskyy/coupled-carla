@@ -276,6 +276,15 @@ Rubble flanks (2026-12-04): breakwaters and groynes get CARLA's own rocks (SM_Ro
 turned and sized at random (seeded by place): from the water up to the crest like a rubble mound, the cubes as its
 core. Hoek van Holland: 6048 rocks (10062 at 0.8 heights apart and from 1.5 m).
 
+Port objects in the map (2026-12-04): `tools/port_mesh.py`'s meshes are imported as `/Game/CoupledCarla/Port`
+(`tools/ue_port_assets.py`, the ships' import and material helpers; lin5080, copied to win5090) and measured into the
+catalogue. CARLA scales a prop by one factor only, so each stretched placement (a tank's height to its diameter, a
+light tower's height to its width, a crane's height to its span) gets a variant of its mesh with that stretch built in,
+in steps of 7 % (125 meshes from 34). `scenery.place_port_objects` puts them in within the port tile's reach, kind
+"harbour" (loaded all trial): buoys on the water, tanks on their catalogue ground height, cranes, container stacks and
+light towers on AHN's ground (else a quay 3 m over the water), lights at their heights; compass bearings turned into
+the map's frame. Hoek van Holland: 22 buoys, 598 tanks (Europoort), 64 cranes, 69 stack segments, 39 light parts.
+
 ## Open questions (for Shadab and Pavlo)
 
 - Pipeline: the city twin has no water step (checked 2026-12-03: AHN's water cells are filled from their neighbours);

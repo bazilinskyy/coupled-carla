@@ -100,6 +100,8 @@ PROFILES = {
                   ("furniture", "Bicycle/Roadbike/SM_RoadBike"), ("furniture", "Motorcycle/Vespa/SM_Vespa"),
                   ("furniture", "Static/Town_C/Props/SM_Ebike")],
         "water": True,
+        # coupled-carla's own meshes under /Game/CoupledCarla: the port objects (tools/ue_port_assets.py)
+        "coupled": {"port": ["Port"]},
     },
 }
 
@@ -139,6 +141,10 @@ def candidates(content, prof):
             if ("material" not in str(rel).lower() if lower else "Material" not in str(rel)) \
                     and not rel.name.startswith(bad):
                 add("water", rel)
+    for cat, dirs in prof.get("coupled", {}).items():
+        for d in dirs:
+            for f in sorted((content / "CoupledCarla" / d).rglob("SM_*.uasset")):
+                add(cat, f.relative_to(content).with_suffix(""))
     for cat, dirs in prof["groups"].items():
         for d in dirs:
             for f in sorted((base / d).rglob("SM_*.uasset")):
