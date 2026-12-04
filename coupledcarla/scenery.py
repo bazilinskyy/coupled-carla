@@ -619,6 +619,118 @@ def water_beyond_edge(polys, x0, y0, x1, y1, reach=WATER_REACH_M, size=WATER_FAR
     return out
 
 
+PORT_REACH_M = 3000.0     # map.scenery.port_tile: the port tile's water and land are laid this far past the map's edge
+PORT_SQUARE_M = 320.0    # ... in squares this big, split in four along the banks down to PORT_TILE_MIN_M
+PORT_TILE_MIN_M = 40.0      # (the dams narrower than that have their own blocks: place_port_structures)
+PORT_BLOCK = "SideWalkCube"     # the unit cube the harbour structures are built of (CARLA 1.0 and 0.9.x)
+PORT_PIER_REACH_M = 1500.0      # piers and jetties only this far past the map's edge (small from further; Europoort's
+                                # 340 jetties 3 km out were 6,000 blocks)
+
+
+def lay_port_tile(tile, geo, lay, water_polys, body_level, base, map_box, grid_box, reach, T_grid, log=print):
+    """Lay the water and the land around the roads' grid from a port twin tile (porttile.py): squares of
+    PORT_SQUARE_M over the map's box and reach metres around it, outside the grid (the grid has its own tiles), split
+    in four along the banks; water at its nearest water body's level, land flat at the tile's AHN height, both loaded
+    all trial ("far_ground", like the water). Returns ({water body: [squares]} for the terrain patch, water squares,
+    land squares)."""
+    from shapely.geometry import Point, box
+    mx0, my0, mx1, my1 = map_box
+    gx0, gy0, gx1, gy1 = grid_box
+    # the grid's tiles run from (gx0, gy0) in steps of T_grid past (gx1, gy1): the squares start on that lattice and
+    # meet the grid's last tiles exactly (else a strip up to a tile wide stayed bare along its far edges)
+    gx1 = gx0 + len(np.arange(gx0 + T_grid / 2, gx1, T_grid)) * T_grid
+    gy1 = gy0 + len(np.arange(gy0 + T_grid / 2, gy1, T_grid)) * T_grid
+    tile.bind(geo.to_latlon, (mx0 - reach, my0 - reach, mx1 + reach, my1 + reach))
+    big = PORT_SQUARE_M
+    main = max(range(len(water_polys)), key=lambda k: water_polys[k].area)
+    far_sq, n_w, n_l = defaultdict(list), 0, 0
+
+    def nearest_body(x, y):
+        p = Point(x, y)
+        for k, poly in enumerate(water_polys):
+            if poly.contains(p):
+                return k
+        d = [(poly.distance(p), k) for k, poly in enumerate(water_polys)]
+        return min(d)[1] if d and min(d)[0] < 2 * WATER_NEAR_M else main
+
+    def in_grid(x, y, T):
+        return x + T / 2 > gx0 and x - T / 2 < gx1 and y + T / 2 > gy0 and y - T / 2 < gy1
+
+    todo = []
+    sx0 = gx0 - math.ceil((gx0 - (mx0 - reach)) / big) * big
+    sy0 = gy0 - math.ceil((gy0 - (my0 - reach)) / big) * big
+    for bx in np.arange(sx0 + big / 2, mx1 + reach, big):
+        for by in np.arange(sy0 + big / 2, my1 + reach, big):
+            if not in_grid(bx, by, big):
+                todo.append((bx, by, big))
+                continue
+            n = int(round(big / T_grid))        # next to the grid: its own tile size, outside it only
+            for i in range(n):
+                for j in range(n):
+                    x, y = bx - big / 2 + (i + 0.5) * T_grid, by - big / 2 + (j + 0.5) * T_grid
+                    if not in_grid(x, y, T_grid - 1e-6):
+                        todo.append((x, y, T_grid))
+    from .porttile import squares
+    for bx, by, T0 in todo:
+        for x, y, T, kind in squares(bx, by, T0, tile.classify, PORT_TILE_MIN_M):
+            if kind == "water":
+                k = nearest_body(x, y)
+                lev = body_level(k, x, y)
+                lay("water", x, y, T, level=lev)
+                h = T / 2
+                far_sq[k].append(box(x - h, y - h, x + h, y + h))
+                n_w += 1
+            else:
+                hn = tile.land_height(x, y, T)
+                top = hn - base if hn is not None else body_level(main, x, y) + 1.0
+                lay("green", x, y, T, top=top, keep=True)
+                n_l += 1
+    log(f"scenery: port tile {tile.folder.name}: {n_w} water and {n_l} land squares ({PORT_TILE_MIN_M:.0f}-{big:.0f} m) "
+        f"around the roads, {reach:.0f} m past the map's edge")
+    return far_sq, n_w, n_l
+
+
+def place_port_structures(tile, geo, pl, cat, ms, water_level, base, box_xy, map_box=None, log=print):
+    """The port tile's breakwaters, groynes and piers (porttile.py) as rows of cubes (PORT_BLOCK, uniformly scaled:
+    CARLA scales a static mesh prop uniformly) as wide as each piece of the structure, their tops at its crest (AHN,
+    else CREST_ABOVE_WATER_M of its kind over the water), reaching down under the water; with a concrete square on
+    top (breakwaters and groynes). Cubes standing on a lane are left out; piers only within PORT_PIER_REACH_M of the
+    map's box (x0, y0, x1, y1). Kind "harbour": loaded all trial."""
+    from shapely.geometry import box as shp_box
+    from .porttile import CREST_ABOVE_WATER_M, block_row, structure_rects
+    block = PORT_BLOCK if PORT_BLOCK in cat else ms.PAVING
+    if block not in cat:
+        log("scenery: no cube mesh for the harbour structures")
+        return {}
+    top_mesh = ms.GROUND_MESH.get("closed")
+    top_mesh = top_mesh if top_mesh in cat else None
+    water_nap = water_level + base
+    n = defaultdict(int)
+    near = shp_box(*map_box).buffer(PORT_PIER_REACH_M) if map_box else None
+    for st in tile.structures(geo.to_carla, box_xy):
+        kind = st["kind"]
+        if kind == "pier" and near is not None and not near.intersects(st["poly"]):
+            n["pier_far"] += 1
+            continue
+        crest = tile.crest(st["poly"], water_nap)
+        n[f"{kind}_{'ahn' if crest is not None else 'assumed'}"] += 1
+        z_top = (crest - base) if crest is not None else water_level + CREST_ABOVE_WATER_M[kind]
+        for rect in structure_rects(st["poly"]):
+            for x, y, e, yaw in block_row(rect):
+                if pl.on_lane(x, y, z_top) or pl.on_lane(x, y, 0.0):
+                    n["blocks_on_lane"] += 1
+                    continue
+                pl.add("harbour", block, x, y, yaw, e / max(cat.size(block)[:2]), z=z_top, anchor="top",
+                       prov=("register", st["src"]))
+                n["blocks"] += 1
+                if top_mesh is not None and kind != "pier":
+                    pl.add("harbour", top_mesh, x, y, yaw, e / max(cat.size(top_mesh)[:2]), z=z_top + 0.02,
+                           anchor="top", prov=("register", st["src"]))
+    if n:
+        log("scenery: harbour structures from the port tile: " + ", ".join(f"{k} {v}" for k, v in sorted(n.items())))
+    return dict(n)
+
+
 def tile_cover(size, T):
     """[((dx, dy), scale)]: copies of a flat mesh of size (L, W) at yaw 0, uniformly scaled, that cover a T x T
     square: its long side spans the square, copies side by side along the short one (overlapping a little)."""
@@ -1570,7 +1682,7 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
             h = T / 2
             return min(ground(x + a, y + b) for a, b in ((0, 0), (-h, -h), (-h, h), (h, -h), (h, h)))
 
-        def lay(kind, x, y, T, level=None):
+        def lay(kind, x, y, T, level=None, top=None, keep=False):
             """One square of ground: tilted to the terrain, under the road surface, covered by its mesh. A square
             that would have to sink more than LOWER_MAX under the terrain for a road crossing it is split in four
             (down to TILE_MIN): a whole 40 m tile lowered for one low road left pits beside the other roads on it,
@@ -1581,6 +1693,8 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
             zy = (ground(x, y + T / 2) - ground(x, y - T / 2)) / T if dem is not None else 0.0
             if kind == "water" and level is not None:    # beyond the map's edge: given, a little under the map's own
                 z, zx, zy = level - 0.03 + 0.5, 0.0, 0.0
+            elif top is not None:       # land beyond the map's edge: flat at the port tile's AHN height (porttile.py)
+                z, zx, zy = top - 0.05, 0.0, 0.0
             elif kind == "water" and dem is not None:    # flat, at its water body's level (the tile's top)
                 wl = water_level(x, y)
                 if wl is None:
@@ -1610,7 +1724,7 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
             surface.add(x, y, T, z + dz, zx, zy)
             cover = tile_grid if mesh == ground_over.get(kind) and sc.get("ground_grid", True) else tile_cover
             for i, ((dx, dy), s) in enumerate(cover(cat.size(mesh), T)):
-                pl.add("water" if kind == "water" else "ground", mesh, x + dx, y + dy, 0.0, s,
+                pl.add("water" if kind == "water" else "far_ground" if keep else "ground", mesh, x + dx, y + dy, 0.0, s,
                        z=z + zx * dx + zy * dy + dz - 0.01 * i, tilt=tilt, anchor="top", centre=True,
                        prov=("register", "bgt") if surf is not None else None)
             kinds[kind] += 1
@@ -1658,9 +1772,19 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
                     return kind
             return "green" if green_u is not None and green_u.contains(Point(x, y)) else "open"
 
+        # map.scenery.port_tile: a port twin tile's water mask, land heights and harbour structures (porttile.py) lay
+        # the water and the land beyond the roads' grid out to port_reach_m past the map's edge instead of the loops
+        # below (which carry the water straight on from the map's edge and leave the land beyond it to the slab)
+        tile = None
+        if sc.get("port_tile"):
+            from . import porttile
+            try:
+                tile = porttile.PortTile(sc["port_tile"])
+            except (OSError, KeyError, ValueError) as err:
+                log(f"scenery: map.scenery.port_tile {sc['port_tile']}: {err}; the water beyond the map as before")
         big = WATER_BIG_TILE_M if TILE >= TILE_M else TILE
         land_big = land_small = 0
-        for bx in np.arange(math.floor(mx0 / big) * big + big / 2, mx1, big):
+        for bx in (np.arange(math.floor(mx0 / big) * big + big / 2, mx1, big) if tile is None else ()):
             for by in np.arange(math.floor(my0 / big) * big + big / 2, my1, big):
                 sq = box(bx - big / 2, by - big / 2, bx + big / 2, by + big / 2)
                 clear = bx + big / 2 <= gx0 or bx - big / 2 >= gx1 or by + big / 2 <= gy0 or by - big / 2 >= gy1
@@ -1689,7 +1813,7 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
             # three meshes whatever its size: 1,133 meshes at Hoek van Holland in 40 m tiles), 40 m tiles along the
             # banks and next to that grid, so no water spills onto the land
             big, extra, big_n = WATER_BIG_TILE_M, 0, 0
-            for bx in np.arange(math.floor(mx0 / big) * big + big / 2, mx1, big):
+            for bx in (np.arange(math.floor(mx0 / big) * big + big / 2, mx1, big) if tile is None else ()):
                 for by in np.arange(math.floor(my0 / big) * big + big / 2, my1, big):
                     sq = box(bx - big / 2, by - big / 2, bx + big / 2, by + big / 2)
                     if not water_u.intersects(sq):
@@ -1712,8 +1836,12 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
             if extra or big_n:
                 log(f"scenery: water beyond the roads' reach: {big_n} squares of {big:.0f} m and {extra} tiles of "
                     f"{TILE:.0f} m")
-            far = water_beyond_edge(water_polys, mx0, my0, mx1, my1)
+            far = water_beyond_edge(water_polys, mx0, my0, mx1, my1) if tile is None else []
             far_sq = defaultdict(list)
+            if tile is not None:
+                reach_m = float(sc.get("port_reach_m", PORT_REACH_M))
+                far_sq, n_w, n_l = lay_port_tile(tile, geo, lay, water_polys, body_level, base,
+                                                 (mx0, my0, mx1, my1), (gx0, gy0, gx1, gy1), reach_m, TILE, log)
             for x, y, k in far:
                 lay("water", x, y, WATER_FAR_TILE_M, level=body_level(k, x, y))
                 h = WATER_FAR_TILE_M / 2
@@ -1721,7 +1849,7 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
             if far:
                 log(f"scenery: water on beyond the map's edge: {len(far)} squares of {WATER_FAR_TILE_M:.0f} m, up to "
                     f"{WATER_REACH_M:.0f} m out")
-            reach = WATER_REACH_M + WATER_FAR_TILE_M
+            reach = WATER_REACH_M + WATER_FAR_TILE_M if tile is None else reach_m + WATER_BIG_TILE_M
             box_xy = box(mx0 - reach, my0 - reach, mx1 + reach, my1 + reach)
             for k, poly in enumerate(water_polys):
                 if k not in water_levels:
@@ -1737,6 +1865,11 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
                         rings.append([[round(px, 1), round(py, 1)] for px, py in r.coords])
                 if rings:
                     water_out.append({"level": round(water_levels[k], 3), "rings": rings})
+            if tile is not None and sc.get("port_structures", True):
+                main_k = max(range(len(water_polys)), key=lambda k: water_polys[k].area)
+                pl.counts.update({f"port_{k}": v for k, v in place_port_structures(
+                    tile, geo, pl, cat, ms, body_level(main_k, 0.0, 0.0), base, box_xy.bounds,
+                    (mx0, my0, mx1, my1), log).items()})
         if surf is not None:
             log(f"scenery: BGT chose {bgt_tiles} of {tiles} tiles ({changed} changed from OSM, {split} split in four)"
                 f": {', '.join(f'{k} {v}' for k, v in sorted(kinds.items()))}; squares changed "
@@ -1904,7 +2037,9 @@ class Scenery:
         for it in items:
             if it is None:
                 continue
-            if it[6] == "landmark" and "building" in kinds or it[6] == "water" and "water" in kinds:
+            if it[6] == "landmark" and "building" in kinds or it[6] == "water" and "water" in kinds or \
+                    it[6] in ("far_ground", "harbour") and "ground" in kinds:
+                # (far_ground, harbour: the land and the structures around a port map, porttile.py, seen from afar)
                 # tall buildings (the skyline) and the water stay loaded all trial: water streamed by cell left
                 # the river beyond radius_m bare (Hoek van Holland 2026-11-30: ships sailed over the grey ground
                 # slab); a few hundred flat tiles
