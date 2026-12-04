@@ -717,14 +717,20 @@ def lay_port_tile(tile, geo, lay, water_polys, body_level, base, map_box, grid_b
     return far_sq, n_w, n_l
 
 
-def place_port_structures(tile, geo, pl, cat, ms, water_level, base, box_xy, map_box=None, log=print):
+def place_port_structures(tile, geo, pl, cat, ms, water_level, base, box_xy, map_box=None, log=print,
+                          sc_rocks=True):
     """The port tile's breakwaters, groynes and piers (porttile.py) as rows of cubes (PORT_BLOCK, uniformly scaled:
     CARLA scales a static mesh prop uniformly) as wide as each piece of the structure, their tops at its crest (AHN,
     else CREST_ABOVE_WATER_M of its kind over the water), reaching down under the water; with a concrete square on
-    top (breakwaters and groynes). Cubes standing on a lane are left out; piers only within PORT_PIER_REACH_M of the
-    map's box (x0, y0, x1, y1). Kind "harbour": loaded all trial."""
+    top (breakwaters and groynes) and, once CARLA's rocks are in the catalogue, a rubble flank of rocks along both
+    sides (porttile.rock_flank; sc_rocks=False leaves them out). Cubes standing on a lane are left out; piers only
+    within PORT_PIER_REACH_M of the map's box (x0, y0, x1, y1). Kind "harbour": loaded all trial."""
+    import random
     from shapely.geometry import box as shp_box
-    from .porttile import CREST_ABOVE_WATER_M, block_row, structure_rects
+    from .porttile import CREST_ABOVE_WATER_M, ROCK_H_M, ROCK_OVER_CREST, block_row, rock_flank, structure_rects
+    # rubble flanks for breakwaters and groynes: CARLA's rocks (SM_Rock01-04, measured by tools/mesh_catalog.py)
+    rocks = sorted(n_ for n_ in cat.by_name if n_.startswith("SM_Rock0") and "/" not in n_ and "Group" not in n_) \
+        if hasattr(cat, "by_name") else []
     block = PORT_BLOCK if PORT_BLOCK in cat else ms.PAVING
     if block not in cat:
         log("scenery: no cube mesh for the harbour structures")
@@ -753,6 +759,17 @@ def place_port_structures(tile, geo, pl, cat, ms, water_level, base, box_xy, map
                 if top_mesh is not None and kind != "pier":
                     pl.add("harbour", top_mesh, x, y, yaw, e / max(cat.size(top_mesh)[:2]), z=z_top + 0.02,
                            anchor="top", prov=("register", st["src"]))
+            if rocks and kind != "pier" and sc_rocks:
+                h = min(ROCK_H_M[1], max(ROCK_H_M[0], ROCK_OVER_CREST * (z_top - water_level)))
+                rng = random.Random(f"{rect[0]:.0f},{rect[1]:.0f}")
+                for x, y in rock_flank(rect, h):
+                    if pl.on_lane(x, y, water_level):
+                        continue
+                    m = rng.choice(rocks)
+                    s_ = h / max(cat.size(m)[2], 0.1) * rng.uniform(0.85, 1.15)
+                    pl.add("harbour", m, x, y, rng.uniform(0.0, 360.0), s_, z=water_level - 0.45 * h,
+                           prov=("register", st["src"]))
+                    n["rocks"] += 1
     if n:
         log("scenery: harbour structures from the port tile: " + ", ".join(f"{k} {v}" for k, v in sorted(n.items())))
     return dict(n)
@@ -1897,7 +1914,7 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
                 main_k = max(range(len(water_polys)), key=lambda k: water_polys[k].area)
                 pl.counts.update({f"port_{k}": v for k, v in place_port_structures(
                     tile, geo, pl, cat, ms, body_level(main_k, 0.0, 0.0), base, box_xy.bounds,
-                    (mx0, my0, mx1, my1), log).items()})
+                    (mx0, my0, mx1, my1), log, sc_rocks=sc.get("port_rocks", True)).items()})
         if surf is not None:
             log(f"scenery: BGT chose {bgt_tiles} of {tiles} tiles ({changed} changed from OSM, {split} split in four)"
                 f": {', '.join(f'{k} {v}' for k, v in sorted(kinds.items()))}; squares changed "

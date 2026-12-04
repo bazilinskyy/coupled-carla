@@ -270,6 +270,12 @@ steps were median 0.47 m, 95 % 2.80 m, max 3.52 m; `porttile.EdgeBlend` now adds
 along the grid's edge (sampled every 10 m, averaged over +-40 m along it, none where the map has water there), fading
 out over 160 m: median 0.11 m, 95 % 0.45 m, max 2.32 m (the largest where the map's own tiles change 4.5 m in 40 m).
 
+Rubble flanks (2026-12-04): breakwaters and groynes get CARLA's own rocks (SM_Rock01-04, A-H, measured into
+`meshes_1.0.json` with `tools/mesh_catalog.py`'s new rock group) along both sides, a third of a rock outside the edge,
+1.3 rock heights apart, each rock 1.6 times the crest's height over the water (2.5-8 m), sunk to 45 % of its height,
+turned and sized at random (seeded by place): from the water up to the crest like a rubble mound, the cubes as its
+core. Hoek van Holland: 6048 rocks (10062 at 0.8 heights apart and from 1.5 m).
+
 ## Open questions (for Shadab and Pavlo)
 
 - Pipeline: the city twin has no water step (checked 2026-12-03: AHN's water cells are filled from their neighbours);

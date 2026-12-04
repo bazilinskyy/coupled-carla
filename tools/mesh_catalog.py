@@ -58,6 +58,8 @@ PROFILES = {
             "furniture": ["Static"],
             "ground": ["Terrain/Town03", "Ground/Town03"],
             "sign": ["TrafficSign/00_IndividualComponents", "TrafficSign/00_LegacyAssets", "TrafficSign/Signs"],
+            # rocks: the rubble flanks of the port's breakwaters and groynes (scenery.place_port_structures)
+            "rock": ["Rock"],
         },
         "skip": ("material", "occlusion", "/textures/",
                  "door", "window", "casement", "balcony", "stairs", "ladder", "airconditioner", "flag", "/town_c/",
