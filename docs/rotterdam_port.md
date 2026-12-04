@@ -230,7 +230,8 @@ C_b B/L 0.21 it lies beyond Kijima's fitted range (to about 0.16), where N'_rr t
 terms collapse; `estimate_hull` now takes C_b B/L at most 0.16 (tug tactical diameter 1.8 lengths). And every hull
 circled a waypoint that lay inside its turning circle (a 60 deg bend at 8 kn); the autopilot now also takes a
 waypoint once past it. The clip `hoek_van_holland_traffic` (experiments/videos/ships.yaml, rendered 2026-12-04 on
-win5090, 14.9 MB, QA clean for the ships) shows the fleet of hour 11 UTC, seed 38: the feeder outbound 360-400 m off
+win5090, 6.8 MB, QA clean for the ships; re-rendered with the station camera at 25 m and the crane at 40-70 m, both with
+40 deg lenses, after the first take had the feeder behind the terminal's roofs and as a speck from the crane) shows the fleet of hour 11 UTC, seed 38: the feeder outbound 360-400 m off
 the station, the product tanker coming in from the west. Next: refit on the full week after 9 December.
 
 ## Open questions (for Shadab and Pavlo)

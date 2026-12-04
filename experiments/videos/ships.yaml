@@ -135,11 +135,13 @@ clips:
     duration_s: 24
     edit: cut                  # 8 s from each camera: station, terminal, crane
     cameras:
-      # aimed from the fleet sailed offline with the ship model (pre-sailed positions, 2026-12-04)
-      - {name: station, kind: tripod, at: {lat: 51.97620, lon: 4.12780, height_m: 10}, fov: 75,
-         look: {lat: 51.97268, lon: 4.12723, height_m: 4}}
+      # aimed at the feeder during each camera's 8 s (ships.csv of the first render, 2026-12-04). In that render the
+      # station camera (10 m, fov 75) had the feeder behind the Stena terminal's roofs and trees and the crane (20-50 m,
+      # fov 90, aimed between the ships) showed both as specks: now higher, over the roofs, with longer lenses
+      - {name: station, kind: tripod, at: {lat: 51.97620, lon: 4.12780, height_m: 25}, fov: 40,
+         look: {lat: 51.97268, lon: 4.12724, height_m: 6}}
       - {name: terminal, kind: tripod, at: {lat: 51.97548, lon: 4.12640, height_m: 3}, fov: 45,
          look: {lat: 51.97286, lon: 4.12673, height_m: 6}}
-      - {name: crane, kind: path, keys: [
-           {t: 16, lat: 51.97900, lon: 4.13050, height_m: 20, look: {lat: 51.97380, lon: 4.12290, height_m: 0}},
-           {t: 24, lat: 51.97850, lon: 4.12950, height_m: 50, look: {lat: 51.97390, lon: 4.12330, height_m: 0}}]}
+      - {name: crane, kind: path, fov: 40, keys: [
+           {t: 16, lat: 51.97900, lon: 4.13050, height_m: 40, look: {lat: 51.97294, lon: 4.12650, height_m: 5}},
+           {t: 24, lat: 51.97850, lon: 4.12950, height_m: 70, look: {lat: 51.97311, lon: 4.12601, height_m: 5}}]}
