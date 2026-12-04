@@ -209,7 +209,17 @@ class BoxGuard:
                     if light in "rRs" and dist < RED_HOLD_M:
                         # a car standing at the stop line (SUMO's stopOffset, stoplines.py) drove into the box on
                         # red now and then after waiting (2026-11-29, Shibuya's west approach in the walk): held
-                        if v not in self.held and traci.vehicle.getSpeed(v) < 0.5:
+                        speed = traci.vehicle.getSpeed(v)
+                        if v in self.held:
+                            # one held already (its exit full) and still rolling keeps braking to the line: left
+                            # alone on red, its slowDown ran out and it crept past SUMO's set-back line, where SUMO
+                            # let it through on red into the walk (2026-12-04, Shibuya, pt30_0 at 0.5 m/s)
+                            how = keep_held(dist, speed)
+                            if how is None:
+                                traci.vehicle.setSpeed(v, 0.0)
+                            else:
+                                traci.vehicle.slowDown(v, 0.0, how)
+                        elif speed < 0.5:
                             traci.vehicle.setSpeed(v, 0.0)
                             self.held[v] = "red"
                             self.keep.add(v)

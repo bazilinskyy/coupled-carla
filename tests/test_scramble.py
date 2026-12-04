@@ -618,6 +618,37 @@ def test_boxguard_keeps_braking_a_held_vehicle_to_the_line():
     assert BG.keep_held(20.5, 4.0) == pytest.approx(10.0)
 
 
+def test_boxguard_keeps_braking_a_held_vehicle_on_red(monkeypatch):
+    # 2026-12-04, Shibuya: a bus held for its full exit still rolled at 0.5 m/s when its light turned red; left
+    # alone on red it crept past SUMO's set-back stop line and SUMO let it into the box during the walk
+    import sys
+    import types
+    from coupledcarla import boxguard as BG
+    calls = []
+    st = {"light": "r", "pos": 22.1, "speed": 0.45}
+    fake = types.ModuleType("traci")
+    fake.TraCIException = type("TraCIException", (Exception,), {})
+    fake.lane = types.SimpleNamespace(getLength=lambda ln: 23.6 if ln == "in_0" else 50.0,
+                                      getLastStepVehicleIDs=lambda ln: ["bus"] if ln == "in_0" else ["car"],
+                                      getAllowed=lambda ln: [])
+    fake.edge = types.SimpleNamespace(getLaneNumber=lambda e: 1)
+    fake.vehicle = types.SimpleNamespace(
+        getLanePosition=lambda v: st["pos"] if v == "bus" else 1.0, getRoute=lambda v: ["in", ":j", "out"],
+        getRouteIndex=lambda v: 0, getNextTLS=lambda v: [("scramble0", 0, 1.5, st["light"])],
+        getSpeed=lambda v: st["speed"], getLength=lambda v: 12.0 if v == "bus" else 4.5,
+        setSpeed=lambda v, s: calls.append(("setSpeed", v, s)),
+        slowDown=lambda v, s, d: calls.append(("slowDown", v, round(d, 2))))
+    monkeypatch.setitem(sys.modules, "traci", fake)
+    g = BG.BoxGuard(["in_0"], ["out"], log=lambda *a: None)
+    g.held["bus"] = "out"
+    g.step()
+    assert calls == [("slowDown", "bus", round(BG.keep_held(1.5, 0.45), 2))] and "bus" in g.held
+    calls.clear()
+    st["pos"], st["speed"] = 23.0, 0.3            # at the line: stands
+    g.step()
+    assert calls == [("setSpeed", "bus", 0.0)] and not g.events
+
+
 def test_box_lanes_entries_and_exits():
     from coupledcarla import boxguard as BG
 
