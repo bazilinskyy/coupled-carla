@@ -93,3 +93,28 @@ clips:
       - {name: crane, kind: path, keys: [
            {t: 16, lat: 51.97900, lon: 4.13050, height_m: 20, look: {lat: 51.97450, lon: 4.12800, height_m: 0}},
            {t: 24, lat: 51.97850, lon: 4.12950, height_m: 50, look: {lat: 51.97400, lon: 4.12750, height_m: 0}}]}
+
+  - name: hoek_van_holland_replay
+    title: Real ships at Hoek van Holland, replayed from AIS
+    place: Hoek van Holland Haven (station and Stena Line terminal), Netherlands
+    role: someone at the station (over the roundabout, by the ferry terminal, a crane); the driver on autopilot
+    when: 3 December 2026, 14:29 CET
+    agents: the ships that were there at 14:29 CET on 3 December 2026, each on its recorded AIS track (the Stena
+      Hollandica and feeders among them), and the road traffic at the station
+    notice: needs ais/hoek_van_holland_replay.yaml from tools/ais_tracks.py (the recording stays out of git); AIS via
+      Open Waters (aisstream.io, AISHub, volunteer receivers)
+    experiment: experiments/hoek_van_holland_replay.yaml
+    time: "2026-12-03 14:29"
+    start_s: 120                # 14:31 CET: the feeder TRANQUILO passes 450-580 m off the station (the AIS log of the first
+                               # render: the others were 1-3.6 km away then, out of the cameras' views)
+    duration_s: 24
+    edit: cut                  # 8 s from each camera: station, terminal, crane
+    cameras:
+      # aimed at where TRANQUILO is during each camera's 8 s (ships.csv of the first render, 2026-12-03)
+      - {name: station, kind: tripod, at: {lat: 51.97620, lon: 4.12780, height_m: 10}, fov: 75,
+         look: {lat: 51.97134, lon: 4.12590, height_m: 4}}
+      - {name: terminal, kind: tripod, at: {lat: 51.97548, lon: 4.12640, height_m: 3}, fov: 45,
+         look: {lat: 51.97121, lon: 4.12618, height_m: 6}}
+      - {name: crane, kind: path, keys: [
+           {t: 16, lat: 51.97900, lon: 4.13050, height_m: 20, look: {lat: 51.97115, lon: 4.12630, height_m: 0}},
+           {t: 24, lat: 51.97850, lon: 4.12950, height_m: 50, look: {lat: 51.97105, lon: 4.12650, height_m: 0}}]}

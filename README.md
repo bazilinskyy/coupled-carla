@@ -277,7 +277,7 @@ participant hears (`--record-audio`), outside cameras what can be heard where th
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/hoek_van_holland_station.mp4"><img src="docs/img/videos/hoek_van_holland_station.jpg" alt="Traffic at Hoek van Holland Haven, ships behind"></a><br>🇳🇱&nbsp;<b>Traffic at Hoek van Holland Haven, ships behind</b><br><sub>Hoek van Holland Haven, Netherlands, CARLA 1.0 · cameras over the roundabout, by the Stena terminal, on a crane · 24 s, 17.0 MB<br>cars, buses and cyclists at the station; a ro-pax ferry, a tug, a pilot boat, a feeder and a barge on the Nieuwe Waterweg, the mix of the AIS recording's first day</sub></td>
-<td width="50%" valign="top"></td>
+<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/hoek_van_holland_replay.mp4"><img src="docs/img/videos/hoek_van_holland_replay.jpg" alt="Real ships at Hoek van Holland, replayed from AIS"></a><br>🇳🇱&nbsp;<b>Real ships at Hoek van Holland, replayed from AIS</b><br><sub>Hoek van Holland Haven, Netherlands, CARLA 1.0 · cameras over the roundabout, by the Stena terminal, on a crane · 24 s, 14.1 MB<br>the ships that were there at 14:31 CET on 3 December 2026, each on its recorded AIS track (the feeder Tranquilo passing the terminal), with the station's road traffic</sub></td>
 </tr>
 </table>
 
@@ -2678,6 +2678,9 @@ thinned (a moving ship every 30-60 s), so tracks are coarse. The tracks stay out
 with `ships.fleet_file` ([`experiments/hoek_van_holland_replay.yaml`](experiments/hoek_van_holland_replay.yaml)).
 Between 08:00 and 09:00 UTC on 3 December 2026, 32 moving ships in the Maasmond tile: feeders and cargo ships, tugs
 and the boatmen's launches, two large ro-ro ships.
+The clip *Real ships at Hoek van Holland, replayed from AIS* shows eight ships of 14:29-14:33 CET on 3 December on
+their tracks; its cameras were aimed from the run's own `ships.csv` (a first try, aimed like the staged clips, showed
+empty water: the real ships were 0.5-3.6 km off, out of view).
 
 [![An hour of real ship tracks at the port entrance, drawn over the aerial photo and coloured by their look in the replay](docs/img/ais_replay.png)](https://htmlpreview.github.io/?https://github.com/bazilinskyy/coupled-carla/blob/main/docs/img/ais_replay.html)
 
