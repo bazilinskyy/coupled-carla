@@ -296,6 +296,11 @@ The traffic clip rendered with the seam blend, the rock flanks, the port objects
 shows a skyline to the horizon and the Europoort tanks across the channel; the rocks are too far from its cameras to
 make out one by one.
 
+The tanker, fleet and station clips re-rendered the same way (win5090, 2026-12-04 18:21-20:25; trials 2916 s, 1713 s and
+2671 s; QA 0 blocking) now show the far bank, the breakwaters and the ring from the aerial camera where the grey slab and
+the stepped bank were. The replay clip (trial 5539 s) stopped on QA: a pedestrian walks into a parked Mini by the
+station for half a second in the station camera's view (t 125.5 s), so its published version stays the older one.
+
 ## Open questions (for Shadab and Pavlo)
 
 Where each stands (2026-12-04, Shadab's queue):
