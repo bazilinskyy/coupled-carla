@@ -5,12 +5,13 @@ generated traffic (Xiao, van Gelder & Ligteringen 2015: AIS-based traffic per ro
     python tools/ais_stats.py ais/hoek_van_holland --gate nieuwe_waterweg --from 2026-12-02T15:00:00Z \\
         --to 2026-12-09T14:41:47Z --out ais/stats_nieuwe_waterweg.json --figure docs/img/ais_stats
 
-A crossing is a ship's track (tools/ais_tracks.py: thinned, bad jumps dropped, split at gaps) passing the gate's
-segment between two fixes; its time, speed and lateral position are interpolated there. Directions: `in` towards
+A crossing is a ship's track (tools/ais_tracks.py: thinned, bad jumps dropped, split at gaps; with `--water` the
+pieces joined again where the chord across a gap lies on navigable water) passing the gate's segment between two
+fixes; its time, speed and lateral position are interpolated there. Directions: `in` towards
 the port (east), `out` to sea. Writes the crossings and per direction: crossings per hour of day, the share by look
 (hull preset) and length, speed over ground (median and quartiles), the lateral position across the gate (metres
 from the gate's first end) and the time between ships. The anonymous feed is thinned, so a ship that passes in a
-gap between fixes far from the gate can be missed: counts are a lower bound.
+gap between fixes far from the gate can be missed (without `--water` most such gaps are): counts are a lower bound.
 """
 import argparse
 import json
@@ -32,34 +33,47 @@ def _xy(lat, lon, lat0):
     return lon * 111320.0 * math.cos(math.radians(lat0)), lat * 111320.0
 
 
-def crossings(ts, gate, t0):
+def gate_frame(gate):
+    """A gate's local frame: its first end (x, y in m), unit vectors along it and normal to it (+ = east for a
+    north-south gate), its length and reference latitude."""
     (alat, alon), (blat, blon) = gate
     lat0 = (alat + blat) / 2
     ax, ay = _xy(alat, alon, lat0)
     bx, by = _xy(blat, blon, lat0)
     gx, gy = bx - ax, by - ay
     glen = math.hypot(gx, gy)
-    nx, ny = -gy / glen, gx / glen                       # the gate's normal; + = east for a north-south gate
+    return (ax, ay), (gx / glen, gy / glen), (-gy / glen, gx / glen), glen, lat0
+
+
+def gate_passes(track, gate):
+    """Where a track ([[t, lat, lon, ...], ...]) passes a gate's segment: (fix index i, fraction f between fix i and
+    i + 1, direction "in"/"out", metres along the gate from its first end, speed over ground in kn)."""
+    (ax, ay), (ux, uy), (nx, ny), glen, lat0 = gate_frame(gate)
+    for i, (a, b) in enumerate(zip(track, track[1:])):
+        pa, pb = _xy(a[1], a[2], lat0), _xy(b[1], b[2], lat0)
+        da = (pa[0] - ax) * nx + (pa[1] - ay) * ny
+        db = (pb[0] - ax) * nx + (pb[1] - ay) * ny
+        if da == db or (da > 0) == (db > 0):
+            continue
+        f = da / (da - db)
+        px, py = pa[0] + f * (pb[0] - pa[0]), pa[1] + f * (pb[1] - pa[1])
+        along = (px - ax) * ux + (py - ay) * uy
+        if not 0 <= along <= glen:
+            continue
+        dt = b[0] - a[0]
+        sog = math.hypot(pb[0] - pa[0], pb[1] - pa[1]) / max(dt, 1e-3) / 0.514444
+        yield i, f, "in" if db > da else "out", along, sog
+
+
+def crossings(ts, gate, t0):
     out = []
     for s in ts:
         tr = s["track"]
-        for a, b in zip(tr, tr[1:]):
-            pa, pb = _xy(a[1], a[2], lat0), _xy(b[1], b[2], lat0)
-            da = (pa[0] - ax) * nx + (pa[1] - ay) * ny
-            db = (pb[0] - ax) * nx + (pb[1] - ay) * ny
-            if da == db or (da > 0) == (db > 0):
-                continue
-            f = da / (da - db)
-            px, py = pa[0] + f * (pb[0] - pa[0]), pa[1] + f * (pb[1] - pa[1])
-            along = ((px - ax) * gx + (py - ay) * gy) / glen
-            if not 0 <= along <= glen:
-                continue
-            dt = b[0] - a[0]
-            sog = math.hypot(pb[0] - pa[0], pb[1] - pa[1]) / max(dt, 1e-3) / 0.514444
-            t = a[0] + f * dt
+        for i, f, direction, along, sog in gate_passes(tr, gate):
+            t = tr[i][0] + f * (tr[i + 1][0] - tr[i][0])
             out.append({"time": (t0 + timedelta(seconds=t)).isoformat(), "mmsi": s["mmsi"], "name": s["name"],
                         "hull": s["hull"], "length": s.get("length"), "type": s.get("type"),
-                        "direction": "in" if db > da else "out", "sog_kn": round(sog, 2), "lateral_m": round(along, 1)})
+                        "direction": direction, "sog_kn": round(sog, 2), "lateral_m": round(along, 1)})
     out.sort(key=lambda c: c["time"])
     return out
 
@@ -130,12 +144,13 @@ def main(argv=None):
     ap.add_argument("--figure")
     a = ap.parse_args(argv)
     t0, t1 = at.parse_time(a.t_from), at.parse_time(a.t_to)
-    ts = at.tracks(a.folder, t0, t1, a.bbox, 10.0, 2, at.water_test(a.water))
+    on_water = at.water_test(a.water)
+    ts = at.join_pieces(at.tracks(a.folder, t0, t1, a.bbox, 10.0, 2, on_water), on_water)
     gate = GATES[a.gate]
     cx = crossings(ts, gate, t0)
     hours = (t1 - t0).total_seconds() / 3600
     summ = summarise(cx, hours)
-    glen = math.hypot(*(p - q for p, q in zip(_xy(*gate[1], gate[0][0]), _xy(*gate[0], gate[0][0]))))
+    glen = gate_frame(gate)[3]
     doc = {"gate": a.gate, "gate_ends": gate, "gate_m": round(glen, 1), "from": t0.isoformat(), "to": t1.isoformat(),
            "hours": round(hours, 2), "summary": summ, "crossings": cx,
            "credits": "AIS via Open Waters (aisstream.io, AISHub, volunteer receivers)"}

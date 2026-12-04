@@ -184,6 +184,42 @@ def _entry(mmsi, st, kept, piece):
             "track": [[round(f[0], 1), round(f[1], 6), round(f[2], 6), f[3], f[4]] for f in kept]}
 
 
+JOIN_GAP_S = 900.0  # a ship's track pieces this close in time are joined where the chord between them is on water
+CHORD_STEP_M = 25.0
+
+
+def join_pieces(ts, on_water, max_gap_s=JOIN_GAP_S):
+    """A ship's track pieces (tools/ais_tracks.py splits them at feed gaps of > 120 s, so a chord does not cut across
+    a quay) joined again where the gap is shorter than max_gap_s, the chord between them lies on navigable water all
+    along (on_water, sampled every CHORD_STEP_M) and its speed is plausible: paths then run through the area instead of
+    ending at each gap, and a ship that passes a gate inside a gap is counted (tools/ais_stats.py,
+    tools/ais_traffic.py; not for replays, which keep the pieces). Without a water layer nothing is joined."""
+    if on_water is None:
+        return ts
+    by = {}
+    for s in ts:
+        by.setdefault(s["mmsi"], []).append(s)
+    out = []
+    for pieces in by.values():
+        pieces.sort(key=lambda s: s["track"][0][0])
+        cur = dict(pieces[0], track=list(pieces[0]["track"]))
+        for nxt in pieces[1:]:
+            a, b = cur["track"][-1], nxt["track"][0]
+            dt = b[0] - a[0]
+            dist = math.hypot((b[1] - a[1]) * 111320.0, (b[2] - a[2]) * 111320.0 * math.cos(math.radians(a[1])))
+            n = max(1, int(dist / CHORD_STEP_M))
+            ok = 0 < dt <= max_gap_s and dist / dt <= MAX_KN * 0.514444 and all(
+                on_water(a[1] + (b[1] - a[1]) * k / n, a[2] + (b[2] - a[2]) * k / n) for k in range(1, n))
+            if ok:
+                cur["track"] += nxt["track"]
+            else:
+                out.append(cur)
+                cur = dict(nxt, track=list(nxt["track"]))
+        out.append(cur)
+    out.sort(key=lambda s: s["track"][0][0])
+    return out
+
+
 HULL_COLOURS = {"ropax": "#ff4d4d", "cruise": "#ff9f1c", "kcs": "#2ec4b6", "feeder": "#4dabf7", "kvlcc2": "#9b5de5",
                 "barge": "#f9c74f", "tug": "#ffffff"}
 

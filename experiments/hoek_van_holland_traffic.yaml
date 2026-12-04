@@ -1,0 +1,42 @@
+# Generated ship traffic at Hoek van Holland: ships drawn from a traffic model of the AIS recording
+# (tools/ais_traffic.py: arrivals by hour of day at the Nieuwe Waterweg gate, each with a real crossing's look, speed
+# and path) and sailed by the MMG model (coupledcarla/ships.py), seen from the shore. Unlike the replay, any hour, any
+# seed, any length. The model and the fleets stay out of git (they hold the recording's tracks); make them first:
+#   python tools/ais_traffic.py fit <recording folder> --gate nieuwe_waterweg --from 2026-12-02T15:00:00Z \
+#       --to 2026-12-09T14:41:47Z --water ~/port-twin/maasmond/water_5m.npz --out ais/traffic_nieuwe_waterweg.json
+#   python tools/ais_traffic.py fleet ais/traffic_nieuwe_waterweg.json --hour 13 --minutes 10 --seed 1 \
+#       --bbox 51.96921 4.11479 51.98179 4.13521 --out ais/hoek_van_holland_traffic.yaml
+# (--bbox: this map's box; ship routes must lie in it.) Trial time 0 = the --hour. Credits: AIS via Open Waters
+# (aisstream.io, AISHub, volunteer receivers).
+# Run it:  python -m coupledcarla.run experiments/hoek_van_holland_traffic.yaml --input autopilot --headless
+name: hoek_van_holland_traffic
+city:
+  name: hoek_van_holland
+  country: Netherlands
+  continent: Europe
+  size: small
+  population: 10212
+  lat: 51.9755
+  lon: 4.125
+  drive: right
+  country_code: NL
+map:
+  name: hoek_van_holland
+  bbox: [51.96921, 4.11479, 51.98179, 4.13521]
+  lefthand: false
+traffic:
+  cars_per_hour: 1000
+  bikes_per_hour: 500
+  buses_per_hour: 10
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+ships:
+  visual: auto
+  fleet_file: ais/hoek_van_holland_traffic.yaml  # tools/ais_traffic.py's output (not in git)
+  environment:
+    wind_mps: auto
+trials:
+- duration_s: 600

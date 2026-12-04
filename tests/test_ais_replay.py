@@ -126,3 +126,15 @@ def test_a_fleet_file_alone_starts_the_ships():
     assert not ships.has_ships({"ships": {"fleet": []}}) and not ships.has_ships({})
     src = (ROOT / "coupledcarla" / "run.py").read_text()
     assert "if ships_has(tc):" in src and 'get("ships") or {}).get("fleet"):' not in src
+
+
+def test_track_pieces_are_joined_across_gaps_on_water_only():
+    a = {"mmsi": 7, "name": "x", "hull": "feeder", "track": [[0, 51.97, 4.10, None, 8], [30, 51.97, 4.101, None, 8]]}
+    b = {"mmsi": 7, "name": "x", "hull": "feeder", "track": [[300, 51.97, 4.112, None, 8], [330, 51.97, 4.113, None, 8]]}
+    far = {"mmsi": 7, "name": "x", "hull": "feeder", "track": [[3000, 51.97, 4.20, None, 8], [3030, 51.97, 4.201, None, 8]]}
+    other = {"mmsi": 8, "name": "y", "hull": "tug", "track": [[310, 51.96, 4.11, None, 5], [340, 51.96, 4.111, None, 5]]}
+    joined = at.join_pieces([a, b, far, other], lambda lat, lon: True)
+    assert sorted(len(s["track"]) for s in joined) == [2, 2, 4]          # a + b; far is 45 min later; other ship
+    land = lambda lat, lon: not 4.105 < lon < 4.108                      # noqa: E731 - a quay across the gap
+    assert len(at.join_pieces([a, b], land)) == 2
+    assert at.join_pieces([a, b], None) == [a, b]                        # no water layer: nothing joined

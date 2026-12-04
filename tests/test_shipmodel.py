@@ -398,3 +398,31 @@ def test_ship_meshes_of_every_style():
         if style == "barge":
             assert "Hatch" in mats and v[:, 2].max() < f.fb + 8.0
     assert smesh.build_ship(sm.preset("FEEDER"))[2]["containers"] > 100
+
+
+def _bend(hull, speed_kn, turn_deg, leg=800.0, max_s=3000.0):
+    """Seconds an MMG ship takes through two 800 m legs with a bend of turn_deg under the autopilot (None: never)."""
+    a = math.radians(turn_deg)
+    wps = [(leg, 0.0), (leg + leg * math.cos(a), leg * math.sin(a))]
+    ship = sm.Ship.at_speed(hull, speed_kn, x=0.0, y=0.0, psi=0.0)
+    ship.autopilot = sm.Autopilot(waypoints=wps, reach_m=0.5 * hull.lpp)
+    while not ship.autopilot.done:
+        if ship.t > max_s:
+            return None
+        ship.step(1.0)
+    return ship.t
+
+
+@pytest.mark.parametrize("name", ["tug", "feeder", "ropax", "barge", "tanker", "kcs", "cruise"])
+def test_every_preset_follows_a_bend_under_the_autopilot(name):
+    """2026-12-04: the tug spun on the spot (C_b B/L beyond Kijima's range), and ships circled a waypoint that lay
+    inside their turning circle; generated AIS traffic (tools/ais_traffic.py) sails such bends."""
+    hull = sm.preset(name)
+    for kn, turn in ((4, 60), (9, 110), (12, 20)):
+        t = _bend(hull, kn, turn)
+        assert t is not None and t < 2.5 * 1600 / (kn * sm.KNOT), (name, kn, turn, t)
+
+
+def test_the_tug_turns_like_a_tug():
+    t = sm.turning_circle(sm.TUG, speed_kn=10)
+    assert 1.2 < t["tactical_diameter"] < 3.0 and t["advance"] < 4.5
