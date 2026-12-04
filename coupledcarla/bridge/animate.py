@@ -392,7 +392,16 @@ class LaneShapes:
     def __init__(self, net_file):
         import xml.etree.ElementTree as ET
         self.shapes, self.after = {}, {}
-        for ev, el in ET.iterparse(net_file, events=("end",)):
+        # a left-hand net (lefthand="true": Shibuya): SUMO's lateral lane position is positive to the RIGHT there
+        # (checked with netgenerate --lefthand, SUMO 1.20: 0.6 m off the centre to the right reads +0.6), so the
+        # look-ahead shifted by it went to the wrong side: a car changing lanes ran 2 m off SUMO's path and swerved
+        # back at 9 m/s^2 when its lane id switched (twin_shibuya, 2026-12-04). lat_left() turns it round.
+        self.lefthand = False
+        for ev, el in ET.iterparse(net_file, events=("start", "end")):
+            if ev == "start":
+                if el.tag == "net":
+                    self.lefthand = (el.get("lefthand") or "").lower() in ("true", "1")
+                continue
             if el.tag == "lane":
                 pts = []
                 for q in (el.get("shape") or "").split():
@@ -405,6 +414,10 @@ class LaneShapes:
             elif el.tag == "edge":
                 el.clear()
         self.cache = {}         # vehicle -> (lane, [lane ids ahead])
+
+    def lat_left(self, lat):
+        """SUMO's lateral lane position as metres to the left (path_point), whatever side the net drives on."""
+        return -lat if self.lefthand else lat
 
     def ahead(self, vid, lane, next_links):
         """[shape, ...] from `lane` on. next_links() -> traci.vehicle.getNextLinks(vid), called only when the

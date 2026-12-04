@@ -417,7 +417,7 @@ class SimulationSynchronization(object):
         lane, pos, lat = st
         import traci  # pylint: disable=import-outside-toplevel
         shapes = self.lane_shapes.ahead(sumo_actor_id, lane, lambda: traci.vehicle.getNextLinks(sumo_actor_id))
-        q = animate.path_point(shapes, pos, animate.look_ahead(speed), lat)
+        q = animate.path_point(shapes, pos, animate.look_ahead(speed), self.lane_shapes.lat_left(lat))
         if q is None:
             return None
         off = BridgeHelper.offset

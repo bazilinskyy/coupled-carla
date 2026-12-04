@@ -3,6 +3,8 @@ follow camera (film.steady_step). No CARLA, no SUMO binary."""
 import csv
 import math
 
+import pytest
+
 from coupledcarla import clipcheck, film, netsmooth
 from coupledcarla.bridge import animate
 
@@ -104,6 +106,20 @@ def test_trailer_straightens_after_a_lane_change_hop_while_crawling():
         a = i / 59.0 * math.pi / 4
         tr2.step((8.0 * math.sin(a), 8.0 - 8.0 * math.cos(a)), 0.0, 5.9, speed=0.75)
     assert tr2.rx is not None
+
+
+def test_lane_shapes_turn_lefthand_lateral_positions_round(tmp_path):
+    """SUMO's lateral lane position is positive to the right in a left-hand net (Shibuya): the look-ahead must
+    shift to the right then, or a car changing lanes runs off SUMO's path and swerves back (2026-12-04)."""
+    for lh, want in (("true", -0.6), (None, 0.6)):
+        f = tmp_path / f"n{lh}.net.xml"
+        attr = f' lefthand="{lh}"' if lh else ""
+        f.write_text(f'<net version="1.20"{attr}><edge id="e"><lane id="e_0" index="0" length="100" '
+                     f'shape="0.00,0.00 100.00,0.00"/></edge></net>')
+        ls = animate.LaneShapes(str(f))
+        assert ls.lefthand == bool(lh) and ls.lat_left(0.6) == pytest.approx(want)
+        q = animate.path_point([ls.shapes["e_0"]], 10.0, 5.0, ls.lat_left(0.6))
+        assert q == pytest.approx((15.0, want))          # SUMO's y points north: left of +x is +y
 
 
 def test_a_standing_body_turns_onto_its_lane():
