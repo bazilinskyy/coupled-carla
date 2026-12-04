@@ -229,7 +229,9 @@ Learned on the way (both fixed in `coupledcarla/shipmodel.py`): the tug spun on 
 C_b B/L 0.21 it lies beyond Kijima's fitted range (to about 0.16), where N'_rr turns positive and the rudder's inflow
 terms collapse; `estimate_hull` now takes C_b B/L at most 0.16 (tug tactical diameter 1.8 lengths). And every hull
 circled a waypoint that lay inside its turning circle (a 60 deg bend at 8 kn); the autopilot now also takes a
-waypoint once past it. Next: refit on the full week after 9 December; a clip of generated traffic.
+waypoint once past it. The clip `hoek_van_holland_traffic` (experiments/videos/ships.yaml, rendered 2026-12-04 on
+win5090, 14.9 MB, QA clean for the ships) shows the fleet of hour 11 UTC, seed 38: the feeder outbound 360-400 m off
+the station, the product tanker coming in from the west. Next: refit on the full week after 9 December.
 
 ## Open questions (for Shadab and Pavlo)
 

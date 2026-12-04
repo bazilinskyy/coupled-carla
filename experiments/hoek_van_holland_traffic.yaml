@@ -39,4 +39,4 @@ ships:
   environment:
     wind_mps: auto
 trials:
-- duration_s: 600
+- duration_s: 300

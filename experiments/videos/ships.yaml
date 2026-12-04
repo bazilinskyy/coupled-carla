@@ -118,3 +118,28 @@ clips:
       - {name: crane, kind: path, keys: [
            {t: 16, lat: 51.97900, lon: 4.13050, height_m: 20, look: {lat: 51.97115, lon: 4.12630, height_m: 0}},
            {t: 24, lat: 51.97850, lon: 4.12950, height_m: 50, look: {lat: 51.97105, lon: 4.12650, height_m: 0}}]}
+
+  - name: hoek_van_holland_traffic
+    title: Generated ship traffic at Hoek van Holland, from the AIS statistics
+    place: Hoek van Holland Haven (station and Stena Line terminal), Netherlands
+    role: someone at the station (over the roundabout, by the ferry terminal, a crane); the driver on autopilot
+    when: 4 December 2026, 12:00 CET
+    agents: ships drawn from the traffic model of the AIS recording at 11:00 UTC (tools/ais_traffic.py, seed 38) and
+      sailed by the ship model, a feeder outbound and a product tanker inbound, and the road traffic at the station
+    notice: needs ais/hoek_van_holland_traffic.yaml from tools/ais_traffic.py (fleet --hour 11 --minutes 5 --seed 38
+      --bbox 51.96921 4.11479 51.98179 4.13521; the model stays out of git); AIS via Open Waters (aisstream.io, AISHub,
+      volunteer receivers)
+    experiment: experiments/hoek_van_holland_traffic.yaml
+    time: "2026-12-04 12:00"
+    start_s: 60                 # the feeder passes 360-400 m off the station, the tanker comes in from the west
+    duration_s: 24
+    edit: cut                  # 8 s from each camera: station, terminal, crane
+    cameras:
+      # aimed from the fleet sailed offline with the ship model (pre-sailed positions, 2026-12-04)
+      - {name: station, kind: tripod, at: {lat: 51.97620, lon: 4.12780, height_m: 10}, fov: 75,
+         look: {lat: 51.97268, lon: 4.12723, height_m: 4}}
+      - {name: terminal, kind: tripod, at: {lat: 51.97548, lon: 4.12640, height_m: 3}, fov: 45,
+         look: {lat: 51.97286, lon: 4.12673, height_m: 6}}
+      - {name: crane, kind: path, keys: [
+           {t: 16, lat: 51.97900, lon: 4.13050, height_m: 20, look: {lat: 51.97380, lon: 4.12290, height_m: 0}},
+           {t: 24, lat: 51.97850, lon: 4.12950, height_m: 50, look: {lat: 51.97390, lon: 4.12330, height_m: 0}}]}
