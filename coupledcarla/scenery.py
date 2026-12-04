@@ -627,7 +627,8 @@ PORT_PIER_REACH_M = 1500.0      # piers and jetties only this far past the map's
                                 # 340 jetties 3 km out were 6,000 blocks)
 
 
-def lay_port_tile(tile, geo, lay, water_polys, body_level, base, map_box, grid_box, reach, T_grid, log=print):
+def lay_port_tile(tile, geo, lay, water_polys, body_level, base, map_box, grid_box, reach, T_grid, log=print,
+                  surface=None):
     """Lay the water and the land around the roads' grid from a port twin tile (porttile.py): squares of
     PORT_SQUARE_M over the map's box and reach metres around it, outside the grid (the grid has its own tiles), split
     in four along the banks; water at its nearest water body's level, land on a plane fitted to the tile's smoothed AHN, both loaded
@@ -670,13 +671,24 @@ def lay_port_tile(tile, geo, lay, water_polys, body_level, base, map_box, grid_b
                     x, y = bx - big / 2 + (i + 0.5) * T_grid, by - big / 2 + (j + 0.5) * T_grid
                     if not in_grid(x, y, T_grid - 1e-6):
                         todo.append((x, y, T_grid))
-    from .porttile import PLANE_MISS_M, edge_steps, squares
+    from .porttile import PLANE_MISS_M, EdgeBlend, edge_steps, squares
     land = []
+    blend = None
+    if surface is not None and surface.planes:
+        def map_land(x, y):
+            """The map's own ground top (m NAP) just inside its grid at (x, y), None on water (flat tiles)."""
+            px, py = min(max(x, gx0 + 1.0), gx1 - 1.0), min(max(y, gy0 + 1.0), gy1 - 1.0)
+            for k in surface.grid.get((int(px // surface.CELL), int(py // surface.CELL)), ()):
+                cx, cy, T, z, zx, zy = surface.planes[k]
+                if abs(px - cx) <= T / 2 and abs(py - cy) <= T / 2 and (zx or zy):
+                    return z + zx * (x - cx) + zy * (y - cy) + 0.05 + base
+            return None
+        blend = EdgeBlend((gx0, gy0, gx1, gy1), tile, map_land)
 
     def land_planes(x, y, T):
         """A land square as planes on the tile's smoothed land (porttile.land_plane), split in four while a plane
         misses the land along its edge by more than PLANE_MISS_M (so neighbours meet without steps)."""
-        p = tile.land_plane(x, y, T)
+        p = tile.land_plane(x, y, T, adjust=blend if blend is not None and blend.near(x, y, T) else None)
         if p is None:
             return [(x, y, T, body_level(main, x, y) + 1.0 + base, 0.0, 0.0)]
         if p[3] > PLANE_MISS_M and T / 2 >= PORT_TILE_MIN_M:
@@ -1856,7 +1868,8 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
             if tile is not None:
                 reach_m = float(sc.get("port_reach_m", PORT_REACH_M))
                 far_sq, n_w, n_l = lay_port_tile(tile, geo, lay, water_polys, body_level, base,
-                                                 (mx0, my0, mx1, my1), (gx0, gy0, gx1, gy1), reach_m, TILE, log)
+                                                 (mx0, my0, mx1, my1), (gx0, gy0, gx1, gy1), reach_m, TILE, log,
+                                                 surface=surface)
             for x, y, k in far:
                 lay("water", x, y, WATER_FAR_TILE_M, level=body_level(k, x, y))
                 h = WATER_FAR_TILE_M / 2

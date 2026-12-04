@@ -140,3 +140,17 @@ def test_edge_steps_between_flat_squares():
     assert sorted(st.round(6)) == [0.0, 2.0, 2.0]               # 1 | 3 side by side; 3 over 1 below; 1 over 1
     assert pt.edge_steps([], 40.0).size == 0
 
+
+def test_edge_blend_bends_the_land_into_the_map_ground(tmp_path):
+    tile, _ = make_tile(tmp_path)                               # land 2 m NAP north of the bank (CARLA y < 0)
+    box = (-200.0, -800.0, 200.0, -400.0)
+    blend = pt.EdgeBlend(box, tile, lambda x, y: 4.0)            # the map's ground stands 2 m higher at its edge
+    xs = np.array([0.0, 0.0, 0.0, 0.0])
+    ys = np.array([-400.0, -320.0, -240.0, -100.0])              # at the edge, 80 m, 160 m and 300 m south of it
+    assert blend(xs, ys) == pytest.approx([2.0, 1.0, 0.0, 0.0], abs=0.05)
+    assert blend.near(0.0, -300.0, 40.0) and not blend.near(0.0, 0.0, 40.0)
+    a = tile.land_plane(0.0, -360.0, 40.0, adjust=blend)[0]
+    assert a == pytest.approx(2.0 + 1.5, abs=0.1)                # 40 m out: three quarters of the 2 m
+    none = pt.EdgeBlend(box, tile, lambda x, y: None)            # water at the map's edge: no change
+    assert np.all(none(xs, ys) == 0.0)
+
