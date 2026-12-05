@@ -246,3 +246,59 @@ def test_rocks_and_buoys_stream_by_cell_and_the_dams_stay(monkeypatch, tmp_path)
     assert (20.0, 10.0) in client.spawned and (2000.0, 10.0) not in client.spawned
     sc.update([SimpleNamespace(x=-5000.0, y=0.0)])                    # far away: the rock goes, the dam stays
     assert client.destroyed == 1 and len(sc.loaded[("always",)]) == 1
+
+
+def test_push_out_moves_a_point_to_the_edge_of_what_covers_it():
+    covered = lambda x, y: abs(x) < 20 and abs(y) < 20                       # a 40 m land square
+    assert pt.push_out(5.0, 0.0, 1.0, 0.0, covered) == pytest.approx((20.0, 0.0))
+    assert pt.push_out(30.0, 0.0, 1.0, 0.0, covered) == (30.0, 0.0)          # on the water already: as it is
+    assert pt.push_out(5.0, 0.0, 1.0, 0.0, lambda x, y: True) is None        # land all the way: left out
+    pts = pt.rock_flank((0.0, 0.0, 100.0, 12.0, 0.0), 4.0, normals=True)
+    assert {(round(nx), round(ny)) for *_, nx, ny in pts} == {(0, -1), (0, 1)}    # outward on each side
+    assert all(y * ny > 0 for _, y, _, ny in pts)
+
+
+def test_flank_rocks_on_a_land_square_go_to_its_edge(tmp_path):
+    """A 15 m dam inside a 40 m land square (the tile's squares are at least 40 m): its flank rocks were buried under
+    the square's grass; now they line the square's edge, where the water starts."""
+    from types import SimpleNamespace
+
+    from coupledcarla import scenery
+    tile, to_carla = make_tile(tmp_path)
+    added = []
+
+    class Pl:
+        def add(self, kind, mesh, x, y, yaw, scale, **kw):
+            added.append((kind, mesh, x, y))
+
+        def on_lane(self, *a):
+            return False
+
+    class Cat:
+        by_name = {"SM_Rock01_A": 1, "SM_Rock02_A": 1}
+
+        def __contains__(self, name):
+            return name in ("SideWalkCube", "SM_Rock01_A", "SM_Rock02_A")
+
+        def size(self, name):
+            return (1.0, 1.0, 1.0) if name == "SideWalkCube" else (3.0, 3.0, 3.0)
+
+    ms = SimpleNamespace(PAVING="SideWalkCube", GROUND_MESH={})
+    geo = SimpleNamespace(to_carla=to_carla)
+    dam = next(s for s in tile.structures(to_carla, (-900, -900, 900, 900)) if s["kind"] == "breakwater")
+    x0, y0, x1, y1 = dam["poly"].bounds
+    cy = (y0 + y1) / 2
+    land = [(x, cy, 40.0) for x in np.arange(x0 - 20, x1 + 40, 40.0)]       # one row of squares over the dam
+
+    def rocks(land_sq):
+        added.clear()
+        n = scenery.place_port_structures(tile, geo, Pl(), Cat(), ms, 0.0, 0.0, (-900, -900, 900, 900),
+                                          land=land_sq, log=lambda m: None)
+        return [(x, y) for k, m, x, y in added if k == scenery.HARBOUR_NEAR], n
+
+    bare, _ = rocks(None)
+    assert bare and max(abs(y - cy) for x, y in bare) < 20                   # without: inside the square
+    moved, n = rocks(land)
+    assert n["rocks_pushed"] > 0 and len(moved) == len(bare)
+    assert min(abs(y - cy) for x, y in moved) >= 20 - 1e-6                    # all at or past its edge
+    assert max(abs(y - cy) for x, y in moved) <= 21
