@@ -334,15 +334,18 @@ def block_row(rect, w_min=2.0, w_max=40.0):
     return out
 
 
-ROCK_STEP = 1.3            # rocks along a flank this many rock heights apart (irregular: they still close up)
+ROCK_STEP = 0.9            # rocks along a flank this many rock heights apart (they overlap: a closed rubble line;
+                           # at 1.3 the breakwater clip showed single rocks with water between, 2026-12-05)
+ROCK_PUSH_M = 45.0         # a flank rock that falls on a land square is moved out along the side's normal up to this
+                           # far, to the square's edge (a 40 m land square covered the narrower dams' flanks)
 ROCK_H_M = (2.5, 8.0)      # a flank rock's height, m: from the crest over the water (x ROCK_OVER_CREST), clamped
 ROCK_OVER_CREST = 1.6      # rock height / crest height over the water: the rock reaches from under the water to the
                            # crest at the structure's edge (a rubble mound's flank; the cubes stay its core)
 
 
-def rock_flank(rect, h):
+def rock_flank(rect, h, normals=False):
     """[(x, y)]: where the rocks of a rubble flank of height h go along both long sides of a rectangle (cx, cy, L, W,
-    yaw), a third of a rock outside its edge."""
+    yaw), a third of a rock outside its edge; normals=True: [(x, y, nx, ny)] with the side's outward unit normal."""
     cx, cy, L, W, yaw = rect
     r = math.radians(yaw)
     ux, uy, vx, vy = math.cos(r), math.sin(r), -math.sin(r), math.cos(r)
@@ -353,8 +356,21 @@ def rock_flank(rect, h):
         b = side * (W / 2 + h / 3)
         for i in range(n + 1):
             a = -L / 2 + i * L / n
-            out.append((cx + a * ux + b * vx, cy + a * uy + b * vy))
+            p = (cx + a * ux + b * vx, cy + a * uy + b * vy)
+            out.append(p + (side * vx, side * vy) if normals else p)
     return out
+
+
+def push_out(x, y, nx, ny, covered, reach=ROCK_PUSH_M, step=1.0):
+    """(x, y) moved along (nx, ny) to the first point covered(x, y) is False, at most reach metres; None if it stays
+    covered that far. covered(x, y) False at the start: (x, y) as it is."""
+    d = 0.0
+    while d <= reach + 1e-9:
+        px, py = x + d * nx, y + d * ny
+        if not covered(px, py):
+            return px, py
+        d += step
+    return None
 
 
 class EdgeBlend:

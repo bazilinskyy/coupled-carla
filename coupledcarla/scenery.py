@@ -778,17 +778,28 @@ def place_port_objects(tile, pl, cat, water_level, base, box_xy, log=print):
 
 
 def place_port_structures(tile, geo, pl, cat, ms, water_level, base, box_xy, map_box=None, log=print,
-                          sc_rocks=True):
+                          sc_rocks=True, land=None):
     """The port tile's breakwaters, groynes and piers (porttile.py) as rows of cubes (PORT_BLOCK, uniformly scaled:
     CARLA scales a static mesh prop uniformly) as wide as each piece of the structure, their tops at its crest (AHN,
     else CREST_ABOVE_WATER_M of its kind over the water), reaching down under the water; with a concrete square on
     top (breakwaters and groynes) and, once CARLA's rocks are in the catalogue, a rubble flank of rocks along both
     sides (porttile.rock_flank; sc_rocks=False leaves them out). Cubes standing on a lane are left out; piers only
     within PORT_PIER_REACH_M of the map's box (x0, y0, x1, y1). Kind "harbour": loaded all trial; the rocks
-    HARBOUR_NEAR (by cell)."""
+    HARBOUR_NEAR (by cell). land: [(x, y, T)] the land squares laid (the map's grid and the tile's): a rock that falls
+    on one is moved out to its edge (porttile.push_out), or left out if it stays on land ROCK_PUSH_M out."""
     import random
     from shapely.geometry import box as shp_box
-    from .porttile import CREST_ABOVE_WATER_M, ROCK_H_M, ROCK_OVER_CREST, block_row, rock_flank, structure_rects
+    from .porttile import (CREST_ABOVE_WATER_M, ROCK_H_M, ROCK_OVER_CREST, block_row, push_out, rock_flank,
+                           structure_rects)
+    land_cells = defaultdict(list)
+    for lx, ly, lT in land or ():
+        h_ = lT / 2
+        for i in range(int((lx - h_) // 40.0), int((lx + h_) // 40.0) + 1):
+            for j in range(int((ly - h_) // 40.0), int((ly + h_) // 40.0) + 1):
+                land_cells[(i, j)].append((lx, ly, h_))
+
+    def on_land(x, y):
+        return any(abs(x - lx) < h_ and abs(y - ly) < h_ for lx, ly, h_ in land_cells.get((int(x // 40.0), int(y // 40.0)), ()))
     # rubble flanks for breakwaters and groynes: CARLA's rocks (SM_Rock01-04, measured by tools/mesh_catalog.py)
     rocks = sorted(n_ for n_ in cat.by_name if n_.startswith("SM_Rock0") and "/" not in n_ and "Group" not in n_) \
         if hasattr(cat, "by_name") else []
@@ -823,7 +834,13 @@ def place_port_structures(tile, geo, pl, cat, ms, water_level, base, box_xy, map
             if rocks and kind != "pier" and sc_rocks:
                 h = min(ROCK_H_M[1], max(ROCK_H_M[0], ROCK_OVER_CREST * (z_top - water_level)))
                 rng = random.Random(f"{rect[0]:.0f},{rect[1]:.0f}")
-                for x, y in rock_flank(rect, h):
+                for x, y, nx_, ny_ in rock_flank(rect, h, normals=True):
+                    q = push_out(x, y, nx_, ny_, on_land)
+                    if q is None:
+                        n["rocks_inland"] += 1
+                        continue
+                    n["rocks_pushed"] += q != (x, y)
+                    x, y = q
                     if pl.on_lane(x, y, water_level):
                         continue
                     m = rng.choice(rocks)
@@ -1787,12 +1804,16 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
             h = T / 2
             return min(ground(x + a, y + b) for a, b in ((0, 0), (-h, -h), (-h, h), (h, -h), (h, h)))
 
+        land_sq = []        # [(x, y, T)] every ground square but water laid by lay()
+
         def lay(kind, x, y, T, level=None, top=None, keep=False, slope=None):
             """One square of ground: tilted to the terrain, under the road surface, covered by its mesh. A square
             that would have to sink more than LOWER_MAX under the terrain for a road crossing it is split in four
             (down to TILE_MIN): a whole 40 m tile lowered for one low road left pits beside the other roads on it,
             up to 1.4 m deep in Eindhoven, and everything standing in them."""
             nonlocal lowered, deep
+            if kind != "water":
+                land_sq.append((x, y, T))       # the rubble flanks' rocks stay off these (place_port_structures)
             z = ground(x, y) - 0.05
             zx = (ground(x + T / 2, y) - ground(x - T / 2, y)) / T if dem is not None else 0.0
             zy = (ground(x, y + T / 2) - ground(x, y - T / 2)) / T if dem is not None else 0.0
@@ -1975,7 +1996,7 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
                 main_k = max(range(len(water_polys)), key=lambda k: water_polys[k].area)
                 pl.counts.update({f"port_{k}": v for k, v in place_port_structures(
                     tile, geo, pl, cat, ms, body_level(main_k, 0.0, 0.0), base, box_xy.bounds,
-                    (mx0, my0, mx1, my1), log, sc_rocks=sc.get("port_rocks", True)).items()})
+                    (mx0, my0, mx1, my1), log, sc_rocks=sc.get("port_rocks", True), land=land_sq).items()})
             if tile is not None and sc.get("port_objects", True):
                 main_k = max(range(len(water_polys)), key=lambda k: water_polys[k].area)
                 pl.counts.update({f"port_{k}": v for k, v in place_port_objects(
