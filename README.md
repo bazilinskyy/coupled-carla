@@ -2600,6 +2600,7 @@ ships:
   environment:                 # uniform over the map
     wind_mps: auto             # the trial's real wind (Open-Meteo, weather real), as for the drones
     gusts: false               # true: gusts about that mean (NPD spectrum, DNV-RP-C205; gust_seed)
+    gust_ti: null              # their turbulence intensity (null: NPD's own; 0.134 as measured at Hoek van Holland)
     current_mps: 0.4           # and current_to_deg; wave_hs, wave_tp, wave_from_deg for waves
     current_to_deg: 290
   fleet:
@@ -3386,7 +3387,12 @@ while and slides back onto its SUMO pose (at most 0.2 m and 4° per tick) instea
 starts within `simulation.depart_hide_m` (60 m) of a participant or free camera are left out, so nothing appears out
 of nowhere in front of them. The clip QA counts a vehicle as inside a building only where the scenery shows one, holds
 a drone's own camera to 0.3° (it turns with the drone), and reports SUMO's collisions without blocking (their visible
-part is an overlap, which blocks).
+part is an overlap, which blocks). Jumps out of view are not checked, but `tools/pose_jump.py <trial> --jumps` lists
+every one-tick jump of a SUMO vehicle in `frames.csv` beside SUMO's own track (`sumo/sumo_fcd.xml.gz`, 10 Hz), step by
+step, and says whether SUMO moved or only the step into CARLA did. It found a car and three bikes in the Hoek van
+Holland replay turned round by 150-170° in one tick just onto a junction lane: crawling at 0.1 m/s, SUMO's front
+drifted 0.6 m backwards against its heading and the smoothed body took that for its direction of travel; below 0.5
+m/s it no longer does (2026-12-05).
 
 The filmed car itself is checked too (2026-11-29: a clip passed QA with its car 29 m under the road for all 20 s): the
 QA fails a clip whose camera's car is underground, never moves, stands still for more than half the window

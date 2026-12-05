@@ -33,7 +33,7 @@ CUBE = "/Engine/BasicShapes/Cube.Cube"
 CYLINDER = "/Engine/BasicShapes/Cylinder.Cylinder"
 SHIP_KEYS = {"id", "hull", "route", "speed_kn", "start_s", "advance_s", "at_end", "track", "mmsi", "name"}
 ENV_KEYS = {"current_mps", "current_to_deg", "wind_mps", "wind_from_deg", "wave_hs", "wave_tp", "wave_from_deg",
-            "gusts", "gust_seed"}
+            "gusts", "gust_seed", "gust_ti"}
 AT_END = {"stop", "loop", "remove"}
 ESTIMATE_KEYS = {"name", "lpp", "beam", "draught", "cb", "service_speed_kn", "d_prop", "a_rudder", "h_rudder", "x_g",
                  "depth"}
@@ -357,7 +357,8 @@ class ShipWorld:
                               wind_mps=float(wind), wind_from_deg=float(wind_from),
                               wave_hs=float(e.get("wave_hs", 0.0)), wave_tp=float(e.get("wave_tp", 0.0)),
                               wave_from_deg=float(e.get("wave_from_deg", wind_from)),
-                              gusts=bool(e.get("gusts", False)), gust_seed=int(e.get("gust_seed", 0)))
+                              gusts=bool(e.get("gusts", False)), gust_seed=int(e.get("gust_seed", 0)),
+                              gust_ti=None if e.get("gust_ti") is None else float(e["gust_ti"]))
 
     def _weather_wind(self, wind_from):
         """Open-Meteo's wind of the trial (weather.json, weather real), else CARLA's wind_intensity / 10."""

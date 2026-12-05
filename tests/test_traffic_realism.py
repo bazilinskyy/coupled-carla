@@ -718,3 +718,24 @@ def test_a_junction_lane_is_trimmed_moved_or_redrawn_onto_the_lanes_it_joins(tmp
     assert pts[0] == pytest.approx((0.0, 12.0)) and pts[-1] == pytest.approx((25.0, 10.0))
     assert length == pytest.approx(netsmooth.polyline_length(pts), abs=0.05)
     assert max(math.dist(p[:2], q[:2]) for p, q in zip(pts, pts[1:])) < 2.0
+
+
+def test_a_crawling_front_drifting_backwards_does_not_turn_the_body_round():
+    """Just onto a junction lane at 0.1 m/s, SUMO's front drifted 0.06-0.2 m backwards against its heading every
+    0.1 s (lane position +0.01 m) and the Trailer took that for its travel: the body was turned round, 150-170 deg
+    in one tick (Hoek van Holland replay 2026-12-05: car192 at 96.0 s, bikewin33 at 138.9 s; tools/pose_jump.py)."""
+    for length in (4.6, 1.8):
+        tr = animate.Trailer()
+        for i in range(50):                                  # driving east at 2 m/s, then slowing
+            tr.step((0.04 * i, 0.0), 0.0, length, speed=2.0)
+        x0 = 0.04 * 49
+        yaws = []
+        for i in range(50):                                  # 1 s: the front drifts west 0.15 m per 0.1 s
+            yaws.append(tr.step((x0 - 0.03 * i, 0.0), 0.0, length, speed=0.1)[2])
+        assert max(abs(animate.wrap_deg(y)) for y in yaws) < 1.0
+    tr = animate.Trailer()                                    # moving: a front going the other way still turns it
+    for i in range(50):
+        tr.step((0.04 * i, 0.0), 0.0, 4.6, speed=2.0)
+    for i in range(50):                                       # (above TRAILER_TRUST_MPS SUMO's heading wins again)
+        y = tr.step((1.96 - 0.02 * i, 0.0), 0.0, 4.6, speed=1.0)[2]
+    assert abs(animate.wrap_deg(y - 180.0)) < 1.0

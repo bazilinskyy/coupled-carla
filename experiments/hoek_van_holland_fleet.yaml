@@ -32,6 +32,8 @@ ships:
   visual: auto                     # the mesh where the server has it (CARLA 1.0 + tools/ue_ship_assets.py), else shapes
   environment:
     wind_mps: auto                 # the trial's real wind with weather real, else CARLA's
+    gusts: true                    # gusts about it, as strong as measured at Hoek van Holland (KNMI 330: the hour's
+    gust_ti: 0.134                 # highest 3-s gust 1.40 times its mean; shipmodel.GUST_TI_HOEK_VAN_HOLLAND)
     current_mps: 0.4               # the ebb setting out to sea (to the west-north-west)
     current_to_deg: 290
   fleet:
