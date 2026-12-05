@@ -94,3 +94,11 @@ def test_verdict_unchanged_view_fails():
 def test_verdict_dark_fails():
     ok, why = pc.verdict(_img((120, 118, 115)), _img((5, 5, 5)))
     assert not ok and "dark" in why
+
+
+def test_extra_meshes_are_cooked_too(tmp_path):
+    f = tmp_path / "extra.json"
+    f.write_text('{"meshes": {"SM_Ebike": {"path": "/Game/A/SM_Ebike.SM_Ebike", "1.0": {"ext": [1, 1, 1], "off": [0, 0, 0]}},'
+                 ' "SM_X": {"path": "/Game/B/SM_X.SM_X"}}}')
+    assert ccd.extra_paths([f]) == ["/Game/A/SM_Ebike.SM_Ebike"]        # only meshes measured on 1.0
+    assert ccd.extra_paths([tmp_path / "missing.json"]) == []

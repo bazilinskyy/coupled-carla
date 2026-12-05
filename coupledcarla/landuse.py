@@ -21,7 +21,8 @@ from pathlib import Path
 
 DATA = Path(__file__).resolve().parent / "data" / "landuse_mix.json"
 DEFAULTS = {"enabled": True, "type": "auto"}
-VERSION = 3          # of real/landuse.json (2: tertiary roads as collectors; 3: bicycle parking with capacity)     # type: "auto" (from OSM) or a place type of landuse_mix.json
+VERSION = 4          # of real/landuse.json (2: tertiary roads as collectors; 3: bicycle parking with capacity; 4: its
+                     # type, covered, access and location, and the entrances of buildings)     # type: "auto" (from OSM) or a place type of landuse_mix.json
 
 
 @lru_cache(maxsize=None)
@@ -48,7 +49,9 @@ QUERY = ('[out:json][timeout:{t}];('
          'node["railway"="station"]{b};node["public_transport"="station"]{b};way["railway"="station"]{b};'
          'node["shop"]{b};way["highway"~"^(trunk|primary|secondary|tertiary)$"]{b};'
          'node["amenity"="bicycle_parking"]{b};way["amenity"="bicycle_parking"]{b};'
+         'node["entrance"]{b};'
          ');out geom;')
+BIKE_PARKING_TAGS = ("bicycle_parking", "covered", "access", "location", "layer", "fee")   # kept per bike park
 
 
 def fetch(map_dir, bbox, timeout=90):
@@ -87,7 +90,8 @@ def fetch(map_dir, bbox, timeout=90):
 def parse(data):
     """Overpass JSON -> the lists fetch() caches."""
     out = {"polygons": [], "pedestrian": [], "stations": [], "shops": [], "arterials": [], "collectors": [],
-           "bike_parking": []}     # [lat, lon, capacity or None, ring or None] (streetlife.parked_bikes)
+           "bike_parking": [],     # [lat, lon, capacity or None, ring or None, {type, covered, ...}] (streetlife)
+           "entrances": []}        # [lat, lon] of building entrances (streetlife keeps bikes out of the doors)
 
     def ring(geom):
         return [[g["lat"], g["lon"]] for g in geom or [] if "lat" in g]
@@ -102,10 +106,13 @@ def parse(data):
                     cap = int(float(str(tags.get("capacity", "")).split(";")[0]))
                 except ValueError:
                     cap = None
-                out["bike_parking"].append([lat, lon, cap, g if len(g) >= 4 else None])
+                info = {k: str(tags[k]) for k in BIKE_PARKING_TAGS if k in tags}
+                out["bike_parking"].append([lat, lon, cap, g if len(g) >= 4 else None, info])
             continue
         if el["type"] == "node":
             p = [el["lat"], el["lon"]]
+            if tags.get("entrance") and tags.get("entrance") != "no":
+                out["entrances"].append(p)
             if tags.get("railway") == "station" or tags.get("public_transport") == "station":
                 out["stations"].append(p)
             if tags.get("shop"):

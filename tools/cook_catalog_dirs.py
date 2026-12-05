@@ -26,6 +26,21 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 CATALOG = HERE.parent / "coupledcarla" / "data" / "meshes_1.0.json"
+# meshes spawned besides the catalogue's: CARLA's own parked bikes (streetlife.carla_bikes), kept out of it so the
+# catalogue's choices (gbfs.py's shared bikes) stay as they are
+EXTRA = [HERE.parent / "coupledcarla" / "data" / "parked_bike_meshes.json"]
+
+
+def extra_paths(files=EXTRA, gen="1.0"):
+    """The /Game paths of the extra mesh files' meshes measured on this generation."""
+    out = []
+    for f in files:
+        try:
+            data = json.loads(Path(f).read_text())
+        except (OSError, ValueError):
+            continue
+        out += [m["path"] for m in data.get("meshes", {}).values() if m.get(gen) and m.get("path")]
+    return out
 BEGIN = "; coupled-carla: scenery catalogue meshes (tools/cook_catalog_dirs.py) BEGIN"
 END = "; coupled-carla: scenery catalogue meshes END"
 LINE = re.compile(r'^\+DirectoriesToAlwaysCook=\(Path="([^"]+)"\)\s*$')
@@ -119,6 +134,7 @@ def main(argv=None):
                     help="write the redirector paths here (JSON list): package_check.py --skip leaves them out")
     a = ap.parse_args(argv)
     meshes = list(json.loads(Path(a.catalog).read_text())["meshes"])
+    meshes += [m for m in extra_paths() if m not in meshes]
     raw = Path(a.ini).read_bytes().decode("utf-8-sig")
     nl = "\r\n" if "\r\n" in raw else "\n"
     lines = raw.split(nl)

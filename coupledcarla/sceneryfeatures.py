@@ -102,9 +102,12 @@ FEATURES = {
         "applies": _signage_applies, "infer": _signage_infer,
     },
     "parked_bikes": {
-        "version": 3, "since": "2026-11-29", "kind": "layer",   # 3: a bike park's share of the bikes capped
+        "version": 4, "since": "2026-12-05", "kind": "layer",   # 3: a bike park's share of the bikes capped
+        # 4: country profiles (Japan: in the station bike parks, not loose near stations), CARLA's e-bike and road
+        # bike, no indoor bike parks, none in crosswalks, doors or cycle tracks, a walkway left free, angled rows
         "what": "parked bikes: OSM bike parks filled to their capacity, campus buildings' racks, every place by its "
-                "cycling (streetlife.parked_bikes; version 1: Dutch stands, facades and lamp posts only)",
+                "country's profile and cycling, out of crosswalks, doors and cycle tracks (streetlife.parked_bikes; "
+                "version 1: Dutch stands, facades and lamp posts only)",
         "sources": ("parked_bikes",), "replaces": (),
         "counts": ("bikes_",),
         "needs": ("real/osm_streetlife.json", "real/landuse.json"),

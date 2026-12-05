@@ -536,7 +536,7 @@ clips:
     agents: the scramble crossing's crowd (waiting at the kerbs, crossing in every direction on the all-pedestrian
       phase), SUMO cars waiting at their red
     notice: the all-pedestrian phase of the real programme (walk 37 s, flashing 10 s, then the east-west and
-      north-south greens: a 140 s cycle, coupledcarla/data/signal_programmes.json), both diagonals, groups, tourists
+      north-south greens, a 140 s cycle, coupledcarla/data/signal_programmes.json), both diagonals, groups, tourists
       stopping for a photo, stragglers running on the flashing green (coupledcarla/scramble.py)
     experiment: experiments/shibuya_twin.yaml
     # midday at the place (JST): without a time the sun stayed where the level left it, low and orange (2026-11-29)

@@ -717,14 +717,27 @@ TecnaGamer).
 bricks or paving stones get red-brown clay clinkers in herringbone (setts for `sett`/`cobblestone`, any country), as
 strips across the carriageway at the stones' real size. Gutters get a dirt band, more on shopping streets; litter and
 gum stains lie around bins, benches, cafes and stations; puddles stand in the gutters only when the road is wet. Dutch
-city bikes (step-through and diamond frames, five colours, 12 % Swapfiets with the blue front tyre) stand in the bike
-stands, in rows against facades near shops, cafes, stations and campus buildings, and against lamp posts (at most
+city bikes (step-through and diamond frames, five colours, 12 % Swapfiets with the blue front tyre, 6 % CARLA 1.0's own
+e-bike and road bike) stand in the bike stands, in rows against facades near shops, cafes, stations and campus
+buildings (parallel to the wall, angled with the front wheel to it, or nose-in), and against lamp posts (at most
 6,000 per map, half of them in bike parks). OSM's bike parks (`amenity=bicycle_parking`) are filled to their
 `capacity` (10 where untagged, at most 150 shown per park) by their context: stations 90 % (NS station bike parks run 80-95 % full on weekdays),
-campuses 80 %, shops 60 %, homes 45 %, in rows of 12 bikes 0.65 m apart along the park's long side, never on a lane.
-Outside the Netherlands the same bikes stand thinned by the place's cycling: CROWD's bicycles per motor vehicle / a
-Dutch city's 0.2 (Spain about 0.1 of the Dutch numbers). Maps built before get them at their next trial
-(`sceneryfeatures.py`: parked_bikes version 3), and the trial's `parked.csv` lists them for `tools/traffic_seen.py`,
+campuses 80 %, shops 60 %, homes 45 %, in rows of 12 bikes 0.65 m apart along the park's long side, never on a lane;
+bike parks no street sees (`bicycle_parking=building`, a Dutch "fietsenstalling", underground, lockers, a negative
+`layer`) are left out. No bike stands in a crosswalk (its polygon plus 1.5 m), a door (OSM `entrance` nodes and the
+facade point nearest each shop, cafe and station, 1.2 m), a cycle track (`real/cycletracks.json`, 1.4 m either side)
+or a lane, and a bike against a facade only where 1.2 m of walkway stays free beside it. Each country has a profile
+(`streetlife.BIKE_PROFILES`): the Netherlands as above; Japan's station areas are no-parking zones (放置禁止区域,
+which cities designate under the 1980 bicycle parking law; Shibuya's covers the whole station area), so its bikes
+stand in the station bike parks (filled whatever the place's cycling), in front of shops and homes in nose-in rows,
+mostly step-through "mamachari" in silver and black, none on lamp posts; elsewhere fewer loose bikes and more sport
+and e-bikes (35 % CARLA's), Swapfiets only in its other countries (Belgium, Germany, Denmark, France, the UK: 1-3 %).
+Outside the Netherlands all of it is thinned by the place's cycling: CROWD's bicycles per motor vehicle / a
+Dutch city's 0.2 (Spain about 0.1 of the Dutch numbers). CARLA's bikes are spawned under names of their own
+(`coupledcarla/data/parked_bike_meshes.json`, sizes measured on the 1.0 server), so the catalogue and the shared bikes
+of `gbfs.py` keep their choices; `tools/cook_catalog_dirs.py` cooks them too. Maps built before get all this at their
+next trial (`sceneryfeatures.py`: parked_bikes version 4; `real/landuse.json` version 4 adds the bike parks' tags and
+the entrances), and the trial's `parked.csv` lists them for `tools/traffic_seen.py`,
 which compares moving plus parked bicycles in a camera's view with CROWD's bicycle tracks (which count parked bikes
 too). OSM's
 advertising columns become Morris columns with posters, and on baked twins each shop and cafe gets a fascia sign with
@@ -1386,7 +1399,9 @@ direction at once, both diagonals included.
 
 - **The all-pedestrian phase.** The scramble junction's SUMO nodes become one controller (signalplan.py's stages
   for the cars), then all red for 2 s lead + 35 s walk + 7 s flashing + 3 s clearance, in a 120 s cycle, every light
-  of the junction in step (LIVE JAPAN: the green "averages about 40-50 s"; Wikipedia: a green every 2 minutes). The
+  of the junction in step (LIVE JAPAN: the green "averages about 40-50 s"; Wikipedia: a green every 2 minutes). A
+  junction with a declared programme runs that instead ([declared signal programmes](#declared-signal-programmes):
+  Shibuya's measured 140 s cycle, the walk 37 s, flashing 10 s, clearance 4 s). The
   OpenDRIVE nets have one light per OpenDRIVE signal, all green together (42 s green, 3 s amber, 3 s red); a crossing
   at a signalised junction outside the Netherlands never had its cars stopped for more than 3 s, and at Shibuya only
   5 of the junction's links had a light at all. With `busy_lights: auto` such nets get signalplan.py's junction
@@ -1413,7 +1428,35 @@ direction at once, both diagonals included.
   each walk and how the driver crossed it. Shibuya twin: 236 conflicting greens in 47 of 74 lights before, 0 now;
   box traps 61 in 10 lights before, 9 in 2 lights 400 m from the crossing now (a feeder whose two inner streams
   cross: no stage serves both); Salamanca 0 and 0, New York 0 conflicts and 8 traps in one light. The strict
-  stages make more of them (Shibuya's scramble: 5 vehicle stages, a 131.5 s cycle, the walk 86.5-121.5 s).
+  stages make more of them (Shibuya's scramble: 5 vehicle stages, a 131.5 s cycle, the walk 86.5-121.5 s, before its
+  measured programme was declared).
+- **Declared signal programmes** (2026-12-05).<a id="declared-signal-programmes"></a> A junction's real stage
+  sequence and timings, from public sources, can be declared (`coupledcarla/data/signal_programmes.json`, shipped;
+  `maps/<map>/signal_programmes.json` for any twin or generated map, same format, a later entry with the same id
+  wins; `traffic.signal_programmes: false` turns them off). Each declaration names the junction's position, its
+  approaches by bearing (where each road comes from) and its stages: vehicle stages list the approaches and turns
+  (`s`, `l`, `r`, `u` or `all`) that are green, or may go when clear (`yield`), with green, amber and all-red
+  seconds; a pedestrian stage has `walk_s`, `flash_s` and `clear_s` (every vehicle link red). `signalprogrammes.py`
+  puts every link of the nearest signalised controller within `reach_m` on the approach whose bearing is nearest its
+  incoming lane (refusing, with the reason in the log, a junction the declaration does not fit), keeps the inner
+  streams of a multi-node junction green behind their feeders through amber and all-red, and writes SUMO phases
+  named after the stages (`walk`, `walk-flash`, `walk-clear` for the pedestrians) at the declared offset. The
+  pedestrian heads show the walking figure on `walk`, the walking figure flashing at 1 Hz on `walk-flash` and the
+  standing figure otherwise (Japan's rule: flashing green, do not start; those on the crossing finish or turn back);
+  the crowd's walkers act on the same phase names (`scramble.CrossingModel.signal_of`: they start only on walk), and
+  the neighbours' coordination takes the declared cycle. Shipped: **Shibuya's scramble** (signal 331-06), the
+  evening programme measured on 2020-08-25 ([shingou-saikuru.com](https://www.shingou-saikuru.com/2019/01/shibuya-sta.html)):
+  pedestrians 37 s walk + 10 s flashing + 4 s all red; east-west (旧大山街道 and 道玄坂) 44 + 3 + 3 s;
+  north-south (神宮通り) 33 + 3 + 3 s; 140 s cycle; flashing-green meaning from the Road Traffic Act Enforcement
+  Order, art. 2 ([e-Gov](https://laws.e-gov.go.jp/law/335CO0000000270)); other reports give a 40-50 s green and a
+  120 s cycle ([渋谷新聞](https://shibuya-shimbun.com/archives/190)): the programme varies by time of day. The
+  offset (not published) puts the walk at 129-166 s of a trial, the east-west green at 40-84 s and north-south at
+  90-123 s. Dogenzaka's right turn (banned by day, allowed at night) may go on the east-west green when clear, as
+  SUMO's routes use it. `python tools/programme_check.py maps/<map>` runs the trial's lights in SUMO alone and
+  prints each declared controller's stages as run, their lengths and every second where heads and walkers
+  disagree (Shibuya: walk 37, flash 10, clear 4, east-west 44, north-south 33 s; 0 s disagree); `tools/stage_check.py`
+  lists a declared yield apart from conflicting greens. The heads log what they show to `ped_heads.csv` with the
+  traffic-light log.
 - **The lights next to a scramble in step with it** (2026-12-01; the light 70 m before Shibuya's crossing ran 78 s
   beside its 131.5 s, so a car it let go met the scramble's red or its walk at random, and the twin_shibuya clip's
   taxi only crossed in its window by luck). A controller with a stream that reaches a scramble controller's stop line
@@ -1422,7 +1465,7 @@ direction at once, both diagonals included.
   offset that lets the most of those streams through on green: a platoon it lets go meets the scramble's green, a
   platoon the scramble lets go meets its own (a queue at its red backs into the box); platoons at 80 % of the speed
   limit after 2 s (`pedsignals.coordinate`, `traffic.walkers.crossings.coordinate`). Shibuya: four neighbours,
-  tls1457 78 -> 65.75 s.
+  tls1457 78 -> 65.75 s (with the declared 140 s programme: tls1447 and tls1479 140 s, tls1461 and tls1466 70 s).
 - **Walkers and cars that wait for each other** (2026-12-01; a bus stood 200 s in Shibuya's box, its front bumper
   ringed by walkers who waited for it while it waited for them: `yielding.py` holds a SUMO vehicle for a walker in its
   path, and the crowd stood still at a car's side, where CARLA 1.0 kills a walker when the car moves). A walker at a
@@ -3386,7 +3429,8 @@ in a world built from OpenDRIVE: they have no OpenDRIVE id, so they cannot be li
 - **pedestrian heads** at every signalised crossing (a crosswalk that a signalised stream crosses,
   `pedsignals.crossing_heads`): one at each end, on the kerb (or a median wide enough for the pole), facing across to
   the people waiting at the other end, as far-side heads are; the walking figure is lit while every stream crossing
-  it shows red (the rule by which the crowd's walkers cross), else the standing one. The region's head (NL, UK, JP),
+  it shows red (the rule by which the crowd's walkers cross), flashing at 1 Hz in a declared programme's
+  flashing-walk stage ([declared signal programmes](#declared-signal-programmes)), else the standing one. The region's head (NL, UK, JP),
   else a region-free one; drawn where the server has no mesh for it;
 - **the level's own traffic lights hidden** where our heads stand for the same junction (within 35 m): a twin's
   level carries CARLA's big generic heads on mast arms, baked from its OpenDRIVE signals, which showed next to the
