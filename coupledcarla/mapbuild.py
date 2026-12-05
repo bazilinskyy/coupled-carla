@@ -290,6 +290,16 @@ def build_scenery(cfg, out, meta, cmap=None, server_major=None, log=log):
     res = scenery.build(out, cfg, Geo(out / "geo.net.xml"), dem, elev["base_m"] if elev else 0.0, cmap, log,
                         server_major)
     meta["scenery"] = res["counts"]
+    if mc.get("carla_level"):
+        # a twin exported with TwinModel's water step has its water in the level (and in its OpenDRIVE, twinWater):
+        # into scenery.json "water" for the ships; the scenery's own water (and a port tile's) is ground scenery,
+        # which a baked level never gets, so nothing is laid twice (levelwater.py)
+        from . import levelwater
+        n_water = levelwater.into_scenery(out, log)
+        if n_water:
+            meta["scenery"] = dict(meta["scenery"], level_water_bodies=n_water)
+        if n_water and (mc.get("scenery") or {}).get("port_tile"):
+            log("scenery: map.scenery.port_tile is not laid on a baked level: the level has its own water")
     photo = (mc.get("scenery") or {}).get("photo_corrections")
     if photo:        # street-photo evidence (streetphotos.py): off by default
         from . import streetphotos

@@ -2149,6 +2149,23 @@ run at the building's street level (`inbuildings.footprint_records`): the cleara
 blocked by a building, so a footprint over one of its lanes is a passage. 2026-11-29: the TU/e clip's car, cars and a
 cyclist in the Atlas passage counted as inside Atlas once the clip QA knew CARLA 1.0's vehicle sizes.
 
+**Water.** Terrain models leave water empty (AHN has no data on it at all) and the twin tool used to fill those
+cells from their neighbours, so a twin's rivers, canals and harbours were land at the height of their banks. Since
+2026-12-05 the twin export has a water step (carla-digitaltwins `twinmodel/water.py`): the water bodies from
+OpenStreetMap everywhere (`natural=water`, `waterway=riverbank`, `water=*`, the coastline's sea, wide waterways) and
+the BGT's waterdeel with its quay walls in the Netherlands, merged into one body per river or pond; the terrain under
+them goes down to the bed (Rijkswaterstaat's measured bed levels where they exist, else an estimate by kind and
+width, recorded as such in the export's `water/water.json`: natural banks at 1:1.5 to the waterline and 1:2.5 under it, quay walls and walled channels
+straight down), and a water surface (CARLA's river or lake water) stands at each body's level: the sea and a port
+tile's navigable water at NAP 0, else the terrain model's own water surface where it measured one, else the banks
+less a freeboard by kind (a river 0.8 m under its banks; estimates are lowered under the lowest bank). Bridges stay
+over the water, culverts (OSM `tunnel=culvert`) stay dry, roads and pavements on the water's edge stay where they are.
+Vehicles fall through the surface to the bed; `world.cast_ray` sees it, labelled Water. The level's OpenDRIVE lists
+the bodies as `<userData code="twinWater">`, which the map build copies into `scenery.json` "water"
+(`coupledcarla/levelwater.py`): the [ships](#ships) float on it, and no scenery water is laid over it. EhvCentre
+(the Dommel, the Eindhovensch Kanaal, ponds) is the first twin re-baked with it; twins baked before keep their land
+fill until they are re-exported.
+
 **Download the Eindhoven twin.** The release
 [twin-eindhoven-2026-11-15](https://github.com/bazilinskyy/coupled-carla/releases/tag/twin-eindhoven-2026-11-15)
 has EhvCentre as a CARLA content pack for Linux and Windows (about 1.7 GB each; release assets, not in git), cooked

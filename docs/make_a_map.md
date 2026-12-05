@@ -125,7 +125,8 @@ button (it reads "Make the digital twin"). From a terminal:
 ```
 
 The steps are listed in plain words as for a map (the country's open data, the real buildings, the aerial photo,
-the data credits, baking the level). A 1 km square takes about 15 to 30 minutes, most of it downloading the
+the data credits, baking the level). Rivers, canals, harbours and ponds come out as water at their level, with the
+ground under them lowered to a bed (the export's water step; `--water off` on the twin tool leaves the old land fill). A 1 km square takes about 15 to 30 minutes, most of it downloading the
 national data; the bake itself took 5 minutes on our build machine and needs about 8 GB of memory. At the end you
 get `experiments/places/<name>_twin.yaml` (it names the level and its OpenDRIVE, `twins/<Name>.xodr`) and the
 level in the CARLA 1.0 tree at `/Game/Carla/Maps/Twins/<Name>/<Name>`, with `ATTRIBUTION.md` next to it: the data
