@@ -3453,7 +3453,11 @@ in a world built from OpenDRIVE: they have no OpenDRIVE id, so they cannot be li
   OpenDRIVE's crosswalk objects (twins, towns) or OSM's crossing nodes (maps from OSM). The trial's net gets them at
   start (no rebuild). `python tools/stopline_check.py maps/*` lists, per map, where a waiting car would stand on a
   crosswalk without and with them (2026-11-28: on 9 twins 2,161 → 29 approach lanes, 936 → 12 at signals; on the
-  21 OSM maps 4,100 → 145; the rest have no room for a car between the crosswalk and the junction before it);
+  21 OSM maps 4,100 → 145; the rest have no room for a car between the crosswalk and the junction before it). At a
+  signal the junction's own crosswalk (ending within 8 m of SUMO's line) gets the line before it even where a car
+  would stand clear past it, in the junction's mouth (2026-12-05: at Shibuya's scramble the first car on the north
+  approach waited 7 m past the crosswalk, where the walk starts from the corner, and the crowd walked into it), and
+  crosswalks on SUMO's junction lanes count, with those lanes' lengths on the way back (as SUMO measures the offset);
 - each participant's **next light** (id, distance, state) comes from the lane their SUMO twin is on; it drives
   the autopilot, the HUD, the per-frame log (`next_tl*` columns) and a `next_light` event whenever it changes.
 

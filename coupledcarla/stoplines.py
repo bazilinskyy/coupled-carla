@@ -12,7 +12,13 @@ gets a SUMO stop line MARGIN_M before that crosswalk (and before the next one ba
 that): the lane's <stopOffset> (all vehicle classes). An approach is followed back over plain lane-to-lane joins
 (netconvert splits OpenDRIVE roads into SUMO edges as short as 0.2 m in front of a signal); SUMO takes an offset
 longer than the lane and its vehicles then wait on the lane before. Where the car would not fit between the
-previous junction and the crosswalk, it keeps waiting at the lane's end. SUMO's vehicles (cars, buses, cyclists,
+previous junction and the crosswalk, it keeps waiting at the lane's end. At a signal the junction's own crosswalk
+(ending within MOUTH_M of the lane's end) gets the stop line before it even where a waiting car would stand clear
+past it, in the junction's mouth (2026-12-05, Shibuya: SUMO's line for the scramble's north approach lay 7 m past
+the crosswalk, where the walk starts from the corner; the first car stood in the walk). Crosswalks on SUMO's
+junction lanes count too (netconvert's junction outline often takes the crosswalk in; netsmooth joins the junction
+lanes to their lanes), and so do the junction lanes' lengths on the way back, as SUMO measures a stop offset longer
+than the lane back over them. SUMO's vehicles (cars, buses, cyclists,
 the participant's SUMO autopilot, sumodriver.py) wait at the stop line, and signals.py puts the heads there and
 subtracts it from next_light()'s distance (the CARLA autopilot, ai.py's scripted cars and myodriver stop for it).
 It applies at every junction kind, signalised or not, on every map:
@@ -37,6 +43,8 @@ MARGIN_M = 1.0           # the stop line this far before the crosswalk's near ed
 CAR_M = 4.5              # a waiting car's length behind its front: its body must be clear of the crosswalk too
 ALONG_X = 2.2            # a lane inside a crosswalk for more than this times its width runs along it (lane_spans)
 UPSTREAM_M = 30.0        # how far back an approach is followed over plain lane-to-lane joins (short SUMO edges)
+MOUTH_M = 8.0            # at a signal, a crosswalk ending this close before the lane's end is the junction's own:
+                         # the stop line goes before it even where a waiting car would stand clear past it
 MAX_OFFSET_M = 15.0      # never a stop line further back than this (a cycle crossing and a zebra: 6-9 m)
 CROSSING_W_M = 3.0       # an OSM crossing node: a strip this wide along its road (Dutch zebras 2.5-4 m)
 CROSSING_ACROSS_M = 9.0  # ... reaching this far each way across it (the road's lanes, cycle tracks beside it)
@@ -171,21 +179,30 @@ def crossings(map_dir, cache=True, log=print):
 # --- the net -------------------------------------------------------------------------------------------------------
 
 def net_lanes(net_file):
-    """({lane id: {"length", "shape": [(x, y)], "edge", "from", "to", "to_type", "tls": bool, "preds", "succs"}},
-    {junction id: (normal edges in, normal edges out)}, {junction id: type}) of a SUMO net's normal lanes (no
-    internal, crossing or walking-area edges); preds / succs: the lanes with a connection into / out of the lane."""
-    junctions, lanes, tls_lanes, conns = {}, {}, set(), []
-    edge = None
+    """({lane id: {"length", "shape": [(x, y)], "edge", "from", "to", "to_type", "tls": bool, "preds", "succs",
+    "via"}}, {junction id: (normal edges in, normal edges out)}, {junction id: type}) of a SUMO net's normal lanes
+    (no crossing or walking-area edges); preds / succs: the lanes with a connection into / out of the lane; via:
+    {pred lane: [the junction lanes a vehicle drives from it to this lane, in order]}. The junction (internal)
+    lanes are in the dict too, with "internal": True and only length and shape (lane_spans finds the crosswalks on
+    them: netconvert's junction outline often takes in the crosswalk, and since netsmooth VERSION 3 the junction
+    lanes run on to their lanes, so a vehicle drives over it on the junction lane)."""
+    junctions, lanes, inner, tls_lanes, conns, nxt = {}, {}, {}, set(), [], {}
+    edge, internal = None, False
     for ev, el in ET.iterparse(str(net_file), events=("start", "end")):
         if ev == "start":
             if el.tag == "edge":
-                edge = el if not el.get("function") else None
+                fn = el.get("function")
+                edge, internal = (el, False) if not fn else ((el, True) if fn == "internal" else (None, False))
             continue
         if el.tag == "lane" and edge is not None:
             shape = [tuple(float(v) for v in p.split(",")[:2]) for p in el.get("shape", "").split()]
             if len(shape) >= 2:
-                lanes[el.get("id")] = {"length": float(el.get("length")), "shape": shape, "edge": edge.get("id"),
-                                       "from": edge.get("from"), "to": edge.get("to"), "preds": [], "succs": []}
+                if internal:
+                    inner[el.get("id")] = {"length": float(el.get("length")), "shape": shape, "internal": True}
+                else:
+                    lanes[el.get("id")] = {"length": float(el.get("length")), "shape": shape, "edge": edge.get("id"),
+                                           "from": edge.get("from"), "to": edge.get("to"), "preds": [], "succs": [],
+                                           "via": {}}
         elif el.tag == "edge":
             edge = None
         elif el.tag == "junction":
@@ -193,21 +210,31 @@ def net_lanes(net_file):
             el.clear()
         elif el.tag == "connection":
             a, b = f"{el.get('from')}_{el.get('fromLane')}", f"{el.get('to')}_{el.get('toLane')}"
-            conns.append((a, b))
+            if a.startswith(":"):                       # a junction lane: where it leads (its next junction lane)
+                nxt[a] = el.get("via") or b
+                continue
+            conns.append((a, b, el.get("via")))
             if el.get("tl"):
                 tls_lanes.add(a)
     degree = {}
     for e in {(ln["edge"], ln["from"], ln["to"]) for ln in lanes.values()}:
         degree.setdefault(e[2], [set(), set()])[0].add(e[0])
         degree.setdefault(e[1], [set(), set()])[1].add(e[0])
-    for a, b in conns:
+    for a, b, via in conns:
         if a in lanes and b in lanes:
             lanes[b]["preds"].append(a)
             lanes[a]["succs"].append(b)
+            chain = []
+            while via and via in inner and via not in chain and len(chain) < 8:
+                chain.append(via)
+                via = nxt.get(via)
+            if chain:
+                lanes[b]["via"][a] = chain
     for lid, ln in lanes.items():
         ln["to_type"] = junctions.get(ln["to"])
         ln["tls"] = lid in tls_lanes
     nodes = {j: (len(i), len(o)) for j, (i, o) in degree.items()}
+    lanes.update(inner)
     return lanes, nodes, junctions
 
 
@@ -277,12 +304,14 @@ def approaches(lanes, nodes, spans, upstream=UPSTREAM_M):
     first light on green then waits before it, not over the crosswalk between them). spans in the lane's own
     positions (negative: on the lanes before it); start: the nearest signal back where the following stopped, None
     when there is none within `upstream` m (a lane no other lane leads into does not count: nothing comes from
-    there); no_in: no lane leads into it (only a car that starts on it waits there). nodes: unused (net_lanes'
-    node degrees)."""
+    there); no_in: no lane leads into it (only a car that starts on it waits there). The junction lanes between
+    a lane and the one before it (net_lanes' via) count with their length and their crosswalks where the following
+    goes on (Shibuya's north approach: the scramble's crosswalk lies on node 1466's 27 m junction lane before the
+    0.2 m edge -272 that ends at the scramble's light). nodes: unused (net_lanes' node degrees)."""
     out = {}
     short = CAR_M + 2 * MARGIN_M
     for lid, ln in lanes.items():
-        if ln.get("to_type") in (None, "dead_end") or _plain_join(lanes, lid):
+        if ln.get("internal") or ln.get("to_type") in (None, "dead_end") or _plain_join(lanes, lid):
             continue
         sp, ends, seen, inner = list(spans.get(lid, ())), [], {lid}, False
         todo = [(lid, 0.0)]
@@ -299,7 +328,11 @@ def approaches(lanes, nodes, spans, upstream=UPSTREAM_M):
                     continue
                 inner = inner or bool(through)
                 seen.add(p)
-                pb = base - prev["length"]
+                vb = base
+                for v in reversed(lanes[cur].get("via", {}).get(p, ())):     # the junction lanes from p to cur
+                    vb -= lanes[v]["length"]
+                    sp += [(a + vb, b + vb) for a, b in spans.get(v, ())]
+                pb = vb - prev["length"]
                 sp += [(a + pb, b + pb) for a, b in spans.get(p, ())]
                 if -pb < upstream:
                     todo.append((p, pb))
@@ -323,17 +356,22 @@ def blocking(stop, spans, car=CAR_M):
     return [(a, b) for a, b in spans if a < stop - 0.05 and b > stop - car + 0.05]
 
 
-def stop_offset(ap, margin=MARGIN_M, car=CAR_M, max_offset=MAX_OFFSET_M):
+def stop_offset(ap, margin=MARGIN_M, car=CAR_M, max_offset=MAX_OFFSET_M, mouth=MOUTH_M):
     """The stop line (m before the lane's end) of an approach (approaches()): 0 when a car waiting at the lane's end
     is clear of every crosswalk; else MARGIN_M before the crosswalk it would cover, and again before the next one
-    back while the car would then cover that, up to the first place where it covers none. Where that place is past
-    the signal before (or the net's edge) or more than max_offset back, the last stop line on the way whose car has
-    its front out of every crosswalk (its rear may then reach over the crosswalk behind: the crosswalk the waiting
-    car must keep clear is the one of the junction it waits at); 0 when there is none."""
+    back while the car would then cover that, up to the first place where it covers none. At a signal the
+    junction's own crosswalk counts even when the car would stand clear past it: one whose far edge lies within
+    `mouth` m before the lane's end (Shibuya's north approach: SUMO's line 7 m past the scramble's crosswalk, in the
+    corner where the walk starts; a car waiting there stood in the walk). Where that place is past the signal
+    before (or the net's edge) or more than max_offset back, the last stop line on the way whose car has its front
+    out of every crosswalk (its rear may then reach over the crosswalk behind: the crosswalk the waiting car must
+    keep clear is the one of the junction it waits at); 0 when there is none."""
     L, start, spans = ap["length"], ap["start"], ap["spans"]
     stop, best = L, None
+    reach = max(car, mouth) if ap.get("tls") else car
     for _ in range(50):
-        hit = blocking(stop, spans, car)
+        hit = blocking(stop, spans, reach)
+        reach = car                                         # only the junction's own crosswalk: then the car's body
         if not hit:
             best = stop
             break

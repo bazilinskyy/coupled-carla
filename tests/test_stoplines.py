@@ -137,6 +137,54 @@ def test_one_junction_drawn_as_two_signal_nodes():
     assert aps["X"]["no_in"] is False and aps["P"]["no_in"] is True
 
 
+JNET = """<?xml version="1.0"?>
+<net version="1.16">
+ <location netOffset="0,0" convBoundary="0,0,300,10" origBoundary="0,0,300,10" projParameter="!"/>
+ <edge id=":b_0" function="internal"><lane id=":b_0_0" index="0" speed="13.9" length="20.00" shape="100,0 120,0"/></edge>
+ <edge id="A" from="a" to="b"><lane id="A_0" index="0" speed="13.9" length="100.00" shape="0,0 100,0"/></edge>
+ <edge id="B" from="b" to="c"><lane id="B_0" index="0" speed="13.9" length="0.20" shape="120,0 120.2,0"/></edge>
+ <edge id="C" from="c" to="d"><lane id="C_0" index="0" speed="13.9" length="99.80" shape="120.2,0 220,0"/></edge>
+ <junction id="a" type="dead_end"/><junction id="b" type="traffic_light"/><junction id="c" type="traffic_light"/>
+ <junction id="d" type="dead_end"/>
+ <connection from="A" to="B" fromLane="0" toLane="0" via=":b_0_0" tl="b" linkIndex="0"/>
+ <connection from=":b_0" to="B" fromLane="0" toLane="0"/>
+ <connection from="B" to="C" fromLane="0" toLane="0" tl="c" linkIndex="0"/>
+</net>
+"""
+
+
+def _jplan(tmp_path, polys):
+    net = tmp_path / "map.net.xml"
+    net.write_text(JNET)
+    lanes, nodes, _ = sl.net_lanes(net)
+    return lanes, sl.approaches(lanes, nodes, sl.lane_spans(lanes, polys))
+
+
+def test_a_crosswalk_on_a_junction_lane_counts(tmp_path):
+    # Shibuya's north approach (2026-12-05): netconvert's node b takes in the crosswalk, so it lies on b's 20 m
+    # junction lane, and B (0.2 m) ends at the next light c; a car waiting at B's end with its body over that
+    # crosswalk was not seen (only normal lanes were), and the junction lane's length was left out further back
+    lanes, aps = _jplan(tmp_path, [_rect(117, 119, -5, 5)])
+    assert lanes["B_0"]["via"] == {"A_0": [":b_0_0"]} and lanes[":b_0_0"]["internal"]
+    assert ":b_0_0" not in aps and aps["B_0"]["spans"] == [(-3.0, -1.0)]       # in B's positions
+    assert sl.offsets(aps)["B_0"] == pytest.approx(0.2 + 3 + sl.MARGIN_M)     # the car waits on the junction lane
+    # a crosswalk at A's end is 20 m of junction lane further back than A's end: a car at B's end is far from it
+    lanes, aps = _jplan(tmp_path, [_rect(96, 99, -5, 5)])
+    assert aps["B_0"]["spans"] == [(-24.0, -21.0)] and sl.offsets(aps).get("B_0", 0.0) == 0.0
+
+
+def test_a_signals_own_crosswalk_is_before_its_stop_line():
+    # the crosswalk ends 6.2 m before the light: a car waiting at the line stands clear past it, in the junction's
+    # mouth (Shibuya: in the corner where the scramble's walk starts); the stop line goes before the crosswalk
+    ap = {"length": 0.2, "spans": [(-9.0, -6.0)], "start": None, "tls": True}
+    assert sl.stop_offset(ap) == pytest.approx(0.2 + 9 + sl.MARGIN_M)
+    assert sl.stop_offset({**ap, "tls": False}) == 0.0               # a give-way line: the car may pull up past it
+    assert sl.stop_offset({**ap, "spans": [(-12.0, -9.0)]}) == 0.0   # further back: another junction's crosswalk
+    # only the junction's own crosswalk: before it, the car's body rule (one 7 m further back is clear of it)
+    ap = {"length": 30.0, "spans": [(10.0, 13.0), (21.0, 24.0)], "start": None, "tls": True}
+    assert sl.stop_offset(ap) == pytest.approx(30 - 21 + sl.MARGIN_M)
+
+
 def test_write_and_read_net(tmp_path):
     net = _net(tmp_path / "map.net.xml")
     out = tmp_path / "stops.net.xml"
