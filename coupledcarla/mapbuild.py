@@ -489,7 +489,7 @@ def net_status(out, cycle_tracks=False, smooth=False):
             from . import netsmooth
             if stamp.get("smooth") != netsmooth.VERSION:
                 return False, (f"map.net.xml was smoothed by an older netsmooth ({stamp.get('smooth', 1)}, now "
-                               f"{netsmooth.VERSION}: junction lanes that bend like arcs)")
+                               f"{netsmooth.VERSION}: junction lanes joined to their lanes)")
         return True, "map.net.xml was built from this map.xodr"
     if xodr_lefthand(xodr) and not _lefthand(net):
         return False, "map.net.xml drives on the right, its left-hand map.xodr (rule=LHT) on the left"

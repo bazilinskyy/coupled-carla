@@ -24,9 +24,10 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-VERSION = 2           # of the smoothing (net_source.json "smooth"): a net smoothed before is rebuilt on its next check
+VERSION = 3           # of the smoothing (net_source.json "smooth"): a net smoothed before is rebuilt on its next check
                       # (mapbuild.net_status). 2 (2026-12-05): junction lanes from the OpenDRIVE (mapbuild.
-                      # JUNCTION_SHAPES, ease_shape), the others redrawn as arcs (arc_handle)
+                      # JUNCTION_SHAPES, ease_shape), the others redrawn as arcs (arc_handle). 3 (2026-12-05):
+                      # junction lanes joined to their lanes (join_junction_lanes)
 TURN_ACC = 3.0        # m/s^2: --junctions.limit-turn-speed (netconvert's default 5.5)
 SHIFT_M = 1.6         # sideways more than this (half a lane) within a junction ...
 SHIFT_SLOPE = 0.25    # ... and more than this per metre along it: a sharp lane shift
@@ -46,6 +47,9 @@ EASE_M = 6.0          # a junction lane with the OpenDRIVE's shape turns onto it
 ARC_HANDLE_MAX = 0.6  # of the chord at most
 JUNCTION_MARGIN_M = 1.0   # a redrawn junction lane stays within the junction's outline and this margin (a 120 deg
                           # turn's curve bulged over the stop line of a road beside it: a bus across a waiting car)
+GAP_M = 0.3           # a junction lane that starts or ends farther than this from its lanes is joined to them
+MOVE_M = 2.0          # ... by moving its end onto the lane's when it is at most this far off ...
+OVERLAP_M = 1.0       # ... or by trimming it where the other lane's end lies within this of it
 FILLET_R = 25.0       # m: corners of a road's lane line are rounded with this radius ...
 FILLET_MAX_M = 0.5    # ... or a smaller one, so the line moves at most this far from the corner (CARLA's road)
 FILLET_MIN_DEG = 4.0  # corners gentler than this are left alone
@@ -363,10 +367,203 @@ def ease_shape(pts, d0, d1, ease_m=EASE_M):
     return fillet(new, radius=FILLET_R, max_move=0.3, min_deg=KINK_DEG / 2.0, step=0.25)
 
 
+def _bridge(a0, a, b, b1):
+    """Points from a (reached along a0 -> a) to b (left along b -> b1): a cubic Bezier that bends like an arc between
+    the two directions (a road that curves gently over the gap; a chord ran 1.6 m off Shibuya's road 260 over 121
+    m), or a straight piece where the directions do not continue each other (more than 60 deg apart, or off the way
+    from a to b)."""
+    if len(a) != len(b) or math.dist(a[:2], b[:2]) < 1.0:
+        return [a, b]
+    h0, h1, hc = _heading(a0, a), _heading(b, b1), _heading(a, b)
+    if max(_angle(h0, h1), _angle(h0, hc), _angle(hc, h1)) > 60.0:
+        return [a, b]
+    d0, d1 = (math.cos(h0), math.sin(h0)), (math.cos(h1), math.sin(h1))
+    return bezier(a, d0, b, d1, handle=arc_handle(d0, d1))
+
+
+def _project(road, pt, offset, step=0.5):
+    """(s, signed lateral offset, longitudinal miss) of net point pt on an OpenDRIVE road's reference line (net =
+    OpenDRIVE + offset)."""
+    x, y = pt[0] - offset[0], pt[1] - offset[1]
+    best = None
+    n = max(1, int(math.ceil(road.length / step)))
+    for i in range(n + 1):
+        si = road.length * i / n
+        rx, ry, h = road.ref(si)
+        dx, dy = x - rx, y - ry
+        along, lat = dx * math.cos(h) + dy * math.sin(h), -dx * math.sin(h) + dy * math.cos(h)
+        if best is None or math.hypot(dx, dy) < best[0]:
+            best = (math.hypot(dx, dy), si, along, lat)
+    _, si, along, lat = best
+    s_ = min(max(si + along, 0.0), road.length)
+    return s_, lat, abs(si + along - s_)
+
+
+def _road_piece(roads, edge, a, b, offset, step=1.0):
+    """Points from a to b (net coordinates) along the OpenDRIVE road that SUMO edge `edge` was made from (CARLA's
+    road ids: '-272' and '272.1' are road 272), at the lane's distance from the road's reference line (from a's to
+    b's): where netconvert cut the road back, the piece runs on CARLA's lane. None without such a road or when a and
+    b do not lie on one lane of it."""
+    road = roads.get(edge.lstrip("-").split(".")[0]) if roads else None
+    if road is None or len(a) != len(b):
+        return None
+    sa, ta, ma = _project(road, a, offset)
+    sb, tb, mb = _project(road, b, offset)
+    if max(ma, mb) > 0.5 or abs(ta - tb) > 1.0 or max(abs(ta), abs(tb)) > 20.0 or abs(sb - sa) < 0.5:
+        return None
+    n = max(1, int(math.ceil(abs(sb - sa) / step)))
+    out = [a]
+    for i in range(1, n):
+        u = i / n
+        rx, ry, h = road.ref(sa + (sb - sa) * u)
+        t = ta + (tb - ta) * u
+        q = (rx - t * math.sin(h) + offset[0], ry + t * math.cos(h) + offset[1])
+        out.append(q + ((a[2] + (b[2] - a[2]) * u,) if len(a) > 2 else ()))
+    out.append(b)
+    if polyline_length(out) > 1.5 * abs(sb - sa) + 2.0:      # not this road after all
+        return None
+    return out
+
+
+def _gap_piece(roads, offset, edge, a0, a, b, b1):
+    """The piece that fills a gap between lane points a and b on (normal) edge `edge`'s road: on CARLA's lane
+    (_road_piece) where the OpenDRIVE has it, else an arc-like curve (_bridge)."""
+    return _road_piece(roads, edge, a, b, offset) or _bridge(a0, a, b, b1)
+
+
+def _locate(pts, p):
+    """(arc length along polyline pts of its point nearest p, the distance to it, that point's segment index)."""
+    best, acc = None, 0.0
+    for i, (a, b) in enumerate(zip(pts, pts[1:])):
+        L = math.dist(a[:2], b[:2])
+        t = 0.0 if L < 1e-9 else max(0.0, min(1.0, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1]))
+                                              / (L * L)))
+        d = math.hypot(p[0] - a[0] - t * (b[0] - a[0]), p[1] - a[1] - t * (b[1] - a[1]))
+        if best is None or d < best[1]:
+            best = (acc + t * L, d, i)
+        acc += L
+    return best
+
+
+def join_junction_lanes(root, lanes, roads=None, offset=(0.0, 0.0)):
+    """Joins junction (internal) lanes to the lanes before and after them where they start or end more than GAP_M
+    away. Returns {"moved", "filled", "trimmed", "redrawn"} counts. lanes: {lane id: element}; roads: {OpenDRIVE road id:
+    odroutline.Road} of the net's map.xodr, offset its netOffset.
+
+    With the OpenDRIVE's connecting roads as junction lanes (mapbuild.JUNCTION_SHAPES) a junction lane starts and
+    ends where CARLA's connecting road does, but netconvert cuts its own roads back to its junction outlines, or runs
+    them on into the junction: twin_shibuya's :1466_3_0 ended 15.1 m before edge -272 (0.2 m long, cut back to the
+    scramble's outline) began, :1435_5_0 began 53.8 m back along the 122.9 m edge -344 that led into it (2026-12-05:
+    72 such gaps in twin_shibuya, up to 121 m; 195 in twin_eindhoven, 128 in twin_tue_campus). SUMO moves a vehicle
+    by lane positions, so its pose jumped across each gap in one step, and the CARLA vehicle that followed it was
+    slid after its pose (place_vehicle's glide, 6.7 m/s): a bus through the crowd waiting at the scramble's north
+    corner knocked 41 walkers over. Each gap is closed by the first of:
+      moved    at most MOVE_M (mostly a lane's width apart by a few decimetres): its end point moved onto the lane's
+               (the eased redraw below turns it onto the lane);
+      filled   the next lane begins farther on (or the last one ended short of it): a piece along CARLA's lane of the
+               road that was cut back (_road_piece), or an arc-like curve between the two directions (_bridge);
+      trimmed  the lane before runs on along the junction lane (or the junction lane runs on along the next lane):
+               the junction lane starts (ends) where the other lane does;
+      redrawn  neither (the lanes lie side by side, or the directions do not continue each other): the junction lane
+               becomes a curve from the lane before to the lane after, as netconvert draws its own."""
+    after, before = {}, {}
+    for c in root.iter("connection"):
+        fl, tl, via = f'{c.get("from")}_{c.get("fromLane")}', f'{c.get("to")}_{c.get("toLane")}', c.get("via")
+        if via:
+            before[via] = fl
+        if c.get("from", "").startswith(":"):
+            after[fl] = via or tl
+    counts = {"moved": 0, "filled": 0, "trimmed": 0, "redrawn": 0}
+    for lid, ln in lanes.items():
+        if not lid.startswith(":") or (lid not in before and lid not in after):
+            continue
+        pts = _parse_shape(ln.get("shape", ""))
+        if len(pts) < 2:
+            continue
+        prev, nxt = lanes.get(before.get(lid)), lanes.get(after.get(lid))
+        ps = _parse_shape(prev.get("shape", "")) if prev is not None else []
+        ns = _parse_shape(nxt.get("shape", "")) if nxt is not None else []
+        ps, ns = (ps if len(ps) >= 2 else []), (ns if len(ns) >= 2 else [])
+        kinds = []
+        if ps and math.dist(ps[-1][:2], pts[0][:2]) > GAP_M:
+            a, total = ps[-1], polyline_length(pts)
+            s_, d, i = _locate(pts, a)
+            h0, hc, hs = _heading(ps[-2], a), _heading(a, pts[0]), _heading(pts[0], pts[1])
+            if math.dist(a[:2], pts[0][:2]) <= MOVE_M:
+                pts, kind = [a] + pts[1:], "moved"
+            elif d <= OVERLAP_M and 0.05 < s_ < total - 1.0:
+                pts, kind = [a] + pts[i + 1:], "trimmed"
+            elif max(_angle(h0, hc), _angle(hc, hs)) <= 60.0:
+                pts, kind = _gap_piece(roads, offset, before[lid].rsplit("_", 1)[0], ps[-2], a, pts[0], pts[1]) + \
+                    pts[1:], "filled"
+            else:
+                kind = "redrawn"
+            kinds.append(kind)
+        if ns and math.dist(ns[0][:2], pts[-1][:2]) > GAP_M and "redrawn" not in kinds:
+            b, total = ns[0], polyline_length(pts)
+            s_, d, i = _locate(pts, b)
+            h1, hc, he = _heading(b, ns[1]), _heading(pts[-1], b), _heading(pts[-2], pts[-1])
+            if math.dist(b[:2], pts[-1][:2]) <= MOVE_M:
+                pts, kind = pts[:-1] + [b], "moved"
+            elif d <= OVERLAP_M and 1.0 < s_ < total - 0.05:
+                pts, kind = pts[:i + 1] + [b], "trimmed"
+            elif max(_angle(he, hc), _angle(hc, h1)) <= 60.0:
+                pts, kind = pts[:-1] + _gap_piece(roads, offset, after[lid].rsplit("_", 1)[0], pts[-2], pts[-1], b,
+                                                  ns[1]), "filled"
+            else:
+                kind = "redrawn"
+            kinds.append(kind)
+        if not kinds:
+            continue
+        if "redrawn" in kinds:
+            a = ps[-1] if ps else pts[0]
+            b = ns[0] if ns else pts[-1]
+            d0 = (math.cos(_heading(ps[-2], a)), math.sin(_heading(ps[-2], a))) if ps else \
+                (math.cos(_heading(pts[0], pts[1])), math.sin(_heading(pts[0], pts[1])))
+            d1 = (math.cos(_heading(b, ns[1])), math.sin(_heading(b, ns[1]))) if ns else \
+                (math.cos(_heading(pts[-2], pts[-1])), math.sin(_heading(pts[-2], pts[-1])))
+            pts = bezier(a, d0, b, d1, handle=arc_handle(d0, d1)) if len(a) == len(b) else [a, b]
+            counts["redrawn"] += 1
+        else:
+            counts[kinds[-1]] += 1
+        ln.set("shape", _fmt_shape(pts))
+        ln.set("length", f"{max(0.1, polyline_length(pts)):.2f}")
+    if any(counts.values()):
+        for c in root.iter("connection"):       # the connection's shape: its whole chain of junction lanes
+            via = c.get("via")
+            if not via or not c.get("shape") or c.get("from", "").startswith(":"):
+                continue
+            chain, seen = [], set()
+            while via in lanes and via.startswith(":") and via not in seen:
+                seen.add(via)
+                chain += [p for p in _parse_shape(lanes[via].get("shape", "")) if not chain or p != chain[-1]]
+                via = after.get(via)
+            if chain:
+                c.set("shape", _fmt_shape(chain))
+    return counts
+
+
 def _kink(pts, h_in, h_out):
     pts = [pts[0]] + [q for a, q in zip(pts, pts[1:]) if math.dist(a[:2], q[:2]) > 0.05]
     hs = [h_in] + [_heading(a, b) for a, b in zip(pts, pts[1:])] + [h_out]
     return max(_angle(a, b) for a, b in zip(hs, hs[1:]))
+
+
+def _xodr_roads(net_path, root):
+    """({road id: odroutline.Road} of the map.xodr beside net_path, or {}), the net's netOffset."""
+    loc = root.find("location")
+    try:
+        offset = tuple(float(v) for v in loc.get("netOffset", "0,0").split(",")[:2]) if loc is not None else (0.0, 0.0)
+    except ValueError:
+        offset = (0.0, 0.0)
+    xodr = Path(net_path).parent / "map.xodr"
+    if not xodr.exists():
+        return {}, offset
+    from . import odroutline
+    try:
+        return {r.id: r for r in odroutline.parse(str(xodr))[0]}, offset
+    except Exception:  # noqa: BLE001 - an OpenDRIVE odroutline cannot read: arc-like pieces instead
+        return {}, offset
 
 
 def redraw_junction_lanes(net_path, log=print):
@@ -379,12 +576,14 @@ def redraw_junction_lanes(net_path, log=print):
     tree = ET.parse(net_path)
     root = tree.getroot()
     rounded = round_lane_corners(root)
-    junctions = {j.get("id"): _parse_shape(j.get("shape", "")) for j in root.iter("junction") if j.get("shape")}
-    outside = eased = 0
     lanes = {}
     for edge in root.iter("edge"):
         for ln in edge.iter("lane"):
             lanes[ln.get("id")] = ln
+    roads, offset = _xodr_roads(net_path, root)
+    joined = join_junction_lanes(root, lanes, roads, offset)
+    junctions = {j.get("id"): _parse_shape(j.get("shape", "")) for j in root.iter("junction") if j.get("shape")}
+    outside = eased = 0
     n = 0
     for c in root.iter("connection"):
         via = c.get("via")
@@ -431,9 +630,11 @@ def redraw_junction_lanes(net_path, log=print):
             if v < float(ln.get("speed", 99)):
                 ln.set("speed", f"{v:.2f}")
         n += 1
-    if n or rounded:
+    if n or rounded or any(joined.values()):
         tree.write(net_path, encoding="UTF-8", xml_declaration=True)
-    log(f"lanes: {rounded} with rounded corners; junctions: {n} junction lanes redrawn as smooth curves "
+    log(f"lanes: {rounded} with rounded corners; junctions: junction lanes joined to their lanes (gaps over "
+        f"{GAP_M:g} m: {joined['moved']} moved, {joined['filled']} filled, {joined['trimmed']} trimmed, {joined['redrawn']} redrawn), "
+        f"{n} junction lanes redrawn as smooth curves "
         f"(kinks over {KINK_DEG:g} deg; {eased} of them the OpenDRIVE's own shape with eased ends), {outside} left "
         f"as they were (a curve would leave the junction's area)")
     return n

@@ -3363,7 +3363,9 @@ the land use of the street the route runs on. Please cite CROWD when you use the
 SUMO moves each vehicle's front bumper along its lane's centre line, and netconvert's lanes have kinks, junction lanes
 drawn as straight chords and sideways jumps where a road widens, so CARLA vehicles copying that pose jerked (83 % of
 SUMO vehicles in 19 cities had a moment over 4 m/s²). `map.smooth_net` (netsmooth.py, map.net.xml only) redraws
-junction lanes as curves inside the junction, rounds lane corners (≤ 0.5 m), drops sharp lane shifts that have a
+junction lanes as curves inside the junction, joins each junction lane to the lanes before and after it (where
+netconvert had cut a road back, the OpenDRIVE junction lanes ended up to 121 m short of it and SUMO's pose jumped the
+gap: on CARLA's lane of the cut-back road), rounds lane corners (≤ 0.5 m), drops sharp lane shifts that have a
 straighter alternative, and slows turns and bends to about 3 m/s²; `python -m coupledcarla.mapbuild <experiment>
 --sumo-net` rebuilds a net. `simulation.smooth_paths` drives cars and bikes in CARLA along a smoothed copy of their
 SUMO path (a bicycle model aiming 0.6 s ahead on the lanes they will take); the participant on the SUMO driver gets

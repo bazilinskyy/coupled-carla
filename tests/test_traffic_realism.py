@@ -620,3 +620,101 @@ def test_redraw_keeps_a_junction_lane_drawn_from_the_opendrive(tmp_path):
     conn = [c for c in root.iter("connection") if c.get("via") == ":j_0_0"][0]
     assert conn.get("shape") == ln.get("shape")                     # netconvert's later passes keep it
     assert float(ln.get("length")) == pytest.approx(10.0 * math.pi / 2 + 3.0, abs=0.3)
+
+
+def _gap_net(tmp_path, via, a, b, xodr=None):
+    """A net with one junction lane `via` from lane a_0 to lane b_0 (shapes as point lists; the connection carries
+    the OpenDRIVE's shape, as --opendrive.internal-shapes writes it), and map.xodr beside it when given."""
+    fmt = netsmooth._fmt_shape
+    net = tmp_path / "map.net.xml"
+    net.write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
+<net version="1.20"><location netOffset="0.00,0.00"/>
+<edge id=":j_0" function="internal"><lane id=":j_0_0" index="0" speed="13.9" length="{netsmooth.polyline_length(via):.2f}"
+ shape="{fmt(via)}"/></edge>
+<edge id="-3" from="n0" to="j"><lane id="-3_0" index="0" speed="13.9" length="50" shape="{fmt(a)}"/></edge>
+<edge id="-7" from="j" to="n1"><lane id="-7_0" index="0" speed="13.9" length="50" shape="{fmt(b)}"/></edge>
+<junction id="j" type="priority" x="5" y="5" shape="-60,-60 90,-60 90,90 -60,90"/>
+<connection from="-3" to="-7" fromLane="0" toLane="0" via=":j_0_0" shape="{fmt(via)}"/>
+<connection from=":j_0" to="-7" fromLane="0" toLane="0"/>
+</net>
+""")
+    if xodr:
+        (tmp_path / "map.xodr").write_text(xodr)
+    return net
+
+
+def _joined(net):
+    import xml.etree.ElementTree as ET
+    root = ET.parse(net).getroot()
+    ln = [e for e in root.iter("lane") if e.get("id") == ":j_0_0"][0]
+    conn = [c for c in root.iter("connection") if c.get("via") == ":j_0_0"][0]
+    return netsmooth._parse_shape(ln.get("shape")), float(ln.get("length")), conn.get("shape")
+
+
+def test_a_junction_lane_that_ends_short_of_its_road_is_joined_to_it(tmp_path):
+    # twin_shibuya, 2026-12-05: the OpenDRIVE's connecting road (:1466_3_0) ended where CARLA's road 272 begins,
+    # but netconvert had cut its edge -272 back to 0.2 m at the scramble's outline, 15.1 m on: SUMO's bus jumped
+    # 15 m in a tick and its CARLA body was slid after it through the crowd at the corner (41 walkers knocked over)
+    net = _gap_net(tmp_path, [(0.0, 0.0), (10.0, 0.0)], [(-50.0, 0.0), (0.0, 0.0)], [(25.0, 0.0), (75.0, 0.0)])
+    netsmooth.redraw_junction_lanes(net, log=lambda *a: None)
+    pts, length, conn = _joined(net)
+    assert pts[0] == pytest.approx((0.0, 0.0)) and pts[-1] == pytest.approx((25.0, 0.0))
+    assert all(abs(p[1]) < 0.01 for p in pts)                    # straight on along the road
+    assert length == pytest.approx(25.0, abs=0.1)                # SUMO drives the extra 15 m
+    assert netsmooth._parse_shape(conn) == pts                   # netconvert's later passes keep it
+
+
+def test_the_piece_that_joins_a_junction_lane_runs_on_carlas_lane(tmp_path):
+    # the cut-back road bends (12 m straight, then an 8 m radius curve): the piece follows its lane, 1.5 m left of
+    # the reference line, where an even curve between the two directions would cut the bend
+    xodr = """<?xml version="1.0"?><OpenDRIVE><header/>
+<road id="7" length="20" junction="-1"><planView>
+<geometry s="0" x="10" y="-1.5" hdg="0" length="12"><line/></geometry>
+<geometry s="12" x="22" y="-1.5" hdg="0" length="8"><arc curvature="0.125"/></geometry></planView>
+<lanes><laneSection s="0"><left><lane id="1" type="driving"><width sOffset="0" a="3" b="0" c="0" d="0"/></lane>
+</left></laneSection></lanes></road></OpenDRIVE>"""
+    from coupledcarla import odroutline
+    road = odroutline.parse(xodr)[0][0]
+
+    def lane_pt(s):
+        x, y, h = road.ref(s)
+        return x - 1.5 * math.sin(h), y + 1.5 * math.cos(h)
+
+    b0, b1 = lane_pt(19.0), lane_pt(20.0)
+    net = _gap_net(tmp_path, [(0.0, 0.0), (10.0, 0.0)], [(-50.0, 0.0), (0.0, 0.0)], [b0, b1], xodr=xodr)
+    netsmooth.redraw_junction_lanes(net, log=lambda *a: None)
+    pts, _, _ = _joined(net)
+    assert pts[-1] == pytest.approx(b0, abs=0.01)
+    piece = [p for p in pts if p[0] > 10.5]
+    assert len(piece) > 10
+    assert all(abs(netsmooth._project(road, p, (0.0, 0.0))[1] - 1.5) < 0.1 for p in piece)
+    # without the OpenDRIVE: an arc-like curve, which strays off the lane in the bend
+    bez = netsmooth._bridge((9.0, 0.0), (10.0, 0.0), b0, b1)
+    assert max(abs(netsmooth._project(road, p, (0.0, 0.0))[1] - 1.5) for p in bez) > 0.2
+
+
+def test_a_junction_lane_is_trimmed_moved_or_redrawn_onto_the_lanes_it_joins(tmp_path):
+    turn = [(0.0, 0.0), (15.0, 0.0), (20.0, 2.0), (25.0, 10.0)]
+    out = [(25.0, 10.0), (25.0, 60.0)]
+    # twin_shibuya's edge -344 ran on 53.8 m along the junction lane that began on it: trimmed where it ends
+    net = _gap_net(tmp_path, turn, [(-50.0, 0.0), (10.0, 0.0)], out)
+    netsmooth.redraw_junction_lanes(net, log=lambda *a: None)
+    pts, length, _ = _joined(net)
+    assert pts[0] == pytest.approx((10.0, 0.0)) and length < netsmooth.polyline_length(turn) - 9.0
+    # a few decimetres to the side (most gaps in twin_eindhoven): its end moved onto the lane, its shape kept
+    sub = tmp_path / "moved"
+    sub.mkdir()
+    net = _gap_net(sub, turn, [(-50.0, 0.8), (0.0, 0.8)], out)
+    netsmooth.redraw_junction_lanes(net, log=lambda *a: None)
+    pts, _, _ = _joined(net)
+    assert pts[0] == pytest.approx((0.0, 0.8)) and pts[-1] == pytest.approx((25.0, 10.0))
+    assert min(math.dist(p[:2], (20.0, 2.0)) for p in pts) < 0.5
+    # 12 m to the side: a curve from the lane before to the lane after
+    sub = tmp_path / "redrawn"
+    sub.mkdir()
+    net = _gap_net(sub, turn, [(-50.0, 12.0), (0.0, 12.0)], out)
+    netsmooth.redraw_junction_lanes(net, log=lambda *a: None)
+    pts, length, _ = _joined(net)
+    assert pts[0] == pytest.approx((0.0, 12.0)) and pts[-1] == pytest.approx((25.0, 10.0))
+    assert length == pytest.approx(netsmooth.polyline_length(pts), abs=0.05)
+    assert max(math.dist(p[:2], q[:2]) for p, q in zip(pts, pts[1:])) < 2.0
