@@ -458,3 +458,18 @@ def test_npd_gusts_have_the_spectrum_s_spread_and_vary_the_ship_s_heading():
                 psi.append(math.degrees(ship.psi))
         heads[gusts] = np.std(psi)
     assert heads[True] > heads[False] and heads[True] < 1.0
+
+
+def test_gust_ti_scales_the_gust_to_the_measured_gust_factor():
+    """KNMI 330 (Hoek van Holland): the hour's highest 3-s gust 1.40 times its mean at 10 m/s; NPD gives about 1.26.
+    gust_ti scales the gust to a turbulence intensity, its spectrum's shape kept."""
+    g0, g = sm.Gust(10.0, 3), sm.Gust(10.0, 3, ti=sm.GUST_TI_HOEK_VAN_HOLLAND)
+    assert g.std == pytest.approx(1.34, abs=1e-6) and g0.std < 1.0
+    assert np.allclose(g.a / g0.a, g.a[0] / g0.a[0])                      # the same shape
+    t = np.arange(0.0, 3600.0, 0.25)
+    w = 10.0 + np.array([g(x) for x in t])
+    peak = np.convolve(w, np.ones(12) / 12, "valid").max() / w.mean()
+    assert 1.3 < peak < 1.5
+    env = sm.Environment(wind_mps=10.0, gusts=True, gust_seed=3, gust_ti=0.134)
+    assert env.wind_at(100.0) == pytest.approx(10.0 + g(100.0))
+    assert sm.Environment(wind_mps=10.0, gusts=True, gust_seed=3).wind_at(100.0) == pytest.approx(10.0 + g0(100.0))

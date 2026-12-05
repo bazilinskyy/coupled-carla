@@ -2600,6 +2600,7 @@ ships:
   environment:                 # uniform over the map
     wind_mps: auto             # the trial's real wind (Open-Meteo, weather real), as for the drones
     gusts: false               # true: gusts about that mean (NPD spectrum, DNV-RP-C205; gust_seed)
+    gust_ti: null              # their turbulence intensity (null: NPD's own; 0.134 as measured at Hoek van Holland)
     current_mps: 0.4           # and current_to_deg; wave_hs, wave_tp, wave_from_deg for waves
     current_to_deg: 290
   fleet:
