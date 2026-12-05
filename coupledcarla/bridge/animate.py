@@ -191,6 +191,7 @@ class PathSmoother:
         self.vs = None
         self._last_yaw = None
         self._anchor = self._travel = None
+        self._prev_target = None     # the rear axle to follow at the last step
         self.trailer = None
         self.snaps = 0
         self.max_off = 0.0
@@ -246,6 +247,7 @@ class PathSmoother:
         fx, fy = aim if aim is not None else (target[0] + 0.5 * length * ct, target[1] + 0.5 * length * st)
         if self.x is None:
             self.reset(tx, ty, ht)
+        prev_target, self._prev_target = self._prev_target, (tx, ty)
         v = max(0.0, speed)
         lag = self.lag_s * v
         ex, ey = tx - self.x, ty - self.y
@@ -261,6 +263,12 @@ class PathSmoother:
             ch, sh = math.cos(self.h), math.sin(self.h)
             e_long, e_lat = ex * ch + ey * sh, -ex * sh + ey * ch
             cap = self.glide_lat * dt * (min(1.0, v) if self.participant_mode else 1.0)   # the subject stands still
+            if not self.participant_mode and prev_target is not None:
+                # traffic keeps up with SUMO's own sideways move (a lane change at walking pace, up to 1 m/s with
+                # the body kept along its lane: in_footprint): held to glide_lat, a Mini trailed 1.2 m into the
+                # lane it had left and a Tesla passed it at 0.05 m (twin_shibuya, 2026-12-05)
+                mx, my = tx - prev_target[0], ty - prev_target[1]
+                cap += abs(-mx * sh + my * ch)
             step_long, step_lat = e_long * w, max(-cap, min(cap, e_lat * w))
             self.x += step_long * ch - step_lat * sh
             self.y += step_long * sh + step_lat * ch

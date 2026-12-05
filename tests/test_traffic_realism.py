@@ -162,16 +162,16 @@ def test_lane_yaw_cap_keeps_the_rear_inside_sumos_rectangle():
     assert y + 2.25 * math.sin(math.radians(yaw)) == pytest.approx(2.25 * math.sin(h0))
 
 
-def crab_change(smoother, lane=0.0, length=4.55, width=2.1, dt=0.02):
+def crab_change(smoother, lane=0.0, length=4.55, width=2.1, dt=0.02, lat=0.3, v_cross=0.1):
     """A Mini edging 3.25 m left onto the next lane at walking pace, as SUMO's sublane model did it
     (lcMaxSpeedLatStanding 0.3 m/s; twin_shibuya 2026-12-05: 3.25 m sideways in 1.3 m of travel), then standing:
     [(t, front (x, y), drawn (x, y, yaw))]. Lanes run along x (CARLA yaw 0), centres at y = 0 and 3.25."""
     out, fx, fy, t = [], 0.0, 0.0, 0.0
     while t < 16.0:
-        v = 0.5 if t < 1.0 else 0.1 if fy < 3.25 else 0.0
+        v = 0.5 if t < 1.0 else v_cross if fy < 3.25 else 0.0
         fx += v * dt
-        fy = min(3.25, fy + (0.3 * dt if t >= 1.0 else 0.0))
-        sumo_yaw = math.degrees(math.atan2(0.3, v)) if 0.0 < fy < 3.25 else (30.0 if fy >= 3.25 else 0.0)
+        fy = min(3.25, fy + (lat * dt if t >= 1.0 else 0.0))
+        sumo_yaw = math.degrees(math.atan2(lat, v)) if 0.0 < fy < 3.25 else (30.0 if fy >= 3.25 else 0.0)
         h = math.radians(sumo_yaw)
         centre = (fx - 0.5 * length * math.cos(h), fy - 0.5 * length * math.sin(h), sumo_yaw)
         x, y, yaw, _, _ = smoother.step(centre, v, length, dt, lane=lane, width=width)
@@ -195,6 +195,10 @@ def test_a_car_edging_over_at_walking_pace_stays_in_its_sumo_rectangle():
     assert abs(end[1] + 0.5 * 4.55 * math.sin(math.radians(end[2])) - 3.25) < 0.05    # the front where SUMO has it
     for x in range(-12, 12):                                # a Tesla passing along the old lane's centre
         assert not obb_overlap((end[0] + x * 0.5, 0.0, 0.0, 2.35, 1.05), (end[0], end[1], end[2], 2.28, 1.05), 0.0)
+    quick = crab_change(animate.PathSmoother(), lat=0.7, v_cross=1.0)   # 0.7 m/s sideways (refilm57's Mini): the
+    for _, (fx, fy), (x, y, yaw) in quick:                  # body keeps up with SUMO's rectangle, not 1.2 m behind
+        h = math.radians(yaw)
+        assert abs(y + 0.5 * 4.55 * math.sin(h) - fy) < 0.3
     old = crab_change(animate.PathSmoother(), lane=None)    # as before (no lane path known: on a junction)
     assert max(abs(p[2][2]) for p in old) > 15.0
     bus = animate.PathSmoother()                            # a bus is placed as SUMO has it, turned back too
