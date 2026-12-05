@@ -472,3 +472,41 @@ def test_a_waiter_turned_in_its_first_tick_stays_where_it_was_spawned(monkeypatc
     assert len(moves) == 1 and (moves[0].x, moves[0].y) == (12.0, 3.0)
     sim.step(0.2)
     assert len(moves) == 1                            # turned once
+
+
+def test_a_walker_killed_in_view_is_logged_once_and_goes_once_unseen(monkeypatch):
+    import sys
+    monkeypatch.setitem(sys.modules, "carla", _fake_carla())
+    seg = _street(n=9, width=8.0, crossings=(4,))
+    plan = [{"seg": 0, "side": 0, "i": 2, "speed": 1.6, "legs": [("walk", 0, 0, 2, 8)]}]
+    world = _World()
+    sim = cp.CrowdSim(world, None, [seg], plan, {}, log=lambda m: None)
+    (w,) = sim.walkers
+    w.destroy = lambda: setattr(w, "gone", True)
+    seen = [True]
+    sim.hidden = lambda x, y, occ=None: not seen[0]
+    sim.dead_ids.add(w.id)
+    for i in range(50):                     # a camera sees it: it stays, and its death is logged once
+        sim.step(i * 0.1)
+    assert [e[0] for e in sim.events] == ["crowd_dead"] and not getattr(w, "gone", False)
+    seen[0] = False
+    sim.step(5.0)
+    assert getattr(w, "gone", False) and [e[0] for e in sim.events] == ["crowd_dead"]
+
+
+def test_a_walker_that_keeps_tipping_over_is_logged_dead_once(monkeypatch):
+    import sys
+    import types
+    monkeypatch.setitem(sys.modules, "carla", _fake_carla())
+    seg = _street(n=9, width=8.0, crossings=(4,))
+    plan = [{"seg": 0, "side": 0, "i": 2, "speed": 1.6, "legs": [("walk", 0, 0, 2, 8)]}]
+    sys.modules["carla"].Rotation = lambda yaw=0.0, pitch=0.0, roll=0.0: types.SimpleNamespace(yaw=yaw)
+    sim = cp.CrowdSim(_World(), None, [seg], plan, {}, log=lambda m: None)
+    (w,) = sim.walkers
+    w.get_transform = lambda: types.SimpleNamespace(location=w.loc, rotation=types.SimpleNamespace(pitch=80.0,
+                                                                                                    roll=0.0, yaw=0.0))
+    w.set_transform = lambda tf: None
+    sim.hidden = lambda x, y, occ=None: False        # in a camera's view: it cannot go yet
+    for i in range(60):                              # lying in a car, tipped over on every tick
+        sim.step(i * 0.1)
+    assert [e[0] for e in sim.events] == ["crowd_dead"]
