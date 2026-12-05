@@ -702,6 +702,13 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             box_guard = boxguard.BoxGuard.from_net(sumo.net, sumo_yield.keep, log)
         except Exception as err:  # noqa: BLE001 - a refinement: never fail the trial for it
             log(f"box guard: not used ({type(err).__name__}: {err})")
+        gap_accept = None
+        if tc["traffic"].get("gap_acceptance", True):
+            try:      # give-way gaps judged at the conflict points (gapaccept.py)
+                from .gapaccept import GapAcceptance
+                gap_accept = GapAcceptance(sumo.net, keep=sumo_yield.keep, log=log)
+            except Exception as err:  # noqa: BLE001 - a refinement: never fail the trial for it
+                log(f"gap acceptance: not used ({type(err).__name__}: {err})")
         if crowd is not None:     # SUMO's speeds: CARLA reads 0 m/s for a SUMO vehicle placed with physics off
             crowd.velocities = sync.velocity
             crowd.poses = sync.poses
@@ -944,6 +951,8 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                                                             (crowd.on_road() if crowd is not None else [])), step)
             if box_guard is not None and summary["ticks"] % 5 == 0:
                 box_guard.step()
+            if gap_accept is not None:
+                gap_accept.step()
             laps("yield")
             if city is not None:
                 city.step(t, types)
@@ -1104,11 +1113,14 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                     logger.event(t, snap.frame, name, part.actor.id, detail)
                 if getattr(part.input, "events", None):
                     part.input.events.clear()
-            for name, detail in sumo_yield.events + (box_guard.events if box_guard is not None else []):
+            for name, detail in (sumo_yield.events + (box_guard.events if box_guard is not None else [])
+                                 + (gap_accept.events if gap_accept is not None else [])):
                 logger.event(t, snap.frame, name, "", detail)
             sumo_yield.events.clear()
             if box_guard is not None:
                 box_guard.events.clear()
+            if gap_accept is not None:
+                gap_accept.events.clear()
             for name, detail in (crowd.events if crowd is not None else ()):
                 logger.event(t, snap.frame, name, "", detail)
             if crowd is not None:

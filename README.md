@@ -2849,6 +2849,18 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   seeds): collisions 179 → 57, vehicles standing > 5 s inside a junction 1,521 → 845, teleports 189 → 179,
   emergency braking 564 → 582, trip times unchanged. A map built before this change gets the new net with
   `python -m coupledcarla.mapbuild <experiment> --sumo-net` (also rebuilds transit.json).
+- **Gaps at give-way lines judged where the paths cross** (`traffic.gap_acceptance`, default true;
+  `coupledcarla/gapaccept.py`). Without internal junctions SUMO lets a vehicle at a give-way or stop line go only when
+  nobody it must yield to reaches the junction before it has left the *whole* junction, with its leave time taken
+  from the mean of its start and curve speeds. On the twins' big junctions a turning lane is 30-45 m long, so a car
+  starting at the line asked for ~20 s and a cyclist for 25-30 s: on the TU/e campus (De Zaale x De Lampendriessen) a
+  car turning left stood 48 s and a cyclist 45 s through 10-15 s gaps with the junction empty, and the followed car
+  of twin_tue_campus stood 14 s behind that cyclist. Now a vehicle that has stood 1 s at such a line is let go when
+  everyone it must yield to has passed their conflict area, or reaches it at least SUMO's jmTimegapMinor (1 s) after
+  this one has left it (SUMO's conflict areas from `getJunctionFoes`; vehicles bound for a merging link, or not yet
+  seen by SUMO, count as using the whole junction). For a car turning left across one lane from standstill that is
+  7.1 s, the Highway Capacity Manual's critical headway for that move. Priorities stay SUMO's; a vehicle let go still
+  yields to vehicles in the junction, red lights and walkers.
 - **Animation**: within `simulation.animate_radius_m` (60 m) of a participant, SUMO vehicles move with physics on,
   following their SUMO pose by velocity, so wheels roll and steer and cyclists pedal (+0.1 ms per tick).
 - **Pedestrians**: SUMO vehicles brake for every walker in or entering their path, using SUMO's own speeds (CARLA
