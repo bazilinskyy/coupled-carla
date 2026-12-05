@@ -32,7 +32,8 @@ MESH_PATH = "/Game/CoupledCarla/Ships/SM_CCShip_{0}.SM_CCShip_{0}"
 CUBE = "/Engine/BasicShapes/Cube.Cube"
 CYLINDER = "/Engine/BasicShapes/Cylinder.Cylinder"
 SHIP_KEYS = {"id", "hull", "route", "speed_kn", "start_s", "advance_s", "at_end", "track", "mmsi", "name"}
-ENV_KEYS = {"current_mps", "current_to_deg", "wind_mps", "wind_from_deg", "wave_hs", "wave_tp", "wave_from_deg"}
+ENV_KEYS = {"current_mps", "current_to_deg", "wind_mps", "wind_from_deg", "wave_hs", "wave_tp", "wave_from_deg",
+            "gusts", "gust_seed"}
 AT_END = {"stop", "loop", "remove"}
 ESTIMATE_KEYS = {"name", "lpp", "beam", "draught", "cb", "service_speed_kn", "d_prop", "a_rudder", "h_rudder", "x_g",
                  "depth"}
@@ -355,7 +356,8 @@ class ShipWorld:
                               current_to_deg=float(e.get("current_to_deg", 0.0)),
                               wind_mps=float(wind), wind_from_deg=float(wind_from),
                               wave_hs=float(e.get("wave_hs", 0.0)), wave_tp=float(e.get("wave_tp", 0.0)),
-                              wave_from_deg=float(e.get("wave_from_deg", wind_from)))
+                              wave_from_deg=float(e.get("wave_from_deg", wind_from)),
+                              gusts=bool(e.get("gusts", False)), gust_seed=int(e.get("gust_seed", 0)))
 
     def _weather_wind(self, wind_from):
         """Open-Meteo's wind of the trial (weather.json, weather real), else CARLA's wind_intensity / 10."""
@@ -569,7 +571,7 @@ class ShipWorld:
             x, y, yaw = sm.to_carla(sh.x, sh.y, sh.psi)
             lat, lon = self.geo.to_latlon(x, y)
             vn, ve = sh.velocity_ne()
-            au, av = sm.to_body(*self.env.wind_ne(), sh.psi)      # the air's velocity in the body frame
+            au, av = sm.to_body(*self.env.wind_ne(sh.t), sh.psi)  # the air's velocity in the body frame
             self.log_w.writerow([
                 f"{t:.3f}", frame, s.name, s.hull.name, f"{x:.2f}", f"{y:.2f}", f"{s.z:.2f}", f"{lat:.7f}",
                 f"{lon:.7f}", f"{math.degrees(sh.psi) % 360:.2f}", f"{sh.speed * kn:.2f}",
