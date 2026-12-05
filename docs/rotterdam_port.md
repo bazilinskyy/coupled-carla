@@ -127,7 +127,8 @@ The LAT-to-NAP shift is measured, not assumed: the median difference where the L
 -1.10 m (LAT lies 1.1 m below NAP at Hoek van Holland). Heights are now known for 96 % of the box (77 % before).
 Measured beds: the Nieuwe Waterweg's median -17.6 m NAP, the sea access channel's -24.9 m. The basins' estimates
 (median -7.7 m) come from the nearest shallower water and are surely too shallow for Europoort's docks: they are
-placeholders until the port's soundings or the basins' design depths replace them.
+placeholders until the port's soundings or the basins' design depths replace them. (Built before the fill was smoothed, 2026-12-05;
+a rebuild smooths them too.)
 
 For the export: the twin takes `height` where the source is AHN, keeps the navigable water free of terrain and lays
 a water surface over it at one level (NAP 0 for now; tides later), with the bed from `height` under it, as coupled-carla
@@ -324,8 +325,12 @@ checks and the TwinModel water step as the plan says. `tools/port_tile_data.py n
 | PDOK aerial photo | the whole box |
 
 Water layer: 20.4 km2 of water, 14.5 km2 of it navigable; the river's bed measured (6.8 km2), the harbour basins on
-Rozenburg's side estimated from the nearest measured bed (7.7 km2: no open soundings, as in tile 1, and the nearest-
-measured fill leaves column streaks across the wide basins), ditches and ponds without a bed (5.9 km2). Objects: 9
+Rozenburg's side estimated from the nearest measured bed (7.7 km2: no open soundings, as in tile 1), ditches and
+ponds without a bed (5.9 km2). The fill first copied each measured edge cell straight down its column (streaks
+north to south across the wide basins), then, Euclidean, drew bands across the basins cut off from the river (the
+nearest bank's bed varies, -3 to -10 m); the estimate now takes each cell's nearest measured bed and is smoothed over
+400 m within the water (`EST_SMOOTH_M`), measured beds unchanged (2026-12-05). It is still too shallow (about -2 to
+-5 m), a placeholder like tile 1's. Objects: 9
 buoys, 43 fixed lights, 2,004 tanks from BGT (median 5.3 m high, to 43.7 m: many are small farm and greenhouse tanks
 north of the river, unlike Europoort's), no cranes, 59 wind turbines (all with a height), 3 lighthouses. Tile 1's
 gaps hold here too; new here: the greenhouse tanks would need a filter (by height or land use) before the tanks are
