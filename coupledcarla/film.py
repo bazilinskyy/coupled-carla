@@ -180,7 +180,9 @@ def path_point(keys, t):
 
 BOOM_PIVOT_UP = 2.0     # the follow camera's boom starts this far above the target's origin (above its roof)
 BOOM_MARGIN = 0.5       # the camera stays this far in front of what blocks the boom
-BOOM_MIN = 1.5          # ... and at least this far from the pivot
+BOOM_MIN = 1.5          # ... and at least this far from the pivot, where there is room for it in front of the hit
+BOOM_NEAR = 0.3         # ... else this far in front of the hit (never in or behind it: a minibus beside the taxi at a
+                        # red light had the camera 1.5 m out, inside its cab, 2026-12-05 main56 twin_shibuya)
 # what a boom collides with (CARLA 0.9.16 CityObjectLabel names): not trees (a canopy over the street would pull it
 # in all the time), poles or signs (thin, gone in a frame)
 BOOM_BLOCKERS = {"Buildings", "Walls", "Car", "Bus", "Truck", "Train", "Motorcycle", "Vehicles", "Bridge",
@@ -192,7 +194,8 @@ def boom_share(prev, hit_dists, full, dt, release_s):
     distances from the pivot, m), out again smoothly (time constant release_s) when nothing blocks it."""
     want = 1.0
     if hit_dists:
-        want = max(BOOM_MIN, min(hit_dists) - BOOM_MARGIN) / full
+        hit = min(hit_dists)
+        want = max(min(BOOM_MIN, hit - BOOM_NEAR), hit - BOOM_MARGIN, 0.0) / full
         want = max(0.0, min(1.0, want))
     if prev is None or want < prev:
         return want
@@ -204,6 +207,9 @@ BOOM_VEHICLES = {"Car", "Bus", "Truck", "Train", "Motorcycle", "Vehicles"}
 BOOM_STATIC = BOOM_BLOCKERS - BOOM_VEHICLES     # what the camera must never see through: caught at once
 BOOM_RAISE_M = (1.5, 3.0)   # a camera blocked only by vehicles rises this much over them, if that clears it ...
 BOOM_RAISE_S = 0.4          # ... smoothly (a spring with this time constant)
+BOOM_RAISE_HOLD_S = 2.5     # ... and stays up this long after the vehicles last needed it (a ray grazing a bus's
+                            # windows and pillars cleared and blocked by turns: the camera rose, came down into the
+                            # bus and rose again every 1.6-2.2 s, the boom cycle, 2026-12-05)
 
 
 BOOM_CATCH_S = 0.08      # a wall not seen coming: the boom catches up this fast ...
@@ -721,6 +727,7 @@ class Rig:
                     if hit_share(pivot, (pos[0], pos[1], pos[2] + up))[0] >= 0.98:
                         want_up = up
                         break
+            want_up = self._held_raise(want_up, now < 0.98 and veh)
             self._raise, self._raise_v = steady_step((getattr(self, "_raise", 0.0),),
                                                      (getattr(self, "_raise_v", 0.0),), (want_up,), (0.0,), dt,
                                                      BOOM_RAISE_S)
@@ -756,6 +763,24 @@ class Rig:
             f.log(f"film {self.name}: boom {k:.2f}, raised {self._raise:.1f} m at t = {f.t:.1f} s "
                   f"({', '.join(sorted(names)) or 'clear now, a wall ahead'})")
         return tuple(a + (b - a) * k for a, b in zip(pivot, pos))
+
+    def _held_raise(self, want_up, vehicles):
+        """The rise the boom aims for: want_up, or a higher one that vehicles needed within BOOM_RAISE_HOLD_S (no
+        rise-fall-rise cycles while a vehicle stays close)."""
+        t = self.film.t
+        held = getattr(self, "_raise_hold", None)
+        if want_up > 0.0:
+            if held is None or want_up >= held[0] or t - held[1] > BOOM_RAISE_HOLD_S:
+                self._raise_hold = (want_up, t)
+            else:
+                self._raise_hold = (held[0], t)       # still needed: hold the higher one
+            return self._raise_hold[0]
+        if held is not None and (vehicles or t - held[1] <= BOOM_RAISE_HOLD_S):
+            if vehicles:                               # still blocked by vehicles (no rise clears it): keep it up
+                self._raise_hold = (held[0], t)
+            return held[0]
+        self._raise_hold = None
+        return 0.0
 
     def update(self, t, snap):
         import carla

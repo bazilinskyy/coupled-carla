@@ -435,6 +435,67 @@ def test_boom_does_not_pull_in_for_a_vehicle_on_the_line_ahead(monkeypatch):
     assert run("CityObjectLabel.Buildings") < 0.6             # a wall coming: in smoothly beforehand
 
 
+def _box_rig(monkeypatch, box, label="CityObjectLabel.Bus", gaps=None):
+    """A follow rig behind a taxi at the origin (heading +x) whose boom rays meet an axis-aligned box (x0, x1, y0, y1,
+    z1) standing on the ground; gaps(t, a, b) True lets a ray through (a bus's windows)."""
+    ns = types.SimpleNamespace
+    monkeypatch.setitem(sys.modules, "carla", ns(Location=lambda x, y, z: ns(x=x, y=y, z=z)))
+    x0, x1, y0, y1, z1 = box
+
+    def cast_ray(a, b):
+        if gaps is not None and gaps(rig.film.t, a, b):
+            return []
+        p, q = (a.x, a.y, a.z), (b.x, b.y, b.z)
+        t0, t1 = 0.0, 1.0
+        for i, (lo, hi) in enumerate(((x0, x1), (y0, y1), (0.0, z1))):
+            d = q[i] - p[i]
+            if abs(d) < 1e-12:
+                if not lo <= p[i] <= hi:
+                    return []
+                continue
+            u, v = sorted(((lo - p[i]) / d, (hi - p[i]) / d))
+            t0, t1 = max(t0, u), min(t1, v)
+            if t0 > t1:
+                return []
+        return [ns(label=label, location=ns(x=p[0] + (q[0] - p[0]) * s, y=p[1] + (q[1] - p[1]) * s,
+                                            z=p[2] + (q[2] - p[2]) * s)) for s in (t0, t1)]
+    rig = film.Rig.__new__(film.Rig)
+    rig.name, rig.boom, rig.target = "main", None, ns(bounding_box=ns(location=ns(z=0.75), extent=ns(z=0.75)))
+    rig.film = ns(world=ns(cast_ray=cast_ray), t=0.0, log=lambda m: None)
+    return rig
+
+
+def _run_boom(rig, seconds=10.0, dt=0.04):
+    loc, pos = (0.0, 0.0, 0.0), (-8.5, 0.0, 3.4)
+    out = []
+    for i in range(int(seconds / dt)):
+        rig.film.t = i * dt
+        out.append((rig.film.t, rig._boom(loc, pos, dt, 0.6, ahead=(loc, pos)), rig.boom, getattr(rig, "_raise", 0.0)))
+    return out
+
+
+def test_boom_never_puts_the_camera_inside_a_vehicle_beside_the_target(monkeypatch):
+    """A minibus crossed the boom 0.6 m from its pivot: BOOM_MIN put the camera 1.5 m out, inside the bus's cab
+    (main56 twin_shibuya, 2026-12-05). In front of the hit instead."""
+    box = (-6.0, -0.6, -1.0, 1.0, 3.5)                    # its front 0.6 m behind the pivot, taller than the rises
+    for t, cam, k, r in _run_boom(_box_rig(monkeypatch, box)):
+        assert not (box[0] < cam[0] < box[1] and box[2] < cam[1] < box[3] and 0.0 < cam[2] < box[4]), (t, cam)
+
+
+def test_boom_rise_does_not_cycle_while_a_bus_stays_behind(monkeypatch):
+    """The boom cycle (Faye, 2026-12-05: the chase camera pulling in and out every ~2.2 s): a ray grazing a bus
+    behind the taxi got through its windows now and then, the rise dropped, the camera came down into the bus's line
+    and rose again. Once up for a vehicle, it stays up while the vehicle stays."""
+    box = (-12.0, -6.0, -1.2, 1.2, 3.4)                   # a bus behind, cleared by the 1.5 m rise
+
+    def windows(t, a, b):                                 # the unraised line slips through for 0.3 s every 0.8 s
+        return (t % 0.8) < 0.3 and b.z < 3.5
+    run = _run_boom(_box_rig(monkeypatch, box, gaps=windows), seconds=12.0)
+    late = [(k, r) for t, cam, k, r in run if t > 4.0]
+    assert min(r for k, r in late) > 1.4                  # stays up
+    assert max(k for k, r in late) - min(k for k, r in late) < 0.05      # the boom does not pull in and out
+
+
 # -- clip QA: over the kerb ------------------------------------------------------------------------------------------
 
 def _two_roads(x, y, z):

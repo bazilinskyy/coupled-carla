@@ -422,7 +422,10 @@ def test_boom_share_pulls_in_at_once_and_out_smoothly():
     assert film.boom_share(None, [], full, 0.02, 0.6) == 1.0
     k = film.boom_share(1.0, [5.0], full, 0.02, 0.6)                   # a bus 5 m from the pivot
     assert k == pytest.approx((5.0 - film.BOOM_MARGIN) / full)
-    assert film.boom_share(k, [0.5], full, 0.02, 0.6) == pytest.approx(film.BOOM_MIN / full)   # never shorter
+    assert film.boom_share(k, [1.9], full, 0.02, 0.6) == pytest.approx(film.BOOM_MIN / full)   # not shorter ...
+    # ... where it fits in front of the hit; else just in front of it, never in it (a minibus beside the taxi)
+    assert film.boom_share(k, [0.5], full, 0.02, 0.6) * full == pytest.approx(0.5 - film.BOOM_NEAR)
+    assert film.boom_share(k, [0.2], full, 0.02, 0.6) == 0.0
     k2 = film.boom_share(k, [], full, 0.02, 0.6)                        # clear again: lets out gradually
     assert k < k2 < 1.0
 
