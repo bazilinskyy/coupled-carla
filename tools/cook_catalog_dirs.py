@@ -9,7 +9,8 @@ the stand-in buildings are missing too.
 
 This writes one +DirectoriesToAlwaysCook line per directory holding a catalogue mesh, collapsed to the topmost
 such directory, minus those an existing line already covers, into Config/DefaultGame.ini between two marker
-comments (re-running replaces the block). Redirectors (a 1.5 kB package that points elsewhere) are left out: the
+comments (re-running replaces the block; a line in the block that is not the catalogue's, such as the far ring's
+folders, is moved above it and kept). Redirectors (a 1.5 kB package that points elsewhere) are left out: the
 cooker does not cook them as packages of their own, so a spawn by such a path fails in any package (the official
 one too); they are listed so the catalogue can be pointed at their targets.
 
@@ -110,6 +111,31 @@ def without_block(lines):
     return out
 
 
+def keep_hand_lines(lines, mesh_paths, content):
+    """lines with each block line that names an existing directory holding no catalogue mesh moved just above the
+    block, and those directories. Such a line was put inside the block by hand or by another tool (on 2026-12-06
+    the Hoek van Holland far ring's /Game/Carla/Static/*/FarRing lines sat there): a re-run would drop it with the
+    block and the package would lack that content."""
+    mesh_dirs = {package_of(p).rsplit("/", 1)[0] for p in mesh_paths}
+    out, kept, inside, begin_at = [], [], False, None
+    for l in lines:
+        s = l.strip()
+        if s == BEGIN:
+            inside, begin_at = True, len(out)
+        elif s == END:
+            inside = False
+        elif inside:
+            m = LINE.match(s)
+            if m and not any(covered(md, [m.group(1)]) for md in mesh_dirs) and \
+                    (Path(content) / m.group(1)[len("/Game/"):]).is_dir():
+                kept.append(m.group(1))
+                continue
+        out.append(l)
+    if kept:
+        out[begin_at:begin_at] = [f'+DirectoriesToAlwaysCook=(Path="{d}")' for d in kept]
+    return out, kept
+
+
 def with_block(lines, dirs):
     """lines with the marker block (re)placed after the last +DirectoriesToAlwaysCook line, or at the end."""
     lines = without_block(lines)
@@ -140,7 +166,9 @@ def main(argv=None):
     meshes += [m for m in extra_paths(extra) if m not in meshes]
     raw = Path(a.ini).read_bytes().decode("utf-8-sig")
     nl = "\r\n" if "\r\n" in raw else "\n"
-    lines = raw.split(nl)
+    lines, kept = keep_hand_lines(raw.split(nl), meshes, a.content)
+    for d in kept:
+        print("  kept (not the catalogue's, moved out of the block):", d)
     dirs, redirectors, missing = plan(meshes, a.content, existing_dirs(without_block(lines)))
     size = sum(dir_bytes(a.content, d) for d in dirs)
     print(f"catalogue: {len(meshes)} meshes; {len(dirs)} directories to cook ({size / 1e9:.1f} GB of source); "

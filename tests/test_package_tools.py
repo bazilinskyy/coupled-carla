@@ -73,6 +73,26 @@ def test_main_writes_crlf_ini(tmp_path):
     assert ini.read_bytes() == before        # idempotent
 
 
+def test_a_line_put_inside_the_block_by_hand_is_kept(tmp_path):
+    """The far ring's cook dirs sat inside the block on win5090 (2026-12-06); a re-run dropped them."""
+    c = _tree(tmp_path)
+    (c / "Carla/Static/Building/FarRing/HoekVanHolland").mkdir(parents=True)
+    cat = tmp_path / "meshes.json"
+    cat.write_text(json.dumps({"meshes": {p: {} for p in PATHS[:3]}}))
+    ini = tmp_path / "DefaultGame.ini"
+    far = '+DirectoriesToAlwaysCook=(Path="/Game/Carla/Static/Building/FarRing")'
+    gone = '+DirectoriesToAlwaysCook=(Path="/Game/Carla/Static/Gone")'          # no such folder: dropped
+    stale = '+DirectoriesToAlwaysCook=(Path="/Game/Carla/Static/Building/Houses")'  # the tool's own: replanned
+    ini.write_text("\n".join(["[/Script/UnrealEd.ProjectPackagingSettings]", ccd.BEGIN, stale, far, gone, ccd.END]))
+    assert ccd.main(["--content", str(c), "--ini", str(ini), "--catalog", str(cat)]) == 0
+    lines = ini.read_text().split("\n")
+    assert far in lines and lines.index(far) < lines.index(ccd.BEGIN) and gone not in lines
+    assert '+DirectoriesToAlwaysCook=(Path="/Game/Carla/Static/Building/Houses/H1")' in lines
+    before = ini.read_bytes()
+    ccd.main(["--content", str(c), "--ini", str(ini), "--catalog", str(cat)])
+    assert ini.read_bytes() == before        # idempotent
+
+
 def _img(rgb):
     return np.tile(np.array(rgb, dtype=np.uint8), (64, 64, 1))
 
