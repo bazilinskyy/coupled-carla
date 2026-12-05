@@ -623,7 +623,7 @@ PORT_REACH_M = 3000.0     # map.scenery.port_tile: the port tile's water and lan
 PORT_SQUARE_M = 320.0    # ... in squares this big, split in four along the banks down to PORT_TILE_MIN_M
 PORT_TILE_MIN_M = 40.0      # (the dams narrower than that have their own blocks: place_port_structures)
 # Kind "harbour" (the port tile's dams, piers, tanks, cranes, stacks and lights: seen from afar) stays loaded all
-# trial; kind "harbour_near" (the rubble flanks' rocks and the fairway buoys: a few metres each, 6,048 rocks at Hoek
+# trial; kind "harbour_near" (the rubble flanks' rocks and the fairway buoys: a few metres each, 6,785 rocks at Hoek
 # van Holland) streams by cell within the scenery's radius_m of the cameras and participants like the street things:
 # all of them all trial made the traffic clip's trial 12 % slower (2026-12-04) for rocks no camera could make out
 HARBOUR_NEAR = "harbour_near"

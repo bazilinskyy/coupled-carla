@@ -278,6 +278,12 @@ turned and sized at random (seeded by place): from the water up to the crest lik
 core. Hoek van Holland: 6048 rocks (10062 at 0.8 heights apart and from 1.5 m). Since 2026-12-05 the rocks (and the
 buoys) are kind "harbour_near": they load by cell within the scenery's radius_m of the cameras and participants, not
 all trial (`scenery.HARBOUR_NEAR`); a scenery.json built before keeps them loaded until it is rebuilt.
+Rocks at the waterline (2026-12-05): the tile's land squares are at least 40 m, so a narrower dam's flanks lay
+under its square's grass and the breakwater clip showed a few rocks with water between. A flank rock that falls on a
+laid land square now moves out along its side's normal to the square's edge (`porttile.push_out`, up to
+`ROCK_PUSH_M` 45 m), or is left out when it stays on land that far; and they stand 0.9 rock heights apart. Hoek van
+Holland: 6785 rocks, 3275 of them moved out, 1793 left out inland: a closed rubble line along the dams' waterline,
+which also hides the land squares' cut edges.
 
 Port objects in the map (2026-12-04): `tools/port_mesh.py`'s meshes are imported as `/Game/CoupledCarla/Port`
 (`tools/ue_port_assets.py`, the ships' import and material helpers; lin5080, copied to win5090) and measured into the
