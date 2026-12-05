@@ -77,6 +77,18 @@ def leaving_links(out_links, a, b, near=OUT_NEAR_M):
     return crossing_links(out_links, a, b, near)
 
 
+def exclusive(ctl, links):
+    """ctl with every link of its scramble lights (pedsignals names them scramble<k>): a scramble crossing has an
+    exclusive pedestrian phase, and people cross its crosswalks only in that all-pedestrian walk, not on a parallel
+    green. The crowd crossed Shibuya's east crosswalk whenever its own streams were red, also while the other
+    approaches drove and a bus that had entered on its green was still leaving the box over that crosswalk: the bus
+    stood there for them into the walk (2026-12-05, pt32_0). links: [(tls, index, ...)] (net_links)."""
+    sc = {t for t, _ in ctl if str(t).startswith("scramble")}
+    if not sc:
+        return ctl
+    return sorted(set(ctl) | {(t, i) for t, i, *_ in links if t in sc})
+
+
 def all_red(states, controlling):
     """Whether every controlling link shows red in states {tls: state string}."""
     return all(states.get(tls, "")[idx:idx + 1] in ("r", "R") for tls, idx in controlling)
@@ -263,7 +275,7 @@ def crossing_heads(polygons, links, on_road, near=NEAR_M, step=0.25):
             if any(math.hypot(hx - x, hy - y) < HEAD_APART_M and abs((yaw - w + 180) % 360 - 180) < 45
                    for x, y, w, _ in out):
                 continue
-            out.append((hx, hy, yaw, sorted(set(ctl))))
+            out.append((hx, hy, yaw, exclusive(sorted(set(ctl)), links)))
     return out
 
 
@@ -290,7 +302,7 @@ class PedSignals:
         if ctl is None:
             ctl = crossing_links(self.links, a, b)
             if ctl:        # a signalised crossing: the links leaving across it count as well
-                ctl = sorted(set(ctl) | set(leaving_links(self.out_links, a, b)))
+                ctl = exclusive(sorted(set(ctl) | set(leaving_links(self.out_links, a, b))), self.links)
             self._cache[key] = ctl
         return ctl
 
@@ -306,9 +318,12 @@ class PedSignals:
             return None
         if not all_red(states, ctl):
             return False
-        if need_s > 0 and self.logic_of is not None:
-            red, left, _ = self.red_remaining(ctl)
-            return bool(red and left >= need_s)
+        if self.logic_of is not None:
+            red, left, name = self.red_remaining(ctl)
+            if name == "box-clear":      # all red at the approaches, the box still emptying (box_clear phases)
+                return False
+            if need_s > 0:
+                return bool(red and left >= need_s)
         return True
 
     def red_remaining(self, ctl):

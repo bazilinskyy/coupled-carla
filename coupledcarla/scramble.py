@@ -1950,6 +1950,30 @@ def _latlon(geo, x, y):
     return lat, lon
 
 
+def carriageway(mdir):
+    """near(x, y, margin): whether OpenDRIVE x, y (CARLA x, -y) lies on, or within margin m of, one of CARLA's own
+    carriageway lanes (map.xodr: odroutline.CARRIAGEWAY), or None without a readable map.xodr. SUMO's lanes leave
+    out parts of CARLA's roads (junction areas, crosswalk ends, a road netconvert cut back): two of Shibuya's
+    waiting spots at the west crosswalk lay 1.5-2 m out on CARLA's road there, and the walkers queued at them stood
+    on it through the whole clip, in front of the buses leaving the scramble (2026-12-05)."""
+    xodr = Path(mdir) / "map.xodr"
+    if not xodr.exists():
+        return None
+    try:
+        import shapely
+        from shapely.geometry import Point, Polygon
+        from . import odroutline
+        polys, _ = odroutline.outlines(str(xodr), odroutline.CARRIAGEWAY)
+        shapes = [shapely.make_valid(Polygon([q[:2] for q in p])) for p in polys if len(p) >= 3]
+        tree = shapely.STRtree(shapes)
+    except Exception:  # noqa: BLE001 - no OpenDRIVE test: SUMO's and the OSM net's lanes only
+        return None
+
+    def near(x, y, margin=0.0):
+        return len(tree.query(Point(x, y), predicate="dwithin", distance=margin)) > 0
+    return near
+
+
 def make(sim, tc, mdir, geo, signals, centres_xy, log=_log):
     """The CrossingCrowd for a CrowdSim (None without sites or with crossings off)."""
     sc = settings(tc)
@@ -1967,8 +1991,12 @@ def make(sim, tc, mdir, geo, signals, centres_xy, log=_log):
     except Exception:  # noqa: BLE001 - no driving net to read: geo.net's lanes only
         drive = None
 
+    road = carriageway(mdir)
+
     def spot_ok(x, y):          # CARLA x, y -> net x, -y: not on a lane, not in or against a building
         if lanes.on_lane(x, -y, SPOT_ROAD_M) or (walls is not None and walls(x, -y)):
+            return False
+        if road is not None and road(x, -y, SPOT_ROAD_M):
             return False
         return drive is None or not drive[0].on_lane(x + drive[1][0], drive[1][1] - y, SPOT_ROAD_M)
 

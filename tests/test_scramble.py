@@ -559,6 +559,34 @@ def test_a_crossing_waits_for_traffic_leaving_across_it_and_for_enough_red():
     assert sig.may_cross(*west, need_s=12.0) is False       # 12 s to cross: wait for the next all red
 
 
+def test_a_scramble_crosswalk_is_crossed_only_in_the_all_pedestrian_walk():
+    """The crowd crossed Shibuya's east crosswalk while the other approaches drove (its own streams red) and a bus that
+    had entered on its green stood on it for them into the walk (2026-12-05, pt32_0): a crosswalk of a scramble
+    junction is crossed only in its exclusive walk, every link of the scramble light red and not box-clear. Its
+    pedestrian heads show walk only then too. Another light's crosswalk keeps the parallel rule."""
+    # scramble0: link 0 the west approach (stops at (-25, 1.5) heading +x), link 1 the south approach (stops at
+    # (1.5, -25) heading +y, drives on north: never over the west crosswalk); J: an ordinary light
+    links = [("scramble0", 0, (-25.0, 1.5), (1.0, 0.0)), ("scramble0", 1, (1.5, -25.0), (0.0, 1.0)),
+             ("J", 0, (75.0, 1.5), (1.0, 0.0)), ("J", 1, (101.5, -25.0), (0.0, 1.0))]
+    state = {"scramble0": "rG", "J": "rG"}
+    phases = [(30.0, "Gr", "") , (3.0, "yr", ""), (30.0, "rG", ""), (3.0, "ry", ""), (4.0, "rr", "box-clear"),
+              (35.0, "rr", "scramble")]
+    now = {"i": 2, "left": 20.0}
+    sig = P.PedSignals(links, lambda t: state[t], lambda t: (phases, now["i"], now["left"]))
+    west = ((-28.0, -6.0), (-28.0, 6.0))
+    assert set(sig.controlling(*west)) == {("scramble0", 0), ("scramble0", 1)}
+    assert sig.may_cross(*west) is False                    # the south approach drives: not the walk
+    other = ((72.0, -6.0), (72.0, 6.0))                     # the ordinary light: its own streams are red
+    assert sig.controlling(*other) == [("J", 0)] and sig.may_cross(*other) is True
+    state["scramble0"], now["i"], now["left"] = "rr", 4, 3.0
+    assert sig.may_cross(*west) is False                    # box-clear: the box still empties
+    now["i"], now["left"] = 5, 30.0
+    assert sig.may_cross(*west) is True and sig.may_cross(*west, need_s=12.0) is True
+    heads = P.crossing_heads([[(-30.0, -7.0), (-26.0, -7.0), (-26.0, 7.0), (-30.0, 7.0)]], links,
+                             lambda x, y: abs(y) < 6.0)
+    assert heads and all(set(h[3]) == {("scramble0", 0), ("scramble0", 1)} for h in heads)
+
+
 def test_a_signalised_node_inside_the_scramble_joins_its_controller(tmp_path):
     """A two-edge signalised node inside a scramble's area (Shibuya's mid-block light at node 9.380) belongs to the
     scramble's controller, not one of its own beside the all-pedestrian phase."""
@@ -1010,3 +1038,23 @@ def test_pavement_paths_are_moved_off_the_lanes_sumo_drives():
     arm = S.fix_arm([(0.0, 1.0), (10.0, 1.0)], lambda px, py: idx.push_off(px, py, 0.6))
     assert arm[0] == (0.0, 1.0) and len(arm) == 11                              # the kerb end stays
     assert all(not idx.on_lane(px, py, 0.5) for px, py in arm[1:])
+
+
+def test_waiting_spots_keep_off_carlas_own_carriageway(tmp_path):
+    # twin_shibuya, 2026-12-05: two waiting spots at the west crosswalk lay 1.5-2 m out on CARLA's road, where
+    # neither SUMO's lanes nor the OSM net's reach (a crosswalk end), and the walkers queued there stood on the road
+    # the whole clip. carriageway() reads map.xodr: a road along +x, a 3.25 m driving lane each side, 2 m pavements
+    pytest.importorskip("shapely")
+    (tmp_path / "map.xodr").write_text("""<?xml version="1.0"?><OpenDRIVE><header/>
+<road id="1" length="40" junction="-1"><planView><geometry s="0" x="0" y="0" hdg="0" length="40"><line/></geometry>
+</planView><lanes><laneSection s="0">
+<left><lane id="1" type="driving"><width sOffset="0" a="3.25" b="0" c="0" d="0"/></lane>
+<lane id="2" type="sidewalk"><width sOffset="0" a="2" b="0" c="0" d="0"/></lane></left>
+<right><lane id="-1" type="driving"><width sOffset="0" a="3.25" b="0" c="0" d="0"/></lane>
+<lane id="-2" type="sidewalk"><width sOffset="0" a="2" b="0" c="0" d="0"/></lane></right>
+</laneSection></lanes></road></OpenDRIVE>""")
+    near = S.carriageway(tmp_path)
+    assert near(20.0, 2.0) and near(20.0, -3.0)                   # on the lanes (OpenDRIVE x, y)
+    assert not near(20.0, 4.5) and not near(20.0, -4.6)           # on the pavements
+    assert near(20.0, 4.3, S.SPOT_ROAD_M)                         # ... but within a waiting spot's margin
+    assert S.carriageway(tmp_path / "nothing") is None             # no OpenDRIVE: SUMO's and OSM's lanes only
