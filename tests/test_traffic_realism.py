@@ -209,6 +209,25 @@ def test_a_car_edging_over_at_walking_pace_stays_in_its_sumo_rectangle():
     assert fast.trailer is not None
 
 
+def test_a_sideways_glide_dies_away_past_walking_pace():
+    """A Kia edging over at walking pace sped up past SLOW_MPS mid-change: the glide's sideways speed stopped in one
+    tick and the QA saw 4.8 m/s^2 (twin_shibuya_scramble check, 2026-12-05). It now dies away over SLIDE_S."""
+    for lat in (0.7, 1.0):
+        sm, fx, fy, t, out, dt = animate.PathSmoother(), 0.0, 0.0, 0.0, [], 0.02
+        while t < 8.0:
+            v = min(4.0, 2.0 + 0.25 * t)                       # through SLOW_MPS at t = 2 s
+            fx += v * dt
+            moving = t >= 1.0 and fy < 3.25
+            fy = min(3.25, fy + (lat * dt if moving else 0.0))
+            yaw = math.degrees(math.atan2(lat, v)) if moving else 0.0
+            h = math.radians(yaw)
+            x, y, yw, _, _ = sm.step((fx - 2.225 * math.cos(h), fy - 2.225 * math.sin(h), yaw), v, 4.45, dt,
+                                     lane=0.0, width=1.9)
+            out.append((t, x, y, yw))
+            t += dt
+        assert max(abs(d[1]) for d in clipcheck.dynamics(out) if d[3] > 1.0) < 2.0
+
+
 def test_lane_shapes_give_the_lane_path_under_the_body(tmp_path):
     """LaneShapes.body_yaw: the chord of the vehicle's path under its body, back onto the junction lane it came
     from; a lane change leaves the parallel lane out; None on a junction and while the body is still in a turn."""

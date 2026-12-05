@@ -121,6 +121,7 @@ SLOW_MPS = 2.5       # traffic slower than this glides onto SUMO's pose as it is
 BLEND_S = 0.3        # ... with this time constant, along its heading; sideways at most
 GLIDE_LAT_MPS = 0.4  # this fast (a participant's car: 0.15)
 GLIDE_YAW_ACC = 1.0  # rad/s^2: how fast a participant's car's yaw rate changes while gliding
+SLIDE_S = 0.5        # a sideways glide carried on past SLOW_MPS dies away over about this long
 # a participant's car on the SUMO driver (the camera's subject): gentler, and may fall further behind SUMO's path
 PARTICIPANT = {"a_lat": 3.0, "a_lat_hard": 3.5, "hard_m": 3.0, "snap_m": 8.0, "k_rate": 0.08, "lag_s": 0.3,
                "participant_mode": True, "long_s": 1.0, "glide_lat": 0.15}
@@ -192,6 +193,7 @@ class PathSmoother:
         self._last_yaw = None
         self._anchor = self._travel = None
         self._prev_target = None     # the rear axle to follow at the last step
+        self._slide = 0.0            # m/s sideways (to the left of the body) at the last glide step
         self.trailer = None
         self.snaps = 0
         self.max_off = 0.0
@@ -202,6 +204,7 @@ class PathSmoother:
 
     def reset(self, rx, ry, h):
         self.x, self.y, self.h, self.k, self.wz = rx, ry, h, 0.0, 0.0
+        self._slide = 0.0
         self.vs = None
 
     def step(self, target, speed, length, dt, aim=None, align=None, lane=None, width=2.0):
@@ -272,6 +275,7 @@ class PathSmoother:
             step_long, step_lat = e_long * w, max(-cap, min(cap, e_lat * w))
             self.x += step_long * ch - step_lat * sh
             self.y += step_long * sh + step_lat * ch
+            self._slide = step_lat / dt if dt > 0 else 0.0
             err = math.radians(wrap_deg(math.degrees(ht - self.h)))
             if self.participant_mode:      # the subject turns as a car does: its yaw rate goes on from the turn it
                 lim = v * K_MAX            # was in and changes gradually (no turning on the spot)
@@ -321,6 +325,14 @@ class PathSmoother:
         self.h += wz * dt
         self.x += vs * math.cos(self.h) * dt
         self.y += vs * math.sin(self.h) * dt
+        if self._slide:
+            # out of the glide while sliding sideways (a lane change at walking pace, speeding up past SLOW_MPS):
+            # the slide dies away over SLIDE_S instead of stopping in one tick (a Kia's 0.7 m/s: 4.8 m/s^2)
+            self._slide *= max(0.0, 1.0 - dt / SLIDE_S)
+            if abs(self._slide) < 0.01:
+                self._slide = 0.0
+            self.x -= self._slide * math.sin(self.h) * dt
+            self.y += self._slide * math.cos(self.h) * dt
         cx, cy = self.x + ro * math.cos(self.h), self.y + ro * math.sin(self.h)
         return cx, cy, wrap_deg(math.degrees(self.h)), math.degrees(wz), vs
 
