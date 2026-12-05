@@ -710,6 +710,21 @@ STANDING_YAW_DEG = 3.0     # a standing SUMO vehicle further off its lane's head
 STANDING_YAW_MAX = 60.0    # ... unless further off than this (turning on the spot, a U-turn: SUMO's own then)
 
 
+def standing_lane_yaw(yaw, lane, tangent, chord=None):
+    """The heading to show a standing SUMO vehicle along its lane, or None to keep SUMO's (yaw): the chord of its lane
+    path under its body (LaneShapes.body_yaw) where known, else the lane's heading at its front (tangent), when SUMO's
+    is between STANDING_YAW_DEG and STANDING_YAW_MAX off it. Never on a junction lane: no lane change happens there,
+    and SUMO's heading is already its body's chord; the heading at the front turned a bus standing on a curved
+    junction lane 23 deg about its front bumper each time it stopped, its rear sweeping the waiting crowd (2026-12-05,
+    Shibuya: 13 walkers tipped over)."""
+    if not lane or lane.startswith(":"):
+        return None
+    ly = chord if chord is not None else tangent
+    if ly is None:
+        return None
+    return ly if STANDING_YAW_DEG < abs(wrap_deg(ly - yaw)) < STANDING_YAW_MAX else None
+
+
 GLIDE_M = 0.2       # a vehicle off its pose slides back at most this far per tick (10 m/s at 50 Hz) ...
 GLIDE_DEG = 4.0     # ... and turns at most this much per tick
 

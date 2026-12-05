@@ -476,11 +476,13 @@ class SimulationSynchronization(object):
                 # one that finished a lane change sideways while standing (lcMaxSpeedLatStanding) kept the change's
                 # angle, 27 deg across its lane with its nose in the next (2026-12-03, Shibuya: a car drove into it)
                 ly, lane = self._lane_yaw(sumo_actor_id)
-                off = animate.wrap_deg(ly - yaw) if ly is not None else 0.0
-                if animate.STANDING_YAW_DEG < abs(off) < animate.STANDING_YAW_MAX:
-                    # the smoothed body too, off a junction (mid-turn the lane's heading at the front is not the
-                    # body's): it kept its rear in the lane it left (animate.Trailer.step align)
-                    align = ly if lane and not lane.startswith(":") else None
+                chord = self._path_yaw(sumo_actor_id, 2.0 * sumo_actor.extent.x) \
+                    if lane and not lane.startswith(":") else None
+                ly = animate.standing_lane_yaw(yaw, lane, ly, chord)      # None on a junction lane: SUMO's heading
+                if ly is not None:
+                    # the smoothed body too (off a junction only): it kept its rear in the lane it left
+                    # (animate.Trailer.step align)
+                    align = ly
                     (ox, oy), (nx, ny) = (animate.velocity(sumo_actor.extent.x, yaw),
                                           animate.velocity(sumo_actor.extent.x, ly))
                     loc.x, loc.y = loc.x + ox - nx, loc.y + oy - ny     # the front bumper stays where SUMO has it

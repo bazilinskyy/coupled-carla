@@ -473,3 +473,18 @@ def test_a_standing_vehicle_is_shown_along_its_lane():
     assert A.lane_yaw(east, 99.0) == pytest.approx(-90.0)   # past the end: its last piece
     assert A.lane_yaw([(1.0, 1.0)], 0.0) is None
     assert A.STANDING_YAW_DEG < 27.0 < A.STANDING_YAW_MAX
+
+
+def test_a_standing_vehicle_on_a_junction_lane_keeps_sumos_heading():
+    # SUMO heads a vehicle along its body's chord (front to back over its lanes); the lane's heading at the front of a
+    # bus standing on a curved junction lane was 23 deg off that and turned the bus about its front bumper each time it
+    # stopped, its rear sweeping the waiting crowd (2026-12-05, Shibuya, :1466_3_0: 13 walkers tipped over)
+    from coupledcarla.bridge import animate as A
+    assert A.standing_lane_yaw(-61.0, ":1466_3_0", -38.0) is None              # SUMO's own heading stays
+    assert A.standing_lane_yaw(27.0, "e_1", 0.0) == pytest.approx(0.0)          # the sideways lane change: along it
+    assert A.standing_lane_yaw(1.0, "e_1", 0.0) is None                          # close enough already
+    assert A.standing_lane_yaw(90.0, "e_1", 0.0) is None                         # a U-turn on the spot: SUMO's
+    # on a curved normal lane the chord under the body, not the heading at the front
+    assert A.standing_lane_yaw(-61.0, "e_1", -38.0, chord=-60.0) is None
+    assert A.standing_lane_yaw(-30.0, "e_1", -38.0, chord=-60.0) == pytest.approx(-60.0)
+    assert A.standing_lane_yaw(5.0, None, 0.0) is None
