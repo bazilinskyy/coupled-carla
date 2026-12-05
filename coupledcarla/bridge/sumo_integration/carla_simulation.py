@@ -233,12 +233,21 @@ class CarlaSimulation(object):
         if road_z is not None:      # put down on CARLA's road of SUMO's level, not at netconvert's height
             transform = carla.Transform(carla.Location(transform.location.x, transform.location.y, road_z),
                                         transform.rotation)
+        standing = abs(speed) < animate.STILL_MPS
         if self._unstable.get(vehicle_id, -1) > frame:      # it kept leaving its pose: placed for a while
+            if standing:
+                self._still.setdefault(vehicle_id, frame)
+            else:
+                self._still.pop(vehicle_id, None)
             return self.place_vehicle(vehicle_id, transform, lights)
-        if abs(speed) < animate.STILL_MPS:
+        if standing:
             # standing a while: placed with physics off, so walkers around it cannot shove it (2026-12-03, Shibuya: a
-            # truck standing in the scramble box swung 0.9 m and 15 deg among the crowd, 7.4 m/s^2, twice)
-            if frame - self._still.setdefault(vehicle_id, frame) >= animate.STILL_TICKS:
+            # truck standing in the scramble box swung 0.9 m and 15 deg among the crowd, 7.4 m/s^2, twice). One that
+            # has no physics now (placed for the unstable pause, or animated only now) stays placed at once: physics
+            # switched on under a standing car dropped and rocked it until STILL_TICKS put it back (twin_shibuya
+            # 2026-12-05: the taxi at the red when its unstable pause ran out, 0.73 m, 0.5 s; the jolt started the clip)
+            since = self._still.setdefault(vehicle_id, frame)
+            if vehicle_id not in self._physics or frame - since >= animate.STILL_TICKS:
                 self._snapped_still.add(vehicle_id)
                 return self.place_vehicle(vehicle_id, transform, lights)
         else:

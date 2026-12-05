@@ -385,15 +385,37 @@ def test_a_standing_followed_vehicle_is_placed_so_no_crowd_shoves_it(mods, monke
         sim._physics.discard(i)
     sim.place_vehicle = place
     tf = c.Transform(c.Location(1.0, 2.0, 0.0), c.Rotation(yaw=10.0))
-    for f in range(30):
+    sim.tick_frame = 0
+    sim.follow_vehicle(5, tf, 3.0, 0.0, 4.5)                                   # driving: physics on
+    assert 5 in sim._physics and not placed
+    for f in range(1, 31):
         sim.tick_frame = f
         sim.follow_vehicle(5, tf, 0.0, 0.0, 4.5)
     from coupledcarla.bridge import animate
-    assert len(placed) == 30 - animate.STILL_TICKS and 5 not in sim._physics    # standing: placed
+    assert len(placed) == 30 - animate.STILL_TICKS and 5 not in sim._physics    # standing a while: placed
     assert set(lifts) == {0.15}                         # moved with physics before (no snapshot here: each tick)
     sim.tick_frame = 31
     sim.follow_vehicle(5, tf, 3.0, 0.0, 4.5)                                   # pulls away: physics again,
     assert 5 in sim._physics and lifts[-1] == 0.02 and 5 not in sim._still     # without a drop
+
+    # 2026-12-05, twin_shibuya: the taxi stood at the red, placed for its unstable pause; when the pause ran out it got
+    # physics back for STILL_TICKS, dropped 0.73 m and rocked 0.5 s, and the clip took that for pulling away
+    placed.clear(), lifts.clear()
+    sim._physics.discard(5)
+    sim._still.clear(), sim._snapped_still.clear()
+    sim._unstable[5] = 40
+    for f in range(32, 60):
+        sim.tick_frame = f
+        sim.follow_vehicle(5, tf, 0.0, 0.0, 4.5)
+    assert len(placed) == 28 and not lifts and 5 not in sim._physics            # placed through and after the pause
+    sim.tick_frame = 60
+    sim.follow_vehicle(5, tf, 3.0, 0.0, 4.5)
+    assert 5 in sim._physics and lifts == [0.02]                                # pulls away without a drop
+    # a standing car that is animated only now (the participant came near) is placed too, not dropped
+    placed.clear(), lifts.clear()
+    sim.tick_frame = 61
+    sim.follow_vehicle(6, tf, 0.0, 0.0, 4.5)
+    assert placed == [6] and not lifts and 6 not in sim._physics
 
 
 def test_a_declared_programmes_param_is_not_a_link(mods, monkeypatch):
