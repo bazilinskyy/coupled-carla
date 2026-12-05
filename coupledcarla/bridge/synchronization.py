@@ -319,6 +319,7 @@ class SimulationSynchronization(object):
         """coupled-carla: SUMO's new vehicles of this step, minus those inserted in sight (_drop_departures_in_sight),
         each given its own driver (drivermix.py) when driver_mix_seed is set. Plain and pipelined tick alike."""
         departed = self._drop_departures_in_sight(departed)
+        self._extend_arrivals_in_sight()
         if getattr(self, "driver_mix_seed", None) is not None:
             import traci  # pylint: disable=import-outside-toplevel
             from coupledcarla import drivermix  # pylint: disable=import-outside-toplevel
@@ -369,6 +370,89 @@ class SimulationSynchronization(object):
                     pass
             keep.add(vid)
         return keep
+
+    ARRIVE_EVERY = 5          # SUMO steps between the checks of _extend_arrivals_in_sight
+    ARRIVE_LOOK_S = 4.0       # a shown vehicle this close in time (at its speed) to the end of its route ...
+    ARRIVE_LOOK_M = 25.0      # ... or this close in metres is checked
+    ARRIVE_EDGES = 8          # its route is lengthened by at most this many edges
+
+    def _extend_arrivals_in_sight(self):
+        """coupled-carla: a shown SUMO vehicle whose route ends in sight (within depart_hide_m of a participant or
+        free camera, or where arrive_block(x, y) names: a film camera's picture, run.py) would vanish there: half of
+        the random trips end where the road goes on (twin_shibuya_scramble, 2026-12-05: a Kia vanished 40 m from the
+        camera, at the end of a 1.8 m edge; 139 of 280 arrivals mid-network). Its route is lengthened, straight on
+        where it can, until it ends out of sight. Buses (their line's last stop), stopping vehicles, CARLA actors'
+        twins and adopted participants keep theirs; each vehicle is lengthened once."""
+        hide = float(getattr(self, "depart_hide_m", 0.0) or 0.0)
+        block = getattr(self, "arrive_block", None)
+        if (hide <= 0 or not self.focus) and block is None:
+            return
+        self._arrive_n = getattr(self, "_arrive_n", 0) + 1
+        if self._arrive_n % self.ARRIVE_EVERY:
+            return
+        import traci  # pylint: disable=import-outside-toplevel
+        centres = (self.focus() or []) if self.focus else []
+        off = BridgeHelper.offset
+        done = self.__dict__.setdefault("_arrive_done", set())
+
+        def seen(edge):
+            try:
+                n = traci.lane.getLength(f"{edge}_0")
+                x, y = traci.simulation.convert2D(edge, n)
+            except traci.TraCIException:
+                return True
+            cx, cy = x - off[0], -(y - off[1])
+            return any((cx - c.x) ** 2 + (cy - c.y) ** 2 < hide * hide for c in centres) or \
+                bool(block is not None and block(cx, cy))
+
+        def next_edges(edge, avoid):
+            order = {"s": 0, "r": 1, "l": 1, "R": 2, "L": 2}
+            out = []
+            try:
+                for i in range(traci.edge.getLaneNumber(edge)):
+                    for link in traci.lane.getLinks(f"{edge}_{i}"):
+                        to, d = link[0].rsplit("_", 1)[0], link[6] if len(link) > 6 else "s"
+                        if d in order and to not in avoid and not to.startswith(":"):
+                            out.append((order[d], to))
+            except traci.TraCIException:
+                return []
+            return [e for _, e in sorted(set(out))]
+        for vid in list(self.sumo2carla_ids):
+            if vid in done or vid in self.adopted or vid.startswith("carla"):
+                continue
+            try:
+                route = traci.vehicle.getRoute(vid)
+                idx = traci.vehicle.getRouteIndex(vid)
+                if idx < 0 or idx < len(route) - 2:
+                    continue
+                last = route[-1]
+                left = traci.vehicle.getDrivingDistance(vid, last, traci.lane.getLength(f"{last}_0"))
+                if left < 0 or left > max(self.ARRIVE_LOOK_M, traci.vehicle.getSpeed(vid) * self.ARRIVE_LOOK_S):
+                    continue
+                if traci.vehicle.getVehicleClass(vid) == "bus" or traci.vehicle.getStops(vid):
+                    done.add(vid)
+                    continue
+                if not seen(last):
+                    continue            # looked at again while it nears the end (a camera may turn to it)
+                done.add(vid)
+                ext, e = [], last
+                for _ in range(self.ARRIVE_EDGES):
+                    nxt = next_edges(e, set(route) | set(ext))
+                    if not nxt:
+                        break
+                    e = nxt[0]
+                    ext.append(e)
+                    if not seen(e):
+                        break
+                while ext:      # SUMO refuses a route its class may not drive: shorter, down to none
+                    try:
+                        traci.vehicle.setRoute(vid, list(route[idx:]) + ext)
+                        self.arrivals_moved = getattr(self, "arrivals_moved", 0) + 1
+                        break
+                    except traci.TraCIException:
+                        ext.pop()
+            except traci.TraCIException:
+                continue
 
     def _lane_yaw(self, sumo_actor_id):
         """coupled-carla: (CARLA yaw of the vehicle's SUMO lane where it is (animate.lane_yaw), the lane's id), Nones

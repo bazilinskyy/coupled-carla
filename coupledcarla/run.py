@@ -775,6 +775,8 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
         walkers_near = getattr(crowd, "walkers_near", None)
         sync.depart_block = lambda x, y: bool((walkers_near is not None and walkers_near(x, y, DEPART_WALKER_M)) or
                                               (city is not None and not city.hidden(x, y)))
+        # ... and no trip ends where a film camera sees it (bridge _extend_arrivals_in_sight: driven on out of sight)
+        sync.arrive_block = lambda x, y: bool(city is not None and not city.hidden(x, y))
         if drone_world is not None:      # obstacles, wind and AI missions once the participants stand
             drone_world.queue = queue
             drone_world.start([a.get_location() for a in focus_actors])
@@ -1249,6 +1251,9 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             summary["ms_per_tick"] = laps.totals(summary["ticks"])
         if carla_sim.level_teleports:
             summary["level_teleports"] = carla_sim.level_teleports     # put back onto their level or upright
+        for key in ("departures_hidden", "arrivals_moved"):      # trips started / ended in sight (the bridge)
+            if getattr(sync, key, 0):
+                summary[key] = getattr(sync, key)
         summary.update({"sim_s": round(t, 2), "wall_s": round(wall, 2), "rtf": round(t / max(wall, 1e-6), 3),
                         "rows": logger.rows, "collisions": len(collisions), "agents": len(agents),
                         "stations": station_roles, "sumo_vehicles_spawned": len(types),

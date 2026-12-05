@@ -451,3 +451,52 @@ def test_a_declared_programmes_param_is_not_a_link(mods, monkeypatch):
     monkeypatch.setattr(mods.ss, "traci", fake)
     mgr = mods.ss.SumoTLManager()
     assert mgr.get_all_landmarks() == {"L1", "L2"}
+
+
+def test_a_route_ending_in_sight_is_driven_on_out_of_sight(mods, monkeypatch):
+    # twin_shibuya_scramble 2026-12-05: a Kia's random trip ended at a 1.8 m edge 40 m from the camera and it vanished
+    # there (clip QA: jump); half the trips end where the road goes on. Its route is lengthened, straight on where it
+    # can, until it ends out of sight
+    ends = {"A": (-40.0, 0.0), "B": (10.0, 0.0), "C": (50.0, 0.0), "D": (10.0, -80.0), "E": (110.0, 0.0),
+            "F": (300.0, 0.0), "G": (20.0, 0.0)}
+    lengths = {"A": 50.0, "B": 2.0, "C": 40.0, "D": 80.0, "E": 60.0, "F": 50.0, "G": 10.0}
+    links = {"B": [("C_0", "s"), ("D_0", "r"), ("B_0", "t")], "C": [("E_0", "s")], "E": [("F_0", "s")]}
+    routes = {"car1": ["A", "B"], "car2": ["E", "F"], "bus1": ["A", "B"], "ego": ["A", "B"], "car3": ["A", "B"],
+              "car4": ["A", "G"]}
+    left = {"car1": 15.0, "car2": 10.0, "bus1": 15.0, "ego": 15.0, "car3": 120.0, "car4": 12.0}
+    set_routes = {}
+    exc = sys.modules["traci"].TraCIException if hasattr(sys.modules["traci"], "TraCIException") else Exception
+
+    def set_route(v, r):
+        if v == "car4":
+            raise exc("no connection")
+        set_routes[v] = r
+    fake = types.ModuleType("traci")
+    fake.TraCIException = exc
+    fake.lane = types.SimpleNamespace(getLength=lambda lane: lengths[lane.rsplit("_", 1)[0]],
+                                      getLinks=lambda lane: [(to, 1, 1, 0, ":j", "G", d, 5.0)
+                                                             for to, d in links.get(lane.rsplit("_", 1)[0], [])])
+    fake.edge = types.SimpleNamespace(getLaneNumber=lambda e: 1)
+    fake.simulation = types.SimpleNamespace(convert2D=lambda e, pos: (ends[e][0], -ends[e][1]))
+    fake.vehicle = types.SimpleNamespace(
+        getRoute=lambda v: tuple(routes[v]), getRouteIndex=lambda v: 0, getSpeed=lambda v: 5.0,
+        getDrivingDistance=lambda v, e, p: left[v], getVehicleClass=lambda v: "bus" if v == "bus1" else "passenger",
+        getStops=lambda v: (), setRoute=set_route)
+    monkeypatch.setitem(sys.modules, "traci", fake)
+    monkeypatch.setattr(mods.sync.BridgeHelper, "offset", (0.0, 0.0), raising=False)
+    sync = object.__new__(mods.sync.SimulationSynchronization)
+    sync.depart_hide_m = 60.0
+    sync.focus = lambda: [types.SimpleNamespace(x=0.0, y=0.0)]
+    sync.sumo2carla_ids = {v: i for i, v in enumerate(routes)}
+    sync.adopted = {"ego": 99}
+    for _ in range(sync.ARRIVE_EVERY):
+        sync._extend_arrivals_in_sight()
+    assert set_routes == {"car1": ["A", "B", "C", "E"]}        # straight on, until its end is out of sight
+    assert sync.arrivals_moved == 1
+    # a film camera's picture counts too (arrive_block), and each vehicle is lengthened once
+    set_routes.clear()
+    routes["car2"] = ["C", "E"]
+    sync.arrive_block = lambda x, y: x > 100.0
+    for _ in range(sync.ARRIVE_EVERY):
+        sync._extend_arrivals_in_sight()
+    assert set_routes == {"car2": ["C", "E", "F"]}
