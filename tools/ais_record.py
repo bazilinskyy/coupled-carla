@@ -4,6 +4,14 @@ lateral positions), as in AIS-based traffic simulation (Xiao, van Gelder & Ligte
 port channel).
 
     python tools/ais_record.py --bbox 51.955 4.06 51.995 4.19 --out ais/hoek_van_holland --days 7
+    python tools/ais_record.py --corridor rotterdam_port --out ais/rotterdam_port --days 7
+
+Several boxes on one connection (--bbox again, or --corridor NAME of CORRIDORS): Open Waters' anonymous access caps
+the boxes' area (100 km2 in all, its welcome frame's `limits.area`, 2026-12-04) and allows two connections, so the
+whole port of Rotterdam (51.85-52.02 N, 3.95-4.50 E, about 715 km2) cannot be one box; CORRIDORS lays boxes along its
+fairways instead (`rotterdam_port`: the Nieuwe Waterweg from Maassluis to the city and Waalhaven, and the
+Calandkanaal and Beerkanaal into Europoort, 96 km2; the Maasmond itself is the Hoek van Holland box above, on the
+other connection). Over the cap the recorder stops with the box areas rather than be refused.
 
 Writes <out>/<YYYY-MM-DD>.jsonl.gz, one file per UTC day of reception, one event a line as Open Waters sends it
 (`time`: when Open Waters received the message, UTC, ISO 8601 with nanoseconds; mmsi, msg_type, lat, lon, source,
@@ -28,6 +36,22 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 URL = "wss://ais.openwaters.io/v1/stream"
+AREA_CAP_KM2 = 100.0     # Open Waters' anonymous limit on the subscribed boxes' area (welcome frame, 2026-12-04)
+# boxes (min_lat, min_lon, max_lat, max_lon) along a port's fairways, each within one connection's AREA_CAP_KM2
+CORRIDORS = {
+    "rotterdam_port": [
+        (51.895, 4.19, 51.93, 4.30),     # Nieuwe Waterweg: Maassluis to Vlaardingen
+        (51.885, 4.30, 51.91, 4.50),     # Nieuwe Maas: Vlaardingen, Schiedam, Waalhaven, Rotterdam
+        (51.94, 4.00, 51.965, 4.15),     # Calandkanaal and Beerkanaal: Europoort
+    ],
+}
+
+
+def box_km2(b):
+    """The area of a box (min_lat, min_lon, max_lat, max_lon) in km2."""
+    import math
+    lat = math.radians(0.5 * (b[0] + b[2]))
+    return (b[2] - b[0]) * 111.32 * (b[3] - b[1]) * 111.32 * math.cos(lat)
 USER_AGENT = "coupled-carla-ais-record/1.0 (https://github.com/bazilinskyy/coupled-carla)"
 
 
@@ -37,7 +61,10 @@ def day_file(out, t):
 
 class Recorder:
     def __init__(self, out, bbox, days, user_agent=USER_AGENT, log=print):
-        self.out, self.bbox, self.user_agent, self.log = Path(out), list(bbox), user_agent, log
+        # bbox: one box (min_lat, min_lon, max_lat, max_lon) or a list of them
+        boxes = [list(bbox)] if bbox and not isinstance(bbox[0], (list, tuple)) else [list(b) for b in bbox]
+        self.out, self.boxes, self.user_agent, self.log = Path(out), boxes, user_agent, log
+        self.bbox = boxes[0] if len(boxes) == 1 else boxes
         self.out.mkdir(parents=True, exist_ok=True)
         self.end = time.time() + days * 86400.0
         self.buf, self.fh_path = {}, None    # path -> lines not yet written
@@ -83,7 +110,7 @@ class Recorder:
         import websockets
         async with websockets.connect(URL, additional_headers={"User-Agent": self.user_agent}, open_timeout=30,
                                       ping_interval=30, ping_timeout=60, max_size=2 ** 22) as ws:
-            await ws.send(json.dumps({"type": "subscribe", "bbox": [self.bbox], "snapshot": bool(first)}))
+            await ws.send(json.dumps({"type": "subscribe", "bbox": self.boxes, "snapshot": bool(first)}))
             last_status = 0.0
             while time.time() < self.end:
                 try:
@@ -131,15 +158,24 @@ class Recorder:
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--bbox", nargs=4, type=float, required=True, metavar=("MIN_LAT", "MIN_LON", "MAX_LAT", "MAX_LON"))
+    ap.add_argument("--bbox", nargs=4, type=float, action="append", metavar=("MIN_LAT", "MIN_LON", "MAX_LAT", "MAX_LON"),
+                    help="a box; again for more boxes on the one connection")
+    ap.add_argument("--corridor", choices=sorted(CORRIDORS), help="the boxes along a port's fairways (CORRIDORS)")
     ap.add_argument("--out", required=True)
     ap.add_argument("--days", type=float, default=7.0)
     ap.add_argument("--user-agent", default=USER_AGENT)
     a = ap.parse_args(argv)
-    if not (a.bbox[0] < a.bbox[2] and a.bbox[1] < a.bbox[3]):
+    boxes = list(a.bbox or []) + [list(b) for b in CORRIDORS.get(a.corridor, [])]
+    if not boxes:
+        ap.error("give --bbox or --corridor")
+    if not all(b[0] < b[2] and b[1] < b[3] for b in boxes):
         ap.error("--bbox is MIN_LAT MIN_LON MAX_LAT MAX_LON")
+    area = sum(box_km2(b) for b in boxes)
+    if area > AREA_CAP_KM2:
+        ap.error(f"the boxes cover {area:.0f} km2 ({', '.join(f'{box_km2(b):.0f}' for b in boxes)}); Open Waters' "
+                 f"anonymous cap is {AREA_CAP_KM2:.0f} km2 a connection")
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(SystemExit(0)))     # kill: flush, then exit
-    asyncio.run(Recorder(a.out, a.bbox, a.days, a.user_agent,
+    asyncio.run(Recorder(a.out, boxes if len(boxes) > 1 else boxes[0], a.days, a.user_agent,
                          log=lambda m: print(f"{datetime.now().isoformat(timespec='seconds')} {m}", flush=True)).run())
 
 
