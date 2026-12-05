@@ -34,12 +34,17 @@ participant for station clips):
               for more than max_still_share of the window (STILL_SPEED from its positions: a placed car reports no
               velocity), or left its road (the runner's left_road, reset_to_lane, respawn events). 2026-11-29:
               twin_eindhoven passed QA with its car 29 m under the road for the whole clip
+  kerb        a moving car's body (the followed car: always) outside the map's driving lanes by more than KERB_M
+              for KERB_MIN_S: a corner over the pavement, measured offline against map.xodr with carla.Map
+              (lane_probe; not checked without the carla package). The followed car blocks, others in view are
+              reported. 2026-12-05: twin_shibuya's taxi cut a sharp left turn 1.2-1.5 m over the corner pavement
+              and passed QA
 Metrics: the participants' max lateral acceleration and yaw rate in the window, the minimum clearance between a bus
 and another vehicle body, the camera jitter (RMS and max residual), counts per check.
 
 A problem blocks encoding (make_videos.py, unless --force) when it is in the window and, for overlap, building, jump
-and teleport, in view; swerves of a participant and camera jitter always count; SUMO collisions are reported (their
-visible part is an overlap).
+and teleport, in view; swerves of a participant, the followed car over the kerb and camera jitter always count;
+SUMO collisions are reported (their visible part is an overlap).
 """
 import bisect
 import csv
@@ -90,6 +95,16 @@ STILL_MIN_M = 5.0       # the ego covering less than this in the window never mo
 STILL_SPEED = 0.3       # m/s from positions over 0.5 s: standing still
 MAX_STILL_SHARE = 0.5   # standing still longer than this share of the window blocks (a clip of a car waiting at red)
 OFF_ROAD_EVENTS = ("left_road", "reset_to_lane", "respawn")
+KERB_M = 0.5            # a moving car's body corner this far outside the map's driving lanes is over the kerb
+KERB_SHRINK = 0.15      # m off the body box (mirrors, a box larger than the body)
+KERB_MIN_S = 0.3        # lasting at least this long
+KERB_EVERY_S = 0.1      # sampled this often
+KERB_VIEW_M = 40.0      # vehicles in view this close are checked (the followed car always)
+KERB_MIN_SPEED = 0.5    # m/s: parked and waiting cars are not checked
+KERB_BLOCKS_OTHERS = False  # the followed car over the kerb blocks; other cars are reported. 2026-12-05, 33 trials
+# of the CARLA 1.0 clips: the followed car flagged 4 times, each real (Shibuya's taxi over the corner pavement and
+# into a passage, the TU/e campus car on a plaza); other cars 7 times, some at junctions whose paving is wider
+# than the OpenDRIVE lanes (a Kia leaving a side street on the TU/e campus)
 
 
 # -- reading ----------------------------------------------------------------------------------------------------------
@@ -270,6 +285,51 @@ def box_of(row, sizes, max_width):
     cx = s.get("centre_x", 0.0)
     c, sn = math.cos(math.radians(row["yaw"])), math.sin(math.radians(row["yaw"]))
     return (row["x"] + c * cx, row["y"] + sn * cx, row["yaw"], s["length"] / 2.0, w / 2.0)
+
+
+_PROBES = {}
+
+
+def lane_probe(xodr):
+    """outside(x, y, z) -> metres a CARLA point lies outside the driving lanes of an OpenDRIVE map (0 on one), read
+    offline with carla.Map (no server); None without the carla package or the file. Cached per file."""
+    xodr = Path(xodr)
+    key = str(xodr.resolve()) if xodr.exists() else None
+    if key is None:
+        return None
+    if key in _PROBES:
+        return _PROBES[key]
+    try:
+        import carla
+        cmap = carla.Map(xodr.parent.name or "map", xodr.read_text())
+    except Exception:  # noqa: BLE001 - no carla package, or a map it cannot read
+        _PROBES[key] = None
+        return None
+    lt = carla.LaneType
+    drive = {lt.Driving, lt.Bidirectional, lt.Parking, lt.Shoulder, lt.Biking, lt.Restricted, lt.Stop, lt.Entry,
+             lt.Exit, lt.OnRamp, lt.OffRamp}
+
+    def outside(x, y, z):
+        loc = carla.Location(x, y, z)
+        on = cmap.get_waypoint(loc, project_to_road=False, lane_type=lt.Any)
+        if on is not None and on.lane_type in drive:
+            return 0.0
+        wp = cmap.get_waypoint(loc, project_to_road=True, lane_type=lt.Driving)
+        if wp is None:
+            return 0.0      # no driving lane at all (off the map): nothing to measure against
+        c, h = wp.transform.location, math.radians(wp.transform.rotation.yaw)
+        lat = abs(-(x - c.x) * math.sin(h) + (y - c.y) * math.cos(h))
+        return max(0.0, lat - 0.5 * wp.lane_width)
+    _PROBES[key] = outside
+    return outside
+
+
+def kerb_depth(box, z, outside, shrink=KERB_SHRINK):
+    """(metres, corner index) the deepest corner of a body box (box_of) lies outside the driving lanes."""
+    cs = drivecheck.obb_corners(box[0], box[1], box[2], max(0.0, box[3] - shrink), max(0.0, box[4] - shrink))
+    ds = [outside(px, py, z) for px, py in cs]
+    i = max(range(len(ds)), key=ds.__getitem__)
+    return ds[i], i
 
 
 def _vclass(row):
@@ -477,12 +537,13 @@ def ego_problems(series, t0, t1, around=None, z_road=None, max_still_share=MAX_S
 
 
 def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=(), sizes=None, every=2,
-                margin_s=1.0, max_still_share=MAX_STILL_SHARE):
+                margin_s=1.0, max_still_share=MAX_STILL_SHARE, lanes=None):
     """The QA report (Report.as_dict()) of one trial's camera window t0..t1 (trial time).
 
     camera: the film camera's name (film/<camera>/camera.csv) or None (stations: viewers are the participants' roles
     whose surroundings are seen); fov: the camera's horizontal fov (default: from config.yaml); map_dir: for
-    buildings.json (default: maps/<name> next to the trial's repo); every: check bodies on every n-th tick."""
+    buildings.json and map.xodr (default: maps/<name> next to the trial's repo); every: check bodies on every n-th
+    tick; lanes: outside(x, y, z) for the kerb check (default: lane_probe() of map_dir's map.xodr)."""
     from . import drivers
     trial = Path(trial)
     if sizes is None:       # CARLA 1.0's blueprints too (ue4.bmw.grandtourer, kia.niro ...): before, a 1.0 clip's
@@ -727,6 +788,48 @@ def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=()
         for t, t_e, what in ego_problems(s_, t0, t1, around, z_road, max_still_share, ev.get(str(aid), ())):
             rep.add("ego", t, t_e, what, visible=True, blocking=True)
 
+    # over the kerb: a moving car's body outside the map's driving lanes (the followed car; others in view)
+    if lanes is None and map_dir:
+        lanes = lane_probe(Path(map_dir) / "map.xodr")
+    if lanes is None:
+        rep.metrics["kerb"] = {"checked": False}
+    else:
+        k_s = max(1, int(round(KERB_EVERY_S / step)))
+        kerb, worst = [], {}
+        for i, t in enumerate(times):
+            if i % k_s or not t0 - KERB_EVERY_S <= t <= t1 + KERB_EVERY_S:
+                continue
+            c = cam_at(t)
+            for aid, r in frames[t].items():
+                if not r["type"].startswith("vehicle.") or r["z"] < -10.0 or road_class(r) != "car" \
+                        or r["speed"] < KERB_MIN_SPEED and r["kind"] != "participant":
+                    continue
+                followed = r["kind"] == "participant" and r["role"] in targets
+                if not followed and (not visible(t, r["x"], r["y"]) or
+                                     c is not None and math.hypot(r["x"] - c[1], r["y"] - c[2]) > KERB_VIEW_M):
+                    continue
+                b = box_of(r, sizes, drivers.MAX_WIDTH)
+                if not b:
+                    continue
+                d, corner = kerb_depth(b, r["z"] + 0.5, lanes)
+                if t0 <= t <= t1 and d >= worst.get(aid, (0.0,))[0]:
+                    worst[aid] = (round(d, 2), t)
+                if d > KERB_M:
+                    kerb.append((t, aid, (followed, r["x"], r["y"], d, ("front right", "front left", "rear left",
+                                                                        "rear right")[corner])))
+        for t, t_e, aid, (followed, x, y, d, corner) in _episodes(kerb, 2 * KERB_EVERY_S, lambda q: q[3]):
+            if t_e - t < KERB_MIN_S - 1e-6:
+                continue
+            r = series[aid][0][1]
+            what = (f"{r['role'] or r['kind']} {aid} ({r['type']}): its {corner} corner {d:.1f} m outside the "
+                    f"driving lanes (over the kerb) for {t_e - t:.1f} s")
+            vis = followed or visible(t, x, y)
+            rep.add("kerb", t, t_e, what, visible=vis, blocking=followed or (KERB_BLOCKS_OTHERS and vis))
+        foll = {a: v for a, v in worst.items() if series[a][0][1]["kind"] == "participant"
+                and series[a][0][1]["role"] in targets}
+        rep.metrics["kerb"] = {"checked": True, "followed_max_m": max((v[0] for v in foll.values()), default=None),
+                               "max_m": max((v[0] for v in worst.values()), default=None)}
+
     # SUMO: teleports and collisions
     ids = sumo_ids(trial / "events.csv")
     log = trial / "sumo" / "sumo.log"
@@ -843,6 +946,11 @@ def summary_lines(name, rep):
     if j:
         lines.append(f"  camera jitter: position rms {j['pos_rms_cm']:.2f} cm, max {j['pos_max_cm']:.1f} cm; angle rms "
                      f"{j['ang_rms_deg']:.3f} deg, max {j['ang_max_deg']:.2f} deg; {j['frames_over']} frames over")
+    k = m.get("kerb") or {}
+    if k.get("checked"):
+        f_, a_ = k.get("followed_max_m"), k.get("max_m")
+        lines.append("  kerb: followed car up to " + ("-" if f_ is None else f"{f_:.2f} m") + " outside the driving "
+                     "lanes, any car in view " + ("-" if a_ is None else f"{a_:.2f} m"))
     s = m.get("sumo") or {}
     lines.append(f"  SUMO: {s.get('teleports_total', 0)} teleports ({s.get('teleports_near_window', 0)} near the window), "
                  f"collisions {s.get('collisions_total')}")

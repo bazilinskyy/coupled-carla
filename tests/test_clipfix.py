@@ -433,3 +433,74 @@ def test_boom_does_not_pull_in_for_a_vehicle_on_the_line_ahead(monkeypatch):
         return rig.boom
     assert run("CityObjectLabel.Bus") > 0.98                  # a vehicle: no pull-in
     assert run("CityObjectLabel.Buildings") < 0.6             # a wall coming: in smoothly beforehand
+
+
+# -- clip QA: over the kerb ------------------------------------------------------------------------------------------
+
+def _two_roads(x, y, z):
+    """Driving lanes |y| < 3.5 and |y - 20| < 3.5 (the others' road); metres outside them."""
+    return max(0.0, min(abs(y), abs(y - 20.0)) - 3.5)
+
+
+def _kerb(rep):
+    return [p for p in rep["problems"] if p["check"] == "kerb" and p["in_window"]]
+
+
+def test_qa_finds_the_followed_car_over_the_kerb(tmp_path):
+    # twin_shibuya, 2026-12-05: the taxi cut a sharp left turn with its rear 1.2-1.5 m over the corner pavement and
+    # the clip passed QA: nothing looked at where a body is against the map's lanes
+    _trial(tmp_path, lambda t: (8.0 * t, 0.0 if t < 4.0 or t > 6.0 else 4.2, 16.4), others=[(7, (0.0, 20.0, 16.4))])
+    rep = clipcheck.check_trial(tmp_path, 2.0, 9.0, camera=None, viewers=("driver",), fov=90.0, every=1,
+                                lanes=_two_roads)
+    got = _kerb(rep)
+    assert len(got) == 1 and "driver" in got[0]["what"] and got[0]["in_view"], got
+    assert got[0]["t"] == pytest.approx(4.0, abs=0.15) and got[0]["t_end"] == pytest.approx(6.0, abs=0.15)
+    assert got[0]["blocking"] and not rep["ok"]
+    assert rep["metrics"]["kerb"]["followed_max_m"] == pytest.approx(4.2 + 1.0 - 0.15 - 3.5, abs=0.15)
+
+
+def test_qa_passes_cars_on_their_lanes_and_a_brief_corner_touch(tmp_path):
+    # in lane, 0.4 m nearer the edge than the middle; then a corner 0.6 m over it for 0.2 s (a junction's gap
+    # between two lanes in the map): neither is a car on the pavement
+    _trial(tmp_path, lambda t: (8.0 * t, 2.0 if not 5.0 < t < 5.2 else 3.2, 16.4), others=[(7, (0.0, 20.0, 16.4))])
+    rep = clipcheck.check_trial(tmp_path, 2.0, 9.0, camera=None, viewers=("driver",), fov=90.0, every=1,
+                                lanes=_two_roads)
+    assert not _kerb(rep), _kerb(rep)
+    assert rep["metrics"]["kerb"]["followed_max_m"] == pytest.approx(0.55, abs=0.1)      # measured, too brief
+    assert "kerb: followed car up to" in "\n".join(clipcheck.summary_lines("x", rep))
+
+
+def test_qa_finds_another_car_in_view_over_the_kerb_and_says_when_it_could_not_look(tmp_path):
+    _trial(tmp_path, lambda t: (8.0 * t, 0.0, 16.4), others=[(7, (0.0, 25.0, 16.4))])
+    rep = clipcheck.check_trial(tmp_path, 2.0, 9.0, camera=None, viewers=("driver",), fov=90.0, every=1,
+                                lanes=_two_roads)
+    got = _kerb(rep)
+    assert len(got) == 1 and "car 7" in got[0]["what"] and got[0]["blocking"] == clipcheck.KERB_BLOCKS_OTHERS
+    plain = clipcheck.check_trial(tmp_path, 2.0, 9.0, camera=None, viewers=("driver",), fov=90.0, every=1)
+    assert plain["metrics"]["kerb"] == {"checked": False} and not _kerb(plain)
+    assert clipcheck.lane_probe(tmp_path / "no.xodr") is None
+
+
+XODR = """<?xml version="1.0" standalone="yes"?>
+<OpenDRIVE><header revMajor="1" revMinor="4" name="t" version="1"/>
+<road name="r" length="100" id="1" junction="-1"><link/>
+<planView><geometry s="0" x="0" y="0" hdg="0" length="100"><line/></geometry></planView>
+<elevationProfile><elevation s="0" a="0" b="0" c="0" d="0"/></elevationProfile><lateralProfile/>
+<lanes><laneSection s="0">
+<left><lane id="2" type="sidewalk" level="false"><link/><width sOffset="0" a="2" b="0" c="0" d="0"/></lane>
+<lane id="1" type="driving" level="false"><link/><width sOffset="0" a="3.5" b="0" c="0" d="0"/></lane></left>
+<center><lane id="0" type="driving" level="false"><link/></lane></center>
+<right><lane id="-1" type="driving" level="false"><link/><width sOffset="0" a="3.5" b="0" c="0" d="0"/></lane>
+<lane id="-2" type="sidewalk" level="false"><link/><width sOffset="0" a="2" b="0" c="0" d="0"/></lane></right>
+</laneSection></lanes></road></OpenDRIVE>
+"""
+
+
+def test_lane_probe_measures_against_the_opendrive_lanes(tmp_path):
+    pytest.importorskip("carla")
+    (tmp_path / "map.xodr").write_text(XODR)
+    out = clipcheck.lane_probe(tmp_path / "map.xodr")
+    assert out is not None and clipcheck.lane_probe(tmp_path / "map.xodr") is out
+    assert out(50.0, 0.0, 0.5) == 0.0 and out(50.0, -3.0, 0.5) == 0.0 and out(50.0, 3.0, 0.5) == 0.0
+    assert out(50.0, 4.5, 0.5) == pytest.approx(1.0, abs=0.05)       # on the sidewalk (CARLA y: xodr's right)
+    assert out(50.0, -4.5, 0.5) == pytest.approx(1.0, abs=0.05)
