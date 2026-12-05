@@ -64,9 +64,14 @@ class Readiness:
     """Whether a car is ready to be filmed: on the road for ready_s, moved move_m since it got there and, with
     moving (the default), driving now (over MOVING_MPS in the last 0.5 s): a chase clip starts when its car pulls
     away, not while it waits at a red light (2026-11-29: twin_eindhoven's car stood at a light for its whole window).
-    Without moving: or on the road for wait_ok_s (a clip about a car queued at a light). update() once per tick."""
+    Without moving: or on the road for wait_ok_s (a clip about a car queued at a light). update() once per tick.
+    Driving means over MOVING_MPS in the last 0.5 s *and* move_m away from where it was MOVING_SPAN_S before: a
+    physics jolt of a standing car (twin_shibuya 2026-12-05: the taxi waiting at the red dropped 0.7 m and rocked
+    for 0.5 s before the bridge put it back, 0.75 m in 0.5 s) read as pulling away and started the clip 24 s early,
+    on the red."""
 
     MOVING_MPS = 1.0
+    MOVING_SPAN_S = 1.0
 
     def __init__(self, ready_s=1.0, move_m=1.0, wait_ok_s=8.0, moving=True):
         self.ready_s, self.move_m, self.wait_ok_s, self.moving = ready_s, move_m, wait_ok_s, moving
@@ -76,13 +81,21 @@ class Readiness:
         self.track = []
         self.why = "not seen yet"
 
-    def speed(self):
-        """m/s over the last ~0.5 s of the track."""
+    def speed(self, span=0.5):
+        """m/s over the last ~span s of the track."""
         if len(self.track) < 2:
             return 0.0
         t1, x1, y1 = self.track[-1]
-        t0, x0, y0 = next(((t, x, y) for t, x, y in self.track if t >= t1 - 0.5), self.track[0])
+        t0, x0, y0 = next(((t, x, y) for t, x, y in self.track if t >= t1 - span), self.track[0])
         return ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5 / (t1 - t0) if t1 > t0 else 0.0
+
+    def away(self, span):
+        """How far the car is from where it was span s ago (0 when the track is shorter)."""
+        if not self.track or self.track[-1][0] - self.track[0][0] < span - 1e-6:
+            return 0.0
+        t1, x1, y1 = self.track[-1]
+        t0, x0, y0 = next((p for p in reversed(self.track) if p[0] <= t1 - span + 1e-6), self.track[0])
+        return ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5
 
     def update(self, t, xy, ok, why=""):
         if not ok:
@@ -90,12 +103,13 @@ class Readiness:
             return False
         if self.since is None:
             self.since, self.start_xy = t, xy
-        self.track = [p for p in self.track if p[0] >= t - 1.0] + [(t, xy[0], xy[1])]
+        self.track = [p for p in self.track if p[0] >= t - self.MOVING_SPAN_S - 0.5] + [(t, xy[0], xy[1])]
         self.moved = max(self.moved, ((xy[0] - self.start_xy[0]) ** 2 + (xy[1] - self.start_xy[1]) ** 2) ** 0.5)
         on_for = t - self.since
         if self.moving:
             v = self.speed()
-            if on_for >= self.ready_s and self.moved >= self.move_m and v >= self.MOVING_MPS:
+            if on_for >= self.ready_s and self.moved >= self.move_m and v >= self.MOVING_MPS and \
+                    self.away(self.MOVING_SPAN_S) >= self.move_m:
                 self.why = ""
                 return True
             self.why = f"on the road {on_for:.1f} s, moved {self.moved:.1f} m, {v:.1f} m/s now"

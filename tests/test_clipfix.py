@@ -61,6 +61,18 @@ def test_on_road_and_readiness():
     ready = [mv.update(20.0 + 0.1 * k, (min(1.2, 0.03 * k), 0.0), True) for k in range(0, 200)]
     assert not any(ready)
     assert any(mv.update(40.0 + 0.1 * k, (1.2 + 0.6 * k, 0.0), True) for k in range(1, 20))
+    # a jolt of the standing car is not pulling away: twin_shibuya 2026-12-05, the taxi at the red dropped and
+    # rocked 0.75 m in 0.4 s at 50 Hz before the bridge put it back (the clip started on the red, 24 s early)
+    jt = egostart.Readiness()
+    jolt = [0.0, 0.0, 0.05, 0.25, 0.45, 0.6, 0.7, 0.72, 0.6, 0.4, 0.2, 0.0]       # m from its spot, every 0.04 s
+    ready = [jt.update(20.0 + 0.02 * k, (-min(1.2, 0.01 * k), 0.0), True) for k in range(0, 120)]   # crept 1.2 m
+    ready += [jt.update(30.0 + 0.02 * k, (-1.2, 0.0), True) for k in range(0, 13)]
+    ready += [jt.update(30.26 + 0.04 * k, (-1.2 - d, 0.0), True) for k, d in enumerate(jolt)]
+    ready += [jt.update(30.8 + 0.02 * k, (-1.2, 0.0), True) for k in range(0, 100)]
+    assert not any(ready)
+    # pulling away (1.5 m/s2 from standstill): ready within about 1.2 s
+    go = [jt.update(33.0 + 0.02 * k, (-1.2 - 0.75 * (0.02 * k) ** 2, 0.0), True) for k in range(1, 100)]
+    assert any(go) and go.index(True) * 0.02 <= 1.3
     rd2 = egostart.Readiness(ready_s=1.0, move_m=1.0, wait_ok_s=8.0, moving=False)
     for k in range(0, 90):                                             # queued at a red light from the start
         ok = rd2.update(10.0 + 0.1 * k, (5.0, 5.0), True)
