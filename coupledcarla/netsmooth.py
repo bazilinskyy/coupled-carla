@@ -24,10 +24,11 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-VERSION = 3           # of the smoothing (net_source.json "smooth"): a net smoothed before is rebuilt on its next check
+VERSION = 4           # of the smoothing (net_source.json "smooth"): a net smoothed before is rebuilt on its next check
                       # (mapbuild.net_status). 2 (2026-12-05): junction lanes from the OpenDRIVE (mapbuild.
                       # JUNCTION_SHAPES, ease_shape), the others redrawn as arcs (arc_handle). 3 (2026-12-05):
-                      # junction lanes joined to their lanes (join_junction_lanes)
+                      # junction lanes joined to their lanes (join_junction_lanes). 4 (2026-12-05): every junction
+                      # lane gets the speed of its tightest bend (slow_bends), not only the redrawn ones
 TURN_ACC = 3.0        # m/s^2: --junctions.limit-turn-speed (netconvert's default 5.5)
 SHIFT_M = 1.6         # sideways more than this (half a lane) within a junction ...
 SHIFT_SLOPE = 0.25    # ... and more than this per metre along it: a sharp lane shift
@@ -39,6 +40,7 @@ CURVE_ACC = 3.0       # m/s^2: a lane's speed is cut to sqrt(CURVE_ACC * its tig
                       # speeds of its own: a car took an 85 deg bend of an OSM road at 49 km/h, 30 m/s^2 lateral)
 CURVE_WINDOW = 6.0    # m: the radius over this much of the lane's shape
 CURVE_MIN_SPEED = 4.0 # m/s
+JUNCTION_WINDOW = 4.0 # m: a junction lane's radius over this much of its shape (as for the redrawn ones)
 NET_ARGS = ["--junctions.limit-turn-speed", f"{TURN_ACC:g}"]       # turnarounds: turnarounds() below
 KINK_DEG = 8.0        # a junction lane with a corner sharper than this (at its ends or inside) is redrawn
 BEZIER_STEP = 1.0     # m between the points of a redrawn junction lane
@@ -624,7 +626,7 @@ def redraw_junction_lanes(net_path, log=print):
         if c.get("shape"):
             c.set("shape", _fmt_shape(new))      # a later netconvert pass draws the lane from it again
         ln.set("length", f"{max(0.1, polyline_length(new)):.2f}")
-        r = min_radius([p[:2] for p in new], window=4.0)
+        r = min_radius([p[:2] for p in new], window=JUNCTION_WINDOW)
         if r is not None:
             v = max(CURVE_MIN_SPEED, math.sqrt(TURN_ACC * r))
             if v < float(ln.get("speed", 99)):
@@ -701,15 +703,25 @@ def smooth(net_path, extra=(), log=print, drop_uturns=False):
 
 
 def slow_bends(net_path):
-    """Normal lanes get the speed of their tightest bend (curve_speed, on the shapes as they are now); in place."""
+    """Lanes get the speed of their tightest bend (curve_speed, on the shapes as they are now); in place. Junction
+    lanes too, at TURN_ACC over a JUNCTION_WINDOW: netconvert's turn speed (--junctions.limit-turn-speed) comes from
+    the turn's average radius and is not applied to shapes taken from the OpenDRIVE, so a 48 m junction lane with a
+    7.9 m bend in it kept the road's 11.1 m/s (Shibuya :1479_7_0, 2026-12-05: a car took it at 8 m/s^2 lateral;
+    215 of Shibuya's 1110 junction lanes were faster than their bends allow)."""
     import xml.etree.ElementTree as ET
     tree = ET.parse(net_path)
     n = 0
     for edge in tree.getroot().iter("edge"):
-        if edge.get("function") in ("internal", "walkingarea", "crossing"):
+        fn = edge.get("function")
+        if fn in ("walkingarea", "crossing"):
             continue
+        internal = fn == "internal"
         for ln in edge.iter("lane"):
-            v = curve_speed(min_radius([q[:2] for q in _parse_shape(ln.get("shape", ""))]), float(ln.get("speed", 99)))
+            shape = [q[:2] for q in _parse_shape(ln.get("shape", ""))]
+            if internal:
+                v = curve_speed(min_radius(shape, window=JUNCTION_WINDOW), float(ln.get("speed", 99)), a=TURN_ACC)
+            else:
+                v = curve_speed(min_radius(shape), float(ln.get("speed", 99)))
             if v is not None:
                 ln.set("speed", f"{v:.2f}")
                 n += 1

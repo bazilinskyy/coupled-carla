@@ -548,6 +548,31 @@ def test_a_redrawn_junction_lane_bends_like_an_arc(deg):
     assert netsmooth.arc_handle((1.0, 0.0), (-1.0, 0.0)) == pytest.approx(netsmooth.ARC_HANDLE_MAX)
 
 
+def test_every_junction_lane_gets_the_speed_of_its_tightest_bend(tmp_path):
+    # twin_shibuya, 2026-12-05: junction lane :1479_7_0 (from the OpenDRIVE, 48 m, a 7.9 m bend in it) kept the road's
+    # 11.1 m/s, and a car took the bend at 8 m/s^2 lateral (clip QA: swerve, 7.0 m/s^2 at 31 km/h)
+    r = 8.0
+    bend = [(-20.0 + i, 0.0) for i in range(20)] + [
+        (r * math.sin(a), r - r * math.cos(a)) for a in [math.radians(d) for d in range(0, 91, 5)]] + [
+        (r, r + i) for i in range(1, 20)]
+    fmt = " ".join("%.2f,%.2f" % p for p in bend)
+    net = tmp_path / "t.net.xml"
+    net.write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
+<net version="1.20"><location netOffset="0,0"/>
+<edge id=":j_0" function="internal"><lane id=":j_0_0" index="0" speed="11.11" length="48" shape="{fmt}"/></edge>
+<edge id=":j_1" function="internal"><lane id=":j_1_0" index="0" speed="11.11" length="20"
+ shape="0.00,-5.00 20.00,-5.00"/></edge>
+<edge id=":c_0" function="crossing"><lane id=":c_0_0" index="0" speed="2.78" length="10" shape="{fmt}"/></edge>
+</net>
+""")
+    assert netsmooth.slow_bends(net) == 1
+    import xml.etree.ElementTree as ET
+    speeds = {ln.get("id"): float(ln.get("speed")) for ln in ET.parse(net).getroot().iter("lane")}
+    want = math.sqrt(netsmooth.TURN_ACC * netsmooth.min_radius(bend, window=netsmooth.JUNCTION_WINDOW))
+    assert speeds[":j_0_0"] == pytest.approx(want, abs=0.01) and speeds[":j_0_0"] < 5.5      # ~3 m/s^2 in the bend
+    assert speeds[":j_1_0"] == 11.11 and speeds[":c_0_0"] == 2.78         # straight / a crossing: as they were
+
+
 def test_redraw_junction_lanes_draws_a_kinked_turn_as_an_arc(tmp_path):
     # a 90 deg turn of radius 10 m that netconvert drew as a straight chord: redrawn, it follows the arc
     net = tmp_path / "t.net.xml"
