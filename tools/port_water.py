@@ -192,9 +192,9 @@ def figure(d, out, name):
         fig.update_xaxes(showgrid=False, zeroline=False, showticklabels=False, row=1, col=c)
         fig.update_yaxes(showgrid=False, zeroline=False, showticklabels=False, scaleanchor="x" if c == 1 else "x2",
                          row=1, col=c)
-    off = st.get("lat_to_nap_offset_m")
-    fig.update_layout(title=dict(text=f"Port twin tile {st['tile']}: the water layer (tools/port_water.py); "
-                                      f"the sea access channel's LAT shifted by {off:+.2f} m to NAP", x=0.01),
+    off = st.get("lat_to_nap_offset_m")      # None on a tile without the sea access channel's LAT grid (tile 2)
+    lat = f"; the sea access channel's LAT shifted by {off:+.2f} m to NAP" if off is not None else ""
+    fig.update_layout(title=dict(text=f"Port twin tile {st['tile']}: the water layer (tools/port_water.py){lat}", x=0.01),
                       paper_bgcolor="#fcfcfb", plot_bgcolor="#fcfcfb", font=dict(family="Helvetica, Arial", color="#0b0b0b"),
                       height=640, width=1500, margin=dict(l=10, r=10, t=70, b=10),
                       legend=dict(orientation="h", y=-0.02, x=0.0))
