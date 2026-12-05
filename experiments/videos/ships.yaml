@@ -33,7 +33,9 @@ clips:
       # guard rejected the shot (sky and ground 80 %)
       - {name: shore, kind: tripod, at: {lat: 51.977127, lon: 4.121433, height_m: 1.7},
          look: {lat: 51.97275, lon: 4.12381, height_m: 6}}
-      - {name: dike, kind: tripod, at: {lat: 51.97760, lon: 4.12600, height_m: 12},
+      # 30 m up: from 12 m a tree beside the dike filled the left 40 % of the frame (an unlabelled mesh, not one of
+      # the scenery's trees); a framing check of three spots (2026-12-05) kept this one, over the Berghaven's mouth
+      - {name: dike, kind: tripod, at: {lat: 51.97760, lon: 4.12600, height_m: 30},
          look: {lat: 51.97290, lon: 4.12050, height_m: 0}}
       - {name: aerial, kind: tripod, at: {lat: 51.97700, lon: 4.11700, height_m: 140},
          look: {lat: 51.97290, lon: 4.12100, height_m: 0}}
@@ -57,7 +59,9 @@ clips:
       # guard rejected the shot (sky and ground 80 %)
       - {name: shore, kind: tripod, at: {lat: 51.977127, lon: 4.121433, height_m: 1.7},
          look: {lat: 51.97275, lon: 4.12381, height_m: 6}}
-      - {name: dike, kind: tripod, at: {lat: 51.97760, lon: 4.12600, height_m: 12},
+      # 30 m up: from 12 m a tree beside the dike filled the left 40 % of the frame (an unlabelled mesh, not one of
+      # the scenery's trees); a framing check of three spots (2026-12-05) kept this one, over the Berghaven's mouth
+      - {name: dike, kind: tripod, at: {lat: 51.97760, lon: 4.12600, height_m: 30},
          look: {lat: 51.97290, lon: 4.12050, height_m: 0}}
       - {name: aerial, kind: tripod, at: {lat: 51.97700, lon: 4.11700, height_m: 140},
          look: {lat: 51.97290, lon: 4.12100, height_m: 0}}
