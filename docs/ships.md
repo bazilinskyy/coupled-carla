@@ -116,8 +116,15 @@ What can be added to the MMG model, in order of cost:
   hull's freeboard of 9.2 m plus an aft accommodation block); Loa and the centroid are estimated. The relative wind
   uses the ship's velocity over the ground. In Beaufort 9 (22.7 m/s) a head wind costs about 0.8 kn at fixed
   revolutions, and a beam wind gives about 0.4 deg of drift with about 2 deg of check helm. The autopilot has an
-  integral term so it holds its heading in steady wind. Not yet modelled: gusts, and wind from the trial's own
-  weather (that is wiring in `ships.py`: the same Open-Meteo values as `set_weather`).
+  integral term so it holds its heading in steady wind. Wind from the trial's own weather: `wind_mps: auto`
+  (`ships.py`, Open-Meteo's values as `set_weather`).
+- **Gusts** (done 2026-12-05): `Environment(gusts=True, gust_seed=...)`, or `gusts: true` under a ship config's
+  `environment`. The wind's speed varies about `wind_mps` (taken as the 1-hour mean at 10 m) after the NPD (Frøya)
+  spectrum of DNV-RP-C205 2.3.4.10, as a seeded sum of 160 sinusoids between 1/600 and 0.5 Hz (Shinozuka's
+  method), along the mean wind only, in time only (each ship on its own clock). Turbulence intensity 7 % at 5 m/s,
+  9 % at 10 m/s and 11 % at 20 m/s; the strongest 3-s gust in an hour about 1.25 times the mean. In a 20 m/s beam
+  wind the KVLCC2's heading then wanders by a few tenths of a degree about the autopilot's course instead of
+  holding it. Off by default.
 - **Waves, effect on the course** (done 2026-11-27): the mean wave drift in a long-crested JONSWAP sea (peak
   factor 3.3), `Environment(wave_hs, wave_tp, wave_from_deg)` with Open-Meteo marine's conventions. Along the ship:
   the added resistance in regular waves of IMO MEPC.1/Circ.850/Rev.3 (2021, appendix to appendix 2; the SNNM

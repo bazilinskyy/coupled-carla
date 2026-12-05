@@ -21,7 +21,8 @@ is an effective coordinate of the flow reaching the propeller in a turn, not whe
 the model's R_0' (the paper extrapolates the full-scale resistance with Schoenherr's formula and gives no value),
 with w_P0 = 0.35 as the paper uses in full scale; the propeller revolutions are solved for the approach speed.
 
-Environment (Environment, Ship.env): a uniform, steady current and a uniform wind.
+Environment (Environment, Ship.env): a uniform, steady current and a uniform wind, gusty if asked (Gust: the NPD
+spectrum of DNV-RP-C205).
 - Current: the ship's u, v_m are through the water, so the hull, propeller and rudder see the same flow as in still
   water; the current only adds to the track over the ground (exact for a uniform, steady current).
 - Wind: Blendermann (1994), "Parameter identification of wind loads on ships", J. Wind Eng. Ind. Aerodyn. 51,
@@ -449,12 +450,53 @@ def wind_forces(h, u_rw, v_rw):
     return q * cx * w.a_front, q * cy * w.a_lateral, q * cn * w.a_lateral * w.loa
 
 
+# --- gusts -----------------------------------------------------------------------------------------------------------
+# The wind's speed about its mean: the NPD (Frøya) spectrum, DNV-RP-C205 (2010) 2.3.4.10 (Andersen & Løvseth's fit to
+# wind over the sea, also API RP 2A-WSD and ISO 19901-1): for a 1-hour mean speed U0 at 10 m, at height z,
+#   S(f) = 320 (U0/10)^2 (z/10)^0.45 / (1 + f~^n)^(5/(3n)),  f~ = 172 f (z/10)^(2/3) (U0/10)^-0.75,  n = 0.468
+# (m^2/s^2 per Hz), meant for 1/600 to 0.5 Hz. A seeded sum of sinusoids over that band, log-spaced, each of amplitude
+# sqrt(2 S(f) df) and a random phase (Shinozuka's method), gives the gust; along the mean wind only (no lateral
+# gusts, no change of direction). At 10 m/s and 10 m its standard deviation is 0.87 m/s (turbulence intensity 9 %,
+# 7 % at 5 m/s, 11 % at 20 m/s) and the strongest 3-s gust in an hour about 1.25 times the mean, as over the sea.
+GUST_F_HZ = (1.0 / 600.0, 0.5)
+GUST_N = 160                  # sinusoids
+GUST_Z_M = 10.0               # the height the gust is for (Blendermann's coefficients take the wind at 10 m)
+
+
+def npd_spectrum(f, u10, z=GUST_Z_M):
+    """The NPD (Frøya) wind spectrum S(f) (m^2/s^2 per Hz) for a 1-hour mean speed u10 (m/s) at 10 m, at height z."""
+    if u10 <= 0.0:
+        return np.zeros_like(np.asarray(f, dtype=float))
+    n = 0.468
+    ft = 172.0 * np.asarray(f, dtype=float) * (z / 10.0) ** (2.0 / 3.0) * (u10 / 10.0) ** -0.75
+    return 320.0 * (u10 / 10.0) ** 2 * (z / 10.0) ** 0.45 / (1.0 + ft ** n) ** (5.0 / (3.0 * n))
+
+
+class Gust:
+    """The gust (m/s about the mean wind) at time t: a seeded sum of sinusoids from npd_spectrum."""
+
+    def __init__(self, u10, seed=0, n=GUST_N, band=GUST_F_HZ):
+        edges = np.geomspace(band[0], band[1], n + 1)
+        self.f = np.sqrt(edges[:-1] * edges[1:])
+        self.a = np.sqrt(2.0 * npd_spectrum(self.f, u10) * np.diff(edges))
+        self.phase = np.random.default_rng(seed).uniform(0.0, 2.0 * math.pi, n)
+
+    def __call__(self, t):
+        return float(np.sum(self.a * np.cos(2.0 * math.pi * self.f * t + self.phase)))
+
+    @property
+    def std(self):
+        return float(math.sqrt(np.sum(self.a ** 2) / 2.0))
+
+
 @dataclass
 class Environment:
     """Uniform, steady current and wind. current_to_deg: where the current sets towards (from north, clockwise, the
     nautical convention); wind_from_deg: where the wind comes from (the meteorological convention, like Open-Meteo's
     wind_direction_10m); wind_mps at 10 m. Waves: significant height wave_hs (m), peak period wave_tp (s), and where they come from
-    (wave_from_deg, like Open-Meteo marine's wave_direction)."""
+    (wave_from_deg, like Open-Meteo marine's wave_direction). gusts: the wind's speed varies about wind_mps (taken as
+    the 1-hour mean) after the NPD spectrum (Gust), seeded by gust_seed; in time only, each ship on its own clock
+    (ships a kilometre apart do not feel the same gust anyway)."""
     current_mps: float = 0.0
     current_to_deg: float = 0.0
     wind_mps: float = 0.0
@@ -462,15 +504,26 @@ class Environment:
     wave_hs: float = 0.0
     wave_tp: float = 0.0
     wave_from_deg: float = 0.0
+    gusts: bool = False
+    gust_seed: int = 0
+    _gust: object = field(default=None, init=False, repr=False, compare=False)
 
     def current_ne(self):
         a = math.radians(self.current_to_deg)
         return self.current_mps * math.cos(a), self.current_mps * math.sin(a)
 
-    def wind_ne(self):
-        """The air's velocity (north, east), m/s: it blows towards wind_from + 180 deg."""
-        a = math.radians(self.wind_from_deg)
-        return -self.wind_mps * math.cos(a), -self.wind_mps * math.sin(a)
+    def wind_at(self, t=None):
+        """The wind's speed at time t (s): wind_mps, plus the gust when gusts are on (never below 0)."""
+        if not self.gusts or t is None or self.wind_mps <= 0.0:
+            return self.wind_mps
+        if self._gust is None:
+            self._gust = Gust(self.wind_mps, self.gust_seed)
+        return max(0.0, self.wind_mps + self._gust(t))
+
+    def wind_ne(self, t=None):
+        """The air's velocity (north, east), m/s: it blows towards wind_from + 180 deg (at time t with gusts)."""
+        a, w = math.radians(self.wind_from_deg), self.wind_at(t)
+        return -w * math.cos(a), -w * math.sin(a)
 
 
 def to_body(n, e, psi):
@@ -643,12 +696,13 @@ class Ship:
         """Engine order: the revolutions that would hold speed_kn in a straight line (the telegraph's steps)."""
         self.n_cmd = self.hull.revolutions_for(max(0.0, speed_kn) * KNOT)
 
-    def _wind(self, psi, u, vm):
-        """Wind X, Y, N on the ship (body frame); the relative wind from the velocity over the ground."""
+    def _wind(self, psi, u, vm, t=None):
+        """Wind X, Y, N on the ship (body frame); the relative wind from the velocity over the ground; at time t
+        (default: the ship's clock) for gusts."""
         if self.env is None or self.hull.windage is None:
             return 0.0, 0.0, 0.0
         cn, ce = self.env.current_ne()
-        wn, we = self.env.wind_ne()
+        wn, we = self.env.wind_ne(self.t if t is None else t)
         uw, vw = to_body(cn - wn, ce - we, psi)          # current minus air, in the body frame
         return wind_forces(self.hull, u + uw, vm + vw)
 
@@ -660,13 +714,13 @@ class Ship:
         p["waves"] = (self.wave_force[0], self.wave_force[1], 0.0)
         return p
 
-    def _deriv(self, s, delta, n):
+    def _deriv(self, s, delta, n, t=None):
         x, y, psi, u, vm, r = s
         cn = ce = 0.0
         ext = (self.wave_force[0], self.wave_force[1], 0.0)
         if self.env is not None:
             cn, ce = self.env.current_ne()
-            xw, yw, nw = self._wind(psi, u, vm)
+            xw, yw, nw = self._wind(psi, u, vm, t)
             ext = (ext[0] + xw, ext[1] + yw, nw)
         du, dv, dr = accelerations(self.hull, u, vm, r, delta, n, ext)
         c, si = math.cos(psi), math.sin(psi)
@@ -691,10 +745,11 @@ class Ship:
             self.wave_force = wave_drift(h, self.env, self.psi, self.u)
             self._wave_t = self.t
         s = (self.x, self.y, self.psi, self.u, self.vm, self.r)
-        k1 = self._deriv(s, self.delta, self.n)
-        k2 = self._deriv(tuple(a + 0.5 * dt * b for a, b in zip(s, k1)), self.delta, self.n)
-        k3 = self._deriv(tuple(a + 0.5 * dt * b for a, b in zip(s, k2)), self.delta, self.n)
-        k4 = self._deriv(tuple(a + dt * b for a, b in zip(s, k3)), self.delta, self.n)
+        t0 = self.t
+        k1 = self._deriv(s, self.delta, self.n, t0)
+        k2 = self._deriv(tuple(a + 0.5 * dt * b for a, b in zip(s, k1)), self.delta, self.n, t0 + 0.5 * dt)
+        k3 = self._deriv(tuple(a + 0.5 * dt * b for a, b in zip(s, k2)), self.delta, self.n, t0 + 0.5 * dt)
+        k4 = self._deriv(tuple(a + dt * b for a, b in zip(s, k3)), self.delta, self.n, t0 + dt)
         self.x, self.y, self.psi, self.u, self.vm, self.r = (
             a + dt / 6.0 * (b1 + 2 * b2 + 2 * b3 + b4) for a, b1, b2, b3, b4 in zip(s, k1, k2, k3, k4))
         self.t += dt

@@ -426,3 +426,35 @@ def test_every_preset_follows_a_bend_under_the_autopilot(name):
 def test_the_tug_turns_like_a_tug():
     t = sm.turning_circle(sm.TUG, speed_kn=10)
     assert 1.2 < t["tactical_diameter"] < 3.0 and t["advance"] < 4.5
+
+
+def test_npd_gusts_have_the_spectrum_s_spread_and_vary_the_ship_s_heading():
+    """The NPD (Frøya) spectrum, DNV-RP-C205: 320 (U0/10)^2 m^2/s^2/Hz at its low end, values by hand at 0.01 Hz;
+    the sum of sinusoids keeps its variance, is seeded, and stays off unless asked."""
+    assert sm.npd_spectrum(1e-9, 10.0) == pytest.approx(320.0, rel=0.02)
+    # by hand at 0.01 Hz: f~ = 1.72 (10 m/s), 1.023 (20 m/s); S = 320 (U0/10)^2 / (1 + f~^0.468)^3.561
+    assert sm.npd_spectrum(0.01, 10.0) == pytest.approx(16.76, rel=0.01)
+    assert sm.npd_spectrum(0.01, 20.0) == pytest.approx(106.4, rel=0.01)
+    g = sm.Gust(10.0, seed=3)
+    v = np.array([g(t) for t in np.arange(0.0, 3600.0, 0.5)])
+    assert v.std() == pytest.approx(g.std, rel=0.1) and 0.06 < g.std / 10.0 < 0.12      # turbulence intensity
+    assert abs(v.mean()) < 0.2
+    assert sm.Gust(10.0, seed=3)(100.0) == g(100.0) != sm.Gust(10.0, seed=4)(100.0)
+    steady = sm.Environment(wind_mps=10.0, wind_from_deg=90.0)
+    assert steady.wind_at(100.0) == 10.0 and steady.wind_ne(100.0) == steady.wind_ne()
+    gusty = sm.Environment(wind_mps=10.0, wind_from_deg=90.0, gusts=True, gust_seed=3)
+    assert gusty.wind_at(100.0) == pytest.approx(10.0 + g(100.0)) and gusty.wind_at() == 10.0
+    assert sm.Environment(wind_mps=0.5, gusts=True).wind_at(50.0) >= 0.0
+    # in a beam wind the gusts make the heading wander about the autopilot's course, where the steady wind holds it
+    heads = {}
+    for gusts in (False, True):
+        env = sm.Environment(wind_mps=20.0, wind_from_deg=90.0, gusts=gusts, gust_seed=1)
+        ship = sm.Ship.at_speed(sm.KVLCC2, env=env)
+        ship.autopilot = sm.Autopilot(heading=0.0)
+        psi = []
+        while ship.t < 1800.0:
+            ship.step(1.0)
+            if ship.t > 900.0:
+                psi.append(math.degrees(ship.psi))
+        heads[gusts] = np.std(psi)
+    assert heads[True] > heads[False] and heads[True] < 1.0
