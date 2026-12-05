@@ -126,34 +126,79 @@ def is_navigable(f):
     return sum(ring_area(poly[0]) for poly in polys if poly) / 1e6 >= NAVIGABLE_MIN_KM2
 
 
+EST_SMOOTH_M = 400.0    # estimated beds are smoothed over about this much (two box passes), within the water: the
+                        # nearest measured bed of a basin cut off from the river varies along the bank (-3 to -10 m)
+                        # and drew bands across it at 50 m
+
+
 def fill_nearest(z, where, max_iter=4000):
-    """Fills the NaN cells of z inside `where` with their nearest known value, ring by ring (4-neighbours)."""
+    """Fills the NaN cells of z inside `where` with the value of their nearest known cell (Euclidean, as far as rings
+    of 8-neighbours carry the seeds: each cell takes, of its filled neighbours' seeds, the nearest). Ring by ring
+    from 4-neighbours in a fixed order copied each edge cell straight along its column: an estimated basin bed was
+    streaked north to south (Nieuwe Waterweg tile, 2026-12-05)."""
     z = z.copy()
-    todo = where & np.isnan(z)
+    ny, nx = z.shape
+    yy, xx = np.mgrid[0:ny, 0:nx]
+    known = ~np.isnan(z)
+    sy, sx = np.where(known, yy, -1), np.where(known, xx, -1)
+    todo = where & ~known
     for _ in range(max_iter):
         if not todo.any():
             break
-        known = ~np.isnan(z)
-        best = np.full(z.shape, np.nan)
-        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            sh = np.roll(z, (dy, dx), axis=(0, 1))
-            ok = np.roll(known, (dy, dx), axis=(0, 1))
-            if dy == 1:
-                ok[0, :] = False
-            if dy == -1:
-                ok[-1, :] = False
-            if dx == 1:
-                ok[:, 0] = False
-            if dx == -1:
-                ok[:, -1] = False
-            take = todo & ok & np.isnan(best)
-            best[take] = sh[take]
-        newly = todo & ~np.isnan(best)
+        best_d = np.full(z.shape, np.inf)
+        by, bx = np.full(z.shape, -1), np.full(z.shape, -1)
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                if not dy and not dx:
+                    continue
+                cy = np.roll(sy, (dy, dx), axis=(0, 1))
+                cx = np.roll(sx, (dy, dx), axis=(0, 1))
+                ok = cy >= 0
+                if dy == 1:
+                    ok[0, :] = False
+                elif dy == -1:
+                    ok[-1, :] = False
+                if dx == 1:
+                    ok[:, 0] = False
+                elif dx == -1:
+                    ok[:, -1] = False
+                d2 = np.where(ok & todo, (cy - yy) ** 2 + (cx - xx) ** 2, np.inf)
+                take = d2 < best_d
+                best_d[take], by[take], bx[take] = d2[take], cy[take], cx[take]
+        newly = todo & np.isfinite(best_d)
         if not newly.any():
             break
-        z[newly] = best[newly]
+        sy[newly], sx[newly] = by[newly], bx[newly]
+        z[newly] = z[by[newly], bx[newly]]
         todo &= ~newly
     return z
+
+
+def _box(a, r):
+    """The sum of a over a (2r+1) x (2r+1) window round every cell (zeros beyond the edge)."""
+    for ax in (0, 1):
+        pad = [(0, 0), (0, 0)]
+        pad[ax] = (r + 1, r)
+        c = np.cumsum(np.pad(a, pad), axis=ax)
+        n = c.shape[ax]
+        hi, lo = [slice(None)] * 2, [slice(None)] * 2
+        hi[ax], lo[ax] = slice(2 * r + 1, n), slice(0, n - 2 * r - 1)
+        a = c[tuple(hi)] - c[tuple(lo)]
+    return a
+
+
+def smooth_estimate(height, est, wet, cell, over_m=EST_SMOOTH_M):
+    """height with its estimated cells (est) replaced by the mean over about over_m of the wet cells round them (two
+    box passes: a pyramid weight), measured beds included, so an estimate runs smoothly out of the measured bed
+    beside it; measured cells unchanged."""
+    r = max(1, int(round(over_m / 2 / cell)))
+    h = np.where(wet & np.isfinite(height), height, 0.0).astype(float)
+    w = (wet & np.isfinite(height)).astype(float)
+    num, den = _box(_box(h, r), r), _box(_box(w, r), r)
+    out = height.copy()
+    ok = est & (den > 0)
+    out[ok] = num[ok] / den[ok]
+    return out
 
 
 def figure(d, out, name):
@@ -254,6 +299,9 @@ def main(argv=None):
         est2 = fill_nearest(bed_only, np.ones(shape, bool))
         take = left & np.isfinite(est2)
         height[take], hsrc[take] = est2[take], 5
+    est_cells = hsrc == 5
+    if est_cells.any():
+        height = smooth_estimate(height, est_cells, water | est_cells, cell)
     np.savez_compressed(d / "water_5m.npz", height=height.astype("float32"), source=hsrc, water=water, navigable=navigable,
                         x0=box[0], y1=box[3], cell=cell)
     # water areas as GeoJSON in RD New
