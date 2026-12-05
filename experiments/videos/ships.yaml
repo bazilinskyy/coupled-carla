@@ -149,3 +149,27 @@ clips:
       - {name: crane, kind: path, fov: 40, keys: [
            {t: 16, lat: 51.97900, lon: 4.13050, height_m: 40, look: {lat: 51.97294, lon: 4.12650, height_m: 5}},
            {t: 24, lat: 51.97850, lon: 4.12950, height_m: 70, look: {lat: 51.97311, lon: 4.12601, height_m: 5}}]}
+
+  - name: hoek_van_holland_breakwater
+    title: The breakwater at Hoek van Holland, its rubble flanks
+    place: the dam on the Nieuwe Waterweg's south side at Hoek van Holland, Netherlands
+    role: someone on a boat by the dam's head (tripod cameras); the driver on autopilot behind
+    when: midday
+    agents: the dam's cubes and CARLA's rocks along its flanks (coupledcarla/porttile.py rock_flank), the tanker and
+      container ship of the tanker clip passing
+    notice: the port tile's structures and rocks (map.scenery.port_tile); needs CARLA 1.0 with the ship assets and the
+      water-terrain patch
+    experiment: experiments/hoek_van_holland_ships.yaml
+    time: "2026-06-17 12:30"
+    start_s: 90
+    duration_s: 24
+    edit: cut                  # 8 s from each camera: water, head, drone
+    cameras:
+      # spots from a framing check on win5090 (2026-12-05): 6 m over the water 90 m off the dam's head (the rocks at
+      # its end and flanks), 10 m up at its landward end looking along it, and a drone 40 m up over the channel
+      - {name: water, kind: tripod, at: {lat: 51.97050, lon: 4.11900, height_m: 6},
+         look: {lat: 51.97350, lon: 4.11200, height_m: 2}}
+      - {name: head, kind: tripod, at: {lat: 51.97220, lon: 4.12000, height_m: 10},
+         look: {lat: 51.97280, lon: 4.11400, height_m: 0}}
+      - {name: drone, kind: tripod, at: {lat: 51.97000, lon: 4.11600, height_m: 40},
+         look: {lat: 51.97250, lon: 4.11600, height_m: 0}}
