@@ -441,6 +441,9 @@ DEFAULTS = {
             "wind_from_deg": 270.0,  # ... where it comes from (Open-Meteo's with weather real)
             "wave_hs": 0.0, "wave_tp": 0.0,   # significant wave height (m) and peak period (s): 0 = calm
             "wave_from_deg": 270.0,  # where the waves come from
+            "gusts": False,          # gusts about wind_mps (shipmodel.Gust: the NPD spectrum), seeded by gust_seed,
+            "gust_seed": 0,          # ... scaled to the turbulence intensity gust_ti (None: NPD's own; 0.134 as
+            "gust_ti": None,         # measured at Hoek van Holland, shipmodel.GUST_TI_HOEK_VAN_HOLLAND)
         },
         "log_every_s": 0.5,          # ships.csv (frames.csv has every frame)
     },
