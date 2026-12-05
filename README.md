@@ -2212,8 +2212,9 @@ over the water, culverts (OSM `tunnel=culvert`) stay dry, roads and pavements on
 Vehicles fall through the surface to the bed; `world.cast_ray` sees it, labelled Water. The level's OpenDRIVE lists
 the bodies as `<userData code="twinWater">`, which the map build copies into `scenery.json` "water"
 (`coupledcarla/levelwater.py`): the [ships](#ships) float on it, and no scenery water is laid over it. EhvCentre
-(the Dommel, the Eindhovensch Kanaal, ponds) is the first twin re-baked with it; twins baked before keep their land
-fill until they are re-exported.
+was re-exported and baked with it as a check (26 bodies, 5.4 ha: the Dommel, the Eindhovensch Kanaal, ponds; lane
+holes and surface defects unchanged); the twins in the release and the package still have their land fill until
+they are re-exported and re-baked.
 
 **Download the Eindhoven twin.** The release
 [twin-eindhoven-2026-11-15](https://github.com/bazilinskyy/coupled-carla/releases/tag/twin-eindhoven-2026-11-15)
