@@ -1009,7 +1009,10 @@ class CrossingModel:
         self._vehicles, self._vlist = vehicles, None
         self._hidden = hidden
         for i, xy in positions.items():
-            if xy is None:
+            if xy is None or (abs(xy[0]) < 1e-3 and abs(xy[1]) < 1e-3):
+                # CARLA reads a walker whose transform has not taken yet at exactly the world origin (yielding.
+                # unplaced); taken as its place, it "crossed" from there and never arrived (2026-12-05, Shibuya, the
+                # first walk of the declared programme: 5-17 walkers crossing_stuck at 0.0, 0.0 on one side leg)
                 continue
             p = self.peds[i]
             p.vel = ((xy[0] - p.pos[0]) / dt, (xy[1] - p.pos[1]) / dt)

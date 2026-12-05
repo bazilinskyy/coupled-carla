@@ -1058,3 +1058,19 @@ def test_waiting_spots_keep_off_carlas_own_carriageway(tmp_path):
     assert not near(20.0, 4.5) and not near(20.0, -4.6)           # on the pavements
     assert near(20.0, 4.3, S.SPOT_ROAD_M)                         # ... but within a waiting spot's margin
     assert S.carriageway(tmp_path / "nothing") is None             # no OpenDRIVE: SUMO's and OSM's lanes only
+
+
+def test_a_walker_read_at_the_world_origin_keeps_its_place():
+    # CARLA gives a walker whose transform has not taken yet as (0, 0, 0): the model took it as the walker's place,
+    # and the walker "crossed" from there for 46 s and was logged crossing_stuck at 0.0, 0.0 (2026-12-05, Shibuya)
+    site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
+    sc = S.settings({})
+    units = [[{"kind": "commuter", "speed": 1.3, "run": 2.6, "react": 0.7, "leader": True}] for _ in range(4)]
+    model = S.CrossingModel([site], [units], {**sc, **TIMING}, {}, seed=1)
+    p = model.peds[0]
+    p.pos = (12.0, 7.0)
+    model.step(1.0, {0: (0.0, 0.0)}, lambda s, lg: (False, 0.0), dt=0.08)
+    assert p.pos[0] != 0.0 or p.pos[1] != 0.0
+    assert math.hypot(p.pos[0] - 12.0, p.pos[1] - 7.0) < 1.0              # where the model had it
+    model.step(1.08, {0: (12.5, 7.0)}, lambda s, lg: (False, 0.0), dt=0.08)
+    assert p.pos == (12.5, 7.0)                                            # a real reading is taken
