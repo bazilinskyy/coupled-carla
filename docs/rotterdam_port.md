@@ -319,6 +319,13 @@ Where each stands (2026-12-04, Shadab's queue):
   is likely beyond one box: either two boxes on the two anonymous connections, or a free key from aisstream.io (free
   registration, a WebSocket with bounding boxes; its rate limits are not published) kept out of git and the notes.
   Registering is Shadab's step (an account and a key); the recorder then needs a source option.
+  Without a key (2026-12-05): the anonymous cap is 100 km2 of boxes a connection (the welcome frame's `limits.area`),
+  and one subscription may hold several boxes, so `tools/ais_record.py --corridor rotterdam_port` lays three along the
+  fairways (the Nieuwe Waterweg from Maassluis to Rotterdam and Waalhaven, the Calandkanaal and Beerkanaal into
+  Europoort: 96 km2) on the second connection, beside the Hoek van Holland box on the first. A 100 s test: 1,412
+  events from 589 vessels, all three boxes reporting. A 7-day recording of it runs on the Mac mini from 2026-12-05
+  (to 12 December). The Maasvlakte's outer basins and the Botlek's side harbours stay outside it; a key would cover
+  them.
 - Port authority data: no open berth or quay-wall depth data set was found (2026-12-04). The Port of Rotterdam
   publishes its survey depths and tides on its site within a day of a survey (with Rijkswaterstaat), and a quay-wall
   data platform with TU Delft was announced in 2022; berth depths and quay levels would have to come from the port's
