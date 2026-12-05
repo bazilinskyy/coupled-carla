@@ -522,6 +522,12 @@ class Trailer:
         elif math.dist(self.anchor, front) > TRAVEL_M:
             travel = math.degrees(math.atan2(fy - self.anchor[1], fx - self.anchor[0]))
             self.anchor = front
+            if speed <= TRAVEL_MIN_MPS:
+                # crawling, SUMO's front drifts without travelling: just onto a junction lane at 0.1 m/s it moved
+                # 0.6 m backwards against its heading in 0.5 s (lane position +0.05 m), and the body was turned round
+                # to that "travel", 150-170 deg in one tick (Hoek van Holland replay, 2026-12-05: a car and three
+                # bikes; tools/pose_jump.py). SUMO never reverses: its own speed says whether the front travels
+                travel = None
         if self.rx is not None:
             dx, dy = fx - self.rx, fy - self.ry
             n = math.hypot(dx, dy)
@@ -560,7 +566,8 @@ class Trailer:
         return fx - 0.5 * length * ux, fy - 0.5 * length * uy, yaw
 
 
-TRAVEL_M = 0.5         # the front's direction of travel is measured over this much movement
+TRAVEL_M = 0.5         # the front's direction of travel is measured over this much movement ...
+TRAVEL_MIN_MPS = 0.5   # ... while SUMO's speed is above this (as for long vehicles: PathSmoother.step)
 TRAILER_TURNED_DEG = 45.0
 TRAILER_ONLY_M = 7.0      # longer vehicles keep SUMO's pose (PathSmoother)
 TRAILER_TRUST_MPS = 2.0
