@@ -209,6 +209,9 @@ DEFAULTS = {
         "cyclist_red_running": "auto",   # a quarter of the cyclists ride on through red when clear: auto = in the
                                      # Netherlands only (SWOV's observations; drivermix.py)
         "seed": 42,
+        "gap_acceptance": True,      # vehicles at a give-way or stop line judge their gap where their path crosses
+                                     # the others' (gapaccept.py), not over the whole junction as SUMO does without
+                                     # internal junctions
         "stop_lines": True,          # vehicles wait before a crosswalk at a junction, not on it: SUMO stop lines
                                      # (lane stopOffset) before the map's crosswalks (stoplines.py)
         "crop_radius_m": "auto",     # SUMO runs only the roads within this distance of the participants' starts,

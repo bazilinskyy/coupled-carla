@@ -104,12 +104,18 @@ def main():
            "--fcd-output.attributes", "id,type,speed,lane,acceleration,leaderID,leaderGap,x,y,angle,pos,posLat",
            "--end", str(a.duration), "--no-step-log", "--log", str(work / "sumo.log")]
     traci.start(cmd)
+    gaps = None
+    if cfg["traffic"].get("gap_acceptance", True):     # as the bridge does (run.py)
+        from coupledcarla.gapaccept import GapAcceptance
+        gaps = GapAcceptance(sumolib.net.readNet(net_file), traci, log=print)
     lanes, reds, entries, ambers = {}, [], 0, 0
     kinds, entries_by, reds_by = {}, {}, {}
     VAR = traci.constants.VAR_LANE_ID
     while traci.simulation.getTime() < a.duration:
         traci.simulationStep()
         now = traci.simulation.getTime()
+        if gaps is not None:
+            gaps.step(now)
         for vid in traci.simulation.getDepartedIDList():
             traci.vehicle.subscribe(vid, [VAR])
             kinds[vid] = kind_of(traci.vehicle.getTypeID(vid))
@@ -174,6 +180,7 @@ def main():
         "collisions": {k: v for k, v in drivecheck.collisions(work / "collisions.xml").items() if k != "rows"},
         "log_emergency_braking": len(re.findall(r"emergency braking", log)),
         "log_teleports": len(re.findall(r"Teleporting vehicle", log)),
+        "gap_accepted": gaps.count if gaps is not None else None,
         "tls_entries": entries, "red_light_entries": len(reds), "amber_entries": ambers,
         "red_light_examples": reds[:10],
         "red_light_share_by_class": {k: round(reds_by.get(k, 0) / n, 4) for k, n in entries_by.items()},

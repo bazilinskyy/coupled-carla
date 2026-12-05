@@ -25,7 +25,8 @@ EIDM vehicles in the Eindhoven rush hour).
   who finds no gap pushes in rather than being teleported (critical gaps shrink with waiting: Polus, Lazar & Livneh
   2003, J. Transp. Eng. 129(5)); New York's 3 yield teleports went, London's 25 stayed and Eindhoven's collisions
   rose from 4 to 11 (seed 42). SUMO's jmTimegapMinor (1 s) stays: 2 s more than tripled the vehicles teleported after waiting 120 s at a minor road
-  (Eindhoven rush hour, seed 42: 2 -> 7).
+  (Eindhoven rush hour, seed 42: 2 -> 7). Without internal junctions SUMO applies that gap to the whole junction;
+  gapaccept.py applies it at the conflict points (2026-12-05).
 - length, width, height of each vehicle type from its CARLA blueprint's bounding box (data/blueprint_sizes_*.json),
   so SUMO's gaps are the gaps seen in CARLA; SUMO's defaults (car 5 m, bus 12 m, bike 1.6 m) overlapped the bodies of
   long CARLA cars in queues and left gaps behind short ones. A bus is at most 2.55 m wide (EU Directive 96/53/EC;
