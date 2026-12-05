@@ -1,7 +1,38 @@
 {
   "about": "CARLA's own bicycle meshes among the parked bikes (streetlife.carla_bikes), under names of their own ('parked/SM_Ebike') so the catalogue (meshes_<release>.json, which leaves them out) and gbfs.py's shared bikes keep their choices. Per generation ('1.0') the half extents and pivot offset in metres as tools/mesh_catalog.py measures them (static.prop.mesh's bounding box); a generation without sizes gets none. tools/cook_catalog_dirs.py cooks their directories too.",
   "meshes": {
-    "SM_Ebike": {"path": "/Game/Carla/Static/Static/Town_C/Props/SM_Ebike.SM_Ebike", "what": "an e-bike (CARLA's Town props)"},
-    "SM_RoadBike": {"path": "/Game/Carla/Static/Bicycle/Roadbike/SM_RoadBike.SM_RoadBike", "what": "a road bike (the static mesh of vehicle.bh.crossbike)"}
-  }
+    "SM_Ebike": {
+      "path": "/Game/Carla/Static/Static/Town_C/Props/SM_Ebike.SM_Ebike",
+      "what": "an e-bike (CARLA's Town props)",
+      "1.0": {
+        "ext": [
+          0.973,
+          0.45,
+          0.673
+        ],
+        "off": [
+          0.037,
+          0.0,
+          0.674
+        ]
+      }
+    },
+    "SM_RoadBike": {
+      "path": "/Game/Carla/Static/Bicycle/Roadbike/SM_RoadBike.SM_RoadBike",
+      "what": "a road bike (the static mesh of vehicle.bh.crossbike)",
+      "1.0": {
+        "ext": [
+          0.821,
+          0.186,
+          0.512
+        ],
+        "off": [
+          0.0,
+          0.0,
+          0.525
+        ]
+      }
+    }
+  },
+  "measured": "2026-12-05, lin5080, CARLA 1.0 editor -game server (1.0-70f90855f), static.prop.mesh bounding boxes"
 }

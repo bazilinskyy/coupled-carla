@@ -123,6 +123,8 @@ class SumoTLLogic(object):
         self._link2landmark = {}
         for link_index, landmark_id in parameters.items():
             # Link index information is added in the parameter as 'linkSignalID:x'
+            if not link_index.startswith('linkSignalID:'):  # coupled-carla: other params ("declared": a declared
+                continue                                     # programme's id, signalprogrammes.py)
             link_index = int(link_index.split(':')[1])
 
             if landmark_id not in self._landmark2link:

@@ -273,18 +273,20 @@ def test_facade_rows_have_varied_angles(cat10):
 def test_carla_bikes_join_the_mix_under_their_own_names(tmp_path, monkeypatch):
     f = tmp_path / "bikes.json"
     f.write_text('{"meshes": {"SM_Ebike": {"path": "/Game/X/SM_Ebike.SM_Ebike", '
-                 '"1.0": {"ext": [0.9, 0.3, 0.55], "off": [0, 0, 0.55]}}}}')
+                 '"1.0": {"ext": [0.9, 0.3, 0.55], "off": [0, 0, 0.55]}}, '
+                 '"SM_RoadBike": {"path": "/Game/X/SM_RoadBike.SM_RoadBike", '
+                 '"1.0": {"ext": [0.8, 0.2, 0.5], "off": [0, 0, 0.5]}}}}')
     monkeypatch.setattr(streetlife, "CARLA_BIKES", f)
     cat = scenery.Catalog("1.0")
-    assert streetlife.carla_bikes(cat) == ["parked/SM_Ebike"]
+    assert streetlife.carla_bikes(cat) == ["parked/SM_Ebike", "parked/SM_RoadBike"]
     assert "SM_Ebike" not in cat                            # gbfs.py's shared bikes keep their choice
     assert streetlife.carla_bikes(scenery.Catalog("0.9.16")) == []
     other = streetlife.bike_profile("ESP")
-    names = [streetlife.bike_mesh(cat, i, profile=other) for i in range(400)]
-    share = names.count("parked/SM_Ebike") / len(names)
-    assert 0.25 < share < 0.45
-    nl = [streetlife.bike_mesh(cat, i) for i in range(400)]
-    assert 0.02 < nl.count("parked/SM_Ebike") / len(nl) < 0.11
+    names = [streetlife.bike_mesh(cat, i, j, profile=other) for i in range(40) for j in range(20)]
+    e, r = names.count("parked/SM_Ebike") / len(names), names.count("parked/SM_RoadBike") / len(names)
+    assert 0.25 < e + r < 0.45 and e > 0.1 and r > 0.1            # both of CARLA's bikes
+    nl = [streetlife.bike_mesh(cat, i, j) for i in range(40) for j in range(20)]
+    assert 0.02 < sum(n.startswith("parked/") for n in nl) / len(nl) < 0.11
     x, y, z, yaw = cat.place("parked/SM_Ebike", 1.0, 2.0, 0.0, 0.0, 1.0)
     assert z == pytest.approx(0.0)
 

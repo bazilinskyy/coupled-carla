@@ -711,10 +711,11 @@ def bike_mesh(cat, *key, profile=None):
     own bikes (carla_bikes, when the catalogue has them), else colour by the profile's shares, its Swapfiets share,
     its share of diamond frames. None when the catalogue lacks them."""
     prof = profile or BIKE_PROFILES["NL"]
-    if prof.get("carla") and _rng(*key, "carla") < prof["carla"]:
+    u = _rng(*key, "carla")
+    if prof.get("carla") and u < prof["carla"]:
         own = sorted(n for n in getattr(cat, "by_name", {}) if n.startswith("parked/"))
-        if own:
-            return own[int(_rng(*key, "which") * len(own)) % len(own)]
+        if own:     # which one from the same draw (a second crc32 of the key would follow the first: CRC is linear)
+            return own[min(len(own) - 1, int(u / prof["carla"] * len(own)))]
     men = _rng(*key, "frame") < prof.get("men", BIKE_MEN)
     pre = "SM_CC_NL_BikeMen_" if men else "SM_CC_NL_Bike_"
     if _rng(*key, "swap") < prof.get("swapfiets", BIKE_SWAPFIETS):

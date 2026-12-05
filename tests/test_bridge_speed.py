@@ -394,3 +394,14 @@ def test_a_standing_followed_vehicle_is_placed_so_no_crowd_shoves_it(mods, monke
     sim.tick_frame = 31
     sim.follow_vehicle(5, tf, 3.0, 0.0, 4.5)                                   # pulls away: physics again,
     assert 5 in sim._physics and lifts[-1] == 0.02 and 5 not in sim._still     # without a drop
+
+
+def test_a_declared_programmes_param_is_not_a_link(mods, monkeypatch):
+    # signalprogrammes.py marks a declared programme with <param key="declared">: the bridge read every tlLogic param
+    # as "linkSignalID:<index>" and stopped the trial with an IndexError (2026-12-05, Shibuya twin)
+    programs = {"A": [_Logic("0", ["GGrr", "rrrr"], {"linkSignalID:0": "L1", "linkSignalID:2": "L2",
+                                                     "declared": "shibuya_scramble"})]}
+    fake, _calls = _fake_traci_tls(programs, {"A": ["0", 0]})
+    monkeypatch.setattr(mods.ss, "traci", fake)
+    mgr = mods.ss.SumoTLManager()
+    assert mgr.get_all_landmarks() == {"L1", "L2"}
