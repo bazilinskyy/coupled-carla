@@ -39,7 +39,7 @@ def _new():
 def test_stamp_and_what_an_unstamped_file_has():
     assert sf.have({"features": {"signage": 1}}) == {"signage": 1}
     old = _old()
-    assert sf.have(old) == {"signage": 0, "parked_bikes": 0, "tree_climate": 2}
+    assert sf.have(old) == {"signage": 0, "parked_bikes": 0, "tree_climate": 2, "furniture_off_lanes": 1}
     assert sf.have(dict(old, tree_climate={"coldest_month_c": 4.1}))["tree_climate"] == 1   # before 29 Nov
     assert sf.have(_new())["signage"] == 1
     assert sf.have({"items": [], "counts": {"signage_fascia": 3}})["signage"] == 1     # built after d24c15d
@@ -59,7 +59,8 @@ def test_status_only_where_the_feature_applies(tmp_path):
     off = dict(TWIN["map"], scenery={"signage": False, "screens": False, "parked_bikes": False})
     assert sf.status(old, off, tmp_path) == []
     assert sf.status(dict(old, features=sf.stamp()), TWIN["map"], tmp_path) == []
-    older = dict(old, features={"signage": 0, "parked_bikes": sf.FEATURES["parked_bikes"]["version"], "tree_climate": 2})
+    older = dict(old, features={"signage": 0, "parked_bikes": sf.FEATURES["parked_bikes"]["version"], "tree_climate": 2,
+                                "furniture_off_lanes": 1})
     assert sf.status(older, TWIN["map"], tmp_path) == [("signage", 0, 1)]
     msg = sf.describe(sf.status(old, TWIN["map"], tmp_path), old)
     assert "lacks signage" in msg and "2026-11-28" in msg
@@ -153,6 +154,59 @@ def test_ensure_fixes_the_tree_climate_in_place(tmp_path):
     assert "SM_Beech01_A" not in got["meshes"][got["items"][2][0]]          # reads as a palm from a drone
     assert got["tree_climate"]["coldest_month_c"] == 4.1 and got["features"]["tree_climate"] == 2
     assert got["tree_climate"]["palm_like"] == "none" and any("2 trees swapped" in s for s in msgs)
+
+
+GLASS = "/Game/Carla/Static/Dynamic/00_LegacyAssets/Trash/SM_RecycleGlass.SM_RecycleGlass"
+SHELTER = "/Game/Carla/Static/Static/Materials/BusStop/SM_BusStop.SM_BusStop"
+
+
+def _lanes():
+    """A 3.4 m driving lane along y = 0 at height 0, and Route 3's viaduct lane along y = 20, 9 m up."""
+    from coupledcarla.placement import LanePoints
+    return LanePoints([(x, 0.0, 1.7, 0.0) for x in range(-40, 41, 2)]
+                      + [(x, 20.0, 1.7, 9.0) for x in range(-40, 41, 2)])
+
+
+def _furniture():
+    """twin_salamanca 2026-12-05: a glass container (1.0 x 1.8 m) whose point spot was 0.4 m off the lane, its
+    footprint 0.5 m into it (a turning BMW drove up it); one at the kerb, overhanging 0.1 m; a bus shelter over the
+    lane; a container on the pavement under the viaduct; and a tree whose canopy reaches over the road."""
+    return {"version": 1, "catalog": "1.0", "meshes": [GLASS, SHELTER, TREE],
+            "items": [[0, 0.0, 2.1, 0.03, 0.0, 1.0, "furniture"], [0, 10.0, 2.5, 0.03, 0.0, 1.0, "furniture"],
+                      [1, -20.0, 0.5, 0.0, 0.0, 1.0, "furniture"], [0, 5.0, 20.0, 0.03, 0.0, 1.0, "furniture"],
+                      [2, 30.0, 4.0, 0.1, 0.0, 1.0, "tree"]],
+            "prov": {"keys": [["register", "osm"]], "items": [0, 0, 0, 0, 0]},
+            "lamp_night": [[4, 0, 0.0, 0.0, 0.0, 0.0]],
+            "counts": {"furniture": 4, "tree": 1}}
+
+
+def test_furniture_reaching_into_a_driving_lane_is_taken_out():
+    pytest.importorskip("shapely")
+    from coupledcarla import scenery
+    cat, data = scenery.Catalog("1.0"), _furniture()
+    assert [i for i, _d in sf.in_lanes(data, cat, _lanes())] == [0, 2]
+    assert dict(sf.in_lanes(data, cat, _lanes()))[0] == pytest.approx(0.49, abs=0.01)
+    assert sf.have(data)["furniture_off_lanes"] == 0 and sf.have({"items": []})["furniture_off_lanes"] == 1
+    n, names = sf.clear_lanes(data, cat, _lanes())
+    assert n == 2 and names == {"SM_RecycleGlass": 1, "SM_BusStop": 1}
+    assert [it[1:3] for it in data["items"]] == [[10.0, 2.5], [5.0, 20.0], [30.0, 4.0]]
+    assert data["lamp_night"] == [[2, 0, 0.0, 0.0, 0.0, 0.0]] and len(data["prov"]["items"]) == 3
+    assert data["counts"]["furniture"] == 2 and data["counts"]["furniture_in_lane"] == 2
+
+
+def test_ensure_takes_furniture_off_the_lanes_of_an_older_file(tmp_path, monkeypatch):
+    pytest.importorskip("shapely")
+    data = dict(_furniture(), features={"signage": 1, "parked_bikes": sf.FEATURES["parked_bikes"]["version"],
+                                        "tree_climate": 2})
+    m = _map(tmp_path, data)
+    seen = []
+    monkeypatch.setattr(sf, "drive_lanes", lambda mdir, name=None: seen.append(mdir) or _lanes())
+    msgs = []
+    assert sf.ensure(TWIN, m, 1, msgs.append, lambda c, d: pytest.fail("no layer to rebuild")) == "updated"
+    got = json.loads((m / "scenery.json").read_text())
+    assert seen == [m] and len(got["items"]) == 3 and got["features"] == sf.stamp()
+    assert any("2 items" in s and "SM_RecycleGlass 1" in s for s in msgs)
+    assert (m / "scenery.json.before-furniture_off_lanes").exists()
 
 
 def test_no_network_inside_only():

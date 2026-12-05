@@ -2027,8 +2027,14 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
     fb = dict(fallbacks(meshes, cat), **streetlook.fallbacks(meshes, cat))
     if fb:      # Dutch sign faces and regional props: CARLA's mesh where the server lacks our content
         out["fallbacks"] = fb
+    # furniture by its whole footprint, at its level: none reaching into a driving lane (sceneryfeatures.clear_lanes)
+    n_lane, lane_names = sceneryfeatures.clear_lanes(out, cat, placement.LanePoints.of_map(
+        cmap, {carla.LaneType.Driving, carla.LaneType.Bidirectional}))
+    if n_lane:
+        log(f"scenery: {n_lane} furniture items reaching into a driving lane left out "
+            f"({', '.join(f'{k} {v}' for k, v in lane_names.items())})")
     (mdir / "scenery.json").write_text(json.dumps(out, separators=(",", ":")))
-    log(f"scenery: {len(pl.items)} placements -> {mdir / 'scenery.json'}")
+    log(f"scenery: {len(out['items'])} placements -> {mdir / 'scenery.json'}")
     return out
 
 

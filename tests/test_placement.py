@@ -189,6 +189,13 @@ def test_lane_points_catch_a_lane_between_sample_points():
     assert not lanes.hits(placement.rect(0.0, 0.0, 14.0, 20.0, 0.0))        # it ends at x = 7, 2 m from the lane
     assert lanes.hits(placement.rect(0.0, 0.0, 20.0, 14.0, 90.0)) is False      # turned: 14 m along x
     assert not placement.LanePoints([]).hits(placement.rect(0, 0, 5, 5, 0))
+    assert lanes.depth(placement.rect(0.0, 0.0, 16.0, 20.0, 0.0)) == pytest.approx(0.6)   # to x = 8: 0.6 m in
+    assert placement.LanePoints([]).depth(placement.rect(0, 0, 5, 5, 0)) == 0.0
+    # with heights: a lane 9 m up (a viaduct) is not in the way of a thing on the ground under it
+    up = placement.LanePoints([(9.0, y, 1.6, 9.0) for y in range(-30, 31, 2)])
+    assert up.hits(placement.rect(0.0, 0.0, 40.0, 20.0, 0.0))                   # no height asked: as before
+    assert not up.hits(placement.rect(0.0, 0.0, 40.0, 20.0, 0.0), z=0.0)
+    assert up.hits(placement.rect(0.0, 0.0, 40.0, 20.0, 0.0), z=8.0)
     r = placement.rect(1.0, 2.0, 4.0, 2.0, 90.0)
     assert r.area == pytest.approx(8.0) and r.bounds == pytest.approx((0.0, 0.0, 2.0, 4.0))
 

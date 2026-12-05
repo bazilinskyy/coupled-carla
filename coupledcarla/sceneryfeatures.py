@@ -92,6 +92,13 @@ def _bikes_infer(data, sources):
     return 1 if "parked_bikes" in sources else 0
 
 
+def _lanes_infer(data, sources):
+    """0 when a file built before stamps has furniture (never checked against the driving lanes), else up to date."""
+    if any(isinstance(it, list) and len(it) > 6 and it[6] in LANE_KINDS for it in data.get("items") or ()):
+        return 0
+    return FEATURES["furniture_off_lanes"]["version"]
+
+
 FEATURES = {
     "signage": {
         "version": 1, "since": "2026-11-28", "kind": "layer",
@@ -118,6 +125,12 @@ FEATURES = {
         "what": "trees that fit the climate: no palms or umbrella pines where winters are cold, and no broadleaves "
                 "that read as palms from a drone (treeclimate.py)",
         "applies": lambda mc, sc, place: True, "infer": _tree_infer,
+    },
+    "furniture_off_lanes": {
+        "version": 1, "since": "2026-12-05", "kind": "in_place",
+        "what": "no furniture in a driving lane: benches, bins, containers, bus shelters, parked bikes, A-boards and "
+                "banners whose footprint reaches more than LANE_MARGIN into one are taken out (clear_lanes)",
+        "applies": lambda mc, sc, place: True, "infer": _lanes_infer,
     },
 }
 
@@ -353,6 +366,75 @@ def merge_layer(old, new, feature):
             "compared": sum(len(v) for v in offs.local.values())}
 
 
+# --- furniture off the driving lanes ---------------------------------------------------------------------------
+# Furniture was placed where its spot (a point and four points 0.2 m around it) was off the lanes, whatever its size:
+# twin_salamanca's re-film (2026-12-05) had a turning BMW drive up a 1.8 m glass container standing on its lane
+# (SM_RecycleGlass, 18 m/s2 swerve, QA blocked the clip). The four twins had 63-264 furniture items each reaching
+# more than 0.1 m into a driving lane, bus shelters and banners over its middle. Now each item's whole footprint
+# (its mesh's bounding box, turned) is tested against the lanes at its own level, at build time and on older files.
+
+LANE_KINDS = ("furniture",)     # free-standing street things; trees and lamps have canopies and arms over the road
+LANE_MARGIN = 0.3               # m into a lane that is still a kerb's overhang (as buildings: scenery.footprint_clear)
+
+
+def footprint(cat, data, it):
+    """The shapely rectangle an item's mesh covers (bounding box at its scale and yaw, tilt ignored), or None when
+    the catalogue lacks the mesh."""
+    import math
+    from .placement import rect
+    entry = cat.by_name.get(_name(data, it))
+    if entry is None:
+        return None
+    m, s, r = entry[1], float(it[5]), math.radians(float(it[4]))
+    ox, oy = s * m["off"][0], s * m["off"][1]
+    cx = float(it[1]) + ox * math.cos(r) - oy * math.sin(r)
+    cy = float(it[2]) + ox * math.sin(r) + oy * math.cos(r)
+    return rect(cx, cy, 2 * s * m["ext"][0], 2 * s * m["ext"][1], float(it[4]))
+
+
+def in_lanes(data, cat, lanes, margin=LANE_MARGIN, kinds=LANE_KINDS):
+    """[(index, depth m)] of the items of `kinds` whose footprint a lane of `lanes` (placement.LanePoints, with
+    heights) reaches into by more than margin."""
+    out = []
+    for i, it in enumerate(data["items"]):
+        if not isinstance(it, list) or len(it) < 7 or it[6] not in kinds:
+            continue
+        poly = footprint(cat, data, it)
+        if poly is None:
+            continue
+        d = lanes.depth(poly, z=float(it[3]))
+        if d > margin:
+            out.append((i, round(d, 2)))
+    return out
+
+
+def clear_lanes(data, cat, lanes, margin=LANE_MARGIN):
+    """Takes the furniture standing in a lane out of scenery.json (in place) and counts it (counts
+    "furniture_in_lane"). Returns (taken out, {mesh: n} of the five commonest)."""
+    hit = in_lanes(data, cat, lanes, margin)
+    names = {}
+    for i, _d in hit:
+        n = _name(data, data["items"][i])
+        names[n] = names.get(n, 0) + 1
+    drop_items(data, [i for i, _d in hit])
+    counts = data.setdefault("counts", {})
+    for k in LANE_KINDS:
+        counts[k] = sum(1 for it in data["items"] if isinstance(it, list) and len(it) > 6 and it[6] == k)
+    if hit:
+        counts["furniture_in_lane"] = counts.get("furniture_in_lane", 0) + len(hit)
+    return len(hit), dict(sorted(names.items(), key=lambda kv: -kv[1])[:5])
+
+
+def drive_lanes(mdir, name=None):
+    """placement.LanePoints of the map's driving lanes (Driving, Bidirectional), with heights, from its OpenDRIVE
+    (carla.Map offline: no server)."""
+    import carla
+    from .placement import LanePoints
+    xodr = Path(mdir) / "map.xodr"
+    cmap = carla.Map(name or Path(mdir).name, xodr.read_text(encoding="utf-8"))
+    return LanePoints.of_map(cmap, {carla.LaneType.Driving, carla.LaneType.Bidirectional})
+
+
 def fix_in_place(feature, data, mc, mdir, log=print):
     """An in-place feature on the old items. Returns a log phrase."""
     if feature == "tree_climate":
@@ -365,6 +447,11 @@ def fix_in_place(feature, data, mc, mdir, log=print):
         n = treeclimate.fix_items(data, scenery.Catalog(data["catalog"]), clim)
         data["tree_climate"] = dict(clim.as_dict(), palm_like="none")
         return f"tree climate ({clim.coldest_c} C, {clim.source}): {n} trees swapped"
+    if feature == "furniture_off_lanes":
+        from . import scenery
+        n, names = clear_lanes(data, scenery.Catalog(data["catalog"]), drive_lanes(mdir, mc.get("name")))
+        return (f"furniture off the driving lanes: {n} items reaching more than {LANE_MARGIN} m into one taken out"
+                + (f" ({', '.join(f'{k} {v}' for k, v in names.items())})" if names else ""))
     raise ValueError(f"no in-place fix for {feature}")
 
 
@@ -402,6 +489,7 @@ def update(cfg, mdir, missing, server_major=None, log=print, rebuild=None):
     mdir = Path(mdir)
     p = mdir / "scenery.json"
     data = json.loads(p.read_text())
+    got = have(data)        # what the file had (a merged layer comes from today's code: its items have the rest)
     mc = map_cfg(cfg, mdir)
     done, said = [], []
     layers = [k for k, _h, _w in missing if FEATURES[k]["kind"] == "layer"]
@@ -434,7 +522,6 @@ def update(cfg, mdir, missing, server_major=None, log=print, rebuild=None):
                 said.append(f"{k} not fixed ({type(err).__name__}: {err})")
     if not done:
         return [], said
-    got = have(data)
     got.update({k: FEATURES[k]["version"] for k in done})
     data["features"] = got
     data["features_updated"] = time.strftime("%Y-%m-%d %H:%M")

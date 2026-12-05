@@ -246,30 +246,46 @@ def settle(items, bases, surface, on_lane, kinds=SETTLE_KINDS, tol=0.02):
 class LanePoints:
     """Lane centre points (x, y, half width) every 2 m, to test whole footprints against the lanes: a building's
     nine sample points (corners, edge middles, centre) let a lane through between them, and buildings stood over
-    streets (central Eindhoven: five over a driving lane, a camera on the lane looked into a hotel's underside)."""
+    streets (central Eindhoven: five over a driving lane, a camera on the lane looked into a hotel's underside).
+    A point may carry its height too (x, y, half width, z; of_map does): a test given a height then counts only the
+    lanes within LANE_DZ of it, so a pavement under a viaduct is not on the viaduct's lanes (Shibuya's Route 3)."""
 
     def __init__(self, points):
         from shapely.geometry import Point
         from shapely.strtree import STRtree
-        self.points = [(x, y, hw) for x, y, hw in points]
+        pts = [tuple(p) for p in points]
+        self.points = [(p[0], p[1], p[2]) for p in pts]
+        self.zs = [p[3] if len(p) > 3 else None for p in pts]
         self.geoms = [Point(x, y) for x, y, _ in self.points]
         self.tree = STRtree(self.geoms) if self.geoms else None
         self.reach = max((hw for _, _, hw in self.points), default=0.0)
 
     @classmethod
     def of_map(cls, cmap, types, step=2.0):
-        return cls([(w.transform.location.x, w.transform.location.y, w.lane_width / 2)
+        return cls([(w.transform.location.x, w.transform.location.y, w.lane_width / 2, w.transform.location.z)
                     for w in cmap.generate_waypoints(step) if w.lane_type in types])
 
-    def hits(self, poly, margin=0.1):
-        """True when a lane reaches into the polygon by more than `margin` metres."""
+    def _near(self, poly, z, dz):
         if self.tree is None:
-            return False
+            return
         for i in self.tree.query(poly.buffer(self.reach)):
-            x, y, hw = self.points[int(i)]
-            if poly.distance(self.geoms[int(i)]) < hw - margin:
-                return True
-        return False
+            i = int(i)
+            if z is not None and self.zs[i] is not None and abs(self.zs[i] - z) > dz:
+                continue
+            yield self.points[i][2] - poly.distance(self.geoms[i])
+
+    def hits(self, poly, margin=0.1, z=None, dz=None):
+        """True when a lane reaches into the polygon by more than `margin` metres (z: only lanes within dz, default
+        LANE_DZ, of that height)."""
+        return any(d > margin for d in self._near(poly, z, LANE_DZ if dz is None else dz))
+
+    def depth(self, poly, z=None, dz=None):
+        """How far the deepest lane reaches into the polygon (m: its half width less the polygon's distance from
+        its centre line), 0 when none does; z as in hits."""
+        return max(0.0, max(self._near(poly, z, LANE_DZ if dz is None else dz), default=0.0))
+
+
+LANE_DZ = 2.5       # m: a lane further above or below a thing than this is another level (viaduct, deck, tunnel)
 
 
 def rect(cx, cy, length, width, yaw_deg):
