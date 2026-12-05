@@ -43,6 +43,7 @@ astern propulsion (revolutions are ahead only, >= 0).
 """
 import math
 from dataclasses import dataclass, field, replace
+from typing import Optional
 
 import numpy as np
 
@@ -458,9 +459,14 @@ def wind_forces(h, u_rw, v_rw):
 # sqrt(2 S(f) df) and a random phase (Shinozuka's method), gives the gust; along the mean wind only (no lateral
 # gusts, no change of direction). At 10 m/s and 10 m its standard deviation is 0.87 m/s (turbulence intensity 9 %,
 # 7 % at 5 m/s, 11 % at 20 m/s) and the strongest 3-s gust in an hour about 1.25 times the mean, as over the sea.
+# Measured at Hoek van Holland (KNMI station 330, 10 m, 51,408 hours 2021-2026: FX, the hour's highest 3-s gust,
+# over FH, its mean) that factor is 1.38-1.40 from 5 to 15 m/s (1.44-1.50 from the sea, 1.29-1.40 from the land),
+# and NPD's 1.20-1.31 is too calm below 15 m/s (it was fitted to strong winds offshore; 1.34 vs 1.32 at 20 m/s).
+# gust_ti scales the gust to a turbulence intensity, the spectrum's shape kept: 0.134 gives KNMI's 1.40 at 10 m/s.
 GUST_F_HZ = (1.0 / 600.0, 0.5)
 GUST_N = 160                  # sinusoids
 GUST_Z_M = 10.0               # the height the gust is for (Blendermann's coefficients take the wind at 10 m)
+GUST_TI_HOEK_VAN_HOLLAND = 0.134   # KNMI 330's median gust factor 1.40 at 10 m/s (see above)
 
 
 def npd_spectrum(f, u10, z=GUST_Z_M):
@@ -473,13 +479,16 @@ def npd_spectrum(f, u10, z=GUST_Z_M):
 
 
 class Gust:
-    """The gust (m/s about the mean wind) at time t: a seeded sum of sinusoids from npd_spectrum."""
+    """The gust (m/s about the mean wind) at time t: a seeded sum of sinusoids from npd_spectrum; ti: scaled to this
+    turbulence intensity (standard deviation / u10), the spectrum's shape kept; None: NPD's own."""
 
-    def __init__(self, u10, seed=0, n=GUST_N, band=GUST_F_HZ):
+    def __init__(self, u10, seed=0, n=GUST_N, band=GUST_F_HZ, ti=None):
         edges = np.geomspace(band[0], band[1], n + 1)
         self.f = np.sqrt(edges[:-1] * edges[1:])
         self.a = np.sqrt(2.0 * npd_spectrum(self.f, u10) * np.diff(edges))
         self.phase = np.random.default_rng(seed).uniform(0.0, 2.0 * math.pi, n)
+        if ti is not None and self.std > 0.0:
+            self.a = self.a * (float(ti) * u10 / self.std)
 
     def __call__(self, t):
         return float(np.sum(self.a * np.cos(2.0 * math.pi * self.f * t + self.phase)))
@@ -495,8 +504,9 @@ class Environment:
     nautical convention); wind_from_deg: where the wind comes from (the meteorological convention, like Open-Meteo's
     wind_direction_10m); wind_mps at 10 m. Waves: significant height wave_hs (m), peak period wave_tp (s), and where they come from
     (wave_from_deg, like Open-Meteo marine's wave_direction). gusts: the wind's speed varies about wind_mps (taken as
-    the 1-hour mean) after the NPD spectrum (Gust), seeded by gust_seed; in time only, each ship on its own clock
-    (ships a kilometre apart do not feel the same gust anyway)."""
+    the 1-hour mean) after the NPD spectrum (Gust), seeded by gust_seed, scaled to the turbulence intensity gust_ti
+    when given (GUST_TI_HOEK_VAN_HOLLAND: as measured there); in time only, each ship on its own clock (ships a
+    kilometre apart do not feel the same gust anyway)."""
     current_mps: float = 0.0
     current_to_deg: float = 0.0
     wind_mps: float = 0.0
@@ -506,6 +516,7 @@ class Environment:
     wave_from_deg: float = 0.0
     gusts: bool = False
     gust_seed: int = 0
+    gust_ti: Optional[float] = None
     _gust: object = field(default=None, init=False, repr=False, compare=False)
 
     def current_ne(self):
@@ -517,7 +528,7 @@ class Environment:
         if not self.gusts or t is None or self.wind_mps <= 0.0:
             return self.wind_mps
         if self._gust is None:
-            self._gust = Gust(self.wind_mps, self.gust_seed)
+            self._gust = Gust(self.wind_mps, self.gust_seed, ti=self.gust_ti)
         return max(0.0, self.wind_mps + self._gust(t))
 
     def wind_ne(self, t=None):

@@ -124,7 +124,12 @@ What can be added to the MMG model, in order of cost:
   method), along the mean wind only, in time only (each ship on its own clock). Turbulence intensity 7 % at 5 m/s,
   9 % at 10 m/s and 11 % at 20 m/s; the strongest 3-s gust in an hour about 1.25 times the mean. In a 20 m/s beam
   wind the KVLCC2's heading then wanders by a few tenths of a degree about the autopilot's course instead of
-  holding it. Off by default.
+  holding it. Off by default. Checked against KNMI's hourly data for Hoek van Holland (station 330, 10 m, 51,408
+  hours 2021-2026): the hour's highest 3-s gust is 1.38-1.40 times its mean from 5 to 15 m/s (1.44-1.50 with the
+  wind from the sea, 1.29-1.40 from the land), and the NPD spectrum's 1.20-1.31 is too calm there below 15 m/s (it
+  was fitted to strong winds offshore; at 20 m/s 1.34 against 1.32). `gust_ti` scales the gust to a turbulence
+  intensity, the spectrum's shape kept: 0.134 (`GUST_TI_HOEK_VAN_HOLLAND`) gives 1.40 at 5, 10 and 15 m/s. The
+  fleet clip's experiment has gusts on at that intensity (2026-12-05).
 - **Waves, effect on the course** (done 2026-11-27): the mean wave drift in a long-crested JONSWAP sea (peak
   factor 3.3), `Environment(wave_hs, wave_tp, wave_from_deg)` with Open-Meteo marine's conventions. Along the ship:
   the added resistance in regular waves of IMO MEPC.1/Circ.850/Rev.3 (2021, appendix to appendix 2; the SNNM
