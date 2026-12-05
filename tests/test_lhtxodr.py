@@ -97,3 +97,38 @@ def test_lanes_lie_where_the_lefthand_opendrive_has_them(tmp_path, offset, dy):
     two = sorted((pts[0][1] - 50, pts[-1][0] > pts[0][0]) for lid, pts in lanes.items() if pts[0][1] > 25)
     assert [round(y - dy, 2) for y, _ in two] == [-4.25, -1.5, 1.5]          # parking, -1 on the right, 1 left
     assert [fwd for _, fwd in two] == [False, False, True]
+
+
+JUNCTION_ROAD = """<?xml version="1.0"?>
+<OpenDRIVE><header revMajor="1" revMinor="4"/>
+<road name="turn" length="20" id="5" junction="9" rule="LHT"><link/>
+<planView><geometry s="0" x="0" y="0" hdg="0" length="20"><line/></geometry></planView>
+<lanes>{offset}<laneSection s="0">
+<left><lane id="1" type="driving" level="false"><width sOffset="0" a="3.25" b="0.01" c="0" d="0"/></lane></left>
+<center><lane id="0" type="none" level="false"/></center>
+</laneSection></lanes></road>
+<road name="both" length="20" id="6" junction="9" rule="LHT"><link/>
+<planView><geometry s="0" x="0" y="30" hdg="0" length="20"><line/></geometry></planView>
+<lanes><laneOffset s="0" a="0.2" b="0" c="0" d="0"/><laneSection s="0">
+<left><lane id="1" type="driving" level="false"><width sOffset="0" a="3" b="0" c="0" d="0"/></lane></left>
+<center><lane id="0" type="none" level="false"/></center>
+<right><lane id="-1" type="driving" level="false"><width sOffset="0" a="3" b="0" c="0" d="0"/></lane></right>
+</laneSection></lanes></road>
+</OpenDRIVE>
+"""
+
+
+@pytest.mark.parametrize("offset,a0", [("", 0.0), ('<laneOffset s="0" a="0.4" b="0" c="0" d="0"/>', 0.4)])
+def test_a_one_sided_junction_road_keeps_its_ground_when_swapped(tmp_path, offset, a0):
+    # netconvert takes SUMO's junction lanes from the connecting roads without --lefthand's mirror (2026-12-05,
+    # Shibuya: every junction lane a lane's width beside CARLA's): the swapped lane must cover the same ground
+    src, dst = tmp_path / "j.xodr", tmp_path / "s.xodr"
+    src.write_text(JUNCTION_ROAD.format(offset=offset))
+    lhtxodr.swap_sides(src, dst)
+    root = ET.parse(dst).getroot()
+    road = root.find("road[@id='5']/lanes")
+    off = road.find("laneOffset")
+    assert float(off.get("a")) == pytest.approx(a0 + 3.25) and float(off.get("b")) == pytest.approx(0.01)
+    assert [ln.get("id") for ln in road.find("laneSection/right")] == ["-1"]
+    both = root.find("road[@id='6']/lanes/laneOffset")
+    assert float(both.get("a")) == pytest.approx(0.2)                  # lanes on both sides: as it was

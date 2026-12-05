@@ -95,8 +95,8 @@ def test_sumo_net_without_internal_junctions(tmp_path, monkeypatch):
     (tmp_path / "geo.net.xml").write_text('<net version="1.20">')
     mapbuild.sumo_net(tmp_path, smooth=False)
     mapbuild.sumo_net(tmp_path, internal_junctions=True, smooth=False)
-    assert "--netconvert-args=--default.connection.cont-pos 0" in calls[0]
-    assert not any(c.startswith("--netconvert-args") for c in calls[1])
+    assert "--netconvert-args=--default.connection.cont-pos 0 --opendrive.internal-shapes" in calls[0]
+    assert "--netconvert-args=--opendrive.internal-shapes" in calls[1]      # junction lanes: the OpenDRIVE's
     assert config.DEFAULTS["map"]["internal_junctions"] is False
 
 

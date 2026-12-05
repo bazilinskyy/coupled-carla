@@ -12,6 +12,11 @@ turn at about 2-3.5 (Xu et al. 2015, "Establishing style-oriented driver models 
 behaviors", lateral acceleration in turns; AASHTO's design side friction at 20-40 km/h, 0.3-0.4 g, is a ceiling, not
 the norm), so TURN_ACC (--junctions.limit-turn-speed) is passed with the net's other options.
 
+Junction lanes: mapbuild has netconvert take them from the OpenDRIVE's connecting roads (CARLA's lanes, where its
+kerbs are); where netconvert joined those to the roads it cut back with a corner, ease_shape() turns their ends onto
+the roads. Others with a kink (netconvert's own shapes, a 120 deg turn drawn as a straight chord) are redrawn as a
+cubic Bezier that bends like a circular arc (arc_handle).
+
 The OpenDRIVE (CARLA's roads) is not changed; only map.net.xml. tools/junction_check.py-style numbers: README.
 """
 import math
@@ -20,7 +25,8 @@ import tempfile
 from pathlib import Path
 
 VERSION = 2           # of the smoothing (net_source.json "smooth"): a net smoothed before is rebuilt on its next check
-                      # (mapbuild.net_status). 2: junction lanes redrawn as arcs (arc_handle), 2026-12-05
+                      # (mapbuild.net_status). 2 (2026-12-05): junction lanes from the OpenDRIVE (mapbuild.
+                      # JUNCTION_SHAPES, ease_shape), the others redrawn as arcs (arc_handle)
 TURN_ACC = 3.0        # m/s^2: --junctions.limit-turn-speed (netconvert's default 5.5)
 SHIFT_M = 1.6         # sideways more than this (half a lane) within a junction ...
 SHIFT_SLOPE = 0.25    # ... and more than this per metre along it: a sharp lane shift
@@ -36,6 +42,7 @@ NET_ARGS = ["--junctions.limit-turn-speed", f"{TURN_ACC:g}"]       # turnarounds
 KINK_DEG = 8.0        # a junction lane with a corner sharper than this (at its ends or inside) is redrawn
 BEZIER_STEP = 1.0     # m between the points of a redrawn junction lane
 ARC_HANDLES = True    # redrawn junction lanes bend like circular arcs (arc_handle), not with handles of a third
+EASE_M = 6.0          # a junction lane with the OpenDRIVE's shape turns onto its lanes over at most this much
 ARC_HANDLE_MAX = 0.6  # of the chord at most
 JUNCTION_MARGIN_M = 1.0   # a redrawn junction lane stays within the junction's outline and this margin (a 120 deg
                           # turn's curve bulged over the stop line of a road beside it: a bus across a waiting car)
@@ -322,6 +329,46 @@ def round_lane_corners(root):
     return n
 
 
+def _at_length(pts, s):
+    """(point, unit heading, index of the segment it lies on) at arc length s along a polyline."""
+    acc = 0.0
+    for i, (a, b) in enumerate(zip(pts, pts[1:])):
+        L = math.dist(a[:2], b[:2])
+        if L < 1e-9:
+            continue
+        if acc + L >= s or i == len(pts) - 2:
+            u = max(0.0, min(1.0, (s - acc) / L))
+            q = tuple(a[k] + u * (b[k] - a[k]) for k in range(min(len(a), len(b))))
+            return q, ((b[0] - a[0]) / L, (b[1] - a[1]) / L), i
+        acc += L
+    return pts[-1], (1.0, 0.0), len(pts) - 2
+
+
+def ease_shape(pts, d0, d1, ease_m=EASE_M):
+    """A junction lane's own shape (the OpenDRIVE connecting road's: netconvert --opendrive.internal-shapes) with its
+    ends turned onto the lanes before and after it (unit directions d0, d1) over at most ease_m (a cubic Bezier
+    each) and its inner corners rounded: where netconvert cut the roads back for the junction, it joined CARLA's
+    lane to them with short straight pieces and 10-20 deg corners. None when it is too short to ease."""
+    pts = [pts[0]] + [q for a, q in zip(pts, pts[1:]) if math.dist(a[:2], q[:2]) > 0.05]
+    total = polyline_length(pts)
+    if len(pts) < 2 or total < 2.0:
+        return None
+    e = min(ease_m, 0.3 * total)
+    q0, h0, i0 = _at_length(pts, e)
+    q1, h1, i1 = _at_length(pts, total - e)
+    start = bezier(pts[0], d0, q0, h0, step=0.5, handle=arc_handle(d0, h0))
+    end = bezier(q1, h1, pts[-1], d1, step=0.5, handle=arc_handle(h1, d1))
+    middle = pts[i0 + 1:i1 + 1]
+    new = start + [p for p in middle if math.dist(p[:2], q0[:2]) > 0.05 and math.dist(p[:2], q1[:2]) > 0.05] + end
+    return fillet(new, radius=FILLET_R, max_move=0.3, min_deg=KINK_DEG / 2.0, step=0.25)
+
+
+def _kink(pts, h_in, h_out):
+    pts = [pts[0]] + [q for a, q in zip(pts, pts[1:]) if math.dist(a[:2], q[:2]) > 0.05]
+    hs = [h_in] + [_heading(a, b) for a, b in zip(pts, pts[1:])] + [h_out]
+    return max(_angle(a, b) for a, b in zip(hs, hs[1:]))
+
+
 def redraw_junction_lanes(net_path, log=print):
     """Junction (internal) lanes that meet their lanes with a kink get a smooth cubic Bezier shape, a length to
     match and a speed for their tightest bend (TURN_ACC). netconvert draws some of them as straight chords
@@ -333,7 +380,7 @@ def redraw_junction_lanes(net_path, log=print):
     root = tree.getroot()
     rounded = round_lane_corners(root)
     junctions = {j.get("id"): _parse_shape(j.get("shape", "")) for j in root.iter("junction") if j.get("shape")}
-    outside = 0
+    outside = eased = 0
     lanes = {}
     for edge in root.iter("edge"):
         for ln in edge.iter("lane"):
@@ -358,8 +405,13 @@ def redraw_junction_lanes(net_path, log=print):
         poly = junctions.get(via[1:].rsplit("_", 2)[0])
         new = None
         d0, d1 = (math.cos(h_in), math.sin(h_in)), (math.cos(h_out), math.sin(h_out))
+        if c.get("shape"):      # the OpenDRIVE connecting road's own shape (CARLA's lane): kept, its ends eased
+            cand = ease_shape(vs, d0, d1)
+            if cand is not None and _kink(cand, h_in, h_out) <= KINK_DEG:
+                new = cand
+                eased += 1
         arc = arc_handle(d0, d1) if ARC_HANDLES else 1.0 / 3.0
-        for handle in [arc] + [h for h in (1.0 / 3.0, 0.2, 0.1) if h < arc - 1e-6]:
+        for handle in ([] if new else [arc] + [h for h in (1.0 / 3.0, 0.2, 0.1) if h < arc - 1e-6]):
             # a sharp turn's curve bulges: keep it on the junction's area (shorter handles)
             cand = bezier(vs[0], d0, vs[-1], d1, handle=handle)
             if not poly or all(_inside(q, poly, JUNCTION_MARGIN_M) for q in cand):
@@ -370,6 +422,8 @@ def redraw_junction_lanes(net_path, log=print):
             continue
         ln = lanes[via]
         ln.set("shape", _fmt_shape(new))
+        if c.get("shape"):
+            c.set("shape", _fmt_shape(new))      # a later netconvert pass draws the lane from it again
         ln.set("length", f"{max(0.1, polyline_length(new)):.2f}")
         r = min_radius([p[:2] for p in new], window=4.0)
         if r is not None:
@@ -380,7 +434,8 @@ def redraw_junction_lanes(net_path, log=print):
     if n or rounded:
         tree.write(net_path, encoding="UTF-8", xml_declaration=True)
     log(f"lanes: {rounded} with rounded corners; junctions: {n} junction lanes redrawn as smooth curves "
-        f"(kinks over {KINK_DEG:g} deg), {outside} left as they were (a curve would leave the junction's area)")
+        f"(kinks over {KINK_DEG:g} deg; {eased} of them the OpenDRIVE's own shape with eased ends), {outside} left "
+        f"as they were (a curve would leave the junction's area)")
     return n
 
 

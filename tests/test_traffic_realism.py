@@ -569,3 +569,54 @@ def test_redraw_junction_lanes_draws_a_kinked_turn_as_an_arc(tmp_path):
     pts = netsmooth._parse_shape(ln.get("shape"))
     assert all(abs(math.dist(p[:2], (0.0, 10.0)) - 10.0) < 0.1 for p in pts)
     assert float(ln.get("length")) == pytest.approx(10.0 * math.pi / 2, abs=0.2)
+
+
+def _coarse_turn(step_deg=15.0, cut_m=3.0):
+    """CARLA's connecting lane of a 90 deg left turn of radius 10 m from (0, 0) along +x, sampled every step_deg as
+    netconvert imports it (--opendrive.internal-shapes), then a straight piece to where netconvert cut the
+    outgoing road back for the junction (cut_m on)."""
+    pts = [(10.0 * math.sin(math.radians(a)), 10.0 - 10.0 * math.cos(math.radians(a)))
+           for a in [i * step_deg for i in range(int(90 / step_deg) + 1)]]
+    return pts + [(10.0, 10.0 + cut_m)]
+
+
+def test_ease_shape_keeps_carlas_lane_and_smooths_its_corners():
+    pts = _coarse_turn()
+    new = netsmooth.ease_shape(pts, (1.0, 0.0), (0.0, 1.0))
+    assert new[0] == pts[0] and new[-1] == pts[-1]
+    assert netsmooth._kink(new, 0.0, math.pi / 2) <= netsmooth.KINK_DEG < netsmooth._kink(pts, 0.0, math.pi / 2)
+    # on the arc's polygon (its chords lie at most 0.09 m inside the circle) or the straight piece after it
+    for x, y in new:
+        d = abs(math.dist((x, y), (0.0, 10.0)) - 10.0) if y <= 10.0 else abs(x - 10.0)
+        assert d < 0.25, (x, y)
+    assert netsmooth.ease_shape([(0.0, 0.0), (1.0, 0.0)], (1.0, 0.0), (1.0, 0.0)) is None     # too short
+
+
+def test_redraw_keeps_a_junction_lane_drawn_from_the_opendrive(tmp_path):
+    # twin_shibuya, 2026-12-05: netconvert's own junction lane for the taxi's 100 deg left turn ran 1.6 m inside
+    # CARLA's lane; with the OpenDRIVE's shape (connection shape=...) it lies on it, and the redraw must not swap it
+    # for a curve between its ends
+    shape = _coarse_turn()
+    fmt = " ".join(f"{x:.2f},{y:.2f}" for x, y in shape)
+    net = tmp_path / "t.net.xml"
+    net.write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
+<net version="1.20"><location netOffset="0,0"/>
+<edge id=":j_0" function="internal"><lane id=":j_0_0" index="0" speed="13.9" length="18.7" shape="{fmt}"/></edge>
+<edge id="a" from="n0" to="j"><lane id="a_0" index="0" speed="13.9" length="50" shape="-50.00,0.00 0.00,0.00"/></edge>
+<edge id="b" from="j" to="n1"><lane id="b_0" index="0" speed="13.9" length="47" shape="10.00,13.00 10.00,60.00"/>
+</edge>
+<junction id="j" type="priority" x="5" y="5" shape="-5,-5 20,-5 20,20 -5,20"/>
+<connection from="a" to="b" fromLane="0" toLane="0" via=":j_0_0" shape="{fmt}"/>
+<connection from=":j_0" to="b" fromLane="0" toLane="0"/>
+</net>
+""")
+    assert netsmooth.redraw_junction_lanes(net, log=lambda *a: None) == 1
+    import xml.etree.ElementTree as ET
+    root = ET.parse(net).getroot()
+    ln = [e for e in root.iter("lane") if e.get("id") == ":j_0_0"][0]
+    pts = netsmooth._parse_shape(ln.get("shape"))
+    mid = [p for p in pts if 3.0 < p[0] < 9.0]
+    assert mid and all(abs(math.dist(p[:2], (0.0, 10.0)) - 10.0) < 0.25 for p in mid)
+    conn = [c for c in root.iter("connection") if c.get("via") == ":j_0_0"][0]
+    assert conn.get("shape") == ln.get("shape")                     # netconvert's later passes keep it
+    assert float(ln.get("length")) == pytest.approx(10.0 * math.pi / 2 + 3.0, abs=0.3)

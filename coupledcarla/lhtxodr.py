@@ -37,6 +37,8 @@ def swap_sides(src, dst):
             road.set("rule", "RHT")
         lanes = road.find("lanes")
         if lanes is not None:     # laneOffset kept: netconvert lays the lanes out from the offset line either way
+            if road.get("junction", "-1") != "-1":
+                _keep_in_place(lanes)
             for sec in lanes.findall("laneSection"):
                 left, center, right = sec.find("left"), sec.find("center"), sec.find("right")
                 for side in (left, right):
@@ -85,6 +87,37 @@ def swap_sides(src, dst):
             ll.set("to", _neg(ll.get("to")))
     tree.write(dst, encoding="UTF-8", xml_declaration=True)
     return n
+
+
+def _keep_in_place(lanes):
+    """A junction's connecting road with lanes on one side only: its laneOffset moved by their width, so that after
+    the swap they cover the same ground (their old side's lanes, now on the other side of the offset line). netconvert
+    takes SUMO's junction lanes from these roads (--opendrive.internal-shapes, mapbuild.JUNCTION_SHAPES) without
+    the --lefthand mirror that puts the swapped lanes of other roads back: without this every junction lane of a
+    left-hand net lay a lane's width beside CARLA's (2026-12-05, Shibuya)."""
+    secs = lanes.findall("laneSection")
+    offs = lanes.findall("laneOffset")
+    if len(secs) != 1 or len(offs) > 1 or float(secs[0].get("s", 0)) != 0.0 or \
+            (offs and float(offs[0].get("s", 0)) != 0.0):
+        return False
+    sides = [sd for sd in (secs[0].find("left"), secs[0].find("right")) if sd is not None and sd.findall("lane")]
+    if len(sides) != 1:
+        return False
+    total = [0.0, 0.0, 0.0, 0.0]
+    for lane in sides[0].findall("lane"):
+        ws = lane.findall("width")
+        if len(ws) > 1 or (ws and float(ws[0].get("sOffset", 0)) != 0.0):
+            return False
+        for i, k in enumerate("abcd"):
+            total[i] += float(ws[0].get(k, 0)) if ws else 0.0
+    sign = 1.0 if sides[0].tag == "left" else -1.0
+    if not offs:
+        off = ET.Element("laneOffset", {"s": "0", "a": "0", "b": "0", "c": "0", "d": "0"})
+        lanes.insert(0, off)
+        offs = [off]
+    for i, k in enumerate("abcd"):
+        offs[0].set(k, repr(float(offs[0].get(k, 0)) + sign * total[i]))
+    return True
 
 
 _ORIG = re.compile(r'(<param key="origId" value=")([^"]*)(")')

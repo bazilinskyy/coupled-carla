@@ -380,6 +380,11 @@ def scenery_for_server(cfg, out, server_major, log=log):
 # junctions.py, tools/junction_check.py). map.internal_junctions: true keeps them. The OpenDRIVE (CARLA's roads), the
 # normal lanes and the signal programs are the same either way.
 NO_INTERNAL_JUNCTIONS = ["--default.connection.cont-pos", "0"]
+# SUMO's junction lanes along the OpenDRIVE's connecting roads, where CARLA's lanes and kerbs are. netconvert's own
+# junction shapes ran inside them in sharp turns (2026-12-05: twin_shibuya's 100 deg left turn 1.6 m inside CARLA's
+# lane, so even a car on SUMO's lane had its side 1.1 m over the corner pavement; on the TU/e and Eindhoven twins
+# a third fewer junction lanes put a car's side over CARLA's lane edge with them)
+JUNCTION_SHAPES = ["--opendrive.internal-shapes"]
 
 
 NET_STAMP = "net_source.json"      # what map.net.xml was built from (net_status, ensure_net)
@@ -553,7 +558,7 @@ def sumo_net(out, guess_tls=True, internal_junctions=False, smooth=True, drop_ut
     """OpenDRIVE -> map.net.xml with CARLA's road ids, by the vendored netconvert_carla.py (CARLA 1.0 does not ship
     it). The SUMO net never gets the sidewalks (see config.py); bus-only lanes (OpenDRIVE "restricted") are open to
     buses, taxis and emergency vehicles (bridge/util/data/*.typ.xml). No internal junctions unless internal_junctions
-    (NO_INTERNAL_JUNCTIONS).
+    (NO_INTERNAL_JUNCTIONS). Junction lanes follow the OpenDRIVE's connecting roads (JUNCTION_SHAPES).
 
     Left-hand maps keep geo.net.xml as SUMO's net instead: netconvert reads OpenDRIVE as right-hand traffic, and the
     net it re-made from a left-hand map's OpenDRIVE fell apart (Auckland: the largest strongly connected part had
@@ -587,8 +592,7 @@ def sumo_net(out, guess_tls=True, internal_junctions=False, smooth=True, drop_ut
                                str(out / "map.xodr"), "--output", str(out / "map.net.xml"),
                                *(["--guess-tls"] if guess_tls else []), "--no-sidewalks",
                                *(["--lefthand"] if lht else []),
-                               *([f"--netconvert-args={' '.join(a for a in extra if a != '--lefthand')}"]
-                                 if [a for a in extra if a != '--lefthand'] else [])])
+                               f"--netconvert-args={' '.join(a for a in extra + JUNCTION_SHAPES if a != '--lefthand')}"])
         log("OpenDRIVE -> CARLA-consistent SUMO net" + ("" if internal_junctions else " (no internal junctions)"))
     tracks = None
     if cycle_tracks:   # the real cycle tracks beside the roads, for bikes only (cycletracks.py)
