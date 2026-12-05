@@ -1006,6 +1006,50 @@ def test_a_walker_leaving_the_lod_is_stood_on_the_ground_first():
     assert queued == [("physics", 5, True)]
 
 
+def test_a_walker_moved_in_the_lod_keeps_to_the_surface_under_it():
+    # twin_shibuya 2026-12-05: walked at a constant offset from the nearest lane's height, a walker sank 0.6 m under
+    # the pavement; leaving the LOD in view it was stood up on it in one tick (QA "jump", 0.34 m). Moved in the LOD
+    # it finds the surface under it every LOD_FLOOR_S, while nobody sees it
+    from coupledcarla import scramble as S
+    ns = types.SimpleNamespace
+    queued = []
+
+    class Cmd:
+        @staticmethod
+        def SetSimulatePhysics(i, on):
+            return ("physics", i, on)
+
+        @staticmethod
+        def ApplyTransform(i, tf):
+            return ("tf", i, tf.location.x, tf.location.y, tf.location.z)
+
+    fake = ns(command=Cmd, WalkerControl=lambda **k: ("ctl", k),
+              Transform=lambda location, rotation: ns(location=location, rotation=rotation),
+              Location=lambda **k: ns(**k), Rotation=lambda **k: ns(**k))
+    actor = ns(id=5, get_location=lambda: ns(x=0.0, y=0.0, z=16.95))
+    rays = []
+
+    def cast_ray(a, b):
+        rays.append(a.x)
+        return [ns(location=ns(z=16.09 if a.x < 2.0 else 16.25), label="CityObjectLabel.Sidewalks")]
+    cc = S.CrossingCrowd.__new__(S.CrossingCrowd)
+    cc.carla, cc.world, cc.lod, cc._lod, cc._lod_since = fake, ns(cast_ray=cast_ray), True, {0: 0.25}, {}
+    cc.send, cc.queue = (lambda a, c: None), queued.append
+    cc._ground = lambda x, y: 16.7 - 0.2 * x                    # the nearest lane falls away (a road below)
+    cc._unseen = lambda x, y: True
+    walk = ("walk", (1.0, 0.0), 1.25)
+    zs, x, t = [], 0.0, 0.0
+    for _ in range(40):
+        assert cc._far(0, actor, walk, (x, 0.0), [(500.0, 0.0, 0.0)], t, 0.08)
+        tf = [q for q in queued if q[0] == "tf"][-1]
+        x, t = tf[2], t + 0.08
+        zs.append((tf[2], tf[4]))
+    feet = [(px, pz - S.WALKER_HALF_M) for px, pz in zs]
+    assert all(abs(f - (16.09 if px < 2.0 else 16.25)) < 0.3 for px, f in feet[8:])   # near the surface ...
+    assert abs(feet[-1][1] - 16.25 - 0.02) < 0.15                                       # ... not 0.6 m under it
+    assert 3 <= len(rays) <= 10                                                          # every LOD_FLOOR_S only
+
+
 def _group_model():
     site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
     friend = {"kind": "group", "speed": 1.3, "run": 2.2, "react": 0.7}

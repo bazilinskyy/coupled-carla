@@ -120,6 +120,8 @@ LOD_M = 60.0
 LOD_HOLD_S = 1.0
 FLOOR_UP_M, FLOOR_DOWN_M = 2.0, 3.0  # leaving the LOD a walker is stood on the ground found this far above and below it
 FLOOR_TOL_M = 0.1            # ... when it is more than this off it
+LOD_FLOOR_S = 0.5            # a walker moved in the LOD finds the surface under it this often (unseen, so a height
+                             # change does not show; leaving the LOD it is then on it already)
 REJOIN_M = 12.0              # a group member this far from its leader's side (left behind: the leader was moved
                              # while it walked without physics) rejoins it at once where nobody sees either spot
 DEAD_RETIP_S = 3.0           # a walker that tips over again this soon after being stood up, twice, is dead: replaced
@@ -1736,28 +1738,48 @@ class CrossingCrowd:
         x, y = p[0] + dx * sp * dt, p[1] + dy * sp * dt
         z_off = self._lod[i]
         z = self._ground(x, y) + z_off if z_off is not None else a.get_location().z
+        floor_t = self.__dict__.setdefault("_lod_floor_t", {})
+        if t - floor_t.get(i, -1e9) >= LOD_FLOOR_S:
+            # the nearest lane's height (ground) is not the pavement's: walked on at a constant offset from it, a
+            # walker sank 0.6 m under Shibuya's pavement (2026-12-05); kept on the surface while nobody sees it
+            floor_t[i] = t
+            f = self._floor(x, y, z)
+            if f is not None:
+                z = f + WALKER_HALF_M + 0.02
+                if self._ground is not None:
+                    self._lod[i] = z - self._ground(x, y)
         self._transform(a, carla.Transform(carla.Location(x=x, y=y, z=z),
                                            carla.Rotation(yaw=math.degrees(math.atan2(dy, dx)))))
         return True
 
-    def _on_floor(self, a, p):
-        """The walker's transform with its feet on the surface under it (a vertical ray, geo.pick_ground near its
-        feet), or None when that is within FLOOR_TOL_M of where it is or no ground is found."""
-        if p is None or getattr(self, "world", None) is None:
+    def _floor(self, x, y, z):
+        """The height of the surface under a walker whose centre is at (x, y, z): a vertical ray, geo.pick_ground
+        near its feet; None without a world or ground."""
+        if getattr(self, "world", None) is None:
             return None
         from .geo import hit_label, pick_ground
         carla = self.carla
         try:
-            tf = a.get_transform()
-            z = tf.location.z
-            hits = self.world.cast_ray(carla.Location(x=p[0], y=p[1], z=z + FLOOR_UP_M),
-                                       carla.Location(x=p[0], y=p[1], z=z - FLOOR_DOWN_M))
+            hits = self.world.cast_ray(carla.Location(x=x, y=y, z=z + FLOOR_UP_M),
+                                       carla.Location(x=x, y=y, z=z - FLOOR_DOWN_M))
         except (AttributeError, RuntimeError):
             return None
-        floor = pick_ground([(h.location.z, hit_label(h)) for h in hits or ()], z - WALKER_HALF_M)
+        return pick_ground([(h.location.z, hit_label(h)) for h in hits or ()], z - WALKER_HALF_M)
+
+    def _on_floor(self, a, p):
+        """The walker's transform with its feet on the surface under it (_floor), or None when that is within
+        FLOOR_TOL_M of where it is or no ground is found."""
+        if p is None or getattr(self, "world", None) is None:
+            return None
+        try:
+            tf = a.get_transform()
+        except (AttributeError, RuntimeError):
+            return None
+        z = tf.location.z
+        floor = self._floor(p[0], p[1], z)
         if floor is None or abs(floor + WALKER_HALF_M - z) < FLOOR_TOL_M:
             return None
-        return carla.Transform(carla.Location(x=p[0], y=p[1], z=floor + WALKER_HALF_M + 0.02), tf.rotation)
+        return self.carla.Transform(self.carla.Location(x=p[0], y=p[1], z=floor + WALKER_HALF_M + 0.02), tf.rotation)
 
     def _command(self, cmd, direct):
         if self.queue is not None:
