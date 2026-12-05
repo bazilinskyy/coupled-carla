@@ -184,7 +184,7 @@ def test_port_objects_are_placed_on_the_water_and_the_ground(tmp_path):
     n = scenery.place_port_objects(tile, pl, Cat(), 1.1, -2.0, (-900, -900, 900, 900), log=lambda *a: None)
     assert n == {"buoy": 1, "tank": 1, "crane": 1, "stack_no_mesh": 1, "light": 1}
     got = {it[1]: it for it in pl.items}
-    assert all(it[0] == "harbour" and it[7] == "pivot" for it in pl.items)
+    assert all(it[0] == ("harbour_near" if "Buoy" in it[1] else "harbour") and it[7] == "pivot" for it in pl.items)
     assert got["SM_CCPort_Buoy_Can_Red"][6] == pytest.approx(1.1)              # on the water
     assert got["SM_CCPort_Tank_y100_z30"][6] == pytest.approx(6.0)             # 4 m NAP, base -2
     assert got["SM_CCPort_Tank_y100_z30"][5] == 40.0
@@ -205,3 +205,44 @@ def test_rock_flank_lines_both_sides():
     xs = sorted(x for x, y in pts if y > 0)
     assert xs[0] == pytest.approx(-50) and xs[-1] == pytest.approx(50)
     assert max(b - a for a, b in zip(xs, xs[1:])) <= pt.ROCK_STEP * 4.0 + 1e-9
+
+
+def test_rocks_and_buoys_stream_by_cell_and_the_dams_stay(monkeypatch, tmp_path):
+    """Kind harbour stays loaded all trial (dams, tanks: seen from afar); harbour_near (rocks, buoys) comes and goes
+    with the cells near the focus points, as the street things do."""
+    import sys
+    import types
+    from types import SimpleNamespace
+
+    from coupledcarla import scenery
+    m = types.ModuleType("carla")
+    m.Location = lambda x=0.0, y=0.0, z=0.0: SimpleNamespace(x=x, y=y, z=z)
+    m.Rotation = lambda pitch=0.0, yaw=0.0, roll=0.0: SimpleNamespace(pitch=pitch, yaw=yaw, roll=roll)
+    m.Transform = lambda loc, rot: SimpleNamespace(location=loc, rotation=rot)
+    m.command = SimpleNamespace(SpawnActor=lambda bp, tf: SimpleNamespace(tf=tf),
+                                DestroyActor=lambda a: SimpleNamespace(actor=a))
+    monkeypatch.setitem(sys.modules, "carla", m)
+
+    class Client:
+        spawned, destroyed = [], 0
+
+        def apply_batch_sync(self, cmds, _due=False):
+            if cmds and hasattr(cmds[0], "tf"):
+                self.spawned += [(c.tf.location.x, c.tf.location.y) for c in cmds]
+            return [SimpleNamespace(actor_id=len(self.spawned) * 100 + i + 1, error="") for i in range(len(cmds))]
+
+        def apply_batch(self, cmds):
+            self.destroyed += len(cmds)
+
+    world = SimpleNamespace(get_blueprint_library=lambda: SimpleNamespace(
+        find=lambda k: SimpleNamespace(set_attribute=lambda *a: None)))
+    data = {"meshes": ["/Game/Cube.Cube", "/Game/Rock.Rock"], "cell_m": 100.0,
+            "items": [[0, 2000.0, 0.0, 1.0, 0.0, 1.0, "harbour"], [1, 2000.0, 10.0, 1.0, 0.0, 1.0, "harbour_near"],
+                      [1, 20.0, 10.0, 1.0, 0.0, 1.0, "harbour_near"]]}
+    client = Client()
+    sc = scenery.Scenery(client, world, tmp_path, {"radius_m": 100.0}, lambda m: None, data=data)
+    assert client.spawned == [(2000.0, 0.0)]                           # the dam at once, no rock yet
+    sc.update([SimpleNamespace(x=0.0, y=0.0)])
+    assert (20.0, 10.0) in client.spawned and (2000.0, 10.0) not in client.spawned
+    sc.update([SimpleNamespace(x=-5000.0, y=0.0)])                    # far away: the rock goes, the dam stays
+    assert client.destroyed == 1 and len(sc.loaded[("always",)]) == 1

@@ -274,14 +274,16 @@ Rubble flanks (2026-12-04): breakwaters and groynes get CARLA's own rocks (SM_Ro
 `meshes_1.0.json` with `tools/mesh_catalog.py`'s new rock group) along both sides, a third of a rock outside the edge,
 1.3 rock heights apart, each rock 1.6 times the crest's height over the water (2.5-8 m), sunk to 45 % of its height,
 turned and sized at random (seeded by place): from the water up to the crest like a rubble mound, the cubes as its
-core. Hoek van Holland: 6048 rocks (10062 at 0.8 heights apart and from 1.5 m).
+core. Hoek van Holland: 6048 rocks (10062 at 0.8 heights apart and from 1.5 m). Since 2026-12-05 the rocks (and the
+buoys) are kind "harbour_near": they load by cell within the scenery's radius_m of the cameras and participants, not
+all trial (`scenery.HARBOUR_NEAR`); a scenery.json built before keeps them loaded until it is rebuilt.
 
 Port objects in the map (2026-12-04): `tools/port_mesh.py`'s meshes are imported as `/Game/CoupledCarla/Port`
 (`tools/ue_port_assets.py`, the ships' import and material helpers; lin5080, copied to win5090) and measured into the
 catalogue. CARLA scales a prop by one factor only, so each stretched placement (a tank's height to its diameter, a
 light tower's height to its width, a crane's height to its span) gets a variant of its mesh with that stretch built in,
 in steps of 7 % (125 meshes from 34). `scenery.place_port_objects` puts them in within the port tile's reach, kind
-"harbour" (loaded all trial): buoys on the water, tanks on their catalogue ground height, cranes, container stacks and
+"harbour" (loaded all trial; the buoys "harbour_near", streamed by cell like the rocks): buoys on the water, tanks on their catalogue ground height, cranes, container stacks and
 light towers on AHN's ground (else a quay 3 m over the water), lights at their heights; compass bearings turned into
 the map's frame. Hoek van Holland: 22 buoys, 598 tanks (Europoort), 64 cranes, 69 stack segments, 39 light parts.
 
