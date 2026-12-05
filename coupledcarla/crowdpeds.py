@@ -1456,7 +1456,7 @@ class CrowdSim:
         if self.decider is not None:
             self.decider.close()
         up = self.uprighted + (getattr(self.crossings, "uprighted", 0) if self.crossings is not None else 0)
-        dead = sum(1 for st in self.state if (st.get("upr") or (0, 0))[1] >= 2) + \
+        dead = sum(1 for st in self.state if st.get("dead")) + \
             (getattr(self.crossings, "replaced", 0) if self.crossings is not None else 0)
         if up or dead:
             self.log(f"crowd: walkers stood up again {up} times after tipping over (crowdpeds.upright); {dead} killed "
@@ -1539,6 +1539,14 @@ class CrowdSim:
         st["heading"], st["cmd"] = (dx / d, dy / d), speed
         send(actor, carla.WalkerControl(direction=carla.Vector3D(dx / d, dy / d, 0.0), speed=speed))
 
+    def _dead(self, k, actor, st):
+        """Walker k was killed by a vehicle: it goes once nobody sees it go. Logged once, not on every tick it waits
+        (a dead walker in a camera's view logged 2,644 crowd_dead lines in one replay trial, 2026-12-04)."""
+        if not st.get("dead"):
+            st["dead"] = True
+            self.events.append(("crowd_dead", f"{actor.id} {st['tag']} killed by a vehicle: removed once unseen"))
+        self.remove(k, "dead")
+
     def step(self, t):
         carla = self.carla
         send = self.send or (lambda actor, ctl: actor.apply_control(ctl))
@@ -1548,10 +1556,7 @@ class CrowdSim:
                 continue
             try:
                 if getattr(actor, "id", None) in self.dead_ids:   # killed by a vehicle (its death animation): it goes
-                    if st.get("upr", (0, 0))[1] < 2:                # once nobody sees it go (remove waits for that)
-                        self.events.append(("crowd_dead", f"{actor.id} {st['tag']} killed by a vehicle: removed"))
-                    st["upr"] = (t, 2)
-                    self.remove(k, "dead")
+                    self._dead(k, actor, st)                        # once nobody sees it go (remove waits for that)
                     continue
                 get_tf = getattr(actor, "get_transform", None)
                 fix = upright(get_tf(), self._z, k) if get_tf is not None else None
@@ -1560,8 +1565,7 @@ class CrowdSim:
                     n_re = n_re + 1 if last is not None and t - last < DEAD_RETIP_S else 0
                     st["upr"] = (t, n_re)
                     if n_re >= 2:                # it does not stay up: killed by a vehicle; it goes once unseen
-                        self.events.append(("crowd_dead", f"{actor.id} {st['tag']} killed by a vehicle: removed"))
-                        self.remove(k, "dead")
+                        self._dead(k, actor, st)
                         continue
                     actor.set_transform(carla.Transform(carla.Location(x=fix[0], y=fix[1], z=fix[2]),
                                                         carla.Rotation(yaw=fix[3])))
