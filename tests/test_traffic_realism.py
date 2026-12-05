@@ -519,6 +519,60 @@ def test_the_participant_does_not_cut_a_sharp_turn(side, radius, deg, aim):
     assert alat < clipcheck.LAT_ACC
 
 
+def _tight_turn(keep, slow, radius=3.6, deg=101.0, v_slow=0.4, length=5.35, width=2.0, lane_w=3.5):
+    """SUMO's chord body (front bumper on the lane line) at 4 m/s through a left turn of `deg` bending at `radius` m,
+    braking to v_slow over the share `slow` of the arc, and the participant after it (keep: its keep_m hold).
+    Returns (deepest body corner beyond the lane's edges: SUMO's, the participant's; its peak lateral acceleration
+    over 2 m/s)."""
+    step = 0.05
+    pts = [(-30.0 + i * step, 0.0) for i in range(int(30 / step))]
+    arc = radius * math.radians(deg)
+    for i in range(int(arc / step) + 1):
+        a = i * step / radius
+        pts.append((radius * math.sin(a), radius - radius * math.cos(a)))
+    a, (ex, ey) = math.radians(deg), pts[-1]
+    pts += [(ex + math.cos(a) * i * step, ey + math.sin(a) * i * step) for i in range(1, int(30 / step))]
+
+    def at(s):
+        i = max(0, min(int(s / step), len(pts) - 2))
+        u = (s - i * step) / step
+        return pts[i][0] + u * (pts[i + 1][0] - pts[i][0]), pts[i][1] + u * (pts[i + 1][1] - pts[i][1])
+
+    def beyond(x, y, h):
+        c, sn = math.cos(h), math.sin(h)
+        return max(min(math.hypot(x + da * c - db * sn - q[0], y + da * sn + db * c - q[1]) for q in pts[::4])
+                   - lane_w / 2 for da in (-length / 2, length / 2) for db in (-width / 2, width / 2))
+    sm = animate.PathSmoother.participant()
+    if not keep:
+        sm.keep_m = None
+    s, dt, v, t, sumo_out, part_out, series = 8.0, 0.02, 4.0, 0.0, 0.0, 0.0, []
+    while s < len(pts) * step - 8.0:
+        target = v_slow if slow[0] < (s - 30.0) / arc < slow[1] else 4.0
+        v = max(target, v - 3.0 * dt) if target < v else min(target, v + 1.5 * dt)
+        f, b = at(s), at(s - length)
+        h = math.atan2(f[1] - b[1], f[0] - b[0])
+        cx, cy = f[0] - 0.5 * length * math.cos(h), f[1] - 0.5 * length * math.sin(h)
+        ox, oy, oh, _, _ = sm.step((cx, cy, math.degrees(h)), v, length, dt)
+        if -10.0 < cx < 20.0:
+            sumo_out = max(sumo_out, beyond(cx, cy, h))
+            part_out = max(part_out, beyond(ox, oy, math.radians(oh)))
+        series.append((t, ox, oy, oh))
+        s, t = s + v * dt, t + dt
+    return sumo_out, part_out, max((d[1] for d in clipcheck.dynamics(series) if d[3] > 2.0), default=0.0)
+
+
+@pytest.mark.parametrize("slow", [(0.35, 0.65), (0.2, 0.5), (0.5, 0.8)])
+def test_the_participant_keeps_to_sumos_body_in_a_turn_tighter_than_it_turns(slow):
+    # twin_shibuya, 2026-12-05: a junction lane (:1493_0_0, a 101 deg left turn) bends at 3.6 m, CARLA's lane as
+    # tight; SUMO's body stays inside it, but the taxi, its curvature changing at a hand's pace, swung 0.7 m wide and,
+    # steering back, put its front left corner 0.6 m over the kerb on the other side (QA blocked the clip)
+    sumo_out, part_out, alat = _tight_turn(True, slow)
+    assert sumo_out == 0.0
+    assert part_out < clipcheck.KERB_M, part_out
+    assert alat < clipcheck.LAT_ACC
+    assert _tight_turn(False, slow)[1] > clipcheck.KERB_M          # what it did without the hold
+
+
 def test_the_participant_rail_starts_again_after_a_sumo_teleport():
     sm = animate.PathSmoother.participant()
     x = 0.0

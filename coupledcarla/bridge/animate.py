@@ -124,13 +124,26 @@ GLIDE_YAW_ACC = 1.0  # rad/s^2: how fast a participant's car's yaw rate changes 
 SLIDE_S = 0.5        # a sideways glide carried on past SLOW_MPS dies away over about this long
 # a participant's car on the SUMO driver (the camera's subject): gentler, and may fall further behind SUMO's path
 PARTICIPANT = {"a_lat": 3.0, "a_lat_hard": 3.5, "hard_m": 3.0, "snap_m": 8.0, "k_rate": 0.08, "lag_s": 0.3,
-               "participant_mode": True, "long_s": 1.0, "glide_lat": 0.15, "rail": True, "preview_s": 0.6}
+               "participant_mode": True, "long_s": 1.0, "glide_lat": 0.15, "rail": True, "preview_s": 0.6,
+               "keep_m": 0.6}
 RAIL_PREVIEW_S = 0.6    # the rail's curvature is looked up this far ahead of the rear axle
 RAIL_M = 3.0            # its offset and heading error die away over about this distance
 RAIL_WINDOW_M = 1.0     # curvature over this much of the path
 RAIL_KEEP_M = 40.0      # path kept behind SUMO's body
 RAIL_FB_RATE = 0.15     # 1/m per s: the correction changes the curvature at most this fast
 RAIL_NEAR_M = 2.5       # farther from the path than this: steer at SUMO's path ahead as before (pure pursuit)
+# The participant's body keeps within keep_m (sideways, any corner) of the SUMO body it trails: SUMO's own pose,
+# nearest of its last KEEP_BACK_M of path. SUMO puts its body inside the lanes; the smoothed car, with its curvature
+# changing at a hand's pace, swung 0.7 m wide out of a junction lane tighter than it can turn (twin_shibuya
+# :1493_0_0, a 101 deg left turn bending at 3.6 m, CARLA's lane as tight) and, steering back, 0.6 m over the kerb
+# on the other side (2026-12-05). Held at that edge instead, it follows the turn as SUMO's body does.
+KEEP_BACK_M = 15.0      # SUMO poses kept behind its body for keep_m
+KEEP_TURNED_DEG = 45.0  # a SUMO pose turned further than this from the smoothed body (its angle flipping at walking
+                        # pace) is not held to
+KEEP_LAT_ACC = 3.5       # m/s^2: the hold turns the body no faster than this lateral acceleration allows (with
+                         # its own turn) ...
+KEEP_SLIDE_MPS = 0.2     # ... and moves it sideways at most this fast: where SUMO's path is no path a car drives
+                         # (a lane that jumps sideways at speed) the smoothing wins, as before
 REAR_AXLE = 0.3      # rear axle behind the centre as a share of the length (cars, bikes); buses REAR_AXLE_LONG
 REAR_AXLE_LONG = 0.25
 
@@ -189,8 +202,10 @@ class PathSmoother:
 
     def __init__(self, a_lat=A_LAT, a_lat_hard=A_LAT_HARD, lag_s=LAG_S, k_rate=K_RATE, hard_m=HARD_M,
                  snap_m=SNAP_M, participant_mode=False, long_s=LONG_S, glide_lat=GLIDE_LAT_MPS, rail=False,
-                 preview_s=RAIL_PREVIEW_S, rail_m=RAIL_M, fb_rate=None):
+                 preview_s=RAIL_PREVIEW_S, rail_m=RAIL_M, fb_rate=None, keep_m=None):
         self.a_lat, self.a_lat_hard, self.lag_s, self.k_rate = a_lat, a_lat_hard, lag_s, k_rate
+        self.keep_m = keep_m
+        self._bodies = []            # keep_m: SUMO's body poses [(x, y, heading rad, metres)], newest last
         self.glide_lat = glide_lat
         self.long_s = long_s
         self.rail, self.preview_s, self.rail_m = rail, preview_s, rail_m
@@ -254,6 +269,8 @@ class PathSmoother:
         # front drags behind it (Trailer) as the pose to follow
         h0 = math.radians(target[2])
         front = (target[0] + 0.5 * length * math.cos(h0), target[1] + 0.5 * length * math.sin(h0))
+        if self.keep_m is not None:
+            self._note_body(target[0], target[1], h0)
         if self.trailer is None:
             self.trailer = Trailer()
         if self.rail:
@@ -303,6 +320,7 @@ class PathSmoother:
                 self.k = 0.0
             self.h += dh
             self.vs = v
+            dh += self._keep(ro, length, width, v, dh / dt if dt > 0 else 0.0, dt)
             cx, cy = self.x + ro * math.cos(self.h), self.y + ro * math.sin(self.h)
             return cx, cy, wrap_deg(math.degrees(self.h)), math.degrees(dh / dt) if dt > 0 else 0.0, v
         if max(off, behind, -behind - lag - 1.0) > self.snap_m or turned > TURNED_DEG:
@@ -358,8 +376,65 @@ class PathSmoother:
                 self._slide = 0.0
             self.x -= self._slide * math.sin(self.h) * dt
             self.y += self._slide * math.cos(self.h) * dt
+        held = self._keep(ro, length, width, vs, wz, dt)
+        if held and dt > 0:
+            wz += held / dt
         cx, cy = self.x + ro * math.cos(self.h), self.y + ro * math.sin(self.h)
         return cx, cy, wrap_deg(math.degrees(self.h)), math.degrees(wz), vs
+
+    # -- keep_m: the participant's body stays near SUMO's -------------------------------------------------------------
+
+    def _note_body(self, x, y, h):
+        """Notes SUMO's body pose (centre, heading rad); a jump (a teleport, a lane change in one SUMO step) starts
+        the list again."""
+        bs = self._bodies
+        if bs:
+            lx, ly, lh, ls = bs[-1]
+            mx, my = x - lx, y - ly
+            d = math.hypot(mx, my)
+            if d > TRAILER_JUMP_M or abs(-mx * math.sin(lh) + my * math.cos(lh)) > TRAILER_HOP_M:
+                bs.clear()
+            elif d < 1e-3 and abs(wrap_deg(math.degrees(h - lh))) < 0.05:
+                return
+        bs.append((x, y, h, bs[-1][3] + math.hypot(x - bs[-1][0], y - bs[-1][1]) if bs else 0.0))
+        while len(bs) > 2 and bs[-1][3] - bs[1][3] > KEEP_BACK_M:
+            bs.pop(0)
+
+    def _keep(self, ro, length, width, v=0.0, wz=0.0, dt=0.0):
+        """Holds the smoothed body (rear axle state) within keep_m sideways of the nearest SUMO body: the offset
+        and the heading difference are scaled down together until its outermost corner is keep_m outside SUMO's
+        body, within KEEP_LAT_ACC (v m/s, its own yaw rate wz rad/s) and KEEP_SLIDE_MPS over dt. Returns the heading
+        change (rad) it made."""
+        if self.keep_m is None or not self._bodies or self.x is None:
+            return 0.0
+        h = self.h
+        cx, cy = self.x + ro * math.cos(h), self.y + ro * math.sin(h)
+        rx, ry, rh, _ = min(self._bodies, key=lambda b: (b[0] - cx) ** 2 + (b[1] - cy) ** 2)
+        d = math.atan2(math.sin(h - rh), math.cos(h - rh))
+        if abs(math.degrees(d)) > KEEP_TURNED_DEG:
+            return 0.0
+        c, sn = math.cos(rh), math.sin(rh)
+        u, w = (cx - rx) * c + (cy - ry) * sn, -(cx - rx) * sn + (cy - ry) * c
+        hw, hl = 0.5 * width, 0.5 * length
+        lim = hw + self.keep_m
+        if abs(w) + hl * abs(math.sin(d)) + hw * math.cos(d) <= lim + 1e-9:
+            return 0.0
+        f = 1.0
+        for _ in range(4):          # the corner's reach: |w| + hl |sin d| + hw cos d, with d and w scaled by f
+            d2 = math.asin(max(-1.0, min(1.0, f * math.sin(d))))
+            f = max(0.0, min(1.0, (lim - hw * math.cos(d2)) / max(1e-9, abs(w) + hl * abs(math.sin(d)))))
+        d2 = math.asin(max(-1.0, min(1.0, f * math.sin(d))))
+        w2 = f * w
+        if dt > 0:
+            # only as much of the hold as a car can do: g of the way there (the bound's own path is not checked)
+            rate = KEEP_LAT_ACC / max(v, 1.0)
+            room = max(0.0, rate - wz) if d2 > d else max(0.0, rate + wz)
+            g = min(1.0, room * dt / max(1e-9, abs(d2 - d)), KEEP_SLIDE_MPS * dt / max(1e-9, abs(w2 - w)))
+            d2, w2 = d + g * (d2 - d), w + g * (w2 - w)
+        self.h = rh + d2
+        ncx, ncy = rx + u * c - w2 * sn, ry + u * sn + w2 * c
+        self.x, self.y = ncx - ro * math.cos(self.h), ncy - ro * math.sin(self.h)
+        return math.atan2(math.sin(self.h - h), math.cos(self.h - h))
 
     # -- rail: the participant drives along the path SUMO's body took -----------------------------------------------
     # Steered by pure pursuit at a point on SUMO's path 7-9 m ahead of its rear axle, with a slow steering rate, the
