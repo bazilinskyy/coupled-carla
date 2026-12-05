@@ -31,6 +31,7 @@ from pyproj import Transformer
 UA = "coupled-carla-port-twin/0.1 (https://github.com/bazilinskyy/coupled-carla)"
 TILES = {   # (min lat, min lon, max lat, max lon), docs/rotterdam_port.md
     "maasmond": (51.94, 4.02, 52.00, 4.16),
+    "nieuwe_waterweg": (51.90, 4.14, 51.97, 4.27),     # tile 2: the river channel to Maassluis, the Maeslantkering
     "nieuwe_waterweg": (51.90, 4.14, 51.97, 4.27),
     "europoort": (51.90, 4.02, 51.97, 4.20),
     "maasvlakte": (51.93, 3.96, 52.00, 4.06),

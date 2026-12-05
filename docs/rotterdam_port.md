@@ -1,7 +1,7 @@
 # A twin of the port of Rotterdam (plan)
 
 Status: plan, 2026-12-03 (Shadab). Tile 1's open data pulled and checked, its water layer and port-object catalogue made
-(below); nothing exported or baked yet. Builds on the ships work (`docs/ships.md`), the AIS recording
+(below), tile 2's likewise (2026-12-05); nothing exported or baked yet. Builds on the ships work (`docs/ships.md`), the AIS recording
 (README, *Real ship traffic*) and Pavlo's twin pipeline (carla-digitaltwins, branch `citytwin`/`campus-landmarks`).
 
 ## Goal
@@ -304,6 +304,33 @@ the stepped bank were. The replay clip's first try (trial 5539 s) stopped on QA:
 station for half a second in the station camera's view (t 125.5 s). The second (22:08-23:00, trial 3165 s) has no such
 overlap; QA flagged a car moving 4.6 m in one tick at the window's first tick (120.04 s), which does not show in the
 frames (hidden behind the trees), so it was encoded with `--force` and published.
+
+## Tile 2 (Nieuwe Waterweg): the open data, water and objects (2026-12-05)
+
+The open-data steps tile 1 had on its first day, done for tile 2 (51.90-51.97 N, 4.14-4.27 E, 71.9 km2: the river
+from the Maasmond's end to Maassluis, Rozenburg's north shore, the Maeslantkering); export and bake wait for tile 1's
+checks and the TwinModel water step as the plan says. `tools/port_tile_data.py nieuwe_waterweg --out
+~/port-twin/nieuwe_waterweg` (8.7 min), `tools/port_water.py` and `tools/port_objects.py` on it; figures
+`docs/img/port_nieuwe_waterweg.png` and `docs/img/port_nieuwe_waterweg_water.png`.
+
+| Source | In the box |
+|---|---|
+| 3DBAG | 45,176 buildings (Maassluis, Maasland, Rozenburg, the greenhouses) |
+| AHN (5 m) | the land: 68 % of the box, -10.0 to 21.0 m NAP |
+| Rijkswaterstaat bed levels | only the 1 m river grid `WNZ_noord_NAP` (10 % of the box, to -27.4 m NAP): no sea grids this far in. With AHN, heights known for 78 % of the box |
+| Rijkswaterstaat fairway marks | 52 (9 floating: 4 can, 4 conical, 1 spar; 43 fixed lights: 5 leading lines, 30 harbour lights, 4 beacons) |
+| BGT | water parts 6,832 (mostly ditches); jetties 881, groynes (strekdam) 60, locks 5 (`kunstwerkdeel_vlak`); storage tanks 2,030 (`overigbouwwerk`) |
+| OSM | 606 storage tanks, 287 moorings, 219 piers, 73 bridges, 30 groynes, 23 wind turbines, 3 lighthouses; no cranes |
+| PDOK aerial photo | the whole box |
+
+Water layer: 20.4 km2 of water, 14.5 km2 of it navigable; the river's bed measured (6.8 km2), the harbour basins on
+Rozenburg's side estimated from the nearest measured bed (7.7 km2: no open soundings, as in tile 1, and the nearest-
+measured fill leaves column streaks across the wide basins), ditches and ponds without a bed (5.9 km2). Objects: 9
+buoys, 43 fixed lights, 2,004 tanks from BGT (median 5.3 m high, to 43.7 m: many are small farm and greenhouse tanks
+north of the river, unlike Europoort's), no cranes, 59 wind turbines (all with a height), 3 lighthouses. Tile 1's
+gaps hold here too; new here: the greenhouse tanks would need a filter (by height or land use) before the tanks are
+placed, and the Maeslantkering is in OSM only as a seamark gate line across the river (flood barrage, 360 m
+clearance), not in BGT's structure layers: its two arms and their docks would have to be modelled from drawings.
 
 ## Open questions (for Shadab and Pavlo)
 

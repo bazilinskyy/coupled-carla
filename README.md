@@ -2769,6 +2769,13 @@ ponds keep their outline without a bed. With it, heights are known for 96 % of t
 
 [![The Maasmond tile's water layer: where each height comes from (AHN, the 1 m and 20 m bed grids, estimated basins) and the ground and bed heights](docs/img/port_maasmond_water.png)](https://htmlpreview.github.io/?https://github.com/bazilinskyy/coupled-carla/blob/main/docs/img/port_maasmond_water.html)
 
+Tile 2, the Nieuwe Waterweg to Maassluis (51.90-51.97 N, 4.14-4.27 E), has the same open-data steps done
+(2026-12-05): 45,176 buildings, 52 fairway marks, 20.4 km² of water of which the river's 6.8 km² have a measured bed
+(to -27.4 m NAP) and Rozenburg's basins, 7.7 km², the placeholder; no sea grids this far in, no cranes, and BGT's
+2,030 tanks include many small greenhouse tanks (see [docs/rotterdam_port.md](docs/rotterdam_port.md)).
+
+[![Tile 2 (Nieuwe Waterweg): where each height comes from and the ground and bed heights](docs/img/port_nieuwe_waterweg_water.png)](https://htmlpreview.github.io/?https://github.com/bazilinskyy/coupled-carla/blob/main/docs/img/port_nieuwe_waterweg_water.html)
+
 A generated map near the port can take its surroundings from a tile: `map.scenery.port_tile: ~/port-twin/maasmond`
 under the place's `map:` ([`coupledcarla/porttile.py`](coupledcarla/porttile.py), as in
 [`experiments/places/hoek_van_holland.yaml`](experiments/places/hoek_van_holland.yaml)). For 3 km past the map's edge
