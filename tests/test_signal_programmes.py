@@ -154,3 +154,18 @@ def test_tl_logic_xml_marks_a_declared_programme():
     import xml.etree.ElementTree as ET
     xml = ET.tostring(signalplan.tl_logic_xml(p), encoding="unicode")
     assert '<param key="declared" value="cross"' in xml and 'name="walk"' in xml
+
+
+def test_a_declared_light_rules_the_head_over_a_feeder_light():
+    decl = [(30, "rr", SPG.WALK), (8, "rr", SPG.FLASH), (4, "rr", SPG.CLEAR), (40, "GG", "ew")]
+    feeder = [(35, "G", ""), (35, "r", "")]                 # a coordinated light whose stream crosses the crosswalk
+    lg = {"scr": (decl, 0, 12.0), "feed": (feeder, 0, 20.0)}
+    tim = dict(scramble.DEFAULTS)
+    ctl = [("scr", 0), ("scr", 1), ("feed", 0)]
+    assert pedsignals.links_aspect(ctl, lambda t: lg[t], tim)[0] == "walk"      # was "dont" all through the walk
+    lg["scr"] = (decl, 3, 10.0)
+    assert pedsignals.links_aspect(ctl, lambda t: lg[t], tim)[0] == "dont"
+    # without a declared light the most restrictive still wins
+    plain = [(30, "rr", ""), (30, "GG", "")]
+    lg = {"a": (plain, 0, 20.0), "feed": (feeder, 0, 20.0)}
+    assert pedsignals.links_aspect([("a", 0), ("feed", 0)], lambda t: lg[t], tim)[0] == "dont"

@@ -191,13 +191,22 @@ def sumo_logic():
 
 
 def links_aspect(ctl, logic_of, timing):
-    """aspect() over controlling links [(tls, index)] of one or more lights: the most restrictive, the shortest red."""
+    """aspect() over controlling links [(tls, index)] of one or more lights: the most restrictive, the shortest red.
+    A light running a declared programme with pedestrian stages (signalprogrammes.py) rules alone where it controls
+    the crossing: its all-pedestrian stage is the junction's, as for the crowd's walkers (a scramble site follows its
+    first leg), so a feeder light's stream over the same crosswalk (Shibuya's tls1466, a stop line 3.6 m before the
+    junction) does not hold the head at "don't walk" through the walk."""
+    from .signalprogrammes import PED_PHASES
     by = {}
     for tls, k in ctl:
         by.setdefault(tls, []).append(k)
+    logic = {tls: logic_of(tls) for tls in by}
+    declared = [t for t in by if any(len(p) > 2 and p[2] in PED_PHASES for p in logic[t][0] or ())]
+    if declared:
+        by = {t: by[t] for t in declared}
     worst, rem = "walk", LOOKAHEAD_S
     for tls, idxs in by.items():
-        phases, i, left = logic_of(tls)
+        phases, i, left = logic[tls]
         a, r = aspect(phases, i, left, idxs, timing)
         if ASPECT_ORDER.index(a) > ASPECT_ORDER.index(worst):
             worst = a
