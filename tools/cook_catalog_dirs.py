@@ -129,12 +129,15 @@ def main(argv=None):
     ap.add_argument("--content", required=True, help="<tree>/Unreal/CarlaUnreal/Content")
     ap.add_argument("--ini", required=True, help="<tree>/Unreal/CarlaUnreal/Config/DefaultGame.ini")
     ap.add_argument("--catalog", default=str(CATALOG))
+    ap.add_argument("--extra", action="append", default=None,
+                    help="more mesh files to cook (default with the shipped catalogue: data/parked_bike_meshes.json)")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--redirectors-out", default="",
                     help="write the redirector paths here (JSON list): package_check.py --skip leaves them out")
     a = ap.parse_args(argv)
     meshes = list(json.loads(Path(a.catalog).read_text())["meshes"])
-    meshes += [m for m in extra_paths() if m not in meshes]
+    extra = a.extra if a.extra is not None else (EXTRA if Path(a.catalog) == CATALOG else [])
+    meshes += [m for m in extra_paths(extra) if m not in meshes]
     raw = Path(a.ini).read_bytes().decode("utf-8-sig")
     nl = "\r\n" if "\r\n" in raw else "\n"
     lines = raw.split(nl)
