@@ -143,3 +143,26 @@ def test_a_net_without_the_cycle_tracks_is_rebuilt_once(tmp_path):
     mapbuild.stamp_net(m, {})                                        # none in OSM here: not asked again
     assert mapbuild.net_status(m, cycle_tracks=True)[0]
     assert json.loads((m / mapbuild.NET_STAMP).read_text())["cycle_tracks"]["version"] == cycletracks.VERSION
+
+
+def test_a_net_smoothed_by_an_older_netsmooth_is_rebuilt_once(tmp_path, monkeypatch):
+    # 2026-12-05: junction lanes redrawn as arcs (netsmooth.VERSION 2); nets smoothed before (no "smooth" in their
+    # stamp) get them at their next check
+    from coupledcarla import netsmooth
+    m = _map(tmp_path)
+    mapbuild.stamp_net(m)
+    st = json.loads((m / mapbuild.NET_STAMP).read_text())
+    assert st["smooth"] == netsmooth.VERSION and mapbuild.net_status(m, smooth=True)[0]
+    del st["smooth"]
+    (m / mapbuild.NET_STAMP).write_text(json.dumps(st))        # a net stamped before 2026-12-05
+    ok, why = mapbuild.net_status(m, smooth=True)
+    assert not ok and "older netsmooth" in why
+    assert mapbuild.net_status(m)[0]                           # not asked: fresh
+    calls = []
+    monkeypatch.setattr(mapbuild, "rebuild_net", lambda cfg, out: calls.append(out) or mapbuild.stamp_net(out))
+    cfg = {"map": {"cycle_tracks": False}}
+    assert mapbuild.ensure_net(cfg, m, lambda s: None) == "rebuilt" and calls == [m]
+    assert mapbuild.ensure_net(cfg, m, lambda s: None) == "ok"
+    mapbuild.stamp_net(m, smooth=False)                        # map.smooth_net off: not smoothed, not asked
+    assert mapbuild.ensure_net({"map": {"cycle_tracks": False, "smooth_net": False}}, m, lambda s: None) == "ok"
+    assert calls == [m]

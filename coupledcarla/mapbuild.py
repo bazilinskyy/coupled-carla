@@ -410,19 +410,22 @@ def _xodr_hash(out):
     return levelxodr.map_signature(out)["hash"]
 
 
-def stamp_net(out, tracks=None, lht=False):
+def stamp_net(out, tracks=None, lht=False, smooth=True):
     """Records which map.xodr (its signature: roads, lanes, geometry) map.net.xml was just built from, whether
-    the OSM cycle tracks were added (tracks: cycletracks.add's summary, {} when there were none to add) and, for a
-    left-hand OpenDRIVE (lht), how its sides were read (lhtxodr.VERSION)."""
+    the OSM cycle tracks were added (tracks: cycletracks.add's summary, {} when there were none to add), for a
+    left-hand OpenDRIVE (lht) how its sides were read (lhtxodr.VERSION), and whether netsmooth smoothed it
+    (smooth: netsmooth.VERSION)."""
     out = Path(out)
     try:
-        from . import cycletracks, lhtxodr
+        from . import cycletracks, lhtxodr, netsmooth
         stamp = {"xodr_hash": _xodr_hash(out), "net_size": (out / "map.net.xml").stat().st_size,
                  "built": time.strftime("%Y-%m-%d %H:%M:%S")}
         if tracks is not None:
             stamp["cycle_tracks"] = {"version": cycletracks.VERSION, **tracks}
         if lht:
             stamp["lht"] = lhtxodr.VERSION
+        if smooth:
+            stamp["smooth"] = netsmooth.VERSION
     except (OSError, ValueError) as err:
         log(f"net stamp not written ({err})")
         return None
@@ -430,11 +433,12 @@ def stamp_net(out, tracks=None, lht=False):
     return stamp
 
 
-def net_status(out, cycle_tracks=False):
+def net_status(out, cycle_tracks=False, smooth=False):
     """(ok, why): whether map.net.xml was built from the map's current map.xodr. By the stamp sumo_net() writes
     (the OpenDRIVE's signature, not its date), else, for maps built before stamps, by file times: a net older than
     map.xodr was built from another OpenDRIVE (2026-11-28: wsl5090's twin maps had 24 Nov OpenDRIVE with 16-17 Nov
-    nets; on TUeCampus De Zaale ended 21 m short in the old net and SUMO drove 2219 m for a 326 m route)."""
+    nets; on TUeCampus De Zaale ended 21 m short in the old net and SUMO drove 2219 m for a 326 m route). smooth:
+    a stamped net must also have been smoothed by the current netsmooth (netsmooth.VERSION)."""
     out = Path(out)
     net, xodr = out / "map.net.xml", out / "map.xodr"
     if not net.exists():
@@ -466,6 +470,11 @@ def net_status(out, cycle_tracks=False):
             from . import cycletracks
             if (stamp.get("cycle_tracks") or {}).get("version") != cycletracks.VERSION:
                 return False, "map.net.xml has no OSM cycle tracks yet (cycletracks.py)"
+        if smooth:
+            from . import netsmooth
+            if stamp.get("smooth") != netsmooth.VERSION:
+                return False, (f"map.net.xml was smoothed by an older netsmooth ({stamp.get('smooth', 1)}, now "
+                               f"{netsmooth.VERSION}: junction lanes that bend like arcs)")
         return True, "map.net.xml was built from this map.xodr"
     if xodr_lefthand(xodr) and not _lefthand(net):
         return False, "map.net.xml drives on the right, its left-hand map.xodr (rule=LHT) on the left"
@@ -484,7 +493,8 @@ def ensure_net(cfg, out, log=log):
     again, then on), "warn" (log and run on), "stop". Also strips geoid grids from the nets' PROJ strings.
     Returns "ok", "rebuilt" or "stale"."""
     out = Path(out)
-    ok, why = net_status(out, _cycle_tracks_wanted(out, cfg.get("map")))
+    ok, why = net_status(out, _cycle_tracks_wanted(out, cfg.get("map")),
+                         smooth=(cfg.get("map") or {}).get("smooth_net", True))
     for f in ("map.net.xml", "geo.net.xml"):
         if strip_geoid_file(out / f):
             log(f"{f}: geoid grid removed from its projection (pyproj needs no vertical datum for x, y)")
@@ -597,7 +607,7 @@ def sumo_net(out, guess_tls=True, internal_junctions=False, smooth=True, drop_ut
         except Exception as err:  # noqa: BLE001 - the net as netconvert made it still drives
             log(f"net smoothing failed ({err}); map.net.xml as netconvert made it")
     strip_geoid_file(out / "map.net.xml")
-    stamp_net(out, tracks, lht)
+    stamp_net(out, tracks, lht, smooth=smooth)      # a failed smoothing is not tried again before the next VERSION
 
 
 def build_transit(cfg, out, meta):

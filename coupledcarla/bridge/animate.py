@@ -124,7 +124,13 @@ GLIDE_YAW_ACC = 1.0  # rad/s^2: how fast a participant's car's yaw rate changes 
 SLIDE_S = 0.5        # a sideways glide carried on past SLOW_MPS dies away over about this long
 # a participant's car on the SUMO driver (the camera's subject): gentler, and may fall further behind SUMO's path
 PARTICIPANT = {"a_lat": 3.0, "a_lat_hard": 3.5, "hard_m": 3.0, "snap_m": 8.0, "k_rate": 0.08, "lag_s": 0.3,
-               "participant_mode": True, "long_s": 1.0, "glide_lat": 0.15}
+               "participant_mode": True, "long_s": 1.0, "glide_lat": 0.15, "rail": True, "preview_s": 0.6}
+RAIL_PREVIEW_S = 0.6    # the rail's curvature is looked up this far ahead of the rear axle
+RAIL_M = 3.0            # its offset and heading error die away over about this distance
+RAIL_WINDOW_M = 1.0     # curvature over this much of the path
+RAIL_KEEP_M = 40.0      # path kept behind SUMO's body
+RAIL_FB_RATE = 0.15     # 1/m per s: the correction changes the curvature at most this fast
+RAIL_NEAR_M = 2.5       # farther from the path than this: steer at SUMO's path ahead as before (pure pursuit)
 REAR_AXLE = 0.3      # rear axle behind the centre as a share of the length (cars, bikes); buses REAR_AXLE_LONG
 REAR_AXLE_LONG = 0.25
 
@@ -182,10 +188,17 @@ class PathSmoother:
     -> (x, y, yaw, yaw rate deg/s, speed) of the body centre to show. snaps counts the restarts."""
 
     def __init__(self, a_lat=A_LAT, a_lat_hard=A_LAT_HARD, lag_s=LAG_S, k_rate=K_RATE, hard_m=HARD_M,
-                 snap_m=SNAP_M, participant_mode=False, long_s=LONG_S, glide_lat=GLIDE_LAT_MPS):
+                 snap_m=SNAP_M, participant_mode=False, long_s=LONG_S, glide_lat=GLIDE_LAT_MPS, rail=False,
+                 preview_s=RAIL_PREVIEW_S, rail_m=RAIL_M, fb_rate=None):
         self.a_lat, self.a_lat_hard, self.lag_s, self.k_rate = a_lat, a_lat_hard, lag_s, k_rate
         self.glide_lat = glide_lat
         self.long_s = long_s
+        self.rail, self.preview_s, self.rail_m = rail, preview_s, rail_m
+        self.fb_rate = RAIL_FB_RATE if fb_rate is None else fb_rate
+        self._fpath = []             # rail: SUMO's front bumper's track [(x, y, metres)], newest last ...
+        self._rpath = []             # ... and the middle of the chord body along it [(x, y, metres)]
+        self._rj = 0                 # where on _rpath the rear axle was last
+        self._kff = 0.0              # the rail's curvature at the steering rate
         self.hard_m, self.snap_m, self.participant_mode = hard_m, snap_m, participant_mode
         self.x = self.y = self.h = None      # rear axle position, heading (rad)
         self.k = self.wz = 0.0
@@ -243,6 +256,8 @@ class PathSmoother:
         front = (target[0] + 0.5 * length * math.cos(h0), target[1] + 0.5 * length * math.sin(h0))
         if self.trailer is None:
             self.trailer = Trailer()
+        if self.rail:
+            self._track(front, length)
         target = self.trailer.step(front, target[2], length, speed, align=align, dt=dt, lane=lane, width=width)
         ht = math.radians(target[2])
         ct, st = math.cos(ht), math.sin(ht)
@@ -312,13 +327,23 @@ class PathSmoother:
         px, py = fx - self.x, fy - self.y      # pure pursuit at SUMO's front bumper (look-ahead: lag + wheelbase-ish)
         d2 = px * px + py * py
         p_lat, p_long = -px * sh + py * ch, px * ch + py * sh
-        if d2 > 1.0 and p_long > 0.0:
-            k_cmd = 2.0 * p_lat / d2
-        else:
-            k_cmd = math.radians(wrap_deg(math.degrees(ht - self.h))) / max(1.0, lag + 1.0)
-        k_cmd = max(-k_lim, min(k_lim, k_cmd))
+        rail = self._rail_k(vs) if self.rail else None
         rate = self.k_rate * (1.0 + 2.0 * hard) * dt
-        self.k += max(-rate, min(rate, k_cmd - self.k))
+        if rail is not None:
+            # the path's curvature at the steering rate; the small correction towards the path on top of it
+            k_ff, k_fb = rail
+            self._kff += max(-rate, min(rate, k_ff - self._kff))
+            k_cmd = max(-k_lim, min(k_lim, self._kff + k_fb))
+            fb_rate = self.fb_rate * dt
+            self.k += max(-fb_rate, min(fb_rate, k_cmd - self.k))
+        else:
+            if d2 > 1.0 and p_long > 0.0:
+                k_cmd = 2.0 * p_lat / d2
+            else:
+                k_cmd = math.radians(wrap_deg(math.degrees(ht - self.h))) / max(1.0, lag + 1.0)
+            k_cmd = max(-k_lim, min(k_lim, k_cmd))
+            self.k += max(-rate, min(rate, k_cmd - self.k))
+            self._kff = self.k
         self.k = max(-k_lim, min(k_lim, self.k))
         wz = vs * self.k                       # rad/s
         self.wz = wz
@@ -335,6 +360,91 @@ class PathSmoother:
             self.y += self._slide * math.cos(self.h) * dt
         cx, cy = self.x + ro * math.cos(self.h), self.y + ro * math.sin(self.h)
         return cx, cy, wrap_deg(math.degrees(self.h)), math.degrees(wz), vs
+
+    # -- rail: the participant drives along the path SUMO's body took -----------------------------------------------
+    # Steered by pure pursuit at a point on SUMO's path 7-9 m ahead of its rear axle, with a slow steering rate, the
+    # participant turned 15-20 deg later than SUMO into a 100 deg left turn of radius 7 m, and its rear cut the
+    # corner over the kerb (twin_shibuya taxi, 2026-12-05): the point ahead averages a short sharp turn into a wide
+    # one. Instead its rear axle drives along the path the middle of SUMO's body took (the middle of the chord from
+    # SUMO's front bumper, which is exact, back to where the front was a body length before: SUMO's own body without
+    # the jumps of its angle). On a curve that middle keeps the body's inner side where SUMO's is, and it moves
+    # along the body's axis, as a rear axle does (a chord's other points slide sideways). The rear axle trails it
+    # lag_s behind with the path's own curvature, looked up preview_s ahead (a turn's steering starts before it, as
+    # a driver's does, at the slow steering rate), plus a correction of offset and heading over about rail_m.
+
+    def _track(self, front, length):
+        """Notes SUMO's front bumper and the middle of the chord body (rail)."""
+        fp, rp = self._fpath, self._rpath
+        if fp:
+            mx, my = front[0] - fp[-1][0], front[1] - fp[-1][1]
+            jump = math.hypot(mx, my)
+            h = _path_heading(fp, fp[-1][2], 0.5) if len(fp) > 1 else None
+            if jump > TRAILER_JUMP_M or (h is not None and abs(-mx * math.sin(h) + my * math.cos(h)) > TRAILER_HOP_M):
+                fp.clear()          # a teleport, or a lane change in one SUMO step: the path starts again
+                rp.clear()
+                self._rj = 0
+            elif jump < 1e-3:
+                return
+        fp.append((front[0], front[1], fp[-1][2] + math.dist(fp[-1][:2], front) if fp else 0.0))
+        while len(fp) > 2 and fp[-1][2] - fp[1][2] > 2.0 * length:
+            fp.pop(0)
+        if fp[-1][2] - fp[0][2] < length:
+            return
+        back = _track_point(fp, fp[-1][2] - length)
+        mid = (0.5 * (front[0] + back[0]), 0.5 * (front[1] + back[1]))
+        if rp and math.dist(rp[-1][:2], mid) < 0.05:
+            return
+        rp.append((mid[0], mid[1], rp[-1][2] + math.dist(rp[-1][:2], mid) if rp else 0.0))
+        while len(rp) > 2 and rp[-1][2] - rp[1][2] > RAIL_KEEP_M:
+            rp.pop(0)
+            self._rj = max(0, self._rj - 1)
+
+    def _rail_k(self, vs):
+        """(the rail path's curvature preview_s ahead, the correction towards it) in 1/m, or None while there is no
+        path to follow near the rear axle."""
+        rp = self._rpath
+        if len(rp) < 3 or rp[-1][2] - rp[0][2] < 1.0:
+            return None
+        best = None
+        for j in range(max(0, self._rj - 5), len(rp) - 1):
+            (x0, y0, s0), (x1, y1, s1) = rp[j], rp[j + 1]
+            sx, sy = x1 - x0, y1 - y0
+            n2 = sx * sx + sy * sy
+            u = 0.0 if n2 < 1e-12 else max(0.0, min(1.0, ((self.x - x0) * sx + (self.y - y0) * sy) / n2))
+            px, py = x0 + u * sx, y0 + u * sy
+            dd = (self.x - px) ** 2 + (self.y - py) ** 2
+            if best is None or dd < best[0]:
+                best = (dd, j, px, py, s0 + u * (s1 - s0))
+        dd, self._rj, px, py, sp = best
+        if dd > RAIL_NEAR_M ** 2:
+            return None
+        ch, sh = math.cos(self.h), math.sin(self.h)
+        e_lat = -(px - self.x) * sh + (py - self.y) * ch            # the path to the left of the rear axle: +
+        e_h = math.radians(wrap_deg(math.degrees(_path_heading(rp, sp) - self.h)))
+        w = RAIL_WINDOW_M
+        s_ff = min(sp + vs * self.preview_s, rp[-1][2] - 0.5 * w)
+        a, b = max(rp[0][2] + 0.25, s_ff - 0.5 * w), min(rp[-1][2] - 0.25, s_ff + 0.5 * w)
+        k_ff = math.radians(wrap_deg(math.degrees(_path_heading(rp, b) - _path_heading(rp, a)))) / (b - a) \
+            if b - a > 0.2 else 0.0
+        om = 1.0 / self.rail_m
+        return k_ff, om * om * e_lat + 2.0 * om * math.sin(e_h)
+
+
+def _path_heading(track, s, span=0.25):
+    """The heading (rad) of a track [(x, y, metres)] at arc position s: its chord over [s - span, s + span]."""
+    p, q = _track_point(track, s - span), _track_point(track, s + span)
+    return math.atan2(q[1] - p[1], q[0] - p[0])
+
+
+def _track_point(track, s):
+    """The point at arc position s of a track [(x, y, metres)]."""
+    if s <= track[0][2]:
+        return track[0][:2]
+    for (x0, y0, s0), (x1, y1, s1) in zip(track, track[1:]):
+        if s1 >= s:
+            u = (s - s0) / (s1 - s0) if s1 > s0 else 1.0
+            return x0 + u * (x1 - x0), y0 + u * (y1 - y0)
+    return track[-1][:2]
 
 
 LOOK_S = 0.6          # path_ahead: aim this much travel time ahead of the front bumper ...

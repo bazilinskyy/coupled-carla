@@ -19,6 +19,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+VERSION = 2           # of the smoothing (net_source.json "smooth"): a net smoothed before is rebuilt on its next check
+                      # (mapbuild.net_status). 2: junction lanes redrawn as arcs (arc_handle), 2026-12-05
 TURN_ACC = 3.0        # m/s^2: --junctions.limit-turn-speed (netconvert's default 5.5)
 SHIFT_M = 1.6         # sideways more than this (half a lane) within a junction ...
 SHIFT_SLOPE = 0.25    # ... and more than this per metre along it: a sharp lane shift
@@ -33,6 +35,8 @@ CURVE_MIN_SPEED = 4.0 # m/s
 NET_ARGS = ["--junctions.limit-turn-speed", f"{TURN_ACC:g}"]       # turnarounds: turnarounds() below
 KINK_DEG = 8.0        # a junction lane with a corner sharper than this (at its ends or inside) is redrawn
 BEZIER_STEP = 1.0     # m between the points of a redrawn junction lane
+ARC_HANDLES = True    # redrawn junction lanes bend like circular arcs (arc_handle), not with handles of a third
+ARC_HANDLE_MAX = 0.6  # of the chord at most
 JUNCTION_MARGIN_M = 1.0   # a redrawn junction lane stays within the junction's outline and this margin (a 120 deg
                           # turn's curve bulged over the stop line of a road beside it: a bus across a waiting car)
 FILLET_R = 25.0       # m: corners of a road's lane line are rounded with this radius ...
@@ -219,10 +223,22 @@ def _inside(pt, poly, margin):
     return False
 
 
+def arc_handle(d0, d1):
+    """The handle length (a share of the chord) with which a cubic Bezier between directions d0 and d1 (units) that
+    turn by theta follows a circular arc: 4/3 tan(theta/4) / (2 sin(theta/2)); a third for a gentle bend, 0.39 for
+    a right angle, 0.6 at most (a U-turn's arc: 0.67). With a third of the chord in every turn the curve's middle
+    ran flatter than the arc, inside it: a 100 deg left turn's lane cut 1.2 m inside netconvert's own shape and
+    CARLA's lane, its centre 0.7 m over the corner pavement (twin_shibuya, 2026-12-05)."""
+    theta = math.acos(max(-1.0, min(1.0, d0[0] * d1[0] + d0[1] * d1[1])))
+    if theta < 1e-3:
+        return 1.0 / 3.0
+    return min(ARC_HANDLE_MAX, 4.0 / 3.0 * math.tan(theta / 4.0) / (2.0 * math.sin(theta / 2.0)))
+
+
 def bezier(p0, d0, p3, d1, step=BEZIER_STEP, handle=1.0 / 3.0):
     """A cubic Bezier from p0 leaving along unit d0 to p3 arriving along unit d1 (3D points: z linear), sampled
-    every ~step metres. Its handles are a third of the chord, so the curve meets both lanes with their direction
-    (no kink) and bends as evenly as a cubic can."""
+    every ~step metres. Its handles are `handle` of the chord (arc_handle(): bending like a circular arc), so the
+    curve meets both lanes with their direction (no kink) and bends as evenly as a cubic can."""
     c = math.dist(p0[:2], p3[:2]) * handle
     p1 = (p0[0] + d0[0] * c, p0[1] + d0[1] * c)
     p2 = (p3[0] - d1[0] * c, p3[1] - d1[1] * c)
@@ -341,9 +357,11 @@ def redraw_junction_lanes(net_path, log=print):
             continue
         poly = junctions.get(via[1:].rsplit("_", 2)[0])
         new = None
-        for handle in (1.0 / 3.0, 0.2, 0.1):     # a sharp turn's curve bulges: keep it on the junction's area
-            cand = bezier(vs[0], (math.cos(h_in), math.sin(h_in)), vs[-1], (math.cos(h_out), math.sin(h_out)),
-                          handle=handle)
+        d0, d1 = (math.cos(h_in), math.sin(h_in)), (math.cos(h_out), math.sin(h_out))
+        arc = arc_handle(d0, d1) if ARC_HANDLES else 1.0 / 3.0
+        for handle in [arc] + [h for h in (1.0 / 3.0, 0.2, 0.1) if h < arc - 1e-6]:
+            # a sharp turn's curve bulges: keep it on the junction's area (shorter handles)
+            cand = bezier(vs[0], d0, vs[-1], d1, handle=handle)
             if not poly or all(_inside(q, poly, JUNCTION_MARGIN_M) for q in cand):
                 new = cand
                 break

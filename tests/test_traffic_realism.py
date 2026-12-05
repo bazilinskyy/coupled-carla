@@ -456,3 +456,116 @@ def test_placed_only_drops_footprints_without_a_building_mesh(tmp_path):
     kept = clipcheck.placed_only(blds, tmp_path / "scenery.json")
     assert [b[0] for b in kept] == [0]
     assert clipcheck.placed_only(blds, tmp_path / "missing.json") == blds
+
+
+# -- the participant in a sharp turn (rail), junction lanes as arcs ---------------------------------------------------
+
+def _turn_path(radius, deg, side, step=0.05):
+    """A lane line along +x to the origin, a circular turn of `deg` to the left (side 1) or right (-1), straight on."""
+    pts = [(-40.0 + i * step, 0.0) for i in range(int(40 / step))]
+    n = int(radius * math.radians(deg) / step)
+    for i in range(n + 1):
+        a = i * step / radius
+        pts.append((radius * math.sin(a), side * (radius - radius * math.cos(a))))
+    a = math.radians(deg)
+    ex, ey = pts[-1]
+    pts += [(ex + math.cos(a) * i * step, ey + side * math.sin(a) * i * step) for i in range(1, int(40 / step))]
+    return pts
+
+
+def _drive_turn(radius, deg, side, aim, v=4.4, length=5.36, width=2.0):
+    """SUMO's body (front bumper on the lane line, its angle the chord to where the front was a body length before)
+    through the turn, and the participant's smoothed body after it. Returns (innermost distance of a body point
+    from the turn's centre: SUMO's, the participant's; the participant's peak lateral acceleration)."""
+    pts = _turn_path(radius, deg, side)
+
+    def at(s):
+        i = min(int(s / 0.05), len(pts) - 2)
+        u = (s - i * 0.05) / 0.05
+        return pts[i][0] + u * (pts[i + 1][0] - pts[i][0]), pts[i][1] + u * (pts[i + 1][1] - pts[i][1])
+
+    centre = (0.0, side * radius)
+
+    def inner(x, y, h):
+        c, s = math.cos(h), math.sin(h)
+        return min(math.dist(centre, (x + a * c - b * s, y + a * s + b * c))
+                   for a in (-length / 2, 0.0, length / 2) for b in (-width / 2, width / 2))
+    sm = animate.PathSmoother.participant()
+    s, dt, sumo_in, part_in, alat = 10.0, 0.02, 1e9, 1e9, 0.0
+    end = 0.05 * (len(pts) - 1) - 5.0
+    while s < end:
+        f, b = at(s), at(s - length)
+        h = math.atan2(f[1] - b[1], f[0] - b[0])
+        cx, cy = f[0] - 0.5 * length * math.cos(h), f[1] - 0.5 * length * math.sin(h)
+        q = at(s + animate.look_ahead(v)) if aim else None        # the bridge's point ahead (None: pipelined)
+        ox, oy, oh, wz, vs = sm.step((cx, cy, math.degrees(h)), v, length, dt, aim=q)
+        if -15.0 < cx < 25.0:
+            sumo_in = min(sumo_in, inner(cx, cy, h))
+            part_in = min(part_in, inner(ox, oy, math.radians(oh)))
+        alat = max(alat, abs(vs * math.radians(wz)))
+        s += v * dt
+    return sumo_in, part_in, alat
+
+
+@pytest.mark.parametrize("side", [1, -1])
+@pytest.mark.parametrize("radius,deg", [(7.0, 100.0), (6.0, 90.0), (12.0, 90.0)])
+@pytest.mark.parametrize("aim", [True, False])
+def test_the_participant_does_not_cut_a_sharp_turn(side, radius, deg, aim):
+    # twin_shibuya, 2026-12-05: steered by pure pursuit at SUMO's path 7-9 m ahead of its rear axle, the taxi turned
+    # 15-20 deg later than SUMO into a 100 deg left turn of radius 7 m and its rear cut the corner over the kerb
+    # (0.5-0.6 m further in than SUMO's own body here); left- and right-hand turns alike
+    sumo_in, part_in, alat = _drive_turn(radius, deg, side, aim)
+    assert part_in > sumo_in - 0.2, (sumo_in, part_in)
+    assert alat < clipcheck.LAT_ACC
+
+
+def test_the_participant_rail_starts_again_after_a_sumo_teleport():
+    sm = animate.PathSmoother.participant()
+    x = 0.0
+    for _ in range(200):
+        x += 0.2
+        sm.step((x, 0.0, 0.0), 10.0, 4.9, 0.02)
+    assert len(sm._rpath) > 10
+    out = sm.step((x + 30.0, 5.0, 0.0), 10.0, 4.9, 0.02)       # SUMO teleported it 30 m on
+    assert len(sm._rpath) <= 1 and sm.snaps == 1
+    for _ in range(100):
+        x += 0.2
+        out = sm.step((x + 30.0, 5.0, 0.0), 10.0, 4.9, 0.02)
+    assert abs(out[1] - 5.0) < 0.05 and abs(out[2]) < 0.5
+
+
+@pytest.mark.parametrize("deg", [90.0, 100.0, 120.0])
+def test_a_redrawn_junction_lane_bends_like_an_arc(deg):
+    # twin_shibuya, 2026-12-05: with handles of a third of the chord the redrawn 100 deg left turn ran 1.2 m inside
+    # netconvert's own shape and CARLA's lane (its centre 0.7 m over the corner pavement)
+    r, a = 10.0, math.radians(deg)
+    p3, d1 = (r * math.sin(a), r - r * math.cos(a)), (math.cos(a), math.sin(a))
+    arc = netsmooth.bezier((0.0, 0.0), (1.0, 0.0), p3, d1, step=0.2, handle=netsmooth.arc_handle((1.0, 0.0), d1))
+    third = netsmooth.bezier((0.0, 0.0), (1.0, 0.0), p3, d1, step=0.2)
+    assert all(abs(math.dist(p, (0.0, r)) - r) < 0.05 for p in arc)
+    assert min(math.dist(p, (0.0, r)) for p in third) < r - 0.4          # the old curve's cut
+    assert netsmooth.arc_handle((1.0, 0.0), (1.0, 0.0)) == pytest.approx(1.0 / 3.0)
+    assert netsmooth.arc_handle((1.0, 0.0), (-1.0, 0.0)) == pytest.approx(netsmooth.ARC_HANDLE_MAX)
+
+
+def test_redraw_junction_lanes_draws_a_kinked_turn_as_an_arc(tmp_path):
+    # a 90 deg turn of radius 10 m that netconvert drew as a straight chord: redrawn, it follows the arc
+    net = tmp_path / "t.net.xml"
+    net.write_text("""<?xml version="1.0" encoding="UTF-8"?>
+<net version="1.20"><location netOffset="0,0"/>
+<edge id=":j_0" function="internal"><lane id=":j_0_0" index="0" speed="13.9" length="14.1"
+ shape="0.00,0.00 10.00,10.00"/></edge>
+<edge id="a" from="n0" to="j"><lane id="a_0" index="0" speed="13.9" length="50" shape="-50.00,0.00 0.00,0.00"/></edge>
+<edge id="b" from="j" to="n1"><lane id="b_0" index="0" speed="13.9" length="50" shape="10.00,10.00 10.00,60.00"/>
+</edge>
+<junction id="j" type="priority" x="5" y="5" shape="-5,-5 20,-5 20,20 -5,20"/>
+<connection from="a" to="b" fromLane="0" toLane="0" via=":j_0_0"/>
+<connection from=":j_0" to="b" fromLane="0" toLane="0"/>
+</net>
+""")
+    assert netsmooth.redraw_junction_lanes(net, log=lambda *a: None) == 1
+    import xml.etree.ElementTree as ET
+    ln = [e for e in ET.parse(net).getroot().iter("lane") if e.get("id") == ":j_0_0"][0]
+    pts = netsmooth._parse_shape(ln.get("shape"))
+    assert all(abs(math.dist(p[:2], (0.0, 10.0)) - 10.0) < 0.1 for p in pts)
+    assert float(ln.get("length")) == pytest.approx(10.0 * math.pi / 2, abs=0.2)
