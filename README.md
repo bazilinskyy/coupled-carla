@@ -2857,8 +2857,11 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   car turning left stood 48 s and a cyclist 45 s through 10-15 s gaps with the junction empty, and the followed car
   of twin_tue_campus stood 14 s behind that cyclist. Now a vehicle that has stood 1 s at such a line is let go when
   everyone it must yield to has passed their conflict area, or reaches it at least SUMO's jmTimegapMinor (1 s) after
-  this one has left it (SUMO's conflict areas from `getJunctionFoes`; vehicles bound for a merging link, or not yet
-  seen by SUMO, count as using the whole junction). For a car turning left across one lane from standstill that is
+  this one has left it. The conflict area comes from the two junction lanes' shapes: a crossing's from entry to exit;
+  where both paths lead into the same lane, the point where they meet (one already past it is ahead in the shared
+  lane and is simply followed: at the same TU/e junction a cyclist turning right crawled 14 s through the 25 m it
+  shares with the left turn and held a left-turning cyclist 36 s, the followed car 14 s behind it). Without shapes SUMO's own
+  conflict areas (`getJunctionFoes`) are used, else the whole junction. For a car turning left across one lane from standstill that is
   7.1 s, the Highway Capacity Manual's critical headway for that move. Priorities stay SUMO's; a vehicle let go still
   yields to vehicles in the junction, red lights and walkers.
 - **Animation**: within `simulation.animate_radius_m` (60 m) of a participant, SUMO vehicles move with physics on,

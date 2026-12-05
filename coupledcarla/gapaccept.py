@@ -16,11 +16,16 @@ from a minor road across a two-lane road is 7.1 s (two-way stop-controlled inter
 HCM 2016 Exhibit 20-11), which is what the rule below gives such a car (start-up 1 s, 20 m to clear the far lane at
 2.6 m/s^2 up to a 4.9 m/s curve speed, then jmTimegapMinor 1 s).
 
-GapAcceptance looks at each SUMO vehicle that has stood STAND_S at the end of a lane before a minor link. With SUMO's
-own conflict geometry (traci.vehicle.getJunctionFoes: for every vehicle approaching the junction, both distances to
-the entry and exit of their conflict area and who must yield) it lets the vehicle go when every vehicle it must yield
-to has passed their conflict area or reaches it at least TIMEGAP_S (SUMO's default jmTimegapMinor) after this one has
-left it (one that will pass first is waited for). Own times: from standstill after START_S, at its acceleration up
+GapAcceptance looks at each SUMO vehicle that has stood STAND_S at the end of a lane before a minor link. For every
+vehicle on or approaching a link it must yield to (the junction's logic in the net) it finds their conflict area
+from the two junction lanes' shapes (conflict_zone: where the centre lines come closer than the lanes' mean width): a
+crossing's from entry to exit; where both lead into the same lane, the point where the paths meet (a vehicle past it
+is ahead in the shared lane, and car following takes over; on the TU/e campus a left turn shares its last 25-33 m with
+the right turn and the straight into the same road, and a cyclist turning in slowly there held the whole merge for
+14 s). It lets the vehicle go when each of those has passed its conflict area or reaches it at least TIMEGAP_S (SUMO's
+default jmTimegapMinor) after this one has left it (one that will pass first is waited for). Without shapes SUMO's
+own conflict areas (traci.vehicle.getJunctionFoes) are used, else the whole junction. Own times: from standstill
+after START_S, at its acceleration up
 to the junction lane's speed (its speed factor, its maximum speed); the other's: the shortest, from its speed at its
 acceleration up to its allowed speed. A vehicle let go ignores the right of way of approaching vehicles only (speed
 mode bit 3 off): vehicles already in the junction, car following, red lights and the walkers' speed commands
@@ -44,6 +49,7 @@ MAX_RELEASE_S = 30.0   # s: SUMO's rule comes back after this whatever happens
 MINOR = ("m", "s")     # link states: give way, stop sign
 WITHDRAW_DECEL = 2.0   # m/s^2: a vehicle let go is stopped again only when it can stop this gently
 ROW_BIT = 8            # speed mode bit 3: regard the right of way of approaching vehicles
+SAMPLE_M = 0.5         # m: junction lanes compared this finely (conflict_zone)
 
 
 def travel_time(dist, v0, accel, vmax, start=0.0):
@@ -57,6 +63,47 @@ def travel_time(dist, v0, accel, vmax, start=0.0):
     if d_acc >= dist:
         return start + (-v0 + math.sqrt(v0 * v0 + 2.0 * accel * dist)) / accel
     return start + t_acc + (dist - d_acc) / vmax
+
+
+def _project(shape, p):
+    """(distance from point p to the polyline shape, metres along shape to the nearest point)."""
+    best, along, run = float("inf"), 0.0, 0.0
+    for (x0, y0), (x1, y1) in zip(shape, shape[1:]):
+        dx, dy = x1 - x0, y1 - y0
+        seg = math.hypot(dx, dy)
+        u = 0.0 if seg < 1e-9 else max(0.0, min(1.0, ((p[0] - x0) * dx + (p[1] - y0) * dy) / (seg * seg)))
+        d = math.hypot(x0 + u * dx - p[0], y0 + u * dy - p[1])
+        if d < best:
+            best, along = d, run + u * seg
+        run += seg
+    return best, along
+
+
+def _samples(shape, step=SAMPLE_M):
+    """(metres along shape, point) every `step` m and at its end."""
+    out, run = [], 0.0
+    for (x0, y0), (x1, y1) in zip(shape, shape[1:]):
+        seg = math.hypot(x1 - x0, y1 - y0)
+        k = 0.0
+        while k < seg:
+            out.append((run + k, (x0 + (x1 - x0) * k / seg, y0 + (y1 - y0) * k / seg)))
+            k += step
+        run += seg
+    if shape:
+        out.append((run, tuple(shape[-1][:2])))
+    return out
+
+
+def conflict_zone(mine, foe, width):
+    """Where two junction lanes' paths overlap (centre lines closer than `width`, the mean of the lanes' widths):
+    (m0, m1, f0, f1) metres along mine and along foe, or None when they never come that close."""
+    def span(a, b):
+        near = [s for s, p in _samples(a) if _project(b, p)[0] < width]
+        return (near[0], near[-1]) if near else None
+    m, f = span(mine, foe), span(foe, mine)
+    if m is None or f is None:
+        return None
+    return m[0], m[1], f[0], f[1]
 
 
 def gap_ok(me, foes, timegap=TIMEGAP_S, start=START_S):
@@ -79,6 +126,14 @@ def gap_ok(me, foes, timegap=TIMEGAP_S, start=START_S):
     return True
 
 
+def _to_lane(conn):
+    """The lane a sumolib connection leads into (None when unknown)."""
+    try:
+        return conn.getToLane().getID()
+    except Exception:  # noqa: BLE001
+        return None
+
+
 class GapAcceptance:
     """Lets vehicles standing at a minor link go into gaps judged at the conflict points (module doc). step() once a
     tick; net: the sumolib net SUMO runs (its junction logic says whom a link yields to); keep: vehicles another
@@ -89,7 +144,7 @@ class GapAcceptance:
             import traci as traci_mod
         self.traci = traci_mod
         self.net = net          # sumolib net with the junctions' logic (the bridge's sumo.net)
-        self._links, self._ups = {}, {}
+        self._links, self._ups, self._zones = {}, {}, {}
         self.keep = keep if keep is not None else set()
         self.every, self.scan_every = every, scan_every
         self.log = log
@@ -119,8 +174,9 @@ class GapAcceptance:
         return {"length": length, "speed": tr.vehicle.getSpeed(vid), "accel": accel, "vmax": min(lane_v, vtype_max)}
 
     def _foe_links(self, lane, via):
-        """[(foe's incoming lane id, foe's junction lane id)] of the links the link lane -> via must yield to (the
-        junction's response bits in the net), cached; None when the net does not know the link."""
+        """[(foe's incoming lane id, foe's junction lane id, merge)] of the links the link lane -> via must yield to
+        (the junction's response bits in the net; merge: both lead into the same lane), cached; None when the net does
+        not know the link."""
         key = (lane, via)
         if key not in self._links:
             self._links[key] = None
@@ -132,9 +188,29 @@ class GapAcceptance:
             if mine:
                 node = ln.getEdge().getToNode()
                 conns = [c for e in node.getIncoming() for li in e.getLanes() for c in li.getOutgoing()]
-                self._links[key] = [(c.getFromLane().getID(), c.getViaLaneID()) for c in conns
-                                    if c is not mine[0] and node.forbids(c, mine[0])]
+                to = _to_lane(mine[0])
+                self._links[key] = [(c.getFromLane().getID(), c.getViaLaneID(), to is not None and _to_lane(c) == to)
+                                    for c in conns if c is not mine[0] and node.forbids(c, mine[0])]
         return self._links[key]
+
+    def _zone(self, via, foe_via, merge):
+        """(my entry, my exit, foe's entry, foe's exit) of the conflict area of two junction lanes, metres from each
+        lane's start; a merge's area is where the paths meet (entry = exit: once a vehicle is past it, it is ahead
+        of the other in the lane they share, and car following takes over). None when SUMO gives no shapes or the
+        paths never come near (the whole-junction rule then)."""
+        key = (via, foe_via)
+        if key not in self._zones:
+            self._zones[key] = None
+            tr = self.traci
+            try:
+                width = (tr.lane.getWidth(via) + tr.lane.getWidth(foe_via)) / 2.0
+                z = conflict_zone(tr.lane.getShape(via), tr.lane.getShape(foe_via), width)
+            except Exception:  # noqa: BLE001 - no junction lanes (or a TraCI without shapes)
+                z = None
+            if z is not None and merge:
+                z = (z[0], z[0], z[2], z[2])
+            self._zones[key] = z
+        return self._zones[key]
 
     def _upstream(self, lane):
         """[(lane id, metres from that lane's end to the link)] of `lane` and the lanes leading to it, LOOK_M back."""
@@ -163,37 +239,50 @@ class GapAcceptance:
                 "speed": speed, "accel": accel, "vmax": min(vtype_max, max(tr.vehicle.getAllowedSpeed(fid), speed))}
 
     def _foes(self, vid, lane, via):
-        """The vehicles `vid` must yield to at its next link, as gap_ok takes them; None: not judged here. Those that
-        SUMO gives a crossing for (getJunctionFoes) get its conflict area; any other vehicle on or approaching a link
-        this one must yield to (a merge, or one SUMO has not seen yet) is taken as using the whole junction: it must
-        reach the junction after this one has left it (SUMO's own rule, with this module's times)."""
+        """The vehicles `vid` must yield to at its next link, as gap_ok takes them; None: not judged here. Each
+        vehicle on or approaching a link this one must yield to (bound for it) is judged at the two paths' conflict
+        area (_zone, from the junction lanes' shapes): a crossing's, or the point where two paths merge. Where there
+        are no shapes SUMO's conflict area is used (getJunctionFoes), else the whole junction: it must reach the
+        junction after this one has left it (SUMO's own rule, with this module's times)."""
         tr = self.traci
-        out, seen = [], set()
-        for row in tr.vehicle.getJunctionFoes(vid, LOOK_M):
-            fid, _ed, foe_dist, ego_exit, foe_exit, ego_lane, _fl, ego_response = row[:8]
-            if ego_lane != via:
-                continue                    # a later junction on its route
-            seen.add(fid)
-            if ego_response:                # else it yields to this one (or neither must): SUMO's business
-                out.append(self._foe_row(fid, ego_exit, foe_dist, foe_exit))
         links = self._foe_links(lane, via)
         if links is None:
             return None
-        whole = tr.lane.getLength(via) if via.startswith(":") else 0.0
-        seen.add(vid)
-        for foe_in, foe_via in links:
+        rows = {}
+        for row in tr.vehicle.getJunctionFoes(vid, LOOK_M):
+            fid, _ed, foe_dist, ego_exit, foe_exit, ego_lane, _fl, ego_response = row[:8]
+            if ego_lane == via and ego_response:      # else a later junction, or it yields to this one
+                rows[fid] = (ego_exit, foe_dist, foe_exit)
+        rem = tr.lane.getLength(lane) - tr.vehicle.getLanePosition(vid)      # to the junction lane's start
+        whole = rem + (tr.lane.getLength(via) if via.startswith(":") else 0.0)
+        out, seen = [], {vid}
+
+        def add(fid, d):
+            """d: metres from the foe's front to the start of its junction lane (negative: on it)."""
+            seen.add(fid)
+            z = self._zone(via, foe_via, merge) if foe_via else None
+            if z is not None:
+                out.append(self._foe_row(fid, rem + z[1], d + z[2], d + z[3]))
+            elif fid in rows:
+                out.append(self._foe_row(fid, *rows[fid]))
+            elif d < 0.0:
+                out.append(self._foe_row(fid, whole, -1.0, 1.0))      # in the junction: wait for it
+            else:
+                out.append(self._foe_row(fid, whole, d, d + 0.1))
+
+        for foe_in, foe_via, merge in links:
             for fid in (tr.lane.getLastStepVehicleIDs(foe_via) if foe_via else ()):
                 if fid not in seen:
-                    seen.add(fid)
-                    out.append(self._foe_row(fid, whole, -1.0, 1.0))      # in the junction: wait for it
+                    add(fid, -tr.vehicle.getLanePosition(fid))
             for lid, off in self._upstream(foe_in):
                 length = tr.lane.getLength(lid)
                 for fid in tr.lane.getLastStepVehicleIDs(lid):
                     if fid in seen or foe_via not in {k[4] for k in tr.vehicle.getNextLinks(fid)}:
                         continue                                          # not bound for that link
-                    seen.add(fid)
-                    d = length - tr.vehicle.getLanePosition(fid) + off
-                    out.append(self._foe_row(fid, whole, d, d + 0.1))
+                    add(fid, length - tr.vehicle.getLanePosition(fid) + off)
+        for fid, row in rows.items():           # SUMO's foes on links the net does not name
+            if fid not in seen:
+                out.append(self._foe_row(fid, *row))
         return out
 
     def _minor_link(self, vid):
