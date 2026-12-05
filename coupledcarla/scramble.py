@@ -208,6 +208,7 @@ class Site:
         for k, lg in enumerate(legs):
             lg.k = k
         self.tls, self.ctl, self.target, self.per_cycle, self.per_cycle_from = [], [], 0, 0.0, ""
+        self.timing = None         # a declared programme's walk, flashing and clearance (signalprogrammes.ped_timing)
         self.slots = []            # [(x, y, end k, row, along)]
         self.order = {}            # end k -> slot indices of its corner, best first for a walker crossing from it
         self.legs_from = {}        # corner -> legs starting there (both directions: (leg, from_a))
@@ -494,6 +495,19 @@ def draw_units(n, rng, sc, kind, params, move, rain_mm_h=0.0, has_child=True, ha
 
 
 # --- the signal -------------------------------------------------------------------------------------------------------
+
+def _declared_timing(signals, tls_ids):
+    """The pedestrian timing of the first of these lights whose programme declares one (signalprogrammes), or None."""
+    from .signalprogrammes import ped_timing
+    for t in tls_ids or ():
+        try:
+            tm = ped_timing(signals.logic_of(t)[0]) if signals is not None and signals.logic_of else None
+        except Exception:  # noqa: BLE001
+            tm = None
+        if tm:
+            return tm
+    return None
+
 
 def stage(red, remaining, red_for, timing):
     """"walk" (may start), "flash" (nobody starts), "clear" (all off the road) or "dont" for a leg whose vehicle
@@ -963,17 +977,31 @@ class CrossingModel:
                 self._new_approach(p, progress=rng.random())
 
     # -- the signal per leg
+    def tim(self, k):
+        """The timing of site k: its declared programme's (signalprogrammes) or traffic.walkers.crossings'."""
+        site = self.sites[k] if 0 <= k < len(self.sites) else None
+        tm = getattr(site, "timing", None)
+        return {**self.timing, **tm} if tm else self.timing
+
     def signal_of(self, k, lg, signal, t):
-        """(stage, remaining red s) of a leg (see stage())."""
+        """(stage, remaining red s) of a leg (see stage()): signal(site, leg) -> (red, remaining[, phase name]); a
+        declared pedestrian phase (walk, walk-flash, walk-clear) is the stage itself, as the heads show it."""
+        from .signalprogrammes import PED_PHASES
         key = self.key(k, lg)
-        red, remaining = signal(self.sites[k], lg)
+        got = signal(self.sites[k], lg)
+        red, remaining = got[0], got[1]
+        name = got[2] if len(got) > 2 else ""
         if red is None:              # no light controls this leg: gap acceptance (crowdpeds.gap_ok), any time
             return "gap", 0.0
         if not red:
             self.red_since.pop(key, None)
             return "dont", 0.0
         since = self.red_since.setdefault(key, t)
-        return stage(red, remaining, t - since, self.timing), remaining
+        if name in PED_PHASES:
+            return PED_PHASES[name], remaining
+        if getattr(self.sites[k], "timing", None):     # a declared programme: no walk outside its pedestrian phases
+            return "dont", remaining
+        return stage(red, remaining, t - since, self.tim(k)), remaining
 
     # -- one step
     def step(self, t, positions, signal, vehicles=None, hidden=None, viewers=None, dt=0.08):
@@ -1126,7 +1154,7 @@ class CrossingModel:
         if p.state == "approach":              # at the kerb end: cross now if the walk shows, else take a spot
             a, b = self._leg_ends(p)
             need = math.hypot(b[0] - p.pos[0], b[1] - p.pos[1]) / p.vmax
-            walk_left = remaining - self.timing["clear_s"] - self.timing["flash_s"]
+            walk_left = remaining - self.tim(p.site)["clear_s"] - self.tim(p.site)["flash_s"]
             if stg == "walk" and walk_left > 2.0 and self._can_make(p, remaining):
                 self._cross_start(p, t)
                 return self._cross(p, t, st, None)
@@ -1189,7 +1217,7 @@ class CrossingModel:
             if t < p.photo_until and stg == "walk":
                 return ("stand", p.face)
             p.state, p.face = "cross", None
-        walk_left = remaining - self.timing["clear_s"] - self.timing["flash_s"]
+        walk_left = remaining - self.tim(p.site)["clear_s"] - self.tim(p.site)["flash_s"]
         if p.photo and not p.photo_done and stg == "walk" and 0.35 * L <= s <= 0.65 * L and walk_left > 12.0:
             p.photo_done = True
             p.state, p.photo_until = "photo", t + self.rng.uniform(2.5, 6.0)
@@ -1555,12 +1583,12 @@ class CrossingCrowd:
             red, rem, name = self.signals.red_remaining(site.ctl)
             if name == "box-clear":    # all red, but the box is still emptying of cars (pedsignals.box_clear_s)
                 return False, 0.0
-            return red, rem
+            return red, rem, name
         ctl = self.signals.controlling((lg.a.p[0], lg.a.p[1]), (lg.b.p[0], lg.b.p[1]))
         if not ctl:
             return None, 0.0           # no light on this leg: gap acceptance
-        red, rem, _ = self.signals.red_remaining(ctl)
-        return red, rem
+        red, rem, name = self.signals.red_remaining(ctl)
+        return red, rem, name
 
     def step(self, t):
         carla = self.carla
@@ -1866,6 +1894,7 @@ def find_sites(tc, mdir, geo, signals, segments, centres_xy, params, pois=(), lo
         # its lights: those with the all-pedestrian phase (another junction's light nearby never goes all red)
         site.tls = [t for t in near if t in has_scramble] or near
         site.ctl = signals.tls_links(site.tls) if signals is not None else []
+        site.timing = _declared_timing(signals, site.tls)
         site.latlon = ll
         used.update(site.tls)
         sites.append(site)
@@ -1889,6 +1918,7 @@ def find_sites(tc, mdir, geo, signals, segments, centres_xy, params, pois=(), lo
             if site is None:
                 continue
             site.tls = [t]
+            site.timing = _declared_timing(signals, site.tls)
             site.latlon = None
             sites.append(site)
             taken.append(t)

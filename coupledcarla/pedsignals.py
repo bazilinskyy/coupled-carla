@@ -117,6 +117,94 @@ def red_ahead(phases, i, left, idxs, horizon=LOOKAHEAD_S):
     return min(r, horizon)
 
 
+def red_behind(phases, i, left, idxs, horizon=LOOKAHEAD_S):
+    """Seconds the links idxs have been red up to now (the programme's phases behind; red_ahead's mirror); 0 when
+    one of them is not red now."""
+    if not phases or not 0 <= i < len(phases):
+        return 0.0
+    red = (lambda st: all(st[k:k + 1] in ("r", "R") for k in idxs))
+    if not red(phases[i][1]):
+        return 0.0
+    r, j = max(0.0, float(phases[i][0]) - float(left)), i
+    for _ in range(len(phases) - 1):
+        j = (j - 1) % len(phases)
+        if not red(phases[j][1]):
+            break
+        r += float(phases[j][0])
+        if r >= horizon:
+            return horizon
+    return min(r, horizon)
+
+
+ASPECT_ORDER = ("walk", "flash", "clear", "dont")    # the most restrictive of several lights wins
+
+
+def aspect(phases, i, left, idxs, timing):
+    """What a pedestrian signal over a crossing shows, and how long its streams stay red: ("walk" | "flash" |
+    "clear" | "dont", seconds). A programme with declared pedestrian phases (signalprogrammes: walk, walk-flash,
+    walk-clear) shows them by name and "dont" in every other phase; any other programme by scramble.stage() on its
+    phases ahead and behind (walk once the streams have been red lead_s, flashing in the last flash_s before the
+    clearance), the rule the crowd's walkers follow."""
+    from .signalprogrammes import PED_PHASES, ped_timing
+    if not phases or not 0 <= i < len(phases):
+        return "dont", 0.0
+    if not all(phases[i][1][k:k + 1] in ("r", "R") for k in idxs):
+        return "dont", 0.0
+    rem = red_ahead(phases, i, left, idxs)
+    name = phases[i][2] if len(phases[i]) > 2 else ""
+    if name in PED_PHASES:
+        return PED_PHASES[name], rem
+    if ped_timing(phases):
+        return "dont", rem
+    from .scramble import stage
+    return stage(True, rem, red_behind(phases, i, left, idxs), timing), rem
+
+
+def head_row(aspect_, now):
+    """The lit row of a pedestrian head showing aspect_ at time now: the walking figure (row 2) on "walk", the walking
+    figure flashing at 1 Hz on "flash" (lit in the first half of each second, None while dark), the standing figure
+    (row 0) on "clear" and "dont"."""
+    if aspect_ == "walk":
+        return 2
+    if aspect_ == "flash":
+        return 2 if (now % 1.0) < 0.5 else None
+    return 0
+
+
+def sumo_logic():
+    """logic_of(tls) -> (phases [(duration, state, name)], phase index, seconds left) through TraCI, the programmes
+    read once per light and programme."""
+    import traci
+    progs = {}
+
+    def logic_of(tls):
+        pid = traci.trafficlight.getProgram(tls)
+        if (tls, pid) not in progs:
+            ph = []
+            for lg in traci.trafficlight.getAllProgramLogics(tls):
+                if lg.programID == pid:
+                    ph = [(float(p.duration), p.state, getattr(p, "name", "") or "") for p in lg.phases]
+            progs[(tls, pid)] = ph
+        left = traci.trafficlight.getNextSwitch(tls) - traci.simulation.getTime()
+        return progs[(tls, pid)], traci.trafficlight.getPhase(tls), left
+    return logic_of
+
+
+def links_aspect(ctl, logic_of, timing):
+    """aspect() over controlling links [(tls, index)] of one or more lights: the most restrictive, the shortest red."""
+    by = {}
+    for tls, k in ctl:
+        by.setdefault(tls, []).append(k)
+    worst, rem = "walk", LOOKAHEAD_S
+    for tls, idxs in by.items():
+        phases, i, left = logic_of(tls)
+        a, r = aspect(phases, i, left, idxs, timing)
+        if ASPECT_ORDER.index(a) > ASPECT_ORDER.index(worst):
+            worst = a
+        rem = min(rem, r)
+    return (worst, rem) if by else ("dont", 0.0)
+
+
 HEAD_BEYOND_M = 0.6     # a pedestrian head's pole this far beyond the road's edge at the crossing's end
 HEAD_REACH_M = 25.0     # a crossing's end is looked for this far from its middle
 HEAD_APART_M = 1.5      # two heads facing the same way closer than this are one
@@ -184,19 +272,7 @@ class PedSignals:
     @classmethod
     def from_sumo(cls, net, offset):
         import traci
-        progs = {}
-
-        def logic_of(tls):
-            pid = traci.trafficlight.getProgram(tls)
-            if (tls, pid) not in progs:
-                ph = []
-                for lg in traci.trafficlight.getAllProgramLogics(tls):
-                    if lg.programID == pid:
-                        ph = [(float(p.duration), p.state, getattr(p, "name", "") or "") for p in lg.phases]
-                progs[(tls, pid)] = ph
-            left = traci.trafficlight.getNextSwitch(tls) - traci.simulation.getTime()
-            return progs[(tls, pid)], traci.trafficlight.getPhase(tls), left
-        return cls(net_links(net, offset), traci.trafficlight.getRedYellowGreenState, logic_of,
+        return cls(net_links(net, offset), traci.trafficlight.getRedYellowGreenState, sumo_logic(),
                    net_links(net, offset, leaving=True))
 
     def controlling(self, a, b):
@@ -247,6 +323,15 @@ class PedSignals:
         except Exception:  # noqa: BLE001 - SUMO gone at the end of a trial
             return False, 0.0, ""
         return True, best, name
+
+    def aspect(self, ctl, timing):
+        """(walk | flash | clear | dont, seconds red left) of the crossing these links control (links_aspect)."""
+        if self.logic_of is None or not ctl:
+            return "dont", 0.0
+        try:
+            return links_aspect(ctl, self.logic_of, timing)
+        except Exception:  # noqa: BLE001 - SUMO gone at the end of a trial
+            return "dont", 0.0
 
     def tls_links(self, tls_ids):
         """[(tls, index)] of every link of these lights."""
@@ -342,6 +427,19 @@ def scramble_programs(programs, tls_ids, path, seconds=None, cycle=None):
     rows.append("</additional>")
     Path(path).write_text("\n".join(rows) + "\n")
     return n
+
+
+def declared_walks(net_file):
+    """Ids of the lights in a net whose programme has a declared pedestrian stage (a phase named walk)."""
+    out = set()
+    for _, el in ET.iterparse(str(net_file), events=("end",)):
+        if el.tag == "tlLogic":
+            if any(ph.get("name") == "walk" for ph in el.findall("phase")):
+                out.add(el.get("id"))
+            el.clear()
+        elif el.tag in ("edge", "junction", "connection"):
+            el.clear()
+    return out
 
 
 def scale_greens(phases, total):
@@ -610,6 +708,8 @@ def coordinate(progs, n_scr, net, log=print):
             continue
         for pi in range(n_scr, len(progs)):
             P = progs[pi]
+            if P.get("declared"):        # a declared programme keeps its own cycle and offset
+                continue
             p_from = {lk["from"]: lk["k"] for lk in P.get("links") or []}
             pairs = []                # (direction, P link, S link, travel s)
             for lk in P.get("links") or []:
@@ -685,10 +785,12 @@ def site_cycle(progs, timing):
     return max([float(timing["cycle_s"])] + need)
 
 
-def controller_programmes(map_dir, net_file, centres_xy, timing, busy=True, log=print):
+def controller_programmes(map_dir, net_file, centres_xy, timing, busy=True, log=print, declared=None):
     """(programmes, scramble ids, summary): signalplan.py's controllers of the net's signalised junctions (busy, or
     only those of scramble junctions), the scramble junctions' nodes (within SCRAMBLE_NODE_M of a centre, net x, y)
-    each in one controller with the all-pedestrian phase, in step."""
+    each in one controller with the all-pedestrian phase, in step. declared: [(declaration, (x, y))]
+    (signalprogrammes.at_xy): a controller a declaration matches runs the declared stages and timings instead
+    (its own all-pedestrian stage included; not rescaled by the coordination)."""
     from . import junctions as J
     from . import signalplan as SP
     net = J.read_net(net_file)
@@ -718,14 +820,19 @@ def controller_programmes(map_dir, net_file, centres_xy, timing, busy=True, log=
             p = SP.design(net, nodes, c["id"], log=log, strict=True) if nodes else None
             if p is not None:
                 progs.append(p)
+    from . import signalprogrammes as SPG
+    node_xy = {n: d["xy"] for n, d in info.items()}
+    n_decl = SPG.apply(progs, net, declared or [], node_xy, log)
     if scramble_ids:
-        cyc = site_cycle(progs[:n_scr], timing)
-        progs[:n_scr] = [scramble_programme(p, timing, cyc) for p in progs[:n_scr]]
+        free = [p for p in progs[:n_scr] if not p.get("declared")]
+        cyc = site_cycle(free, timing) if free else None
+        progs[:n_scr] = [p if p.get("declared") else scramble_programme(p, timing, cyc) for p in progs[:n_scr]]
     for p in progs[n_scr:]:          # static: walkers read the phases ahead (actuated greens would not be known)
         p["type"] = "static"
     n_coord = coordinate(progs, n_scr, net, log) if scramble_ids and timing.get("coordinate", True) else 0
     summary = {"scramble_controllers": n_scr, "scramble_nodes": sum(len(p["nodes"]) for p in progs[:n_scr]),
-               "busy_controllers": len(progs) - n_scr, "old_lights": len(net.tls), "coordinated": n_coord}
+               "busy_controllers": len(progs) - n_scr, "old_lights": len(net.tls), "coordinated": n_coord,
+               "declared": {p["id"]: p["declared"] for p in progs if p.get("declared")}}
     return progs, scramble_ids, summary
 
 
@@ -768,16 +875,19 @@ def prepare(map_dir, net_file, work, log=print, cfg=None):
     busy = sc["busy_lights"]
     if busy == "auto":
         busy = plain and uncoordinated(jn)
+    from . import signalprogrammes as SPG
+    declared = SPG.at_xy(SPG.inside(SPG.load(map_dir, cfg), bbox), to_xy)   # real programmes of this place's junctions
     if plain and (busy or centres) and uncoordinated(jn):
         key = _key(SCRAMBLE_VERSION, str(net_file), Path(net_file).stat().st_size, int(Path(net_file).stat().st_mtime),
                    [(round(x, 1), round(y, 1)) for x, y, *_ in centres], bool(busy),
-                   {k: sc[k] for k in ("lead_s", "walk_s", "flash_s", "clear_s", "cycle_s", "coordinate")})
+                   {k: sc[k] for k in ("lead_s", "walk_s", "flash_s", "clear_s", "cycle_s", "coordinate")},
+                   SPG.key([d for d, _ in declared]) if declared else None)
         out = map_dir / "signals" / f"scramble_{key}.net.xml"
         if not out.exists():
             from . import signalplan as SP
             import os
             progs, ids, summ = controller_programmes(map_dir, net_file, [(x, y) for x, y, *_ in centres], sc,
-                                                     busy=bool(busy), log=log)
+                                                     busy=bool(busy), log=log, declared=declared)
             if not progs:
                 return None, None
             if not busy:    # only the scramble junctions changed: the other lights stay SUMO's
@@ -789,14 +899,22 @@ def prepare(map_dir, net_file, work, log=print, cfg=None):
             (out.with_suffix(".json")).write_text(json.dumps({"summary": summ, "scramble": ids,
                                                               "centres": centres}, indent=1, default=str))
         summ = json.loads(out.with_suffix(".json").read_text())["summary"]
+        for cid, did in (summ.get("declared") or {}).items():
+            log(f"signal programme: {cid} runs the declared {did} (signalprogrammes.py)")
+        own = [c for c in (summ.get("declared") or {}) if c.startswith("scramble")]
         log(f"crossings: {summ['busy_controllers']} junction controllers in place of {summ['old_lights']} per-signal "
-            f"lights" + (f"; {len(centres)} scramble junction(s) ({summ['scramble_nodes']} nodes): all-pedestrian "
+            f"lights" + (f"; {len(centres)} scramble junction(s), {len(own)} with a declared programme"
+                         if own and len(own) >= len(centres) else "")
+            + (f"; {len(centres)} scramble junction(s) ({summ['scramble_nodes']} nodes): all-pedestrian "
                          f"phase {sc['walk_s']:g} s walk + {sc['flash_s']:g} s flashing (+ {sc['lead_s']:g} s lead, "
-                         f"{sc['clear_s']:g} s clearance), cycle {sc['cycle_s']:g} s" if centres else ""))
+                         f"{sc['clear_s']:g} s clearance), cycle {sc['cycle_s']:g} s"
+                         if centres and len(own) < len(centres) else ""))
         return out, None
     if not centres:
         return None, None
     tls = scramble_tls(net, [(x, y) for x, y, *_ in centres])
+    walks = declared_walks(net_file)      # signalplan ran a declared programme with its own pedestrian stage there
+    tls = [t for t in tls if t not in walks]
     if not tls:
         log(f"scramble crossings: {len(centres)} junction(s) in OSM, no traffic light near them")
         return None, None
@@ -813,6 +931,7 @@ SCRAMBLE_VERSION = 5       # 2: signalised two-edge nodes in the crossing join i
                            # 3: strict stages, inner-clear, box-clear before the all-pedestrian phase (2026-11-29)
                            # 4: the lights around a scramble junction in step with it (coordinate, 2026-12-01)
                            # 5: ... keeping at least COORD_MIN_SHARE of their own cycle (2026-12-01)
+                           # declared programmes (signalprogrammes.py, 2026-12-05) are in the key by their hash
 
 
 def _keep_sumo_lights(net, skip_nodes):

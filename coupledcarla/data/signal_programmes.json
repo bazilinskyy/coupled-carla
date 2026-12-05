@@ -1,0 +1,40 @@
+{
+  "about": "Declared traffic-signal programmes: a junction's real stage sequence and timings from public sources (coupledcarla/signalprogrammes.py, README 'Declared signal programmes'). Each entry is matched to the signalised SUMO nodes within reach_m of 'at' (lat, lon); every vehicle link of the junction is put on the approach whose bearing (deg from north, the side the road comes from) is nearest its incoming lane, and is green in the stages that list its approach and turn (s, l, r, u; 'all'). A stage with walk_s is an all-pedestrian stage: walk, flashing (nobody may start) and clearance, every vehicle link red. A map can add its own in maps/<map>/signal_programmes.json (same format); traffic.signal_programmes: false turns them off.",
+  "programmes": [
+    {
+      "id": "shibuya_scramble",
+      "name": "Shibuya Station Hachiko-mae scramble crossing, Tokyo (signal 331-06, Shibuya police station)",
+      "at": [35.6594821, 139.7005723],
+      "reach_m": 40,
+      "pedestrians": "scramble",
+      "approaches": {
+        "W": {"bearing": 278, "road": "道玄坂 (Dogenzaka)"},
+        "E": {"bearing": 95, "road": "旧大山街道 (old Oyama road, under the JR tracks)"},
+        "N": {"bearing": 15, "road": "神宮通り (Jingu-dori) from the north"},
+        "S": {"bearing": 220, "road": "神宮通り (Jingu-dori) from the south, the one-way pair by Hachiko square"}
+      },
+      "stages": [
+        {"name": "pedestrians (scramble)", "walk_s": 37, "flash_s": 10, "clear_s": 4},
+        {"name": "east-west (旧大山街道)", "green": {"W": ["s", "l"], "E": "all"}, "yield": {"W": ["r", "u"]},
+         "green_s": 44, "amber_s": 3, "all_red_s": 3},
+        {"name": "north-south (神宮通り)", "green": {"N": "all", "S": "all"},
+         "green_s": 33, "amber_s": 3, "all_red_s": 3}
+      ],
+      "offset_s": 129,
+      "offset_note": "Not published (a measurement gives the order and lengths, not the clock): 129 s puts the walk at 129-166 s of each trial (and its last 26 s at the start), the east-west green at 40-84 s and north-south at 90-123 s, which the twin's clips use (experiments/videos/clips.yaml).",
+      "measured": "2020-08-25 (Tue) about 18:00, two cycles alike",
+      "sources": [
+        {"what": "stage order (pedestrians, east-west, north-south), every interval: pedestrian green 37 s, flashing 10 s, all red 4 s; east-west green 44 s, amber 3 s, all red 3 s; north-south green 33 s, amber 3 s, all red 3 s; cycle 140 s; no right turns by day, at night right turns only from Dogenzaka towards the station",
+         "ref": "信号サイクル調査, 渋谷駅前【渋谷スクランブル交差点】の信号サイクル (shingou-saikuru.com, measured 2020-08-25)",
+         "url": "https://www.shingou-saikuru.com/2019/01/shibuya-sta.html"},
+        {"what": "flashing pedestrian green: do not start crossing; those on the crossing finish quickly or turn back",
+         "ref": "道路交通法施行令 (Road Traffic Act Enforcement Order, Japan) art. 2, table of signal meanings",
+         "url": "https://laws.e-gov.go.jp/law/335CO0000000270"},
+        {"what": "the pedestrian green in other reports: 'about 40-50 s', a green about every 2 minutes (120 s cycle in local guides): the programme varies with the time of day",
+         "ref": "LIVE JAPAN; Wikipedia 'Shibuya Crossing'; 渋谷新聞 'スクランブル交差点の豆知識'",
+         "url": "https://shibuya-shimbun.com/archives/190"}
+      ],
+      "notes": "The measured evening programme. Dogenzaka's right turn into Jingu-dori southbound (the one right turn the twin's lanes have) is banned by day and allowed at night; here it may go on the east-west green when clear ('yield'): SUMO's routes are made on the whole net, and a turn that is never green would hold its lane all trial."
+    }
+  ]
+}

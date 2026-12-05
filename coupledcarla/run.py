@@ -514,6 +514,11 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                           region=signal_region(tc, mdir, compat.server_major(client)),
                           stop_offsets=stoplines.read_offsets(getattr(sumo, "net_file", None)),
                           crossings=[[(x, -y) for x, y in poly] for poly in stoplines.crossings(mdir, log=log)])
+        try:       # the pedestrian heads show what the crowd's walkers obey (traffic.walkers.crossings' timing)
+            from . import scramble as _scr
+            signals.ped_timing = {k: v for k, v in _scr.settings(tc).items() if k.endswith("_s")}
+        except Exception:  # noqa: BLE001 - the defaults
+            pass
         if signals.style != "none":
             log(f"traffic lights: {len(signals.heads)} signal heads from SUMO ({signals.style}"
                 f"{', meshes' if signals.meshes else ''}) drawn near participants")

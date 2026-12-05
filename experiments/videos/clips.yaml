@@ -521,6 +521,8 @@ clips:
       driver: 20
     # 2026-12-01, SUMO's net with the left-hand lanes where the OpenDRIVE has them (13 links, three stages, 120 s
     # cycle; the eastern approach's green 40-60 s): at the stop line from 28 s, in the box 44.6-49.9 s (no-render check)
+    # 2026-12-05: Shibuya's declared programme (140 s, offset 129 s): the scramble's walk runs out (flashing 26-36 s,
+    # clearance 36-40 s) while the taxi waits at the head of the queue; the east-west green 40-84 s
     start_s: 30
     duration_s: 25
     qa: {max_still_share: 0.6}
@@ -533,8 +535,9 @@ clips:
     when: midday
     agents: the scramble crossing's crowd (waiting at the kerbs, crossing in every direction on the all-pedestrian
       phase), SUMO cars waiting at their red
-    notice: the all-pedestrian phase (walk 75-110 s of each 120 s cycle), both diagonals, groups, tourists stopping
-      for a photo, stragglers running at the end (coupledcarla/scramble.py)
+    notice: the all-pedestrian phase of the real programme (walk 37 s, flashing 10 s, then the east-west and
+      north-south greens: a 140 s cycle, coupledcarla/data/signal_programmes.json), both diagonals, groups, tourists
+      stopping for a photo, stragglers running on the flashing green (coupledcarla/scramble.py)
     experiment: experiments/shibuya_twin.yaml
     # midday at the place (JST): without a time the sun stayed where the level left it, low and orange (2026-11-29)
     time: "2026-09-22 12:30"
@@ -542,7 +545,10 @@ clips:
     # the all-pedestrian phase after the strict stages and the box-clear (2026-12-01, SUMO's net with the left-hand
     # lanes where the OpenDRIVE has them: 13 links, three stages, a 120 s cycle): box-clear 64-73 s, the walk 75-120 s;
     # the window shows the box empty, the wave from 75 s and 20 s of crossing (before, 131.5 s cycle: start 81)
-    start_s: 70
+    # 2026-12-05: Shibuya's declared programme (measured stages, 140 s; signalprogrammes.py, offset 129 s): north-south
+    # green 90-123 s, amber, all red 126-129 s, the walk 129-166 s, flashing 166-176 s: the window shows the last cars
+    # stop, the wave from 129 s and 21 s of crossing (SUMO-only check: tools/programme_check.py)
+    start_s: 125
     duration_s: 25
     # from the south-west round to the south (165-210 deg): further round, from ~228 deg, a crown in front of the
     # camera hid the middle of the crossing (refilm46, 2026-11-29)

@@ -34,6 +34,7 @@ Debug colours go through look.debug_colour: CARLA 0.9.16 shows a debug channel o
 saturates from 3, so the old (0, 255, 0) was a blinding square with a bloom halo.
 """
 import math
+from pathlib import Path
 
 import carla
 import traci
@@ -385,6 +386,10 @@ class Signals:
                 f"({n} as meshes, the rest drawn)")
         self.hidden = self._hide_level_lights(world, log) if self.style == "head" else 0
         self._tick = 0
+        # what the pedestrian heads show: pedsignals.aspect, the crowd's own rule (run.py sets the trial's timing)
+        from .scramble import DEFAULTS as _crossing
+        self.ped_timing = {k: float(_crossing[k]) for k in ("lead_s", "walk_s", "flash_s", "clear_s", "cycle_s")}
+        self._logic = None
 
     def _spawn_heads(self, world, log):
         """Pole and backboard meshes at every head (static, spawned once). False when the server lacks them."""
@@ -579,11 +584,17 @@ class Signals:
         self._log = open(path, "w", buffering=1)
         self._log.write("time,head,links,state\n")
         self._clock = clock
+        # the pedestrian heads beside it: walk, flash (the lit half of the flashing), flash-off, clear or dont
+        self._plog = open(Path(path).with_name("ped_heads.csv"), "w", buffering=1)
+        self._plog.write("time,head,links,aspect,lit\n")
 
     def stop_log(self):
         if getattr(self, "_log", None):
             self._log.close()
             self._log = None
+        if getattr(self, "_plog", None):
+            self._plog.close()
+            self._plog = None
 
     def prefetch(self, centres):
         """The states of the lights whose heads are near the centres, read now (the pipelined bridge calls it at
@@ -643,19 +654,43 @@ class Signals:
         if self.style == "head":
             self._draw_ped(centres, states)
 
+    def ped_aspect(self, ctl, now, logic=None):
+        """(aspect, lit row or None) of a pedestrian head over a crossing controlled by ctl: pedsignals.links_aspect
+        (a declared programme's walk / walk-flash / walk-clear by name, else the crowd's own rule on the phases ahead
+        and behind) -> the walking figure (row 2) on "walk", the walking figure flashing at 1 Hz on "flash" (lit in
+        the first half of each second), the standing figure (row 0) on "clear" and "dont"."""
+        from .pedsignals import head_row, links_aspect, sumo_logic
+        if self._logic is None and logic is None:
+            self._logic = sumo_logic()
+        a, _rem = links_aspect(ctl, logic or self._logic, self.ped_timing)
+        return a, head_row(a, now)
+
     def _draw_ped(self, centres, states):
-        """The pedestrian heads near the centres: the walking figure lit while every vehicle stream crossing the
-        crossing shows red (pedsignals.all_red, as the crowd's walkers cross: PedSignals), else the standing one.
-        A head the server has no mesh for is drawn (a dark pole and housing)."""
-        from .pedsignals import all_red
+        """The pedestrian heads near the centres: what ped_aspect says (walk, flashing walk, don't walk), the rule by
+        which the crowd's walkers cross (PedSignals). A head the server has no mesh for is drawn (a dark pole and
+        housing)."""
+        from .pedsignals import sumo_logic
+        if self._logic is None:
+            self._logic = sumo_logic()
+        now = traci.simulation.getTime()
+        seen = {}
+
+        def logic(tls):       # once per light and draw
+            if tls not in seen:
+                seen[tls] = self._logic(tls)
+            return seen[tls]
+        plog = getattr(self, "_plog", None)
         for k, (loc, yaw, ctl) in enumerate(self.ped_heads):
             if not any(math.hypot(loc.x - c.x, loc.y - c.y) <= self.radius for c in centres):
                 continue
-            for tls in {t for t, _ in ctl}:
-                if tls not in states:
-                    states[tls] = traci.trafficlight.getRedYellowGreenState(tls)
-            row = 2 if all_red(states, ctl) else 0
-            colour = carla.Color(*look.debug_colour(LAMP_RGB[row]))
+            try:
+                asp, row = self.ped_aspect(ctl, now, logic)
+            except Exception:  # noqa: BLE001 - SUMO gone at the end of a trial
+                continue
+            if plog:
+                plog.write(f"{now:.2f},{k},{'|'.join(f'{t}:{i}' for t, i in ctl[:4])},{asp},"
+                           f"{'' if row is None else row}\n")
+            colour = carla.Color(*look.debug_colour(LAMP_RGB[row if row is not None else 2]))
             st = self.ped_styles[k] if k < len(self.ped_styles) else None
             if st is None:
                 st = DRAWN_PED
@@ -667,7 +702,7 @@ class Signals:
                                     carla.Rotation(yaw=p["yaw"]), thickness=0.1, color=carla.Color(0, 0, 0),
                                     life_time=self.life)
             p = regional_points(loc.x, loc.y, loc.z, yaw, st)
-            lens = lens_of(row, len(st["lenses"]))
+            lens = lens_of(row, len(st["lenses"])) if row is not None else None    # None: the flashing's dark half
             if lens is not None:
                 self._lit(p["lamps"][lens], p["yaw"], st["lens_d"], st["faces"][lens], colour)
 

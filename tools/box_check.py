@@ -92,6 +92,22 @@ def walk_phases(tls_states, tls_prefix="scramble", timing=None, min_all_red=30.0
     return out
 
 
+def declared_timing(net_file, tls_prefix="scramble"):
+    """The walk timing of a scramble light that runs a declared programme (signalprogrammes.ped_timing), or None."""
+    from coupledcarla.signalprogrammes import ped_timing
+    if not Path(net_file).exists():
+        return None
+    for _, el in ET.iterparse(str(net_file), events=("end",)):
+        if el.tag == "tlLogic" and (el.get("id") or "").startswith(tls_prefix):
+            tm = ped_timing([(float(ph.get("duration")), ph.get("state"), ph.get("name") or "")
+                             for ph in el.findall("phase")])
+            if tm:
+                return tm
+        elif el.tag == "junction":
+            break
+    return None
+
+
 def box_spec(net_file):
     """(nodes, inner edges, exit edges) of the scramble box of a trial's net (boxguard: the lights scramble<k>):
     a vehicle is in the box on an internal lane of one of the nodes, on an inner edge, or within EXIT_CLEAR_M of an
@@ -191,9 +207,9 @@ def main(argv=None):
     if not box:
         print("no scramble crossing on this map")
         return 0
-    phases = walk_phases(trial / "sumo" / "tls_states.xml")
     cfg = ET.parse(trial / "sumo" / "trial.sumocfg").find(".//net-file").get("value")
     net_file = Path(cfg) if Path(cfg).is_absolute() else trial / "sumo" / cfg
+    phases = walk_phases(trial / "sumo" / "tls_states.xml", timing=declared_timing(net_file))
     spec = box_spec(net_file) if net_file.exists() else None
     inbox = vehicles_in_box(trial / "sumo" / "sumo_fcd.xml.gz", box, phases, spec)
     res = {"walks": [], "driver": None}

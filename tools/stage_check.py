@@ -28,13 +28,39 @@ def trial_net(map_dir, log=lambda m: None):
     return Path(out) if out else net
 
 
+def declared_lights(net_file):
+    """{light id: declaration id} of the lights running a declared programme (signalprogrammes.py: a <param
+    key="declared"> in their tlLogic)."""
+    import xml.etree.ElementTree as ET
+    out = {}
+    for _, el in ET.iterparse(str(net_file), events=("end",)):
+        if el.tag == "tlLogic":
+            for prm in el.findall("param"):
+                if prm.get("key") == "declared":
+                    out[el.get("id")] = prm.get("value")
+            el.clear()
+        elif el.tag == "junction":
+            break
+    return out
+
+
 def check(net_file):
     net = junctions.read_net(net_file)
     res = signalplan.stage_check(net)
     lights = len(net.tls)
-    return {"net": str(net_file), "lights": lights, "conflicts": len(res["conflicts"]), "traps": len(res["traps"]),
-            "conflict_lights": sorted({c[0] for c in res["conflicts"]}), "trap_lights": sorted({t[0] for t in res["traps"]}),
-            "examples": {"conflicts": res["conflicts"][:5], "traps": res["traps"][:5]}}
+    # a declared programme's own yields (a turn that goes when clear on another stream's green, as published) are
+    # listed apart: they are the junction's real rule, not a design fault
+    decl = declared_lights(net_file)
+
+    def declared_yield(c):
+        st = (net.tls.get(c[0]) or [""])[c[1]] if c[0] in decl else ""
+        return bool(st) and "g" in (st[c[3]:c[3] + 1] + st[c[4]:c[4] + 1])
+    conflicts = [c for c in res["conflicts"] if not declared_yield(c)]
+    yields = [c for c in res["conflicts"] if declared_yield(c)]
+    return {"net": str(net_file), "lights": lights, "conflicts": len(conflicts), "traps": len(res["traps"]),
+            "conflict_lights": sorted({c[0] for c in conflicts}), "trap_lights": sorted({t[0] for t in res["traps"]}),
+            "declared": decl, "declared_yields": len(yields),
+            "examples": {"conflicts": conflicts[:5], "traps": res["traps"][:5], "declared_yields": yields[:3]}}
 
 
 def main(argv=None):
@@ -50,6 +76,8 @@ def main(argv=None):
         if not a.json:
             print(f"{r['net']}: {r['lights']} lights, {r['conflicts']} conflicting greens "
                   f"({len(r['conflict_lights'])} lights), {r['traps']} box traps ({len(r['trap_lights'])} lights)"
+                  + (f"; declared programmes {r['declared']} with {r['declared_yields']} declared yields"
+                     if r["declared"] else "")
                   + (f"; e.g. {r['examples']}" if r["conflicts"] or r["traps"] else ""))
     if a.json:
         print(json.dumps(results, indent=1))

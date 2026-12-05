@@ -947,6 +947,8 @@ def tl_logic_xml(prog, program_id="dutch"):
         if p.get("name"):
             at["name"] = p["name"]
         ET.SubElement(el, "phase", at)
+    if prog.get("declared"):      # a declared programme (signalprogrammes.py): tools/stage_check.py reads it
+        ET.SubElement(el, "param", {"key": "declared", "value": str(prog["declared"])})
     return el
 
 
@@ -1036,13 +1038,14 @@ def _xy_of_sumolib(net_path):
     return xy
 
 
-def plan(map_dir, bbox, inner=True, fetch=True, log=_log, xy_of=None):
-    """Controllers and Dutch programmes of a map: (programmes, summary). Cached in map_dir/signals/plan.json."""
+def plan(map_dir, bbox, inner=True, fetch=True, log=_log, xy_of=None, declared=None):
+    """Controllers and Dutch programmes of a map: (programmes, summary). Cached in map_dir/signals/plan.json.
+    declared: signalprogrammes.load() declarations; a controller one matches runs its declared stages instead."""
     map_dir = Path(map_dir)
     net_path = map_dir / "map.net.xml"
     net = J.read_net(net_path)
     locs = locations(bbox, map_dir / "real", fetch=fetch, log=log)
-    if xy_of is None and locs:
+    if xy_of is None and (locs or declared):
         try:
             xy_of = _xy_of(net_path)
         except Exception:  # noqa: BLE001 - no pyproj: sumolib's projection
@@ -1056,6 +1059,11 @@ def plan(map_dir, bbox, inner=True, fetch=True, log=_log, xy_of=None):
             continue
         p.update({k: c[k] for k in ("name", "vri", "ivri", "tlc_id", "location", "source")})
         progs.append(p)
+    declared_ids = []
+    if declared:
+        from . import signalprogrammes as SPG
+        declared_ids = SPG.apply(progs, net, SPG.at_xy(declared, xy_of), {n: d["xy"] for n, d in node_info(net).items()},
+                                 log)
     inside = [loc for loc in locs if bbox[0] <= loc["lat"] <= bbox[2] and bbox[1] <= loc["lon"] <= bbox[3]]
     matched = {p["location"] for p in progs if p["location"]}
     summary = {"controllers": len(progs), "matched": sum(p["source"] == "matched" for p in progs),
@@ -1065,7 +1073,7 @@ def plan(map_dir, bbox, inner=True, fetch=True, log=_log, xy_of=None):
                "listed_unmatched": sorted(loc["name"] for loc in inside if loc["id"] not in matched),
                "ivri": sorted(p["ivri"] for p in progs if p["ivri"]),
                "links": sum(len(p["links"]) for p in progs), "skipped": skipped,
-               "old_lights": len(net.tls)}
+               "old_lights": len(net.tls), "declared": declared_ids}
     return progs, summary
 
 
@@ -1115,7 +1123,9 @@ def prepare(cfg, map_dir, work, when=None, log=_log):
         log("traffic lights: SUMO's (netconvert's programmes)")
         return None, tls_states_additional(map_dir / "map.net.xml", work), info
     inner = sd.get("inner_ring", "auto")
-    key = _key(map_dir, {"inner": inner})
+    from . import signalprogrammes as SPG
+    declared = SPG.inside(SPG.load(map_dir, cfg), bbox)
+    key = _key(map_dir, {"inner": inner, **({"declared": SPG.key(declared)} if declared else {})})
     out_dir = map_dir / "signals"
     net_out, plan_out = out_dir / f"{key}.net.xml", out_dir / f"{key}.plan.json"
     if net_out.exists() and plan_out.exists():
@@ -1123,7 +1133,7 @@ def prepare(cfg, map_dir, work, when=None, log=_log):
         progs, summary = saved["programs"], saved["summary"]
         net = None
     else:
-        progs, summary = plan(map_dir, bbox, inner=inner is not False, log=log)
+        progs, summary = plan(map_dir, bbox, inner=inner is not False, log=log, declared=declared)
         if not progs:
             log("traffic lights: no signalised junction found; SUMO's programmes")
             return None, [], {"mode": "sumo"}
