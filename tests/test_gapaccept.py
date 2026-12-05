@@ -230,6 +230,21 @@ def test_a_vehicle_about_to_merge_in_front_is_waited_for():
     assert not g.released and tr.veh["ego"]["mode"] == 31
 
 
+def test_the_opposite_lane_beside_a_turn_is_no_conflict():
+    """TU/e junction 1202: with the lanes' 3.2 m width as the conflict distance the straight on the opposite lane
+    of the road a left turn goes into counted as crossing it over 40 m. Centre lines 2.8 m apart: two bodies never
+    touch there (BODY_M), so a vehicle on it is not waited for."""
+    tr = _Traci()
+    tr.shapes = {":j_l": [(0, 0), (45, 0)], ":j_s": [(45, 2.8), (25, 2.8)]}
+    _left_turner(tr)
+    tr.add("beside", ":j_s", 5.0, speed=8.0, links=[("s_out", True, True, False, "", "M", "s", 0.0)])
+    g = ga.GapAcceptance(_junction(), tr)
+    _run(g, tr, 2.0)
+    assert "ego" in g.released
+    m0, m1, _, _ = ga.conflict_zone(tr.shapes[":j_l"], tr.shapes[":j_s"], 3.2)
+    assert m1 - m0 > 15.0                          # what the lane width alone made of it
+
+
 def test_the_guard_leaves_held_and_major_vehicles_alone():
     tr = _Traci()
     tr.add("major", "n", 79.5, links=[("s_out", True, True, False, ":j_s", "M", "s", 20.0)])
