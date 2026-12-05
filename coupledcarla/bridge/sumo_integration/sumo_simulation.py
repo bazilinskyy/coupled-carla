@@ -742,6 +742,14 @@ class SumoSimulation(object):
         # Update data structures for the current frame.
         self.spawned_actors = set(traci.simulation.getDepartedIDList())
         self.destroyed_actors = set(traci.simulation.getArrivedIDList())
+        # coupled-carla: a vehicle taken off with traci.vehicle.remove never shows in the arrived list, so its CARLA
+        # actor stayed where it stood, unknown to SUMO and to the bridge (twin_shibuya 2026-12-05: the two vehicles
+        # the SUMO driver cleared off its insertion spot, a truck and a bus, stood on the taxi for the whole trial;
+        # its physics fought the truck's body). Gone since the last step without arriving counts as arrived.
+        # Teleporting and parked vehicles stay in getIDList.
+        live = set(traci.vehicle.getIDList())
+        self.destroyed_actors |= getattr(self, '_live_ids', set()) - live
+        self._live_ids = live
 
     @staticmethod
     def close():

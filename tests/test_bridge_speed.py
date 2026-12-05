@@ -418,6 +418,30 @@ def test_a_standing_followed_vehicle_is_placed_so_no_crowd_shoves_it(mods, monke
     assert placed == [6] and not lifts and 6 not in sim._physics
 
 
+def test_a_vehicle_removed_with_traci_counts_as_arrived(mods, monkeypatch):
+    # 2026-12-05, twin_shibuya: traci.vehicle.remove never shows in SUMO's arrived list; the truck and the bus the SUMO
+    # driver cleared off its insertion spot kept their CARLA actors, standing on the taxi for the whole trial
+    steps = iter([
+        dict(dep=["a", "b", "c"], arr=[], live=["a", "b", "c"]),
+        dict(dep=[], arr=["c"], live=["a", "b"]),         # c arrives
+        dict(dep=[], arr=[], live=["b"]),                 # a taken off with traci.vehicle.remove
+        dict(dep=["d"], arr=[], live=["b", "d"]),
+    ])
+    cur = {}
+    fake = types.SimpleNamespace(
+        simulationStep=lambda: cur.update(next(steps)),
+        simulation=types.SimpleNamespace(getDepartedIDList=lambda: cur["dep"], getArrivedIDList=lambda: cur["arr"]),
+        vehicle=types.SimpleNamespace(getIDList=lambda: cur["live"]))
+    monkeypatch.setattr(mods.ss, "traci", fake)
+    sim = object.__new__(mods.ss.SumoSimulation)
+    sim.traffic_light_manager = types.SimpleNamespace(tick=lambda: None)
+    got = []
+    for _ in range(4):
+        sim.tick()
+        got.append((sim.spawned_actors, sim.destroyed_actors))
+    assert got == [({"a", "b", "c"}, set()), (set(), {"c"}), (set(), {"a"}), ({"d"}, set())]
+
+
 def test_a_declared_programmes_param_is_not_a_link(mods, monkeypatch):
     # signalprogrammes.py marks a declared programme with <param key="declared">: the bridge read every tlLogic param
     # as "linkSignalID:<index>" and stopped the trial with an IndexError (2026-12-05, Shibuya twin)
