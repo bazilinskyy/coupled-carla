@@ -959,6 +959,53 @@ def test_far_unseen_walkers_move_without_physics_and_walk_again_in_sight():
     assert not cc._far(0, actor, walk, (100.0, 0.0), [], 9.0, 0.08)           # no viewers known: walks
 
 
+def test_a_walker_leaving_the_lod_is_stood_on_the_ground_first():
+    # twin_shibuya 2026-12-05: moved without physics at the nearest lane's height, a walker stood 0.6 m under the
+    # pavement among others waiting at a corner; when the camera came near, physics pushed it out in view (0.38 m
+    # sideways, then 0.6 m up: clip QA "jump"). Leaving the LOD it is put on the surface under it first
+    from coupledcarla import scramble as S
+    ns = types.SimpleNamespace
+    queued = []
+
+    class Cmd:
+        @staticmethod
+        def SetSimulatePhysics(i, on):
+            return ("physics", i, on)
+
+        @staticmethod
+        def ApplyTransform(i, tf):
+            return ("tf", i, tf.location.x, tf.location.y, tf.location.z)
+
+    fake = ns(command=Cmd, WalkerControl=lambda **k: ("ctl", k),
+              Transform=lambda location, rotation: ns(location=location, rotation=rotation),
+              Location=lambda **k: ns(**k), Rotation=lambda **k: ns(**k))
+    z = {"v": 16.41}
+    actor = ns(id=5, get_location=lambda: ns(x=-95.0, y=-15.7, z=z["v"]),
+               get_transform=lambda: ns(location=ns(x=-95.0, y=-15.7, z=z["v"]), rotation=ns(yaw=10.0)))
+    rays = []
+
+    def cast_ray(a, b):
+        rays.append((a.z, b.z))
+        return [ns(location=ns(z=15.52), label="CityObjectLabel.Roads"),
+                ns(location=ns(z=16.09), label="CityObjectLabel.Sidewalks"),
+                ns(location=ns(z=17.3), label="CityObjectLabel.Pedestrians")]
+    cc = S.CrossingCrowd.__new__(S.CrossingCrowd)
+    cc.carla, cc.world, cc.lod, cc._lod, cc._lod_since = fake, ns(cast_ray=cast_ray), True, {0: -0.3}, {}
+    cc.send, cc.queue = (lambda a, c: None), queued.append
+    cc._ground = lambda x, y: 16.7
+    cc._unseen = lambda x, y: False                                           # the camera sees it now
+    assert not cc._far(0, actor, ("stand", None), (-95.0, -15.7), [(0.0, 0.0, 0.0)], 80.7, 0.08)
+    assert queued[0][:2] == ("tf", 5) and queued[0][4] == pytest.approx(16.09 + S.WALKER_HALF_M + 0.02)
+    assert queued[1] == ("physics", 5, True) and 0 not in cc._lod
+    assert rays and rays[0][0] > 16.41 > rays[0][1]
+    # already on the ground: no transform
+    queued.clear()
+    z["v"] = 16.09 + S.WALKER_HALF_M
+    cc._lod[0] = 0.3
+    assert not cc._far(0, actor, ("stand", None), (-95.0, -15.7), [(0.0, 0.0, 0.0)], 81.0, 0.08)
+    assert queued == [("physics", 5, True)]
+
+
 def _group_model():
     site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
     friend = {"kind": "group", "speed": 1.3, "run": 2.2, "react": 0.7}

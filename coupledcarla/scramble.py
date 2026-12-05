@@ -118,6 +118,8 @@ CAR_KEEP_M = 0.9             # a walker keeps this far off a vehicle's side: CAR
 # animate: unseen); in sight or nearer they walk again at once. 1/4 walking and 3/4 moved: 24 instead of 45 ms.
 LOD_M = 60.0
 LOD_HOLD_S = 1.0
+FLOOR_UP_M, FLOOR_DOWN_M = 2.0, 3.0  # leaving the LOD a walker is stood on the ground found this far above and below it
+FLOOR_TOL_M = 0.1            # ... when it is more than this off it
 REJOIN_M = 12.0              # a group member this far from its leader's side (left behind: the leader was moved
                              # while it walked without physics) rejoins it at once where nobody sees either spot
 DEAD_RETIP_S = 3.0           # a walker that tips over again this soon after being stood up, twice, is dead: replaced
@@ -1712,6 +1714,12 @@ class CrossingCrowd:
             self._lod_since.pop(i, None)
             if i in self._lod:
                 del self._lod[i]
+                # moved without physics at the nearest lane's height it can lie off the pavement (twin_shibuya
+                # 2026-12-05: 0.6 m under it, among walkers waiting at a corner): stood on the surface under it first,
+                # or physics pushed it out of the ground in view (0.38 m sideways, then 0.6 m up)
+                fix = self._on_floor(a, p)
+                if fix is not None:
+                    self._transform(a, fix)
                 self._command(carla.command.SetSimulatePhysics(a.id, True), lambda: a.set_simulate_physics(True))
             return False
         if i not in self._lod:
@@ -1731,6 +1739,25 @@ class CrossingCrowd:
         self._transform(a, carla.Transform(carla.Location(x=x, y=y, z=z),
                                            carla.Rotation(yaw=math.degrees(math.atan2(dy, dx)))))
         return True
+
+    def _on_floor(self, a, p):
+        """The walker's transform with its feet on the surface under it (a vertical ray, geo.pick_ground near its
+        feet), or None when that is within FLOOR_TOL_M of where it is or no ground is found."""
+        if p is None or getattr(self, "world", None) is None:
+            return None
+        from .geo import hit_label, pick_ground
+        carla = self.carla
+        try:
+            tf = a.get_transform()
+            z = tf.location.z
+            hits = self.world.cast_ray(carla.Location(x=p[0], y=p[1], z=z + FLOOR_UP_M),
+                                       carla.Location(x=p[0], y=p[1], z=z - FLOOR_DOWN_M))
+        except (AttributeError, RuntimeError):
+            return None
+        floor = pick_ground([(h.location.z, hit_label(h)) for h in hits or ()], z - WALKER_HALF_M)
+        if floor is None or abs(floor + WALKER_HALF_M - z) < FLOOR_TOL_M:
+            return None
+        return carla.Transform(carla.Location(x=p[0], y=p[1], z=floor + WALKER_HALF_M + 0.02), tf.rotation)
 
     def _command(self, cmd, direct):
         if self.queue is not None:
