@@ -50,8 +50,11 @@ def test_a_rolling_vehicle_never_finds_a_smaller_gap():
 
 # -- the guard on a fake TraCI ---------------------------------------------------------------------------------------
 class _Conn:
-    def __init__(self, frm, via):
-        self.frm, self.via = frm, via
+    def __init__(self, frm, via, to=None):
+        self.frm, self.via, self.to = frm, via, to
+
+    def getToLane(self):
+        return types.SimpleNamespace(getID=lambda: self.to)
 
     def getViaLaneID(self):
         return self.via
@@ -98,8 +101,8 @@ def _junction():
     lanes = {k: _Lane(k, 80.0, node) for k in ("w", "n", "s")}
     lanes["s_up"] = _Lane("s_up", 200.0)
     lanes["s"].inc = [lanes["s_up"]]
-    for k, via in (("w", ":j_l"), ("n", ":j_s"), ("s", ":j_m")):
-        lanes[k].out = [_Conn(lanes[k], via)]
+    for k, via, to in (("w", ":j_l", "n_out"), ("n", ":j_s", "s_out"), ("s", ":j_m", "n_out")):
+        lanes[k].out = [_Conn(lanes[k], via, to)]
         node.lanes.append(lanes[k])
     node.prohibits = {(":j_s", ":j_l"), (":j_m", ":j_l")}
     net = types.SimpleNamespace(getLane=lambda lid: lanes[lid])
@@ -112,12 +115,14 @@ class _Traci:
         self.veh = {}           # vid -> dict(lane, pos, speed, mode, links)
         self.rows = {}          # vid -> getJunctionFoes rows
         self.lanes = {"w": 80.0, "n": 80.0, "s": 80.0, "s_up": 200.0, ":j_l": 45.0, ":j_s": 20.0, ":j_m": 40.0}
+        self.shapes = {}        # junction lane shapes (getShape); without them the guard uses getJunctionFoes
         tr = self
         self.simulation = types.SimpleNamespace(getTime=lambda: tr.t)
         self.vehicletype = types.SimpleNamespace(getAccel=lambda t: 2.6, getMaxSpeed=lambda t: 50.0,
                                                  getLength=lambda t: 4.5)
         self.lane = types.SimpleNamespace(
             getLength=lambda lid: tr.lanes[lid], getMaxSpeed=lambda lid: 4.85,
+            getShape=lambda lid: tr.shapes[lid], getWidth=lambda lid: 3.2,
             getLastStepVehicleIDs=lambda lid: [v for v, d in tr.veh.items() if d["lane"] == lid])
         self.vehicle = types.SimpleNamespace(
             getIDList=lambda: list(tr.veh), getSpeed=lambda v: tr.veh[v]["speed"],
@@ -185,6 +190,44 @@ def test_the_guard_counts_a_merging_vehicle_sumo_gives_no_conflict_area_for():
                                  ("e_out", True, True, False, ":j_r", "M", "r", 10.0)]
     _run(g, tr, 1.0)
     assert "ego" in g.released
+
+
+def test_conflict_zones_of_a_crossing_and_a_merge():
+    """Where two junction lanes' paths overlap (centre lines closer than the lanes' mean width), along each."""
+    m0, m1, f0, f1 = ga.conflict_zone([(0, 0), (40, 0)], [(20, -20), (20, 20)], 3.0)
+    assert (m0, m1, f0, f1) == pytest.approx((17.0, 23.0, 17.0, 23.0), abs=0.6)
+    m0, m1, f0, f1 = ga.conflict_zone([(0, 0), (40, 0)], [(10, -10), (20, 0), (40, 0)], 3.0)
+    assert m0 == pytest.approx(20.0 - 3.0 * 2 ** 0.5, abs=0.6) and m1 == pytest.approx(40.0)
+    assert f0 == pytest.approx(7.0 * 2 ** 0.5, abs=0.6)
+    assert ga.conflict_zone([(0, 0), (40, 0)], [(0, 10), (40, 10)], 3.0) is None
+
+
+def _merge_shapes(tr):
+    """The left turn ":j_l" and ":j_m" lead into the same lane: their paths meet 16 m into ":j_l", 9.9 m into ":j_m"."""
+    tr.shapes = {":j_l": [(0, 0), (45, 0)], ":j_m": [(10, -10), (20, 0), (45.9, 0)]}
+
+
+def test_a_merging_vehicle_ahead_in_the_shared_lane_is_followed_not_waited_for():
+    """TU/e junction 1202 (2026-12-05, refilm60): a cyclist turning right into the same road crawled 14 s through the
+    25 m the left turn shares with it, and the cyclist turning left behind it waited 36 s (the followed car with it).
+    Once the merging vehicle is past the point where the paths meet it is ahead in the shared lane: car following."""
+    tr = _Traci()
+    _merge_shapes(tr)
+    _left_turner(tr)
+    tr.add("slow", ":j_m", 20.0, speed=1.7, links=[("n_out", True, True, False, "", "M", "s", 0.0)])
+    g = ga.GapAcceptance(_junction(), tr)
+    _run(g, tr, 2.0)
+    assert "ego" in g.released
+
+
+def test_a_vehicle_about_to_merge_in_front_is_waited_for():
+    tr = _Traci()
+    _merge_shapes(tr)
+    _left_turner(tr)
+    tr.add("slow", ":j_m", 2.0, speed=1.7, links=[("n_out", True, True, False, "", "M", "s", 0.0)])
+    g = ga.GapAcceptance(_junction(), tr)
+    _run(g, tr, 2.0)
+    assert not g.released and tr.veh["ego"]["mode"] == 31
 
 
 def test_the_guard_leaves_held_and_major_vehicles_alone():
