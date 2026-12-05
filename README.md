@@ -1456,7 +1456,13 @@ direction at once, both diagonals included.
   prints each declared controller's stages as run, their lengths and every second where heads and walkers
   disagree (Shibuya: walk 37, flash 10, clear 4, east-west 44, north-south 33 s; 0 s disagree); `tools/stage_check.py`
   lists a declared yield apart from conflicting greens. The heads log what they show to `ped_heads.csv` with the
-  traffic-light log.
+  traffic-light log. Where a declared light and another one both control a crosswalk (Shibuya's south crosswalk is
+  also crossed from tls1466, a stop line 3.6 m before the junction), the declared light decides the head, as the
+  walkers follow the scramble. No-render trial (lin5080, CARLA 1.0 -nullrhi, 200 s): the scramble's heads showed
+  walk 0-26 and 129-166 s, flashing 26-36 and 166-176 s (lit in half of each second), then don't walk, as declared,
+  except the six on the south crosswalk, held at don't walk by tls1466 (fixed by the rule above: a SUMO replay of
+  the trial's 14 heads, 408 samples off the programme before, 0 after); 311 of 323 crossings started on the walk,
+  9 on the flashing (late runners), 3 later.
 - **The lights next to a scramble in step with it** (2026-12-01; the light 70 m before Shibuya's crossing ran 78 s
   beside its 131.5 s, so a car it let go met the scramble's red or its walk at random, and the twin_shibuya clip's
   taxi only crossed in its window by luck). A controller with a stream that reaches a scramble controller's stop line
