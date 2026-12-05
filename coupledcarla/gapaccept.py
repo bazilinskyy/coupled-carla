@@ -18,7 +18,7 @@ HCM 2016 Exhibit 20-11), which is what the rule below gives such a car (start-up
 
 GapAcceptance looks at each SUMO vehicle that has stood STAND_S at the end of a lane before a minor link. For every
 vehicle on or approaching a link it must yield to (the junction's logic in the net) it finds their conflict area
-from the two junction lanes' shapes (conflict_zone: where the centre lines come closer than the lanes' mean width): a
+from the two junction lanes' shapes (conflict_zone: where the centre lines come closer than BODY_M): a
 crossing's from entry to exit; where both lead into the same lane, the point where the paths meet (a vehicle past it
 is ahead in the shared lane, and car following takes over; on the TU/e campus a left turn shares its last 25-33 m with
 the right turn and the straight into the same road, and a cyclist turning in slowly there held the whole merge for
@@ -50,6 +50,9 @@ MINOR = ("m", "s")     # link states: give way, stop sign
 WITHDRAW_DECEL = 2.0   # m/s^2: a vehicle let go is stopped again only when it can stop this gently
 ROW_BIT = 8            # speed mode bit 3: regard the right of way of approaching vehicles
 SAMPLE_M = 0.5         # m: junction lanes compared this finely (conflict_zone)
+BODY_M = 2.0           # m: two paths conflict where their centre lines come closer than this (two 1.8 m wide cars
+                       # touch at 1.8 m), or than the lanes' mean width when that is less (bike lanes); with the
+                       # lane width alone the opposite lane beside a turn counted as crossing it all the way
 
 
 def travel_time(dist, v0, accel, vmax, start=0.0):
@@ -126,6 +129,9 @@ def gap_ok(me, foes, timegap=TIMEGAP_S, start=START_S):
     return True
 
 
+APART = ()      # _zone: the two paths never come within BODY_M
+
+
 def _to_lane(conn):
     """The lane a sumolib connection leads into (None when unknown)."""
     try:
@@ -196,19 +202,21 @@ class GapAcceptance:
     def _zone(self, via, foe_via, merge):
         """(my entry, my exit, foe's entry, foe's exit) of the conflict area of two junction lanes, metres from each
         lane's start; a merge's area is where the paths meet (entry = exit: once a vehicle is past it, it is ahead
-        of the other in the lane they share, and car following takes over). None when SUMO gives no shapes or the
-        paths never come near (the whole-junction rule then)."""
+        of the other in the lane they share, and car following takes over). APART when the paths never come within
+        BODY_M; None when SUMO gives no shapes (getJunctionFoes or the whole-junction rule then)."""
         key = (via, foe_via)
         if key not in self._zones:
-            self._zones[key] = None
             tr = self.traci
             try:
-                width = (tr.lane.getWidth(via) + tr.lane.getWidth(foe_via)) / 2.0
-                z = conflict_zone(tr.lane.getShape(via), tr.lane.getShape(foe_via), width)
+                width = min(BODY_M, (tr.lane.getWidth(via) + tr.lane.getWidth(foe_via)) / 2.0)
+                shapes = tr.lane.getShape(via), tr.lane.getShape(foe_via)
             except Exception:  # noqa: BLE001 - no junction lanes (or a TraCI without shapes)
-                z = None
-            if z is not None and merge:
-                z = (z[0], z[0], z[2], z[2])
+                shapes = None
+            z = None
+            if shapes and len(shapes[0]) > 1 and len(shapes[1]) > 1:
+                z = conflict_zone(shapes[0], shapes[1], width) or APART
+                if z is not APART and merge:
+                    z = (z[0], z[0], z[2], z[2])
             self._zones[key] = z
         return self._zones[key]
 
@@ -261,6 +269,8 @@ class GapAcceptance:
             """d: metres from the foe's front to the start of its junction lane (negative: on it)."""
             seen.add(fid)
             z = self._zone(via, foe_via, merge) if foe_via else None
+            if z is APART:
+                return                                                # their paths never meet
             if z is not None:
                 out.append(self._foe_row(fid, rem + z[1], d + z[2], d + z[3]))
             elif fid in rows:
