@@ -336,11 +336,17 @@ clearance), not in BGT's structure layers: its two arms and their docks would ha
 
 Where each stands (2026-12-04, Shadab's queue):
 
-- Pipeline (Pavlo): the city twin has no water step (checked 2026-12-03: AHN's water cells are filled from their
-  neighbours). Proposal: a TwinModel export step that reads a tile's `water_5m.npz` (`tools/port_water.py`), burns
-  the bed heights into the terrain under the navigable water and adds a water surface at the water body's level, so a
-  baked twin gets the same water as a generated map. Until then generated maps take the tile's water, land and
-  structures through `map.scenery.port_tile` (`coupledcarla/porttile.py`). Waiting for Pavlo's answer (shared notes).
+- Pipeline (Pavlo): answered 2026-12-05: yes, and done the same day. TwinModel's export has a water step
+  (carla-digitaltwins `twinmodel/water.py`, `twinmodel/ingest/water_data.py`, `twinmodel/export/water_mesh.py`):
+  the water bodies from OSM everywhere and the BGT's waterdeel in the Netherlands (or a port tile's `water.geojson`
+  with `bake-export --water-tile <tile>`), burnt into the terrain down to the bed (Rijkswaterstaat's bodemhoogte
+  where it was measured, a tile's `water_5m.npz` beds, else an estimate by kind and width: natural banks at 1:1.5 to the waterline, 1:2.5 under it,
+  quay walls straight down), a water surface at each body's level (a tile's navigable water and the sea at NAP 0),
+  bridges kept over it and culverts left dry. The level's OpenDRIVE carries the bodies as `<userData
+  code="twinWater">` (the line format of `coupledcarla.water`); a map on the level copies them into scenery.json
+  "water" (`coupledcarla/levelwater.py`), so the ships float on the level's water and no scenery or port-tile water
+  is laid over it (a baked level gets no ground scenery). Generated maps keep taking the tile's water, land and
+  structures through `map.scenery.port_tile` (`coupledcarla/porttile.py`), unchanged.
 - AIS for the whole port: the recorder (`tools/ais_record.py`) uses Open Waters' anonymous access, which allows two
   connections with a capped box area. The port from the Maasvlakte to Waalhaven (about 51.85-52.02 N, 3.95-4.50 E)
   is likely beyond one box: either two boxes on the two anonymous connections, or a free key from aisstream.io (free
