@@ -236,7 +236,7 @@ download). They are made headless by [`tools/make_videos.py`](tools/make_videos.
 [`experiments/videos/clips.yaml`](experiments/videos/clips.yaml), on CARLA 0.9.16 at Epic quality: frames kept at 25
 fps of simulation time, so even a run slower than real time gives a smooth clip; first-person clips carry what the
 participant hears (`--record-audio`), outside cameras what can be heard where the camera is. All files:
-[release demo-videos](https://github.com/bazilinskyy/coupled-carla/releases/tag/demo-videos). The first five are on CARLA 1.0 digital twins (Eindhoven, the TU/e campus, Salamanca, Shibuya), with each country's road signs and number plates; brick and sett streets are paved in the road surface itself. Watch them in the browser on the [project page](https://bazilinskyy.github.io/coupled-carla/).
+[release demo-videos](https://github.com/bazilinskyy/coupled-carla/releases/tag/demo-videos). The first six are on CARLA 1.0 digital twins (Eindhoven, the TU/e campus, Salamanca, Shibuya), with each country's road signs and number plates; brick and sett streets are paved in the road surface itself. Watch them in the browser on the [project page](https://bazilinskyy.github.io/coupled-carla/).
 
 <table>
 <tr>
@@ -248,40 +248,40 @@ participant hears (`--record-audio`), outside cameras what can be heard where th
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/twin_salamanca.mp4"><img src="docs/img/videos/twin_salamanca.jpg" alt="Plaza Mayor, Salamanca"></a><br>🇪🇸&nbsp;<b>Plaza Mayor, Salamanca</b><br><sub>Salamanca, Spain, CARLA 1.0 twin · driver (autopilot), chase camera · 20 s, 39.6 MB<br>a twin of any place from Spain's open data: Catastro buildings with their floors, PNOA aerial photo, MDT05 terrain</sub></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/twin_shibuya.mp4"><img src="docs/img/videos/twin_shibuya.jpg" alt="Shibuya crossing twin"></a><br>🇯🇵&nbsp;<b>Shibuya crossing twin</b><br><sub>Tokyo, Japan, CARLA 1.0 twin (left-hand) · driver (autopilot), chase camera · 20 s, 19.5 MB<br>across the scramble crossing in a twin from Japan's open data: PLATEAU buildings with their photo textures, GSI photo and terrain</sub></td>
+<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/twin_shibuya.mp4"><img src="docs/img/videos/twin_shibuya.jpg" alt="Shibuya crossing twin"></a><br>🇯🇵&nbsp;<b>Shibuya crossing twin</b><br><sub>Tokyo, Japan, CARLA 1.0 twin (left-hand) · driver (autopilot), chase camera · 25 s, 32.0 MB<br>across the scramble crossing in a twin from Japan's open data: PLATEAU buildings with their photo textures, GSI photo and terrain</sub></td>
+<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/twin_shibuya_scramble.mp4"><img src="docs/img/videos/twin_shibuya_scramble.jpg" alt="The Shibuya scramble"></a><br>🇯🇵&nbsp;<b>The Shibuya scramble</b><br><sub>Tokyo, Japan, CARLA 1.0 twin (left-hand) · orbiting camera above the crossing · 25 s, 30.9 MB<br>the all-pedestrian phase: the crowd waits at the kerbs, then crosses in every direction and on both diagonals, groups, tourists stopping for a photo, stragglers running at the end, while the cars wait at their red</sub></td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/eindhoven_rush_hour.mp4"><img src="docs/img/videos/eindhoven_rush_hour.jpg" alt="Rush hour in Eindhoven"></a><br>🇳🇱&nbsp;<b>Rush hour in Eindhoven</b><br><sub>Eindhoven centre, Netherlands · driver (autopilot), chase camera · 20 s, 30.3 MB<br>dense mixed traffic around the station, buses of the real lines, cyclists sharing the road</sub></td>
-</tr>
-<tr>
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/eindhoven_pedestrian_ehmi.mp4"><img src="docs/img/videos/eindhoven_pedestrian_ehmi.jpg" alt="Crossing in front of an automated car"></a><br><b>Crossing in front of an automated car</b><br><sub>Eindhoven, east of the station · pedestrian · 9.5 s, 15.0 MB<br>the AV slows, shows I'M STOPPING, then GO AHEAD; its eyes follow the pedestrian</sub></td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/crossing_four_views.mp4"><img src="docs/img/videos/crossing_four_views.jpg" alt="Four people, one street"></a><br><b>Four people, one street</b><br><sub>Eindhoven, east of the station · pedestrian, AV passenger, driver, drone pilot (four bot stations) · 20 s, 31.6 MB<br>the same moment from four stations, frame-locked in simulation time</sub></td>
-</tr>
-<tr>
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/robotaxi_passenger.mp4"><img src="docs/img/videos/robotaxi_passenger.jpg" alt="Riding in a robotaxi"></a><br><b>Riding in a robotaxi</b><br><sub>Eindhoven, east of the station · AV passenger (bot station) · 18 s, 47.3 MB<br>the centre screen's message and the eHMI as the AV stops and lets the pedestrian cross</sub></td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/eindhoven_cyclist.mp4"><img src="docs/img/videos/eindhoven_cyclist.jpg" alt="Riding with Dutch cyclists"></a><br>🇳🇱&nbsp;<b>Riding with Dutch cyclists</b><br><sub>Eindhoven, Vestdijk cycle path · chase camera on a SUMO cyclist · 20 s, 48.1 MB<br>cyclists on the cycle track and the street beside it, overtaking each other</sub></td>
-</tr>
-<tr>
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/tokyo_shibuya.mp4"><img src="docs/img/videos/tokyo_shibuya.jpg" alt="Shibuya crossing, left-hand traffic"></a><br>🇯🇵&nbsp;<b>Shibuya crossing, left-hand traffic</b><br><sub>Tokyo (Shibuya), Japan · orbiting camera above the crossing · 20 s, 19.3 MB<br>traffic keeps left, Toei buses, pedestrians crossing at the junction (80 walkers calibrated for Tokyo)</sub></td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/new_york_avenue.mp4"><img src="docs/img/videos/new_york_avenue.jpg" alt="Up Sixth Avenue"></a><br>🇺🇸&nbsp;<b>Up Sixth Avenue</b><br><sub>New York (Midtown), USA · automated driver, chase camera · 20 s, 25.7 MB<br>Midtown's towers at their real heights (NYC Open Data), the avenue's five lanes</sub></td>
-</tr>
-<tr>
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/kigali_hills.mp4"><img src="docs/img/videos/kigali_hills.jpg" alt="Kigali's hills"></a><br>🇷🇼&nbsp;<b>Kigali's hills</b><br><sub>Kigali, Rwanda · crane camera over the road · 20 s, 21.6 MB<br>the roads climb and fall with the real terrain (AWS Terrain Tiles); Overture buildings on the slopes</sub></td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/lyon_night_rain.mp4"><img src="docs/img/videos/lyon_night_rain.jpg" alt="Rainy night in Lyon"></a><br>🇫🇷&nbsp;<b>Rainy night in Lyon</b><br><sub>Lyon (Bellecour), France · driver, chase camera · 20 s, 33.1 MB<br>night after sunset with rain, headlights and lit shop windows (0.9.16's street lamps give no light)</sub></td>
-</tr>
-<tr>
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/eindhoven_drones.mp4"><img src="docs/img/videos/eindhoven_drones.jpg" alt="Drones over Eindhoven"></a><br>🇳🇱&nbsp;<b>Drones over Eindhoven</b><br><sub>Eindhoven centre · drone pilot (FPV) · 20 s, 26.9 MB<br>the pilot's gimbal camera climbing out of a square over the roofs to the skyline (coupled-sim's flight model)</sub></td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/chernihiv_avenue.mp4"><img src="docs/img/videos/chernihiv_avenue.jpg" alt="Down prospekt Myru, Chernihiv"></a><br>🇺🇦&nbsp;<b>Down prospekt Myru, Chernihiv</b><br><sub>Chernihiv, Ukraine (made with the map maker) · driver (autopilot), chase camera · 20 s, 22.0 MB<br>a map made by typing "Chernihiv" into the map maker; prospekt Myru towards the centre, a bus stopping, people boarding</sub></td>
-</tr>
-<tr>
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/hoek_van_holland_ships.mp4"><img src="docs/img/videos/hoek_van_holland_ships.jpg" alt="A tanker passes Hoek van Holland"></a><br>🇳🇱&nbsp;<b>A tanker passes Hoek van Holland</b><br><sub>Nieuwe Waterweg, Netherlands, CARLA 1.0 · tripod cameras on the shore, the dike and in the air · 24 s, 9.2 MB<br>a KVLCC2 tanker inbound and a KCS container ship outbound, sailed by the ship model in an ebb current (<a href="#ships">Ships</a>)</sub></td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/hoek_van_holland_fleet.mp4"><img src="docs/img/videos/hoek_van_holland_fleet.jpg" alt="Five kinds of ship pass Hoek van Holland"></a><br>🇳🇱&nbsp;<b>Five kinds of ship pass Hoek van Holland</b><br><sub>Nieuwe Waterweg, Netherlands, CARLA 1.0 · tripod cameras on the shore, the dike and in the air · 24 s, 10.2 MB<br>a container feeder and a river barge inbound, a ro-pax ferry, a tug and a cruise ship outbound: the five generic hulls (<a href="#ships">Ships</a>)</sub></td>
-</tr>
-<tr>
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/hoek_van_holland_station.mp4"><img src="docs/img/videos/hoek_van_holland_station.jpg" alt="Traffic at Hoek van Holland Haven, ships behind"></a><br>🇳🇱&nbsp;<b>Traffic at Hoek van Holland Haven, ships behind</b><br><sub>Hoek van Holland Haven, Netherlands, CARLA 1.0 · cameras over the roundabout, by the Stena terminal, on a crane · 24 s, 17.2 MB<br>cars, buses and cyclists at the station; a ro-pax ferry, a tug, a pilot boat, a feeder and a barge on the Nieuwe Waterweg, the mix of the AIS recording's first day</sub></td>
-<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/hoek_van_holland_replay.mp4"><img src="docs/img/videos/hoek_van_holland_replay.jpg" alt="Real ships at Hoek van Holland, replayed from AIS"></a><br>🇳🇱&nbsp;<b>Real ships at Hoek van Holland, replayed from AIS</b><br><sub>Hoek van Holland Haven, Netherlands, CARLA 1.0 · cameras over the roundabout, by the Stena terminal, on a crane · 24 s, 14.2 MB<br>the ships that were there at 14:31 CET on 3 December 2026, each on its recorded AIS track (the feeder Tranquilo passing the terminal), with the station's road traffic</sub></td>
 </tr>
 <tr>
+<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/hoek_van_holland_replay.mp4"><img src="docs/img/videos/hoek_van_holland_replay.jpg" alt="Real ships at Hoek van Holland, replayed from AIS"></a><br>🇳🇱&nbsp;<b>Real ships at Hoek van Holland, replayed from AIS</b><br><sub>Hoek van Holland Haven, Netherlands, CARLA 1.0 · cameras over the roundabout, by the Stena terminal, on a crane · 24 s, 14.2 MB<br>the ships that were there at 14:31 CET on 3 December 2026, each on its recorded AIS track (the feeder Tranquilo passing the terminal), with the station's road traffic</sub></td>
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/hoek_van_holland_traffic.mp4"><img src="docs/img/videos/hoek_van_holland_traffic.jpg" alt="Generated ship traffic at Hoek van Holland, from the AIS statistics"></a><br>🇳🇱&nbsp;<b>Generated ship traffic at Hoek van Holland, from the AIS statistics</b><br><sub>Hoek van Holland Haven, Netherlands, CARLA 1.0 · cameras over the roundabout, by the Stena terminal, on a crane · 24 s, 6.9 MB<br>ships drawn from the traffic model of the AIS recording (<code>tools/ais_traffic.py</code>, 11:00 UTC, seed 38) and sailed by the ship model: a feeder outbound, a product tanker inbound</sub></td>
-<td width="50%" valign="top"></td>
 </tr>
 </table>
 
