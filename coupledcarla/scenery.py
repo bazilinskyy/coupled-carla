@@ -622,6 +622,11 @@ def water_beyond_edge(polys, x0, y0, x1, y1, reach=WATER_REACH_M, size=WATER_FAR
 PORT_REACH_M = 3000.0     # map.scenery.port_tile: the port tile's water and land are laid this far past the map's edge
 PORT_SQUARE_M = 320.0    # ... in squares this big, split in four along the banks down to PORT_TILE_MIN_M
 PORT_TILE_MIN_M = 40.0      # (the dams narrower than that have their own blocks: place_port_structures)
+# Kind "harbour" (the port tile's dams, piers, tanks, cranes, stacks and lights: seen from afar) stays loaded all
+# trial; kind "harbour_near" (the rubble flanks' rocks and the fairway buoys: a few metres each, 6,048 rocks at Hoek
+# van Holland) streams by cell within the scenery's radius_m of the cameras and participants like the street things:
+# all of them all trial made the traffic clip's trial 12 % slower (2026-12-04) for rocks no camera could make out
+HARBOUR_NEAR = "harbour_near"
 PORT_BLOCK = "SideWalkCube"     # the unit cube the harbour structures are built of (CARLA 1.0 and 0.9.x)
 PORT_PIER_REACH_M = 1500.0      # piers and jetties only this far past the map's edge (small from further; Europoort's
                                 # 340 jetties 3 km out were 6,000 blocks)
@@ -722,7 +727,8 @@ def place_port_objects(tile, pl, cat, water_level, base, box_xy, log=print):
     tools/ue_port_assets.py as /Game/CoupledCarla/Port): fairway buoys on the water, storage tanks, cranes, container
     stacks and the fixed light structures with their lights, within box_xy (x0, y0, x1, y1, CARLA metres). Each mesh
     stands on its origin (the waterline for buoys, the ground for the rest): the ground from the catalogue (tanks),
-    else AHN under it, else the water level (a quay). Kind "harbour": loaded all trial. Needs port_objects.json and
+    else AHN under it, else the water level (a quay). Kind "harbour", loaded all trial; buoys HARBOUR_NEAR (by cell).
+    Needs port_objects.json and
     port_meshes.json in the tile's folder and the meshes measured into the catalogue (tools/mesh_catalog.py);
     whatever is missing is counted and left out."""
     folder = tile.folder
@@ -750,8 +756,8 @@ def place_port_objects(tile, pl, cat, water_level, base, box_xy, log=print):
         else:
             g = z_nap if z_nap is not None else tile.land_height(x, y, 10.0)
             z = (g - base) if g is not None else water_level + 3.0
-        pl.add("harbour", mesh, x, y, (north + float(bearing or 0.0)) % 360.0, float(scale), z=z + above,
-               anchor="pivot")
+        pl.add(HARBOUR_NEAR if buoy else "harbour", mesh, x, y, (north + float(bearing or 0.0)) % 360.0,
+               float(scale), z=z + above, anchor="pivot")
         n[what] += 1
 
     for mk in objs.get("marks", []):
@@ -778,7 +784,8 @@ def place_port_structures(tile, geo, pl, cat, ms, water_level, base, box_xy, map
     else CREST_ABOVE_WATER_M of its kind over the water), reaching down under the water; with a concrete square on
     top (breakwaters and groynes) and, once CARLA's rocks are in the catalogue, a rubble flank of rocks along both
     sides (porttile.rock_flank; sc_rocks=False leaves them out). Cubes standing on a lane are left out; piers only
-    within PORT_PIER_REACH_M of the map's box (x0, y0, x1, y1). Kind "harbour": loaded all trial."""
+    within PORT_PIER_REACH_M of the map's box (x0, y0, x1, y1). Kind "harbour": loaded all trial; the rocks
+    HARBOUR_NEAR (by cell)."""
     import random
     from shapely.geometry import box as shp_box
     from .porttile import CREST_ABOVE_WATER_M, ROCK_H_M, ROCK_OVER_CREST, block_row, rock_flank, structure_rects
@@ -821,7 +828,7 @@ def place_port_structures(tile, geo, pl, cat, ms, water_level, base, box_xy, map
                         continue
                     m = rng.choice(rocks)
                     s_ = h / max(cat.size(m)[2], 0.1) * rng.uniform(0.85, 1.15)
-                    pl.add("harbour", m, x, y, rng.uniform(0.0, 360.0), s_, z=water_level - 0.45 * h,
+                    pl.add(HARBOUR_NEAR, m, x, y, rng.uniform(0.0, 360.0), s_, z=water_level - 0.45 * h,
                            prov=("register", st["src"]))
                     n["rocks"] += 1
     if n:
@@ -2147,7 +2154,7 @@ class Scenery:
                 # the river beyond radius_m bare (Hoek van Holland 2026-11-30: ships sailed over the grey ground
                 # slab); a few hundred flat tiles
                 self.always.append(it)
-            elif it[6] not in kinds:
+            elif it[6] not in kinds and not (it[6] == HARBOUR_NEAR and "ground" in kinds):
                 continue
             else:
                 cx, cy = it[8] if len(it) > 8 else it[1:3]      # the mesh's centre where its pivot is far off
