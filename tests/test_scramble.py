@@ -931,6 +931,69 @@ def test_far_unseen_walkers_move_without_physics_and_walk_again_in_sight():
     assert not cc._far(0, actor, walk, (100.0, 0.0), [], 9.0, 0.08)           # no viewers known: walks
 
 
+def _group_model():
+    site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
+    friend = {"kind": "group", "speed": 1.3, "run": 2.2, "react": 0.7}
+    model = S.CrossingModel([site], [[[dict(friend), dict(friend)]]], {**S.settings({}), **TIMING}, {}, seed=1)
+    lead, member = model.peds
+    assert member.lead is lead
+    return model, lead, member
+
+
+def test_a_group_member_left_far_behind_rejoins_its_leader_unseen():
+    # Shibuya 2026-12-05: the leader of two friends started again at another corner (unseen) and they walked 60 m
+    # straight after it, down the road and through the scramble, where the taxi drove through one of them
+    model, lead, member = _group_model()
+    model._new_approach(lead, progress=0.5)
+    pos = {lead.i: lead.pos, member.i: (-45.0, 7.0)}            # far behind, on the other side of the junction
+    cmd = model.step(10.0, dict(pos), lambda s, lg: (False, 0.0), vehicles=lambda: [], hidden=lambda x, y: True,
+                     dt=0.1)[member.i]
+    assert cmd[0] == "teleport"
+    assert math.hypot(cmd[1] - lead.pos[0], cmd[2] - lead.pos[1]) < 1.5           # at its leader's side
+    seen = model.step(10.1, dict(pos), lambda s, lg: (False, 0.0), vehicles=lambda: [], hidden=lambda x, y: False,
+                      dt=0.1)[member.i]
+    assert seen[0] == "walk"                                     # in sight: nobody jumps, it walks after it
+    near = {lead.i: lead.pos, member.i: (lead.pos[0] - 4.0, lead.pos[1])}
+    assert model.step(10.2, near, lambda s, lg: (False, 0.0), vehicles=lambda: [], hidden=lambda x, y: True,
+                      dt=0.1)[member.i][0] == "walk"             # a few metres behind: catches up walking
+
+
+def test_a_teleported_leaders_group_stays_with_it_when_moved_without_physics():
+    # the members of a group far from every viewer are moved by a transform (_far, level of detail); after their
+    # leader's teleport the same step moved them on from their old places, so they stayed behind (Shibuya 2026-12-05)
+    model, lead, member = _group_model()
+    ns = types.SimpleNamespace
+    queued = []
+
+    class Cmd:
+        @staticmethod
+        def SetSimulatePhysics(i, on):
+            return ("physics", i, on)
+
+        @staticmethod
+        def ApplyTransform(i, tf):
+            return ("tf", i, tf.location.x, tf.location.y)
+
+    fake = ns(command=Cmd, WalkerControl=lambda **k: ("ctl", k),
+              Transform=lambda location, rotation: ns(location=location, rotation=rotation),
+              Location=lambda **k: ns(**k), Rotation=lambda **k: ns(**k))
+    actors = [ns(id=7, get_location=lambda: ns(x=-50.0, y=7.0, z=1.9)),
+              ns(id=8, get_location=lambda: ns(x=-50.0, y=8.0, z=1.9))]
+    cc = S.CrossingCrowd.__new__(S.CrossingCrowd)
+    cc.carla, cc.model, cc.actors, cc.lod = fake, model, actors, True
+    cc._lod, cc._lod_since = {0: 0.0, 1: 0.0}, {}
+    cc.send, cc.queue = (lambda a, c: None), queued.append
+    cc._ground = lambda x, y: 1.0
+    cc._unseen = lambda x, y: True
+    pos = {0: (-50.0, 7.0), 1: (-50.0, 8.0)}
+    member.pos = (40.7, -7.0)                                   # where the model puts it beside the leader
+    cc._teleport(0, actors[0], ("teleport", 40.0, -7.0, 0.0), pos)
+    assert pos == {0: (40.0, -7.0), 1: (40.7, -7.0)}
+    assert cc._far(1, actors[1], ("walk", (1.0, 0.0), 1.0), pos.get(1), [(-200.0, 0.0, 0.0)], 5.0, 0.1)
+    last = [q for q in queued if q[0] == "tf" and q[1] == 8][-1]
+    assert last[2] == pytest.approx(40.8) and last[3] == pytest.approx(-7.0)    # on from beside its leader
+
+
 def test_pavement_paths_are_moved_off_the_lanes_sumo_drives():
     # at Shibuya an OSM pavement ran 1.2 m off the middle of a turning lane and the walkers leaving that corner
     # walked to and fro in front of a truck for 25 s (2026-12-03)

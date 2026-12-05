@@ -118,6 +118,8 @@ CAR_KEEP_M = 0.9             # a walker keeps this far off a vehicle's side: CAR
 # animate: unseen); in sight or nearer they walk again at once. 1/4 walking and 3/4 moved: 24 instead of 45 ms.
 LOD_M = 60.0
 LOD_HOLD_S = 1.0
+REJOIN_M = 12.0              # a group member this far from its leader's side (left behind: the leader was moved
+                             # while it walked without physics) rejoins it at once where nobody sees either spot
 DEAD_RETIP_S = 3.0           # a walker that tips over again this soon after being stood up, twice, is dead: replaced
 BIKE_SIDE_M, WALKER_HALF_M = 0.55, 0.92   # a pushed bicycle's offset to the walker's right; walker origin height   # "in view": within this distance and half-angle of a viewer's heading
 
@@ -816,6 +818,7 @@ class CrossingModel:
         self.t = 0.0
         self.obstacles = []          # [(x, y, radius, hx, hy)]: vehicles near the sites this step (car_discs)
         self._vlist = None
+        self._hidden = None
         for k, (site, units) in enumerate(zip(sites, units_by_site)):
             for u, unit in enumerate(units):
                 lead = None
@@ -976,6 +979,7 @@ class CrossingModel:
     def step(self, t, positions, signal, vehicles=None, hidden=None, viewers=None, dt=0.08):
         self.t = t
         self._vehicles, self._vlist = vehicles, None
+        self._hidden = hidden
         for i, xy in positions.items():
             if xy is None:
                 continue
@@ -1273,6 +1277,12 @@ class CrossingModel:
         p.state = L.state
         tx, ty = self._offset_xy(p, L)
         d = math.hypot(tx - p.pos[0], ty - p.pos[1])
+        hidden = self._hidden
+        if d > REJOIN_M and hidden is not None and hidden(*p.pos) and hidden(tx, ty):
+            # left far behind (Shibuya 2026-12-05: two friends walked 60 m straight down the road and through the
+            # scramble after their leader, the taxi drove through one): beside it again, unseen
+            hx, hy = self._heading(L)
+            return ("teleport", tx, ty, math.degrees(math.atan2(hy, hx)))
         if d > 3.5:                                    # fallen behind: on the leader's trail
             hx, hy = self._heading(L)
             tx, ty = L.pos[0] - hx, L.pos[1] - hy
@@ -1633,21 +1643,29 @@ class CrossingCrowd:
                     else:
                         send(a, carla.WalkerControl(speed=0.0))
                 elif c[0] == "teleport":
-                    loc = a.get_location()
-                    if self._lod.get(i) is not None:     # physics off (LOD_M): nothing brings it down to the ground
-                        loc.z = self._ground(c[1], c[2]) + self._lod[i]
-                    self._transform(a, carla.Transform(carla.Location(x=c[1], y=c[2], z=loc.z),
-                                                       carla.Rotation(yaw=float(c[3]))))
-                    self.model.peds[i].pos = (c[1], c[2])
-                    for q in self.model.peds:      # its group comes with it
-                        if q.lead is self.model.peds[i] and self.actors[q.i] is not None:
-                            self._transform(self.actors[q.i], carla.Transform(
-                                carla.Location(x=q.pos[0], y=q.pos[1], z=loc.z), carla.Rotation(yaw=float(c[3]))))
+                    self._teleport(i, a, c, pos)
             except RuntimeError:
                 pass
         self.events.extend(self.model.events)
         self.model.events.clear()
         self._write()
+
+    def _teleport(self, i, a, c, pos):
+        """Walker i to (c[1], c[2]) facing c[3], its group with it (to the places the model gave them). pos (this
+        step's positions) follows, so that a member moved without physics this step (_far) is moved on from its new
+        place: from its old one it was put back at once and walked 60 m after its leader, straight down the road and
+        through Shibuya's scramble (2026-12-05)."""
+        carla = self.carla
+        loc = a.get_location()
+        if self._lod.get(i) is not None:     # physics off (LOD_M): nothing brings it down to the ground
+            loc.z = self._ground(c[1], c[2]) + self._lod[i]
+        self._transform(a, carla.Transform(carla.Location(x=c[1], y=c[2], z=loc.z), carla.Rotation(yaw=float(c[3]))))
+        self.model.peds[i].pos = pos[i] = (c[1], c[2])
+        for q in self.model.peds:      # its group comes with it
+            if q.lead is self.model.peds[i] and self.actors[q.i] is not None:
+                self._transform(self.actors[q.i], carla.Transform(
+                    carla.Location(x=q.pos[0], y=q.pos[1], z=loc.z), carla.Rotation(yaw=float(c[3]))))
+                pos[q.i] = q.pos
 
     def _far(self, i, a, c, p, views, t, dt):
         """Level of detail (LOD_M): True when walker i is far and unseen and was moved here without physics (its
