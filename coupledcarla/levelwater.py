@@ -61,9 +61,9 @@ ELEMENT = re.compile(r'<userData code="twinWater">.*?</userData>\n?', re.S)
 
 
 def element(text):
-    """The OpenDRIVE text's twinWater element (with its newline), or ""."""
+    """The OpenDRIVE text's twinWater element (with its newline, line ends as "\\n"), or ""."""
     m = ELEMENT.search(text or "")
-    return m.group(0) if m else ""
+    return m.group(0).replace("\r\n", "\n") if m else ""
 
 
 def with_element(text, elem):

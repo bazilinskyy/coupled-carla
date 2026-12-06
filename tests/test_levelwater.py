@@ -115,8 +115,9 @@ def test_check_copies_a_rebaked_levels_water_without_touching_net_or_roads(tmp_p
     assert sig["size"] == (mdir / "map.xodr").stat().st_size               # the stored signature still used
     assert levelxodr.map_signature(mdir)["hash"] == levelxodr.signature(plain)["hash"]
     assert any("twinWater" in m for m in logs)
-    # again: nothing to do
+    # again: nothing to do, also when the server's copy has Windows line ends
     assert levelwater.sync(mdir, level, logs.append) is None
+    assert levelwater.sync(mdir, level.replace("\n", "\r\n"), logs.append) is None
     # the level re-baked with other water: replaced, not added
     level2 = _xodr(_ud("twinWater", [(8.0, [POND])]))
     assert levelxodr.check(_World(level2), mdir, cfg, logs.append) is True
