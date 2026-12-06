@@ -18,9 +18,13 @@ Where the level's OpenDRIVE comes from:
   keep their distance from those signs.
 
 After a rebuild the scenery stands at the terrain model's heights again: run tools/snap_scenery.py with a server.
-Exit status: 0 when map.opendrive and map.xodr are (now) the level's, 1 when --check found a difference.
+When the roads already match, only the level's water (TwinModel's twinWater element, which the comparison leaves
+out) is copied into map.opendrive, map.xodr and scenery.json "water": no rebuild (a trial does the same by itself
+after loading the level, levelxodr.check).
+Exit status: 0 when map.opendrive and map.xodr are (now) the level's, 1 when --check found a road difference.
 """
 import argparse
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -76,6 +80,32 @@ def refresh(cfg, text, rebuild=True, log=print, build=None):
     return compare(cfg, text)
 
 
+def water(cfg, text, check=False, log=print):
+    """Roads already the level's: its water (twinWater, which the signature leaves out) into map.opendrive, map.xodr
+    and scenery.json "water" (levelwater.sync; no rebuild: the net and scenery stand on the same roads). 0."""
+    from coupledcarla import levelwater
+    want = levelwater.element(text)
+    src, mdir = source_path(cfg), config.map_dir(cfg)
+    n = len(levelwater.read(want)) if want else 0
+    for name, p in (("map.opendrive", src), ("map.xodr", mdir / "map.xodr")):
+        if not p.exists():
+            continue
+        same = levelwater.element(p.read_text(encoding="utf-8")) == want
+        log(f"{name}: " + ("the level's water" if same else "NOT the level's water")
+            + f" ({n} bodies in the level)")
+    if check:
+        return 0
+    if src.exists():
+        cur = src.read_text(encoding="utf-8")
+        if levelwater.element(cur) != want:
+            st = src.stat()
+            src.write_text(levelwater.with_element(cur, want), encoding="utf-8")
+            os.utime(src, (st.st_atime, st.st_mtime))
+            log(f"{src}: the level's water copied in")
+    levelwater.sync(mdir, text, log)
+    return 0
+
+
 def say(name, diff):
     if diff is None:
         return f"{name}: missing"
@@ -100,8 +130,10 @@ def main(argv=None):
     print(say(f"map.opendrive {source_path(cfg)}", res["source"]))
     print(say(f"map.xodr {config.map_dir(cfg) / 'map.xodr'}", res["map"]))
     stale = res["source"] != [] or res["map"] != []
-    if args.check or not stale:
-        return 1 if stale else 0
+    if not stale:
+        return water(cfg, text, check=args.check)
+    if args.check:
+        return 1
     if res["source"] == [] and args.no_rebuild:
         return 1
     after = refresh(cfg, text, rebuild=not args.no_rebuild)

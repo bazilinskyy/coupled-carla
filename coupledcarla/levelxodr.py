@@ -13,7 +13,9 @@ a signature of what matters (signature(): every road and junction with its numbe
 roads' signals, and the twinPaving mark; not formatting, comments, the date or the PROJ string's geoid grid, which mapbuild strips). On a
 difference it saves the level's copy as <map dir>/level.xodr and, with map.level_xodr (default "stop"), stops the
 run naming what differs and the two commands that fix it; "warn" logs and runs on (the scenery may be misplaced).
-tools/level_xodr.py refreshes the source (map.opendrive) from the level and rebuilds the map.
+tools/level_xodr.py refreshes the source (map.opendrive) from the level and rebuilds the map. When the roads match,
+the level's water (TwinModel's <userData code="twinWater">, which the signature leaves out) is copied into map.xodr
+and scenery.json "water" (levelwater.sync).
 """
 import hashlib
 import json
@@ -143,6 +145,13 @@ def check(world, mdir, cfg, log=print):
     msig = map_signature(mdir)
     diff = differences(msig, lsig)
     if not diff:
+        # the roads match; a level re-baked with TwinModel's water step has its water in a twinWater element the
+        # signature does not see: map.xodr and scenery.json "water" (the ships' waterline) follow the level's
+        from . import levelwater
+        try:
+            levelwater.sync(mdir, level_text, log)
+        except OSError as err:
+            log(f"WARNING the level's water not copied into {mdir}: {err}")
         return True
     (mdir / "level.xodr").write_text(level_text, encoding="utf-8")
     msg = (f"{mdir / 'map.xodr'} is not the OpenDRIVE of the level {mc['carla_level']}: " + "; ".join(diff)
