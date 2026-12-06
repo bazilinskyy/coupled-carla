@@ -109,6 +109,12 @@ DEFAULTS = {
         "quality": "Epic",
         "offscreen": True,
         "extra_args": [],
+        "street_furniture": False,   # CARLA 1.0 scatters its own PCG street furniture (lamps, trees, signs, banners)
+                                     # on every world it generates from OpenDRIVE, on top of the scenery's real ones
+                                     # and unseen by the cameras' tree checks (a tree filled the Hoek van Holland
+                                     # dike shot, 2026-12-06). False: our servers start with
+                                     # -ExecCmds="carla.OpenDrive.StreetFurniture 0" (server.furniture_args; baked
+                                     # levels are unaffected). Shadab's decision, 2026-12-06
         "omit_static_actors": False, # True: start our server with -carla-omit-static-actors, which leaves static
                                      # props out of the per-tick world state on a cc-static-snapshot build (needs
                                      # its client wheel, checked: staticactors.py). A server from upstream ue58-dev

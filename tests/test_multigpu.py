@@ -356,3 +356,15 @@ server:
 @pytest.mark.parametrize("host", ["127.0.0.1", "localhost", ""])
 def test_local_hosts(host):
     assert multigpu._is_local(host)
+
+
+def test_carla_street_furniture_is_off_unless_asked_for():
+    """CARLA 1.0 scatters its own PCG lamps, trees and signs on generated OpenDRIVE worlds (a tree filled the Hoek van
+    Holland dike shot, 2026-12-06): servers start with it off unless server.street_furniture is true."""
+    off = '-ExecCmds="carla.OpenDrive.StreetFurniture 0"'
+    assert multigpu.furniture_args({}, []) == [off]
+    assert multigpu.furniture_args({"street_furniture": False}, ["-x"]) == [off, "-x"]
+    assert multigpu.furniture_args({"street_furniture": True}, ["-x"]) == ["-x"]
+    got = multigpu.furniture_args({}, ['-ExecCmds="r.MegaLights.Enable 0"', "-y"])
+    assert got == ['-ExecCmds="r.MegaLights.Enable 0, carla.OpenDrive.StreetFurniture 0"', "-y"]   # one -ExecCmds
+    assert multigpu.furniture_args({}, got) == got                                            # not twice

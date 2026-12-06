@@ -38,7 +38,7 @@ class Server:
                     *(["-RenderOffScreen"] if sc["offscreen"] else []), *season.pack_args(exe.name),
                     *multigpu.primary_args(sc),     # -nullrhi when secondaries render the cameras
                     *staticactors.server_args(sc),  # -carla-omit-static-actors (cc-static-snapshot builds)
-                    *sc["extra_args"]]      # pack: the street-light blueprints of CARLA 1.0 (season.py)
+                    *multigpu.furniture_args(sc, sc["extra_args"])]  # pack: CARLA 1.0's street-light blueprints (season.py)
             self.proc = subprocess.Popen(args, **({} if WINDOWS else {"start_new_session": True}))
             self.log(f"started {exe.name} (pid {self.proc.pid})")
         # A carla.Client made before the server listens never recovers, so wait for the port first.
