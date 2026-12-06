@@ -26,7 +26,8 @@ participant for station clips):
               less body clearance than PASS_GAP for the pair at a relative speed over PASS_REL (a car brushing past a
               cyclist, a bike past a walker), or closing in on it with a time to collision under TTC_MIN at under
               TTC_GAP_M (the bodies moved on at their velocities touch: road users meeting in their own lanes close
-              in fast without a collision course); queues and slow passing (relative speed under PASS_REL) are normal. 2026-11-29: a SUMO car
+              in fast without a collision course; not a walker closing on a vehicle that stands still, whose contact
+              is an overlap); queues and slow passing (relative speed under PASS_REL) are normal. 2026-11-29: a SUMO car
               merged past a cyclist at 30 km/h with 0.2 m to spare in the published twin_tue_campus clip
   ego         the filmed participant's car (the camera's target; station clips: the viewers' cars) is underground
               (more than UNDER_M below the vehicles and people around it, or below its own road height in the trial:
@@ -483,6 +484,11 @@ def interactions(samples, sizes, max_width, pass_gap=None, pass_rel=PASS_REL, tt
                             fb = (bb[0] + vb[0] * tc, bb[1] + vb[1] * tc) + tuple(bb[2:])
                             if box_clearance(fa, fb) <= 0.05:
                                 ttc = tc
+                        if ttc is not None and "walker" in classes and \
+                                math.hypot(*(vb if ca == "walker" else va)) < 0.5:
+                            ttc = None      # a walker stepping past a standing vehicle (if it touches: the overlap
+                            # check's); 2026-12-06: a walker weaving through Shibuya's scramble crowd 0.7 m past a
+                            # car waiting at its red read as "0.55 s to collision"
                         moving = min(math.hypot(*va), math.hypot(*vb)) >= 0.5
                         limit = pass_gap.get(classes, 0.3) if moving else PASS_GAP_STANDING.get(classes, 0.15)
                         why = None

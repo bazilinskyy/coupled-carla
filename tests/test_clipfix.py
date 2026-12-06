@@ -407,6 +407,24 @@ def test_interactions_ignore_a_walker_shifting_its_feet_beside_a_standing_car():
     assert not clipcheck.interactions(step, sizes, {"passenger": 2.3, "bicycle": 0.8})
 
 
+
+def test_interactions_ignore_a_walker_weaving_past_a_standing_car():
+    # Shibuya scramble 2026-12-06: a walker hurrying at the car's side (2.2 m/s) turned along it 0.3 m off ("0.55 s to
+    # collision" against a car waiting at its red); contact with it is the overlap check's
+    sizes = clipcheck_sizes()
+    mw = {"passenger": 2.3, "bicycle": 0.8}
+
+    def weave(t, v=2.2, stop=1.5):     # the car's side 0.95 m from its centre, the walker 0.25 m round
+        y = max(4.0 - v * t, stop)
+        x = v * max(0.0, t - (4.0 - stop) / v)
+        return {"c": _row("car", "vehicle.kia.niro", 0.0, 0.0),
+                "w": _row("walker", "walker.pedestrian.0001", -2.0 + x, y, yaw=-90.0)}
+    assert not clipcheck.interactions(_samples(weave, n=60), sizes, mw)
+    # a walker stepping out in front of a moving car is still a collision course
+    moving = _samples(lambda t: {"c": _row("car", "vehicle.kia.niro", -8.0 + 8.0 * t, 0.0),
+                                 "w": _row("walker", "walker.pedestrian.0001", 2.0, 3.0 - 1.5 * t, yaw=-90.0)}, n=40)
+    assert any(d["why"] == "ttc" for _, _, d in clipcheck.interactions(moving, sizes, mw))
+
 def clipcheck_sizes():
     from coupledcarla import drivers
     s = dict(drivers.sizes("1.0"))
