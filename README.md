@@ -902,7 +902,11 @@ the trial's local hour. Where: OSM parking tags (`parking:left/right/both` with 
 parallel, diagonal or perpendicular), else a default share of road sides by road class (residential 0.8,
 unclassified 0.5, tertiary 0.4, secondary 0.15 in Europe, the Americas and Oceania; none on primary roads, on sides
 with two lanes in one direction, or in Japan), and OSM/BGT car parks as rows of stalls. Never within 5 m of a
-junction or crossing, 10 m of signals or 12 m of a bus stop, nor beside a bus lane or on a lane. Each stall is taken
+junction or crossing, 10 m of signals or 12 m of a bus stop, nor beside a bus lane or on a lane. The bus stops are
+OSM's and, on every map, the stops the trial's buses serve (`transit.json` on the SUMO net): baked twins have no
+OSM extract, and until 2026-12-06 their stalls knew no stops, so a delivery van parked in one at Shibuya's stop11
+and the bus serving it drove through the van. A trial leaves those stalls empty in any `parked.json`, and living
+city's vans do not use them (`parking.bus_stop_zones`; Shibuya 64 of 510 kerb stalls). Each stall is taken
 when its random number is below its zone's occupancy (residential, centre or mixed, from the buildings within 60 m)
 at the local hour, an assumption in the spirit of CROW's presence percentages (`simulation.parked.occupancy`
 overrides it). The cars are CARLA's static car meshes (23 in 0.9.16), streamed within 250 m: 300 cost the server
@@ -1873,7 +1877,10 @@ times) and, by default, rebuilds `geo.net.xml` (OpenDRIVE maps), `map.net.xml` a
 stopped a retake on edge -85); lines and stops of a `transit.json` on edges the net lacks are left out with a
 warning instead of failing the trial. Nets and `map.xodr` lose any `+geoidgrids=`/`+vunits=` in their PROJ string
 (a hand-copied twin OpenDRIVE names `egm96_15.gtx`, which pyproj lacks offline; x, y do not need the vertical datum).
-The SUMO driver's detour warning (route over twice the distance between its points) names a stale net as a cause.
+The SUMO driver's detour warning (route over twice the distance between its points) names a stale net as a cause. The check sits in `traffic.prepare`, so the SUMO-only tools (`traffic_check`, `signal_check`,
+`counts_check`, ...) see the same net as a trial: until 2026-12-06 they ran on whatever net the map folder held, and a
+Shibuya net from before netsmooth joined its junction lanes (a junction lane ending 56 m from its next lane) put a bus
+56 m off its lane and crashed SUMO 1.28 at 216 s (`MSVehicle::getBackPositionOnLane`).
 The same holds for `scenery.json`: one built before a scenery feature of the code (generated signage, 2026-11-28)
 gets it before the trial (`map.stale_scenery`, [Scenery on CARLA 1.0](#scenery-on-carla-10-and-on-baked-levels)).
 Checked on wsl5090's stale copies: the TU/e route 2,219 m / 37 edges -> 335 m / 4 edges; all four twins' nets and
@@ -3112,7 +3119,13 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   roads the country's legal urban default instead, in SUMO's net and CARLA's OpenDRIVE alike (`map.urban_speeds:
   auto`; `urban.typ.xml` in the map folder): 50 km/h in NL, BE, FR, NC, AU, NZ and elsewhere, 30 mph in the UK,
   25 mph in US cities, 60 in ZA and EG, 40 in RW, 45 in UY, Brazil and Argentina by road function, Japan 60 and
-  Taiwan 50 with 30 on residential streets. Mapped limits stay as tagged; speeds are only lowered. Maps built
+  Taiwan 50 with 30 on residential streets. Mapped limits stay as tagged; speeds are only lowered. A road a twin's
+  OpenDRIVE gives no speed (TwinModel writes one only where OSM tags a `maxspeed`; a Dutch 30 zone is signed at its
+  entrances) takes in SUMO's net the highest limit of the tagged roads it meets (`coupledcarla/junctionrules.py`, in
+  netsmooth's pass; only lowered, and parking lanes and footways keep theirs): the TU/e campus service road De
+  Lampendriessen went from 50 to 30 km/h, 86 roads there, 155 in Eindhoven, 19 in Salamanca, 233 in Shibuya.
+  Right-before-left junctions for equal roads are planned there too but off: in SUMO-only runs Salamanca's
+  deadlocked (teleports 2 -> 28) and Shibuya's left-before-right crashed SUMO 1.28. Maps built
   before get the same limits per trial through variable speed signs (`traffic.speed_limits: auto`). CARLA's own
   drivers read limits only from speed-limit signals, which netconvert does not write. Where open speed
   measurements cover the map (`traffic.speed_factor: auto`), the cars' speed factor is fitted in SUMO-only runs so
@@ -3388,7 +3401,9 @@ gap, gaps, acceleration and lane-change eagerness, and Dutch bikes e-bike speeds
 `tools/traffic_check.py` reports a SUMO-only run against targets from the literature; `tools/crowd_validate.py`
 compares the crowd's crossings with CROWD's. Demo clips are checked before encoding (`tools/clip_check.py`, also run by
 `make_videos.py`, `--force` to override): overlapping bodies, vehicles in buildings, swerves, jumps and pop-ins in
-view, SUMO teleports and collisions, camera shake. Follow cameras steady their target's position and view direction
+view, SUMO teleports and collisions, camera shake, and camera frames that never came (each repeats the one before
+and is logged; over 1 % of the clip or three in a row stop the encode). It leaves out bodies more than 3 m apart in
+height (an expressway over the street) and walkers passing a standing vehicle (only touching it counts). Follow cameras steady their target's position and view direction
 (`pos_smooth_s`, `turn_smooth_s`). A SUMO vehicle held back by something in CARLA (a kerb, a pole, another body) is placed with physics off for a
 while and slides back onto its SUMO pose (at most 0.2 m and 4° per tick) instead of jumping. Cars and bikes whose trip
 starts within `simulation.depart_hide_m` (60 m) of a participant or free camera are left out, so nothing appears out
@@ -3826,7 +3841,7 @@ What cost time while building phases 1 and 2, so it does not again:
   closed to cars (an internal bike or bus lane), SUMO lists the car but puts it on no lane, and the next query or
   FCD record dereferences the missing lane (Leuven segfaulted at the first step; it was built flat for this until
   now). The bridge maps with `keepRoute=0` first and falls back to 2 only off the road.
-  `COUPLED_SUMO_TRACE=1` records a trial's TraCI calls, which replay without CARLA, for such hunts.
+  `COUPLED_SUMO_TRACE=1` records a trial's (or `tools/traffic_check.py`'s) TraCI calls, which replay without CARLA, for such hunts.
 - netconvert writes OSM bus-only lanes as OpenDRIVE `restricted`, and SUMO's OpenDRIVE import closes those to
   everything, buses included; the vendored type map opens them to buses.
 - Overpass `out geom(bbox)` returns `null` for the points of a way outside the box: split the way there.
@@ -3909,6 +3924,7 @@ coupledcarla/
   lanesnap.py        SUMO lane snapping without convertRoad
   towns.py           CARLA's standard maps (map.carla_town): OpenDRIVE, defaults per feature, AI walkers, lights
   urbanspeeds.py     urban default speeds per country for netconvert (urban.typ.xml)
+  junctionrules.py   speeds of roads a twin's OpenDRIVE gives none (SUMO net); junction rules per country (off)
   study.py           trial plans: conditions, factorial designs, Latin-square/full/random orders per participant
   validate.py        experiment validator (python -m coupledcarla.validate)
   responses.py       continuous participant responses (hold button, slider)

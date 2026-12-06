@@ -26,7 +26,8 @@ participant for station clips):
               less body clearance than PASS_GAP for the pair at a relative speed over PASS_REL (a car brushing past a
               cyclist, a bike past a walker), or closing in on it with a time to collision under TTC_MIN at under
               TTC_GAP_M (the bodies moved on at their velocities touch: road users meeting in their own lanes close
-              in fast without a collision course); queues and slow passing (relative speed under PASS_REL) are normal. 2026-11-29: a SUMO car
+              in fast without a collision course; not a walker closing on a vehicle that stands still, whose contact
+              is an overlap); queues and slow passing (relative speed under PASS_REL) are normal. 2026-11-29: a SUMO car
               merged past a cyclist at 30 km/h with 0.2 m to spare in the published twin_tue_campus clip
   ego         the filmed participant's car (the camera's target; station clips: the viewers' cars) is underground
               (more than UNDER_M below the vehicles and people around it, or below its own road height in the trial:
@@ -483,6 +484,11 @@ def interactions(samples, sizes, max_width, pass_gap=None, pass_rel=PASS_REL, tt
                             fb = (bb[0] + vb[0] * tc, bb[1] + vb[1] * tc) + tuple(bb[2:])
                             if box_clearance(fa, fb) <= 0.05:
                                 ttc = tc
+                        if ttc is not None and "walker" in classes and \
+                                math.hypot(*(vb if ca == "walker" else va)) < 0.5:
+                            ttc = None      # a walker stepping past a standing vehicle (if it touches: the overlap
+                            # check's); 2026-12-06: a walker weaving through Shibuya's scramble crowd 0.7 m past a
+                            # car waiting at its red read as "0.55 s to collision"
                         moving = min(math.hypot(*va), math.hypot(*vb)) >= 0.5
                         limit = pass_gap.get(classes, 0.3) if moving else PASS_GAP_STANDING.get(classes, 0.15)
                         why = None
@@ -621,16 +627,23 @@ def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=()
                 if b:
                     veh[aid] = b
         pairs, hits = drivecheck.frame_conflicts(veh, walk, shrink=OVERLAP_SHRINK)
+
+        def level(a, b):    # one above the other: Shibuya's expressway over the street (2026-12-06: a bus up there
+            return abs(rows[a]["z"] - rows[b]["z"]) <= LEVEL_DZ_M      # read as "0.05 m" from a van below)
         for a, b in pairs:
+            if not level(a, b):
+                continue
             ra, rb = rows[a], rows[b]
             over.append((t, (a, b), f"{ra['kind']} {a} ({ra['type']}) and {rb['kind']} {b} ({rb['type']})"))
         for v, w in hits:
+            if not level(v, w):
+                continue
             contact.append((t, (v, w), f"walker {w} inside {rows[v]['kind']} {v} ({rows[v]['type']})"))
         for aid, r in rows.items():          # large vehicles: the closest body beside them
             if aid not in veh or not is_large(r, sizes):
                 continue
             for o, ob in veh.items():
-                if o == aid or o in walk:
+                if o == aid or o in walk or not level(aid, o):
                     continue
                 if (ob[0] - veh[aid][0]) ** 2 + (ob[1] - veh[aid][1]) ** 2 > 225:
                     continue

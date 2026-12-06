@@ -56,6 +56,11 @@ def _cars_mix(rou, tc, net, livery, log):
 
 def prepare(cfg, map_dir, work, duration_s, log=print):
     """Writes types, routes and a .sumocfg into work/ and returns the .sumocfg path."""
+    if (Path(map_dir) / "map.net.xml").exists():  # from this map.xodr, current netsmooth? (as a trial; SUMO-only tools)
+        from . import mapbuild
+        state = mapbuild.ensure_net(cfg, map_dir, log)
+        if state != "ok":
+            log(f"SUMO net: {state}")
     import sumo
     import json
     from . import fleet

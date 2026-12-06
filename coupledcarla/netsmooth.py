@@ -24,11 +24,13 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-VERSION = 4           # of the smoothing (net_source.json "smooth"): a net smoothed before is rebuilt on its next check
+VERSION = 5           # of the smoothing (net_source.json "smooth"): a net smoothed before is rebuilt on its next check
                       # (mapbuild.net_status). 2 (2026-12-05): junction lanes from the OpenDRIVE (mapbuild.
                       # JUNCTION_SHAPES, ease_shape), the others redrawn as arcs (arc_handle). 3 (2026-12-05):
                       # junction lanes joined to their lanes (join_junction_lanes). 4 (2026-12-05): every junction
-                      # lane gets the speed of its tightest bend (slow_bends), not only the redrawn ones
+                      # lane gets the speed of its tightest bend (slow_bends), not only the redrawn ones. 5
+                      # (2026-12-06): roads without an OpenDRIVE speed at their neighbours' limit
+                      # (junctionrules.py)
 TURN_ACC = 3.0        # m/s^2: --junctions.limit-turn-speed (netconvert's default 5.5)
 SHIFT_M = 1.6         # sideways more than this (half a lane) within a junction ...
 SHIFT_SLOPE = 0.25    # ... and more than this per metre along it: a sharp lane shift
@@ -678,9 +680,10 @@ def connection_xml(deletes, slowed):
     return "\n".join(lines) + "\n"
 
 
-def smooth(net_path, extra=(), log=print, drop_uturns=False):
+def smooth(net_path, extra=(), log=print, drop_uturns=False, rules=None):
     """Rewrites net_path: sharp lane shifts dropped or slowed (netconvert, with the net's own options `extra`
-    applied again), then in the XML: lane corners rounded, kinked junction lanes redrawn, bends slowed (see the
+    applied again; in the same pass the junction rules' patches, rules = (node types, edge speeds) from
+    junctionrules.plan), then in the XML: lane corners rounded, kinked junction lanes redrawn, bends slowed (see the
     module doc). Returns the counts."""
     net_path = Path(net_path)
     deletes, slowed = plan(connections(net_path))
@@ -690,8 +693,10 @@ def smooth(net_path, extra=(), log=print, drop_uturns=False):
         con = Path(tmp) / "smooth.con.xml"
         con.write_text(connection_xml(deletes, slowed))
         out = Path(tmp) / "smoothed.net.xml"
+        from . import junctionrules
+        patches = junctionrules.patch_files(tmp, *rules) if rules else []
         subprocess.check_call(["netconvert", "--no-warnings", "--sumo-net-file", str(net_path),
-                               "--connection-files", str(con), *extra, "-o", str(out)])
+                               "--connection-files", str(con), *patches, *extra, "-o", str(out)])
         net_path.write_bytes(out.read_bytes())
     redrawn = redraw_junction_lanes(net_path, log)
     slow = slow_bends(net_path)

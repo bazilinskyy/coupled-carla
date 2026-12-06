@@ -395,10 +395,6 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                                                      "study": plan_info}, sort_keys=False, allow_unicode=True))
     log(f"trial {trial_idx} -> {out}")
 
-    if (mdir / "map.net.xml").exists():      # SUMO's net and transit.json built from this map.xodr? (mapbuild)
-        summary_net = mapbuild.ensure_net(tc, mdir, log)
-        if summary_net != "ok":
-            log(f"SUMO net: {summary_net}")
     # a demo clip may start up to film.max_wait_s later (film.py: its vehicle not on its road yet): demand for that too
     film_wait = float((tc.get("film") or {}).get("max_wait_s", 30.0)) if (tc.get("film") or {}).get("camera") or \
         (tc.get("film") or {}).get("cameras") else 0.0

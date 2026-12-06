@@ -489,7 +489,7 @@ def net_status(out, cycle_tracks=False, smooth=False):
             from . import netsmooth
             if stamp.get("smooth") != netsmooth.VERSION:
                 return False, (f"map.net.xml was smoothed by an older netsmooth ({stamp.get('smooth', 1)}, now "
-                               f"{netsmooth.VERSION}: junction lanes at the speed of their tightest bend)")
+                               f"{netsmooth.VERSION}: speeds of roads their OpenDRIVE gives none)")
         return True, "map.net.xml was built from this map.xodr"
     if xodr_lefthand(xodr) and not _lefthand(net):
         return False, "map.net.xml drives on the right, its left-hand map.xodr (rule=LHT) on the left"
@@ -616,8 +616,17 @@ def sumo_net(out, guess_tls=True, internal_junctions=False, smooth=True, drop_ut
             log(f"cycle tracks not added ({type(err).__name__}: {err})")
             tracks = None
     if smooth:      # no sideways jumps or kinks in SUMO's paths, slower sharp turns and bends (netsmooth.py)
+        rules = None
+        try:        # speeds of roads the OpenDRIVE leaves without one (junctionrules.py)
+            from . import junctionrules
+            node_patch, edge_patch, _ = junctionrules.plan(out, out / "map.net.xml", out / "map.xodr",
+                                                           junctionrules.country(out), _lefthand(out / "map.net.xml"),
+                                                           log)
+            rules = (node_patch, edge_patch)
+        except Exception as err:  # noqa: BLE001 - the net keeps netconvert's speeds and priority junctions
+            log(f"road speeds not applied ({type(err).__name__}: {err})")
         try:
-            netsmooth.smooth(out / "map.net.xml", extra, log, drop_uturns=drop_uturns)
+            netsmooth.smooth(out / "map.net.xml", extra, log, drop_uturns=drop_uturns, rules=rules)
         except Exception as err:  # noqa: BLE001 - the net as netconvert made it still drives
             log(f"net smoothing failed ({err}); map.net.xml as netconvert made it")
     strip_geoid_file(out / "map.net.xml")

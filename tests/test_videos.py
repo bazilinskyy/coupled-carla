@@ -211,6 +211,14 @@ def test_fill_gaps(tmp_path):
     assert (tmp_path / "000003.jpg").read_bytes() == bytes([1]) and (tmp_path / "000005.jpg").read_bytes() == bytes([4])
 
 
+
+def test_gap_verdict():
+    assert mv.gap_verdict([283], 625) is None                  # one 40 ms hold: logged, encoded
+    assert mv.gap_verdict([10, 200, 400], 625) is None
+    assert "in a row" in mv.gap_verdict([100, 101, 102], 625)
+    assert "of 625 frames missing" in mv.gap_verdict(list(range(0, 625, 50)), 625)
+
+
 def test_compose_grid(tmp_path):
     Image = pytest.importorskip("PIL.Image")
     folders = {}

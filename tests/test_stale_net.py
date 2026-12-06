@@ -166,3 +166,24 @@ def test_a_net_smoothed_by_an_older_netsmooth_is_rebuilt_once(tmp_path, monkeypa
     mapbuild.stamp_net(m, smooth=False)                        # map.smooth_net off: not smoothed, not asked
     assert mapbuild.ensure_net({"map": {"cycle_tracks": False, "smooth_net": False}}, m, lambda s: None) == "ok"
     assert calls == [m]
+
+
+def test_traffic_prepare_checks_the_net(tmp_path, monkeypatch):
+    # 2026-12-06: the SUMO-only tools (traffic_check, signal_check, ...) call traffic.prepare without run.py's
+    # check, so they ran on a net from before netsmooth's junction lanes were joined (a 56 m gap at Shibuya's
+    # 1435 put a bus 56 m off its lane, and SUMO 1.28 crashed at 216 s): prepare checks it itself now
+    from coupledcarla import traffic
+    m = _map(tmp_path)
+    (m / "meta.json").write_text(json.dumps({"bbox": [5.0, 51.0, 5.1, 51.1]}))
+    calls = []
+
+    class Checked(Exception):
+        pass
+
+    def ensure(cfg, out, log):
+        calls.append(out)
+        raise Checked
+    monkeypatch.setattr(mapbuild, "ensure_net", ensure)
+    with pytest.raises(Checked):
+        traffic.prepare({"traffic": {}, "simulation": {}, "map": {}}, m, tmp_path / "w", 60, log=lambda s: None)
+    assert calls == [m]
