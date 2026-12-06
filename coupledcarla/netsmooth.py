@@ -24,11 +24,13 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-VERSION = 4           # of the smoothing (net_source.json "smooth"): a net smoothed before is rebuilt on its next check
+VERSION = 5           # of the smoothing (net_source.json "smooth"): a net smoothed before is rebuilt on its next check
                       # (mapbuild.net_status). 2 (2026-12-05): junction lanes from the OpenDRIVE (mapbuild.
                       # JUNCTION_SHAPES, ease_shape), the others redrawn as arcs (arc_handle). 3 (2026-12-05):
                       # junction lanes joined to their lanes (join_junction_lanes). 4 (2026-12-05): every junction
-                      # lane gets the speed of its tightest bend (slow_bends), not only the redrawn ones
+                      # lane gets the speed of its tightest bend (slow_bends), not only the redrawn ones. 5
+                      # (2026-12-06): a lane running on past the start of the lane after its junction is trimmed
+                      # back to it (join_junction_lanes "overshoot")
 TURN_ACC = 3.0        # m/s^2: --junctions.limit-turn-speed (netconvert's default 5.5)
 SHIFT_M = 1.6         # sideways more than this (half a lane) within a junction ...
 SHIFT_SLOPE = 0.25    # ... and more than this per metre along it: a sharp lane shift
@@ -447,6 +449,32 @@ def _locate(pts, p):
     return best
 
 
+OVERSHOOT_M = 0.3     # the lane after a junction starts more than this behind the end of the lane before ...
+OVERSHOOT_SIDE_M = 2.0    # ... and at most this far beside its line: the lane before is trimmed back (overshoot_cut)
+OVERSHOOT_BRIDGE_M = 1.0  # ... to this far before that point, so the junction lane across keeps the heading (cut
+                          # exactly there, Hoek van Holland's was 0.11 m long and 0.1 m sideways: a 60 deg kink)
+
+
+def overshoot_cut(ps, ns):
+    """The shape of lane ps trimmed back to OVERSHOOT_BRIDGE_M before its point nearest the start of lane ns when ns starts more than
+    OVERSHOOT_M behind ps's end (along ps's last heading), within OVERSHOOT_SIDE_M of ps, and heads the same way
+    (within 60 deg); None otherwise (also when that would leave ps shorter than 1 m)."""
+    if not ps or not ns:
+        return None
+    a, b = ps[-1], ns[0]
+    h = _heading(ps[-2], a)
+    along = (b[0] - a[0]) * math.cos(h) + (b[1] - a[1]) * math.sin(h)
+    if along > -OVERSHOOT_M or _angle(h, _heading(b, ns[1])) > 60.0:
+        return None
+    s_, d, i = _locate(ps, b)
+    s_ -= OVERSHOOT_BRIDGE_M
+    if d > OVERSHOOT_SIDE_M or s_ < 1.0:
+        return None
+    q, _, k = _at_length(ps, s_)
+    q = tuple(q) if len(q) == len(a) else tuple(q) + tuple(a[len(q):])
+    return [tuple(p) for p in ps[:k + 1]] + [q]
+
+
 def join_junction_lanes(root, lanes, roads=None, offset=(0.0, 0.0)):
     """Joins junction (internal) lanes to the lanes before and after them where they start or end more than GAP_M
     away. Returns {"moved", "filled", "trimmed", "redrawn"} counts. lanes: {lane id: element}; roads: {OpenDRIVE road id:
@@ -475,7 +503,10 @@ def join_junction_lanes(root, lanes, roads=None, offset=(0.0, 0.0)):
             before[via] = fl
         if c.get("from", "").startswith(":"):
             after[fl] = via or tl
-    counts = {"moved": 0, "filled": 0, "trimmed": 0, "redrawn": 0}
+    counts = {"moved": 0, "filled": 0, "trimmed": 0, "redrawn": 0, "overshoot": 0}
+    ways_on = {}            # lane -> how many junction lanes leave it (only a lane with one is trimmed: overshoot)
+    for via, fl in before.items():
+        ways_on[fl] = ways_on.get(fl, 0) + 1
     for lid, ln in lanes.items():
         if not lid.startswith(":") or (lid not in before and lid not in after):
             continue
@@ -486,6 +517,20 @@ def join_junction_lanes(root, lanes, roads=None, offset=(0.0, 0.0)):
         ps = _parse_shape(prev.get("shape", "")) if prev is not None else []
         ns = _parse_shape(nxt.get("shape", "")) if nxt is not None else []
         ps, ns = (ps if len(ps) >= 2 else []), (ns if len(ns) >= 2 else [])
+        cut = overshoot_cut(ps, ns) if ways_on.get(before.get(lid)) == 1 else None
+        if cut is not None:
+            # the lane before runs on past where the lane after begins (netconvert: Hoek van Holland's -1323 ended
+            # 1.15 m beyond the start of the 0.2 m edge -1350, so the junction lane between them ran backwards and
+            # SUMO turned a scooter 180 deg and back in 0.6 s, 2026-12-06): it is trimmed back to that point, and
+            # the junction lane bridges straight across
+            ps = cut
+            prev.set("shape", _fmt_shape(ps))
+            prev.set("length", f"{max(0.1, polyline_length(ps)):.2f}")
+            pts = [ps[-1], ns[0]]
+            ln.set("shape", _fmt_shape(pts))
+            ln.set("length", f"{max(0.1, polyline_length(pts)):.2f}")
+            counts["overshoot"] += 1
+            continue
         kinds = []
         if ps and math.dist(ps[-1][:2], pts[0][:2]) > GAP_M:
             a, total = ps[-1], polyline_length(pts)
@@ -635,7 +680,8 @@ def redraw_junction_lanes(net_path, log=print):
     if n or rounded or any(joined.values()):
         tree.write(net_path, encoding="UTF-8", xml_declaration=True)
     log(f"lanes: {rounded} with rounded corners; junctions: junction lanes joined to their lanes (gaps over "
-        f"{GAP_M:g} m: {joined['moved']} moved, {joined['filled']} filled, {joined['trimmed']} trimmed, {joined['redrawn']} redrawn), "
+        f"{GAP_M:g} m: {joined['moved']} moved, {joined['filled']} filled, {joined['trimmed']} trimmed, {joined['redrawn']} redrawn; {joined['overshoot']} lanes before trimmed back "
+        f"to the next lane's start), "
         f"{n} junction lanes redrawn as smooth curves "
         f"(kinks over {KINK_DEG:g} deg; {eased} of them the OpenDRIVE's own shape with eased ends), {outside} left "
         f"as they were (a curve would leave the junction's area)")
