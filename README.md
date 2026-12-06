@@ -3392,7 +3392,9 @@ SUMO vehicles in 19 cities had a moment over 4 m/s²). `map.smooth_net` (netsmoo
 junction lanes as curves inside the junction, joins each junction lane to the lanes before and after it (where
 netconvert had cut a road back, the OpenDRIVE junction lanes ended up to 121 m short of it and SUMO's pose jumped the
 gap: on CARLA's lane of the cut-back road), rounds lane corners (≤ 0.5 m), drops sharp lane shifts that have a
-straighter alternative, and slows turns and bends to about 3 m/s²; `python -m coupledcarla.mapbuild <experiment>
+straighter alternative, and slows turns and bends to about 3 m/s²; a lane that netconvert ran on past the start of
+the lane after its junction is trimmed back to 1 m before it (Hoek van Holland's edge -1323 ended 1.15 m beyond the
+0.2 m edge -1350, and SUMO swung a scooter 180° and back there in 0.6 s); `python -m coupledcarla.mapbuild <experiment>
 --sumo-net` rebuilds a net. `simulation.smooth_paths` drives cars and bikes in CARLA along a smoothed copy of their
 SUMO path (a bicycle model aiming 0.6 s ahead on the lanes they will take); the participant on the SUMO driver gets
 gentler limits (in the Eindhoven rush hour clip its peak lateral acceleration fell from 22.2 to 1.4 m/s²). Buses keep

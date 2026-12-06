@@ -818,3 +818,25 @@ def test_a_crawling_front_drifting_backwards_does_not_turn_the_body_round():
     for i in range(50):                                       # (above TRAILER_TRUST_MPS SUMO's heading wins again)
         y = tr.step((1.96 - 0.02 * i, 0.0), 0.0, 4.6, speed=1.0)[2]
     assert abs(animate.wrap_deg(y - 180.0)) < 1.0
+
+
+def test_a_lane_that_runs_on_past_the_next_lanes_start_is_trimmed_back(tmp_path):
+    """Hoek van Holland, 2026-12-06: netconvert ended edge -1323 1.15 m beyond the start of the 0.2 m edge -1350 at a
+    plain join node (one way on), so the junction lane between them ran backwards and SUMO turned a scooter 180 deg
+    and back in 0.6 s at 5 m/s; its smoothed CARLA body fell behind and snapped 3.4 m every 0.7 s (station clip QA).
+    The lane before is trimmed back to the next lane's start: the junction lane goes forward."""
+    import xml.etree.ElementTree as ET
+    via = [(10.5, 0.3), (9.4, 0.1)]                                     # backwards, as netconvert + the join drew it
+    net = _gap_net(tmp_path, via, [(-40.0, 0.0), (10.5, 0.0)], [(9.4, 0.1), (40.0, 0.1)])
+    netsmooth.redraw_junction_lanes(net, log=lambda *a: None)
+    root = ET.parse(net).getroot()
+    lanes = {e.get("id"): e for e in root.iter("lane")}
+    before = netsmooth._parse_shape(lanes["-3_0"].get("shape"))
+    pts, length, _ = _joined(net)
+    assert before[-1][0] == pytest.approx(8.4, abs=0.01) and float(lanes["-3_0"].get("length")) == pytest.approx(48.4, abs=0.01)
+    assert netsmooth._angle(netsmooth._heading(pts[0], pts[-1]), 0.0) < 10.0       # across, keeping the heading
+    assert pts[0] == pytest.approx(before[-1]) and pts[-1] == pytest.approx((9.4, 0.1))
+    xs = [p[0] for p in before + pts]
+    assert all(b >= a - 1e-6 for a, b in zip(xs, xs[1:]))               # forward all the way
+    assert netsmooth.overshoot_cut([(0.0, 0.0), (10.0, 0.0)], [(12.0, 0.0), (20.0, 0.0)]) is None   # a gap ahead
+    assert netsmooth.overshoot_cut([(0.0, 0.0), (10.0, 0.0)], [(9.0, 5.0), (9.0, 20.0)]) is None    # beside, turning
