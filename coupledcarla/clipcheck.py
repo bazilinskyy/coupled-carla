@@ -627,16 +627,23 @@ def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=()
                 if b:
                     veh[aid] = b
         pairs, hits = drivecheck.frame_conflicts(veh, walk, shrink=OVERLAP_SHRINK)
+
+        def level(a, b):    # one above the other: Shibuya's expressway over the street (2026-12-06: a bus up there
+            return abs(rows[a]["z"] - rows[b]["z"]) <= LEVEL_DZ_M      # read as "0.05 m" from a van below)
         for a, b in pairs:
+            if not level(a, b):
+                continue
             ra, rb = rows[a], rows[b]
             over.append((t, (a, b), f"{ra['kind']} {a} ({ra['type']}) and {rb['kind']} {b} ({rb['type']})"))
         for v, w in hits:
+            if not level(v, w):
+                continue
             contact.append((t, (v, w), f"walker {w} inside {rows[v]['kind']} {v} ({rows[v]['type']})"))
         for aid, r in rows.items():          # large vehicles: the closest body beside them
             if aid not in veh or not is_large(r, sizes):
                 continue
             for o, ob in veh.items():
-                if o == aid or o in walk:
+                if o == aid or o in walk or not level(aid, o):
                     continue
                 if (ob[0] - veh[aid][0]) ** 2 + (ob[1] - veh[aid][1]) ** 2 > 225:
                     continue

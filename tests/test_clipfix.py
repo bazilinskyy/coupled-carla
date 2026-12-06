@@ -135,6 +135,17 @@ def test_qa_passes_a_car_that_drives_on_its_road(tmp_path):
     assert not _ego_checks(rep), rep["problems"]
 
 
+
+def test_qa_bodies_on_different_levels_do_not_touch(tmp_path):
+    # Shibuya 2026-12-06: a bus on the expressway 16 m above read as "0.05 m" from a van below; the car catching up
+    # drives through the driver's car only when both are on one level
+    for z, touch in ((16.4, True), (32.4, False)):
+        d = tmp_path / str(z)
+        d.mkdir()
+        _trial(d, lambda t: (8.0 * t, 0.0, 16.4), others=[(7, (10.0, 0.0, z))])
+        rep = clipcheck.check_trial(d, 2.0, 9.0, camera=None, viewers=("driver",), fov=90.0, every=1)
+        assert any(p["check"] == "overlap" for p in rep["problems"]) == touch
+
 def test_qa_underground_by_its_own_road_height_when_alone():
     series = [(0.02 * i, {"x": 0.3 * i, "y": 0.0, "z": (16.0 if i > 100 else -14.0), "role": "driver",
                           "kind": "participant"}) for i in range(400)]
