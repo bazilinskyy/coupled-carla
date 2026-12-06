@@ -3119,7 +3119,13 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   roads the country's legal urban default instead, in SUMO's net and CARLA's OpenDRIVE alike (`map.urban_speeds:
   auto`; `urban.typ.xml` in the map folder): 50 km/h in NL, BE, FR, NC, AU, NZ and elsewhere, 30 mph in the UK,
   25 mph in US cities, 60 in ZA and EG, 40 in RW, 45 in UY, Brazil and Argentina by road function, Japan 60 and
-  Taiwan 50 with 30 on residential streets. Mapped limits stay as tagged; speeds are only lowered. Maps built
+  Taiwan 50 with 30 on residential streets. Mapped limits stay as tagged; speeds are only lowered. A road a twin's
+  OpenDRIVE gives no speed (TwinModel writes one only where OSM tags a `maxspeed`; a Dutch 30 zone is signed at its
+  entrances) takes in SUMO's net the highest limit of the tagged roads it meets (`coupledcarla/junctionrules.py`, in
+  netsmooth's pass; only lowered, and parking lanes and footways keep theirs): the TU/e campus service road De
+  Lampendriessen went from 50 to 30 km/h, 86 roads there, 155 in Eindhoven, 19 in Salamanca, 233 in Shibuya.
+  Right-before-left junctions for equal roads are planned there too but off: in SUMO-only runs Salamanca's
+  deadlocked (teleports 2 -> 28) and Shibuya's left-before-right crashed SUMO 1.28. Maps built
   before get the same limits per trial through variable speed signs (`traffic.speed_limits: auto`). CARLA's own
   drivers read limits only from speed-limit signals, which netconvert does not write. Where open speed
   measurements cover the map (`traffic.speed_factor: auto`), the cars' speed factor is fitted in SUMO-only runs so
@@ -3395,7 +3401,9 @@ gap, gaps, acceleration and lane-change eagerness, and Dutch bikes e-bike speeds
 `tools/traffic_check.py` reports a SUMO-only run against targets from the literature; `tools/crowd_validate.py`
 compares the crowd's crossings with CROWD's. Demo clips are checked before encoding (`tools/clip_check.py`, also run by
 `make_videos.py`, `--force` to override): overlapping bodies, vehicles in buildings, swerves, jumps and pop-ins in
-view, SUMO teleports and collisions, camera shake. Follow cameras steady their target's position and view direction
+view, SUMO teleports and collisions, camera shake, and camera frames that never came (each repeats the one before
+and is logged; over 1 % of the clip or three in a row stop the encode). It leaves out bodies more than 3 m apart in
+height (an expressway over the street) and walkers passing a standing vehicle (only touching it counts). Follow cameras steady their target's position and view direction
 (`pos_smooth_s`, `turn_smooth_s`). A SUMO vehicle held back by something in CARLA (a kerb, a pole, another body) is placed with physics off for a
 while and slides back onto its SUMO pose (at most 0.2 m and 4° per tick) instead of jumping. Cars and bikes whose trip
 starts within `simulation.depart_hide_m` (60 m) of a participant or free camera are left out, so nothing appears out
@@ -3916,6 +3924,7 @@ coupledcarla/
   lanesnap.py        SUMO lane snapping without convertRoad
   towns.py           CARLA's standard maps (map.carla_town): OpenDRIVE, defaults per feature, AI walkers, lights
   urbanspeeds.py     urban default speeds per country for netconvert (urban.typ.xml)
+  junctionrules.py   speeds of roads a twin's OpenDRIVE gives none (SUMO net); junction rules per country (off)
   study.py           trial plans: conditions, factorial designs, Latin-square/full/random orders per participant
   validate.py        experiment validator (python -m coupledcarla.validate)
   responses.py       continuous participant responses (hold button, slider)
