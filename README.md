@@ -969,6 +969,13 @@ out for 1.5 km in 320 m squares (`scenery.water_beyond_edge`; Hoek van Holland: 
 terrain under them; it does not follow the real coast beyond the map (at Hoek van Holland it also covers the
 Rozenburg land tongue south of the channel).
 
+**CARLA's own street furniture off.** CARLA 1.0 scatters procedural lamps, trees, signs and banners along the roads of
+every world it generates from OpenDRIVE, on top of the scenery's real ones; the API does not list them
+(`world.get_environment_objects` returns nothing on such a world), so no camera check sees them (one filled the Hoek
+van Holland dike shot from 3 m). Servers we start get `-ExecCmds="carla.OpenDrive.StreetFurniture 0"`
+(`server.street_furniture: false`, the default; true keeps them; multi-GPU secondaries too); a server started some
+other way needs the same option. Baked levels are unaffected (2026-12-06).
+
 **Trees that fit the climate.** A tree's family comes from the city's register (Eindhoven's bomen, NYC's street tree
 census and, since 2026-11-28, Amsterdam's bomen register: 366 trees with species and height class around the Dam,
 mostly elms) or OSM's genus/species, but CARLA's catalogue has palms and old town pines whose tufted crowns read as

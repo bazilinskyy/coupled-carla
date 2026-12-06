@@ -204,6 +204,25 @@ def primary_args(sc):
     return out
 
 
+STREET_FURNITURE_OFF = "carla.OpenDrive.StreetFurniture 0"
+
+
+def furniture_args(sc, args):
+    """args with CARLA 1.0's own street furniture on generated OpenDRIVE worlds switched off (server.street_furniture
+    False, the default): the console command joins an -ExecCmds already in args (UE takes one), else a new one.
+    Older servers ignore an unknown console variable."""
+    args = [str(a) for a in (args or [])]
+    if (sc or {}).get("street_furniture", False):
+        return args
+    for k, a in enumerate(args):
+        if a.lower().startswith("-execcmds="):
+            if STREET_FURNITURE_OFF not in a:
+                val = a.split("=", 1)[1].strip().strip('"')
+                args[k] = f'-ExecCmds="{val}, {STREET_FURNITURE_OFF}"' if val else f'-ExecCmds="{STREET_FURNITURE_OFF}"'
+            return args
+    return [f'-ExecCmds="{STREET_FURNITURE_OFF}"'] + args          # before them: a caller's own args stay last
+
+
 def exe_path(root, windows):
     """The launcher in a CARLA 1.0 package (as server.py looks for it)."""
     root = str(root or ("<CARLA 1.0 package>" if windows else "<CARLA 1.0 package>"))
@@ -223,7 +242,7 @@ def secondary_args(sc, sec, primary_host=None, quality=None):
              "-RenderOffScreen", "-nosound", "-unattended"]
     if sec.packs:
         args.append(f"-carla-packs={sec.packs}")
-    return args + sec.extra_args
+    return args + furniture_args(sc, sec.extra_args)     # CARLA 1.0's own street furniture off, as on the primary
 
 
 def secondary_command(sc, sec, root=None, primary_host=None, packs=None):
