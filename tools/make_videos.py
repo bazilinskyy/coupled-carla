@@ -360,6 +360,25 @@ def fill_gaps(folder, n, pattern="{:06d}.jpg"):
     return filled
 
 
+GAP_SHARE = 0.01        # repeated frames (a camera frame that never came) above this share of a clip stop the encode
+GAP_RUN = 3             # as do this many in a row (a visible freeze); one is a 40 ms hold at 25 fps
+
+
+def gap_verdict(filled, n):
+    """None when the repeated frames (fill_gaps' indices) are few and short, else why the clip is not encoded."""
+    run = longest = 0
+    prev = None
+    for k in sorted(filled):
+        run = run + 1 if prev is not None and k == prev + 1 else 1
+        longest = max(longest, run)
+        prev = k
+    if len(filled) > GAP_SHARE * n:
+        return f"{len(filled)} of {n} frames missing (over {GAP_SHARE:.0%})"
+    if longest >= GAP_RUN:
+        return f"{longest} frames missing in a row"
+    return None
+
+
 def frame_numbers(folder):
     return sorted(int(p.stem) for p in Path(folder).glob("*.jpg") if p.stem.isdigit())
 
@@ -697,7 +716,20 @@ def collect_frames(ctx, clip, rec):
             if film["cameras"][name].get("realism"):    # look.py: an empty world, a black or glaring clip is never shown
                 ctx.log(f"{clip['name']}: REJECTED by the realism guard ({name}): "
                         f"{'; '.join(film['cameras'][name]['realism'])}")
-        filled = sum(len(fill_gaps(trial / "film" / name, n)) for name in names)
+        filled = 0
+        for name in names:
+            gaps = fill_gaps(trial / "film" / name, n)
+            filled += len(gaps)
+            if gaps:            # 2026-12-06: the Shibuya taxi clip's frame 283 never came and passed unnoticed
+                ctx.log(f"{clip['name']}: {len(gaps)} missing frame(s) of {name} repeat the one before "
+                        f"({', '.join(map(str, gaps[:10]))}{' ...' if len(gaps) > 10 else ''})")
+                why = gap_verdict(gaps, n)
+                if why:
+                    msg = f"{clip['name']}: {why} ({name})"
+                    if getattr(ctx.args, "force", False):
+                        ctx.log(f"WARNING {msg}; encoding anyway (--force)")
+                    else:
+                        raise QAFailed(msg + " (--force encodes anyway)")
         if len(names) == 1:
             return trial / "film" / names[0], {"step": step, "check": film["cameras"][names[0]], "filled": filled}
         d = cut_frames([trial / "film" / name for name in names], n, wd / "cut")
