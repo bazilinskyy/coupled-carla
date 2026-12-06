@@ -69,3 +69,93 @@ def test_ships_float_on_the_level_water(tmp_path):
     fleet = ships.ShipWorld.__new__(ships.ShipWorld)
     fleet.mdir = tmp_path
     assert fleet.scenery_level([(-50.0, 0.0), (20.0, 5.0)]) == 9.2
+
+
+# --------------------------------------------------------------------------- a level re-baked with its water
+
+def _levelmap(tmp_path, map_text, scenery='{"items": [1]}'):
+    from coupledcarla import levelxodr
+    mdir = tmp_path / "maps" / "twin"
+    mdir.mkdir(parents=True)
+    (mdir / "map.xodr").write_text(map_text)
+    (mdir / "scenery.json").write_text(scenery)
+    levelxodr.store_signature(mdir)
+    return mdir
+
+
+class _World:
+    def __init__(self, text):
+        self.text = text
+
+    def get_map(self):
+        from types import SimpleNamespace
+        return SimpleNamespace(to_opendrive=lambda: self.text)
+
+
+def test_check_copies_a_rebaked_levels_water_without_touching_net_or_roads(tmp_path):
+    """The level differs from map.xodr only by its twinWater element: the run goes on, map.xodr and scenery.json
+    "water" take the level's water, SUMO's net stamp and the stored signature stay valid, map.xodr keeps its time."""
+    import os
+    from coupledcarla import levelxodr, mapbuild
+    plain = _xodr()
+    level = _xodr(_ud("twinWater", [(9.2, [RIVER, ISLAND]), (9.6, [POND])]))
+    mdir = _levelmap(tmp_path, plain)
+    (mdir / "map.net.xml").write_text("<net/>")
+    mapbuild.stamp_net(mdir)
+    os.utime(mdir / "map.xodr", (1_000_000, 1_000_000))
+    cfg = {"map": {"carla_level": "Twin"}}
+    logs = []
+    assert levelxodr.check(_World(level), mdir, cfg, logs.append) is True
+    assert (mdir / "map.xodr").read_text() == level
+    assert (mdir / "map.xodr").stat().st_mtime == 1_000_000
+    data = json.loads((mdir / "scenery.json").read_text())
+    assert data["items"] == [1] and len(data["water"]) == 2 and data["water_source"] == levelwater.LEVEL_SOURCE
+    assert mapbuild.net_status(mdir)[0]                                    # no net rebuild
+    sig = json.loads((mdir / "xodr_signature.json").read_text())
+    assert sig["size"] == (mdir / "map.xodr").stat().st_size               # the stored signature still used
+    assert levelxodr.map_signature(mdir)["hash"] == levelxodr.signature(plain)["hash"]
+    assert any("twinWater" in m for m in logs)
+    # again: nothing to do, also when the server's copy has Windows line ends
+    assert levelwater.sync(mdir, level, logs.append) is None
+    assert levelwater.sync(mdir, level.replace("\n", "\r\n"), logs.append) is None
+    # the level re-baked with other water: replaced, not added
+    level2 = _xodr(_ud("twinWater", [(8.0, [POND])]))
+    assert levelxodr.check(_World(level2), mdir, cfg, logs.append) is True
+    assert (mdir / "map.xodr").read_text() == level2
+    assert json.loads((mdir / "scenery.json").read_text())["water"] == [{"level": 8.0, "rings": [POND]}]
+    # a level without water (an older package): taken out again, the scenery's own water would stay
+    assert levelxodr.check(_World(plain), mdir, cfg, logs.append) is True
+    assert (mdir / "map.xodr").read_text() == plain
+    assert "water" not in json.loads((mdir / "scenery.json").read_text())
+
+
+def test_sync_never_replaces_the_scenerys_own_water(tmp_path):
+    own = [{"level": 1.0, "rings": [RIVER]}]
+    mdir = _levelmap(tmp_path, _xodr(), scenery=json.dumps({"water": own}))
+    level = _xodr(_ud("twinWater", [(9.2, [POND])]))
+    levelwater.sync(mdir, level, log=lambda m: None)
+    assert json.loads((mdir / "scenery.json").read_text())["water"] == own
+    levelwater.sync(mdir, _xodr(), log=lambda m: None)
+    assert json.loads((mdir / "scenery.json").read_text())["water"] == own
+
+
+def test_tool_copies_the_water_into_source_and_map(tmp_path, monkeypatch):
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location(
+        "cc_tool_level_xodr_w", Path(__file__).resolve().parent.parent / "tools" / "level_xodr.py")
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    mdir = _levelmap(tmp_path, _xodr())
+    (tmp_path / "twins").mkdir()
+    (tmp_path / "twins" / "Twin.xodr").write_text(_xodr())
+    level = _xodr(_ud("twinWater", [(9.2, [RIVER])]))
+    (tmp_path / "level.xodr").write_text(level)
+    monkeypatch.setattr(tool.config, "load", lambda p: {
+        "_root": str(tmp_path), "_path": p, "map": {"name": "twin", "opendrive": "twins/Twin.xodr", "carla_level": "Twin"}})
+    monkeypatch.setattr(tool.config, "map_dir", lambda c: mdir)
+    assert tool.main(["x.yaml", "--from", str(tmp_path / "level.xodr"), "--check"]) == 0
+    assert "twinWater" not in (tmp_path / "twins" / "Twin.xodr").read_text()
+    assert tool.main(["x.yaml", "--from", str(tmp_path / "level.xodr")]) == 0
+    assert (tmp_path / "twins" / "Twin.xodr").read_text() == level and (mdir / "map.xodr").read_text() == level
+    assert json.loads((mdir / "scenery.json").read_text())["water"][0]["level"] == 9.2
