@@ -13,6 +13,7 @@ summary.json in the output folder and prints it, then the targets as a Markdown 
 """
 import argparse
 import json
+import os
 import re
 import sys
 import time
@@ -103,7 +104,9 @@ def main():
            "--fcd-output.acceleration", "--fcd-output.max-leader-distance", "100",
            "--fcd-output.attributes", "id,type,speed,lane,acceleration,leaderID,leaderGap,x,y,angle,pos,posLat",
            "--end", str(a.duration), "--no-step-log", "--log", str(work / "sumo.log")]
-    traci.start(cmd)
+    # COUPLED_SUMO_TRACE=1: every TraCI call into traci_trace.py (replay a SUMO crash against a debug build)
+    traci.start(cmd, traceFile=str(work / "traci_trace.py") if os.environ.get("COUPLED_SUMO_TRACE") else None,
+                traceGetters=False)
     gaps = None
     if cfg["traffic"].get("gap_acceptance", True):     # as the bridge does (run.py)
         from coupledcarla.gapaccept import GapAcceptance

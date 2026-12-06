@@ -1873,7 +1873,10 @@ times) and, by default, rebuilds `geo.net.xml` (OpenDRIVE maps), `map.net.xml` a
 stopped a retake on edge -85); lines and stops of a `transit.json` on edges the net lacks are left out with a
 warning instead of failing the trial. Nets and `map.xodr` lose any `+geoidgrids=`/`+vunits=` in their PROJ string
 (a hand-copied twin OpenDRIVE names `egm96_15.gtx`, which pyproj lacks offline; x, y do not need the vertical datum).
-The SUMO driver's detour warning (route over twice the distance between its points) names a stale net as a cause.
+The SUMO driver's detour warning (route over twice the distance between its points) names a stale net as a cause. The check sits in `traffic.prepare`, so the SUMO-only tools (`traffic_check`, `signal_check`,
+`counts_check`, ...) see the same net as a trial: until 2026-12-06 they ran on whatever net the map folder held, and a
+Shibuya net from before netsmooth joined its junction lanes (a junction lane ending 56 m from its next lane) put a bus
+56 m off its lane and crashed SUMO 1.28 at 216 s (`MSVehicle::getBackPositionOnLane`).
 The same holds for `scenery.json`: one built before a scenery feature of the code (generated signage, 2026-11-28)
 gets it before the trial (`map.stale_scenery`, [Scenery on CARLA 1.0](#scenery-on-carla-10-and-on-baked-levels)).
 Checked on wsl5090's stale copies: the TU/e route 2,219 m / 37 edges -> 335 m / 4 edges; all four twins' nets and
@@ -3826,7 +3829,7 @@ What cost time while building phases 1 and 2, so it does not again:
   closed to cars (an internal bike or bus lane), SUMO lists the car but puts it on no lane, and the next query or
   FCD record dereferences the missing lane (Leuven segfaulted at the first step; it was built flat for this until
   now). The bridge maps with `keepRoute=0` first and falls back to 2 only off the road.
-  `COUPLED_SUMO_TRACE=1` records a trial's TraCI calls, which replay without CARLA, for such hunts.
+  `COUPLED_SUMO_TRACE=1` records a trial's (or `tools/traffic_check.py`'s) TraCI calls, which replay without CARLA, for such hunts.
 - netconvert writes OSM bus-only lanes as OpenDRIVE `restricted`, and SUMO's OpenDRIVE import closes those to
   everything, buses included; the vendored type map opens them to buses.
 - Overpass `out geom(bbox)` returns `null` for the points of a way outside the box: split the way there.
