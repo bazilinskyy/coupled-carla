@@ -56,17 +56,17 @@ def _cars_mix(rou, tc, net, livery, log):
 
 def prepare(cfg, map_dir, work, duration_s, log=print):
     """Writes types, routes and a .sumocfg into work/ and returns the .sumocfg path."""
+    if (Path(map_dir) / "map.net.xml").exists():  # from this map.xodr, current netsmooth? (as a trial; SUMO-only tools)
+        from . import mapbuild
+        state = mapbuild.ensure_net(cfg, map_dir, log)
+        if state != "ok":
+            log(f"SUMO net: {state}")
     import sumo
     import json
     from . import fleet
     tc = dict(cfg["traffic"])
     work.mkdir(parents=True, exist_ok=True)
     net = Path(map_dir) / "map.net.xml"
-    if net.exists():      # built from this map.xodr, with the current netsmooth? (as before a trial: SUMO-only tools too)
-        from . import mapbuild
-        state = mapbuild.ensure_net(cfg, map_dir, log)
-        if state != "ok":
-            log(f"SUMO net: {state}")
     bbox = json.loads((Path(map_dir) / "meta.json").read_text())["bbox"]
     from . import transit
     centre = ((bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2)

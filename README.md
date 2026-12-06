@@ -902,7 +902,11 @@ the trial's local hour. Where: OSM parking tags (`parking:left/right/both` with 
 parallel, diagonal or perpendicular), else a default share of road sides by road class (residential 0.8,
 unclassified 0.5, tertiary 0.4, secondary 0.15 in Europe, the Americas and Oceania; none on primary roads, on sides
 with two lanes in one direction, or in Japan), and OSM/BGT car parks as rows of stalls. Never within 5 m of a
-junction or crossing, 10 m of signals or 12 m of a bus stop, nor beside a bus lane or on a lane. Each stall is taken
+junction or crossing, 10 m of signals or 12 m of a bus stop, nor beside a bus lane or on a lane. The bus stops are
+OSM's and, on every map, the stops the trial's buses serve (`transit.json` on the SUMO net): baked twins have no
+OSM extract, and until 2026-12-06 their stalls knew no stops, so a delivery van parked in one at Shibuya's stop11
+and the bus serving it drove through the van. A trial leaves those stalls empty in any `parked.json`, and living
+city's vans do not use them (`parking.bus_stop_zones`; Shibuya 64 of 510 kerb stalls). Each stall is taken
 when its random number is below its zone's occupancy (residential, centre or mixed, from the buildings within 60 m)
 at the local hour, an assumption in the spirit of CROW's presence percentages (`simulation.parked.occupancy`
 overrides it). The cars are CARLA's static car meshes (23 in 0.9.16), streamed within 250 m: 300 cost the server

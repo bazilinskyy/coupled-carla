@@ -18,7 +18,8 @@ Where cars park (map build time, `build()`, called by scenery.build; writes park
      off-street space for every car and forbids overnight kerb parking). In the Netherlands, where the BGT maps the
      parking strips, an untagged side without one keeps 0.3 of the default (parking on the carriageway itself).
   Never within 5 m of an intersection (Dutch RVV art. 24 and most European codes), 5 m of a pedestrian crossing,
-  10 m of traffic signals or 12 m of a bus stop; never on a lane CARLA drives, rides or walks on (checked against
+  10 m of traffic signals or 12 m of a bus stop (OSM's bus_stop nodes, and on every map the stops the trial's buses
+  use, transit.json: `bus_stop_zones`); never on a lane CARLA drives, rides or walks on (checked against
   the CARLA map, as all scenery), clear of trees, lamps, furniture, signs and buildings. An OpenDRIVE parking lane
   on a side is where its cars stand (centred in it; under 3.2 m wide parallel, under 4.3 m diagonal, else
   perpendicular).
@@ -197,6 +198,74 @@ DIAGONAL_DEG = 60.0
 GAP = 0.25
 STALL_W, STALL_L, AISLE = 2.5, 5.0, 6.0
 BUFFER = {"intersection": 5.0, "crossing": 5.0, "signals": 10.0, "bus_stop": 12.0}
+STOP_ALONG = 12.0      # m: no parking this far before and after a bus stop's SUMO stop zone (BUFFER["bus_stop"])
+STOP_SIDE = 3.5        # m: ... out to this far beyond its lane's edges (a kerb stall's centre is ~1.2 m past the edge)
+
+
+def _net_offset(path):
+    import re
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        head = fh.read(20000)
+    m = re.search(r'netOffset="([^"]+)"', head)
+    return tuple(float(v) for v in m.group(1).split(",")[:2]) if m else (0.0, 0.0)
+
+
+def bus_stop_zones(mdir):
+    """Where nothing may park because buses stop there: each transit.json stop's zone on its SUMO lane (map.net.xml),
+    STOP_ALONG longer at both ends and out to STOP_SIDE beyond the lane's edges, as shapely polygons in CARLA x, y
+    (CARLA = SUMO - (map.net's netOffset - geo.net's), y flipped, as run.py's bridge). [] without transit.json.
+
+    Baked twins have no map.osm, so the kerb stalls of parked.json knew no bus stops: on 2026-12-06 a delivery van
+    parked in a stall at Shibuya's stop11 and the 渋 bus that served the stop drove through it."""
+    import xml.etree.ElementTree as ET
+    from shapely.geometry import LineString
+    from shapely.ops import substring
+    mdir = Path(mdir)
+    tj, net = mdir / "transit.json", mdir / "map.net.xml"
+    if not tj.exists() or not net.exists():
+        return []
+    stops = json.loads(tj.read_text()).get("stops") or []
+    if not stops:
+        return []
+    want = {st["lane"] for st in stops}
+    lanes = {}
+    for _, el in ET.iterparse(net):
+        if el.tag == "lane" and el.get("id") in want:
+            pts = [tuple(float(v) for v in p.split(",")[:2]) for p in el.get("shape", "").split()]
+            lanes[el.get("id")] = (pts, float(el.get("width", 3.2)))
+        el.clear() if el.tag == "edge" else None
+    mo = _net_offset(net)
+    go = _net_offset(mdir / "geo.net.xml") if (mdir / "geo.net.xml").exists() else (0.0, 0.0)
+    off = (mo[0] - go[0], mo[1] - go[1])
+    zones = []
+    for st in stops:
+        lane = lanes.get(st["lane"])
+        if not lane or len(lane[0]) < 2:
+            continue
+        line = LineString([(x - off[0], -(y - off[1])) for x, y in lane[0]])
+        a = max(0.0, float(st.get("start", 0.0)) - STOP_ALONG)
+        b = min(line.length, float(st.get("end", line.length)) + STOP_ALONG)
+        piece = substring(line, a, b) if b > a else line
+        if piece.length > 0:
+            zones.append(piece.buffer(lane[1] / 2 + STOP_SIDE, cap_style=2))
+    return zones
+
+
+def off_bus_stops(slots, zones):
+    """The parked.json slots outside the bus stop zones, and how many stalls that left empty (a car's glass slot,
+    longer than 8, goes with its car)."""
+    if not zones:
+        return list(slots), 0
+    from shapely.geometry import Point
+    from shapely.strtree import STRtree
+    tree = STRtree(zones)
+
+    def inside(x, y):
+        pt = Point(x, y)
+        hits = tree.query(pt)        # shapely 2: indices; 1.8: geometries
+        return any((zones[int(h)] if not hasattr(h, "contains") else h).contains(pt) for h in hits)
+    kept = [s for s in slots if not inside(s[1], s[2])]
+    return kept, sum(1 for s in slots if len(s) <= 8) - sum(1 for s in kept if len(s) <= 8)
 ZONE_R = 60.0
 RES_CLS = {"house", "detached", "semidetached_house", "terrace", "residential", "apartments", "bungalow",
            "dormitory", "farm", "cabin"}
@@ -636,6 +705,8 @@ def build(mdir, cfg, geo, cat, cmap, ground, placer, blds, log=print):
             continue
         for x, y in pts.get(kind, ()):
             no_park.add(Point(x, y).buffer(r, 8))
+    for poly in bus_stop_zones(mdir):        # the stops the trial's buses serve (transit.json), on every map
+        no_park.add(poly)
     if baked and not pts:        # a baked level has no map.osm: its OpenDRIVE's crosswalks and signals
         xp = _xodr_points(mdir / "map.xodr", cmap)
         for poly in xp["crossing"]:
@@ -1077,6 +1148,9 @@ def trial_data(mdir, tc, log=print):
             log(f"parked: {sum(1 for s in slots if len(s) <= 8) - sum(1 for s in kept if len(s) <= 8)} car park "
                 f"stalls left to the photo mesh's own cars (map.photoreal)")
         slots = kept
+    slots, dropped = off_bus_stops(slots, bus_stop_zones(mdir))
+    if dropped:
+        log(f"parked: {dropped} stalls at bus stops left empty (transit.json)")
     items = [[s[0], s[1], s[2], s[3], s[4], 1.0, "parked"] for s in slots if s[6] < occ[ZONES[s[5]]]]
     n = sum(1 for s in slots if len(s) <= 8)        # (a car's window glass is a slot of its own)
     taken = sum(1 for s in slots if len(s) <= 8 and s[6] < occ[ZONES[s[5]]])

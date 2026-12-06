@@ -1073,7 +1073,8 @@ class LivingCity:
             data = json.loads(p.read_text())
             occ = self._occupancy(parking)
             lots = {data["sources"].index(s) for s in ("lot_osm", "lot_bgt") if s in data["sources"]}
-            for s in data["slots"]:
+            slots, _ = parking.off_bus_stops(data["slots"], parking.bus_stop_zones(self.mdir))   # vans neither
+            for s in slots:
                 if len(s) > 8 or s[7] in lots:
                     continue
                 zone = parking.ZONES[s[5]]
