@@ -764,8 +764,18 @@ class LivingCity:
     CAMERA_MARGIN_DEG = 15.0
 
     def _viewer_transforms(self):
-        """[(transform, horizontal fov in degrees or None)] of the viewers (viewer_transforms)."""
-        return viewer_transforms(list(self.viewers()) if self.viewers is not None else [p.actor for p in self.parts])
+        """[(transform, horizontal fov in degrees or None)] of the viewers (viewer_transforms), read once per tick:
+        each get_transform() is a call to the server, and every hidden() check asked each camera again. With three
+        film cameras the living city took 430-490 ms a tick in the Hoek van Holland replay's filming window (3-7 ms
+        before it; simulation.profile, 2026-12-06), waiting on the server rendering their frames."""
+        n = getattr(self, "tick_n", None)
+        c = getattr(self, "_views", None)
+        if n is not None and c is not None and c[0] == n:
+            return c[1]
+        views = viewer_transforms(list(self.viewers()) if self.viewers is not None else [p.actor for p in self.parts])
+        if n is not None:
+            self._views = (n, views)
+        return views
 
     def hidden(self, x, y, occluder=None):
         """Whether something can appear or vanish at (x, y) without anyone seeing it (unseen), the occluder an actor

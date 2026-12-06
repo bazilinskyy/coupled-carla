@@ -416,6 +416,32 @@ def test_hidden_counts_a_film_cameras_picture_however_far():
     assert hidden(150.0, 0.0)                # beyond what the camera is counted to see
 
 
+def test_viewer_transforms_are_read_once_a_tick():
+    """Each get_transform() is a server call: hidden() asked every camera each time, 430-490 ms a tick in the Hoek van
+    Holland replay's filming window (2026-12-06). The viewers' transforms are read once per living-city tick."""
+    import types
+    from coupledcarla import livingcity as L
+    calls = []
+
+    class _Cam:
+        id, type_id, attributes = 7, "sensor.camera.rgb", {"fov": "90"}
+
+        def get_transform(self):
+            calls.append(1)
+            return types.SimpleNamespace(location=types.SimpleNamespace(x=0.0, y=0.0, z=20.0),
+                                         rotation=types.SimpleNamespace(yaw=0.0, pitch=-25.0, roll=0.0))
+
+    city = types.SimpleNamespace(viewers=lambda: [_Cam()], parts=[], world=None, tick_n=1, HIDE_M=L.LivingCity.HIDE_M,
+                                 CAMERA_VIEW_M=L.LivingCity.CAMERA_VIEW_M,
+                                 CAMERA_MARGIN_DEG=L.LivingCity.CAMERA_MARGIN_DEG)
+    city._viewer_transforms = lambda: L.LivingCity._viewer_transforms(city)
+    for x in (88.0, -60.0, 30.0, 150.0):
+        L.LivingCity.hidden(city, x, 0.0)
+    assert len(calls) == 1
+    city.tick_n = 2
+    assert not L.LivingCity.hidden(city, 88.0, 10.0) and len(calls) == 2
+
+
 def test_crossing_crowd_appears_only_unseen():
     """The scramble crowd's walkers teleported back into its supply in a film camera's picture (four walkers jumped
     10 m in the 2026-11-30 scramble clip): its hidden was never set. Now the living city's, else the same rule for the
