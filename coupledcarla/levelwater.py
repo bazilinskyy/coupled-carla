@@ -57,7 +57,7 @@ def has_twin_water(text):
 
 
 LEVEL_SOURCE = "level (twinWater)"
-ELEMENT = re.compile(r'<userData code="twinWater">.*?</userData>\n?', re.S)
+ELEMENT = re.compile(r'<userData code="twinWater">.*?</userData>(?:\r?\n)?', re.S)
 
 
 def element(text):
