@@ -324,10 +324,11 @@ def _outer_kerb(lane, away_from, kerb_m):
     return right if (rx - mx) * (mx - ax) + (ry - my) * (my - ay) >= 0 else _offset(shape, -d)
 
 
-def kerb_segments(net, step=2.5, kerb_m=1.5, min_len=25.0, check_lanes=True, walls=None):
+def kerb_segments(net, step=2.5, kerb_m=1.5, min_len=25.0, check_lanes=True, walls=None, water=None, stats=None):
     """Segments (see Segment) of the SUMO net's roads (not cycleways): a two-way road's kerbs are its two edges'
     outer lanes moved out by half a lane and kerb_m; a one-way road's are its outermost lanes'. Then clean_kerbs:
-    no kerb on another road's lanes (check_lanes) or in a building (walls, see walls_of)."""
+    no kerb on another road's lanes (check_lanes), in a building (walls, see walls_of) or in the water (water, see
+    water_of)."""
     edges = {e.getID(): e for e in net.getEdges() if _road_edge(e)}
     done, out = set(), []
     for eid, e in sorted(edges.items()):
@@ -354,8 +355,8 @@ def kerb_segments(net, step=2.5, kerb_m=1.5, min_len=25.0, check_lanes=True, wal
         jn = (len(e.getFromNode().getIncoming()) + len(e.getFromNode().getOutgoing()) > 2 + (opp is not None) * 2,
               len(e.getToNode().getIncoming()) + len(e.getToNode().getOutgoing()) > 2 + (opp is not None) * 2)
         out.append(Segment(eid.lstrip("-"), a, b, step, junction=jn, name=e.getName() or ""))
-    if check_lanes or walls is not None:
-        out = clean_kerbs(out, LaneIndex(net) if check_lanes else None, walls)
+    if check_lanes or walls is not None or water is not None:
+        out = clean_kerbs(out, LaneIndex(net) if check_lanes else None, walls, water=water, stats=stats)
     return out
 
 
@@ -452,9 +453,11 @@ KERB_BAD_SHARE = 0.3     # a side with this share of its samples on a lane is no
 KERB_TRIM_MAX = 8        # samples trimmed at most from each end of a segment whose kerb ends lie on a lane
 WALL_PULL_M = (0.3, 0.6, 0.9)    # a kerb sample in or at a building moves this far towards the road (first clear)
 WALL_PULL_KEEP_M = 1.0           # ... but stays this far off every lane (a car passing closer kills a walker on 1.0)
+WATER_PULL_M = (0.5, 1.0, 1.5)   # a kerb sample in the water (its road beside it on land) moves this far to the road
 
 
-def clean_kerbs(segments, lanes=None, walls=None, bad_share=KERB_BAD_SHARE, trim_max=KERB_TRIM_MAX):
+def clean_kerbs(segments, lanes=None, walls=None, bad_share=KERB_BAD_SHARE, trim_max=KERB_TRIM_MAX, water=None,
+                stats=None):
     """Kerbs where walkers can be (2026-11-29: 15.6 % of the Shibuya twin's kerb samples lay on a lane, and walkers
     walked and waited on the carriageway, where SUMO's cars ran into them): kerb_segments puts a kerb 1.5 m beyond
     an outer lane, which for one carriageway of a dual carriageway (or a road beside another) is the other road.
@@ -464,6 +467,14 @@ def clean_kerbs(segments, lanes=None, walls=None, bad_share=KERB_BAD_SHARE, trim
       lanes     a LaneIndex: a side with bad_share of its samples on a lane is not walkable; samples on a lane at a
                 segment's ends (inside a junction) are trimmed off, at most trim_max a side; a segment without a
                 walkable side, or shorter than 4 samples after trimming, is dropped
+      water     (x, y) -> bool, net x, y: in a water body's outline (water_of; 2026-12-07, the twins re-baked with
+                water: a kerb line drawn 1.5 m past the lanes of a quay road ran over the canal, where a walker
+                falls to the bed). A sample whose road middle is in the water too is on a bridge and stays; any
+                other moves towards the road by the first of WATER_PULL_M that is dry and WALL_PULL_KEEP_M off the
+                lanes, else it is wet: wet samples count as on a lane above (a side bad_share wet is no kerb, wet
+                ends are trimmed) and a walkable side is cut at the wet samples left in its middle (the segment
+                splits in two)
+      stats     a dict that gets the counts {"wet", "moved", "bridge", "wet_left"} of the water samples
     """
     out = []
     for s in segments:
@@ -481,13 +492,17 @@ def clean_kerbs(segments, lanes=None, walls=None, bad_share=KERB_BAD_SHARE, trim
                         if not walls(nx, ny) and (lanes is None or not lanes.on_lane(nx, ny, WALL_PULL_KEEP_M)):
                             sides[k][i] = (nx, ny)
                             break
+        wet = [[False] * len(sides[0]), [False] * len(sides[1])]
+        if water is not None:
+            wet = _dry_kerbs(sides, water, lanes, stats)
         walk = list(s.walkable)
         on = [[False] * len(sides[0]), [False] * len(sides[1])]
         if lanes is not None:
             on = [[lanes.on_lane(x, y) for x, y in side] for side in sides]
-            for k in (0, 1):
-                if on[k] and sum(on[k]) >= bad_share * len(on[k]):
-                    walk[k] = False
+        on = [[a or b for a, b in zip(on[k], wet[k])] for k in (0, 1)]
+        for k in (0, 1):
+            if on[k] and sum(on[k]) >= bad_share * len(on[k]):
+                walk[k] = False
         if not any(walk):
             continue
         n = len(sides[0])
@@ -496,11 +511,60 @@ def clean_kerbs(segments, lanes=None, walls=None, bad_share=KERB_BAD_SHARE, trim
             lo += 1
         while hi > max(n - 1 - trim_max, lo) and any(walk[k] and on[k][hi] for k in (0, 1)):
             hi -= 1
-        if hi - lo < 3:
-            continue
-        out.append(Segment(s.id, sides[0][lo:hi + 1], sides[1][lo:hi + 1], s.step,
-                           [i - lo for i in s.crossings if lo <= i <= hi], s.junction, s.name, walk))
+        # wet samples left inside a walkable side cut the segment there (walkers would walk over the water)
+        runs, start = [], lo
+        for i in range(lo, hi + 1):
+            if any(walk[k] and wet[k][i] for k in (0, 1)):
+                if i - 1 >= start:
+                    runs.append((start, i - 1))
+                start = i + 1
+                if stats is not None:
+                    stats["wet_left"] = stats.get("wet_left", 0) + 1
+        if hi >= start:
+            runs.append((start, hi))
+        for a, b in runs:
+            if b - a < 3:
+                continue
+            out.append(Segment(s.id, sides[0][a:b + 1], sides[1][a:b + 1], s.step,
+                               [i - a for i in s.crossings if a <= i <= b],
+                               (s.junction[0] and a == lo, s.junction[1] and b == hi), s.name, walk))
     return out
+
+
+def _dry_kerbs(sides, water, lanes=None, stats=None):
+    """clean_kerbs' water pass: moves the kerb samples (sides, changed in place) out of the water where their road
+    runs beside it; [[wet, ...], [wet, ...]] of the samples left in it (a bridge's are not wet)."""
+    wet = [[False] * len(sides[0]), [False] * len(sides[1])]
+    for k in (0, 1):
+        other = sides[1 - k]
+        for i, (x, y) in enumerate(sides[k]):
+            if not water(x, y):
+                continue
+            ox, oy = other[i]
+            if stats is not None:
+                stats["wet"] = stats.get("wet", 0) + 1
+            if water((x + ox) / 2, (y + oy) / 2):       # the road's middle is over the water too: a bridge
+                if stats is not None:
+                    stats["bridge"] = stats.get("bridge", 0) + 1
+                continue
+            d = math.hypot(ox - x, oy - y) or 1.0
+            for m in WATER_PULL_M:
+                nx, ny = x + (ox - x) / d * m, y + (oy - y) / d * m
+                if not water(nx, ny) and (lanes is None or not lanes.on_lane(nx, ny, WALL_PULL_KEEP_M)):
+                    sides[k][i] = (nx, ny)
+                    if stats is not None:
+                        stats["moved"] = stats.get("moved", 0) + 1
+                    break
+            else:
+                wet[k][i] = True
+    return wet
+
+
+def water_of(mdir, to_carla=None):
+    """(x, y) -> bool for net x, y: in a water body of the map (waterguard.of_mapdir: scenery.json "water", else
+    map.xodr's twinWater; CARLA x, y = net x, -y unless to_carla says otherwise), or None without water."""
+    from . import waterguard
+    return waterguard.kerb_test(waterguard.of_mapdir(mdir), to_carla) if mdir else None
 
 
 def walls_of(mdir, to_carla=None, margin=0.4):
@@ -1158,7 +1222,12 @@ def prepare(tc, mdir, geo_net, centres_xy, duration_s, night=False, log=_log, fe
     real = Path(mdir) / "real"
     params = behaviour(wc, tc, bbox, night, real / "crowdpeds_country.json")
     t0 = time.time()
-    segs = kerb_segments(geo_net, walls=walls_of(mdir))
+    water, wst = water_of(mdir), {}
+    segs = kerb_segments(geo_net, walls=walls_of(mdir), water=water, stats=wst)
+    if wst.get("wet"):
+        log(f"crowd: {wst['wet']} kerb samples in the water: {wst.get('bridge', 0)} on bridges, "
+            f"{wst.get('moved', 0)} moved to the road, {wst['wet'] - wst.get('bridge', 0) - wst.get('moved', 0)} "
+            f"left out")
     osm = Path(mdir) / "map.osm"
     xings = osm_crossings(osm) if osm.exists() else []
     pts = [geo_net.convertLonLat2XY(lon, lat) for lat, lon, _ in xings]
@@ -1202,7 +1271,7 @@ def prepare(tc, mdir, geo_net, centres_xy, duration_s, night=False, log=_log, fe
     stats.update({"kerb_km": round(kerb_km, 2), "plan_kerb_km": round(plan_km, 2),
                   "walkers_per_kerb_km": round(count / plan_km, 2) if plan_km else None, "segments": len(segs), "osm_crossings": len(xings),
                   "xodr_crossings": len(crossings_xy or []) if not xings else 0, "crossings_snapped": n_x, "segments_with_crossing": sum(1 for s in segs if s.crossings),
-                  "places": len(pois), "count_sites": len(counts), "place_sources": used,
+                  "places": len(pois), "count_sites": len(counts), "place_sources": used, "kerb_water": wst,
                   "plan_s": round(time.time() - t0, 1)})
     log(f"crowd: {params['country_name'] or 'unknown country'} ({params['located_by']}): {count} walkers "
         f"({params['persons_per_min']} pedestrians/min, {params['persons_per_min_from']}), speed "

@@ -1154,7 +1154,7 @@ the experiment sets itself wins):
 | SUMO traffic | cars, cyclists and buses on the town's lanes; cars per hour by town (Town01 500 ... Town04 2,400), few cyclists (the towns are North American); random buses (the towns have no bus lines or stops) | works |
 | Traffic lights | the town's own CARLA traffic-light actors show SUMO's signal states, synced by OpenDRIVE id as in CARLA's SUMO co-simulation; no lights guessed, none drawn | works |
 | Parked cars | Coupled CARLA's parked cars in the OpenDRIVE's parking lanes (Town03, Town05) and on 2-3 m kerb shoulders of town streets (Town03, Town04's lakeside road, Town05, Town10HD), clear of crosswalks, signals and junctions; the `_Opt` towns' own parked cars (ParkedVehicles layer) where Coupled CARLA places none (`simulation.parked.town_layer`) | adapted |
-| Crowd and AI walkers | the calibrated crowd on the kerbs (`city.country: USA` by default), plus `traffic.walkers.ai`: CARLA's AI walkers (WalkerAIController) on the town's navigation mesh, crossing at the crosswalks; SUMO and scripted cars yield to both | works |
+| Crowd and AI walkers | the calibrated crowd on the kerbs (`city.country: USA` by default), plus `traffic.walkers.ai`: CARLA's AI walkers (WalkerAIController) on the town's navigation mesh, crossing at the crosswalks, never spawned at or sent to a point in the water (`waterguard.py`); SUMO and scripted cars yield to both | works |
 | Participants and stations | driver, pedestrian, AV passenger and drone pilot, host-local or at stations; points as `{lat, lon}` or the town's CARLA coordinates, `{x, y}` dicts and `route_xy` / `path_xy` / `at_xy` lists | works |
 | eHMIs and scripted AVs | as anywhere; [`town03_crossing.yaml`](experiments/towns/town03_crossing.yaml) puts the crossing at a town crosswalk | works |
 | Weather and sun | presets; real weather (`weather: real`) and the sun of `map.place` at `simulation.time` (default: the towns' geoReference, 0° N 0° E in the Gulf of Guinea, where the sun sets at about 18:00 all year) | adapted |
@@ -2229,7 +2229,19 @@ less a freeboard by kind (a river 0.8 m under its banks; estimates are lowered u
 over the water, culverts (OSM `tunnel=culvert`) stay dry, roads and pavements on the water's edge stay where they are.
 Vehicles fall through the surface to the bed; `world.cast_ray` sees it, labelled Water. The level's OpenDRIVE lists
 the bodies as `<userData code="twinWater">`, which the map build copies into `scenery.json` "water"
-(`coupledcarla/levelwater.py`): the [ships](#ships) float on it, and no scenery water is laid over it. EhvCentre
+(`coupledcarla/levelwater.py`): the [ships](#ships) float on it, and no scenery water is laid over it. Walkers keep
+out of it (2026-12-07): the walker navigation mesh is built from blocking collision, which the surface is not, so it
+lay on the beds under the water (7.05 % of AmsterdamDam's `get_random_location_from_navigation` points, 4.85 % of
+ZurichHB's, 0.25 % of EhvCentre's, 0 of ShibuyaCrossing's): the bake now gives the bed meshes no navigation data
+(carla-digitaltwins `bake_level.NAV_EXCLUDED_KINDS`, `ue/water_navmesh.py` for a level baked before; after it 0 %
+on all four). For levels and packages with the old mesh, and for every map with water, `coupledcarla/waterguard.py`
+keeps CARLA's AI walkers (`traffic.walkers.ai`) from spawning at or walking to a navigation point under the water
+(a point inside a body's outline and lower than its level + 0.3 m: bridges and quay tops stay), and the crowd's kerb
+lines out of it (`crowdpeds.clean_kerbs`: a kerb sample in the water moves towards its road, a side mostly in the
+water is no pavement, a kerb is cut where water is left in it; kerbs on a bridge stay): before, 578 of AmsterdamDam's
+12,540 kerb samples, 214 of Eindhoven's and 11 of Shibuya's lay in the water beside a quay road; after, none
+walkable. `python tools/navmesh_water.py --port 2000 --levels <Level>` counts a running level's navigation points in
+the water. EhvCentre
 was re-exported and baked with it as a check (26 bodies, 5.4 ha: the Dommel, the Eindhovensch Kanaal, ponds; lane
 holes and surface defects unchanged); the twins in the release and the package still have their land fill until
 they are re-exported and re-baked.
