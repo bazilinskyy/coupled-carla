@@ -546,6 +546,12 @@ def drive_lanes(mdir, name=None):
     return LanePoints.of_map(cmap, {carla.LaneType.Driving, carla.LaneType.Bidirectional})
 
 
+def map_projection(mdir):
+    """(lat, lon) -> CARLA (x, y) of the built map (its geo.net.xml, geo.Geo)."""
+    from .geo import Geo
+    return Geo(Path(mdir) / "geo.net.xml").to_carla
+
+
 def fix_in_place(feature, data, mc, mdir, log=print):
     """An in-place feature on the old items. Returns a log phrase."""
     if feature == "tree_climate":
@@ -564,11 +570,10 @@ def fix_in_place(feature, data, mc, mdir, log=print):
         return (f"furniture off the driving lanes: {n} items reaching more than {LANE_MARGIN} m into one taken out"
                 + (f" ({', '.join(f'{k} {v}' for k, v in names.items())})" if names else ""))
     if feature == "on_map":
-        from .geo import Geo
         bbox = mc.get("bbox")
         if not bbox:
             raise ValueError("the map has no bbox (meta.json)")
-        n, kinds = clear_off_map(data, Geo(Path(mdir) / "geo.net.xml").to_carla, bbox)
+        n, kinds = clear_off_map(data, map_projection(mdir), bbox)
         return (f"street items off the map's ground: {n} outside its box taken out"
                 + (f" ({', '.join(f'{k} {v}' for k, v in kinds.items())})" if kinds else ""))
     raise ValueError(f"no in-place fix for {feature}")

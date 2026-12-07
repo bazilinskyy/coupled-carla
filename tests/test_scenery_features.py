@@ -279,8 +279,6 @@ def test_street_items_off_the_map_are_taken_out():
 
 
 def test_ensure_takes_items_off_the_map_out_of_an_older_file(tmp_path, monkeypatch):
-    pytest.importorskip("shapely")
-    from coupledcarla import geo
     stamp = {k: v for k, v in sf.stamp().items() if k != "on_map"}
     m = _map(tmp_path, dict(_offmap(), features=stamp))
     (m / "meta.json").write_text(json.dumps({"bbox": [0.0, 0.0, 1.0, 1.0], "carla_level": "EhvCentre"}))
@@ -288,11 +286,7 @@ def test_ensure_takes_items_off_the_map_out_of_an_older_file(tmp_path, monkeypat
     assert sf.ensure(TWIN, m, 1, msgs.append) == "ok"          # no projection (geo.net.xml): not checked
     (m / "geo.net.xml").write_text("<net/>")
 
-    class FakeGeo:
-        def __init__(self, path):
-            assert path == m / "geo.net.xml"
-            self.to_carla = _to_carla
-    monkeypatch.setattr(geo, "Geo", FakeGeo)
+    monkeypatch.setattr(sf, "map_projection", lambda mdir: _to_carla if mdir == m else pytest.fail(str(mdir)))
     cfg = {"map": {"name": "ehv", "carla_level": "EhvCentre"}}  # a twin's experiment: the box from meta.json
     assert sf.ensure(cfg, m, 1, msgs.append, lambda c, d: pytest.fail("no layer to rebuild")) == "updated"
     got = json.loads((m / "scenery.json").read_text())
