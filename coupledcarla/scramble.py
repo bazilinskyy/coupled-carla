@@ -2031,9 +2031,9 @@ def make(sim, tc, mdir, geo, signals, centres_xy, log=_log):
     sc = settings(tc)
     if not sc["enabled"]:
         return None
-    from .crowdpeds import LaneIndex, kerb_segments, walls_of
-    walls = walls_of(mdir)
-    segs = kerb_segments(geo.net, walls=walls)
+    from .crowdpeds import LaneIndex, kerb_segments, walls_of, water_of
+    walls, water = walls_of(mdir), water_of(mdir)
+    segs = kerb_segments(geo.net, walls=walls, water=water)
     lanes = LaneIndex(geo.net)
     drive = None      # the lanes SUMO's vehicles drive (map.net.xml, junction paths too): a twin's geo.net is OSM's
     try:              # net, not its OpenDRIVE; at Shibuya a bus line's path across the junction ran through a corner's
@@ -2045,8 +2045,9 @@ def make(sim, tc, mdir, geo, signals, centres_xy, log=_log):
 
     road = carriageway(mdir)
 
-    def spot_ok(x, y):          # CARLA x, y -> net x, -y: not on a lane, not in or against a building
-        if lanes.on_lane(x, -y, SPOT_ROAD_M) or (walls is not None and walls(x, -y)):
+    def spot_ok(x, y):          # CARLA x, y -> net x, -y: not on a lane, not in or against a building, not in water
+        if lanes.on_lane(x, -y, SPOT_ROAD_M) or (walls is not None and walls(x, -y)) or (
+                water is not None and water(x, -y)):
             return False
         if road is not None and road(x, -y, SPOT_ROAD_M):
             return False

@@ -690,7 +690,8 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                                      parts=parts if wcfg["enabled"] else None)
         wai = (tc["traffic"].get("walkers") or {}).get("ai") or {}
         if int(wai.get("count") or 0) > 0 and tc["map"].get("carla_level"):   # CARLA's AI walkers (navigation mesh)
-            navw = towns.NavWalkers(client, world, wai, [p.actor.get_location() for p in parts], log)
+            navw = towns.NavWalkers(client, world, wai, [p.actor.get_location() for p in parts], log,
+                                    mdir=mdir)
             world.tick()
             navw.start()
             world.tick()
