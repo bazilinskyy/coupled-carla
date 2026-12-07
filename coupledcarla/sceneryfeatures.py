@@ -99,6 +99,18 @@ def _lanes_infer(data, sources):
     return FEATURES["furniture_off_lanes"]["version"]
 
 
+def _on_map_applies(mc, sc, place):
+    """Items off the map: wherever the map has a box and its projection (geo.net.xml, every built map)."""
+    return bool(mc.get("bbox")) and (Path(mc.get("_mdir") or ".") / "geo.net.xml").exists()
+
+
+def _on_map_infer(data, sources):
+    """0 when a file built before stamps has street items (never checked against the map's box), else up to date."""
+    if any(isinstance(it, list) and len(it) > 6 and it[6] in ON_MAP_KINDS for it in data.get("items") or ()):
+        return 0
+    return FEATURES["on_map"]["version"]
+
+
 FEATURES = {
     "signage": {
         "version": 1, "since": "2026-11-28", "kind": "layer",
@@ -134,6 +146,13 @@ FEATURES = {
         "what": "no furniture in a driving lane: benches, bins, containers, bus shelters, parked bikes, A-boards and "
                 "banners whose footprint reaches more than LANE_MARGIN into one are taken out (clear_lanes)",
         "applies": lambda mc, sc, place: True, "infer": _lanes_infer,
+    },
+    "on_map": {
+        "version": 1, "since": "2026-12-07", "kind": "in_place",
+        "what": "no street item off the map's ground: trees, bushes, lamps, furniture, signs and ground decals "
+                "outside the map's box (ON_MAP_MARGIN m in) are taken out; OSM's parks and woods are fetched a "
+                "little beyond it and their fill trees stood on the bare plain past a twin's edge (clear_off_map)",
+        "applies": _on_map_applies, "infer": _on_map_infer,
     },
 }
 
@@ -419,6 +438,52 @@ def merge_layer(old, new, feature):
 # more than 0.1 m into a driving lane, bus shelters and banners over its middle. Now each item's whole footprint
 # (its mesh's bounding box, turned) is tested against the lanes at its own level, at build time and on older files.
 
+ON_MAP_KINDS = ("tree", "bush", "lamp", "furniture", "sign", "wear", "puddle", "leaves", "marking")
+# street items: they stand on the map's own ground, which ends at its box (a twin's ground tiles, a generated map's
+# ground grid); water, quays, port structures and the far ring reach past it on purpose and are not in this list
+ON_MAP_MARGIN = 1.0     # m inside the map's box a street item's spot keeps
+
+
+def off_map(data, to_carla, bbox, margin=ON_MAP_MARGIN, kinds=ON_MAP_KINDS):
+    """Indices of the street items (kinds) standing outside the map's box (bbox [south, west, north, east]; to_carla:
+    (lat, lon) -> CARLA (x, y), geo.Geo.to_carla) shrunk by margin m."""
+    corners = [to_carla(la, lo) for la, lo in ((bbox[0], bbox[1]), (bbox[0], bbox[3]), (bbox[2], bbox[3]),
+                                               (bbox[2], bbox[1]))]
+    try:
+        from shapely.geometry import Point, Polygon
+        from shapely.prepared import prep
+        poly = Polygon(corners).buffer(-margin)
+        g = prep(poly) if not poly.is_empty else None
+
+        def inside(x, y):
+            return g is not None and g.contains(Point(x, y))
+    except ImportError:         # the box's bounds (the map's box is nearly square to CARLA's axes)
+        xs, ys = [c[0] for c in corners], [c[1] for c in corners]
+
+        def inside(x, y):
+            return min(xs) + margin <= x <= max(xs) - margin and min(ys) + margin <= y <= max(ys) - margin
+    return [i for i, it in enumerate(data.get("items") or ())
+            if isinstance(it, list) and len(it) > 6 and it[6] in kinds and not inside(it[1], it[2])]
+
+
+def clear_off_map(data, to_carla, bbox, margin=ON_MAP_MARGIN):
+    """Takes the street items off the map's ground out of scenery.json (in place) and counts them (counts "off_map").
+    Returns (taken out, {kind: n})."""
+    hit = off_map(data, to_carla, bbox, margin)
+    kinds = {}
+    for i in hit:
+        k = data["items"][i][6]
+        kinds[k] = kinds.get(k, 0) + 1
+    drop_items(data, hit)
+    counts = data.setdefault("counts", {})
+    for k in kinds:
+        if k in counts:
+            counts[k] = sum(1 for it in data["items"] if isinstance(it, list) and len(it) > 6 and it[6] == k)
+    if hit:
+        counts["off_map"] = counts.get("off_map", 0) + len(hit)
+    return len(hit), dict(sorted(kinds.items(), key=lambda kv: -kv[1]))
+
+
 LANE_KINDS = ("furniture",)     # free-standing street things; trees and lamps have canopies and arms over the road
 LANE_MARGIN = 0.3               # m into a lane that is still a kerb's overhang (as buildings: scenery.footprint_clear)
 
@@ -498,6 +563,14 @@ def fix_in_place(feature, data, mc, mdir, log=print):
         n, names = clear_lanes(data, scenery.Catalog(data["catalog"]), drive_lanes(mdir, mc.get("name")))
         return (f"furniture off the driving lanes: {n} items reaching more than {LANE_MARGIN} m into one taken out"
                 + (f" ({', '.join(f'{k} {v}' for k, v in names.items())})" if names else ""))
+    if feature == "on_map":
+        from .geo import Geo
+        bbox = mc.get("bbox")
+        if not bbox:
+            raise ValueError("the map has no bbox (meta.json)")
+        n, kinds = clear_off_map(data, Geo(Path(mdir) / "geo.net.xml").to_carla, bbox)
+        return (f"street items off the map's ground: {n} outside its box taken out"
+                + (f" ({', '.join(f'{k} {v}' for k, v in kinds.items())})" if kinds else ""))
     raise ValueError(f"no in-place fix for {feature}")
 
 
@@ -622,7 +695,7 @@ def ensure(cfg, mdir, server_major=None, log=print, rebuild=None):
 def map_cfg(cfg, mdir):
     """The experiment's map section with the built map's box (meta.json) when it names none (a twin's experiment),
     and the whole configuration under "_cfg" (city.country)."""
-    mc = dict(cfg["map"], _cfg=cfg)
+    mc = dict(cfg["map"], _cfg=cfg, _mdir=str(mdir))
     if not mc.get("bbox"):
         try:
             mc["bbox"] = json.loads((Path(mdir) / "meta.json").read_text()).get("bbox")

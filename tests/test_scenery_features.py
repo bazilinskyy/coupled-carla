@@ -39,7 +39,8 @@ def _new():
 def test_stamp_and_what_an_unstamped_file_has():
     assert sf.have({"features": {"signage": 1}}) == {"signage": 1}
     old = _old()
-    assert sf.have(old) == {"signage": 0, "parked_bikes": 0, "tree_climate": 2, "furniture_off_lanes": 1}
+    assert sf.have(old) == {"signage": 0, "parked_bikes": 0, "tree_climate": 2, "furniture_off_lanes": 1,
+                            "on_map": 0}
     assert sf.have(dict(old, tree_climate={"coldest_month_c": 4.1}))["tree_climate"] == 1   # before 29 Nov
     assert sf.have(_new())["signage"] == 1
     assert sf.have({"items": [], "counts": {"signage_fascia": 3}})["signage"] == 1     # built after d24c15d
@@ -240,3 +241,56 @@ def test_scenery_for_server_runs_the_check(tmp_path, monkeypatch):
     seen = []
     monkeypatch.setattr(sf, "ensure", lambda cfg, out, major, log: seen.append((out, major)) or "updated")
     assert mapbuild.scenery_for_server(TWIN, m, 1, lambda s: None) is True and seen == [(m, 1)]
+
+
+def _offmap():
+    """TU/e 2026-12-07: OSM's woods are fetched a little beyond the map's box and their fill trees stood on the bare
+    plain past the twin's edge. A box of 100 x 100 m (to_carla below): a tree inside, one 1 m past the edge, one 0.5 m
+    inside it (within the margin), a bench and a decal outside, a lamp inside whose night row points past the dropped
+    items, and a quay wall outside (water and port things reach past the edge on purpose)."""
+    return {"version": 1, "catalog": "1.0", "meshes": [TREE, GLASS],
+            "items": [[0, 50.0, 50.0, 0.0, 0.0, 1.0, "tree"], [0, 101.0, 50.0, 0.0, 0.0, 1.0, "tree"],
+                      [0, 99.5, 50.0, 0.0, 0.0, 1.0, "tree"], [1, -5.0, 10.0, 0.0, 0.0, 1.0, "furniture"],
+                      [1, 50.0, -3.0, 0.0, 0.0, 1.0, "wear"], [1, 20.0, 20.0, 0.0, 0.0, 1.0, "lamp"],
+                      [1, 130.0, 50.0, 0.0, 0.0, 1.0, "quay"]],
+            "prov": {"keys": [["generated", "fill_forest"]], "items": [0, 0, 0, 0, 0, 0, 0]},
+            "lamp_night": [[5, 0, 0.0, 0.0, 0.0, 0.0]],
+            "counts": {"tree": 3, "furniture": 1, "lamp": 1}}
+
+
+def _to_carla(lat, lon):
+    return lon * 100.0, lat * 100.0
+
+
+def test_street_items_off_the_map_are_taken_out():
+    data = _offmap()
+    assert sf.off_map(data, _to_carla, [0.0, 0.0, 1.0, 1.0]) == [1, 2, 3, 4]
+    assert sf.have(data)["on_map"] == 0 and sf.have({"items": []})["on_map"] == 1
+    n, kinds = sf.clear_off_map(data, _to_carla, [0.0, 0.0, 1.0, 1.0])
+    assert n == 4 and kinds == {"tree": 2, "furniture": 1, "wear": 1}
+    assert [it[6] for it in data["items"]] == ["tree", "lamp", "quay"]
+    assert data["lamp_night"] == [[1, 0, 0.0, 0.0, 0.0, 0.0]] and len(data["prov"]["items"]) == 3
+    assert data["counts"]["tree"] == 1 and data["counts"]["furniture"] == 0 and data["counts"]["off_map"] == 4
+
+
+def test_ensure_takes_items_off_the_map_out_of_an_older_file(tmp_path, monkeypatch):
+    pytest.importorskip("shapely")
+    from coupledcarla import geo
+    stamp = {k: v for k, v in sf.stamp().items() if k != "on_map"}
+    m = _map(tmp_path, dict(_offmap(), features=stamp))
+    (m / "meta.json").write_text(json.dumps({"bbox": [0.0, 0.0, 1.0, 1.0], "carla_level": "EhvCentre"}))
+    msgs = []
+    assert sf.ensure(TWIN, m, 1, msgs.append) == "ok"          # no projection (geo.net.xml): not checked
+    (m / "geo.net.xml").write_text("<net/>")
+
+    class FakeGeo:
+        def __init__(self, path):
+            assert path == m / "geo.net.xml"
+            self.to_carla = _to_carla
+    monkeypatch.setattr(geo, "Geo", FakeGeo)
+    cfg = {"map": {"name": "ehv", "carla_level": "EhvCentre"}}  # a twin's experiment: the box from meta.json
+    assert sf.ensure(cfg, m, 1, msgs.append, lambda c, d: pytest.fail("no layer to rebuild")) == "updated"
+    got = json.loads((m / "scenery.json").read_text())
+    assert len(got["items"]) == 3 and got["features"] == sf.stamp()
+    assert any("4 outside its box" in s and "tree 2" in s for s in msgs)
+    assert (m / "scenery.json.before-on_map").exists()

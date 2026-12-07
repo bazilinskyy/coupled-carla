@@ -2054,6 +2054,11 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
     if n_lane:
         log(f"scenery: {n_lane} furniture items reaching into a driving lane left out "
             f"({', '.join(f'{k} {v}' for k, v in lane_names.items())})")
+    # street items on the map's own ground only: OSM's parks and woods are fetched a little beyond the box
+    n_off, off_kinds = sceneryfeatures.clear_off_map(out, geo.to_carla, mc["bbox"])
+    if n_off:
+        log(f"scenery: {n_off} street items outside the map's box left out "
+            f"({', '.join(f'{k} {v}' for k, v in off_kinds.items())})")
     (mdir / "scenery.json").write_text(json.dumps(out, separators=(",", ":")))
     log(f"scenery: {len(out['items'])} placements -> {mdir / 'scenery.json'}")
     return out

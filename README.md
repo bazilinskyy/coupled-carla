@@ -1023,7 +1023,11 @@ Dutch shop boards) is taken from the rebuild and put into the old file, which ke
 unchanged neighbours were snapped by. Checked on the three twins: 2,713 signs added in Shibuya, 1,129 in Salamanca and
 660 in Eindhoven (542 old boards out) in 4-32 s, their heights within 0.9 m (95 %) of a full rebuild snapped on the
 export (median 0.0 m); for exact heights of the pavement items and rooftop billboards run `tools/snap_scenery.py`
-again. The tree climate is fixed in place (`treeclimate.fix_items`). The old file stays as
+again. The tree climate is fixed in place (`treeclimate.fix_items`), and so are street items off the map's ground:
+trees, bushes, lamps, furniture, signs and ground decals outside the map's box (1 m in) are taken out at build time
+and from older files (`sceneryfeatures.clear_off_map`; OSM's parks and woods are fetched a little beyond the box, and
+180 of the TU/e twin's forest fill trees stood on the bare plain past its edge); water, quays and port structures
+reach past it on purpose. The old file stays as
 `scenery.json.before-<features>`; `"warn"` only logs, `"stop"` stops with the fix (`mapbuild --scenery`, then
 `tools/snap_scenery.py`). `python tools/scenery_features.py maps/*` lists every map folder's missing features
 without CARLA (`--fix` adds them as a trial would). When a scenery change needs every built map to get it, add or
