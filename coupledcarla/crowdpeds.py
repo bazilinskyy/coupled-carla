@@ -1531,11 +1531,15 @@ class CrowdSim:
             self._stand(k, actor, st, lead["standing"] or "group", send,
                         face=lead.get("face") if lead["standing"] == "stop" else None)
             return
+        if d < 1e-3:
+            dx, dy, d = hx, hy, 1.0
+        if blocked(loc.x + 0.7 * dx / d, loc.y + 0.7 * dy / d, self.poses, margin=CAR_KEEP_M) and \
+                not blocked(loc.x, loc.y, self.poses, margin=0.0):
+            self._stand(k, actor, st, "blocked", send)     # a vehicle in the way: wait, as a walker on its own route
+            return      # (2026-12-07, Salamanca: a member hurrying after its group at 2.5 m/s ran into a car and died)
         self._walking(k, actor, st)
         self._check_stuck(k, actor, st, t, loc)
         speed = min(2.5, max(0.0, lead["cmd"]) + 0.8 * d) if d > 0.3 else lead["cmd"]
-        if d < 1e-3:
-            dx, dy, d = hx, hy, 1.0
         st["heading"], st["cmd"] = (dx / d, dy / d), speed
         send(actor, carla.WalkerControl(direction=carla.Vector3D(dx / d, dy / d, 0.0), speed=speed))
 
