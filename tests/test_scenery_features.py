@@ -108,6 +108,10 @@ def test_offsets_local_then_area_then_all():
     assert sf.Offsets([]).at(0, 0) == 0.0
 
 
+def _but_on_map(features):
+    return {k: v for k, v in features.items() if k != "on_map"}
+
+
 def _map(tmp_path, data=None, cached=True):
     m = tmp_path / "ehv"
     (m / "real").mkdir(parents=True)
@@ -136,7 +140,8 @@ def test_ensure_modes(tmp_path):
                   msgs.append, rebuild)
     assert sf.ensure(TWIN, m, 1, msgs.append, rebuild) == "updated" and calls == [m]
     got = json.loads((m / "scenery.json").read_text())
-    assert got["features"] == sf.stamp() and got["place"] == {"iso3": "NLD"} and len(got["items"]) == 4
+    assert _but_on_map(got["features"]) == _but_on_map(sf.stamp())     # no geo.net.xml here: on_map does not apply
+    assert got["place"] == {"iso3": "NLD"} and len(got["items"]) == 4
     backups = sorted(m.glob("scenery.json.before-*"))
     assert got["snapped"]["layers_added"] and len(backups) == 1 and "signage" in backups[0].name
     assert backups[0].read_text() == before
@@ -219,7 +224,7 @@ def test_ensure_takes_furniture_off_the_lanes_of_an_older_file(tmp_path, monkeyp
     msgs = []
     assert sf.ensure(TWIN, m, 1, msgs.append, lambda c, d: pytest.fail("no layer to rebuild")) == "updated"
     got = json.loads((m / "scenery.json").read_text())
-    assert seen == [m] and len(got["items"]) == 3 and got["features"] == sf.stamp()
+    assert seen == [m] and len(got["items"]) == 3 and _but_on_map(got["features"]) == _but_on_map(sf.stamp())
     assert any("2 items" in s and "SM_RecycleGlass 1" in s for s in msgs)
     assert (m / "scenery.json.before-furniture_off_lanes").exists()
 
