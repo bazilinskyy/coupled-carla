@@ -726,12 +726,22 @@ e-bike and road bike) stand in the bike stands, in rows against facades near sho
 buildings (parallel to the wall, angled with the front wheel to it, or nose-in), and against lamp posts (at most
 6,000 per map, half of them in bike parks). OSM's bike parks (`amenity=bicycle_parking`) are filled to their
 `capacity` (10 where untagged, at most 150 shown per park) by their context: stations 90 % (NS station bike parks run 80-95 % full on weekdays),
-campuses 80 %, shops 60 %, homes 45 %, in rows of 12 bikes 0.65 m apart along the park's long side, never on a lane;
+campuses 80 %, shops 60 %, homes 45 %, in pairs of rows of 12 nose to nose along the park's long side, never on a
+lane: a bike every 0.5 m, every other one 0.35 m forward so the handlebars clear each other (a Dutch low/high rack holds
+one every 0.35-0.45 m by lifting every other bike, which ours cannot), 1.8 m aisles between the pairs;
 bike parks no street sees (`bicycle_parking=building`, a Dutch "fietsenstalling", underground, lockers, a negative
 `layer`) are left out. No bike stands in a crosswalk (its polygon plus 1.5 m), a door (OSM `entrance` nodes and the
 facade point nearest each shop, cafe and station, 1.2 m), a cycle track (`real/cycletracks.json`, 1.4 m either side)
-or a lane, and a bike against a facade only where 1.2 m of walkway stays free beside it. Each country has a profile
-(`streetlife.BIKE_PROFILES`): the Netherlands as above; Japan's station areas are no-parking zones (放置禁止区域,
+or a lane, and a bike against a facade only where 0.9 m of walkway stays free beside it. No two bikes clip: each is
+checked against those already there as five boxes at their heights (wheels, pedals, rack, saddle, bars:
+`streetlife.BIKE_PARTS`, which the mesh must stay inside; a bar may reach over a neighbour's wheel, not into its
+saddle), so a stand's second bike is staggered or turned round where it would touch, and nose-in rows stand 0.75 m
+apart. Bikes stand only on the map's ground: inside its box (3 m in; OSM's bike parks are fetched 0.003 degrees around
+it) and within 25-50 m of its other scenery (`streetlife.ground_cover`); before, 627 of the TU/e twin's 5,128 bikes
+stood on the bare plain past its edge. The bikes themselves (`tools/street_props.dutch_bike`) have 48-sided tyres and
+rims, a domed saddle on springs, a rounded chain guard and round rack tubes, and keep their full mesh to about 20 m
+(LODs at screen sizes 0.1 and 0.035; on a server once `tools/ue_street_props.py` imports them again). Each country
+has a profile (`streetlife.BIKE_PROFILES`): the Netherlands as above; Japan's station areas are no-parking zones (放置禁止区域,
 which cities designate under the 1980 bicycle parking law; Shibuya's covers the whole station area), so its bikes
 stand in the station bike parks (filled whatever the place's cycling), in front of shops and homes in nose-in rows,
 mostly step-through "mamachari" in silver and black, none on lamp posts; elsewhere fewer loose bikes and more sport
@@ -740,7 +750,7 @@ Outside the Netherlands all of it is thinned by the place's cycling: CROWD's bic
 Dutch city's 0.2 (Spain about 0.1 of the Dutch numbers). CARLA's bikes are spawned under names of their own
 (`coupledcarla/data/parked_bike_meshes.json`, sizes measured on the 1.0 server), so the catalogue and the shared bikes
 of `gbfs.py` keep their choices; `tools/cook_catalog_dirs.py` cooks them too. Maps built before get all this at their
-next trial (`sceneryfeatures.py`: parked_bikes version 4; `real/landuse.json` version 4 adds the bike parks' tags and
+next trial (`sceneryfeatures.py`: parked_bikes version 5; `real/landuse.json` version 4 adds the bike parks' tags and
 the entrances), and the trial's `parked.csv` lists them for `tools/traffic_seen.py`,
 which compares moving plus parked bicycles in a camera's view with CROWD's bicycle tracks (which count parked bikes
 too). OSM's

@@ -83,6 +83,20 @@ def test_merge_layer_keeps_the_old_file_and_carries_the_snap():
     assert sf.have(old)["signage"] == 1
 
 
+def test_a_rows_items_share_their_height_offset():
+    """A rack of bikes stays level: per-item offsets jumped 0.5 m between neighbours where the compared items stood
+    on two levels (TU/e rebuild, 2026-12-07)."""
+    row = [(0.5 * k, 0.0, 0.5 if k % 3 == 0 else 0.0, False) for k in range(10)]       # one row, 4.5 m long
+    far = [(100.0, 0.0, 0.3, False)]                                                   # alone: its own
+    flat = [(0.25, 0.0, 0.9, True)]                                                    # a flat thing beside the row
+    long_row = [(0.0, 50.0 + k, float(k), False) for k in range(40)]                  # 39 m: longer than LOCAL
+    ds = sf.row_offsets(row + far + flat + long_row)
+    assert len(set(ds[:10])) == 1 and ds[0] == pytest.approx(0.0)                     # the row's median
+    assert ds[10] == pytest.approx(0.3) and ds[11] == pytest.approx(0.9)
+    assert ds[12:] == [float(k) for k in range(40)]
+    assert sf.row_offsets([]) == []
+
+
 def test_offsets_local_then_area_then_all():
     o = sf.Offsets([(0.0, 0.0, 1.0, False), (10.0, 0.0, 3.0, False), (500.0, 500.0, -2.0, False),
                     (0.0, 0.0, 0.2, True)])

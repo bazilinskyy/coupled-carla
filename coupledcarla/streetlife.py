@@ -79,6 +79,32 @@ BIKE_PROFILES = {
 SWAPFIETS_ABROAD = {"BEL": 0.03, "DEU": 0.02, "DNK": 0.02, "FRA": 0.01, "GBR": 0.01}   # its other countries: few
 WALKWAY_CLEAR = 0.9        # m of pavement left free beside a bike parked against a facade (a wheelchair's passage;
                            # an angled or nose-in row that would leave less is parked parallel, else not at all)
+# How parked bikes stand together (2026-12-07: in the TU/e stills neighbouring bikes clipped, rows 0.65 m apart with
+# 0.7 m wide handlebars, rows of 1.85 m bikes 2.0 m apart). Dutch practice (CROW, fietsparkeren): a low/high rack
+# holds a bike every 0.35-0.45 m because every other one is lifted and pushed forward, its bars over its neighbours'
+# saddles; aisles 1.8-2 m between rows. Ours cannot lift a bike, so a bike park's row has one every RACK_PITCH m,
+# every other one RACK_STAGGER m forward (the bars clear each other), rows in pairs nose to nose (RACK_NOSE_GAP
+# between front tyres) with RACK_AISLE behind them; every bike, wherever it stands, is checked against the bikes
+# already there (BikeSpace: no two bikes' parts, BIKE_PARTS, may meet).
+RACK_PITCH = 0.5
+RACK_STAGGER = 0.35
+RACK_NOSE_GAP = 0.25
+RACK_AISLE = 1.8
+RACK_ROW = 12             # bikes a row
+BIKE_GAP = 0.02           # m kept between two bikes' parts
+# A parked NL bike (tools/street_props.dutch_bike, leaning towards Unreal +y) as boxes (u0, u1, v0, v1, z0, z1): u
+# forward, v towards its lean side (the mesh's Unreal +y, i.e. CARLA's yaw + 90 degrees), z up, metres from its foot
+# centre (tests/test_streetlife.py checks that the mesh stays inside them)
+BIKE_PARTS = (
+    (-0.95, 0.94, -0.03, 0.17, 0.0, 0.75),      # wheels, mudguards, chain guard, the frame's low tubes
+    (-0.30, 0.18, -0.19, 0.26, 0.0, 0.35),      # cranks, pedals, kickstand
+    (-0.80, 0.41, 0.01, 0.20, 0.75, 0.94),      # rack, top tube, head tube
+    (-0.40, -0.10, 0.03, 0.21, 0.93, 1.03),     # saddle
+    (0.04, 0.33, -0.22, 0.48, 0.98, 1.13))      # handlebars
+GROUND_MARGIN = 3.0       # m inside the map's box a bike keeps (a twin's ground tiles end at its box)
+SUPPORT_CELL = 25.0       # m: a bike needs the map's other scenery (any item or a building) in its cell or the next
+# (2026-12-07: landuse.json is fetched 0.003 degrees around the box, and 627 of TU/e's 5,128 bikes stood outside it,
+# a full bike park on the untextured plain past the twin's south-west edge)
 DOOR_R = 1.2               # m kept free around a door (an OSM entrance, the facade point nearest a shop)
 CROSSING_BUFFER = 1.5      # m kept free around a crosswalk (its kerb ramps and the people waiting)
 CYCLE_TRACK_BUFFER = 1.4   # m either side of a cycle track's centre line
@@ -733,21 +759,157 @@ def bike_mesh(cat, *key, profile=None):
 
 def bike_fits(pl, taken, free, x, y, yaw, z, keep=None):
     """A parked bike (1.9 x 0.7 m) fits here: off the lanes and buildings, clear of other props, out of the
-    keep-outs (KeepOut: crosswalks, doors, cycle tracks)."""
+    keep-outs (KeepOut: crosswalks, doors, cycle tracks). Other bikes: BikeSpace."""
     r = math.radians(yaw)
     ux, uy = math.cos(r), math.sin(r)
     pts = [(x + ux * t, y + uy * t) for t in (-0.75, 0.0, 0.75)]
     return all(free(px, py, 0.2) and taken.free(px, py, 0.3) and not (keep and keep(px, py)) for px, py in pts)
 
 
-def place_bike(pl, cat, taken, x, y, yaw, z, key, out, where, profile=None):
+def bike_parts(cat, name, pivot=False):
+    """The parts (BIKE_PARTS boxes) of a parked bike mesh: our NL bikes by their measured boxes, CARLA's own and any
+    other by their bounding box (the catalogue's ext and off) from the ground up. In the frame scenery places a bike
+    by (scenery.Catalog.place: the bounding box's centre at the given point); pivot=True: about the mesh's pivot,
+    where a scenery.json item stands."""
+    entry = getattr(cat, "by_name", {}).get(name) if name else None
+    if name is None or "_NL_Bike" in name or entry is None:
+        parts = BIKE_PARTS
+        off = ((min(p[0] for p in parts) + max(p[1] for p in parts)) / 2,
+               (min(p[2] for p in parts) + max(p[3] for p in parts)) / 2)
+    else:
+        e, o = entry[1]["ext"], entry[1]["off"]
+        parts, off = ((o[0] - e[0], o[0] + e[0], o[1] - e[1], o[1] + e[1], 0.0, o[2] + e[2]),), o
+    if pivot:
+        return parts
+    return tuple((u0 - off[0], u1 - off[0], v0 - off[1], v1 - off[1], z0, z1) for u0, u1, v0, v1, z0, z1 in parts)
+
+
+def _rects_meet(a, b, gap=0.0):
+    """Two rectangles (four corners each, in order) come closer than gap (separating axes)."""
+    for poly in (a, b):
+        for k in (0, 1):
+            ex, ey = poly[k + 1][0] - poly[k][0], poly[k + 1][1] - poly[k][1]
+            L = math.hypot(ex, ey) or 1.0
+            nx, ny = -ey / L, ex / L
+            pa = [px * nx + py * ny for px, py in a]
+            pb = [px * nx + py * ny for px, py in b]
+            if max(pa) + gap <= min(pb) or max(pb) + gap <= min(pa):
+                return False
+    return True
+
+
+class BikeSpace:
+    """The parked bikes placed so far, each as its parts (bike_parts) turned to its yaw, so that a new bike goes only
+    where none of its parts comes within BIKE_GAP of another bike's part at the same height (a handlebar may reach
+    over a neighbour's wheel, not into its saddle or bars); cover(x, y) says where bikes may stand at all
+    (ground_cover; None: anywhere)."""
+
+    def __init__(self, cover=None, cell=2.5):
+        self.cover, self.cell, self.grid = cover, cell, {}
+
+    @staticmethod
+    def shape(parts, x, y, yaw, z=0.0):
+        """[(four corners, z0, z1)] of the parts of a bike at (x, y) on ground z, turned yaw degrees (CARLA: v at
+        yaw + 90)."""
+        r = math.radians(yaw)
+        c, s = math.cos(r), math.sin(r)
+        return [([(x + c * u - s * v, y + s * u + c * v) for u, v in ((u0, v0), (u1, v0), (u1, v1), (u0, v1))],
+                 z + z0, z + z1) for u0, u1, v0, v1, z0, z1 in parts]
+
+    @staticmethod
+    def reach(parts):
+        return max(math.hypot(max(abs(p[0]), abs(p[1])), max(abs(p[2]), abs(p[3]))) for p in parts)
+
+    def clashes(self, parts, x, y, yaw, z=0.0, gap=BIKE_GAP):
+        mine, R = self.shape(parts, x, y, yaw, z), self.reach(parts)
+        cx, cy = int(x // self.cell), int(y // self.cell)
+        for i in (-1, 0, 1):
+            for j in (-1, 0, 1):
+                for ox, oy, oR, other in self.grid.get((cx + i, cy + j), ()):
+                    if math.hypot(ox - x, oy - y) > R + oR + gap:
+                        continue
+                    for a, az0, az1 in mine:
+                        for b, bz0, bz1 in other:
+                            if az0 < bz1 and bz0 < az1 and _rects_meet(a, b, gap):
+                                return True
+        return False
+
+    def add(self, parts, x, y, yaw, z=0.0):
+        self.grid.setdefault((int(x // self.cell), int(y // self.cell)), []).append(
+            (x, y, self.reach(parts), self.shape(parts, x, y, yaw, z)))
+
+    def __len__(self):
+        return sum(len(v) for v in self.grid.values())
+
+
+def ground_cover(pl, geo, bbox, blds=(), margin=GROUND_MARGIN, cell=SUPPORT_CELL):
+    """(x, y) -> a parked bike may stand there: inside the map's box (bbox [south, west, north, east], margin m in:
+    a twin's ground tiles and a generated map's ground grid end there) and within a SUPPORT_CELL of the map's other
+    scenery (an item placed before the bikes, or a building), so that none stands on a plain the map left bare.
+    None without a box."""
+    if not bbox or geo is None:
+        return None
+    corners = [geo.to_carla(la, lo) for la, lo in ((bbox[0], bbox[1]), (bbox[0], bbox[3]), (bbox[2], bbox[3]),
+                                                   (bbox[2], bbox[1]))]
+    xs, ys = [c[0] for c in corners], [c[1] for c in corners]
+    try:
+        from shapely.geometry import Point, Polygon
+        from shapely.prepared import prep
+        box = Polygon(corners).buffer(-margin)
+        g = prep(box) if not box.is_empty else None
+
+        def in_box(x, y):
+            return g is not None and g.contains(Point(x, y))
+    except ImportError:         # the box's bounds then (the map's box is nearly square to CARLA's axes)
+        def in_box(x, y):
+            return min(xs) + margin <= x <= max(xs) - margin and min(ys) + margin <= y <= max(ys) - margin
+    support = set()
+    for it in pl.items:
+        if it is not None:
+            support.add((int(it[1] // cell), int(it[2] // cell)))
+    for b in blds or ():
+        x0, y0, x1, y1 = b["poly"].bounds
+        for kx in range(int(x0 // cell), int(x1 // cell) + 1):
+            for ky in range(int(y0 // cell), int(y1 // cell) + 1):
+                support.add((kx, ky))
+
+    def cover(x, y):
+        if not in_box(x, y):
+            return False
+        kx, ky = int(x // cell), int(y // cell)
+        return any((kx + i, ky + j) in support for i in (-1, 0, 1) for j in (-1, 0, 1))
+    return cover
+
+
+def place_bike(pl, cat, taken, x, y, yaw, z, key, out, where, profile=None, space=None, tries=()):
+    """A parked bike at (x, y, yaw, z), or at the first of tries [(x, y, yaw, z)] where it fits: on the map's ground
+    (space.cover) and clear of the bikes there (space: BikeSpace; a CARLA bike that does not fit gives way to an NL
+    one). The mesh is chosen by key. Returns whether one was placed."""
     mesh = bike_mesh(cat, *key, profile=profile)
     if mesh is None:
         return False
+    spots = [(x, y, yaw, z)] + list(tries)
+    if space is not None:
+        if space.cover is not None and not space.cover(x, y):
+            out["no_ground"] = out.get("no_ground", 0) + 1
+            return False
+        meshes = [mesh] + ([n for n in [bike_mesh(cat, *key, profile=dict(profile or BIKE_PROFILES["NL"], carla=0.0))]
+                            if n and n != mesh] if mesh.startswith("parked/") else [])
+        for m_ in meshes:
+            parts = bike_parts(cat, m_)
+            spot = next((sp for sp in spots if not space.clashes(parts, sp[0], sp[1], sp[2], sp[3] or 0.0)), None)
+            if spot is not None:
+                mesh, (x, y, yaw, z) = m_, spot
+                space.add(parts, x, y, yaw, z or 0.0)
+                break
+        else:
+            out["clash"] = out.get("clash", 0) + 1
+            return False
     pl.add("furniture", mesh, x, y, yaw, 1.0, z=z, prov=("generated", "parked_bikes"))
-    r = math.radians(yaw)
-    for t in (-0.6, 0.0, 0.6):
-        taken.add(x + math.cos(r) * t, y + math.sin(r) * t, 0.3)
+    if space is None:       # without a BikeSpace the bikes keep each other off by these circles
+        r = math.radians(yaw)
+        for t in (-0.6, 0.0, 0.6):
+            taken.add(x + math.cos(r) * t, y + math.sin(r) * t, 0.3)
     out[where] = out.get(where, 0) + 1
     if "Swapfiets" in mesh:
         out["swapfiets"] = out.get("swapfiets", 0) + 1
@@ -756,12 +918,19 @@ def place_bike(pl, cat, taken, x, y, yaw, z, key, out, where, profile=None):
     return True
 
 
-def rack_rows(pl, cat, taken, free, racks, near, share, out, budget, profile=None, keep=None):
+def _along(x, y, yaw, d):
+    r = math.radians(yaw)
+    return x + math.cos(r) * d, y + math.sin(r) * d
+
+
+def rack_rows(pl, cat, taken, free, racks, near, share, out, budget, profile=None, keep=None, space=None):
     """The bikes of OSM's bicycle parking: capacity (default 10, at most RACK_MAX_BIKES) x RACK_OCCUPANCY of its
-    context x share (1 in the profile's "full" contexts), in rows 0.65 m apart (12 a row), rows 2.0 m apart on
-    alternating sides, along the parking area's long side (else the nearest stand's hoops, else east-west).
-    Returns the bikes placed."""
+    context x share (1 in the profile's "full" contexts), in pairs of rows of RACK_ROW nose to nose along the parking
+    area's long side (else the nearest stand's hoops, else east-west): a bike every RACK_PITCH m, every other one
+    RACK_STAGGER m forward, RACK_NOSE_GAP between the two rows' front tyres, RACK_AISLE behind each pair; pairs on
+    alternating sides of the park's point. Returns the bikes placed."""
     full = (profile or {}).get("full", ())
+    space = space if space is not None else BikeSpace()
 
     def wanted(x0, y0, cap):
         ctx = near.context(x0, y0)
@@ -772,6 +941,8 @@ def rack_rows(pl, cat, taken, free, racks, near, share, out, budget, profile=Non
     placed = 0
     stands = [(it[1], it[2], it[4]) for it in pl.items
               if pl_name(pl, it[0]).startswith(("SM_CC_NL_Nietje", "SM_BikeParking"))]
+    half = (1.88 + RACK_STAGGER + RACK_NOSE_GAP) / 2         # a row's bike centres from its pair's rack line
+    pair = 2 * (half + 0.94) + RACK_AISLE
     for rack in racks:
         x0, y0, cap, yaw0 = rack[:4]
         if placed >= budget:
@@ -786,28 +957,35 @@ def rack_rows(pl, cat, taken, free, racks, near, share, out, budget, profile=Non
             yaw0 = near_stand[2] if near_stand and math.hypot(near_stand[0] - x0, near_stand[1] - y0) < 4.0 else 0.0
         r = math.radians(yaw0)
         ux, uy, vx, vy = math.cos(r), math.sin(r), -math.sin(r), math.cos(r)
-        k, row = 0, 0
-        while k < n and row < 40 and placed < budget:
-            off = ((row + 1) // 2) * 2.0 * (1 if row % 2 else -1)
-            for i in range(12):
-                if k >= n:
-                    break
-                t = (i - 5.5) * 0.65
-                x, y = x0 + ux * t + vx * off, y0 + uy * t + vy * off
-                z = pl.ground(x, y)
-                if pl.on_lane(x, y, z) or not bike_fits(pl, taken, free, x, y, yaw0 + 90.0, z, keep):
-                    continue
-                if place_bike(pl, cat, taken, x, y, yaw0 + 90.0 + (_rng(x, y, "a") - 0.5) * 6, z,
-                              (round(x, 1), round(y, 1)), out, "bike parks", profile):
-                    k += 1
-                    placed += 1
-            row += 1
+        k, j = 0, 0
+        while k < n and j < 20 and placed < budget:
+            off = ((j + 1) // 2) * pair * (1 if j % 2 else -1)
+            for side in (1, -1):        # +1: the row facing +v (yaw0 + 90), behind the rack line; -1 the other
+                for i in range(RACK_ROW):
+                    if k >= n or placed >= budget:
+                        break
+                    t = (i - (RACK_ROW - 1) / 2) * RACK_PITCH
+                    fwd = RACK_STAGGER if (i + (side < 0)) % 2 else 0.0      # facing bikes: one forward, one back
+                    d = off - side * (half - fwd)
+                    x, y = x0 + ux * t + vx * d, y0 + uy * t + vy * d
+                    yaw = yaw0 + 90.0 * side
+                    z = pl.ground(x, y)
+                    if pl.on_lane(x, y, z) or not bike_fits(pl, taken, free, x, y, yaw, z, keep):
+                        continue
+                    if place_bike(pl, cat, taken, x, y, yaw + (_rng(x, y, "a") - 0.5) * 4, z,
+                                  (round(x, 1), round(y, 1)), out, "bike parks", profile, space,
+                                  tries=[(x, y, yaw, z)]):
+                        k += 1
+                        placed += 1
+            j += 1
     return placed
 
 
 FACADE_STYLES = (       # (name, angle to the wall deg, spacing along it m, centre's distance from the wall m)
     ("parallel", 0.0, 2.0, 0.45), ("angled", 40.0, 0.9, 0.2 + 0.95 * math.sin(math.radians(40.0))),
-    ("nose-in", 85.0, 0.65, 0.15 + 0.95))
+    ("nose-in", 85.0, 0.75, 0.15 + 0.95))         # nose-in closer than 0.75 m: the handlebars clip (BIKE_PARTS)
+STAND_TRIES = ((0.0, RACK_STAGGER), (0.0, -RACK_STAGGER), (180.0, 0.0), (180.0, RACK_STAGGER),
+               (180.0, -RACK_STAGGER))    # (turn deg, shift along m) of a stand's bike that clips its neighbour
 
 
 def facade_style(key, styles):
@@ -828,15 +1006,21 @@ def walkway_free(free, x, y, nx, ny, depth):
                                                       y + ny * (depth + WALKWAY_CLEAR / 2), 0.2)
 
 
-def parked_bikes(pl, cat, blds, near, taken, free, max_bikes=6000, share=1.0, racks=(), profile=None, keep=None):
+NOT_PLACES = ("swapfiets", "carla_bikes", "no_walkway", "no_ground", "clash")    # parked_bikes counts, not places
+
+
+def parked_bikes(pl, cat, blds, near, taken, free, max_bikes=6000, share=1.0, racks=(), profile=None, keep=None,
+                 space=None):
     """Bikes in the bike stands (by the stands' context: stations nearly full), in OSM's bike parks to their
     capacity (rack_rows), in rows against facades near stations, campus buildings, shops and cafes (and a few at
     homes: the profile's "at"; parallel, angled or nose-in by its "styles", each only where a walkway stays free),
     and against some lamp posts near shops; share (bike_share) thins all of it where few people cycle; profile
-    (bike_profile, default the Netherlands) sets where and what; keep (KeepOut) where none stands.
-    Returns {where: count}."""
+    (bike_profile, default the Netherlands) sets where and what; keep (KeepOut) where none stands; space (BikeSpace,
+    with the map's ground_cover) keeps every bike off its neighbours and on the map's ground.
+    Returns {where: count} (and "no_ground", "clash": spots left empty for those reasons)."""
     out = {}
     prof = profile or BIKE_PROFILES["NL"]
+    space = space if space is not None else BikeSpace()
     at = prof.get("at", BIKES_AT)
     if bike_mesh(cat, 0, profile=prof) is None and bike_mesh(cat, 0) is None:
         return out
@@ -861,11 +1045,13 @@ def parked_bikes(pl, cat, blds, near, taken, free, max_bikes=6000, share=1.0, ra
                 if _rng(it[1], it[2], k, side) >= occ or total >= max_bikes:
                     continue
                 x, y = it[1] + ux * (off + side), it[2] + uy * (off + side)
-                total += place_bike(pl, cat, taken, x, y, it[4] + 90.0, it[3], (round(x, 1), round(y, 1)), out,
-                                    "stands", prof)
+                yaw = it[4] + 90.0      # 0.4 m from its hoop's other bike: staggered or turned round if they clip
+                tries = [(*_along(x, y, yaw + dy, du), yaw + dy, it[3]) for dy, du in STAND_TRIES]
+                total += place_bike(pl, cat, taken, x, y, yaw, it[3], (round(x, 1), round(y, 1)), out,
+                                    "stands", prof, space, tries)
     # 1b. OSM's bike parks to their capacity
     total += rack_rows(pl, cat, taken, free, racks, near, share, out,
-                       min(int(PARKS_SHARE * max_bikes), max_bikes - total), prof, keep)
+                       min(int(PARKS_SHARE * max_bikes), max_bikes - total), prof, keep, space)
     # 2. against facades: walk each building edge that faces a pavement (in a repeatable random order: a map with
     # more than max_bikes has them thinned everywhere, not only in its last buildings)
     order = sorted(range(len(blds)), key=lambda i: _rng(round(blds[i]["poly"].centroid.x),
@@ -912,7 +1098,7 @@ def parked_bikes(pl, cat, blds, near, taken, free, max_bikes=6000, share=1.0, ra
                 if not bike_fits(pl, taken, free, x, y, yaw, z, keep):
                     continue
                 total += place_bike(pl, cat, taken, x, y, yaw + (_rng(key, i, "a") - 0.5) * 10, z,
-                                    (round(x, 1), round(y, 1)), out, "facades", prof)
+                                    (round(x, 1), round(y, 1)), out, "facades", prof, space, [(x, y, yaw, z)])
     # 3. against lamp posts near shops and cafes
     for it in list(pl.items):
         if it[6] != "lamp" or total >= max_bikes or near.context(it[1], it[2]) not in ("shop", "cafe"):
@@ -924,7 +1110,7 @@ def parked_bikes(pl, cat, blds, near, taken, free, max_bikes=6000, share=1.0, ra
         x, y = it[1] + math.cos(r) * 0.45, it[2] + math.sin(r) * 0.45
         if bike_fits(pl, taken, free, x, y, yaw, it[3], keep):
             total += place_bike(pl, cat, taken, x, y, yaw, it[3], (round(x, 1), round(y, 1)), out, "lamp posts",
-                                prof)
+                                prof, space)
     return out
 
 
@@ -1038,8 +1224,15 @@ def add_to_scenery(pl, cat, cmap, carla, geo, mc, sc, mdir, blds, region, bgt_da
         except ImportError:         # no shapely: no keep-outs (the lanes and buildings still hold)
             keep = None
         skipped = {}
-        got = parked_bikes(pl, cat, blds, near, taken, free, share=share, racks=bike_racks(lu, geo, skipped),
-                           profile=prof, keep=keep)
+        space = BikeSpace(ground_cover(pl, geo, mc.get("bbox"), blds))
+        racks = bike_racks(lu, geo, skipped)
+        if space.cover is not None:     # landuse.json reaches past the map's box: its bike parks there stay empty
+            inside = [r for r in racks if space.cover(r[0], r[1])]
+            if len(inside) < len(racks):
+                skipped["outside"] = len(racks) - len(inside)
+            racks = inside
+        got = parked_bikes(pl, cat, blds, near, taken, free, share=share, racks=racks, profile=prof, keep=keep,
+                           space=space)
         for k, v in got.items():
             pl.counts[f"bikes_{k.replace(' ', '_')}"] = v
         if got:
@@ -1048,9 +1241,11 @@ def add_to_scenery(pl, cat, cmap, carla, geo, mc, sc, mdir, blds, region, bgt_da
                 notes.append("CARLA bikes " + ", ".join(n.split("/", 1)[1] for n in own))
             if skipped.get("indoor"):
                 notes.append(f"{skipped['indoor']} indoor bike parks left out")
+            if skipped.get("outside"):
+                notes.append(f"{skipped['outside']} bike parks off the map's ground left out")
             if keep is not None and keep.kinds:
                 notes.append("kept out of " + ", ".join(f"{v} {k}" for k, v in sorted(keep.kinds.items())))
-            said.append(f"{sum(v for k, v in got.items() if k not in ('swapfiets', 'carla_bikes', 'no_walkway'))} "
+            said.append(f"{sum(v for k, v in got.items() if k not in NOT_PLACES)} "
                         "parked bikes (" + ", ".join(f"{k} {v}" for k, v in sorted(got.items())) + "; "
                         + "; ".join(notes) + ")")
     from . import screens, signage   # big screens and vertical shop signs; generated signage in the local language

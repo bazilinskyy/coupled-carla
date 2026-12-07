@@ -109,11 +109,14 @@ FEATURES = {
         "applies": _signage_applies, "infer": _signage_infer,
     },
     "parked_bikes": {
-        "version": 4, "since": "2026-12-05", "kind": "layer",   # 3: a bike park's share of the bikes capped
+        "version": 5, "since": "2026-12-07", "kind": "layer",   # 3: a bike park's share of the bikes capped
         # 4: country profiles (Japan: in the station bike parks, not loose near stations), CARLA's e-bike and road
         # bike, no indoor bike parks, none in crosswalks, doors or cycle tracks, a walkway left free, angled rows
+        # 5: no two bikes clip (racks a bike every 0.5 m, every other one staggered, rows nose to nose with aisles;
+        # BikeSpace), none off the map's ground (outside its box or away from its other scenery: ground_cover)
         "what": "parked bikes: OSM bike parks filled to their capacity, campus buildings' racks, every place by its "
-                "country's profile and cycling, out of crosswalks, doors and cycle tracks (streetlife.parked_bikes; "
+                "country's profile and cycling, out of crosswalks, doors and cycle tracks, never clipping each other "
+                "or off the map's ground (streetlife.parked_bikes; "
                 "version 1: Dutch stands, facades and lamp posts only)",
         "sources": ("parked_bikes",), "replaces": (),
         "counts": ("bikes_",),
@@ -304,6 +307,49 @@ class Offsets:
         return self.all.get(flat, self.all.get(not flat, 0.0))
 
 
+ROW_LINK = 1.2      # m: new items this close stand in one row (a bike rack, a row against a facade) and share an offset
+
+
+def row_offsets(pts):
+    """The height offsets [(x, y, offset, flat)] -> one per item, the items of a row sharing their median: each item's
+    own offset (Offsets.at, a median over 30 m) can jump between neighbours where the compared items are on two
+    levels, and in the TU/e twin's rebuild (2026-12-07) 35 parked bikes stood 0.2-0.5 m above or below a bike within
+    1 m of them (5 in the rebuild itself, on steps), two pairs clipping. A row is a chain of items ROW_LINK apart (same
+    flat group) no more than LOCAL across; a longer chain keeps its own offsets."""
+    n = len(pts)
+    parent = list(range(n))
+
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    grid = {}
+    for i, (x, y, _d, flat) in enumerate(pts):
+        grid.setdefault((flat, int(x // ROW_LINK), int(y // ROW_LINK)), []).append(i)
+    for i, (x, y, _d, flat) in enumerate(pts):
+        kx, ky = int(x // ROW_LINK), int(y // ROW_LINK)
+        for a in (-1, 0, 1):
+            for b in (-1, 0, 1):
+                for j in grid.get((flat, kx + a, ky + b), ()):
+                    if j > i and (pts[j][0] - x) ** 2 + (pts[j][1] - y) ** 2 <= ROW_LINK ** 2:
+                        parent[root(j)] = root(i)
+    rows = {}
+    for i in range(n):
+        rows.setdefault(root(i), []).append(i)
+    out = [p[2] for p in pts]
+    for members in rows.values():
+        if len(members) < 2:
+            continue
+        xs, ys = [pts[i][0] for i in members], [pts[i][1] for i in members]
+        if max(xs) - min(xs) > LOCAL or max(ys) - min(ys) > LOCAL:
+            continue
+        d = statistics.median(pts[i][2] for i in members)
+        for i in members:
+            out[i] = d
+    return out
+
+
 def merge_layer(old, new, feature):
     """Put the rebuilt file's items of a layer feature into the old file (in place): the old items of that layer
     and the ones it replaces go, the rebuilt ones come with the height offset of their unchanged neighbours.
@@ -327,14 +373,14 @@ def merge_layer(old, new, feature):
     ntags = provenance.of_items(new)
     added, families, shifts = 0, {}, []
     counts = old.setdefault("counts", {})
-    for it, t in zip(new["items"], ntags):
-        if it is None or len(t) < 2 or t[1] not in layer:
-            continue
+    mine = [(it, t) for it, t in zip(new["items"], ntags) if it is not None and len(t) > 1 and t[1] in layer]
+    ds = row_offsets([(float(it[1]), float(it[2]), offs.at(float(it[1]), float(it[2]), it[6] in FLAT), it[6] in FLAT)
+                      for it, _t in mine])
+    for (it, t), d in zip(mine, ds):
         path = new["meshes"][it[0]]
         if path not in path_index:
             path_index[path] = len(old["meshes"])
             old["meshes"].append(path)
-        d = offs.at(float(it[1]), float(it[2]), it[6] in FLAT)
         item = [path_index[path]] + list(it[1:])
         item[3] = round(float(it[3]) + d, 2)
         old["items"].append(item)

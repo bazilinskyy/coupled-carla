@@ -126,7 +126,11 @@ def test_bike_parks_filled_to_their_capacity_by_context(cat10):
     assert got["bike parks"] == len(station) + len(home)
     assert all(it[2] > -6.0 for it in pl.items)                        # never on the road
     xs = sorted({round(it[1], 2) for it in station})
-    assert len(xs) == 12 and xs[1] - xs[0] == pytest.approx(0.65, abs=0.01)   # rows of 12, 0.65 m apart
+    assert len(xs) == 12 and xs[1] - xs[0] == pytest.approx(streetlife.RACK_PITCH, abs=0.01)   # rows of 12
+    # rows nose to nose in pairs, every other bike a stagger forward, an aisle between the pairs
+    north = sorted({round(it[2], 2) for it in station if math.cos(math.radians(it[4] - 90)) > 0.9})   # facing +y
+    assert len(north) >= 2 and north[1] - north[0] == pytest.approx(streetlife.RACK_STAGGER, abs=0.01)
+    assert got.get("clash", 0) == 0                                    # the designed layout never clips
     # a place where few people cycle: thinned
     pl2 = Placer(cat10)
     streetlife.parked_bikes(pl2, cat10, [], near, streetlife.Taken(pl2), free, racks=racks[:1], share=0.1)
@@ -310,3 +314,105 @@ def test_keep_outs_of_a_map(tmp_path, monkeypatch):
     assert keep(30.0, -20.0) and not keep(30.0, -22.0)       # the OSM entrance
     assert keep(-30.0, 1.0) and not keep(-30.0, 3.0)         # on the cycle track
     assert keep(50.0, 0.3) or keep(50.0, 9.7)                # the shop's door on its nearest facade
+
+
+# --- v5 (2026-12-07): no two bikes clip, none off the map's ground, the bike mesh inside its parts --------------
+
+def _parts_meet(a, b):
+    """Two placed bikes' parts (BikeSpace.shape) overlap (shapely: independent of BikeSpace's own test)."""
+    from shapely.geometry import Polygon
+    return any(az0 < bz1 and bz0 < az1 and Polygon(pa).intersects(Polygon(pb))
+               for pa, az0, az1 in a for pb, bz0, bz1 in b)
+
+
+def _clipping_pairs(cat, items, mesh_of):
+    shapes = [(it[1], it[2], streetlife.BikeSpace.shape(streetlife.bike_parts(cat, mesh_of(it)), it[1], it[2], it[4]))
+              for it in items]
+    bad = []
+    for i in range(len(shapes)):
+        for j in range(i + 1, len(shapes)):
+            if math.hypot(shapes[i][0] - shapes[j][0], shapes[i][1] - shapes[j][1]) < 2.6 and \
+                    _parts_meet(shapes[i][2], shapes[j][2]):
+                bad.append((i, j))
+    return bad
+
+
+def test_the_bike_mesh_stays_inside_its_parts():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+    sp = pytest.importorskip("street_props")
+    np = pytest.importorskip("numpy")
+    for step_through in (True, False):
+        m, extra = sp.dutch_bike("FrameBlack", step_through)
+        V = np.concatenate([v for v, _n, _uv, _i in m.merged().values()]).astype(float)
+        V[:, 1] *= -1                                          # Unreal sees (x, -y, z)
+        inside = np.zeros(len(V), bool)
+        for u0, u1, v0, v1, z0, z1 in streetlife.BIKE_PARTS:
+            inside |= ((V[:, 0] >= u0 - 0.005) & (V[:, 0] <= u1 + 0.005) & (V[:, 1] >= v0 - 0.005)
+                       & (V[:, 1] <= v1 + 0.005) & (V[:, 2] >= z0 - 0.005) & (V[:, 2] <= z1 + 0.005))
+        assert inside.all(), V[~inside][:5]
+        assert extra["lods"][1][1] <= 0.1                      # the full mesh to about 20 m
+
+
+def test_neighbouring_bikes_never_clip(cat10):
+    """Racks a bike every 0.5 m with every other one staggered, stands with two bikes a hoop, nose-in and angled
+    rows against facades, lamp posts: no two bikes' parts meet (before 2026-12-07 rows of 0.65 m clipped)."""
+    pytest.importorskip("shapely")
+    from shapely.geometry import Point, Polygon
+    pl = Placer(cat10)
+    for k in range(6):                                          # six stands of six hoops by the station
+        pl.add("furniture", "SM_CC_NL_Nietje_x6", 40.0 + k * 3.0, -3.0, 0.0, 1.0)
+    for k in range(4):
+        pl.add("lamp", "SM_CC_NL_LampTopLed6", 10.0 + k * 8.0, -4.0, 0.0, 1.0)
+    blds = [{"poly": Polygon([(x, 0), (x + 20, 0), (x + 20, 10), (x, 10)])} for x in range(0, 200, 24)]
+    near = streetlife.Near([(60.0, -3.0, "station", {})])
+
+    def free(x, y, r=0.6, masks=None):
+        return y > -8.0 and not any(b["poly"].contains(Point(x, y)) for b in blds)
+    racks = [(100.0, 40.0, 150, 0.0), (130.0, 40.0, 150, 30.0)]    # two big bike parks, one turned
+    got = streetlife.parked_bikes(pl, cat10, blds, near, streetlife.Taken(pl), free, racks=racks)
+    bikes = [it for it in pl.items if "Bike" in streetlife.pl_name(pl, it[0])]
+    assert got["bike parks"] >= 200 and got.get("stands", 0) >= 20 and got.get("facades", 0) >= 20
+    names = {i: m for m, i in pl.mesh_index.items()}
+    assert _clipping_pairs(cat10, bikes, lambda it: names[it[0]]) == []
+    # the old layout (rows 0.65 m apart, no stagger) clipped: the check sees it
+    old = [[0, x * 0.65, 0.0, 0.0, 90.0, 1.0, "furniture"] for x in range(4)]
+    assert _clipping_pairs(cat10, old, lambda it: "SM_CC_NL_Bike_Black")
+
+
+def test_carla_bikes_give_way_to_dutch_ones_where_they_would_clip(cat10, monkeypatch):
+    space = streetlife.BikeSpace()
+    wide = ((-0.95, 0.95, -0.45, 0.45, 0.0, 1.3),)              # CARLA's e-bike's bounding box is 0.9 m wide
+    space.add(streetlife.BIKE_PARTS, 0.0, 0.0, 90.0)
+    assert space.clashes(wide, 0.5, 0.0, 90.0) and not space.clashes(streetlife.BIKE_PARTS, 0.5, 0.35, 90.0)
+    assert space.clashes(streetlife.BIKE_PARTS, 0.3, 0.0, 90.0, z=0.4)        # on a step beside it: still clips
+    assert not space.clashes(streetlife.BIKE_PARTS, 0.3, 0.0, 90.0, z=1.2)    # a level above it
+    monkeypatch.setattr(streetlife, "bike_mesh", lambda cat, *key, profile=None:
+                        "parked/SM_Ebike" if (profile or {}).get("carla", 1) else "SM_CC_NL_Bike_Black")
+    monkeypatch.setattr(streetlife, "bike_parts", lambda cat, n: wide if n.startswith("parked/")
+                        else streetlife.BIKE_PARTS)
+    pl, out = Placer(cat10), {}
+    assert streetlife.place_bike(pl, cat10, None, 0.5, 0.35, 90.0, 0.0, (1,), out, "bike parks", space=space)
+    assert streetlife.pl_name(pl, pl.items[0][0]) == "SM_CC_NL_Bike_Black" and len(space) == 2
+
+
+def test_bikes_stand_only_on_the_maps_ground(cat10):
+    """Only inside the map's box (GROUND_MARGIN in) and near its other scenery: TU/e's landuse.json reached 0.003
+    degrees past the box and a full bike park stood on the bare plain past the twin's south-west edge."""
+    pytest.importorskip("shapely")
+    from shapely.geometry import Polygon
+    pl = Placer(cat10)
+    pl.add("tree", "SM_Tree", 50.0, 50.0, 0.0, 1.0)              # the map's scenery: around (50, 50) only
+    blds = [{"poly": Polygon([(60, 60), (80, 60), (80, 70), (60, 70)])}]
+    cover = streetlife.ground_cover(pl, _Geo(), [0.0, 0.0, 400.0, 400.0], blds)     # box 0-400 m both ways
+    assert cover(55.0, 55.0) and cover(75.0, 75.0)
+    assert not cover(-10.0, 50.0) and not cover(1.0, 50.0)       # outside the box, inside its margin
+    assert not cover(300.0, 300.0)                               # in the box, but nothing of the map near
+    assert streetlife.ground_cover(pl, _Geo(), None) is None
+    near = streetlife.Near([(50.0, 50.0, "station", {})])
+    racks = [(50.0, 40.0, 40, 0.0), (50.0, -40.0, 40, 0.0)]       # one in the map, one past its south edge
+    out = streetlife.parked_bikes(pl, cat10, [], near, streetlife.Taken(pl), lambda x, y, r=0.6, masks=None: True,
+                                  racks=racks, space=streetlife.BikeSpace(cover))
+    bikes = [it for it in pl.items if "Bike" in streetlife.pl_name(pl, it[0])]
+    assert bikes and all(it[2] > streetlife.GROUND_MARGIN for it in bikes) and out["no_ground"] > 0
