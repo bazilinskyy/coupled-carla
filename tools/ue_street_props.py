@@ -1,9 +1,13 @@
 """Imports tools/street_props.py's meshes into a CARLA 1.0 (UE 5.8) tree as spawnable static.prop.mesh props, headless:
 
     python tools/street_props.py /tmp/street_props
-    UnrealEditor-Cmd <tree>/Unreal/CarlaUnreal/CarlaUnreal.uproject -run=pythonscript \\
-        -script="<repo>/tools/ue_street_props.py --src /tmp/street_props [--report <file>] [--only SM_CC_NL_Bollard]" \\
+    UnrealEditor-Cmd <tree>/Unreal/CarlaUnreal/CarlaUnreal.uproject \\
+        -ExecutePythonScript="<repo>/tools/ue_street_props.py --src /tmp/street_props [--report <file>] [--only SM_CC_NL_Bollard]" \\
         -unattended -nosplash -nullrhi -nosound
+
+A full editor (-ExecutePythonScript), not a -run=pythonscript commandlet: a commandlet has no editor subsystems, so
+the heavier props got no LODs and decals kept their collision there (every import up to 2026-12-07); the script quits
+the editor when it ends. A commandlet still imports, with one LOD, and says so in the log and the report.
 
 Writes /Game/CoupledCarla/Street (cook it: +DirectoriesToAlwaysCook=(Path="/Game/CoupledCarla") in
 Config/DefaultGame.ini, which C:\\cc58 has since the Dutch sign faces):
@@ -287,6 +291,10 @@ def set_lods(mesh, lods=None):
         opts = unreal.EditorScriptingMeshReductionOptions(auto_compute_lod_screen_size=False,
                                                           reduction_settings=settings)
         sub = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+        if sub is None:
+            log("LODs for %s: no StaticMeshEditorSubsystem (a -run=pythonscript commandlet has none; run the full "
+                "editor with -ExecutePythonScript), one LOD" % mesh.get_name())
+            return 1
         return sub.set_lods(mesh, opts)
     except Exception as err:  # noqa: BLE001 - one LOD then
         log("LODs for %s: %s" % (mesh.get_name(), err))
@@ -360,4 +368,10 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     if len(args) == 1 and " " in args[0]:
         args = shlex.split(args[0])
-    main(args)
+    try:
+        main(args)
+    finally:
+        # a full editor started with -ExecutePythonScript stays open after the script; a commandlet (no editor
+        # subsystems) exits by itself
+        if unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem) is not None:
+            unreal.SystemLibrary.quit_editor()

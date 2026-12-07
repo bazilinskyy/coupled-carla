@@ -740,7 +740,9 @@ apart. Bikes stand only on the map's ground: inside its box (3 m in; OSM's bike 
 it) and within 25-50 m of its other scenery (`streetlife.ground_cover`); before, 627 of the TU/e twin's 5,128 bikes
 stood on the bare plain past its edge. The bikes themselves (`tools/street_props.dutch_bike`) have 48-sided tyres and
 rims, a domed saddle on springs, a rounded chain guard and round rack tubes, and keep their full mesh to about 20 m
-(LODs at screen sizes 0.1 and 0.035; on a server once `tools/ue_street_props.py` imports them again). Each country
+(LODs at screen sizes 0.1 and 0.035; on a server once `tools/ue_street_props.py` imports them again, in a full
+editor started with `-ExecutePythonScript`: a `-run=pythonscript` commandlet has no editor subsystems, so props
+imported that way have a single LOD). Each country
 has a profile (`streetlife.BIKE_PROFILES`): the Netherlands as above; Japan's station areas are no-parking zones (放置禁止区域,
 which cities designate under the 1980 bicycle parking law; Shibuya's covers the whole station area), so its bikes
 stand in the station bike parks (filled whatever the place's cycling), in front of shops and homes in nose-in rows,
