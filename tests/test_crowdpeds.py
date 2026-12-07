@@ -412,6 +412,28 @@ def test_group_leader_found_after_a_refused_spawn(monkeypatch):
     sim.step(0.1)                                     # no IndexError; the follower walks beside the leader
 
 
+def test_group_member_waits_for_a_car_in_its_way(monkeypatch):
+    # Salamanca 2026-12-07: a member hurrying after its group (2.5 m/s) ran straight into a car and was killed; walkers
+    # on their own route already waited for a vehicle in their way (blocked), members did not
+    import sys
+    import math
+    monkeypatch.setitem(sys.modules, "carla", _fake_carla())
+    seg = _street(n=9, width=8.0, crossings=(4,))
+    legs = [("walk", 0, 0, 2, 6)]
+    plan = [{"seg": 0, "side": 0, "i": 2, "speed": 1.3, "legs": legs},
+            {"seg": 0, "side": 0, "i": 2, "speed": 1.3, "legs": legs, "follow": (0, 0.6, 0.0)}]
+    for car, waits in ((True, True), (False, False)):
+        sim = cp.CrowdSim(_World(), None, [seg], plan, {}, log=lambda m: None)
+        lead, member = sim.walkers
+        sim.step(0.0)
+        member.loc = _V(lead.loc.x - 6.0, lead.loc.y, lead.loc.z)        # fallen behind: hurries after the leader
+        sim.poses = {7: (member.loc.x + 2.0, member.loc.y, 90.0, 0.0, 2.3, 0.9)} if car else {}
+        sim.step(0.1)
+        assert (member.ctl.speed == 0.0) == waits, (car, member.ctl.speed)
+        if not waits:
+            assert member.ctl.speed > 1.3 and math.isclose(abs(member.ctl.direction.x), 1.0, abs_tol=0.2)
+
+
 def test_kerbs_on_another_carriageway_are_not_walkable():
     """A dual carriageway's two one-way roads: each road's inner 'kerb' lies on the other road's lanes (the Shibuya
     twin had 15.6 % of its kerb samples on a lane, 2026-11-29): not walkable, nobody planned or crossing there."""
