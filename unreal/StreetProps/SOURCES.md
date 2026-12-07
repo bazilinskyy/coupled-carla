@@ -304,18 +304,18 @@ Data the shapes and the choices follow (facts, not copied works):
 | SM_CC_NL_Amsterdammertje | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Amsterdammertje` | 0.14 x 0.14 x 1.01 | 680 | SM_Bollard_Grey | bollard_amsterdam | MIT (procedural) |
 | SM_CC_NL_BenchEindhoven_DarkBrown | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_BenchEindhoven_DarkBrown` | 1.80 x 0.59 x 0.85 | 140 | SM_Bench01 | bench | MIT (procedural) |
 | SM_CC_NL_BenchEindhoven_LightBrown | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_BenchEindhoven_LightBrown` | 1.80 x 0.59 x 0.85 | 140 | SM_Bench01 | bench | MIT (procedural) |
-| SM_CC_NL_BikeMen_Black | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_BikeMen_Black` | 1.87 x 0.67 x 1.11 | 1904 | - | bike | MIT (procedural) |
-| SM_CC_NL_BikeMen_Green | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_BikeMen_Green` | 1.87 x 0.67 x 1.11 | 1904 | - | bike | MIT (procedural) |
-| SM_CC_NL_BikeMen_Grey | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_BikeMen_Grey` | 1.87 x 0.67 x 1.11 | 1904 | - | bike | MIT (procedural) |
-| SM_CC_NL_BikeMen_Navy | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_BikeMen_Navy` | 1.87 x 0.67 x 1.11 | 1904 | - | bike | MIT (procedural) |
-| SM_CC_NL_BikeMen_Red | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_BikeMen_Red` | 1.87 x 0.67 x 1.11 | 1904 | - | bike | MIT (procedural) |
-| SM_CC_NL_BikeMen_Swapfiets | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_BikeMen_Swapfiets` | 1.87 x 0.67 x 1.11 | 1904 | - | bike_swapfiets | MIT (procedural) |
-| SM_CC_NL_Bike_Black | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Bike_Black` | 1.87 x 0.67 x 1.11 | 2024 | - | bike | MIT (procedural) |
-| SM_CC_NL_Bike_Green | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Bike_Green` | 1.87 x 0.67 x 1.11 | 2024 | - | bike | MIT (procedural) |
-| SM_CC_NL_Bike_Grey | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Bike_Grey` | 1.87 x 0.67 x 1.11 | 2024 | - | bike | MIT (procedural) |
-| SM_CC_NL_Bike_Navy | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Bike_Navy` | 1.87 x 0.67 x 1.11 | 2024 | - | bike | MIT (procedural) |
-| SM_CC_NL_Bike_Red | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Bike_Red` | 1.87 x 0.67 x 1.11 | 2024 | - | bike | MIT (procedural) |
-| SM_CC_NL_Bike_Swapfiets | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Bike_Swapfiets` | 1.87 x 0.67 x 1.11 | 2024 | - | bike_swapfiets | MIT (procedural) |
+| SM_CC_NL_BikeMen_Black | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_BikeMen_Black` | 1.87 x 0.67 x 1.11 | 6548 | - | bike | MIT (procedural) |
+| SM_CC_NL_BikeMen_Green | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_BikeMen_Green` | 1.87 x 0.67 x 1.11 | 6548 | - | bike | MIT (procedural) |
+| SM_CC_NL_BikeMen_Grey | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_BikeMen_Grey` | 1.87 x 0.67 x 1.11 | 6548 | - | bike | MIT (procedural) |
+| SM_CC_NL_BikeMen_Navy | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_BikeMen_Navy` | 1.87 x 0.67 x 1.11 | 6548 | - | bike | MIT (procedural) |
+| SM_CC_NL_BikeMen_Red | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_BikeMen_Red` | 1.87 x 0.67 x 1.11 | 6548 | - | bike | MIT (procedural) |
+| SM_CC_NL_BikeMen_Swapfiets | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_BikeMen_Swapfiets` | 1.87 x 0.67 x 1.11 | 6548 | - | bike_swapfiets | MIT (procedural) |
+| SM_CC_NL_Bike_Black | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Bike_Black` | 1.87 x 0.67 x 1.11 | 6708 | - | bike | MIT (procedural) |
+| SM_CC_NL_Bike_Green | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Bike_Green` | 1.87 x 0.67 x 1.11 | 6708 | - | bike | MIT (procedural) |
+| SM_CC_NL_Bike_Grey | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Bike_Grey` | 1.87 x 0.67 x 1.11 | 6708 | - | bike | MIT (procedural) |
+| SM_CC_NL_Bike_Navy | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Bike_Navy` | 1.87 x 0.67 x 1.11 | 6708 | - | bike | MIT (procedural) |
+| SM_CC_NL_Bike_Red | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Bike_Red` | 1.87 x 0.67 x 1.11 | 6708 | - | bike | MIT (procedural) |
+| SM_CC_NL_Bike_Swapfiets | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Bike_Swapfiets` | 1.87 x 0.67 x 1.11 | 6708 | - | bike_swapfiets | MIT (procedural) |
 | SM_CC_NL_BillboardStand_1 | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_BillboardStand_1` | 6.20 x 0.42 x 5.70 | 110 | - | roadside billboard (OSM advertising=billboard), invented ad | MIT (procedural) |
 | SM_CC_NL_BillboardStand_2 | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_BillboardStand_2` | 6.20 x 0.42 x 5.70 | 110 | - | roadside billboard (OSM advertising=billboard), invented ad | MIT (procedural) |
 | SM_CC_NL_BinPost_Anthracite | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_BinPost_Anthracite` | 0.46 x 0.39 x 1.00 | 240 | SM_TrashCan02 | campus / park bin on a post (TU/e campus: data/furniture_areas.json) | MIT (procedural) |

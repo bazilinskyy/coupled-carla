@@ -718,75 +718,199 @@ BIKE_COLOURS = {"Black": "FrameBlack", "Navy": "FrameNavy", "Grey": "FrameGrey",
                 "Red": "FrameRed"}
 
 
+def _smooth_normals(V, idx):
+    """Per-vertex normals of a triangle list (area-weighted face normals)."""
+    V = np.asarray(V, float)
+    N = np.zeros_like(V)
+    t = np.asarray(idx).reshape(-1, 3)
+    fn = np.cross(V[t[:, 1]] - V[t[:, 0]], V[t[:, 2]] - V[t[:, 0]])
+    for k in range(3):
+        np.add.at(N, t[:, k], fn)
+    ln = np.linalg.norm(N, axis=1, keepdims=True)
+    return N / np.maximum(ln, 1e-12)
+
+
+def loft(m, mat, rings, caps=(True, True)):
+    """A smooth closed shell through rings of points (each ring the same count, counter-clockwise seen from the
+    side the next ring lies on), the ends capped flat (fans to the ring's centroid, convex rings)."""
+    R = [np.asarray(r, float) for r in rings]
+    n = len(R[0])
+    V = np.concatenate(R)
+    idx = []
+    for j in range(len(R) - 1):
+        for i in range(n):
+            a, b = j * n + i, j * n + (i + 1) % n
+            idx += [a, b + n, b, a, a + n, b + n]
+    N = _smooth_normals(V, idx)
+    centres = np.repeat([r.mean(axis=0) for r in R], n, axis=0)
+    if np.einsum("ij,ij->", N, V - centres) < 0:       # wound inwards: turn every triangle
+        idx = [k for t in zip(idx[0::3], idx[2::3], idx[1::3]) for k in t]
+        N = -N
+    m.add(mat, V, N, [(i % n / n, (i // n) / max(1, len(R) - 1)) for i in range(len(V))], idx)
+    for end, ring in ((0, R[0]), (1, R[-1])):
+        if not caps[end]:
+            continue
+        c = ring.mean(axis=0)
+        nrm = np.cross(ring[1] - ring[0], ring[2] - ring[0])
+        nrm = nrm / max(1e-12, np.linalg.norm(nrm))
+        towards = (R[1] if end == 0 else R[-2]).mean(axis=0) - c
+        if nrm @ towards > 0:
+            nrm = -nrm
+        Vc = np.vstack([c, ring])
+        fan = []
+        for i in range(n):
+            tri = [0, 1 + i, 1 + (i + 1) % n]
+            if np.cross(Vc[tri[1]] - Vc[0], Vc[tri[2]] - Vc[0]) @ nrm < 0:
+                tri = [0, tri[2], tri[1]]
+            fan += tri
+        m.add(mat, Vc, np.tile(nrm, (len(Vc), 1)), [(0.5, 0.5)] * len(Vc), fan)
+
+
+def _hull_of_circles(c0, r0, c1, r1, n=40):
+    """n points (x, z), counter-clockwise, on the convex outline of two circles in the x-z plane (a chain guard's
+    side: the chainring's round end, the rear sprocket's smaller one)."""
+    a = np.linspace(0, 2 * math.pi, 128, endpoint=False)
+    pts = sorted(set(map(tuple, np.round(np.vstack([np.stack([c[0] + r * np.cos(a), c[1] + r * np.sin(a)], 1)
+                                                    for c, r in ((c0, r0), (c1, r1))]), 6).tolist())))
+
+    def turn(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    def half(seq):                      # Andrew's monotone chain
+        h = []
+        for p in seq:
+            while len(h) >= 2 and turn(h[-2], h[-1], p) <= 0:
+                h.pop()
+            h.append(p)
+        return h[:-1]
+    ring = np.array(half(pts) + half(pts[::-1]))
+    L = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(np.vstack([ring, ring[:1]]), axis=0), axis=1))])
+    t = np.linspace(0, L[-1], n, endpoint=False)
+    closed = np.vstack([ring, ring[:1]])
+    return np.stack([np.interp(t, L, closed[:, 0]), np.interp(t, L, closed[:, 1])], 1)
+
+
+def chain_guard(m, mat, bb, wr, y0, y1, r_front=0.115, r_rear=0.06, edge=0.012):
+    """A closed Dutch chain guard ("kettingkast"): the outline of the chainring and the rear sprocket, y0..y1 thick,
+    its edges rounded (the outline drawn in by `edge` on both faces)."""
+    rings = []
+    for y, inset in ((y0, edge), (y0 + edge * 0.3, edge * 0.3), (y0 + edge, 0.0), (y1 - edge, 0.0),
+                     (y1 - edge * 0.3, edge * 0.3), (y1, edge)):
+        pts = _hull_of_circles((bb[0], bb[2]), r_front - inset, (wr[0], wr[2]), r_rear - inset)
+        rings.append([(px, y, pz) for px, pz in pts])
+    loft(m, mat, rings)
+
+
+def sprung_saddle(m, mat, spring_mat, centre, length=0.27, width=0.21, height=0.065):
+    """A Dutch city-bike saddle: a pear-shaped, domed top (narrow nose forward, wide back), on two coil springs at the
+    back and rails to the seat post clamp; centre is the middle of its top's underside."""
+    c = np.asarray(centre, float)
+    rings = []
+    ns = 14
+    for k in range(ns + 1):
+        f = k / ns                       # 0 at the back, 1 at the nose
+        x = -length / 2 + f * length
+        w = width * (0.5 * (1 - f) ** 0.8 + 0.18) * (0.75 + 0.25 * math.sin(math.pi * min(1.0, f * 3)))
+        w = max(0.03, min(width, w))
+        h = height * (0.65 + 0.35 * math.sin(math.pi * min(1.0, 0.15 + f * 0.85)))
+        if k in (0, ns):                 # rounded ends
+            w, h = w * 0.82, h * 0.7
+        ring = []
+        for j in range(16):
+            a = 2 * math.pi * j / 16
+            ca, sa = math.cos(a), math.sin(a)
+            y = w / 2 * ca
+            z = (h * sa) if sa > 0 else (h * 0.25 * sa)      # a dome over a nearly flat base
+            ring.append((x, y, z))
+        rings.append(np.array(ring) + c)
+    loft(m, mat, rings)
+    for s in (1, -1):                    # two coil springs under the back, rails forward to the clamp
+        base = c + (-length * 0.32, s * width * 0.28, -0.005)
+        tube(m, spring_mat, base, base + (0.0, 0.0, -0.055), 0.018, seg=10)
+        polyline_tube(m, spring_mat, [base + (0, 0, -0.055), c + (0.01, s * 0.025, -0.045),
+                                      c + (length * 0.38, s * 0.012, -0.01)], 0.004, seg=5)
+
+
 def dutch_bike(frame="FrameBlack", step_through=True, front_tyre="TyreBlack", lean_deg=7.0):
     """A Dutch city bike ("omafiets" with a step-through frame, or the diamond "opafiets"): 28-inch wheels, upright
-    swept-back bars, mudguards, a rear rack, a closed chain guard, a kickstand; parked, leaning lean_deg to its left
-    (model +y, the kickstand side). 1.85 m long, x forward. front_tyre "TyreBlue" is a Swapfiets."""
+    swept-back bars, mudguards, a rear rack, a closed chain guard, a sprung saddle, a kickstand; parked, leaning
+    lean_deg towards model -y (Unreal +y: its bounding box reaches 0.46 m that way, 0.21 m the other). 1.85 m long,
+    x forward. front_tyre "TyreBlue" is a Swapfiets. Seen up close in parked rows (2026-12-07 stills): round tyres
+    and rims (48 sides), a domed saddle on springs, a rounded chain guard and round rack tubes, not boxes; its
+    "lods" keep the full mesh to about 20 m (tools/ue_street_props.set_lods)."""
     m = Mesh()
     wf, wr, zc = np.array([0.56, 0, 0.355]), np.array([-0.57, 0, 0.355]), 0.355
     for c, tyre in ((wf, front_tyre), (wr, "TyreBlack")):
-        torus(m, tyre, c, 0.333, 0.022)
-        torus(m, "Chrome", c, 0.305, 0.007, nu=20, nv=4)
-        _disc_xz(m, "Spokes", c, 0.30)
-        tube(m, "Chrome", c + (0, -0.05, 0), c + (0, 0.05, 0), 0.02, seg=8)
-        # mudguard: a thin arc over the top half
-        pts = [c + np.array([math.cos(a) * 0.37, 0, math.sin(a) * 0.37])
-               for a in np.linspace(math.radians(-20), math.radians(200), 9)]
-        for a_, b_ in zip(pts, pts[1:]):
-            mid = (a_ + b_) / 2
-            ang = math.atan2(b_[2] - a_[2], b_[0] - a_[0])
-            obox(m, frame, mid, (np.linalg.norm(b_ - a_) + 0.01, 0.055, 0.008), rot(pitch=-ang))
+        torus(m, tyre, c, 0.333, 0.022, nu=48, nv=10)
+        torus(m, "Chrome", c, 0.305, 0.008, nu=48, nv=6)
+        _disc_xz(m, "Spokes", c, 0.30, seg=40)
+        tube(m, "Chrome", c + (0, -0.05, 0), c + (0, 0.05, 0), 0.02, seg=12)
+        tube(m, "Chrome", c + (0, -0.02, 0), c + (0, 0.02, 0), 0.04, seg=16)         # hub shell
+        # mudguard: a curved channel over the top half (a lofted arc, its edges turned down)
+        arc_pts = np.linspace(math.radians(-20), math.radians(200), 25)
+        rings = []
+        for a in arc_pts:
+            d = np.array([math.cos(a), 0.0, math.sin(a)])
+            ring = [c + d * (0.372 - 0.012 * abs(t) ** 2) + np.array([0, 0.03 * t, 0]) for t in (-1, -0.4, 0.4, 1)]
+            ring += [c + d * (0.364 - 0.012 * abs(t) ** 2) + np.array([0, 0.027 * t, 0]) for t in (1, 0.4, -0.4, -1)]
+            rings.append(ring)
+        loft(m, frame, rings)
     bb = np.array([-0.04, 0, 0.30])
     head_lo, head_hi = np.array([0.38, 0, 0.66]), np.array([0.33, 0, 0.88])
     seat_top = np.array([-0.21, 0, 0.84])
     r = 0.019
-    tube(m, frame, head_lo, head_hi, 0.024, seg=8)
-    tube(m, frame, bb, seat_top, r, seg=8)                                  # seat tube
-    polyline_tube(m, frame, [bb, wr + (0, 0.04, 0)], 0.012, seg=6)         # chain stays
-    polyline_tube(m, frame, [bb, wr + (0, -0.04, 0)], 0.012, seg=6)
-    polyline_tube(m, frame, [seat_top + (0, 0, -0.06), wr + (0, 0.04, 0)], 0.011, seg=6)   # seat stays
-    polyline_tube(m, frame, [seat_top + (0, 0, -0.06), wr + (0, -0.04, 0)], 0.011, seg=6)
+    tube(m, frame, head_lo, head_hi, 0.024, seg=12)
+    tube(m, frame, bb, seat_top, r, seg=10)                                 # seat tube
+    polyline_tube(m, frame, [bb, wr + (0, 0.04, 0)], 0.012, seg=8)         # chain stays
+    polyline_tube(m, frame, [bb, wr + (0, -0.04, 0)], 0.012, seg=8)
+    polyline_tube(m, frame, [seat_top + (0, 0, -0.06), wr + (0, 0.04, 0)], 0.011, seg=8)   # seat stays
+    polyline_tube(m, frame, [seat_top + (0, 0, -0.06), wr + (0, -0.04, 0)], 0.011, seg=8)
     if step_through:        # the double low tubes of an omafiets
         for dz in (0.0, 0.07):
             polyline_tube(m, frame, [head_lo + (0, 0, 0.12 + dz), np.array([0.15, 0, 0.42 + dz]), bb + (0.03, 0, dz)],
-                          r, seg=6)
+                          r, seg=8)
     else:
-        polyline_tube(m, frame, [head_lo + (0, 0, 0.18), seat_top + (0, 0, -0.04)], r, seg=6)    # top tube
-        polyline_tube(m, frame, [head_lo, bb], 0.022, seg=6)                                     # down tube
+        polyline_tube(m, frame, [head_lo + (0, 0, 0.18), seat_top + (0, 0, -0.04)], r, seg=8)    # top tube
+        polyline_tube(m, frame, [head_lo, bb], 0.022, seg=8)                                     # down tube
     for s in (1, -1):       # fork
         polyline_tube(m, frame, [head_lo + (0, s * 0.03, 0), wf + (-0.04, s * 0.05, 0.15), wf + (0, s * 0.05, 0)],
-                      0.012, seg=6)
+                      0.012, seg=8)
     stem_top = np.array([0.30, 0, 1.06])
-    tube(m, "Chrome", head_hi, stem_top, 0.012, seg=6)
+    tube(m, "Chrome", head_hi, stem_top, 0.012, seg=10)
     for s in (1, -1):       # upright, swept-back bars and grips
         polyline_tube(m, "Chrome", [stem_top, stem_top + (-0.05, s * 0.18, 0.03), stem_top + (-0.20, s * 0.29, 0.0)],
-                      0.011, seg=6)
-        tube(m, "Saddle", stem_top + (-0.20, s * 0.27, 0.0), stem_top + (-0.23, s * 0.33, -0.005), 0.017, seg=6)
-    tube(m, "Chrome", seat_top, seat_top + (-0.02, 0, 0.10), 0.013, seg=6)          # seat post
-    obox(m, "Saddle", seat_top + (-0.05, 0, 0.13), (0.27, 0.19, 0.07), np.eye(3))
-    # rear rack over the rear wheel, with stays to the axle
+                      0.011, seg=8)
+        tube(m, "Saddle", stem_top + (-0.20, s * 0.27, 0.0), stem_top + (-0.23, s * 0.33, -0.005), 0.017, seg=10)
+    tube(m, "Chrome", seat_top, seat_top + (-0.02, 0, 0.10), 0.013, seg=10)         # seat post
+    sprung_saddle(m, "Saddle", "Chrome", seat_top + (-0.04, 0, 0.115))
+    # rear rack over the rear wheel: round rails, cross bars and stays to the axle
     for s in (1, -1):
-        obox(m, frame, (-0.52, s * 0.07, 0.80), (0.48, 0.012, 0.012), np.eye(3))
-        polyline_tube(m, frame, [np.array([-0.72, s * 0.07, 0.80]), wr + (0, s * 0.06, 0)], 0.007, seg=4)
-    for x in (-0.70, -0.55, -0.40):
-        obox(m, frame, (x, 0, 0.80), (0.012, 0.15, 0.012), np.eye(3))
-    # closed chain guard (kettingkast) from the bottom bracket to the rear axle, on the right (model -y)
-    mid = (bb + wr) / 2 + (0, -0.06, 0)
-    ang = math.atan2(wr[2] - bb[2], wr[0] - bb[0])
-    obox(m, "FrameBlack", mid, (np.linalg.norm(wr - bb) + 0.24, 0.05, 0.17), rot(pitch=-ang))
-    tube(m, "Chrome", bb + (0, -0.12, 0), bb + (0, 0.12, 0), 0.03, seg=8)
-    for s, ph in ((1, 0.0), (-1, math.pi)):      # pedals
-        a = bb + np.array([0.12 * math.cos(ph), s * 0.13, 0.12 * math.sin(ph)])
-        obox(m, "Saddle", a + (0, s * 0.05, 0), (0.1, 0.09, 0.02), np.eye(3))
-    tube(m, "Chrome", bb + (-0.10, 0.04, -0.02), np.array([-0.28, 0.12, 0.0]), 0.008, seg=5)   # kickstand
-    obox(m, "LampHousing", head_lo + (0.07, 0, 0.0), (0.06, 0.06, 0.06), np.eye(3))       # front light
+        tube(m, frame, (-0.76, s * 0.07, 0.80), (-0.28, s * 0.07, 0.80), 0.007, seg=8)
+        polyline_tube(m, frame, [np.array([-0.72, s * 0.07, 0.80]), wr + (0, s * 0.06, 0)], 0.006, seg=6)
+        polyline_tube(m, frame, [np.array([-0.30, s * 0.07, 0.80]), seat_top + (0.0, s * 0.03, -0.07)], 0.005, seg=6)
+    for x in (-0.74, -0.62, -0.50, -0.38):
+        tube(m, frame, (x, -0.075, 0.80), (x, 0.075, 0.80), 0.006, seg=6)
+    # closed chain guard (kettingkast) from the chainring to the rear sprocket, on the right (model -y)
+    chain_guard(m, "FrameBlack", bb, wr, -0.095, -0.035)
+    tube(m, "Chrome", bb + (0, -0.12, 0), bb + (0, 0.12, 0), 0.015, seg=8)          # crank axle
+    for s, ph in ((1, 0.0), (-1, math.pi)):      # crank arms and pedals
+        a = bb + np.array([0.15 * math.cos(ph), s * 0.12, 0.15 * math.sin(ph)])
+        tube(m, "Chrome", bb + (0, s * 0.11, 0), a, 0.009, seg=6)
+        obox(m, "Saddle", a + (0, s * 0.05, 0), (0.1, 0.09, 0.022), np.eye(3))
+    tube(m, "Chrome", bb + (-0.10, 0.04, -0.02), np.array([-0.28, 0.12, 0.0]), 0.008, seg=6)   # kickstand
+    tube(m, "LampHousing", head_lo + (0.04, 0, 0.0), head_lo + (0.12, 0, 0.0), 0.032, 0.036, seg=14)  # front light
     obox(m, "LensRed", (-0.78, 0, 0.82), (0.02, 0.05, 0.03), np.eye(3))                    # rear light
     if lean_deg:        # stand on the tyres' contact line, leaning to the kickstand side
         R = rot(roll=math.radians(lean_deg))
         for k, (vs, ns, uvs, ids, _) in list(m.parts.items()):
             m.parts[k][0] = [v @ R.T for v in vs]
             m.parts[k][1] = [n @ R.T for n in ns]
-    return m, {"length": 1.85}
+    return m, {"length": 1.85, "lods": BIKE_LODS}
+
+
+# a parked bike's LODs (share of triangles, screen size): the full mesh to about 20 m (screen size 0.1 at a 90 degree
+# view), half to about 60 m; the default (30 % from 0.3, about 7 m) made the wheels polygonal in the 2026-12-07 stills
+BIKE_LODS = [[1.0, 1.0], [0.5, 0.1], [0.2, 0.035]]
 
 
 def ad_column(poster="Poster_A"):

@@ -161,11 +161,20 @@ def import_texture(src, name):
     return tx
 
 
-def instances(manifest, src):
-    lit, dec = m_lit(), m_decal()
-    glow_m = m_glow() if any(len(spec) > 6 for spec in manifest["palette"].values()) else None
+def instances(manifest, src, slots=None):
+    """The material instances of the manifest's palette (of `slots` only when given: an --only import leaves the
+    other props' materials and textures as they are)."""
+    palette = {k: v for k, v in manifest["palette"].items() if slots is None or k in slots}
+    if slots is None:       # the parent materials made anew (new_material deletes the old: every instance re-parented)
+        lit, dec = m_lit(), m_decal()
+        glow_m = m_glow() if any(len(spec) > 6 for spec in palette.values()) else None
+    else:                   # an --only import keeps them: deleting one would strip the other props' instances
+        lit = load(MATS + "/M_CC_Street_Lit") or m_lit()
+        dec = load(MATS + "/M_CC_Street_Decal") or m_decal()
+        glow_m = (load(MATS + "/M_CC_Street_Glow") or m_glow()) if any(len(spec) > 6 for spec in palette.values()) \
+            else None
     out = {}
-    for slot, spec in manifest["palette"].items():
+    for slot, spec in palette.items():
         rgb, metal, rough = spec[0:3], spec[3], spec[4]
         tex_key = spec[5] if len(spec) > 5 else None
         name = "MI_CC_" + slot
@@ -264,12 +273,17 @@ def set_collision(mesh, decal):
     return "none" if decal else "complex as simple"
 
 
-def set_lods(mesh):
-    """Three LODs (100 %, 30 %, 8 % of the triangles at screen sizes 1, 0.3, 0.08) for the heavier props (bikes,
-    columns, lamps): thousands of parked bikes stand in a street. Returns the LOD count."""
+LODS = ((1.0, 1.0), (0.3, 0.3), (0.08, 0.08))     # (share of triangles, screen size) of the heavier props
+
+
+def set_lods(mesh, lods=None):
+    """LODs of the heavier props (columns, lamps, bikes: thousands of parked bikes stand in a street): the manifest's
+    "lods" of the mesh ([[share of triangles, screen size], ...]) or LODS (100 %, 30 %, 8 % at screen sizes 1, 0.3,
+    0.08). Parked bikes keep their full mesh to screen size 0.1 (street_props.BIKE_LODS): at 30 % from 0.3 (about
+    7 m) their wheels looked polygonal a few metres away in the 2026-12-07 stills. Returns the LOD count."""
     try:
-        settings = [unreal.EditorScriptingMeshReductionSettings(percent_triangles=p_, screen_size=s_)
-                    for p_, s_ in ((1.0, 1.0), (0.3, 0.3), (0.08, 0.08))]
+        settings = [unreal.EditorScriptingMeshReductionSettings(percent_triangles=float(p_), screen_size=float(s_))
+                    for p_, s_ in (lods or LODS)]
         opts = unreal.EditorScriptingMeshReductionOptions(auto_compute_lod_screen_size=False,
                                                           reduction_settings=settings)
         sub = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
@@ -300,8 +314,9 @@ def main(argv):
     manifest = json.load(open(os.path.join(a.src, "street_props.json")))
     for d in (ROOT, MATS, TEX):
         EAL.make_directory(d)
-    mats = instances(manifest, a.src)
     only = set(a.only.split(",")) if a.only else None
+    mats = instances(manifest, a.src, None if only is None else
+                     {slot for n in only if n in manifest["meshes"] for slot in manifest["meshes"][n]["slots"]})
     report = {}
     for name, spec in sorted(manifest["meshes"].items()):
         if only and name not in only:
@@ -315,7 +330,7 @@ def main(argv):
             log("%s: %s" % (name, err))
             continue
         missing = assign(mesh, mats)
-        lods = set_lods(mesh) if spec.get("triangles", 0) >= 800 else 1
+        lods = set_lods(mesh, spec.get("lods")) if spec.get("triangles", 0) >= 800 else 1
         coll = set_collision(mesh, spec.get("decal") or spec["folder"] == "RoadLine")
         EAL.save_asset(dest + "/" + name, only_if_is_dirty=False)
         bb = mesh.get_bounding_box()

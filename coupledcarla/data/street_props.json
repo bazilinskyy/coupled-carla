@@ -4233,16 +4233,16 @@
    "folder": "Static",
    "role": "bike",
    "ext": [
-    0.937,
+    0.935,
     0.335,
-    0.556
+    0.557
    ],
    "off": [
     -0.005,
     0.129,
-    0.559
+    0.557
    ],
-   "triangles": 2024,
+   "triangles": 6708,
    "slots": [
     "Chrome",
     "FrameBlack",
@@ -4256,7 +4256,21 @@
    "decal": false,
    "note": "",
    "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
-   "length": 1.85
+   "length": 1.85,
+   "lods": [
+    [
+     1.0,
+     1.0
+    ],
+    [
+     0.5,
+     0.1
+    ],
+    [
+     0.2,
+     0.035
+    ]
+   ]
   },
   "SM_CC_NL_BikeMen_Black": {
    "path": "/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_BikeMen_Black.SM_CC_NL_BikeMen_Black",
@@ -4264,16 +4278,16 @@
    "folder": "Static",
    "role": "bike",
    "ext": [
-    0.937,
+    0.935,
     0.335,
-    0.556
+    0.557
    ],
    "off": [
     -0.005,
     0.129,
-    0.559
+    0.557
    ],
-   "triangles": 1904,
+   "triangles": 6548,
    "slots": [
     "Chrome",
     "FrameBlack",
@@ -4287,7 +4301,21 @@
    "decal": false,
    "note": "",
    "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
-   "length": 1.85
+   "length": 1.85,
+   "lods": [
+    [
+     1.0,
+     1.0
+    ],
+    [
+     0.5,
+     0.1
+    ],
+    [
+     0.2,
+     0.035
+    ]
+   ]
   },
   "SM_CC_NL_Bike_Navy": {
    "path": "/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Bike_Navy.SM_CC_NL_Bike_Navy",
@@ -4295,16 +4323,16 @@
    "folder": "Static",
    "role": "bike",
    "ext": [
-    0.937,
+    0.935,
     0.335,
-    0.556
+    0.557
    ],
    "off": [
     -0.005,
     0.129,
-    0.559
+    0.557
    ],
-   "triangles": 2024,
+   "triangles": 6708,
    "slots": [
     "Chrome",
     "FrameBlack",
@@ -4319,7 +4347,21 @@
    "decal": false,
    "note": "",
    "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
-   "length": 1.85
+   "length": 1.85,
+   "lods": [
+    [
+     1.0,
+     1.0
+    ],
+    [
+     0.5,
+     0.1
+    ],
+    [
+     0.2,
+     0.035
+    ]
+   ]
   },
   "SM_CC_NL_BikeMen_Navy": {
    "path": "/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_BikeMen_Navy.SM_CC_NL_BikeMen_Navy",
@@ -4327,16 +4369,16 @@
    "folder": "Static",
    "role": "bike",
    "ext": [
-    0.937,
+    0.935,
     0.335,
-    0.556
+    0.557
    ],
    "off": [
     -0.005,
     0.129,
-    0.559
+    0.557
    ],
-   "triangles": 1904,
+   "triangles": 6548,
    "slots": [
     "Chrome",
     "FrameBlack",
@@ -4351,7 +4393,21 @@
    "decal": false,
    "note": "",
    "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
-   "length": 1.85
+   "length": 1.85,
+   "lods": [
+    [
+     1.0,
+     1.0
+    ],
+    [
+     0.5,
+     0.1
+    ],
+    [
+     0.2,
+     0.035
+    ]
+   ]
   },
   "SM_CC_NL_Bike_Grey": {
    "path": "/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Bike_Grey.SM_CC_NL_Bike_Grey",
@@ -4359,16 +4415,16 @@
    "folder": "Static",
    "role": "bike",
    "ext": [
-    0.937,
+    0.935,
     0.335,
-    0.556
+    0.557
    ],
    "off": [
     -0.005,
     0.129,
-    0.559
+    0.557
    ],
-   "triangles": 2024,
+   "triangles": 6708,
    "slots": [
     "Chrome",
     "FrameBlack",
@@ -4383,7 +4439,21 @@
    "decal": false,
    "note": "",
    "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
-   "length": 1.85
+   "length": 1.85,
+   "lods": [
+    [
+     1.0,
+     1.0
+    ],
+    [
+     0.5,
+     0.1
+    ],
+    [
+     0.2,
+     0.035
+    ]
+   ]
   },
   "SM_CC_NL_BikeMen_Grey": {
    "path": "/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_BikeMen_Grey.SM_CC_NL_BikeMen_Grey",
@@ -4391,16 +4461,16 @@
    "folder": "Static",
    "role": "bike",
    "ext": [
-    0.937,
+    0.935,
     0.335,
-    0.556
+    0.557
    ],
    "off": [
     -0.005,
     0.129,
-    0.559
+    0.557
    ],
-   "triangles": 1904,
+   "triangles": 6548,
    "slots": [
     "Chrome",
     "FrameBlack",
@@ -4415,7 +4485,21 @@
    "decal": false,
    "note": "",
    "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
-   "length": 1.85
+   "length": 1.85,
+   "lods": [
+    [
+     1.0,
+     1.0
+    ],
+    [
+     0.5,
+     0.1
+    ],
+    [
+     0.2,
+     0.035
+    ]
+   ]
   },
   "SM_CC_NL_Bike_Green": {
    "path": "/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Bike_Green.SM_CC_NL_Bike_Green",
@@ -4423,16 +4507,16 @@
    "folder": "Static",
    "role": "bike",
    "ext": [
-    0.937,
+    0.935,
     0.335,
-    0.556
+    0.557
    ],
    "off": [
     -0.005,
     0.129,
-    0.559
+    0.557
    ],
-   "triangles": 2024,
+   "triangles": 6708,
    "slots": [
     "Chrome",
     "FrameBlack",
@@ -4447,7 +4531,21 @@
    "decal": false,
    "note": "",
    "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
-   "length": 1.85
+   "length": 1.85,
+   "lods": [
+    [
+     1.0,
+     1.0
+    ],
+    [
+     0.5,
+     0.1
+    ],
+    [
+     0.2,
+     0.035
+    ]
+   ]
   },
   "SM_CC_NL_BikeMen_Green": {
    "path": "/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_BikeMen_Green.SM_CC_NL_BikeMen_Green",
@@ -4455,16 +4553,16 @@
    "folder": "Static",
    "role": "bike",
    "ext": [
-    0.937,
+    0.935,
     0.335,
-    0.556
+    0.557
    ],
    "off": [
     -0.005,
     0.129,
-    0.559
+    0.557
    ],
-   "triangles": 1904,
+   "triangles": 6548,
    "slots": [
     "Chrome",
     "FrameBlack",
@@ -4479,7 +4577,21 @@
    "decal": false,
    "note": "",
    "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
-   "length": 1.85
+   "length": 1.85,
+   "lods": [
+    [
+     1.0,
+     1.0
+    ],
+    [
+     0.5,
+     0.1
+    ],
+    [
+     0.2,
+     0.035
+    ]
+   ]
   },
   "SM_CC_NL_Bike_Red": {
    "path": "/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Bike_Red.SM_CC_NL_Bike_Red",
@@ -4487,16 +4599,16 @@
    "folder": "Static",
    "role": "bike",
    "ext": [
-    0.937,
+    0.935,
     0.335,
-    0.556
+    0.557
    ],
    "off": [
     -0.005,
     0.129,
-    0.559
+    0.557
    ],
-   "triangles": 2024,
+   "triangles": 6708,
    "slots": [
     "Chrome",
     "FrameBlack",
@@ -4511,7 +4623,21 @@
    "decal": false,
    "note": "",
    "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
-   "length": 1.85
+   "length": 1.85,
+   "lods": [
+    [
+     1.0,
+     1.0
+    ],
+    [
+     0.5,
+     0.1
+    ],
+    [
+     0.2,
+     0.035
+    ]
+   ]
   },
   "SM_CC_NL_BikeMen_Red": {
    "path": "/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_BikeMen_Red.SM_CC_NL_BikeMen_Red",
@@ -4519,16 +4645,16 @@
    "folder": "Static",
    "role": "bike",
    "ext": [
-    0.937,
+    0.935,
     0.335,
-    0.556
+    0.557
    ],
    "off": [
     -0.005,
     0.129,
-    0.559
+    0.557
    ],
-   "triangles": 1904,
+   "triangles": 6548,
    "slots": [
     "Chrome",
     "FrameBlack",
@@ -4543,7 +4669,21 @@
    "decal": false,
    "note": "",
    "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
-   "length": 1.85
+   "length": 1.85,
+   "lods": [
+    [
+     1.0,
+     1.0
+    ],
+    [
+     0.5,
+     0.1
+    ],
+    [
+     0.2,
+     0.035
+    ]
+   ]
   },
   "SM_CC_NL_Bike_Swapfiets": {
    "path": "/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Bike_Swapfiets.SM_CC_NL_Bike_Swapfiets",
@@ -4551,16 +4691,16 @@
    "folder": "Static",
    "role": "bike_swapfiets",
    "ext": [
-    0.937,
+    0.935,
     0.335,
-    0.556
+    0.557
    ],
    "off": [
     -0.005,
     0.129,
-    0.559
+    0.557
    ],
-   "triangles": 2024,
+   "triangles": 6708,
    "slots": [
     "Chrome",
     "FrameBlack",
@@ -4575,7 +4715,21 @@
    "decal": false,
    "note": "",
    "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
-   "length": 1.85
+   "length": 1.85,
+   "lods": [
+    [
+     1.0,
+     1.0
+    ],
+    [
+     0.5,
+     0.1
+    ],
+    [
+     0.2,
+     0.035
+    ]
+   ]
   },
   "SM_CC_NL_BikeMen_Swapfiets": {
    "path": "/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_BikeMen_Swapfiets.SM_CC_NL_BikeMen_Swapfiets",
@@ -4583,16 +4737,16 @@
    "folder": "Static",
    "role": "bike_swapfiets",
    "ext": [
-    0.937,
+    0.935,
     0.335,
-    0.556
+    0.557
    ],
    "off": [
     -0.005,
     0.129,
-    0.559
+    0.557
    ],
-   "triangles": 1904,
+   "triangles": 6548,
    "slots": [
     "Chrome",
     "FrameBlack",
@@ -4607,7 +4761,21 @@
    "decal": false,
    "note": "",
    "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
-   "length": 1.85
+   "length": 1.85,
+   "lods": [
+    [
+     1.0,
+     1.0
+    ],
+    [
+     0.5,
+     0.1
+    ],
+    [
+     0.2,
+     0.035
+    ]
+   ]
   },
   "SM_CC_Any_Flagpole8": {
    "path": "/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_Flagpole8.SM_CC_Any_Flagpole8",
