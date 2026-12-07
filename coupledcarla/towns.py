@@ -416,16 +416,25 @@ class NavWalkers:
     Only levels with a navigation mesh (CARLA's towns, baked twins); OpenDRIVE-generated worlds serve none.
 
     traffic.walkers.ai: {count, radius_m (around the participants at the start; 0: anywhere), speed_mps, run_share,
-    cross_share, seed}"""
+    cross_share, seed}
 
-    def __init__(self, client, world, cfg, centres, log=print):
+    No spawn point or destination in the water (waterguard.py: the map's water bodies, a point lower than a
+    body's level + 0.3 m): a level baked before carla-digitaltwins kept water beds out of its navigation mesh
+    (campus-landmarks 28eaa0f, 2026-12-07) has the mesh on the canal and river floors. A walker that its route still takes into the water (that mesh
+    crosses the bed) gets another destination at the next check."""
+
+    def __init__(self, client, world, cfg, centres, log=print, water="auto", mdir=None):
         import carla
         import random
+        from . import waterguard
         self.world, self.log = world, log
-        self.walkers, self.controllers, self._road, self._t_next = [], [], [], 0.0
+        self.walkers, self.controllers, self._road, self._t_next, self._wet_now = [], [], [], 0.0, set()
+        self.wet = {"spawn": 0, "destination": 0, "walked_in": 0}
+        self.water = None
         n = int(cfg.get("count", 0))
         if n <= 0:
             return
+        self.water = waterguard.of_world(world, mdir) if water == "auto" else water
         rng = random.Random(int(cfg.get("seed", 3)))
         radius = float(cfg.get("radius_m", 150.0))
         lib = world.get_blueprint_library()
@@ -438,12 +447,19 @@ class NavWalkers:
             loc = world.get_random_location_from_navigation()
             if loc is None:
                 break
+            if self.water is not None and self.water.wet(loc.x, loc.y, loc.z):
+                self.wet["spawn"] += 1
+                continue
             if radius <= 0 or not centres or any(math.hypot(loc.x - c.x, loc.y - c.y) <= radius for c in centres):
                 spots.append(loc)
             if len(spots) >= n:
                 break
+        if self.wet["spawn"]:
+            log(f"town: {self.wet['spawn']} navigation points in the water left out (water beds in the level's "
+                f"navigation mesh: carla-digitaltwins ue/water_navmesh.py, campus-landmarks >= 28eaa0f, takes them out)")
         if not spots:
-            log("town: no navigation mesh on this level; no AI walkers")
+            log("town: no navigation mesh on this level; no AI walkers" if not self.wet["spawn"] else
+                "town: no dry navigation point; no AI walkers")
             return
         cmds = []
         speeds = []
@@ -475,12 +491,24 @@ class NavWalkers:
         """Second step, after another tick: start each controller and send it off."""
         for c, w in zip(self.controllers, self.walkers):
             c.start()
-            dest = self.world.get_random_location_from_navigation()
+            dest = self.destination()
             if dest is not None:
                 c.go_to_location(dest)
             c.set_max_speed(self.speeds.get(w.id, 1.35))
         if self.controllers:
             self.log(f"town: {len(self.controllers)} AI walkers on the navigation mesh")
+
+    def destination(self):
+        """A random navigation point out of the water (waterguard.dry_location), or None."""
+        from . import waterguard
+        tries = [0]
+
+        def draw():
+            tries[0] += 1
+            return self.world.get_random_location_from_navigation()
+        loc = waterguard.dry_location(self.world, self.water, sample=draw)
+        self.wet["destination"] += tries[0] - (loc is not None)
+        return loc
 
     def step(self, t, cmap):
         """Every 0.5 s: which walkers are on a driving lane (SUMO and scripted cars yield to them); every 10 s a new
@@ -489,18 +517,27 @@ class NavWalkers:
         if not self.walkers or t < self._t_next:
             return
         self._t_next = t + 0.5
-        road = []
+        road, wet = [], set()
         for w in self.walkers:
             loc = w.get_location()
             if cmap.get_waypoint(loc, project_to_road=False, lane_type=carla.LaneType.Driving) is not None:
                 road.append(w)
+            if self.water is not None and self.water.wet(loc.x, loc.y, loc.z - 0.9):   # the capsule's centre: feet
+                wet.add(w.id)
         self._road = road
+        for c, w in zip(self.controllers, self.walkers):
+            if w.id in wet and w.id not in self._wet_now:       # walked into the water: somewhere else
+                dest = self.destination()
+                if dest is not None:
+                    c.go_to_location(dest)
+                self.wet["walked_in"] += 1
+        self._wet_now = wet
         if int(t * 2) % 20 == 0:
             sent = 0
             for c, w in zip(self.controllers, self.walkers):
                 v = w.get_velocity()
                 if v.x * v.x + v.y * v.y < 0.01 and sent < 3:
-                    dest = self.world.get_random_location_from_navigation()
+                    dest = self.destination()
                     if dest is not None:
                         c.go_to_location(dest)
                         sent += 1
@@ -509,6 +546,9 @@ class NavWalkers:
         return list(self._road)
 
     def destroy(self):
+        if self.controllers and (self.wet["destination"] or self.wet["walked_in"]):
+            self.log(f"town: AI walkers kept out of the water: {self.wet['destination']} wet destinations drawn again, "
+                     f"{self.wet['walked_in']} walkers sent elsewhere after walking into it")
         for c in self.controllers:
             try:
                 c.stop()
