@@ -1114,13 +1114,20 @@ On round 72's renders this moves Shibuya from -0.22 to -0.07 (r72a; r72g -0.17 t
 0.06 and Salamanca from 0.32 to 0.22 (their photos are easier than Eindhoven's), Kigali from -0.22 to -0.12;
 Eindhoven and Lyon (own panorama scale) stay as they were.
 
-Round 72 (Dec 2026, 8 places) ranked the gaps this way:
+Rounds 72 and 73 (Dec 2026, 8 places) ranked the gaps this way:
 - The renders are washed out: blacks 30-45 levels too high, highlights 25-55 levels short, and on most twins a
   blue cast. Yet grading them onto the photos lowered the spot score almost everywhere, and a clean camera
   profile scored lower than Dashcam (TU/e -0.005, Salamanca -0.006).
 - Paving detail on the photo ground was the only edit that was positive on all four twins.
 - Its real version, the lawn master's paving detail (carla-digitaltwins `ue/twin_ground_detail.py`), raised
   EhvCentre by +0.0028 [+0.0005, +0.0053] and DINO similarity on all four twins.
+- Round 73's `shadows` what-if (r72a and r72g renders, 8 places): no post-process brightening of the darks moved the
+  score. Shibuya's own fit (toe lift 18 levels: near-black 11.2 % to 2.6 % of its renders, photos 3.2 %) gave
+  +0.0003 [-0.0014, +0.0019] (r72g -0.0005); the strongest shadow gain -0.0011 [-0.0049, +0.0027]. The same lift
+  on every map lowered EhvCentre (8 levels -0.0008 [-0.0017, -0.0002]) and a gain lowered Salamanca
+  (-0.0019 [-0.0043, -0.0001]), so no generic shadow floor. The dark canyons lack light and detail, which a tone
+  curve cannot add: the real test is a render with more light in the shadows (profile `DashcamShadows`, Lumen
+  sky-light leaking, for Shibuya).
 
 ## Public transport
 
