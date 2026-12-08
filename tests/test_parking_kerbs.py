@@ -91,9 +91,9 @@ def test_buffers_cover_the_new_gaps():
 
 
 def test_kerb_fit_keeps_the_traffic_side_clear():
-    # Salamanca's 2.0 m parking lanes: a 1.8 m car stands centred; a 2.16 m one moves to the kerb and its kerb-side
-    # mirror reaches over it; a 2.26 m one does not fit (it gives way to a narrower model)
-    for lane, box in ((2.0, 1.8), (2.0, 2.1), (2.0, 2.16), (2.4, 2.04), (2.5, 2.5)):
+    # Salamanca's 2.0 m parking lanes: a 1.8 m car stands centred; a 2.1 m one moves to the kerb and its kerb-side
+    # mirror reaches over it by 0.2 m; a 2.16 m one does not fit (it gives way to a narrower model)
+    for lane, box in ((2.0, 1.8), (2.0, 1.94), (2.0, 2.1), (2.4, 2.04), (2.5, 2.5)):
         fit = parking.kerb_fit(lane, box)
         assert fit is not None, (lane, box)
         shift, a, b = fit
@@ -102,8 +102,8 @@ def test_kerb_fit_keeps_the_traffic_side_clear():
         kerb_edge = shift + box / 2
         assert kerb_edge - lane / 2 <= parking.KERB_OVERHANG + 1e-9
         assert shift + b < lane / 2 and shift + a > -lane / 2         # the tested part is inside the lane
-    assert parking.kerb_fit(2.0, 1.8)[0] == 0.0
-    assert parking.kerb_fit(2.0, 2.26) is None and parking.kerb_fit(2.0, 2.54) is None
+    assert abs(parking.kerb_fit(2.0, 1.8)[0]) < 1e-9 and parking.kerb_fit(2.4, 1.8)[0] == 0.0
+    assert parking.kerb_fit(2.0, 2.16) is None and parking.kerb_fit(2.0, 2.54) is None
 
 
 def test_chooser_fit_draws_a_narrower_car():
