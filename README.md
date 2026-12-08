@@ -1090,6 +1090,22 @@ views are left out of the summary, the index and `compare`: those listed with a 
 `experiments/pilot/excluded_views.yaml` (indoors, a close-up of one object, people filling the frame, a view from
 high up, sky only; looked at one by one) and any photo whose own labels show no ground and no sky.
 
+Before a gap gets fixed, `tools/realism_whatif.py` measures how much closing it would move the score. It makes a
+round B from round A's renders, changed in one respect and with nothing rendered again, and B is then scored with
+`--align-from A` and compared:
+- `grade`: the light and colour graded onto the real photos, per view (an upper bound), per place or for all
+  places; tone or colour alone with `--parts`.
+- `ground`: street-scale clinker paving projected onto the twin's photo ground.
+- `facade`: a generic window grid on the buildings.
+
+Round 72 (Dec 2026, 8 places) ranked the gaps this way:
+- The renders are washed out: blacks 30-45 levels too high, highlights 25-55 levels short, and on most twins a
+  blue cast. Yet grading them onto the photos lowered the spot score almost everywhere, and a clean camera
+  profile scored lower than Dashcam (TU/e -0.005, Salamanca -0.006).
+- Paving detail on the photo ground was the only edit that was positive on all four twins.
+- Its real version, the lawn master's paving detail (carla-digitaltwins `ue/twin_ground_detail.py`), raised
+  EhvCentre by +0.0028 [+0.0005, +0.0053] and DINO similarity on all four twins.
+
 ## Public transport
 
 Buses follow the real lines (`coupledcarla/transit.py`), built with the map:
