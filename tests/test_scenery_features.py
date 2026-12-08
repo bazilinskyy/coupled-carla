@@ -40,7 +40,7 @@ def test_stamp_and_what_an_unstamped_file_has():
     assert sf.have({"features": {"signage": 1}}) == {"signage": 1}
     old = _old()
     assert sf.have(old) == {"signage": 0, "parked_bikes": 0, "tree_climate": 2, "furniture_off_lanes": 1,
-                            "on_map": 0}
+                            "japan_street": 0, "on_map": 0}
     assert sf.have(dict(old, tree_climate={"coldest_month_c": 4.1}))["tree_climate"] == 1   # before 29 Nov
     assert sf.have(_new())["signage"] == 1
     assert sf.have({"items": [], "counts": {"signage_fascia": 3}})["signage"] == 1     # built after d24c15d
@@ -109,7 +109,9 @@ def test_offsets_local_then_area_then_all():
 
 
 def _but_on_map(features):
-    return {k: v for k, v in features.items() if k != "on_map"}
+    """The stamp without the features that do not apply to these test maps (Eindhoven, no geo.net.xml): on_map and the
+    Japanese street look keep the version the file had."""
+    return {k: v for k, v in features.items() if k not in ("on_map", "japan_street")}
 
 
 def _map(tmp_path, data=None, cached=True):
