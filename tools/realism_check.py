@@ -380,7 +380,8 @@ def cmd_render(args):
             try:
                 from coupledcarla.stillpeople import StillPeople
                 people = StillPeople(client, world, cfg, mdir, geo.net, bbox, args.seed,
-                                     getattr(args, "people_scale", 1.0), log=lambda m: print(m, flush=True))
+                                     getattr(args, "people_scale", 1.0), log=lambda m: print(m, flush=True),
+                                     bike_scale=getattr(args, "bike_scale", 1.0))
                 spawned.append(people)
             except Exception as err:  # noqa: BLE001 - the views without people rather than none
                 print(f"people left out ({type(err).__name__}: {err})", flush=True)
@@ -1366,6 +1367,7 @@ def main():
                    help="pedestrians and cyclists in each view, as a trial would have them (coupledcarla/stillpeople.py)")
     p.add_argument("--no-people", dest="people", action="store_false", help="no pedestrians or cyclists (default)")
     p.add_argument("--people-scale", type=float, default=1.0, help="times the expected people of each view")
+    p.add_argument("--bike-scale", type=float, default=1.0, help="times the expected cyclists again (--people)")
     p.add_argument("--look", default="capture", choices=["capture", "auto"],
                    help="CARLA 0.9.x: capture (look.py: manual exposure from sun and clouds, no blur or flare) or "
                         "auto (CARLA's auto exposure); CARLA 1.0 uses --profile")

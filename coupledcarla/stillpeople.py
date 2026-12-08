@@ -88,10 +88,13 @@ def _outer_sign(shape, others):
     return 1.0 if rx * (mx - ox) + ry * (my - oy) >= 0 else -1.0
 
 
-def bike_sites(net, step=BIKE_STEP_M):
+def bike_sites(net, step=BIKE_STEP_M, offset=(0.0, 0.0)):
     """Where a cyclist rides, as arrays (CARLA x, y; CARLA yaw of the lane's way; road: the edge carries cars too;
     only: a lane for bikes only). One lane per edge (each way of a road): its outermost lane bikes may use, at
-    EDGE_GAP_M inside its outer edge when it is shared (a cyclist keeps to the kerb), on its middle when bikes only."""
+    EDGE_GAP_M inside its outer edge when it is shared (a cyclist keeps to the kerb), on its middle when bikes only.
+    net: the SUMO net the trial's bikes ride (map.net.xml, with its cycle tracks); offset: map.net's netOffset minus
+    geo.net's (run.py's BridgeHelper.offset): CARLA x = x - off x, CARLA y = -(y - off y)."""
+    ox_, oy_ = offset
     xy, yaw, road, only = [], [], [], []
     edges = {e.getID(): e for e in net.getEdges() if getattr(e, "getFunction", lambda: "")() != "internal"}
     for eid, e in sorted(edges.items()):
@@ -106,11 +109,20 @@ def bike_sites(net, step=BIKE_STEP_M):
             continue
         off = 0.0
         if not bikes_only:
-            rest = [tuple(p[:2]) for ln in e.getLanes() if ln is not lane for p in ln.getShape()]
+            def pts(lns):
+                return [tuple(p[:2]) for ln in lns for p in ln.getShape()]
+            inner = [ln for ln in e.getLanes() if ln.getIndex() > lane.getIndex()]
+            outer = [ln for ln in e.getLanes() if ln.getIndex() < lane.getIndex()]    # a sidewalk lane
             opp = edges.get(eid[1:] if eid.startswith("-") else "-" + eid)
-            if not rest and opp is not None:
-                rest = [tuple(p[:2]) for p in opp.getLanes()[0].getShape()]
-            off = _outer_sign(shape, rest) * max(0.0, lane.getWidth() / 2 - EDGE_GAP_M)
+            if inner:
+                sign = _outer_sign(shape, pts(inner))
+            elif opp is not None:
+                sign = _outer_sign(shape, pts(opp.getLanes()))
+            elif outer:
+                sign = -_outer_sign(shape, pts(outer))
+            else:
+                sign = 1.0
+            off = sign * max(0.0, lane.getWidth() / 2 - EDGE_GAP_M)
         for (x0, y0), (x1, y1) in zip(shape, shape[1:]):
             seg = math.hypot(x1 - x0, y1 - y0)
             if seg < 1e-6:
@@ -120,7 +132,7 @@ def bike_sites(net, step=BIKE_STEP_M):
             for j in range(n):
                 t = (j + 0.5) * seg / n
                 x, y = x0 + ux * t + uy * off, y0 + uy * t - ux * off     # right normal (uy, -ux) x off
-                xy.append((x, -y))
+                xy.append((x - ox_, -(y - oy_)))
                 yaw.append(math.degrees(math.atan2(-uy, ux)))
                 road.append(cars)
                 only.append(bikes_only)
@@ -181,7 +193,7 @@ def expected_bikes(sites, mask, per_km, ratio=0.0, motors=0):
     return max(float(per_km) / 2.0 * km, float(ratio or 0.0) * float(motors or 0))
 
 
-# --- pure: who stands where ------------------------------------------------------------------------------------------
+# --- pure: who stands where -----------------------------------------------------------------------------------------
 
 def _pick(idx, weights, rng, taken, gap, xy, tries=25):
     """An index of idx (weighted) at least gap m from the points taken; None after `tries` misses."""
@@ -259,7 +271,7 @@ def view_rng(seed, vid):
     return random.Random(f"{seed}:{vid}:people")
 
 
-# --- the place's rates ------------------------------------------------------------------------------------------------
+# --- the place's rates ----------------------------------------------------------------------------------------------
 
 class Rates:
     """The place's walkers per km of kerb, walking speed, bikes per km of route and bikes per motor vehicle, by day
@@ -327,9 +339,10 @@ def is_night(local_time):
 
 
 def plan_view(walk, bikes, rates, vid, cam_xy, yaw, hfov, local_time="", lat=None, lon=None, motors=0, seed=1,
-              scale=1.0):
+              scale=1.0, bike_scale=1.0):
     """Everything about one view's people that needs no server: ({walkers, bikes, expected_walkers, expected_bikes,
-    place_type}). walk/bikes: walker_sites / bike_sites (None: none); rates: a Rates."""
+    place_type}). walk/bikes: walker_sites / bike_sites (None: none); rates: a Rates; scale: times the expected
+    walkers and cyclists, bike_scale: times the cyclists again."""
     rng = view_rng(seed, vid)
     r = rates.at(is_night(local_time))
     ptype, f = rates.place_type(lat, lon)
@@ -344,7 +357,7 @@ def plan_view(walk, bikes, rates, vid, cam_xy, yaw, hfov, local_time="", lat=Non
     if bikes is not None and len(bikes["xy"]):
         m = in_view(bikes["xy"], cam_xy, yaw, hfov)
         pk = bikes_per_km(r["bicycles_per_min"], r["world_persons"], f["bicycles"])
-        e = expected_bikes(bikes, m, pk, r["bikes_per_motor"] * f["bicycles"], motors) * scale
+        e = expected_bikes(bikes, m, pk, r["bikes_per_motor"] * f["bicycles"], motors) * scale * bike_scale
         out["expected_bikes"] = e
         out["bikes"] = plan_bikes(bikes, m, min(MAX_BIKES, poisson(e, rng)), rng)
     return out
@@ -381,14 +394,21 @@ def sites_for_map(tc, mdir, net, log=print):
     except Exception as err:  # noqa: BLE001 - no kerbs: no walkers
         log(f"people: no kerbs ({type(err).__name__}: {err}); no walkers")
     try:
-        bikes = bike_sites(net)
+        bnet, off = net, (0.0, 0.0)
+        if (mdir / "map.net.xml").exists():     # the net SUMO's bikes ride, cycle tracks included (cycletracks.py)
+            import sumolib
+            bnet = sumolib.net.readNet(str(mdir / "map.net.xml"), withInternal=False,
+                                       withPedestrianConnections=False)
+            mo, go = bnet.getLocationOffset(), net.getLocationOffset()
+            off = (mo[0] - go[0], mo[1] - go[1])
+        bikes = bike_sites(bnet, offset=off)
         log(f"people: {len(bikes['xy'])} bike lane samples ({int(bikes['only'].sum())} on lanes for bikes only)")
     except Exception as err:  # noqa: BLE001
         log(f"people: no bike lanes ({type(err).__name__}: {err}); no cyclists")
     return walk, bikes
 
 
-# --- the CARLA side ----------------------------------------------------------------------------------------------------
+# --- the CARLA side -------------------------------------------------------------------------------------------------
 
 def bike_blueprints(lib, tc):
     """[(blueprint, weight)] of the experiment's traffic.bike_types the server has, else its two-wheeled bicycles."""
@@ -417,10 +437,12 @@ class StillPeople:
     """Spawns a view's walkers and cyclists (plan_view) and removes them before the next view. loaded: actor ids
     (realism_check's clean-up destroys them on the way out)."""
 
-    def __init__(self, client, world, tc, mdir, net, bbox, seed=1, scale=1.0, log=print, sites=None, rates=None):
+    def __init__(self, client, world, tc, mdir, net, bbox, seed=1, scale=1.0, log=print, sites=None, rates=None,
+                 bike_scale=1.0):
         import carla
         self.client, self.world, self.carla, self.log = client, world, carla, log
         self.tc, self.seed, self.scale = dict(tc, map=dict(tc.get("map") or {}, bbox=bbox)), seed, float(scale)
+        self.bike_scale = float(bike_scale)
         self.cmap = world.get_map()
         self.lib = world.get_blueprint_library()
         self.walk, self.bikes = sites if sites is not None else sites_for_map(self.tc, mdir, net, log)
@@ -435,7 +457,8 @@ class StillPeople:
         self.bike_bps = bike_blueprints(self.lib, self.tc)
         self.loaded = {"walkers": [], "bikes": []}
         self.last = {}
-        log(f"people: {len(self.walker_bps)} walker and {len(self.bike_bps)} bike blueprints, scale {self.scale}")
+        log(f"people: {len(self.walker_bps)} walker and {len(self.bike_bps)} bike blueprints, scale {self.scale}"
+            + (f", cyclists x{self.bike_scale}" if self.bike_scale != 1.0 else ""))
 
     def _ground(self, x, y):
         from .geo import level_ground
@@ -450,7 +473,7 @@ class StillPeople:
         self.clear()
         try:
             p = plan_view(self.walk, self.bikes, self.rates, vid, (cam.x, cam.y), yaw, hfov, local_time, lat, lon,
-                          motors, self.seed, self.scale)
+                          motors, self.seed, self.scale, self.bike_scale)
         except Exception as err:  # noqa: BLE001 - the view without people
             self.log(f"{vid}: no people ({type(err).__name__}: {err})")
             return 0, 0

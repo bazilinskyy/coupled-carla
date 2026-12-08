@@ -91,7 +91,7 @@ def test_bikes_per_km_is_the_bike_windows_floor():
     assert SP.bikes_per_km(2.0, 17.2, 2.5) == pytest.approx(2 * 14.0 * 2.0 / 17.2 * 2.5)
 
 
-def _net():
+def _net(extra=None):
     """A two-way road (e1 east, -e1 west, 3.2 m lanes, 3.2 m apart) and a cycle track (t1) along net +x."""
     class Lane:
         def __init__(self, idx, shape, allow, width=3.2):
@@ -126,6 +126,8 @@ def _net():
              Edge("-e1", [Lane(0, [(100.0, 3.2), (0.0, 3.2)], both)]),
              Edge("t1", [Lane(0, [(0.0, -6.0), (100.0, -6.0)], {"bicycle"}, 2.0)]),
              Edge("c1", [Lane(0, [(0.0, 50.0), (100.0, 50.0)], {"passenger"})])]     # no bikes allowed
+    if extra:
+        edges = [Edge(eid, [Lane(i, [(0.0, y), (100.0, y)], allow) for i, y, allow in lanes]) for eid, lanes in extra]
     return types.SimpleNamespace(getEdges=lambda: edges)
 
 
@@ -141,6 +143,18 @@ def test_bike_sites_ride_the_outer_edge_of_their_lane_their_way():
     assert np.allclose(b["xy"][west, 1], -(3.2 + 0.9))
     track = b["only"]
     assert track.sum() == 20 and np.allclose(b["xy"][track, 1], 6.0)   # a cycle track: its middle
+
+
+def test_bike_sites_keep_off_the_sidewalk_lane_side_of_a_road_and_take_the_nets_offset():
+    # map.net.xml's roads from OpenDRIVE: lane 0 a sidewalk (pedestrians only), lane 1 the outer driving lane
+    walk, car = {"pedestrian"}, {"passenger", "bicycle"}
+    net = _net(extra=[("w1", [(0, -30.0, walk), (1, -27.0, car), (2, -23.8, {"passenger"})]),   # inner lane north
+                      ("w2", [(0, -40.0, walk), (1, -37.0, car)])])                         # one-way, sidewalk south
+    b = SP.bike_sites(net)
+    assert np.allclose(sorted(set(np.round(b["xy"][:, 1], 3))), [27.9, 37.9])    # 0.9 m towards the sidewalk side
+    moved = SP.bike_sites(net, offset=(10.0, 5.0))       # CARLA x = x - 10, CARLA y = -(y - 5)
+    assert np.allclose(moved["xy"][:, 0], b["xy"][:, 0] - 10.0)
+    assert np.allclose(moved["xy"][:, 1], b["xy"][:, 1] + 5.0)
 
 
 def test_expected_bikes_per_km_of_road_and_per_motor_vehicle():
@@ -173,6 +187,8 @@ def test_plan_view_is_the_same_for_a_view_every_round_and_respects_the_view():
     assert night["expected_walkers"] == pytest.approx(0.3 * a["expected_walkers"])
     none = SP.plan_view(s, b, r, "v1", cam, yaw, fov, "2024-06-01 14:00", seed=1, scale=0.0)
     assert none["walkers"] == [] and none["bikes"] == []
+    walkers_only = SP.plan_view(s, b, r, "v1", cam, yaw, fov, "2024-06-01 14:00", seed=1, bike_scale=0.0)
+    assert walkers_only["walkers"] == a["walkers"] and walkers_only["bikes"] == []
 
 
 def test_mean_people_follow_the_expectation():
@@ -183,7 +199,7 @@ def test_mean_people_follow_the_expectation():
         p = SP.plan_view(s, None, r, f"v{k}", (0.0, 0.0), 0.0, 90.0)
         got.append(len(p["walkers"]))
         exp = p["expected_walkers"]
-    assert 1.0 < exp < 3.0
+    assert 1.5 < exp < 4.5
     assert np.mean(got) == pytest.approx(exp, rel=0.2)
 
 
@@ -220,7 +236,7 @@ def test_rates_from_the_places_data():
     assert SP.is_night("2024-06-01 23:10") and not SP.is_night("2024-06-01 12:00") and not SP.is_night("")
 
 
-# --- the CARLA side, against a stand-in ---------------------------------------------------------------------------------
+# --- the CARLA side, against a stand-in -----------------------------------------------------------------------------
 
 def fake_carla(refuse=()):
     c = types.ModuleType("carla")
@@ -396,8 +412,9 @@ def test_render_writes_the_people_of_each_view(tmp_path, monkeypatch):
     calls = []
 
     class Fake:
-        def __init__(self, client, world, tc, mdir, net, bbox, seed, scale, log=None):
-            self.loaded, self.last, self.scale = {"walkers": [], "bikes": []}, {}, scale
+        def __init__(self, client, world, tc, mdir, net, bbox, seed, scale, log=None, bike_scale=1.0):
+            self.loaded, self.last, self.scale = {"walkers": [], "bikes": []}, {}, (scale, bike_scale)
+            calls.append(("init", self.scale))
 
         def place(self, vid, loc, yaw, hfov, local_time, lat, lon, motors):
             calls.append((vid, round(hfov, 1), motors))
@@ -405,12 +422,12 @@ def test_render_writes_the_people_of_each_view(tmp_path, monkeypatch):
             return 2, 1
     import coupledcarla.stillpeople as mod
     monkeypatch.setattr(mod, "StillPeople", Fake)
-    args.people, args.people_scale = True, 1.5
+    args.people, args.people_scale, args.bike_scale = True, 1.5, 0.5
     T.cmd_render(args)
     import csv
     rows = list(csv.DictReader((out / "renders.csv").open()))
     assert [(r["walkers"], r["cyclists"], r["walkers_expected"]) for r in rows] == [("2", "1", "2.35")] * 2
-    assert [c[0] for c in calls] == ["v0", "v1"]
+    assert [c[0] for c in calls] == ["init", "v0", "v1"] and calls[0][1] == (1.5, 0.5)
 
 
 def test_render_without_people_when_they_cannot_be_set_up(tmp_path, monkeypatch):

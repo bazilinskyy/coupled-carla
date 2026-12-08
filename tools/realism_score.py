@@ -204,16 +204,16 @@ PEOPLE_FLAGS = ("--people", "--no-people")
 
 
 def street_only(extra):
-    """The render options without the people's (--people, --no-people, --people-scale X): the top-down tiles stay
-    without pedestrians and cyclists, whatever the street views get."""
+    """The render options without the people's (--people, --no-people, --people-scale X, --bike-scale X): the
+    top-down tiles stay without pedestrians and cyclists, whatever the street views get."""
     out, skip = [], False
     for a in extra:
         if skip:
             skip = False
             continue
-        if a in PEOPLE_FLAGS or a.startswith("--people-scale="):
+        if a in PEOPLE_FLAGS or a.startswith(("--people-scale=", "--bike-scale=")):
             continue
-        if a == "--people-scale":
+        if a in ("--people-scale", "--bike-scale"):
             skip = True
             continue
         out.append(a)
@@ -252,12 +252,14 @@ def cmd_render(args):
         print(f"== {p['name']}: top-down tiles", flush=True)
         subprocess.run(CHECK + ["render", exp, "--out", str(out / "top"), "--port", str(args.port), "--yaw-margin", "0",
                                 "--pitch-margin", "0", "--weather", "ClearNoon", "--moving-cars", "0",
-                                "--first-settle", "80", "--settle", "20", "--no-people"] + street_only(args.extra), check=False)
+                                "--first-settle", "80", "--settle", "20", "--no-people"] + street_only(args.extra),
+                       check=False)
         for t in extra_sets:
             print(f"== {p['name']}: top-down set {t}", flush=True)
             subprocess.run(CHECK + ["render", exp, "--out", str(out / t), "--port", str(args.port), "--yaw-margin", "0",
                                 "--pitch-margin", "0", "--weather", "ClearNoon", "--moving-cars", "0",
-                                "--first-settle", "80", "--settle", "20", "--no-people"] + street_only(args.extra), check=False)
+                                "--first-settle", "80", "--settle", "20", "--no-people"] + street_only(args.extra),
+                       check=False)
 
 
 def footprint_iou(mdir, render_row, sem):
