@@ -701,7 +701,31 @@ cycle paths and OpenDRIVE biking lanes cut into its own surface meshes, flush, a
 built before the re-bake: `scenery.red_in_surface` reads the server's OpenDRIVE). Generated maps get
 `<material surface="red_asphalt">` on their Dutch biking lanes with `map.red_cycle_surface: true` (off until the
 server's content has `MI_Surface_red_asphalt`, `tools/ue_paving.py`). Elsewhere the strips stay as a fallback, now
-turned with each piece of a path, at most 3 m wide and only where they lie within it. The UK and Japan get their own lamp columns, and the UK cast litter bins. Everywhere there are
+turned with each piece of a path, at most 3 m wide and only where they lie within it. The UK and Japan get their own lamp columns, and the UK cast litter bins.
+
+**The Japanese street** (any map in Japan, `coupledcarla/japanstreet.py`, scenery feature `japan_street`). OSM maps few
+of Tokyo's street trees and none of its utility poles, guard fences or vending machines, and Shibuya's renders had
+bare pavements (vegetation 0.7 % of the frame against 11 % in the photos; poles and signs 0-0.6 % against 2-9 %).
+They are placed by rule. The main roads (trunk to tertiary) come from OSM (`real/osm_roads.json`); any other road
+counts as a side street.
+- **Street trees.** Main roads with a pavement of 3 m or more get a tree every 9 m, 0.9 m from the kerb. The mix is
+  ginkgo, zelkova, cherry, plane, sweetgum and oak; no tree goes within 6 m of a mapped one.
+- **Kerb treatment.** Each kerb of a main road gets one of three: a low shrub planting strip, white pedestrian guard
+  fences (2 m panels in rows of 6-15, with 4 m access gaps), or nothing. The shares go by the road's class.
+- **Utility poles and wires.** One side of each side street gets 10.5 m concrete poles (one in four with a
+  transformer), evenly 14-34 m apart. Overhead high-voltage, low-voltage and telecom wires run from pole to pole,
+  sagging and following the slope.
+- **Vending machines.** Single or paired drinks machines stand with their backs to building fronts on side streets
+  and tertiary roads.
+
+Nothing goes in a lane (each footprint is tested, as `furniture_off_lanes` does), in a building, on water, near a
+junction, within 3 m of a crosswalk, in a door or on another prop, and nothing goes on an elevated road. The poles,
+wires, fences and vending machines are `SM_CC_JP_*` from `tools/street_props.py`. A server without them spawns
+CARLA's `SM_CarlaCola` for a vending machine and nothing for the others. Off with `map.scenery.jp_street: false`.
+Shibuya's twin went from 130 trees, 6 bushes and 0 poles to 437 trees, 234 hedge pieces, 529 fence panels and posts,
+256 poles, 97 wire spans and 33 vending machines.
+
+Everywhere there are
 cracks, repair patches, potholes (more where OSM tags a bad smoothness), oil spots in parking, autumn leaves under
 deciduous trees, and AC units and bulkheads on flat measured roofs of baked twins. OSM give-way and speed signs in
 Vienna-convention countries show the Dutch faces (the same design). Options in `map.scenery`: `street_props`,

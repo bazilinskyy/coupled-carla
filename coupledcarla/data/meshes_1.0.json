@@ -20345,6 +20345,188 @@
 -0.01,
 0.49
 ]
+},
+"/Game/CoupledCarla/Street/JP/Pole/SM_CC_JP_UtilityPole.SM_CC_JP_UtilityPole": {
+"cat": "lamp",
+"ext": [
+0.4,
+0.844,
+5.25
+],
+"off": [
+0.003,
+0.607,
+5.25
+]
+},
+"/Game/CoupledCarla/Street/JP/Pole/SM_CC_JP_UtilityPoleTransformer.SM_CC_JP_UtilityPoleTransformer": {
+"cat": "lamp",
+"ext": [
+0.4,
+0.844,
+5.25
+],
+"off": [
+0.003,
+0.607,
+5.25
+]
+},
+"/Game/CoupledCarla/Street/JP/Pole/SM_CC_JP_Wires22.SM_CC_JP_Wires22": {
+"cat": "lamp",
+"ext": [
+11.001,
+0.738,
+2.508
+],
+"off": [
+11.0,
+0.519,
+7.971
+]
+},
+"/Game/CoupledCarla/Street/JP/Pole/SM_CC_JP_Wires26.SM_CC_JP_Wires26": {
+"cat": "lamp",
+"ext": [
+13.001,
+0.738,
+2.561
+],
+"off": [
+13.0,
+0.519,
+7.918
+]
+},
+"/Game/CoupledCarla/Street/JP/Pole/SM_CC_JP_Wires30.SM_CC_JP_Wires30": {
+"cat": "lamp",
+"ext": [
+15.001,
+0.738,
+2.623
+],
+"off": [
+15.0,
+0.519,
+7.855
+]
+},
+"/Game/CoupledCarla/Street/JP/Pole/SM_CC_JP_Wires34.SM_CC_JP_Wires34": {
+"cat": "lamp",
+"ext": [
+17.002,
+0.738,
+2.693
+],
+"off": [
+17.0,
+0.519,
+7.786
+]
+},
+"/Game/CoupledCarla/Street/JP/Static/SM_CC_JP_GuardFence2.SM_CC_JP_GuardFence2": {
+"cat": "furniture",
+"ext": [
+1.002,
+0.034,
+0.427
+],
+"off": [
+0.968,
+0.0,
+0.427
+]
+},
+"/Game/CoupledCarla/Street/JP/Static/SM_CC_JP_GuardFencePost.SM_CC_JP_GuardFencePost": {
+"cat": "furniture",
+"ext": [
+0.034,
+0.034,
+0.427
+],
+"off": [
+0.0,
+0.0,
+0.427
+]
+},
+"/Game/CoupledCarla/Street/JP/Static/SM_CC_JP_Vending_Red.SM_CC_JP_Vending_Red": {
+"cat": "furniture",
+"ext": [
+0.71,
+0.404,
+0.915
+],
+"off": [
+0.21,
+-0.029,
+0.915
+]
+},
+"/Game/CoupledCarla/Street/JP/Static/SM_CC_JP_Vending_White.SM_CC_JP_Vending_White": {
+"cat": "furniture",
+"ext": [
+0.5,
+0.404,
+0.915
+],
+"off": [
+0.0,
+-0.029,
+0.915
+]
+},
+"/Game/CoupledCarla/Street/JP/Static/SM_CC_JP_Vending_Blue.SM_CC_JP_Vending_Blue": {
+"cat": "furniture",
+"ext": [
+0.71,
+0.404,
+0.915
+],
+"off": [
+0.21,
+-0.029,
+0.915
+]
+},
+"/Game/CoupledCarla/Street/JP/Static/SM_CC_JP_Vending_WhiteBin.SM_CC_JP_Vending_WhiteBin": {
+"cat": "furniture",
+"ext": [
+0.71,
+0.404,
+0.915
+],
+"off": [
+0.21,
+-0.029,
+0.915
+]
+},
+"/Game/CoupledCarla/Street/JP/Pole/SM_CC_JP_Wires14.SM_CC_JP_Wires14": {
+"cat": "lamp",
+"ext": [
+7.001,
+0.738,
+2.428
+],
+"off": [
+7.0,
+0.519,
+8.051
+]
+},
+"/Game/CoupledCarla/Street/JP/Pole/SM_CC_JP_Wires18.SM_CC_JP_Wires18": {
+"cat": "lamp",
+"ext": [
+9.001,
+0.738,
+2.463
+],
+"off": [
+9.0,
+0.519,
+8.015
+]
 }
 },
 "server": "1.0-38b72cc52"

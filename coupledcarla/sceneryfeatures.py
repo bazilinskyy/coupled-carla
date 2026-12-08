@@ -111,6 +111,17 @@ def _on_map_infer(data, sources):
     return FEATURES["on_map"]["version"]
 
 
+def _jp_applies(mc, sc, place):
+    """The Japanese street look (japanstreet.py): maps in Japan, unless map.scenery.jp_street is off."""
+    from . import japanstreet, streetlook
+    return japanstreet.applies(streetlook.region((place or {}).get("iso3")), sc)
+
+
+def _jp_infer(data, sources):
+    """1 when a file built before stamps has the layer's items (none did: it came after the stamps)."""
+    return 1 if any(str(s).startswith("jp_") for s in sources) else 0
+
+
 FEATURES = {
     "signage": {
         "version": 1, "since": "2026-11-28", "kind": "layer",
@@ -146,6 +157,16 @@ FEATURES = {
         "what": "no furniture in a driving lane: benches, bins, containers, bus shelters, parked bikes, A-boards and "
                 "banners whose footprint reaches more than LANE_MARGIN into one are taken out (clear_lanes)",
         "applies": lambda mc, sc, place: True, "infer": _lanes_infer,
+    },
+    "japan_street": {
+        "version": 1, "since": "2026-12-08", "kind": "layer",
+        "what": "the Japanese street look: street-tree rows, shrub planting strips and guard fences along the main "
+                "roads, utility poles with overhead wires along the side streets, vending machines at the building "
+                "fronts (japanstreet.py; maps in Japan only)",
+        "sources": ("jp_street_trees", "jp_planting", "jp_guard_fence", "jp_utility_poles", "jp_vending"),
+        "replaces": (), "counts": ("jp_",),
+        "needs": ("real/osm_roads.json",),
+        "applies": _jp_applies, "infer": _jp_infer,
     },
     "on_map": {
         "version": 1, "since": "2026-12-07", "kind": "in_place",

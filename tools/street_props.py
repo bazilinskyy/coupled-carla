@@ -86,6 +86,22 @@ PALETTE = {
     "RoofDark": ((0.04, 0.04, 0.045), 0.2, 0.6),            # fan grilles, roof felt, doors
     "RoofRender": ((0.38, 0.37, 0.35), 0.0, 0.85),          # bulkhead walls
     "JPGrey": ((0.30, 0.31, 0.31), 0.6, 0.45),              # Japanese galvanised / grey poles
+    # Japanese street (japanstreet.py): concrete utility poles, wires, guard fences, vending machines
+    "Denchu": ((0.42, 0.42, 0.40), 0.0, 0.85),              # spun-concrete utility pole (light grey)
+    "TigerYellow": ((0.75, 0.52, 0.0), 0.0, 0.5),           # the yellow of a pole's yellow-black guard wrap
+    "Insulator": ((0.70, 0.70, 0.68), 0.0, 0.2),            # porcelain insulators
+    "WireBlack": ((0.015, 0.015, 0.016), 0.1, 0.55),        # insulated wires and telecom cables
+    "SteelDark": ((0.12, 0.12, 0.12), 0.7, 0.5),            # crossarms, brackets, step bolts
+    "TransformerGrey": ((0.30, 0.32, 0.31), 0.4, 0.45),     # pole-mounted transformer casing
+    "FenceWhite": ((0.74, 0.74, 0.72), 0.2, 0.4),           # painted steel pedestrian guard fence
+    "VendRed": ((0.42, 0.02, 0.02), 0.1, 0.35),
+    "VendWhite": ((0.72, 0.72, 0.70), 0.1, 0.35),
+    "VendBlue": ((0.02, 0.07, 0.30), 0.1, 0.35),
+    "VendPanel": ((0.55, 0.56, 0.56), 0.0, 0.3),            # the lit display's back panel
+    "VendDark": ((0.02, 0.02, 0.022), 0.2, 0.4),            # outlet, coin panel, button strip
+    "DrinkA": ((0.55, 0.08, 0.04), 0.1, 0.3), "DrinkB": ((0.05, 0.25, 0.08), 0.1, 0.3),
+    "DrinkC": ((0.60, 0.45, 0.05), 0.1, 0.3), "DrinkD": ((0.04, 0.10, 0.45), 0.1, 0.3),
+    "RecycleBlue": ((0.05, 0.18, 0.45), 0.1, 0.45),
     # round 2: bikes, columns, signs, road surfaces and grime
     "FrameBlack": ((0.012, 0.012, 0.013), 0.3, 0.35),
     "FrameNavy": ((0.012, 0.022, 0.06), 0.3, 0.35),
@@ -680,6 +696,121 @@ def lamp_jp(h=8.0):
     return m, {"light": [1.9, 0.0, h - 0.08]}
 
 
+# -- Japanese street (coupledcarla/japanstreet.py): utility poles and wires, guard fences, vending machines ----------
+# Dimensions: JIS A 5373 spun-concrete poles (12 m, 1/6 set in the ground: about 10.5 m above it, 190 mm at the
+# top, taper 1/75), the low-voltage rack about 2 m and telecom cables 4-5 m under the high-voltage crossarm;
+# pedestrian guard fences ("横断防止柵") 0.8 m high in 2 m panels; drinks vending machines about 1.0 x 0.75 x 1.83 m
+# with a recycling bin beside them. General street knowledge, approximate; no brand anywhere.
+
+JP_POLE_H = 10.5                  # m above the ground
+JP_WIRES = (                      # (Unreal y off the pole axis, m: + is the crossarm side; z below the top; radius; sag)
+    (0.35, 0.18, 0.009, 0.25), (0.80, 0.18, 0.009, 0.25), (1.25, 0.18, 0.009, 0.25),     # 6.6 kV on the crossarm
+    (0.22, 2.0, 0.011, 0.35), (0.22, 2.35, 0.011, 0.35), (0.22, 2.7, 0.011, 0.35),      # 100/200 V rack
+    (-0.20, 4.4, 0.022, 0.5), (-0.20, 4.75, 0.018, 0.5),                                  # telecom cables
+)
+JP_SPANS = (14, 18, 22, 26, 30, 34)     # m: wire meshes for these pole spacings (japanstreet.POLE_SPANS)
+GUARD_PANEL = 2.0
+
+
+def utility_pole_jp(h=JP_POLE_H, transformer=False):
+    """A Japanese concrete utility pole ("denchu"): tapered, the yellow-black guard wrap at its foot, a one-sided
+    steel crossarm with three insulators towards Unreal +y (model -y: away from the road, japanstreet turns it so),
+    the low-voltage rack, step bolts from 2.4 m and (transformer) a pole-mounted transformer."""
+    m = Mesh()
+    top = 0.095
+    base = top + h / 75.0 / 2 * 2      # radius grows 1/75 of the length in diameter
+    tube(m, "Denchu", (0, 0, 0), (0, 0, h), base, top, seg=20)
+    disc(m, "Denchu", (0, 0, h), top, seg=20, both=False)
+    z = 0.3
+    k = 0
+    while z < 1.9:      # the guard wrap: bands of yellow and black a little proud of the concrete
+        r = base - (base - top) * z / h + 0.006
+        tube(m, "TigerYellow" if k % 2 == 0 else "PoleBlack", (0, 0, z), (0, 0, z + 0.2), r, r, seg=20, caps=False)
+        z += 0.2
+        k += 1
+    for i, zb in enumerate(np.arange(2.4, h - 1.0, 0.45)):     # step bolts, alternating sides along the road
+        r = base - (base - top) * zb / h
+        sx = 1.0 if i % 2 == 0 else -1.0
+        tube(m, "SteelDark", (sx * r * 0.8, 0, zb), (sx * (r + 0.2), 0, zb), 0.011, seg=6)
+    za = h - 0.18      # the crossarm: from 0.2 m road side of the axis to 1.45 m beyond it
+    obox(m, "SteelDark", (0.0, -0.625, za - 0.05), (0.09, 1.65, 0.075), np.eye(3))
+    tube(m, "SteelDark", (0, -0.12, za - 0.55), (0, -1.0, za - 0.08), 0.018, seg=6)       # the brace
+    for y_ in (0.35, 0.80, 1.25):
+        tube(m, "Insulator", (0, -y_, za - 0.01), (0, -y_, za + 0.14), 0.05, 0.035, seg=10)
+    for dz in (2.0, 2.35, 2.7):     # low-voltage rack: a bracket and a spool insulator for each wire
+        zr = h - dz
+        tube(m, "SteelDark", (0, -0.08, zr), (0, -0.22, zr), 0.012, seg=6)
+        tube(m, "Insulator", (0, -0.20, zr - 0.04), (0, -0.24, zr + 0.04), 0.035, seg=10)
+    for dz in (4.4, 4.75):          # telecom hangers on the road side
+        zr = h - dz
+        tube(m, "SteelDark", (0, 0.08, zr), (0, 0.20, zr), 0.012, seg=6)
+    if transformer:
+        zt = h - 3.4
+        tube(m, "SteelDark", (0, -0.1, zt + 0.9), (0, -0.45, zt + 0.9), 0.02, seg=6)
+        tube(m, "SteelDark", (0, -0.1, zt + 0.1), (0, -0.45, zt + 0.1), 0.02, seg=6)
+        tube(m, "TransformerGrey", (0, -0.58, zt), (0, -0.58, zt + 1.05), 0.26, seg=20)
+        disc(m, "TransformerGrey", (0, -0.58, zt + 1.05), 0.26, seg=20, both=False)
+        tube(m, "Insulator", (0, -0.5, zt + 1.05), (0, -0.5, zt + 1.22), 0.03, seg=8)
+        tube(m, "Insulator", (0, -0.68, zt + 1.05), (0, -0.68, zt + 1.22), 0.03, seg=8)
+    return m, {"lods": BIKE_LODS, "pole_h": h}
+
+
+def wires_jp(span=30.0, h=JP_POLE_H):
+    """The overhead wires of one span between two utility poles span m apart along +x: catenaries from the pole at
+    the origin to the next one, at the heights and sides of utility_pole_jp's crossarm, rack and hangers (Unreal +y:
+    the crossarm side). Origin on the ground at the first pole's axis."""
+    m = Mesh()
+    n = max(10, int(span / 2.5))
+    for y_, dz, r, sag in JP_WIRES:
+        z0 = h - dz + (0.15 if dz < 0.5 else 0.0)
+        sg = sag * (span / 30.0) ** 2
+        pts = [np.array([span * i / n, -y_, z0 - 4 * sg * (i / n) * (1 - i / n)]) for i in range(n + 1)]
+        for a, b in zip(pts, pts[1:]):
+            tube(m, "WireBlack", a, b, r, seg=6, caps=False)
+    return m, {"span": span, "pole_h": h}
+
+
+def guard_fence_jp(length=GUARD_PANEL, h=0.8, post=True):
+    """A white steel pedestrian guard fence panel (Japan's 横断防止柵) along +x: a post at the origin (post=True),
+    top and bottom rails, vertical bars every 0.15 m. A row is panels end to end and a last post (post only)."""
+    m = Mesh()
+    if post:
+        tube(m, "FenceWhite", (0, 0, 0), (0, 0, h + 0.02), 0.032, seg=12)
+        sphere(m, "FenceWhite", (0, 0, h + 0.02), 0.034, nu=12, nv=4, half=True)
+    if length > 0:
+        tube(m, "FenceWhite", (0.03, 0, h - 0.02), (length - 0.03, 0, h - 0.02), 0.024, seg=10)
+        tube(m, "FenceWhite", (0.03, 0, 0.15), (length - 0.03, 0, 0.15), 0.02, seg=10)
+        nb = int((length - 0.1) / 0.15)
+        for i in range(1, nb + 1):
+            x = length * i / (nb + 1)
+            tube(m, "FenceWhite", (x, 0, 0.15), (x, 0, h - 0.02), 0.0095, seg=6, caps=False)
+    return m, {"panel": length}
+
+
+def vending_jp(body="VendWhite", recycle=True):
+    """A Japanese drinks vending machine (1.0 x 0.75 x 1.83 m), its front towards Unreal -y (model +y, as CARLA's
+    furniture: scenery turns its back to the building), a display of drink samples behind the upper front, the
+    button strip, coin panel and the outlet below; recycle: a bin for cans and bottles beside it (+x)."""
+    m = Mesh()
+    W, D, H = 1.0, 0.75, 1.83
+    box(m, body, (0, 0, H / 2), (W, D, H))
+    yf = D / 2
+    box(m, "VendPanel", (0, yf + 0.005, 1.33), (0.92, 0.012, 0.74))            # the display
+    cols = ["DrinkA", "DrinkB", "DrinkC", "DrinkD", "DrinkA", "DrinkC", "DrinkB", "DrinkD"]
+    for row, zr in enumerate((1.05, 1.28, 1.51)):
+        for c in range(8):
+            x = -0.40 + c * 0.115
+            tube(m, cols[(c + 3 * row) % len(cols)], (x, yf + 0.03, zr), (x, yf + 0.03, zr + 0.16), 0.028, seg=8)
+        box(m, "VendDark", (0, yf + 0.012, zr - 0.035), (0.9, 0.02, 0.025))      # the buttons under each row
+    box(m, "VendDark", (0.36, yf + 0.008, 0.78), (0.16, 0.016, 0.28))           # coin and note panel
+    box(m, "VendDark", (-0.05, yf + 0.008, 0.28), (0.7, 0.016, 0.22))           # the outlet
+    box(m, "VendDark", (0, yf + 0.004, 0.04), (W, 0.008, 0.08))                 # kick plate
+    if recycle:
+        box(m, "RecycleBlue", (W / 2 + 0.24, 0.1, 0.42), (0.36, 0.34, 0.84))
+        disc(m, "VendDark", (W / 2 + 0.24, 0.1, 0.842), 0.07, seg=16, both=False)
+    return m, {}
+
+
 # -- round 2: Dutch street life (bikes, columns, shop signs, clinker roads, grime) ------------------------------------
 
 def torus(m, mat, centre, R, r, nu=22, nv=6):
@@ -1187,6 +1318,23 @@ def specs():
     add("SignalPed", "JP", "TrafficLight", "signal_ped",
         lambda: signal_head(2, 0.25, plate=None, faces=signalfaces.faces_for("ped", 2)), None,
         "pedestrian head: red standing, blue-green walking figure")
+    # Japanese street (coupledcarla/japanstreet.py): no stock stand-in for poles, wires and fences (missing on a
+    # server without this content); vending machines fall back to CARLA's own
+    add("UtilityPole", "JP", "Pole", "utility_pole", lambda: utility_pole_jp(), None,
+        "concrete utility pole (denchu), 12 m class, one-sided crossarm")
+    add("UtilityPoleTransformer", "JP", "Pole", "utility_pole", lambda: utility_pole_jp(transformer=True), None,
+        "the same with a pole-mounted transformer")
+    for sp_ in JP_SPANS:
+        add(f"Wires{sp_}", "JP", "Pole", "wires", lambda sp_=sp_: wires_jp(float(sp_)), None,
+            f"overhead wires of a {sp_} m span (high and low voltage, telecom)")
+    add("GuardFence2", "JP", "Static", "guard_fence", lambda: guard_fence_jp(), None,
+        "pedestrian guard fence panel, 2 m, post at its start")
+    add("GuardFencePost", "JP", "Static", "guard_fence", lambda: guard_fence_jp(0.0), None,
+        "the last post of a guard fence row")
+    for k, (col, rec) in {"Red": ("VendRed", True), "White": ("VendWhite", False), "Blue": ("VendBlue", True),
+                          "WhiteBin": ("VendWhite", True)}.items():
+        add(f"Vending_{k}", "JP", "Static", "vending", lambda col=col, rec=rec: vending_jp(col, rec), "SM_CarlaCola",
+            "drinks vending machine, no brand" + (", recycling bin beside it" if rec else ""))
     # anywhere else: a plain dark pole and a pedestrian head without a back plate (CARLA has neither)
     add("SignalPole", "Any", "TrafficLight", "signal_pole", lambda: signal_pole_plain("Anthracite", 3.0))
     add("SignalPed", "Any", "TrafficLight", "signal_ped",
