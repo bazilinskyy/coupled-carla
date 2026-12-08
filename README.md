@@ -1097,6 +1097,18 @@ round B from round A's renders, changed in one respect and with nothing rendered
   places; tone or colour alone with `--parts`.
 - `ground`: street-scale clinker paving projected onto the twin's photo ground.
 - `facade`: a generic window grid on the buildings.
+- `shadows`: only the darkest part of the luma lifted (a toe with a knee, colour kept), one setting per place as a
+  camera profile could do: a fixed `--lift` for every place, or `--lift fit`, per place the lift that brings its
+  renders' near-black share to its photos'.
+
+**The index's scale per place.** The street index puts a place's median spot score between two real photos of
+random places (0) and two real photos of the same street (1). Most places have too few panoramas to measure that
+scale, so they used Eindhoven's. But some places' photos are harder to match than Eindhoven's: two random Shibuya
+photos score 0.220 against each other, two random Eindhoven photos 0.250. On Eindhoven's scale that part counted as
+a twin deficit. `score` now moves such a place's zero by its own random photo pairs against Eindhoven's
+(`random-pairs`: each street photo against three others of the place, no panoramas needed) and keeps Eindhoven's
+span. `score.json` and `table` give this index and, beside it, the one on Eindhoven's unmoved scale as reported up to
+round 72, plus the mean view next to the median ([docs/street_photos.md](docs/street_photos.md#what-the-scores-mean)).
 
 Round 72 (Dec 2026, 8 places) ranked the gaps this way:
 - The renders are washed out: blacks 30-45 levels too high, highlights 25-55 levels short, and on most twins a

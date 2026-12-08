@@ -104,3 +104,19 @@ def test_run_gives_the_film_its_resolved_profile():
     assert 'fc["camera_profile"], why = look.film_profile(tc)' in src
     film = (Path(__file__).resolve().parents[1] / "coupledcarla" / "film.py").read_text()
     assert '"Dashcam"), world=self.world' not in film
+
+
+def test_dashcam_shadow_variants_change_only_the_shadows():
+    # round 73: CARLA's Dashcam (the realism pilot's profile, lens effects and all) with lifted canyon shadows, for
+    # an A/B against Dashcam itself; installed like ours, never a default
+    import json
+    a = json.loads((look.PROFILES / "DashcamShadows.json").read_text())["settings"]
+    b = json.loads((look.PROFILES / "DashcamShadowsStrong.json").read_text())["settings"]
+    assert look.ours("DashcamShadows") and look.ours("DashcamShadowsStrong")
+    assert {k for k in a if a[k] != b[k]} == {"lumenSkylightLeaking", "localExposureShadowContrastScale"}
+    assert 0 < a["lumenSkylightLeaking"] < b["lumenSkylightLeaking"] <= 0.3
+    assert 1 > a["localExposureShadowContrastScale"] > b["localExposureShadowContrastScale"] >= 0.8
+    assert a["bOverride_LumenSkylightLeaking"] and a["bOverride_LocalExposureShadowContrastScale"]
+    assert a["sceneFringeIntensity"] == 0.8 and a["whiteTemp"] == 6000 and a["autoExposureMethod"] == "AEM_Histogram"
+    table = json.loads(look.PLACES.read_text())
+    assert not any(e["profile"].startswith("DashcamShadows") for e in table.get("levels", {}).values())
