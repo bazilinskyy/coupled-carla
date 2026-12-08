@@ -1097,9 +1097,10 @@ round B from round A's renders, changed in one respect and with nothing rendered
   places; tone or colour alone with `--parts`.
 - `ground`: street-scale clinker paving projected onto the twin's photo ground.
 - `facade`: a generic window grid on the buildings.
-- `shadows`: only the darkest part of the luma lifted (a toe with a knee, colour kept), one setting per place as a
-  camera profile could do: a fixed `--lift` for every place, or `--lift fit`, per place the lift that brings its
-  renders' near-black share to its photos'.
+- `shadows`: only the darkest part of the luma brightened below a knee, colour kept: a toe lift (black raised) or
+  with `--shape gain` a shadow gain (the darks multiplied, black kept). One setting per place, as a camera profile
+  could do: a fixed `--lift` for every place, or `--lift fit`, per place the setting that brings its renders'
+  near-black share to its photos'.
 
 **The index's scale per place.** The street index puts a place's median spot score between two real photos of
 random places (0) and two real photos of the same street (1). Most places have too few panoramas to measure that
@@ -1109,6 +1110,9 @@ a twin deficit. `score` now moves such a place's zero by its own random photo pa
 (`random-pairs`: each street photo against three others of the place, no panoramas needed) and keeps Eindhoven's
 span. `score.json` and `table` give this index and, beside it, the one on Eindhoven's unmoved scale as reported up to
 round 72, plus the mean view next to the median ([docs/street_photos.md](docs/street_photos.md#what-the-scores-mean)).
+On round 72's renders this moves Shibuya from -0.22 to -0.07 (r72a; r72g -0.17 to -0.02), TU/e from 0.17 to
+0.06 and Salamanca from 0.32 to 0.22 (their photos are easier than Eindhoven's), Kigali from -0.22 to -0.12;
+Eindhoven and Lyon (own panorama scale) stay as they were.
 
 Round 72 (Dec 2026, 8 places) ranked the gaps this way:
 - The renders are washed out: blacks 30-45 levels too high, highlights 25-55 levels short, and on most twins a
