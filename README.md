@@ -723,7 +723,7 @@ junction, within 3 m of a crosswalk, in a door or on another prop, and nothing g
 wires, fences and vending machines are `SM_CC_JP_*` from `tools/street_props.py`. A server without them spawns
 CARLA's `SM_CarlaCola` for a vending machine and nothing for the others. Off with `map.scenery.jp_street: false`.
 Shibuya's twin went from 130 trees, 6 bushes and 0 poles to 437 trees, 234 hedge pieces, 529 fence panels and posts,
-256 poles, 97 wire spans and 33 vending machines.
+256 poles, 97 wire spans and 55 vending machines.
 
 Everywhere there are
 cracks, repair patches, potholes (more where OSM tags a bad smoothness), oil spots in parking, autumn leaves under
