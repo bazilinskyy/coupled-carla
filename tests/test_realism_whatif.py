@@ -111,3 +111,18 @@ def test_fit_lift_matches_the_photos_near_black_share_and_never_darkens():
     assert W.fit_lift(sp, sr, 64) == 0.0                                 # renders lighter than photos: no change
     black = W.Stats().add(np.zeros((10, 10, 3), np.uint8))
     assert W.fit_lift(black, sp, 64, max_lift=10) == 10                 # capped
+
+
+def test_shadow_gain_keeps_black_opens_the_darks_and_fits():
+    y = np.arange(256, dtype=np.float32)
+    c = W.toe_curve(y, 1.0, 64, "gain")
+    assert c[0] == 0 and np.all(c[64:] == y[64:]) and np.all(np.diff(c) > 0)
+    assert c[10] - c[5] > 1.5 * (y[10] - y[5])                      # the darks' contrast grows
+    assert abs((c[64] - c[63]) - 1.0) < 0.05
+    assert np.all(np.diff(W.toe_curve(y, W.max_strength(64, "gain"), 64, "gain")) > 0)
+    rng = np.random.default_rng(5)
+    dark = rng.integers(3, 120, (60, 60, 3)).astype(np.uint8)
+    photo = np.clip(dark.astype(int) * 1.6, 0, 255).astype(np.uint8)
+    sr, sp = W.Stats().add(dark), W.Stats().add(photo)
+    g = W.fit_lift(sr, sp, 64, shape="gain")
+    assert 0 < g <= 2.5 and W.near_black_share(sr, g, 64, "gain") <= W.near_black_share(sp) + 0.01

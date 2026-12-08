@@ -4,7 +4,7 @@
     python tools/realism_whatif.py grade A B --fit view|place|all [--parts y,c] [--places a,b]
     python tools/realism_whatif.py ground A B [--amp 1.0] [--tags 10] [--places a,b]
     python tools/realism_whatif.py facade A B [--amp 1.0] [--tags 3] [--places a,b]
-    python tools/realism_whatif.py shadows A B [--lift 12|fit] [--knee 64] [--places a,b]
+    python tools/realism_whatif.py shadows A B [--lift 12|fit] [--shape lift|gain] [--knee 64] [--places a,b]
     # then scored with A's alignment and compared view by view (bootstrap interval), as any A/B pair
     python tools/realism_score.py score B --align-from A --places a,b
     python tools/realism_score.py compare A B --places a,b
@@ -26,11 +26,12 @@ goes to the fix that moves the score (round 72, pilot/tuner/round-72.md). Three 
   floor, each pane its own darkness, light frames), scaled per image column from the distance of the column's
   lowest building pixel on a flat ground (a facade facing the camera), multiplied into the luma with the facade's
   mean kept. A rough stand-in for "facades with windows instead of flat or repeated textures".
-- shadows: only the darkest part of the luma lifted (a toe: black up by --lift levels, fading to nothing at the
-  --knee, colour kept), one setting per place as a camera profile could do: a fixed --lift for every place, or
-  --lift fit, per place the smallest lift that brings its renders' near-black share (luma < 20) to its photos' (0
-  where the renders are not darker than the photos). Street and top-down renders alike. The canyon shadows of
-  Shibuya (5.7 % near-black against 3.1 % in its photos, round 72).
+- shadows: only the darkest part of the luma brightened, fading to nothing at the --knee, colour kept: a toe lift
+  (black up by --lift levels) or with --shape gain a shadow gain (the darks times up to 1 + --lift, black stays
+  black, as more light into the shadows would give). One setting per place, as a camera profile could do: a fixed
+  --lift for every place, or --lift fit, per place the smallest lift that brings its renders' near-black share (luma
+  < 20) to its photos' (0 where the renders are not darker than the photos). Street and top-down renders alike. The
+  canyon shadows of Shibuya (5.7 % near-black against 3.1 % in its photos, round 72).
 
 Nothing here is a camera or a material: these are counterfactual images, scored by the unchanged scorer.
 """
@@ -124,44 +125,54 @@ def grade(rgb, src, dst, parts=("y", "c")):
 NEAR_BLACK = 20.0       # luma under this is "near black" (twin-gap-analysis.md: L < 20)
 
 
-def toe_curve(y, lift, knee):
-    """Luma y (0-255) with the darkest part lifted: y + lift * (1 - y / knee)^2 below the knee, unchanged above it.
-    Black rises by `lift` levels, the lift fades to nothing at the knee and the curve meets the identity there with
-    the same slope (no band). Monotone while lift <= knee / 2, which the callers keep to."""
+def toe_curve(y, lift, knee, shape="lift"):
+    """Luma y (0-255) with its darkest part brightened, unchanged from the knee up, meeting the identity there with
+    the same slope (no band); t = 1 - y / knee below the knee.
+    - "lift" (a toe lift): y + lift * t^2. Black rises by `lift` levels; the darks' contrast shrinks (slope
+      1 - 2 lift / knee at black). Monotone while lift <= knee / 2.
+    - "gain" (a shadow gain): y * (1 + lift * t^2). Black stays black, the darks open up (slope 1 + lift at black),
+      as more light into the shadows would. Monotone while lift < 3."""
     y = np.asarray(y, np.float32)
     t = np.clip(1.0 - y / float(knee), 0.0, 1.0)
+    if shape == "gain":
+        return y * (1.0 + float(lift) * t * t)
     return y + float(lift) * t * t
 
 
-def near_black_share(stats, lift=0.0, knee=64.0):
-    """Share of the pixels of a Stats population under NEAR_BLACK after toe_curve(lift, knee)."""
-    lifted = toe_curve(np.arange(256) + 0.5, lift, knee)
+def max_strength(knee, shape="lift"):
+    """The strongest setting that keeps toe_curve monotone."""
+    return 2.5 if shape == "gain" else knee / 2.0
+
+
+def near_black_share(stats, lift=0.0, knee=64.0, shape="lift"):
+    """Share of the pixels of a Stats population under NEAR_BLACK after toe_curve(lift, knee, shape)."""
+    lifted = toe_curve(np.arange(256) + 0.5, lift, knee, shape)
     return float(stats.hist[lifted < NEAR_BLACK].sum() / max(stats.hist.sum(), 1e-9))
 
 
-def fit_lift(src, dst, knee=64.0, max_lift=None):
-    """The one lift (levels) for a place: the smallest that brings its renders' (src) near-black share down to its
-    photos' (dst). 0 where the renders have no more near-black pixels than the photos (shadows only lifted, never
-    deepened); at most knee / 2 (the curve stays monotone)."""
-    top = knee / 2.0 if max_lift is None else min(max_lift, knee / 2.0)
+def fit_lift(src, dst, knee=64.0, max_lift=None, shape="lift"):
+    """The one setting for a place: the smallest that brings its renders' (src) near-black share down to its
+    photos' (dst). 0 where the renders have no more near-black pixels than the photos (shadows only brightened,
+    never deepened); at most max_strength (the curve stays monotone)."""
+    top = max_strength(knee, shape) if max_lift is None else min(max_lift, max_strength(knee, shape))
     want = near_black_share(dst, 0.0, knee)
     if near_black_share(src, 0.0, knee) <= want:
         return 0.0
-    if near_black_share(src, top, knee) > want:
+    if near_black_share(src, top, knee, shape) > want:
         return float(top)
     lo, hi = 0.0, float(top)
     for _ in range(40):
         mid = 0.5 * (lo + hi)
-        lo, hi = (mid, hi) if near_black_share(src, mid, knee) > want else (lo, mid)
+        lo, hi = (mid, hi) if near_black_share(src, mid, knee, shape) > want else (lo, mid)
     return float(hi)
 
 
-def lift_shadows(rgb, lift, knee=64.0):
-    """rgb with its luma's toe lifted (toe_curve), the colour (Cb, Cr) kept: only the darkest part brightens."""
+def lift_shadows(rgb, lift, knee=64.0, shape="lift"):
+    """rgb with its luma's darkest part brightened (toe_curve), the colour (Cb, Cr) kept."""
     if lift <= 0:
         return np.asarray(rgb, np.uint8)
     ycc = to_ycc(rgb)
-    ycc[..., 0] = toe_curve(ycc[..., 0], lift, knee)
+    ycc[..., 0] = toe_curve(ycc[..., 0], lift, knee, shape)
     return to_rgb(ycc)
 
 
@@ -399,15 +410,15 @@ def cmd_shadows(args):
             if ph is not None:
                 dst.add(ph)
         if args.lift == "fit":
-            lift = fit_lift(src, dst, args.knee) if dst.n else 0.0
+            lift = fit_lift(src, dst, args.knee, shape=args.shape) if dst.n else 0.0
         else:
-            lift = min(float(args.lift), args.knee / 2.0)
+            lift = min(float(args.lift), max_strength(args.knee, args.shape))
         _copy_meta(a, b)
         for rp in sorted((a / "renders").glob("*.png")):
             if rp.stem.endswith("_sem"):
                 shutil.copy(rp, b / "renders" / rp.name)
             else:
-                Image.fromarray(lift_shadows(np.asarray(Image.open(rp).convert("RGB")), lift, args.knee)).save(
+                Image.fromarray(lift_shadows(np.asarray(Image.open(rp).convert("RGB")), lift, args.knee, args.shape)).save(
                     b / "renders" / rp.name)
         for sub in ("top", "top150"):
             if not (a / sub / "renders.csv").exists():
@@ -417,18 +428,18 @@ def cmd_shadows(args):
                 if rp.stem.endswith("_sem"):
                     shutil.copy(rp, b / sub / "renders" / rp.name)
                 else:
-                    Image.fromarray(lift_shadows(np.asarray(Image.open(rp).convert("RGB")), lift, args.knee)).save(
+                    Image.fromarray(lift_shadows(np.asarray(Image.open(rp).convert("RGB")), lift, args.knee, args.shape)).save(
                         b / sub / "renders" / rp.name)
-        report[n] = {"renders": len(renders), "lift": round(lift, 2), "knee": args.knee,
+        report[n] = {"renders": len(renders), "lift": round(lift, 3), "shape": args.shape, "knee": args.knee,
                      "near_black_render": round(near_black_share(src), 4),
-                     "near_black_lifted": round(near_black_share(src, lift, args.knee), 4)}
+                     "near_black_lifted": round(near_black_share(src, lift, args.knee, args.shape), 4)}
         if dst.n:
             report[n]["near_black_photo"] = round(near_black_share(dst), 4)
-        print(f"{n}: {len(renders)} renders, shadows lifted {lift:.1f} levels (knee {args.knee:.0f}); near-black "
+        print(f"{n}: {len(renders)} renders, shadows {args.shape} {lift:.2f} (knee {args.knee:.0f}); near-black "
               f"{100 * report[n]['near_black_render']:.1f} % -> {100 * report[n]['near_black_lifted']:.1f} %"
               + (f" (photos {100 * report[n]['near_black_photo']:.1f} %)" if dst.n else ""), flush=True)
     (root / args.b).mkdir(parents=True, exist_ok=True)
-    (root / args.b / "whatif.json").write_text(json.dumps({"from": args.a, "edit": "shadows", "lift": args.lift,
+    (root / args.b / "whatif.json").write_text(json.dumps({"from": args.a, "edit": "shadows", "lift": args.lift, "shape": args.shape,
                                                            "knee": args.knee, "places": report}, indent=1))
 
 
@@ -500,6 +511,9 @@ def main():
                     help="levels the black rises (one for every place), or 'fit': per place, to its photos' "
                          "near-black share")
     sh.add_argument("--knee", type=float, default=64.0, help="luma above which nothing changes")
+    sh.add_argument("--shape", choices=["lift", "gain"], default="lift",
+                    help="lift: black raised by --lift levels (flatter darks); gain: the darks multiplied by up to "
+                         "1 + --lift (black stays black, the darks open up)")
     sh.add_argument("--places", default=None)
     args = ap.parse_args()
     {"grade": cmd_grade, "ground": cmd_ground, "facade": cmd_ground, "shadows": cmd_shadows}[args.cmd](args)
