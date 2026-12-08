@@ -1095,7 +1095,10 @@ round B from round A's renders, changed in one respect and with nothing rendered
 `--align-from A` and compared:
 - `grade`: the light and colour graded onto the real photos, per view (an upper bound), per place or for all
   places; tone or colour alone with `--parts`.
-- `ground`: street-scale clinker paving projected onto the twin's photo ground.
+- `ground`: street-scale clinker paving projected onto the twin's photo ground. With `--surface
+  place=world.npz --base A0` it swaps one surface instead: where a terrain pixel's ground point is asphalt in the
+  twin's world surface raster (carla-digitaltwins `tools/ground_surface.py --world`, from OSM), the pixel comes from
+  round A0 (the same views without ground detail) with a fine asphalt grain; everything else stays A's.
 - `facade`: a generic window grid on the buildings.
 
 Round 72 (Dec 2026, 8 places) ranked the gaps this way:

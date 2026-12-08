@@ -3,6 +3,7 @@
     # a round B made from round A's renders, changed in one way (A's renders are kept; nothing is rendered)
     python tools/realism_whatif.py grade A B --fit view|place|all [--parts y,c] [--places a,b]
     python tools/realism_whatif.py ground A B [--amp 1.0] [--tags 10] [--places a,b]
+    python tools/realism_whatif.py ground A B --base A0 --surface place=world.npz[,place=...] [--places a,b]
     python tools/realism_whatif.py facade A B [--amp 1.0] [--tags 3] [--places a,b]
     # then scored with A's alignment and compared view by view (bootstrap interval), as any A/B pair
     python tools/realism_score.py score B --align-from A --places a,b
@@ -21,6 +22,13 @@ goes to the fix that moves the score (round 72, pilot/tuner/round-72.md). Three 
   brick) projected onto a flat ground under the camera (its height and pitch from renders.csv / views.csv) and
   multiplied into the luma, so the aerial colour stays and only the detail is added; faded where a brick is
   smaller than a pixel (no aliasing). Street views only: from 600 m the detail is far below a pixel.
+  With --surface and --base (round 73): a surface swap instead. A has ground detail everywhere (r72g's pavers), A0
+  is the same views without it (r72a); where the ground point of a terrain pixel (the flat ground turned by the
+  view's yaw and moved to its x, y from renders.csv) is asphalt in the place's world surface raster
+  (carla-digitaltwins tools/ground_surface.py --world: cls 0 unknown, 1 asphalt, 2 units; x0, y1, res in the
+  twin's model frame, row 0 north; model x = CARLA x, model y = -CARLA y), the pixel is A0's times a fine asphalt
+  grain in the luma (1 cm chippings, a faint 1-2 m mottling; faded below a pixel); every other pixel stays A's.
+  Only pixels that are terrain in both A and A0 change (moving cars differ between rounds).
 - facade: the buildings (tag 3) get a generic window grid (3.2 m storeys, 2.6 m bays, a shop window on the ground
   floor, each pane its own darkness, light frames), scaled per image column from the distance of the column's
   lowest building pixel on a flat ground (a facade facing the camera), multiplied into the luma with the facade's
@@ -167,6 +175,55 @@ def add_detail(rgb, sem, hfov, pitch, cam_h, tags=(10,), amp=1.0, ss=2):
     fac = np.where(mask, fac, 1.0)
     out = np.clip(np.asarray(rgb, np.float32) * fac[..., None], 0, 255).astype(np.uint8)
     return out, float(mask.mean())
+
+
+GRAIN_M = 0.01      # m: an asphalt's chippings, as one cell of value noise
+
+
+def asphalt(x, y, amp=1.0):
+    """Luma factor (mean about 1) of a fine asphalt grain at world ground coordinates x, y (m)."""
+    cx, cy = np.floor(x / GRAIN_M), np.floor(y / GRAIN_M)
+    h = (np.sin(cx * 12.9898 + cy * 78.233 + 3.1) * 43758.5453) % 1.0           # a tone per chipping
+    f = (1.0 + 0.25 * (h - 0.5)) * (1.0 + 0.03 * np.sin(x / 1.3) * np.sin(y / 1.7 + 1.0))
+    return 1.0 + amp * (f - 1.0)
+
+
+def load_surface(path):
+    """A world surface raster (tools/ground_surface.py --world): (cls, x0, y1, res)."""
+    z = np.load(path)
+    return z["cls"], float(z["x0"]), float(z["y1"]), float(z["res"])
+
+
+def surface_swap(rgb, sem, base_rgb, base_sem, hfov, pitch, cam_h, cam_x, cam_y, yaw, surface, tags=(10,),
+                 amp=1.0, cls=1, ss=2):
+    """rgb with the base round's pixels times an asphalt grain where the ground point of a tagged pixel (tagged in
+    both renders) has surface class ``cls``; returns (image, share of the frame changed)."""
+    h, w = sem.shape
+    raster, x0, y1, res = surface
+    mask = np.isin(sem, list(tags)) & np.isin(base_sem, list(tags))
+    if not mask.any() or cam_h <= 0.2:
+        return rgb, 0.0
+    gx, gy, foot = ground_xy(w, h, hfov, pitch, cam_h)
+    c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+    wx = cam_x + gx * c - gy * s            # CARLA: yaw turns +x towards +y (right)
+    wy = cam_y + gx * s + gy * c
+    j = np.floor((wx - x0) / res)
+    i = np.floor((y1 + wy) / res)           # model y = -CARLA y; row 0 at y1
+    ok = np.isfinite(j) & np.isfinite(i) & (j >= 0) & (i >= 0) & (j < raster.shape[1]) & (i < raster.shape[0])
+    hit = np.zeros((h, w), bool)
+    hit[ok] = raster[i[ok].astype(np.int64), j[ok].astype(np.int64)] == cls
+    mask &= hit
+    if not mask.any():
+        return rgb, 0.0
+    sx, sy, _ = ground_xy(w * ss, h * ss, hfov, pitch, cam_h)
+    swx, swy = cam_x + sx * c - sy * s, cam_y + sx * s + sy * c
+    fac = np.nan_to_num(asphalt(swx, -swy, amp), nan=1.0).reshape(h, ss, w, ss).mean(axis=(1, 3))
+    fade = np.clip(1.0 - (np.nan_to_num(foot, nan=1.0) - 0.5 * GRAIN_M) / GRAIN_M, 0.0, 1.0)
+    fac = 1.0 + (fac - 1.0) * fade
+    fac = fac / max(float(fac[mask].mean()), 1e-3)
+    out = np.asarray(rgb, np.float32).copy()
+    out[mask] = np.asarray(base_rgb, np.float32)[mask] * fac[mask][:, None]
+    return np.clip(out, 0, 255).astype(np.uint8), float(mask.mean())
 
 
 FLOOR_M, BAY_M = 3.2, 2.6        # m: storey height and window bay of a generic city facade
@@ -330,6 +387,10 @@ def cmd_ground(args):
     from coupledcarla import realism as R
     root = Path(args.root) / "rounds"
     tags = tuple(int(t) for t in args.tags.split(","))
+    surfaces = dict(kv.split("=", 1) for kv in (getattr(args, "surface", None) or "").split(",") if kv)
+    base_root = root / args.base if getattr(args, "base", None) else None
+    if surfaces and base_root is None:
+        raise SystemExit("--surface needs --base (the same views without ground detail)")
     report = {}
     for n in _places(args):
         a, b = root / args.a / n, root / args.b / n
@@ -337,7 +398,10 @@ def cmd_ground(args):
             continue
         _copy_meta(a, b)
         views = {v["id"]: v for v in R.read_views(a / "views.csv")}
-        shares = []
+        shares, ground = [], []
+        surface = load_surface(surfaces[n]) if n in surfaces else None
+        if surfaces and surface is None:
+            print(f"{n}: no surface raster: renders copied unchanged", flush=True)
         for r in _rows(a / "renders.csv"):
             rp, sp = a / "renders" / f"{r['id']}.png", a / "renders" / f"{r['id']}_sem.png"
             v = views.get(r["id"])
@@ -346,21 +410,34 @@ def cmd_ground(args):
             rgb = np.asarray(Image.open(rp).convert("RGB"))
             sem = np.asarray(Image.open(sp))
             cam_h = float(r["cam_z"]) - float(r["ground_z"])
-            edit = add_facade if args.cmd == "facade" else add_detail
-            out, share = edit(rgb, sem, float(r["wide_hfov"]), float(v.get("pitch") or 0.0), cam_h, tags, args.amp)
+            if surfaces:
+                bp, bs = base_root / n / "renders" / rp.name, base_root / n / "renders" / sp.name
+                out, share = rgb, 0.0
+                if surface is not None and bp.exists() and bs.exists():
+                    out, share = surface_swap(rgb, sem, np.asarray(Image.open(bp).convert("RGB")),
+                                              np.asarray(Image.open(bs)), float(r["wide_hfov"]),
+                                              float(v.get("pitch") or 0.0), cam_h, float(r["x"]), float(r["y"]),
+                                              float(r["yaw"]), surface, tags, args.amp)
+            else:
+                edit = add_facade if args.cmd == "facade" else add_detail
+                out, share = edit(rgb, sem, float(r["wide_hfov"]), float(v.get("pitch") or 0.0), cam_h, tags,
+                                  args.amp)
             Image.fromarray(out).save(b / "renders" / rp.name)
             shutil.copy(sp, b / "renders" / sp.name)
             shares.append(share)
+            ground.append(share / max(float(np.isin(sem, list(tags)).mean()), 1e-9))
         for sub in ("top", "top150"):        # unchanged from above
             if (a / sub).exists():
                 shutil.copytree(a / sub, b / sub, dirs_exist_ok=True,
                                 ignore=shutil.ignore_patterns("seg", "topdown.csv"))
-        report[n] = {"renders": len(shares), "detail_share_mean": round(float(np.mean(shares)), 4) if shares else 0}
+        report[n] = {"renders": len(shares), "detail_share_mean": round(float(np.mean(shares)), 4) if shares else 0,
+                     "of_tagged_mean": round(float(np.mean(ground)), 4) if ground else 0}
         print(f"{n}: {len(shares)} renders, {args.cmd} detail on {100 * report[n]['detail_share_mean']:.1f} % of the "
               f"frame on average", flush=True)
     (root / args.b).mkdir(parents=True, exist_ok=True)
     (root / args.b / "whatif.json").write_text(json.dumps({"from": args.a, "edit": args.cmd, "tags": tags,
-                                                           "amp": args.amp, "places": report}, indent=1))
+                                                           "amp": args.amp, "base": getattr(args, "base", None),
+                                                           "surface": surfaces or None, "places": report}, indent=1))
 
 
 def main():
@@ -380,6 +457,8 @@ def main():
     d.add_argument("--amp", type=float, default=1.0)
     d.add_argument("--tags", default="10")
     d.add_argument("--places", default=None)
+    d.add_argument("--surface", default=None, help="place=world.npz,...: swap to asphalt where the raster says so")
+    d.add_argument("--base", default=None, help="the round with the same views and no ground detail (--surface)")
     fa = sub.add_parser("facade")
     fa.add_argument("a")
     fa.add_argument("b")
