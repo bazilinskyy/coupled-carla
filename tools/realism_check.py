@@ -458,8 +458,10 @@ def cmd_render(args):
                 parked_done = True
                 try:
                     from coupledcarla import parking
-                    tc = dict(cfg, map=dict(cfg["map"], bbox=bbox),
-                              simulation=dict(cfg["simulation"], time=v["local_time"] or None))
+                    sim = dict(cfg["simulation"], time=v["local_time"] or None)
+                    if getattr(args, "parked_occupancy", None) is not None:     # a what-if: this share taken
+                        sim["parked"] = dict(sim.get("parked") or {}, occupancy=args.parked_occupancy)
+                    tc = dict(cfg, map=dict(cfg["map"], bbox=bbox), simulation=sim)
                     data = parking.trial_data(mdir, tc, log=lambda m: None)
                     if not (mdir / "parked.json").exists():
                         print(f"no parked cars: {mdir / 'parked.json'} is missing (python -m coupledcarla.mapbuild "
@@ -1344,6 +1346,8 @@ def main():
     p.add_argument("--budget-min", type=float, default=10.0, help="stop rendering after this many minutes")
     p.add_argument("--no-scenery", action="store_true")
     p.add_argument("--no-parked", action="store_true")
+    p.add_argument("--parked-occupancy", type=float, default=None,
+                   help="share of the parked-car stalls taken (a what-if; default: by zone and the photo's hour)")
     p.add_argument("--moving-cars", type=float, default=20.0, help="cars per km of driving lane in view (0: none)")
     p.add_argument("--seed", type=int, default=1, help="draw of the moving cars")
     p.add_argument("--look", default="capture", choices=["capture", "auto"],
