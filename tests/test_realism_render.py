@@ -282,3 +282,31 @@ def test_moving_cars_in_view(monkeypatch):
     assert spawned[-2] == [] and all(c.tf.location.x < 0 for c in spawned[-1])
     mc.clear()
     assert mc.n == 0
+
+
+def test_render_cut_short_by_a_time_out_keeps_the_rows_of_the_views_it_saved(tmp_path, monkeypatch):
+    # round 72: the server stopped answering after 24 of 78 views; the saved images had no renders.csv rows, so the
+    # resumed run (which skips views whose image exists) left them out of the score for good
+    pytest.importorskip("sumolib")
+    carla = fake_carla()
+    monkeypatch.setitem(sys.modules, "carla", carla)
+    T, R, out, args = _render_setup(tmp_path, monkeypatch, carla)
+    dead = {"v1"}
+
+    class Cars:
+        n, loaded = 0, {}
+
+        def __init__(self, *a, **k):
+            pass
+
+        def place(self, vid, *a):
+            if vid in dead:
+                raise RuntimeError("time-out of 60000ms while waiting for the simulator")
+    monkeypatch.setattr(T, "MovingCars", Cars)
+    args.moving_cars = 1
+    with pytest.raises(RuntimeError):
+        T.cmd_render(args)
+    assert [r["id"] for r in csv.DictReader((out / "renders.csv").open())] == ["v0"]
+    dead.clear()
+    T.cmd_render(args)                            # resumed: v1 only, v0's row kept
+    assert [r["id"] for r in csv.DictReader((out / "renders.csv").open())] == ["v0", "v1"]

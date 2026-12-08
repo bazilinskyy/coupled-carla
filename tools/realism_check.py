@@ -327,6 +327,7 @@ def cmd_render(args):
     world.apply_settings(st)
     actors, spawned = [], []
     photo = None
+    rows = []       # renders.csv rows, written in `finally`: a run cut short (server time-out) keeps the views it saved
     try:
         world.tick()
         if (cfg["map"] or {}).get("photoreal"):   # Google's 3D tiles over the twin (photoreal.py): one root request
@@ -374,7 +375,6 @@ def cmd_render(args):
         traffic = MovingCars(client, world, cmap, args.moving_cars, args.seed) if args.moving_cars > 0 else None
         if traffic is not None:
             spawned.append(traffic)
-        rows = []
         wide = {}
         for v in todo:
             wide[v["id"]] = R.wide_size(v["width"], v["height"], v["hfov"], args.yaw_margin, args.pitch_margin)
@@ -536,9 +536,10 @@ def cmd_render(args):
             if (k + 1) % 25 == 0:
                 el = time.time() - t_render
                 print(f"{k + 1}/{len(todo)} rendered, {el / (k + 1):.2f} s per view", flush=True)
-        _merge_csv(out / "renders.csv", rows, "id")
         print(f"rendered {len(rows)} views in {time.time() - t0:.0f} s", flush=True)
     finally:
+        if rows:        # before the clean-up, which may fail on a server that stopped answering
+            _merge_csv(out / "renders.csv", rows, "id")
         for a in actors:
             try:
                 if a.is_listening:
