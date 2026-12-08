@@ -1106,6 +1106,24 @@ Round 72 (Dec 2026, 8 places) ranked the gaps this way:
 - Its real version, the lawn master's paving detail (carla-digitaltwins `ue/twin_ground_detail.py`), raised
   EhvCentre by +0.0028 [+0.0005, +0.0053] and DINO similarity on all four twins.
 
+**People in the renders (`render --people`).** Round 72's photos show 2-4 people a view on every place (1-3 % of
+the pixels; TU/e's campus photos fewer, 0.7) and up to 1.4 riders (Kigali), the renders none. With `--people`
+(`realism_score.py render --render-args "... --people"`), each street view gets the pedestrians and cyclists a
+trial would have there (`coupledcarla/stillpeople.py`), never taken from the photo it is compared with:
+- walkers on the crowd's own kerb lines (off the lanes, out of buildings and water) at the crowd's walkers per km of
+  kerb (CROWD's pedestrians per minute of the place, its night rate from 20:00 to 06:00 local time), times the
+  kerb's attraction (shops, food, stations, stops, pedestrian counts) and the place type around the camera
+  (`landuse.py`); in groups of 1-5, 30 % of the groups standing, the others mid-stride along the pavement at the
+  place's walking speed, dressed as the place's people (`walkerlooks.py`);
+- cyclists on the lanes bikes may use at the bike window's bikes per km of road (at least CROWD's bicycles per
+  motor vehicle times the view's moving cars), at the outer edge of a shared lane, riding its way; cycle tracks
+  three times as likely;
+- only inside the field of view, 3-60 m from the camera, standing on the level's own ground; a Poisson draw seeded
+  by the view's id, so every round sees the same people. `--people-scale` scales the expected numbers.
+A person CARLA refuses to spawn (a parked car or a tree in the way) is left out, never the view, and
+`renders.csv` records each view's walkers, cyclists and expected numbers. Off by default until an A/B round shows
+it helps; the top-down tiles never get people. Squares away from any road get no walkers, as in a trial.
+
 ## Public transport
 
 Buses follow the real lines (`coupledcarla/transit.py`), built with the map:

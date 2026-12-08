@@ -375,6 +375,16 @@ def cmd_render(args):
         traffic = MovingCars(client, world, cmap, args.moving_cars, args.seed) if args.moving_cars > 0 else None
         if traffic is not None:
             spawned.append(traffic)
+        people = None       # --people: pedestrians and cyclists as a trial would have them (stillpeople.py)
+        if getattr(args, "people", False):
+            try:
+                from coupledcarla.stillpeople import StillPeople
+                people = StillPeople(client, world, cfg, mdir, geo.net, bbox, args.seed,
+                                     getattr(args, "people_scale", 1.0), log=lambda m: print(m, flush=True))
+                spawned.append(people)
+            except Exception as err:  # noqa: BLE001 - the views without people rather than none
+                print(f"people left out ({type(err).__name__}: {err})", flush=True)
+                people = None
         wide = {}
         for v in todo:
             wide[v["id"]] = R.wide_size(v["width"], v["height"], v["hfov"], args.yaw_margin, args.pitch_margin)
@@ -497,6 +507,10 @@ def cmd_render(args):
             spectator.set_transform(tf)
             if traffic is not None:
                 traffic.place(v["id"], loc, tf.rotation.yaw, wide[v["id"]][2])
+            n_walk = n_bike = 0
+            if people is not None:      # after the cars: the bikes' floor counts them (fails soft: no people)
+                n_walk, n_bike = people.place(v["id"], loc, tf.rotation.yaw, wide[v["id"]][2], v.get("local_time", ""),
+                                              v["lat"], v["lon"], traffic.n if traffic is not None else 0)
             n = max(3, args.first_settle if k == 0 else args.settle)
             for _ in range(n - 2):
                 world.tick()
@@ -532,7 +546,9 @@ def cmd_render(args):
                          "wide_w": w_, "wide_h": h_, "wide_hfov": round(f_, 2), "frame": frame,
                          "sun_alt": round(world.get_weather().sun_altitude_angle, 1),
                          "cloudiness": round(world.get_weather().cloudiness, 1), "ev": "" if ev is None else ev,
-                         "moving_cars": traffic.n if traffic is not None else 0})
+                         "moving_cars": traffic.n if traffic is not None else 0, "walkers": n_walk, "cyclists": n_bike,
+                         "walkers_expected": round(people.last.get("expected_walkers", 0.0), 2) if people else "",
+                         "cyclists_expected": round(people.last.get("expected_bikes", 0.0), 2) if people else ""})
             if (k + 1) % 25 == 0:
                 el = time.time() - t_render
                 print(f"{k + 1}/{len(todo)} rendered, {el / (k + 1):.2f} s per view", flush=True)
@@ -1345,7 +1361,11 @@ def main():
     p.add_argument("--no-scenery", action="store_true")
     p.add_argument("--no-parked", action="store_true")
     p.add_argument("--moving-cars", type=float, default=20.0, help="cars per km of driving lane in view (0: none)")
-    p.add_argument("--seed", type=int, default=1, help="draw of the moving cars")
+    p.add_argument("--seed", type=int, default=1, help="draw of the moving cars and the people")
+    p.add_argument("--people", dest="people", action="store_true", default=False,
+                   help="pedestrians and cyclists in each view, as a trial would have them (coupledcarla/stillpeople.py)")
+    p.add_argument("--no-people", dest="people", action="store_false", help="no pedestrians or cyclists (default)")
+    p.add_argument("--people-scale", type=float, default=1.0, help="times the expected people of each view")
     p.add_argument("--look", default="capture", choices=["capture", "auto"],
                    help="CARLA 0.9.x: capture (look.py: manual exposure from sun and clouds, no blur or flare) or "
                         "auto (CARLA's auto exposure); CARLA 1.0 uses --profile")
