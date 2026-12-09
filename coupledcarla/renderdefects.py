@@ -13,8 +13,10 @@ Each street render (<round>/<place>/renders/<id>.png, its labels <id>_sem.png an
   frame of a semantic camera after the server started (one view per run in every round up to 74).
 * ``under_surface``: renders.csv's ``overhead_m`` (an upward ray from the camera, realism_check render since round
   75) found a surface less than OVERHEAD_MIN_M above the camera: it stands inside a mesh.
-* ``wide_fov``: the render's field of view exceeds WIDE_FOV_DEG; information only (rectilinear stretch and the
-  lower LODs of a very wide camera smear near foliage at the frame's edges: TU/e map_1927560948214900).
+* ``wide_fov``: the render's field of view exceeds WIDE_FOV_DEG; information only. A phone's ultra-wide photo
+  (118-123 degrees, barrel-distorted) is rendered rectilinear and 24 degrees wider for the alignment search, so a
+  crown a few metres from the camera near the frame's edge is stretched 4-13 times into a smear (TU/e
+  map_1927560948214900: two autumn stand-in maples 3 and 9 m to the right, rendered 149 degrees wide).
 
 ``BLOCKING`` flags take a view out of pick pages (tools/realism_pick.py) and are listed by ``realism_score.py
 defects``; ``wide_fov`` is reported but blocks nothing.
