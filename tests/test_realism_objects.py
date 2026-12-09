@@ -313,4 +313,42 @@ def test_wilson_sign_test_and_tally(tmp_path, capsys):
     assert res["city"]["n"] == 0 and res["city"]["same"] == 1
     assert res["all"]["n"] == 9
     P.main(["tally", str(f)])
-    assert "| town | 9 | 7 | 2 | 0 |" in capsys.readouterr().out
+    assert "| town | 9 | 7 | 2 | 0 | 0 |" in capsys.readouterr().out
+
+
+def test_mismatched_views_left_out_and_counted(tmp_path, capsys):
+    import realism_pick as P
+    assert P.mismatched({"pose_suspect": "1"}) == ["pose"]
+    assert P.mismatched({"dino_global": "0.05", "al_miou_coarse": "0.1", "wall_share": "0.9"}) == \
+        ["dino", "layout", "wall"]
+    assert P.mismatched({"dino_global": "0.3", "al_miou_coarse": "0.4", "wall_share": "0.5"}) == []
+    assert P.mismatched({"dino_global": "nan", "pose_suspect": ""}) == [] and P.mismatched(None) == []
+    assert P.mismatched({"wall_share": "0.65"}, max_wall=0.6) == ["wall"]
+    make_round(tmp_path, "rA", "town")
+    make_round(tmp_path, "rB", "town", people_in=(0, 1, 2))
+    cmp = tmp_path / "rounds" / "rB" / "town" / "compare.csv"
+    rows = list(csv.DictReader(cmp.open(newline="")))
+    shown = [r["id"] for r in rows][:5]
+    for r in rows:
+        r["pose_suspect"] = "1" if r["id"] == shown[0] else ""
+    with cmp.open("w", newline="") as fh:
+        wr = csv.DictWriter(fh, fieldnames=list(rows[0]))
+        wr.writeheader()
+        wr.writerows(rows)
+    out = tmp_path / "page"
+    P.main(["page", "rA", "rB", "--places", "town", "--root", str(tmp_path), "--out", str(out), "--exclude", "",
+            "--all"])
+    key = json.loads((out / "key.json").read_text())
+    assert shown[0] not in {it["view"] for it in key["items"]} and key["places"]["town"]["mismatch"] == 1
+    assert "photo doesn't match" in (out / "index.html").read_text()
+    P.main(["page", "rA", "rB", "--places", "town", "--root", str(tmp_path), "--out", str(tmp_path / "keep"),
+            "--exclude", "", "--all", "--keep-mismatch"])
+    assert shown[0] in {it["view"] for it in json.loads((tmp_path / "keep" / "key.json").read_text())["items"]}
+    f = tmp_path / "picks.csv"
+    with f.open("w", newline="") as fh:
+        wr = csv.writer(fh)
+        wr.writerow(["page", "place", "view", "left_round", "right_round", "choice", "picked_round", "time_utc"])
+        wr.writerow(["rA_vs_rB", "town", "v1", "rA", "rB", "right", "rB", "t"])
+        wr.writerow(["rA_vs_rB", "town", "v2", "rA", "rB", "mismatch", "", "t"])
+    res = P.tally(P.read_picks([f]))
+    assert res["town"]["n"] == 1 and res["town"]["mismatch"] == 1

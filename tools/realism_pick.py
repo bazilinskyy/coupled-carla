@@ -11,8 +11,10 @@ more CSVs into the win rate of round B with a 95 % interval.
 The images are cut from the rounds' spots/<id>.jpg (tools/realism_check.py compare): the photo and each round's
 render aligned to it at the photo's framing, the same crop the realism score sees. Views whose two renders are the
 same (no pixel changed by more than a few levels: realism_score.changed_views) tell nothing and are left out unless
---all. Views that are not street views (excluded_views.yaml, photos with no ground and no sky) are left out. Each
-photo's credit (ATTRIBUTION.csv) is shown under it, and the page names the sources and licences.
+--all. Views that are not street views (excluded_views.yaml, photos with no ground and no sky) are left out, and so
+are views whose photo and renders show different scenes (`mismatched`: a suspect pose, low DINO similarity or layout
+overlap, a render that is mostly wall; --keep-mismatch keeps them): a viewer cannot judge those. The page also has a
+"photo doesn't match" button for the ones that slip through; tally counts them apart. Each photo's credit (ATTRIBUTION.csv) is shown under it, and the page names the sources and licences.
 """
 import argparse
 import csv
@@ -31,7 +33,8 @@ EXCLUDE = ROOT / "experiments" / "pilot" / "excluded_views.yaml"
 CREDIT = ("Photos: their authors via Panoramax, KartaView, Wikimedia Commons and Mapillary, under CC BY-SA 4.0, "
           "CC BY 4.0 or the licence named under each photo (per-photo credits in each round's ATTRIBUTION.csv). "
           "Renders: coupled-carla (CARLA digital twins). For internal review only; not for publication.")
-CHOICES = ("left", "right", "same")
+CHOICES = ("left", "right", "same", "mismatch")
+MATCH = {"min_dino": 0.12, "min_miou": 0.25, "max_wall": 0.7}     # mismatched(): thresholds, from round 73's pages
 
 
 def _rows(path):
@@ -39,6 +42,33 @@ def _rows(path):
         return None
     with Path(path).open(newline="") as f:
         return {r["id"]: r for r in csv.DictReader(f)}
+
+
+def _num(v):
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return None
+    return None if math.isnan(x) else x
+
+
+def mismatched(row, min_dino=MATCH["min_dino"], min_miou=MATCH["min_miou"], max_wall=MATCH["max_wall"]):
+    """Why a view's photo and render show different scenes, from its compare.csv row ([] = they match): the pose
+    is suspect, the DINO similarity (dino_global) or the aligned layout overlap (al_miou_coarse) is low, or the
+    render is mostly wall (wall_share). A missing column counts as a match."""
+    if not row:
+        return []
+    why = []
+    if str(row.get("pose_suspect", "")).strip().lower() in ("1", "true", "yes"):
+        why.append("pose")
+    d, m, w = _num(row.get("dino_global")), _num(row.get("al_miou_coarse")), _num(row.get("wall_share"))
+    if d is not None and d < min_dino:
+        why.append("dino")
+    if m is not None and m < min_miou:
+        why.append("layout")
+    if w is not None and w > max_wall:
+        why.append("wall")
+    return why
 
 
 def credit_line(att):
@@ -71,9 +101,10 @@ def sides(n, seed=74):
 
 
 def build_items(a, b, places, root, excluded_fn, only_changed=True, max_per_place=40, seed=74, img_dir=None,
-                width=560):
+                width=560, match=MATCH):
     """The page's items [{place, view, photo, left, right, left_round, right_round, credit, page}] and what was
-    left out per place. img_dir: where the jpgs go (None: no images written, for tests of the selection)."""
+    left out per place. img_dir: where the jpgs go (None: no images written, for tests of the selection).
+    match: mismatched()'s thresholds (None: keep the views whose photo and renders differ)."""
     import realism_check as RC
     import realism_score as RS
     from coupledcarla import realism as R
@@ -86,13 +117,16 @@ def build_items(a, b, places, root, excluded_fn, only_changed=True, max_per_plac
             left_out[place] = "not in both rounds"
             continue
         ex = {i for i in set(ca) | set(cb) if excluded_fn(ca.get(i)) or excluded_fn(cb.get(i))}
+        mis = set() if match is None else {i for i in (set(ca) | set(cb)) - ex
+                                           if mismatched(ca.get(i), **match) or mismatched(cb.get(i), **match)}
+        ex |= mis
         views = {v["id"]: v for v in R.read_views(da / "views.csv")}
         att = _rows(da / "ATTRIBUTION.csv") or {}
         both = sorted(i for i in set(ca) & set(cb) if i not in ex and i in views
                       and (da / "spots" / f"{i}.jpg").exists() and (db / "spots" / f"{i}.jpg").exists())
         changed = RS.changed_views(da, db, both, views) if only_changed else None
         ids = pick_views(both, both, set(), changed, max_per_place, seed)
-        left_out[place] = {"views": len(both), "excluded": len(ex), "shown": len(ids),
+        left_out[place] = {"views": len(both), "excluded": len(ex - mis), "mismatch": len(mis), "shown": len(ids),
                            "unchanged": (len(both) - len(changed)) if changed is not None else 0}
         for i, a_left in zip(ids, sides(len(ids), seed + len(items))):
             v = views[i]
@@ -126,16 +160,18 @@ header{padding:10px 16px;background:#fff;border-bottom:1px solid #ddd;display:fl
 header h1{font-size:17px;margin:0;font-weight:600}
 #progress{color:#555}
 main{padding:12px 16px}
-.row{display:flex;gap:12px;justify-content:center;align-items:flex-start;flex-wrap:wrap}
-figure{margin:0;display:flex;flex-direction:column;align-items:center;max-width:32vw}
-figure img{max-width:32vw;max-height:72vh;border:3px solid transparent;border-radius:4px}
+.row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+figure{margin:0}
+figure img{display:block;width:100%;height:auto;border:3px solid transparent;border-radius:4px}
 figure.pick img{cursor:pointer}
 figure.pick img:hover{border-color:#7aa7d9}
 figure.chosen img{border-color:#2c7a2c}
 figcaption{font-size:13px;color:#444;margin-top:4px;text-align:center}
-.photo figcaption{font-size:11px;color:#666;max-width:30vw}
-.bar{display:flex;gap:10px;justify-content:center;margin:14px 0}
-button{font-size:14px;padding:6px 14px;border-radius:5px;border:1px solid #aaa;background:#fff;cursor:pointer}
+.photo figcaption{font-size:11px;color:#666;overflow-wrap:anywhere}
+.bar{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:14px 0}
+button{font-size:15px;min-height:44px;padding:6px 14px;border-radius:5px;border:1px solid #aaa;background:#fff;cursor:pointer}
+button.on{background:#2c5d8f;color:#fff}
+@media(max-width:700px){.row{grid-template-columns:1fr 1fr}.photo{grid-column:1/-1}}
 button.primary{background:#2c5d8f;color:#fff;border-color:#2c5d8f}
 footer{font-size:12px;color:#555;padding:10px 16px 24px;border-top:1px solid #ddd;background:#fff}
 .help{font-size:13px;color:#555;text-align:center}
@@ -145,13 +181,15 @@ footer{font-size:12px;color:#555;padding:10px 16px 24px;border-top:1px solid #dd
 <main>
 <p class="help">The photo on the left is real. Click the render (middle or right) that looks more like a real photo
 of a street: light, materials, people, cars, trees, clutter; whether it matches the photo's exact layout matters
-less. Keys: <b>1</b> middle, <b>2</b> right, <b>0</b> can't tell, <b>&larr;/&rarr;</b> back/next.</p>
+less. If the photo shows another scene than the renders, click "photo doesn't match". Keys: <b>1</b> middle,
+<b>2</b> right, <b>0</b> can't tell, <b>9</b> photo doesn't match, <b>&larr;/&rarr;</b> back/next.</p>
 <div class="row">
 <figure class="photo"><img id="photo" alt="real photo"><figcaption id="credit"></figcaption></figure>
 <figure class="pick" id="fl"><img id="left" alt="render 1" onclick="choose('left')"><figcaption>render 1</figcaption></figure>
 <figure class="pick" id="fr"><img id="right" alt="render 2" onclick="choose('right')"><figcaption>render 2</figcaption></figure>
 </div>
-<div class="bar"><button onclick="go(-1)">&larr; back</button><button onclick="choose('same')">can't tell</button>
+<div class="bar"><button onclick="go(-1)">&larr; back</button><button id="bs" onclick="choose('same')">can't tell</button>
+<button id="bm" onclick="choose('mismatch')">photo doesn't match</button>
 <button onclick="go(1)">next &rarr;</button></div>
 </main>
 <footer>__CREDIT__<br>Page __PAGEID__, __N__ views. Your choices are kept in this browser only until you download
@@ -176,6 +214,8 @@ function show(){
   const ch = state.choices[it.place + "/" + it.view];
   document.getElementById("fl").classList.toggle("chosen", !!ch && ch.choice === "left");
   document.getElementById("fr").classList.toggle("chosen", !!ch && ch.choice === "right");
+  document.getElementById("bs").classList.toggle("on", !!ch && ch.choice === "same");
+  document.getElementById("bm").classList.toggle("on", !!ch && ch.choice === "mismatch");
   document.getElementById("progress").textContent = "view " + (k + 1) + " of " + ITEMS.length + ", " +
     Object.keys(state.choices).length + " answered";
 }
@@ -199,7 +239,7 @@ function download(){
 }
 document.addEventListener("keydown", e => {
   if (e.key === "1") choose("left"); else if (e.key === "2") choose("right"); else if (e.key === "0") choose("same");
-  else if (e.key === "ArrowLeft") go(-1); else if (e.key === "ArrowRight") go(1);
+  else if (e.key === "9") choose("mismatch"); else if (e.key === "ArrowLeft") go(-1); else if (e.key === "ArrowRight") go(1);
 });
 show();
 </script></body></html>
@@ -220,7 +260,10 @@ def cmd_page(args):
     page_id = args.page_id or f"{args.a}_vs_{args.b}"
     items, left_out = build_items(args.a, args.b, args.places.split(","), args.root,
                                   lambda r: bool(r) and bool(RC.not_street(r, listed)), not args.all,
-                                  args.max_per_place, args.seed, out / "img", args.width)
+                                  args.max_per_place, args.seed, out / "img", args.width,
+                                  None if args.keep_mismatch else {"min_dino": args.min_dino,
+                                                                   "min_miou": args.min_miou,
+                                                                   "max_wall": args.max_wall})
     (out / "index.html").write_text(page_html(items, page_id, f"{args.a} vs {args.b}"))
     (out / "key.json").write_text(json.dumps({"page": page_id, "a": args.a, "b": args.b, "places": left_out,
                                               "items": items}, indent=1))
@@ -261,8 +304,8 @@ def read_picks(paths):
 
 
 def tally(rows, b=None):
-    """{place: {n, b_wins, a_wins, same, rate, ci95, p}} and "all": round B's win rate over the decided views
-    ("can't tell" left out), with its Wilson interval and a sign test. b: round B's name (default: from the page
+    """{place: {n, b_wins, a_wins, same, mismatch, rate, ci95, p}} and "all": round B's win rate over the decided
+    views ("can't tell" and "photo doesn't match" left out), with its Wilson interval and a sign test. b: round B's name (default: from the page
     id "A_vs_B")."""
     out = {}
     for key in sorted({r["place"] for r in rows}) + ["all"]:
@@ -271,10 +314,11 @@ def tally(rows, b=None):
             continue
         bb = b or sel[0]["page"].split("_vs_")[-1]
         same = sum(1 for r in sel if r["choice"] == "same")
+        mis = sum(1 for r in sel if r["choice"] == "mismatch")
         dec = [r for r in sel if r["choice"] in ("left", "right")]
         wins = sum(1 for r in dec if r["picked_round"] == bb)
         p, lo, hi = wilson(wins, len(dec))
-        out[key] = {"n": len(dec), "b": bb, "b_wins": wins, "a_wins": len(dec) - wins, "same": same, "rate": p,
+        out[key] = {"n": len(dec), "b": bb, "b_wins": wins, "a_wins": len(dec) - wins, "same": same, "mismatch": mis, "rate": p,
                     "ci95": [lo, hi], "p": sign_test(wins, len(dec))}
     return out
 
@@ -282,12 +326,13 @@ def tally(rows, b=None):
 def cmd_tally(args):
     rows = read_picks(args.csv)
     res = tally(rows, args.b)
-    print("| place | decided | B wins | A wins | can't tell | B win rate [95 % Wilson] | sign test p |")
-    print("|---|---|---|---|---|---|---|")
+    print("| place | decided | B wins | A wins | can't tell | photo doesn't match | B win rate [95 % Wilson] "
+          "| sign test p |")
+    print("|---|---|---|---|---|---|---|---|")
     for k, s in res.items():
         rate = "n/a" if s["rate"] is None else f"{s['rate']:.2f} [{s['ci95'][0]:.2f}, {s['ci95'][1]:.2f}]"
         pv = "n/a" if s["p"] is None else f"{s['p']:.3f}"
-        print(f"| {k} | {s['n']} | {s['b_wins']} | {s['a_wins']} | {s['same']} | {rate} | {pv} |")
+        print(f"| {k} | {s['n']} | {s['b_wins']} | {s['a_wins']} | {s['same']} | {s['mismatch']} | {rate} | {pv} |")
     if res:
         print(f"\nB = {next(iter(res.values()))['b']}")
 
@@ -307,6 +352,10 @@ def main(argv=None):
     p.add_argument("--seed", type=int, default=74)
     p.add_argument("--width", type=int, default=560, help="images at most this wide (px)")
     p.add_argument("--all", action="store_true", help="also the views whose two renders are the same")
+    p.add_argument("--keep-mismatch", action="store_true", help="also the views whose photo and renders differ")
+    p.add_argument("--min-dino", type=float, default=MATCH["min_dino"], help="photo-render DINO similarity floor")
+    p.add_argument("--min-miou", type=float, default=MATCH["min_miou"], help="aligned layout overlap floor")
+    p.add_argument("--max-wall", type=float, default=MATCH["max_wall"], help="render wall share ceiling")
     p = sub.add_parser("tally", help="win rate of round B from the downloaded CSVs")
     p.add_argument("csv", nargs="+")
     p.add_argument("--b", default=None, help="round B (default: from the page id A_vs_B)")
