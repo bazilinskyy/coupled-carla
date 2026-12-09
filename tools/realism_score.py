@@ -887,6 +887,10 @@ def cmd_score(args):
             if not (out / sub).exists():
                 continue
             if sub in street_sets:
+                if all(v.get("source") == "twin" for v in R.read_views(out / sub / "views.csv")):
+                    score[sub] = {"views_without_photo": len(R.read_views(out / sub / "views.csv"))}
+                    print(f"{p['name']}: {sub} (street level): no view with a photo (pick pages only)", flush=True)
+                    continue
                 al = None
                 if align is not None and (align.parent / sub / "compare.csv").exists():
                     al = align.parent / sub / "compare.csv"

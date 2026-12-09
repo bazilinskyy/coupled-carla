@@ -247,7 +247,8 @@ def test_pick_page_on_a_street_set(tmp_path):
     assert "street views" in (out / "index.html").read_text()
 
 
-def test_score_scores_a_street_set_beside_the_street_views(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("photos", [True, False])
+def test_score_scores_a_street_set_beside_the_street_views(tmp_path, monkeypatch, capsys, photos):
     import realism_check as RC
     import realism_score as RS
     pilot = tmp_path / "pilot.yaml"
@@ -261,7 +262,9 @@ def test_score_scores_a_street_set_beside_the_street_views(tmp_path, monkeypatch
     out = root / "rounds" / "r1" / "town"
     for d, xs, kind in ((out, [0.3, 0.32, 0.34], "phone"), (out / "street", [0.36, 0.4, 0.44], "phone"),
                         (out / "top150", [0.1], "topdown")):
-        R.write_views(d / "views.csv", [dict(view(f"v{k}", str(k), 1, 1, 0), kind=kind) for k in range(len(xs))])
+        src = "twin" if d == out / "street" and not photos else "mapillary"      # twin: a pose without a photo
+        R.write_views(d / "views.csv", [dict(view(f"v{k}", str(k), 1, 1, 0), kind=kind, source=src)
+                                        for k in range(len(xs))])
         with (d / "compare.csv").open("w", newline="") as f:
             wr = csv.DictWriter(f, ["id", "spot_score", "excluded"])
             wr.writeheader()
@@ -278,6 +281,9 @@ def test_score_scores_a_street_set_beside_the_street_views(tmp_path, monkeypatch
                                        align_from=None, top_sets="top,top150,street", model="m", random_pairs=True))
     s = json.loads((out / "score.json").read_text())
     assert s["street_index"]["spot_score"] == pytest.approx(0.1)
+    if not photos:
+        assert s["street"] == {"views_without_photo": 3} and "pick pages only" in capsys.readouterr().out
+        return
     assert s["street"]["street_index"]["spot_score"] == pytest.approx(0.5)      # (0.4 - 0.3) / 0.2
     assert s["street"]["street"]["n"] == 3 and tops == ["top", "top150"]
     assert json.loads((out / "street" / "run.json").read_text())["photos"] == "/scorer/photos"
