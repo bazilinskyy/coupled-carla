@@ -72,3 +72,57 @@ def test_facade_detail_only_on_buildings_with_its_mean_kept():
     sem2[60:] = 11
     out2, share2 = W.add_facade(rgb, sem2, 90.0, 0.0, 1.6)
     assert share2 == 0.0 and (out2 == 120).all()
+
+
+def test_toe_curve_lifts_the_black_only_and_meets_the_identity_at_the_knee():
+    y = np.arange(256, dtype=np.float32)
+    c = W.toe_curve(y, 12, 64)
+    assert c[0] == 12 and np.all(c[64:] == y[64:])
+    assert np.all(np.diff(c) > 0)                                   # monotone: no tone reversed
+    assert abs((c[64] - c[63]) - 1.0) < 0.02                         # same slope as the identity at the knee
+    assert np.all(c >= y) and W.toe_curve(y, 0, 64).tolist() == y.tolist()
+
+
+def test_lift_shadows_keeps_the_colour_and_the_bright_parts():
+    rng = np.random.default_rng(3)
+    rgb = rng.integers(0, 256, (40, 40, 3)).astype(np.uint8)
+    rgb[:20] = rng.integers(0, 30, (20, 40, 3)).astype(np.uint8)      # a dark canyon at the top
+    out = W.lift_shadows(rgb, 16, 64)
+    y0, y1 = W.to_ycc(rgb)[..., 0], W.to_ycc(out)[..., 0]
+    bright = y0 > 70
+    assert np.abs(out[bright].astype(int) - rgb[bright]).max() <= 1
+    assert (y1[:20] - y0[:20]).mean() > 8
+    c0, c1 = W.to_ycc(rgb)[..., 1:], W.to_ycc(out)[..., 1:]
+    # chroma kept where nothing clipped (a dark saturated pixel can clip one channel at 0 before the lift)
+    ok = (rgb.min(-1) > 3) & (out.max(-1) < 252)
+    assert np.abs(c1[ok] - c0[ok]).max() <= 1.5
+    assert W.lift_shadows(rgb, 0, 64) is not None and np.array_equal(W.lift_shadows(rgb, 0, 64), rgb)
+
+
+def test_fit_lift_matches_the_photos_near_black_share_and_never_darkens():
+    rng = np.random.default_rng(4)
+    dark = rng.integers(0, 120, (60, 60, 3)).astype(np.uint8)          # renders: many near-black pixels
+    photo = np.clip(dark.astype(int) + 12, 0, 255).astype(np.uint8)    # photos: fewer
+    sr, sp = W.Stats().add(dark), W.Stats().add(photo)
+    assert W.near_black_share(sr) > W.near_black_share(sp)
+    lift = W.fit_lift(sr, sp, 64)
+    assert 0 < lift <= 32
+    assert abs(W.near_black_share(sr, lift, 64) - W.near_black_share(sp)) < 0.01
+    assert W.fit_lift(sp, sr, 64) == 0.0                                 # renders lighter than photos: no change
+    black = W.Stats().add(np.zeros((10, 10, 3), np.uint8))
+    assert W.fit_lift(black, sp, 64, max_lift=10) == 10                 # capped
+
+
+def test_shadow_gain_keeps_black_opens_the_darks_and_fits():
+    y = np.arange(256, dtype=np.float32)
+    c = W.toe_curve(y, 1.0, 64, "gain")
+    assert c[0] == 0 and np.all(c[64:] == y[64:]) and np.all(np.diff(c) > 0)
+    assert c[10] - c[5] > 1.5 * (y[10] - y[5])                      # the darks' contrast grows
+    assert abs((c[64] - c[63]) - 1.0) < 0.05
+    assert np.all(np.diff(W.toe_curve(y, W.max_strength(64, "gain"), 64, "gain")) > 0)
+    rng = np.random.default_rng(5)
+    dark = rng.integers(3, 120, (60, 60, 3)).astype(np.uint8)
+    photo = np.clip(dark.astype(int) * 1.6, 0, 255).astype(np.uint8)
+    sr, sp = W.Stats().add(dark), W.Stats().add(photo)
+    g = W.fit_lift(sr, sp, 64, shape="gain")
+    assert 0 < g <= 2.5 and W.near_black_share(sr, g, 64, "gain") <= W.near_black_share(sp) + 0.01

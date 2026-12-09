@@ -10,12 +10,18 @@
     # an A/B pair of rounds: B keeps A's alignment, then the same views compared with a bootstrap interval
     python tools/realism_score.py score r1 --align-from r0
     python tools/realism_score.py compare r0 r1 [--places a,b]
+    # each place's own random photo pairs (made by score when missing; the zero of its index)
+    python tools/realism_score.py random-pairs [--places a,b] [--round r0]
 
 Street level is tools/realism_check.py on the frozen views (realism index: 0 = like a photo of a random place in the
-box, 1 = like a second real photo of the same street; docs/street_photos.md). From above, a 200 m square rendered
-straight down from 600 m is compared with the open aerial photo of the same square (coupledcarla/aerial.py):
-vegetation cover IoU, colour histogram, DINOv2 similarity; its baselines are the aerial photo of another tile in
-the box ("random") and, in the Netherlands, an earlier year's photo of the same tile ("same").
+box, 1 = like a second real photo of the same street; docs/street_photos.md). A place without enough panorama pairs
+of its own takes Eindhoven's scale with its zero moved by the place's own random photo pairs against Eindhoven's
+(place_scale: some places' photos are harder to match); score.json and the table give that index, the one on
+Eindhoven's unmoved scale as reported before round 73, and both for the mean view next to the median. From above, a
+200 m square rendered straight down from 600 m is compared with the open aerial photo of the same square
+(coupledcarla/aerial.py): vegetation cover IoU, colour histogram, DINOv2 similarity; its baselines are the aerial
+photo of another tile in the box ("random") and, in the Netherlands, an earlier year's photo of the same tile
+("same").
 Places, roles (train / held_out) and counts: experiments/pilot/realism_pilot.yaml. Outputs under --root
 (default logs/pilot): frozen/<place>/ and rounds/<round>/<place>/; table.md per round.
 
@@ -56,6 +62,11 @@ TOP_KEYS = ("veg_iou", "dino_patch", "dino_global", "colour_hist_sim", "bld_iou"
             "green_excess_render", "green_excess_photo")
 CAM_H = 600.0
 MIN_PAIRS = 30          # a place's own real-vs-real scale needs this many neighbour and random pairs
+MIN_RANDOM = 30         # a place's own random photo pairs (place_random_pairs) needed to set its index's zero
+RANDOM_PER_VIEW = 3     # random partners per photo
+SHIFT_KEYS = ("al_miou_coarse", "boundary_f", "dino_patch", "dino_global", "spot_score")
+INDEX_KEYS = ("al_miou_coarse", "al_pix_acc_coarse", "al_miou", "al_layout_tv", "al_skyline_mae_deg",
+              "colour_hist_sim", "boundary_f", "dino_global", "dino_patch", "spot_score")
 
 
 def load(path=PILOT):
@@ -201,6 +212,26 @@ def _round_dir(args, rnd, name):
     return Path(args.root) / "rounds" / rnd / name
 
 
+PEOPLE_FLAGS = ("--people", "--no-people")
+
+
+def street_only(extra):
+    """The render options without the people's (--people, --no-people, --people-scale X, --bike-scale X): the
+    top-down tiles stay without pedestrians and cyclists, whatever the street views get."""
+    out, skip = [], False
+    for a in extra:
+        if skip:
+            skip = False
+            continue
+        if a in PEOPLE_FLAGS or a.startswith(("--people-scale=", "--bike-scale=")):
+            continue
+        if a in ("--people-scale", "--bike-scale"):
+            skip = True
+            continue
+        out.append(a)
+    return out
+
+
 def cmd_render(args):
     cfg = load(args.pilot)
     for p in places(cfg, args.places):
@@ -228,13 +259,14 @@ def cmd_render(args):
                 R.write_views(f, vs)
                 print(f"{p['name']}: {len(vs)} views in the twin's box ({f.parent.name})", flush=True)
         print(f"== {p['name']}: street views", flush=True)
-        runs = [(out, ["--budget-min", str(args.budget_min)])] + \
-            [(out / t, ["--yaw-margin", "0", "--pitch-margin", "0", "--weather", "ClearNoon", "--moving-cars", "0",
-                        "--first-settle", "80", "--settle", "20"]) for t in ["top"] + extra_sets]
+        top = ["--yaw-margin", "0", "--pitch-margin", "0", "--weather", "ClearNoon", "--moving-cars", "0",
+               "--first-settle", "80", "--settle", "20", "--no-people"]
+        runs = [(out, ["--budget-min", str(args.budget_min)] + args.extra)] + \
+            [(out / t, top + street_only(args.extra)) for t in ["top"] + extra_sets]
         for k, (o, opts) in enumerate(runs):
             if k:
                 print(f"== {p['name']}: top-down {'tiles' if o.name == 'top' else 'set ' + o.name}", flush=True)
-            rc = subprocess.run(CHECK + ["render", exp, "--out", str(o), "--port", str(args.port)] + opts + args.extra,
+            rc = subprocess.run(CHECK + ["render", exp, "--out", str(o), "--port", str(args.port)] + opts,
                                 check=False).returncode
             if rc == SERVER_LOST:
                 # the server stopped answering: the other sets would each wait for its time-out (r73k EhvCentre:
@@ -343,9 +375,197 @@ def _top_scores(p, fz, out, perc, sub="top"):
     return summ
 
 
+# ---------------------------------------------------------------- the place's own scale (random photo pairs)
+
+def photo_at_view(v, fz, labels):
+    """(rgb, groups) of a frozen view's real photo at the view's size and stated pose: a pinhole photo scaled, a
+    panorama cut at the view's heading and pitch (its labels cut the same way)."""
+    import realism_check as RC
+    from PIL import Image
+    w, h, hfov = int(v["width"]), int(v["height"]), float(v["hfov"])
+    spec = RC.real_spec(v, fz, labels)
+    if spec[0] == "pano":
+        _, prgb, pl, src_yaw = spec
+        p0 = float(v.get("pitch") or 0.0)
+        g = R.reproject(R.groups_of(pl), "equirect", w, h, hfov, pitch=p0, src_yaw=src_yaw, nearest=True)
+        return R.reproject(prgb, "equirect", w, h, hfov, pitch=p0, src_yaw=src_yaw), g
+    _, rgb, lab = spec
+    g = R.groups_of(lab)
+    if g.shape[:2] != (h, w):
+        g = np.asarray(Image.fromarray(g).resize((w, h), Image.NEAREST))
+    if rgb.shape[:2] != (h, w):
+        rgb = np.asarray(Image.fromarray(rgb).resize((w, h), Image.BILINEAR))
+    return rgb, g
+
+
+def street_photo(g, vid, listed=None):
+    """Why a photo (its groups at the stated pose) is not a street view, or "" (realism_check.not_street's rule)."""
+    import realism_check as RC
+    if listed and str(vid) in listed:
+        return listed[str(vid)]
+    fr = R.fractions(g)
+    return RC.not_street({"id": vid, "nom_real_road": fr["road"], "nom_real_sidewalk": fr["sidewalk"],
+                          "nom_real_sky": fr["sky"]})
+
+
+def pair_metrics(a, b, hfov, perc=None):
+    """The spot score's parts for photo a against photo b (each (rgb, groups); b scaled to a's size), with no
+    alignment: what two photos of different places in the same box score."""
+    from PIL import Image
+    from coupledcarla import streetphotos as SP
+    (ra, ga), (rb, gb) = a, b
+    h, w = ga.shape[:2]
+    if gb.shape[:2] != (h, w):
+        gb = np.asarray(Image.fromarray(gb).resize((w, h), Image.NEAREST))
+        rb = np.asarray(Image.fromarray(rb).resize((w, h), Image.BILINEAR))
+    m = {"al_miou_coarse": R.compare_labels(ga, gb, hfov)["miou_coarse"],
+         "boundary_f": SP.boundary_f(R.COARSE[ga], R.COARSE[gb])}
+    if perc is not None:
+        m.update({k: v for k, v in perc(ra, rb).items() if k in ("dino_patch", "dino_global")})
+    m["spot_score"] = SP.spot_score(m)
+    return m
+
+
+def random_pairs(photos, metric, per=RANDOM_PER_VIEW, seed=1):
+    """photos: [(id, photo)] of one place's street views; each against `per` others drawn at random (fixed seed).
+    metric(a, b) -> dict. Returns the rows (id, other, metrics)."""
+    rng = random.Random(seed)
+    rows = []
+    for k, (vid, ph) in enumerate(photos):
+        others = [i for i in range(len(photos)) if i != k]
+        for j in rng.sample(others, min(per, len(others))):
+            rows.append({"id": vid, "other": photos[j][0], **metric(ph, photos[j][1])})
+    return rows
+
+
+def summarise_pairs(rows):
+    """{n, mean: {key: mean}, median: {key: median}} over the rows (NaN left out per key)."""
+    out = {"n": len(rows), "mean": {}, "median": {}}
+    for k in SHIFT_KEYS:
+        xs = [_f(r.get(k)) for r in rows]
+        xs = [x for x in xs if x is not None]
+        if xs:
+            out["mean"][k] = round(float(np.mean(xs)), 4)
+            out["median"][k] = round(float(np.median(xs)), 4)
+    return out
+
+
+def pairs_file(fz, ids):
+    """frozen/<place>/random_pairs_<n>_<hash>.json: the random photo pairs of one set of the place's views (all its
+    frozen views, or the ones a round of its twin rendered: the twin's box can be smaller)."""
+    import hashlib
+    ids = sorted(str(i) for i in ids)
+    return Path(fz) / f"random_pairs_{len(ids)}_{hashlib.sha1(','.join(ids).encode()).hexdigest()[:8]}.json"
+
+
+def place_random_pairs(p, root, perc, labels_model, device=None, listed=None, again=False, views_csv=None):
+    """The place's own random photo pairs: each of its street photos against RANDOM_PER_VIEW others drawn at random,
+    no alignment (views_csv: the views of a round, else all the place's frozen views). Needs no panoramas, so every
+    place has them. Cached in the frozen folder (pairs_file; the photo labels come from the scorer's cache); made
+    again with again=True."""
+    import realism_check as RC
+    fz = Path(root) / "frozen" / p["name"]
+    src = Path(views_csv) if views_csv else fz / "views.csv"
+    if not src.exists():
+        return None
+    views = R.read_views(src)
+    dest = pairs_file(fz, [v["id"] for v in views])
+    if dest.exists() and not again:
+        return json.loads(dest.read_text())
+    labels = RC.Labels(fz, labels_model, device)
+    photos, skipped = [], {}
+    for v in views:
+        try:
+            ph = photo_at_view(v, fz, labels)
+        except Exception as err:  # noqa: BLE001 - a photo that cannot be had is left out
+            skipped[v["id"]] = f"no photo ({err})"
+            continue
+        why = street_photo(ph[1], v["id"], listed)
+        if why:
+            skipped[v["id"]] = why
+            continue
+        photos.append((v["id"], ph, float(v["hfov"])))
+    rows = random_pairs([(i, (ph, hf)) for i, ph, hf in photos],
+                        lambda a, b: pair_metrics(a[0], b[0], a[1], perc))
+    res = {"place": p["name"], "views": len(photos), "per_view": RANDOM_PER_VIEW, "skipped": skipped,
+           "views_from": str(src),
+           "method": "each street photo against random others of the same place, scaled to its size, no alignment; "
+                     "coarse IoU, boundary F, DINOv2 patch (and global) similarity; spot = their mean",
+           **summarise_pairs(rows)}
+    dest.write_text(json.dumps(res, indent=1))
+    with dest.with_suffix(".csv").open("w", newline="") as f:
+        keys = list(dict.fromkeys(k for r in rows for k in r))
+        wr = csv.DictWriter(f, fieldnames=keys)
+        wr.writeheader()
+        wr.writerows([{k: (round(x, 4) if isinstance(x, float) else x) for k, x in r.items()} for r in rows])
+    return res
+
+
+def place_scale(rr, own_panos, own_random=None, ref_random=None, ref="ehv_centre"):
+    """The real-vs-real scale of a place's index: (scale, about).
+
+    - Its own panorama pairs (own_panos: at least MIN_PAIRS neighbour and random pairs): rr as it is.
+    - Else rr is the reference place's scale. With MIN_RANDOM random photo pairs of its own and of the reference
+      place (place_random_pairs, same method), the zero moves by the difference of their mean (place - reference)
+      for the parts the pairs measure, and so does the same-street end: the reference's span is kept, as there are
+      too few neighbour pairs here to measure one. The reference place itself is unchanged.
+    - Else the reference's scale unchanged (as before round 73)."""
+    if own_panos:
+        return rr, {"kind": "own panoramas"}
+    ok = all(x and x.get("n", 0) >= MIN_RANDOM and x.get("mean") for x in (own_random, ref_random))
+    if not ok or not rr or "random" not in rr:
+        return rr, {"kind": f"{ref} (too few random photo pairs of its own)" if not ok else ref}
+    shift = {k: own_random["mean"][k] - ref_random["mean"][k] for k in SHIFT_KEYS
+             if k in own_random["mean"] and k in ref_random["mean"]}
+    out = json.loads(json.dumps(rr))
+    for kind in ("random", "neighbour", "same"):
+        for k, d in shift.items():
+            if kind in out and out[kind].get(k) is not None:
+                out[kind][k] = out[kind][k] + d
+    return out, {"kind": f"own random photo pairs, {ref}'s same-street span", "ref": ref,
+                 "shift": {k: round(v, 4) for k, v in shift.items()},
+                 "random_pairs": {"own": own_random["n"], "ref": ref_random["n"],
+                                  "own_spot": own_random["mean"].get("spot_score"),
+                                  "ref_spot": ref_random["mean"].get("spot_score")}}
+
+
+def kept_means(out, summ):
+    """Means over the kept views (compare.csv minus the excluded ones) of the index's measures."""
+    rows = _rows(out / "compare.csv") or {}
+    ex = set((summ or {}).get("excluded", {}))
+    kept = [r for i, r in rows.items() if i not in ex and not r.get("excluded")]
+    res = {"n": len(kept)}
+    for k in INDEX_KEYS:
+        xs = [_f(r.get(k)) for r in kept]
+        xs = [x for x in xs if x is not None]
+        if xs:
+            res[k] = round(float(np.mean(xs)), 4)
+    return res
+
+
+def cmd_random_pairs(args):
+    """Each place's own random photo pairs (place_random_pairs: all its frozen views, or --round's), the zero of its
+    index (place_scale)."""
+    import realism_check as RC
+    from coupledcarla.streetphotos import Perceptual
+    cfg = load(args.pilot)
+    listed = RC.load_exclusions(args.exclude)
+    perc = Perceptual(args.dino_model, args.device)
+    for p in places(cfg, args.places):
+        vc = _round_dir(args, args.round, p["name"]) / "views.csv" if args.round else None
+        if vc is not None and not vc.exists():
+            continue
+        res = place_random_pairs(p, args.root, perc, args.model, args.device, listed, again=args.again, views_csv=vc)
+        if res:
+            print(f"{p['name']}: {res['n']} random photo pairs over {res['views']} street photos; mean "
+                  + ", ".join(f"{k} {v:.3f}" for k, v in res["mean"].items()), flush=True)
+
+
 def cmd_score(args):
+    import realism_check as RC
     cfg = load(args.pilot)
     ref_pairs = Path(args.root) / "frozen" / args.pairs_ref / "pairs_scale.json"
+    listed = RC.load_exclusions(str(EXCLUDE))
     perc = None
     if args.perceptual:
         from coupledcarla.streetphotos import Perceptual
@@ -384,8 +604,28 @@ def cmd_score(args):
         if (out / "summary.json").exists():
             s = json.loads((out / "summary.json").read_text())
             allv = s["views"]["all"]
+            means = kept_means(out, s)
             score["street"] = {k: allv.get(k) for k in ("n",) + STREET_KEYS}
-            score["street_index"] = s.get("realism_index", {})
+            score["street"]["spot_score_mean"] = means.get("spot_score")
+            score["street_mean"] = means
+            rr = s.get("real_vs_real")
+            own_r = ref_r = None
+            if not own_ok and rr:
+                own_r, ref_r = (_random_base(p, args, perc, listed, out / "views.csv"),
+                                _random_base({"name": args.pairs_ref}, args, perc, listed))
+            scale, about = place_scale(rr, own_ok, own_r, None if p["name"] == args.pairs_ref else ref_r,
+                                       args.pairs_ref)
+            if p["name"] == args.pairs_ref and not own_ok:
+                about = {"kind": args.pairs_ref}
+            # the headline index on the place's own scale; the one on the reference scale as reported before (round
+            # 73), so earlier rounds stay comparable; both also for the mean view
+            score["street_index"] = RC.realism_index(allv, scale) if scale else s.get("realism_index", {})
+            score["street_index_ref"] = s.get("realism_index", {})
+            score["street_index_mean"] = RC.realism_index(means, scale) if scale else {}
+            score["street_index_ref_mean"] = RC.realism_index(means, rr) if rr else {}
+            score["scale"] = about
+            if scale is not rr and scale:
+                (out / "pairs_place.json").write_text(json.dumps(scale, indent=1))
             score["map_score"] = s["map"]["score"]
             score["differences"] = dict(list(s["map"].get("differences", {}).items())[:8])
             score["pairs_scale"] = "own" if own_ok else args.pairs_ref
@@ -394,8 +634,32 @@ def cmd_score(args):
             if (out / sub).exists():
                 score[sub] = _top_scores(p, fz, out, perc, sub)
         (out / "score.json").write_text(json.dumps(score, indent=1))
-        print(f"{p['name']}: street index {score.get('street_index', {}).get('spot_score')}, top veg IoU "
+        si, sr = score.get("street_index", {}), score.get("street_index_ref", {})
+        print(f"{p['name']}: street index {si.get('spot_score')} (mean view "
+              f"{score.get('street_index_mean', {}).get('spot_score')}; on {args.pairs_ref}'s scale "
+              f"{sr.get('spot_score')}; scale: {score.get('scale', {}).get('kind')}), top veg IoU "
               f"{score['top'].get('render_veg_iou')} (random {score['top'].get('random_veg_iou')})", flush=True)
+
+
+def _random_base(p, args, perc, listed, views_csv=None):
+    """A place's random photo pairs (place_random_pairs) over views_csv (default: all its frozen views): from the
+    cache, else made now when DINOv2 is on (without it the pairs would lack a part of the spot score). None when
+    there are none."""
+    fz = Path(args.root) / "frozen" / p["name"]
+    src = Path(views_csv) if views_csv else fz / "views.csv"
+    if not src.exists():
+        return None
+    with src.open(newline="") as fh:
+        f = pairs_file(fz, [r["id"] for r in csv.DictReader(fh)])
+    if f.exists():
+        return json.loads(f.read_text())
+    if perc is None or not getattr(args, "random_pairs", True):
+        return None
+    try:
+        return place_random_pairs(p, args.root, perc, args.model, args.device, listed, views_csv=src)
+    except Exception as err:  # noqa: BLE001 - without them the reference scale is used, as before
+        print(f"{p['name']}: no random photo pairs ({err})", flush=True)
+        return None
 
 
 COMPARE_KEYS = ("al_miou_coarse", "al_layout_tv", "dino_patch", "dino_global", "al_skyline_mae_deg", "colour_hist_sim",
@@ -508,24 +772,38 @@ def _fmt(x, nd=2):
     return "–" if x is None else f"{x:.{nd}f}" if isinstance(x, (int, float)) else str(x)
 
 
+def _indices(s):
+    """(index on the place's own scale, index on the reference scale, index of the mean view) of a score.json. A
+    score.json from before round 73 has only the reference one (its street_index): the others are unknown until the
+    round is scored again (score ROUND, no --again: the comparison is kept)."""
+    if "street_index_ref" in s:
+        return s.get("street_index") or {}, s.get("street_index_ref") or {}, s.get("street_index_mean") or {}
+    return {}, s.get("street_index") or {}, {}
+
+
 def table_md(root, rounds, cfg):
     lines = []
-    cols = ["place", "role", "views", "street index", "IoU idx", "edges idx", "DINO patch idx", "skyline °",
-            "map score", "top tiles", "veg IoU (random, same)", "top DINO patch (random)", "top colour (random)",
-            "footprint IoU (measured)"]
+    cols = ["place", "role", "views", "street index", "index, Eindhoven scale", "index of the mean view",
+            "spot median / mean", "IoU idx", "edges idx", "DINO patch idx", "skyline °", "map score", "top tiles",
+            "veg IoU (random, same)", "top DINO patch (random)", "top colour (random)", "footprint IoU (measured)"]
     for rnd in rounds:
         lines += [f"### Round {rnd}", "", "| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
         agg = {"train": [], "held_out": []}
+        agg_ref = {"train": [], "held_out": []}
         for p in cfg["places"]:
             f = Path(root) / "rounds" / rnd / p["name"] / "score.json"
             if not f.exists():
                 lines.append(f"| {p['name']} | {p['role']} | not scored |" + " |" * (len(cols) - 3))
                 continue
             s = json.loads(f.read_text())
-            si, st, t = s.get("street_index", {}), s.get("street", {}), s.get("top", {})
+            si, sr, sm = _indices(s)
+            st, t = s.get("street", {}), s.get("top", {})
             agg[p["role"]].append(si.get("spot_score"))
+            agg_ref[p["role"]].append(sr.get("spot_score"))
             lines.append("| " + " | ".join([
-                p["name"], p["role"], _fmt(st.get("n"), 0), _fmt(si.get("spot_score")), _fmt(si.get("al_miou_coarse")),
+                p["name"], p["role"], _fmt(st.get("n"), 0), _fmt(si.get("spot_score")), _fmt(sr.get("spot_score")),
+                _fmt(sm.get("spot_score")), f"{_fmt(st.get('spot_score'), 3)} / {_fmt(st.get('spot_score_mean'), 3)}",
+                _fmt(si.get("al_miou_coarse")),
                 _fmt(si.get("boundary_f")), _fmt(si.get("dino_patch")), _fmt(st.get("al_skyline_mae_deg"), 1),
                 _fmt(s.get("map_score"), 1), _fmt(t.get("tiles"), 0),
                 f"{_fmt(t.get('render_veg_iou'))} ({_fmt(t.get('random_veg_iou'))}, {_fmt(t.get('same_veg_iou'))})",
@@ -534,9 +812,21 @@ def table_md(root, rounds, cfg):
                 f"{_fmt(t.get('render_bld_iou'))} ({_fmt(t.get('render_bld_iou_measured'))})"]) + " |")
         for role, xs in agg.items():
             xs = [x for x in xs if x is not None]
+            xr = [x for x in agg_ref[role] if x is not None]
             mean = _fmt(sum(xs) / len(xs)) if xs else "–"
-            lines.append(f"| **mean {role}** | | | **{mean}** |" + " |" * (len(cols) - 4))
+            mean_r = _fmt(sum(xr) / len(xr)) if xr else "–"
+            lines.append(f"| **mean {role}** | | | **{mean}** | **{mean_r}** |" + " |" * (len(cols) - 5))
         lines.append("")
+        scales = []
+        for p in cfg["places"]:
+            f = Path(root) / "rounds" / rnd / p["name"] / "score.json"
+            sc = json.loads(f.read_text()).get("scale") if f.exists() else None
+            if sc and sc.get("shift"):
+                scales.append(f"{p['name']} {sc['shift'].get('spot_score', 0):+.3f} "
+                              f"({sc['random_pairs']['own']} pairs)")
+        if scales:
+            lines += ["Street index on each place's own scale: its zero moved by its random photo pairs against "
+                      "Eindhoven's (spot score): " + "; ".join(scales) + ".", ""]
         lines += ["Most frequent differences per place (street level, mentions over the views):", ""]
         for p in cfg["places"]:
             f = Path(root) / "rounds" / rnd / p["name"] / "score.json"
@@ -588,6 +878,19 @@ def main():
     p.add_argument("--again", action="store_true")
     p.add_argument("--align-from", default=None,
                    help="a round whose per-view alignment this round keeps (A/B: no re-picked heading or pitch)")
+    p.add_argument("--model", default="nvidia/segformer-b2-finetuned-cityscapes-1024-1024",
+                   help="segmentation of the photos for the random photo pairs (cached with the photos)")
+    p.add_argument("--no-random-pairs", dest="random_pairs", action="store_false",
+                   help="do not make a place's random photo pairs when missing (its index then keeps the reference "
+                        "scale)")
+    p = sub.add_parser("random-pairs", help="each place's own random photo pairs: the zero of its index")
+    p.add_argument("--places", default=None)
+    p.add_argument("--round", default=None, help="over the views of this round (a twin's box), not all frozen views")
+    p.add_argument("--exclude", default=str(EXCLUDE))
+    p.add_argument("--model", default="nvidia/segformer-b2-finetuned-cityscapes-1024-1024")
+    p.add_argument("--dino-model", default="facebook/dinov2-base")
+    p.add_argument("--device", default=None)
+    p.add_argument("--again", action="store_true")
     p = sub.add_parser("compare", help="A/B: mean change per place on the same views, with a bootstrap interval")
     p.add_argument("a")
     p.add_argument("b")
@@ -599,7 +902,7 @@ def main():
     args = ap.parse_args()
     args.extra = getattr(args, "render_args", "").split()
     {"freeze": cmd_freeze, "freeze-top": cmd_freeze_top, "render": cmd_render, "score": cmd_score,
-     "compare": cmd_compare, "table": cmd_table}[args.cmd](args)
+     "random-pairs": cmd_random_pairs, "compare": cmd_compare, "table": cmd_table}[args.cmd](args)
 
 
 if __name__ == "__main__":

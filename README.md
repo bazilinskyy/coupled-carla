@@ -1128,14 +1128,55 @@ round B from round A's renders, changed in one respect and with nothing rendered
   places; tone or colour alone with `--parts`.
 - `ground`: street-scale clinker paving projected onto the twin's photo ground.
 - `facade`: a generic window grid on the buildings.
+- `shadows`: only the darkest part of the luma brightened below a knee, colour kept: a toe lift (black raised) or
+  with `--shape gain` a shadow gain (the darks multiplied, black kept). One setting per place, as a camera profile
+  could do: a fixed `--lift` for every place, or `--lift fit`, per place the setting that brings its renders'
+  near-black share to its photos'.
 
-Round 72 (Dec 2026, 8 places) ranked the gaps this way:
+**The index's scale per place.** The street index puts a place's median spot score between two real photos of
+random places (0) and two real photos of the same street (1). Most places have too few panoramas to measure that
+scale, so they used Eindhoven's. But some places' photos are harder to match than Eindhoven's: two random Shibuya
+photos score 0.220 against each other, two random Eindhoven photos 0.250. On Eindhoven's scale that part counted as
+a twin deficit. `score` now moves such a place's zero by its own random photo pairs against Eindhoven's
+(`random-pairs`: each street photo against three others of the place, no panoramas needed) and keeps Eindhoven's
+span. `score.json` and `table` give this index and, beside it, the one on Eindhoven's unmoved scale as reported up to
+round 72, plus the mean view next to the median ([docs/street_photos.md](docs/street_photos.md#what-the-scores-mean)).
+On round 72's renders this moves Shibuya from -0.22 to -0.07 (r72a; r72g -0.17 to -0.02), TU/e from 0.17 to
+0.06 and Salamanca from 0.32 to 0.22 (their photos are easier than Eindhoven's), Kigali from -0.22 to -0.12;
+Eindhoven and Lyon (own panorama scale) stay as they were.
+
+Rounds 72 and 73 (Dec 2026, 8 places) ranked the gaps this way:
 - The renders are washed out: blacks 30-45 levels too high, highlights 25-55 levels short, and on most twins a
   blue cast. Yet grading them onto the photos lowered the spot score almost everywhere, and a clean camera
   profile scored lower than Dashcam (TU/e -0.005, Salamanca -0.006).
 - Paving detail on the photo ground was the only edit that was positive on all four twins.
 - Its real version, the lawn master's paving detail (carla-digitaltwins `ue/twin_ground_detail.py`), raised
   EhvCentre by +0.0028 [+0.0005, +0.0053] and DINO similarity on all four twins.
+- Round 73's `shadows` what-if (r72a and r72g renders, 8 places): no post-process brightening of the darks moved the
+  score. Shibuya's own fit (toe lift 18 levels: near-black 11.2 % to 2.6 % of its renders, photos 3.2 %) gave
+  +0.0003 [-0.0014, +0.0019] (r72g -0.0005); the strongest shadow gain -0.0011 [-0.0049, +0.0027]. The same lift
+  on every map lowered EhvCentre (8 levels -0.0008 [-0.0017, -0.0002]) and a gain lowered Salamanca
+  (-0.0019 [-0.0043, -0.0001]), so no generic shadow floor. The dark canyons lack light and detail, which a tone
+  curve cannot add: the real test is a render with more light in the shadows (profile `DashcamShadows`, Lumen
+  sky-light leaking, for Shibuya).
+
+**People in the renders (`render --people`).** Round 72's photos show 2-4 people a view on every place (1-3 % of
+the pixels; TU/e's campus photos fewer, 0.7) and up to 1.4 riders (Kigali), the renders none. With `--people`
+(`realism_score.py render --render-args "... --people"`), each street view gets the pedestrians and cyclists a
+trial would have there (`coupledcarla/stillpeople.py`), never taken from the photo it is compared with:
+- walkers on the crowd's own kerb lines (off the lanes, out of buildings and water) at the crowd's walkers per km of
+  kerb (CROWD's pedestrians per minute of the place, its night rate from 20:00 to 06:00 local time), times the
+  kerb's attraction (shops, food, stations, stops, pedestrian counts) and the place type around the camera
+  (`landuse.py`); in groups of 1-5, 30 % of the groups standing, the others mid-stride along the pavement at the
+  place's walking speed, dressed as the place's people (`walkerlooks.py`);
+- cyclists on the lanes bikes may use at the bike window's bikes per km of road (at least CROWD's bicycles per
+  motor vehicle times the view's moving cars), at the outer edge of a shared lane, riding its way; cycle tracks
+  three times as likely;
+- only inside the field of view, 3-60 m from the camera, standing on the level's own ground; a Poisson draw seeded
+  by the view's id, so every round sees the same people. `--people-scale` scales the expected numbers.
+A person CARLA refuses to spawn (a parked car or a tree in the way) is left out, never the view, and
+`renders.csv` records each view's walkers, cyclists and expected numbers. Off by default until an A/B round shows
+it helps; the top-down tiles never get people. Squares away from any road get no walkers, as in a trial.
 
 ## Public transport
 
