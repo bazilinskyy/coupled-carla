@@ -224,27 +224,23 @@ def roof(render_row, limit=MAX_CAM_ABOVE_LANE):
 def pick(base, cands, renders=None, min_gain=MIN_GAIN, control=None):
     """Per view the pose to keep: base {id: compare.csv row at the stated position}, cands {offset: {id: row}},
     renders {offset: {id: renders.csv row}}. A candidate counts when its photo and render show the same scene
-    (mismatched() empty) and it did not stand on a roof; the best one is kept when its spot score beats the stated
-    position's by min_gain. `control` (c0: the stated position rendered with the candidates' wider margin) guards
-    against the wider search alone raising the score: a moved candidate must also beat the control by min_gain.
-    Returns {id: (offset or None, spot score, why)}."""
+    (mismatched() empty) and it did not stand on a roof; the best one is kept when its spot score beats the
+    reference by min_gain. The reference is `control` when it has the view (c0: the stated position rendered in the
+    same run, with the candidates' wider margin: the same content and search, only the position differs), else the
+    base round's row. The control itself is never picked. Returns {id: (offset or None, spot score, why)}."""
     out = {}
     for vid, b in base.items():
         b_spot = _num(b.get("spot_score"))
-        ok = {}
+        c_spot = _num(((cands.get(control) or {}).get(vid) or {}).get("spot_score")) if control else None
+        ref, ref_name = (c_spot, "control") if c_spot is not None else (b_spot, "stated")
+        best = (None, ref, f"no candidate beats the {ref_name} position")
         for off, rows in cands.items():
             r = rows.get(vid)
             s = _num((r or {}).get("spot_score"))
-            if s is None or mismatched(r) or (renders and roof((renders.get(off) or {}).get(vid) or {})):
+            if off == control or s is None or mismatched(r) or \
+                    (renders and roof((renders.get(off) or {}).get(vid) or {})):
                 continue
-            ok[off] = s
-        c_spot = _num(((cands.get(control) or {}).get(vid) or {}).get("spot_score")) if control else None
-        best = (None, b_spot, "stated position")
-        for off, s in sorted(ok.items(), key=lambda kv: -kv[1]):
-            refs = [x for x in (b_spot, None if off == control else c_spot) if x is not None]
-            if all(s >= x + min_gain for x in refs):
-                best = (off, s, f"{off}: spot {s:.3f} vs stated {b_spot if b_spot is not None else float('nan'):.3f}"
-                                + (f", control {c_spot:.3f}" if c_spot is not None and off != control else ""))
-                break
+            if ref is not None and s >= ref + min_gain and (best[0] is None or s > best[1]):
+                best = (off, s, f"{off}: spot {s:.3f} vs {ref_name} {ref:.3f}")
         out[vid] = best
     return out

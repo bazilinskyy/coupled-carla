@@ -187,10 +187,13 @@ def test_candidates_score_and_pick_commands(tmp_path, monkeypatch, capsys):
     assert "1 of 1 candidate views moved" in capsys.readouterr().out
 
 
-def test_pick_control_guards_against_the_wider_search():
+def test_pick_control_is_the_reference_and_never_picked():
     good = {"dino_global": "0.3", "al_miou_coarse": "0.5", "wall_share": "0.2"}
-    base = {"a": {"spot_score": "0.30"}, "b": {"spot_score": "0.30"}}
-    cands = {"f4": {"a": dict(good, spot_score="0.40"), "b": dict(good, spot_score="0.40")},
+    base = {"a": {"spot_score": "0.30"}, "b": {"spot_score": "0.30"}, "c": {"spot_score": "0.30"}}
+    cands = {"f4": {"a": dict(good, spot_score="0.40"), "b": dict(good, spot_score="0.40"),
+                    "c": dict(good, spot_score="0.40")},
              "c0": {"a": dict(good, spot_score="0.39"), "b": dict(good, spot_score="0.31")}}
     res = PF.pick(base, cands, control="c0")
-    assert res["a"][0] == "c0" and res["b"][0] == "f4"     # a: the wider turn alone did it; b: the move did
+    # a: the same-night control is as good (content or the wider search, not the move); b: the move did it;
+    # c: no control rendered: against the base round
+    assert res["a"][0] is None and res["b"][0] == "f4" and res["c"][0] == "f4"

@@ -1200,6 +1200,23 @@ ATTRIBUTION.csv is shown under it, and the sources and licences are in the foote
 and is served nowhere. Choices stay in the browser (localStorage) until "Download CSV". `tally picks*.csv` gives
 round B's win rate over the decided views per place and overall, with a Wilson 95 % interval and a sign test.
 
+**Better photo poses (`tools/realism_pose.py`, `coupledcarla/posefit.py`).** A photo's GPS position and compass
+heading are often off by metres and degrees, and its pitch is not known: then the render shows another scene than
+the photo and the view tells nothing about the twin. The check's own heading/pitch search (coarse layout IoU, 3 deg
+steps, +-12 / +-6 deg) ended at the edge of its range for about half of round 73's views: with nothing holding it
+near the stated pose, the turn made up for differences of the twin. `refine ROUND` searches the turn again inside
+the existing wide renders (no CARLA) at 1.5 deg steps with the spot score's own parts (layout IoU and boundary F,
+then DINOv2's patch similarity on the six best layout candidates) minus a pose prior (8 deg heading, 4 deg pitch at
+1 sigma), and writes `pose.csv` and `pose_align.csv`; `realism_check.py compare --align-from .../pose_align.csv`
+scores any round with that turn. `usable` counts the views whose photo and render show the same scene (the pick
+page's rule, `posefit.mismatched`), and `realism_score.py compare A B --same-scene` leaves the others out of an A/B.
+Views still mismatched get position candidates: `candidates` moves each by a few metres along and across its
+heading (4 and 8 m forward/back, 3 m left/right) plus a control at the stated position (`c0`), as frozen view sets
+with ids `<id>~<offset>` that render as one round with a wider margin (+-20 / +-8 deg); `score` splits that round
+per offset and compares each, and `pick` keeps a move only when its photo and render show the same scene, the
+camera did not land on a roof, and its spot score beats the control's by 0.03; it writes `views_posefit.csv`, the
+view set with the corrected poses, for later rounds.
+
 ## Public transport
 
 Buses follow the real lines (`coupledcarla/transit.py`), built with the map:
