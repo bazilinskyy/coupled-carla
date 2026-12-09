@@ -2948,11 +2948,25 @@ same direction at random, with its look, its speed at the gate and its path thro
 lanes and the routes into the harbours keep their real shares and belong together (a tug keeps a tug's path). The
 paths are clipped to the map's box and sailed once by the hull's MMG model: a path the hull cannot follow is left
 out, and each ship is timed from that run so it passes the gate when drawn, with ships already under way at the
-start set ahead (`advance_s`). Across 40 drawn fleets (230 ships) every ship reached the end of its route, at most
-63 m off its path (median 15 m), and passed the gate within a second of its drawn time. The figure checks the model
-against the recording: crossings per hour of day and the time between ships. Like the replays, the model and the
-fleets stay out of git ([`experiments/hoek_van_holland_traffic.yaml`](experiments/hoek_van_holland_traffic.yaml)
-reads one through `ships.fleet_file`). Drafted on 38 hours; it is fitted again on the full week after 9 December.
+start set ahead (`advance_s`). The figure checks the model against the recording: crossings per hour of day and the
+time between ships. Like the replays, the model and the fleets stay out of git
+([`experiments/hoek_van_holland_traffic.yaml`](experiments/hoek_van_holland_traffic.yaml) reads one through
+`ships.fleet_file`).
+
+Fitted on the full week on 9 December 2026 (2 December 15:00 to 9 December 14:41 UTC, 167.7 hours): 563 crossings
+in and 539 out, 3.4 and 3.2 an hour, with 548 inbound and 530 outbound paths to draw from (361 and 329 of them can
+be sailed on the station map). The 38-hour draft of 4 December had 140 in and 143 out, about 3.7 an hour each way,
+and 136 and 139 paths: its hours, a Wednesday afternoon to a Friday morning, were busier than the week (Thursday had
+97 in and 100 out, Saturday 70 and 66, Sunday 70 and 57). With seven days behind every hour of the day instead of
+one or two, the hourly rates are steadier: 2.1 to 4.7 an hour inbound and 1.5 to 4.8 outbound (the draft: 2.3 to
+6.1 and 1.9 to 6.2), with the fewest ships at night and the most from 06:00 to 10:00 UTC inbound and from
+13:00 to 17:00 UTC and in the evening outbound. The median time between ships going the same way is 11.6 minutes in and 11.8 out (the draft:
+9.7 and 9.8). The looks are shared out much as before (feeders 40 %, tankers 22-25 %, tugs and launches 19-20 %,
+inbound 25 % in the draft); ro-pax ferries went from 2 % to 4 %. Across 40 drawn fleets for the station map (seeds 1 to 40, ten minutes from 13:00
+UTC, 84 ships) every ship reached the end of its route, at most 61 m off its path (median 14 m), and passed the
+gate within 5 s of its drawn time when sailed again from the fleet file's rounded speed and start. The clip
+*Generated ship traffic at Hoek van Holland* still shows the fleet drawn from the 38-hour model: the same hour and
+seed on the week's model give a ro-pax ferry and a feeder that enter the map after the clip's window.
 
 [![Generated ship traffic against the AIS recording: crossings per hour of day, minutes between ships and the paths the generator draws from](docs/img/ais_traffic.png)](https://htmlpreview.github.io/?https://github.com/bazilinskyy/coupled-carla/blob/main/docs/img/ais_traffic.html)
 
