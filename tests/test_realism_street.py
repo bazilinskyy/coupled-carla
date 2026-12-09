@@ -293,6 +293,9 @@ def test_own_vehicle_at_the_bottom_rules_a_frame_out():
     assert S.own_vehicle(g) > 0.8
     ok = {"road": 0.2, "sidewalk": 0.15, "building": 0.35, "vehicle": 0.15, "sky": 0.15}
     assert S.content_ok(ok, own=S.own_vehicle(g)).startswith("the camera's own car")
+    g3 = np.full((100, 160), R.GROUPS.index("road"), np.uint8)
+    g3[92:, 20:140] = R.IGNORE          # a bike's handlebars and front wheel
+    assert S.own_vehicle(g3) >= 0.4
     g2 = np.full((100, 160), R.GROUPS.index("road"), np.uint8)
     g2[60:95, 10:40] = car              # a parked car standing on the road: not the camera's
     assert S.own_vehicle(g2) < 0.2 and S.content_ok(ok, own=S.own_vehicle(g2)) == ""

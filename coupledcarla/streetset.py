@@ -44,11 +44,11 @@ WHERE_BONUS = {"pavement": 0.3, "open": 0.2, "kerb": 0.2, "road": 0.0}
 ROAD_WEIGHT = 0.6       # a camera in the middle of the road (a side view from a panorama) counts this much
 # the photo's own segmentation (groups of coupledcarla.realism): what a street-level frame must show
 CONTENT = {"max_road": 0.45, "min_walk_or_car": 0.03, "min_building_or_car": 0.10, "max_sky": 0.6,
-           "max_building_gap": 0.4, "max_own_vehicle": 0.35}
+           "max_building_gap": 0.4, "max_own_vehicle": 0.15}
 MAX_SPEED_KMH = 20.0    # a photo sequence moving faster than this was shot from a car (dashcam, roof): left out
 MAX_IGNORED = 0.25      # people, riders and two-wheelers (ignored by the score) filling this much of a frame
-OWN_ROWS = 0.12         # the bottom of a frame: a car-roof panorama's roof or a dashcam's bonnet shows there
-PANO_PITCH = 8.0        # panorama cuts look this much up: more facade, less road and less of the camera car's roof
+OWN_ROWS = 0.12         # the bottom of a frame: a car roof, a bonnet, a helmet or handlebars of the camera's own
+PANO_PITCH = 10.0       # panorama cuts look this much up: more facade, less road and less of the camera's mount
 
 
 class LonLat:
@@ -313,12 +313,12 @@ def sequence_speeds(records, min_steps=3):
 
 
 def own_vehicle(groups, rows=OWN_ROWS):
-    """Share of the frame's bottom rows that is vehicle (realism groups): the camera's own car (a car-roof
-    panorama's roof, a dashcam's bonnet), which no render has."""
-    from .realism import GROUPS
+    """Share of the frame's bottom rows that is vehicle, rider or bicycle (realism groups; the last two are the
+    score's ignored class): the camera's own car roof, bonnet, helmet or handlebars, which no render has."""
+    from .realism import GROUPS, IGNORE
     h = groups.shape[0]
     bottom = groups[max(0, h - max(1, int(round(h * rows)))):]
-    return float((bottom == GROUPS.index("vehicle")).mean())
+    return float(np.isin(bottom, (GROUPS.index("vehicle"), IGNORE)).mean())
 
 
 def content_ok(fr, building_pred=None, limits=CONTENT, own=0.0, ignored=0.0):
@@ -328,7 +328,7 @@ def content_ok(fr, building_pred=None, limits=CONTENT, own=0.0, ignored=0.0):
     the score ignores (people, riders, two-wheelers)."""
     walk, car, bld = fr.get("sidewalk", 0.0), fr.get("vehicle", 0.0), fr.get("building", 0.0)
     if own > limits["max_own_vehicle"]:
-        return "the camera's own car in the frame (roof or bonnet)"
+        return "the camera's own car or bike in the frame"
     if ignored > MAX_IGNORED:
         return "people or bikes fill the frame"
     if fr.get("road", 0.0) > limits["max_road"]:
