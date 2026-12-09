@@ -118,7 +118,7 @@ All scores compare the photo and the render after the alignment search.
 | `colour_hist_sim` and image statistics | Colour, contrast, saturation and fine detail (see the README). |
 | `spot_score` | Mean of `al_miou_coarse`, `boundary_f` and `dino_patch`, one number per spot (0-1). |
 | map score | Median spot score × 100. |
-| realism index | Per measure: where the map's median lies between real photos of random places (0) and a second real photo of the same street 10-25 m on (1). The scale comes from `pairs`. Maps without panoramas use Eindhoven's scale. |
+| realism index | Per measure: where the map's median lies between real photos of random places (0) and a second real photo of the same street 10-25 m on (1). The scale comes from `pairs`. Maps without enough panoramas use Eindhoven's scale, with its zero moved to the place's own random photo pairs in the realism pilot (below). |
 
 The real-vs-real scale (Eindhoven, 100 pairs of Panoramax panoramas):
 
@@ -130,6 +130,20 @@ The real-vs-real scale (Eindhoven, 100 pairs of Panoramax panoramas):
 
 So a map score of about 50 means "as alike as two photos of the same street", and about 30 means "as alike as a
 photo of somewhere else".
+
+**A place's own zero** (`tools/realism_score.py`, since Dec 2026). Some places' photos are harder to match than
+Eindhoven's: busy scenes with little sky or ground. Two random Shibuya photos score 0.220, two random Eindhoven photos
+0.250. On Eindhoven's scale that difference shows up as a twin deficit. A place without 30 neighbour and 30 random
+panorama pairs of its own therefore gets its own zero: `realism_score.py random-pairs` compares each of its street
+photos with three others of the same place, drawn at random and scaled to the same size, with no alignment, and
+measures the coarse IoU, the boundary F, the DINOv2 patch and global similarity, and their spot score. No panorama
+is needed. Eindhoven's random photo pairs are measured the same way. The place's zero is then Eindhoven's random
+end moved by the difference of the two means (place minus Eindhoven), and its same-street end moves with it, so the
+span stays Eindhoven's: too few neighbour pairs exist elsewhere to measure one. The pairs are cached beside the frozen
+views (`random_pairs_<n>_<hash>.json/.csv`, one per set of views: a twin's box can hold fewer views than the
+0.9.16 map's). `score` writes both indices into `score.json`, `street_index` on the place's own scale and
+`street_index_ref` on Eindhoven's as reported before, and both again for the mean view (`street_index_mean`,
+`street_index_ref_mean`) next to the median; `table` shows them side by side.
 
 **Differences in words** (`differences` in `compare.csv`; the map's counts are in `summary.json`). Each image is
 cut into thirds (left, middle, right) and a lower half (the street). A difference is reported when a class's share
