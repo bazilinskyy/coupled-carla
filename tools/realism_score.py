@@ -31,6 +31,15 @@ re-picked alignment can pass for a change of the world (round 41). `score --alig
 for every view, and `compare A B` reports the mean change of spot_score over the views both rounds share with a 95 %
 bootstrap interval, separately for the views whose alignment is the same in both. Reference photos that are not
 street views (experiments/pilot/excluded_views.yaml, and photos with no ground and no sky) are left out of both.
+
+Street objects. The index hardly sees objects (round 73: trees, poles, parked cars and people all moved it by less
+than 0.005). `objects ROUND` counts people, bicycles, cars, trees, poles, traffic lights, signs and street furniture
+in each photo and its aligned render (spots/, an open-vocabulary detector) with their area shares, and scores how
+close the render's counts are to the photo's against random photo pairs of the same place
+(coupledcarla/objectscore.py; objects.csv, objects_summary.json). `compare` adds the object part when both rounds
+were counted:
+
+    python tools/realism_score.py objects r1 [--places a,b]      # GPU (about 2 GB), or slowly on the CPU
 """
 import argparse
 import csv
@@ -737,6 +746,190 @@ def _scale(out):
         return None
 
 
+# ---------------------------------------------------------------- street objects (coupledcarla/objectscore.py)
+
+OBJ_CSV = "objects.csv"
+
+
+def _slug(name):
+    return "".join(ch if ch.isalnum() else "_" for ch in name)
+
+
+def _excluded(cmp_rows, listed):
+    """The views compare_rounds leaves out: reference photos that are not street views."""
+    import realism_check as RC
+    return {i for i, r in (cmp_rows or {}).items() if RC.not_street(r, listed)}
+
+
+def objects_rows(out, views, cmp_rows, detect, segment, photo_cache, old=None):
+    """objects.csv rows of one place of a round: per view, the classes' counts and area shares in the photo and in
+    the render, both cut from spots/<id>.jpg (realism_check compare: the photo and the aligned render at the photo's
+    size). detect(rgb) -> raw detections, segment(rgb) -> Cityscapes ids or None. The photo's raw detections and
+    areas are cached in photo_cache under (view, alignment): another round with the same alignment (score
+    --align-from) reuses them, so the photo side of an A/B is the same. old: rows kept from an earlier run."""
+    import realism_check as RC
+    from coupledcarla import objectscore as O
+    old = old or {}
+    rows, dets = [], {}
+    for vid, c in cmp_rows.items():
+        v = views.get(vid)
+        sp = out / "spots" / f"{vid}.jpg"
+        if v is None or not sp.exists():
+            continue
+        if vid in old:
+            rows.append(old[vid])
+            continue
+        w, h = int(v["width"]), int(v["height"])
+        photo, render = RC._spot_pair(sp, w, h)
+        key = f"{vid}|{_f(c.get('heading_error')) or 0:.2f}|{_f(c.get('pitch_error')) or 0:.2f}"
+        row = {"id": vid}
+        for side, im in (("photo", photo), ("render", render)):
+            if side == "photo" and key in photo_cache:
+                raw, ar = photo_cache[key]["dets"], photo_cache[key]["areas"]
+            else:
+                raw = [[d[0], round(d[1], 4), [round(x, 1) for x in d[2]]] for d in detect(im)]
+                lab = segment(im)
+                ar = O.areas(lab) if lab is not None else {}
+                if side == "photo":
+                    photo_cache[key] = {"dets": raw, "areas": ar}
+            kept = O.keep_boxes([(d[0], d[1], d[2]) for d in raw], im.shape[1], im.shape[0])
+            for cls, n in O.count(kept).items():
+                row[f"{side}_n_{cls}"] = n
+            for cls, a in ar.items():
+                row[f"{side}_area_{cls}"] = round(a, 5)
+            dets.setdefault(vid, {})[side] = raw
+        rows.append(row)
+    return rows, dets
+
+
+def cmd_objects(args):
+    """Street objects per view of a round (counts and area shares, photo against render) and the place's object
+    score against its random photo pairs: rounds/<round>/<place>/objects.csv, objects_summary.json."""
+    import realism_check as RC
+    from coupledcarla import objectscore as O
+    cfg = load(args.pilot)
+    listed = RC.load_exclusions(args.exclude)
+    det, seg = None, None
+    for p in places(cfg, args.places):
+        out = _round_dir(args, args.round, p["name"])
+        cmp_rows = _rows(out / "compare.csv")
+        if cmp_rows is None or not (out / "spots").exists():
+            continue
+        views = {v["id"]: v for v in R.read_views(out / "views.csv")}
+        old = {} if args.again else (_rows(out / OBJ_CSV) or {})
+        if det is None:
+            det = O.Detector(args.detector, args.device)
+            if args.areas:
+                seg = R.Segmenter(args.model, args.device)
+        cache_f = Path(args.root) / "frozen" / p["name"] / f"objects_photo_{_slug(args.detector)}_{O.prompts_id()}.json"
+        cache = json.loads(cache_f.read_text()) if cache_f.exists() else {}    # valid for this prompt set
+        rows, dets = objects_rows(out, views, cmp_rows, det, (lambda im: seg(im)) if seg else (lambda im: None),
+                                  cache, old)
+        if cache_f.parent.exists():
+            cache_f.write_text(json.dumps(cache))
+        keys = ["id"] + sorted({k for r in rows for k in r} - {"id"})
+        with (out / OBJ_CSV).open("w", newline="") as f:
+            wr = csv.DictWriter(f, fieldnames=keys)
+            wr.writeheader()
+            wr.writerows(rows)
+        if dets:
+            df = out / "objects_dets.json"
+            alld = json.loads(df.read_text()) if df.exists() and not args.again else {}
+            alld.update(dets)
+            df.write_text(json.dumps(alld))
+        summ = O.summarise(rows, _excluded(cmp_rows, listed))
+        summ.update(detector=args.detector, classes={c: {"prompts": pr, "min_score": t}
+                                                     for c, (pr, t) in O.CLASSES.items()})
+        (out / "objects_summary.json").write_text(json.dumps(summ, indent=1))
+        print(objects_line(p["name"], summ), flush=True)
+
+
+def _ci(m, ci, nd=3, sign=True):
+    f = f"{{:{'+' if sign else ''}.{nd}f}}"
+    return "n/a" if m is None else f"{f.format(m)} [{f.format(ci[0])}, {f.format(ci[1])}]"
+
+
+def objects_line(name, s):
+    """One place's object score in lines: the per-view index and the density index [95 %], then per class the
+    render / photo counts per view and the density bias."""
+    if not s.get("n"):
+        return f"{name}: no views counted"
+    dn = s.get("density", {})
+    pcd = dn.get("per_class", {})
+    pc = "; ".join(f"{c} {e['render']:.2f}/{e['photo']:.2f}" + (f" ({pcd[c]['bias']:+.2f})" if c in pcd else "")
+                   for c, e in s.get("per_class", {}).items())
+    return (f"{name}: {s['n']} views; per view: object index {_ci(s.get('index'), s.get('index_ci95'), 2)} "
+            f"(distance {s['distance']:.3f}, random photos {s['random']['distance']:.3f}); density index "
+            f"{_ci(dn.get('index'), dn.get('index_ci95'), 2)} (gap {_ci(dn.get('gap'), dn.get('gap_ci95'), 3, False)})"
+            f"\n    per view, render/photo (density bias, > 0 too many): {pc}")
+
+
+def compare_objects(args, place, listed):
+    """compare's object part for one place: None when either round has no objects.csv."""
+    from coupledcarla import objectscore as O
+    a = _rows(_round_dir(args, args.a, place) / OBJ_CSV)
+    b = _rows(_round_dir(args, args.b, place) / OBJ_CSV)
+    if a is None or b is None:
+        return None
+    da, db = _round_dir(args, args.a, place), _round_dir(args, args.b, place)
+    ex = _excluded(_rows(da / "compare.csv"), listed) | _excluded(_rows(db / "compare.csv"), listed)
+    res = O.compare(list(a.values()), list(b.values()), ex)
+    if res.get("n"):        # the views whose scored render changed at all: what the A/B can show
+        views = {v["id"]: v for v in R.read_views(da / "views.csv")}
+        ch = changed_views(da, db, [i for i in sorted(set(a) & set(b)) if i not in ex], views)
+        res["changed"] = {"n": len(ch), "ids": ch}
+        if ch:
+            res["changed"].update(O.compare([a[i] for i in ch], [b[i] for i in ch]))
+    return res
+
+
+CHANGED_LEVEL, CHANGED_SHARE = 40, 0.001     # a small person in the distance is about 0.1 % of the pixels
+
+
+def changed_views(da, db, ids, views):
+    """The views whose aligned render (spots/<id>.jpg's render panel) differs between two rounds: more than
+    CHANGED_SHARE of the pixels by more than CHANGED_LEVEL grey levels."""
+    from PIL import Image
+    out = []
+    for i in ids:
+        pa, pb, v = da / "spots" / f"{i}.jpg", db / "spots" / f"{i}.jpg", views.get(i)
+        if v is None or not pa.exists() or not pb.exists():
+            continue
+        w, h = int(v["width"]), int(v["height"])
+        ga = np.asarray(Image.open(pa).convert("L"), np.int16)[:h, w + 4:2 * w + 4]
+        gb = np.asarray(Image.open(pb).convert("L"), np.int16)[:h, w + 4:2 * w + 4]
+        if ga.shape == gb.shape and (np.abs(ga - gb) > CHANGED_LEVEL).mean() > CHANGED_SHARE:
+            out.append(i)
+    return out
+
+
+def objects_table(res):
+    """The object part of compare as markdown: per place the change of the per-view count distance (< 0: closer to
+    the photos) in object-index points, the change of the density gap in density-index points (> 0: B closer), and
+    the classes whose density moved (|bias| A -> B, its change's interval)."""
+    lines = ["| place | views (changed) | per view: object index points [95 %] | density index points [95 %] | "
+             "classes (density bias A -> B, change of abs bias [95 %]; render counts per view A -> B, photo) | "
+             "changed views only: render counts A -> B (photo) |", "|---|---|---|---|---|---|"]
+    for place, o in res.items():
+        if not o or not o.get("n"):
+            continue
+        ip, dn = o.get("index_points") or {}, o.get("density", {})
+        moved = []
+        for c, e in o["per_class"].items():
+            d = dn.get("per_class", {}).get(c)
+            if abs(e["render_b"] - e["render_a"]) < 0.05 or d is None:
+                continue
+            moved.append(f"{c} {d['bias_a']:+.2f} -> {d['bias_b']:+.2f}, {_ci(d['abs_change'], d['abs_change_ci95'], 2)}"
+                         f"; {e['render_a']:.2f} -> {e['render_b']:.2f} ({e['photo']:.2f})")
+        chg = o.get("changed", {})
+        cmoved = [f"{c} {e['render_a']:.2f} -> {e['render_b']:.2f} ({e['photo']:.2f})"
+                  for c, e in chg.get("per_class", {}).items() if abs(e["render_b"] - e["render_a"]) >= 0.05]
+        lines.append(f"| {place} | {o['n']} ({chg.get('n', '?')}) | {_ci(ip.get('mean'), ip.get('ci95'))} | "
+                     f"{_ci(dn.get('index_change'), dn.get('index_change_ci95'))} | " + ("<br>".join(moved) or "none")
+                     + " | " + ("; ".join(cmoved) or "none") + " |")
+    return "\n".join(lines)
+
+
 def cmd_compare(args):
     import realism_check as RC
     cfg = load(args.pilot)
@@ -749,6 +942,9 @@ def cmd_compare(args):
             continue
         r = compare_rounds(a, b, listed, _scale(_round_dir(args, args.b, p["name"])))
         res[p["name"]] = r
+        obj = compare_objects(args, p["name"], listed)      # both rounds counted (realism_score.py objects)
+        if obj is not None:
+            r["objects"] = obj
         v, s = r["views"], r["same_alignment"]
 
         def ci(x):
@@ -759,6 +955,12 @@ def cmd_compare(args):
     print("| place | views | change | index points | realigned | change, same alignment only | excluded |")
     print("|---|---|---|---|---|---|---|")
     print("\n".join(lines))
+    objs = {k: v["objects"] for k, v in res.items() if v.get("objects")}
+    if objs:
+        print(f"\n{args.a} -> {args.b}: street objects (objectscore), B against A on the same views [95 % bootstrap]; "
+              "index points > 0: B closer to the photos (per view: over random photo pairs of the place; density: "
+              "over renders with none of the objects)\n")
+        print(objects_table(objs))
     dest = Path(args.out) if args.out else _round_dir(args, args.b, "") / f"compare_{args.a}.json"
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text(json.dumps({"a": args.a, "b": args.b, "places": res}, indent=1))
@@ -896,8 +1098,25 @@ def main():
     p.add_argument("--out", default=None, help="the JSON (default rounds/<b>/compare_<a>.json)")
     p = sub.add_parser("table")
     p.add_argument("rounds", nargs="+")
+
+    p = sub.add_parser("objects", help="street objects (people, cars, trees, poles, ...) per view, render against "
+                                       "photo, and each place's object score (coupledcarla/objectscore.py)")
+    p.add_argument("round")
+    p.add_argument("--places", default=None)
+    p.add_argument("--exclude", default=str(EXCLUDE))
+    p.add_argument("--detector", default="google/owlv2-base-patch16-ensemble")
+    p.add_argument("--model", default="nvidia/segformer-b2-finetuned-cityscapes-1024-1024",
+                   help="segmentation for the area shares")
+    p.add_argument("--no-areas", dest="areas", action="store_false", help="counts only (no segmentation)")
+    p.add_argument("--device", default=None)
+    p.add_argument("--again", action="store_true",
+                   help="count every view again (the photos' detections still come from the cache in frozen/<place>/)")
+
     args = ap.parse_args()
     args.extra = getattr(args, "render_args", "").split()
+    if args.cmd == "objects":
+        return cmd_objects(args)
+
     {"freeze": cmd_freeze, "freeze-top": cmd_freeze_top, "render": cmd_render, "score": cmd_score,
      "random-pairs": cmd_random_pairs, "compare": cmd_compare, "table": cmd_table}[args.cmd](args)
 
