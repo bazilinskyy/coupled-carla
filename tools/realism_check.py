@@ -222,6 +222,11 @@ def write_attribution(views, path):
 
 # ---------------------------------------------------------------- rendering (CARLA)
 
+CAMERA_HEIGHT = 1.4     # m: a street view's camera over its ground (views' height_m), for MovingCars' level test
+LEVEL_DZ = 4.0          # m: lanes further above or below the camera's ground are another level (a viaduct) ...
+LEVEL_SLOPE = 0.08      # ... plus this much per metre of distance (a street climbing a hill stays one level)
+
+
 class MovingCars:
     """A few cars on the driving lanes in each view, as a street photo has them: vehicle actors with physics off at
     points of the lanes 10-80 m in front of the camera and inside its field of view, cars_per_km per km of lane
@@ -238,6 +243,7 @@ class MovingCars:
         self.seed = seed
         pts = [w.transform for w in cmap.generate_waypoints(self.SPACING) if w.lane_type == carla.LaneType.Driving]
         self.xy = np.array([[t.location.x, t.location.y] for t in pts]) if pts else np.zeros((0, 2))
+        self.z = np.array([t.location.z for t in pts]) if pts else np.zeros(0)
         self.tf = pts
         lib = world.get_blueprint_library()
         self.bps = [b for b in lib.filter("vehicle.*")
@@ -258,7 +264,11 @@ class MovingCars:
         d = self.xy - np.array([loc.x, loc.y])
         dist = np.hypot(d[:, 0], d[:, 1])
         ang = (np.degrees(np.arctan2(d[:, 1], d[:, 0])) - yaw + 180.0) % 360.0 - 180.0
-        cand = np.where((dist > 10.0) & (dist < 80.0) & (np.abs(ang) < hfov / 2.0 + 5.0))[0]
+        # not on a lane of another level: cars on a viaduct over the camera (or a street under it) floated in the
+        # renders, as a twin's deck has no underside (Shibuya round 73); a slope of up to LEVEL_SLOPE still counts
+        dz = np.abs(self.z - (loc.z - CAMERA_HEIGHT)) if len(self.z) == len(self.xy) else np.zeros(len(self.xy))
+        cand = np.where((dist > 10.0) & (dist < 80.0) & (np.abs(ang) < hfov / 2.0 + 5.0)
+                        & (dz < LEVEL_DZ + LEVEL_SLOPE * dist))[0]
         chosen, cmds = [], []
         for i in cand[np.argsort(dist[cand])]:
             if rng.random() >= self.p or any(np.hypot(*(self.xy[i] - self.xy[j])) < 8.0 for j in chosen):
@@ -286,6 +296,15 @@ class MovingCars:
 
 
 GROUND_TICKS = 30      # render: ticks at most for a twin's ground under a view to stream in (geo.level_ground)
+SEM_WARMUP = 10        # render: ticks the semantic camera streams before a run's first view is kept
+SEM_RETRIES = 3        # render: later frames tried when a semantic frame is no label image
+MAX_LABELS = 40        # more distinct values than this in a semantic frame: not labels (renderdefects.MAX_LABELS)
+
+
+def _labels_ok(simg):
+    """A semantic camera's frame holds labels (few distinct values in its red channel), not a picture."""
+    s = np.frombuffer(simg.raw_data, np.uint8).reshape(simg.height, simg.width, 4)[..., 2]
+    return len(np.unique(s)) <= MAX_LABELS
 
 
 def cmd_render(args):
@@ -293,7 +312,7 @@ def cmd_render(args):
 
     import carla
     from coupledcarla import compat, look
-    from coupledcarla.geo import Geo, heading_to_yaw, level_ground
+    from coupledcarla.geo import Geo, heading_to_yaw, level_ground, overhead
     from coupledcarla.scenery import Scenery
     cfg, mdir, bbox = _map(args.experiment)
     out = Path(args.out)
@@ -497,6 +516,7 @@ def cmd_render(args):
                     if gsrc == "ray":
                         break
             loc = carla.Location(x=x, y=y, z=gz + v["height_m"])
+            over = overhead(world, x, y, gz, loc.z)      # a surface just over the camera: renderdefects under_surface
             tf = carla.Transform(loc, carla.Rotation(yaw=heading_to_yaw(v["heading"]), pitch=v["pitch"], roll=0.0))
             ev = None
             if args.look == "capture" and capture_09:
@@ -513,22 +533,33 @@ def cmd_render(args):
                 n_walk, n_bike = people.place(v["id"], loc, tf.rotation.yaw, wide[v["id"]][2], v.get("local_time", ""),
                                               v["lat"], v["lon"], traffic.n if traffic is not None else 0)
             n = max(3, args.first_settle if k == 0 else args.settle)
-            for _ in range(n - 2):
+            # the labels need no exposure: streamed for the last ticks only; on a run's first view longer, as the
+            # first frames of a semantic camera after the server started are the scene's colours, not labels (one
+            # view per run in every round up to 74 had a grey picture as its _sem.png)
+            sem_ticks = SEM_WARMUP if k == 0 else 2
+            for _ in range(max(0, n - sem_ticks)):
                 world.tick()
             sq = queue.Queue()
-            sem.listen(sq.put)        # the labels need no exposure: streamed for the last two ticks only
-            world.tick()
+            sem.listen(sq.put)
+            for _ in range(sem_ticks - 1):
+                world.tick()
             frame = world.tick()
             img = simg = None
-            deadline = time.time() + 10
-            while time.time() < deadline and (img is None or simg is None):
-                try:
-                    while img is None or img.frame < frame:
-                        img = q.get(timeout=2.0)
-                    while simg is None or simg.frame < frame:
-                        simg = sq.get(timeout=2.0)
-                except queue.Empty:
+            for attempt in range(SEM_RETRIES + 1):
+                deadline = time.time() + 10
+                while time.time() < deadline and (img is None or simg is None or simg.frame < frame):
+                    try:
+                        while img is None or img.frame < frame:
+                            img = q.get(timeout=2.0)
+                        while simg is None or simg.frame < frame:
+                            simg = sq.get(timeout=2.0)
+                    except queue.Empty:
+                        break
+                if simg is None or _labels_ok(simg) or attempt == SEM_RETRIES:
                     break
+                print(f"{v['id']}: the semantic frame is no label image; again", flush=True)
+                frame = world.tick()        # a later frame of both cameras (the RGB one has settled already)
+                img = None
             sem.stop()
             while not q.empty():
                 q.get_nowait()
@@ -547,6 +578,7 @@ def cmd_render(args):
                          "wide_w": w_, "wide_h": h_, "wide_hfov": round(f_, 2), "frame": frame,
                          "sun_alt": round(world.get_weather().sun_altitude_angle, 1),
                          "cloudiness": round(world.get_weather().cloudiness, 1), "ev": "" if ev is None else ev,
+                         "overhead_m": "" if over is None else over,
                          "moving_cars": traffic.n if traffic is not None else 0, "walkers": n_walk, "cyclists": n_bike,
                          "walkers_expected": round(people.last.get("expected_walkers", 0.0), 2) if people else "",
                          "cyclists_expected": round(people.last.get("expected_bikes", 0.0), 2) if people else ""})

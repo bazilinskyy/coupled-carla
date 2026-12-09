@@ -2067,6 +2067,13 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
 # --- run time ------------------------------------------------------------------------------------------------
 
 REDIRECTS_10 = json.loads((Path(__file__).resolve().parent / "data" / "carla10_redirects.json").read_text())["redirects"]
+_TREES_10 = "/Game/Carla/Static/Vegetation/00_LegacyAssets/Trees/"
+# CARLA 1.0 meshes that render broken, spawned as a stand-in of about their size (also from scenery.json files built
+# before): the sugar maple SM_Acer01_B (11.6 m) shows a crown of grey-white, brown and orange shards instead of
+# leaves from about 6 m to 30 m away, in leaf and as the autumn stand-in of 40-80 % of a twin's deciduous trees (rounds
+# r73a/r73j: Shibuya map_1421502014866373, Eindhoven map_919222835532568, TU/e map_1927560948214900 and the other
+# October views; realism round 75); SM_Sassafras01_C (12.8 m) renders right in the same rounds
+BROKEN_10 = {_TREES_10 + "SM_Acer01_B.SM_Acer01_B": _TREES_10 + "SM_Sassafras01_C.SM_Sassafras01_C"}
 
 
 def _server_major(client):
@@ -2107,10 +2114,10 @@ class Scenery:
         data = data or json.loads((Path(mdir) / "scenery.json").read_text())   # data: e.g. parking.trial_data
         self.meshes = data["meshes"]
         self.prov_data = {"items": data["items"], "prov": data.get("prov")}     # provenance(): the trial's log
-        if any(m in REDIRECTS_10 for m in self.meshes) and _server_major(client) >= 1:
+        if any(m in REDIRECTS_10 or m in BROKEN_10 for m in self.meshes) and _server_major(client) >= 1:
             # a map built before the catalogue fix names meshes that CARLA 1.0 moved (a redirector in the source tree,
-            # which a cooked server does not follow)
-            self.meshes = [REDIRECTS_10.get(m, m) for m in self.meshes]
+            # which a cooked server does not follow), or meshes that render broken there (BROKEN_10)
+            self.meshes = [BROKEN_10.get(REDIRECTS_10.get(m, m), REDIRECTS_10.get(m, m)) for m in self.meshes]
         kinds = set(sc.get("kinds") or ["building", "tree", "bush", "lamp", "furniture", "sign", "ground", "water",
                                         "shared"])
         if kinds & {"furniture", "ground"}:     # streetlook.py's markings, surfaces, wear and roofs come with them

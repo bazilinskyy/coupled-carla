@@ -62,7 +62,8 @@ TREES = {   # family -> meshes, roughly small to large: 0.9.16's trees (its vN i
     "walnut": ["SM_Wallnut01_A", "SM_Wallnut01_B"],
     "cypress": ["SM_Cypress01_S_A", "SM_Cypress01_L_A"],
     "palm": ["SM_PalmTree01_A", "SM_PalmTree01_B", "SM_PalmTree02_A", "SM_PalmTree02_B", "SM_PalmTree02_C"],
-    "ornamental": ["SM_Acer01_A", "SM_Acer01_B", "SM_Acer02_A", "SM_JapaneseMaple01_A", "SM_JapaneseMaple01_B",
+    # not SM_Acer01_B: its crown renders as shards (scenery.BROKEN_10)
+    "ornamental": ["SM_Acer01_A", "SM_Acer02_A", "SM_JapaneseMaple01_A", "SM_JapaneseMaple01_B",
                    "SM_JapaneseMaple01_C", "SM_JapaneseMaple01_D"],
     "sassafras": ["SM_Sassafras01_A", "SM_Sassafras01_B", "SM_Sassafras01_C"],
     "tropical": ["SM_Aporosa01_A"],

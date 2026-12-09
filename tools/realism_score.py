@@ -40,6 +40,12 @@ close the render's counts are to the photo's against random photo pairs of the s
 were counted:
 
     python tools/realism_score.py objects r1 [--places a,b]      # GPU (about 2 GB), or slowly on the CPU
+
+Broken renders (coupledcarla/renderdefects.py: the camera under or inside a mesh, a black ground under a lit sky,
+one flat colour, a label image that is a picture) are listed by `score` (and by `defects ROUND`) in
+<round>/<place>/defects.csv; pick pages leave them out:
+
+    python tools/realism_score.py defects r1 [--places a,b]
 """
 import argparse
 import csv
@@ -582,6 +588,7 @@ def cmd_score(args):
         if not out.exists():
             print(f"{p['name']}: no renders in {out}", flush=True)
             continue
+        _defects_place(out, p["name"])
         own = fz / "pairs_summary.json"
         own_ok = own.exists() and min(json.loads(own.read_text()).get(k, {}).get("n", 0)
                                       for k in ("neighbour", "random")) >= MIN_PAIRS
@@ -1049,6 +1056,30 @@ def cmd_table(args):
     (Path(args.root) / f"table_{'_'.join(args.rounds)}.md").write_text(md)
 
 
+def _defects_place(out, name):
+    """<out>/defects.csv (coupledcarla/renderdefects.py) and one line per flagged view; fails soft."""
+    from coupledcarla import renderdefects as RD
+    try:
+        res = RD.place_defects(out)
+    except Exception as err:  # noqa: BLE001 - the score without the defect list rather than none
+        print(f"{name}: render defects not checked ({type(err).__name__}: {err})", flush=True)
+        return {}
+    bad = {i: fl for i, (fl, _) in res.items() if RD.blocking(fl)}
+    wide = sum(1 for fl, _ in res.values() if "wide_fov" in fl)
+    print(f"{name}: render defects in {len(bad)} of {len(res)} views" + (f" ({wide} wider than "
+          f"{RD.WIDE_FOV_DEG:.0f} deg)" if wide else "") + "".join(f"\n  {i}: {', '.join(fl)}"
+                                                                  for i, fl in sorted(bad.items())), flush=True)
+    return bad
+
+
+def cmd_defects(args):
+    cfg = load(args.pilot)
+    for p in places(cfg, args.places):
+        out = _round_dir(args, args.round, p["name"])
+        if (out / "renders").is_dir():
+            _defects_place(out, p["name"])
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--pilot", default=str(PILOT))
@@ -1107,6 +1138,10 @@ def main():
     p.add_argument("--out", default=None, help="the JSON (default rounds/<b>/compare_<a>.json)")
     p.add_argument("--same-scene", action="store_true",
                    help="only views whose photo and render show the same scene in round A (posefit.mismatched)")
+    p = sub.add_parser("defects", help="broken renders (camera under or inside a mesh, black ground, a grey label "
+                                       "image): <round>/<place>/defects.csv (coupledcarla/renderdefects.py)")
+    p.add_argument("round")
+    p.add_argument("--places", default=None)
     p = sub.add_parser("table")
     p.add_argument("rounds", nargs="+")
     p = sub.add_parser("objects", help="street objects (people, cars, trees, poles, ...) per view, render against "
@@ -1124,7 +1159,8 @@ def main():
     args = ap.parse_args()
     args.extra = getattr(args, "render_args", "").split()
     {"freeze": cmd_freeze, "freeze-top": cmd_freeze_top, "render": cmd_render, "score": cmd_score,
-     "random-pairs": cmd_random_pairs, "compare": cmd_compare, "table": cmd_table, "objects": cmd_objects}[args.cmd](args)
+     "random-pairs": cmd_random_pairs, "compare": cmd_compare, "table": cmd_table, "objects": cmd_objects,
+     "defects": cmd_defects}[args.cmd](args)
 
 
 if __name__ == "__main__":

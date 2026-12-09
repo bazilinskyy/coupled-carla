@@ -1217,6 +1217,16 @@ per offset and compares each, and `pick` keeps a move only when its photo and re
 camera did not land on a roof, and its spot score beats the control's by 0.03; it writes `views_posefit.csv`, the
 view set with the corrected poses, for later rounds.
 
+**Broken renders (`coupledcarla/renderdefects.py`).** `realism_score.py score` writes `<place>/defects.csv` per round
+(also `realism_score.py defects ROUND`), one row per view with its flags: `dark_ground` (the lower part nearly black
+under a lit sky: a surface over the camera, such as a ground slab under a viaduct), `inside` (one non-open class fills
+the labels: the camera in a building or vehicle), `flat` (one colour), `sem_invalid` (the `_sem.png` is a picture,
+not labels), `under_surface` (renders.csv `overhead_m` under 3 m: something solid just over the camera, from a ray
+cast at render time) and `wide_fov` (render wider than 130 degrees, information only). `realism_pick.py page` leaves
+out views with a blocking flag in either round. The render also waits for the semantic camera's first labels, and its
+moving cars stay on the camera's own level (no cars on a deck over it). On CARLA 1.0 the scenery spawns a stand-in for
+meshes that render broken (`scenery.BROKEN_10`: the sugar maple SM_Acer01_B's crown of shards).
+
 ## Public transport
 
 Buses follow the real lines (`coupledcarla/transit.py`), built with the map:

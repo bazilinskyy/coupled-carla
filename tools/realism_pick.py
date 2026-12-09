@@ -13,7 +13,8 @@ render aligned to it at the photo's framing, the same crop the realism score see
 same (no pixel changed by more than a few levels: realism_score.changed_views) tell nothing and are left out unless
 --all. Views that are not street views (excluded_views.yaml, photos with no ground and no sky) are left out, and so
 are views whose photo and renders show different scenes (`mismatched`: a suspect pose, low DINO similarity or layout
-overlap, a render that is mostly wall; --keep-mismatch keeps them): a viewer cannot judge those. The page also has a
+overlap, a render that is mostly wall; --keep-mismatch keeps them): a viewer cannot judge those; so are broken renders
+(defects.csv, coupledcarla/renderdefects.py: the camera under or inside a mesh, grey label images). The page also has a
 "photo doesn't match" button for the ones that slip through; tally counts them apart. Each photo's credit (ATTRIBUTION.csv) is shown under it, and the page names the sources and licences.
 """
 import argparse
@@ -101,13 +102,19 @@ def build_items(a, b, places, root, excluded_fn, only_changed=True, max_per_plac
         mis = set() if match is None else {i for i in (set(ca) | set(cb)) - ex
                                            if mismatched(ca.get(i), **match) or mismatched(cb.get(i), **match)}
         ex |= mis
+        from coupledcarla import renderdefects as RD       # broken renders (camera under a slab, grey labels, ...)
+        dfa, dfb = RD.read_defects(da), RD.read_defects(db)
+        broken = {i for i in (set(ca) | set(cb)) - ex
+                  if RD.blocking(dfa.get(i, [])) or RD.blocking(dfb.get(i, []))} if match is not None else set()
+        ex |= broken
         views = {v["id"]: v for v in R.read_views(da / "views.csv")}
         att = _rows(da / "ATTRIBUTION.csv") or {}
         both = sorted(i for i in set(ca) & set(cb) if i not in ex and i in views
                       and (da / "spots" / f"{i}.jpg").exists() and (db / "spots" / f"{i}.jpg").exists())
         changed = RS.changed_views(da, db, both, views) if only_changed else None
         ids = pick_views(both, both, set(), changed, max_per_place, seed)
-        left_out[place] = {"views": len(both), "excluded": len(ex - mis), "mismatch": len(mis), "shown": len(ids),
+        left_out[place] = {"views": len(both), "excluded": len(ex - mis - broken), "mismatch": len(mis),
+                           "broken": len(broken), "shown": len(ids),
                            "unchanged": (len(both) - len(changed)) if changed is not None else 0}
         for i, a_left in zip(ids, sides(len(ids), seed + len(items))):
             v = views[i]

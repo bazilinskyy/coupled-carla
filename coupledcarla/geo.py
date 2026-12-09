@@ -99,6 +99,34 @@ def level_ground(world, cmap, x, y, reach=GROUND_REACH):
     return z0, "lane", z0
 
 
+OVERHEAD_REACH = 30.0     # m above the ground that overhead() looks for a surface over the camera
+# labels of the things that may hang over a street camera without hiding it (crowns, lamp arms, signs, wires)
+OVERHEAD_IGNORE = frozenset({"vegetation", "poles", "pole", "trafficsigns", "trafficsign", "trafficlight",
+                             "trafficlights", "sky"})
+
+
+def overhead_from(zs, cam_z, ground_z, clear=0.3):
+    """Height (m) of the lowest surface over the ground under a camera, relative to the camera (negative: the
+    surface lies between the ground and the camera, which then looks out from under it), from the hit heights of a
+    vertical ray; None when nothing is there. Hits within `clear` of the ground are the ground itself (a kerb, a
+    marking)."""
+    above = [z for z in zs if z > ground_z + clear]
+    return round(min(above) - cam_z, 2) if above else None
+
+
+def overhead(world, x, y, ground_z, cam_z, reach=OVERHEAD_REACH):
+    """overhead_from() on the loaded level: a vertical World.cast_ray from `reach` m over the ground down to it. A
+    camera with a surface less than a few metres over it stands inside a mesh or under a slab that hides sun and sky
+    (Shibuya round 73: the twin's ground slab pulled up to an expressway deck, the renders' lower half black).
+    None when the server cannot cast rays or nothing is over the ground."""
+    import carla
+    try:
+        hits = world.cast_ray(carla.Location(x=x, y=y, z=ground_z + reach), carla.Location(x=x, y=y, z=ground_z))
+    except (AttributeError, RuntimeError):
+        return None
+    return overhead_from([h.location.z for h in hits or [] if hit_label(h) not in OVERHEAD_IGNORE], cam_z, ground_z)
+
+
 def heading_to_yaw(heading_deg):
     """Compass heading (0 = north, 90 = east) -> CARLA yaw (0 = +x = east, 90 = +y = south)."""
     return (heading_deg - 90.0) % 360.0
