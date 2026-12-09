@@ -335,11 +335,11 @@ def cmd_freeze_street(args):
                        sources=p.get("sources", "panoramax,kartaview,commons").split(","))
         cands = street_candidates(recs, box, size=args.size)
         cands = [v for v in cands if str(v["id"]) not in listed and str(v["src_id"]) not in listed]
-        speeds = S.sequence_speeds(recs)        # car-mounted sequences out: their own car is in every frame
-        by_car = [v for v in cands if speeds.get((v["source"], v.get("sequence")), 0.0) > S.MAX_SPEED_KMH]
+        speeds = S.sequence_speeds(recs)        # sequences from cars and bikes out: their mount is in every frame
+        by_vehicle = [v for v in cands if speeds.get((v["source"], v.get("sequence")), 0.0) > S.MAX_SPEED_KMH]
         cands = [v for v in cands if speeds.get((v["source"], v.get("sequence")), 0.0) <= S.MAX_SPEED_KMH]
-        print(f"{p['name']}: {len(by_car)} candidate views from sequences faster than {S.MAX_SPEED_KMH:.0f} km/h "
-              f"(a car's camera) left out", flush=True)
+        print(f"{p['name']}: {len(by_vehicle)} candidate views from sequences faster than {S.MAX_SPEED_KMH:.0f} km/h "
+              f"(a camera on a car or a bike) left out", flush=True)
         scene = S.Scene.from_map(gdir)
         to_xy = S.LonLat(gdir / "geo.net.xml")
         geo_kept, geo_dropped = street_geometry(cands, scene, to_xy)
@@ -380,8 +380,25 @@ def cmd_freeze_street(args):
         chosen = street_pick(kept, n, cfg["seed"])
         for v in chosen:
             v["_f"]["score"] = round(v["_score"], 3)
+        # poses sampled on the map's pavements, without a photo (the pick pages: render beside render; no index):
+        # at least args.sample, and as many as the photos fell short of n
+        k_s = max(args.sample, n - len(chosen)) if args.sample >= 0 else 0
+        times = sorted(v["local_time"] for v in R.read_views(fz / "views.csv")) if (fz / "views.csv").exists() else []
+        times = [t for t in times if t]
+        local = times[len(times) // 2] if times else "2024-06-21 13:00"
+        s_, w_, n_, e_ = box
+        sampled = S.sample_views(scene, k_s, cfg["seed"],
+                                 inside=lambda x, y: s_ <= to_xy.inverse(x, y)[0] <= n_
+                                 and w_ <= to_xy.inverse(x, y)[1] <= e_) if k_s else []
+        twin = []
+        for k, (x, y, yaw, f) in enumerate(sampled):
+            lat, lon = to_xy.inverse(x, y)
+            twin.append(dict(S.sampled_view(k, lat, lon, yaw, local),
+                             _f=dict(f, street_class="sampled", geometry_score=round(S.geometry_score(f), 3),
+                                     score=round(S.geometry_score(f), 3))))
+        chosen = chosen + R.route_order(twin)
         R.write_views(out / "views.csv", chosen)
-        RC.write_attribution(chosen, out / "ATTRIBUTION.csv")
+        RC.write_attribution([v for v in chosen if v["source"] != "twin"], out / "ATTRIBUTION.csv")
         with (out / "street.csv").open("w", newline="") as fh:
             wr = csv.DictWriter(fh, ["id"] + list(STREET_FIELDS), extrasaction="ignore")
             wr.writeheader()
@@ -392,16 +409,19 @@ def cmd_freeze_street(args):
         for v in chosen:
             classes[v["_f"]["street_class"]] = classes.get(v["_f"]["street_class"], 0) + 1
         sel = {"place": p["name"], "photos_of": mdir.name, "geometry_of": gdir.name, "box": box,
-               "candidates": len(cands), "from_cars": len(by_car), "geometry_kept": len(geo_kept), "geometry_dropped": geo_dropped,
+               "candidates": len(cands), "from_vehicles": len(by_vehicle), "geometry_kept": len(geo_kept),
+               "geometry_dropped": geo_dropped,
                "photos_looked_at": looked, "content_kept": len(kept), "content_dropped": content_dropped,
-               "chosen": len(chosen), "classes": classes, "n": n, "seed": cfg["seed"],
+               "chosen": len(chosen), "with_photo": len(chosen) - len(twin), "sampled_without_photo": len(twin),
+               "local_time_of_sampled": local, "classes": classes, "n": n, "seed": cfg["seed"],
                "by_source": {s_: sum(1 for v in chosen if v["source"] == s_) for s_ in sorted({v["source"]
                                                                                              for v in chosen})},
                "parked_in_view": sum(v["_f"].get("parked", 0) for v in chosen),
                "props_in_view": sum(v["_f"].get("props", 0) for v in chosen)}
         (out / "selection.json").write_text(json.dumps(sel, indent=1))
-        print(f"{p['name']}: {len(chosen)} street-level views ({', '.join(f'{k} {v}' for k, v in classes.items())}) "
-              f"from {len(kept)} that pass the photo check of {looked} looked at; {out}", flush=True)
+        print(f"{p['name']}: {len(chosen)} street-level views ({', '.join(f'{k} {v}' for k, v in classes.items())}): "
+              f"{len(chosen) - len(twin)} with a photo, from {len(kept)} that pass the photo check of {looked} looked "
+              f"at, and {len(twin)} sampled on the map without one; {out}", flush=True)
 
 
 def _round_dir(args, rnd, name):
@@ -1302,6 +1322,9 @@ def main():
     p.add_argument("--name", default="street")
     p.add_argument("--places", default=None)
     p.add_argument("--n", type=int, default=0, help="views per place (default: street_views of the pilot, 40)")
+    p.add_argument("--sample", type=int, default=10,
+                   help="views sampled on the map's pavements without a photo (pick pages only): at least "
+                        "this many, more where the photos fall short of --n; -1: none")
     p.add_argument("--pool", type=int, default=120, help="stop the photo check when this many views passed it")
     p.add_argument("--check", type=int, default=400, help="look at most at this many photos per place")
     p.add_argument("--size", type=int, default=768)
@@ -1371,8 +1394,9 @@ def main():
     p.add_argument("--set", default=None, help="a further street-level set of the round (e.g. street)")
     args = ap.parse_args()
     args.extra = getattr(args, "render_args", "").split()
-    {"freeze": cmd_freeze, "freeze-top": cmd_freeze_top, "freeze-street": cmd_freeze_street, "render": cmd_render, "score": cmd_score,
-     "random-pairs": cmd_random_pairs, "compare": cmd_compare, "table": cmd_table, "objects": cmd_objects}[args.cmd](args)
+    {"freeze": cmd_freeze, "freeze-top": cmd_freeze_top, "freeze-street": cmd_freeze_street, "render": cmd_render,
+     "score": cmd_score, "random-pairs": cmd_random_pairs, "compare": cmd_compare, "table": cmd_table,
+     "objects": cmd_objects}[args.cmd](args)
 
 
 if __name__ == "__main__":

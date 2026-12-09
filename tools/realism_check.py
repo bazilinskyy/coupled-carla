@@ -837,7 +837,7 @@ def cmd_compare(args):
     for k, (vid, rr) in enumerate(renders.items()):
         v = views.get(vid)
         rp = out / "renders" / f"{vid}.png"
-        if v is None or not rp.exists():
+        if v is None or not rp.exists() or v.get("source") == "twin":     # twin: a pose sampled on the map, no photo
             continue
         try:
             real = real_spec(v, out, labels, args.sd)

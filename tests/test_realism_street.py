@@ -167,8 +167,8 @@ def test_render_renders_a_street_set_as_street_views(tmp_path, monkeypatch):
     pilot.write_text(json.dumps({"places": [{"name": "town", "role": "train", "experiment": "x.yaml"}]}))
     calls = []
     monkeypatch.setattr(RS.subprocess, "run", lambda cmd, check=False: calls.append(cmd))
-    RS.cmd_render(types.SimpleNamespace(pilot=str(pilot), root=str(tmp_path), round="rX", places=None, twins=False, port=2000,
-                                        budget_min=40.0, top_sets="top,top150,street",
+    RS.cmd_render(types.SimpleNamespace(pilot=str(pilot), root=str(tmp_path), round="rX", places=None, twins=False,
+                                        port=2000, budget_min=40.0, top_sets="top,top150,street",
                                         extra=["--profile", "Dashcam", "--people"]))
     outs = [c[c.index("--out") + 1] for c in calls]
     st = next(c for c, o in zip(calls, outs) if o.endswith("street"))
@@ -326,3 +326,51 @@ def test_sequence_speeds_tell_cars_from_walkers():
     assert ("mapillary", "short") not in sp and len(sp) == 2
     ok = {"road": 0.2, "sidewalk": 0.15, "building": 0.35, "vehicle": 0.05, "sky": 0.15}
     assert S.content_ok(ok, ignored=0.4) == "people or bikes fill the frame"
+
+
+def test_views_sampled_on_the_pavements():
+    sc = street()
+    poses = S.sample_views(sc, 6, seed=3, spacing=15.0)
+    assert 3 <= len(poses) <= 6
+    for x, y, yaw, f in poses:
+        assert sc.where(x, y) in ("pavement", "kerb") and not S.geometry_ok(f)
+    for (x0, y0, *_), (x1, y1, *_) in zip(poses, poses[1:]):
+        assert math.hypot(x1 - x0, y1 - y0) >= 15.0
+    assert all(x < 50 for x, *_ in S.sample_views(sc, 4, seed=3, inside=lambda x, y: x < 50))
+    v = S.sampled_view(0, 51.44, 5.48, 0.0, "2024-06-21 13:00")
+    assert v["source"] == "twin" and v["heading"] == 90.0 and v["url"] == ""      # CARLA yaw 0 = east
+
+
+def test_lonlat_inverse(tmp_path):
+    pytest.importorskip("pyproj")
+    f = tmp_path / "geo.net.xml"
+    f.write_text('<?xml version="1.0"?>\n<net><location netOffset="0.00,0.00" convBoundary="0,0,1,1" '
+                 'projParameter="+proj=tmerc +lat_0=51.44 +lon_0=5.48 +k=1 +x_0=0 +y_0=0 +datum=WGS84 +units=m '
+                 '+no_defs"/><edge id="a"/></net>\n')
+    ll = S.LonLat(f)
+    lat, lon = ll.inverse(*ll(51.4412, 5.4823))
+    assert lat == pytest.approx(51.4412, abs=1e-7) and lon == pytest.approx(5.4823, abs=1e-7)
+
+
+def test_pick_page_shows_two_renders_where_a_view_has_no_photo(tmp_path):
+    from PIL import Image
+    import realism_pick as P
+    from test_realism_objects import make_round
+    for rnd, shade in (("rA", 90), ("rB", 160)):
+        d = make_round(tmp_path, rnd, "town")
+        views = R.read_views(d / "views.csv")
+        views.append(dict(S.sampled_view(0, 1.0, 1.0, 0.0, "2024-06-21 13:00"), width=120, height=90, hfov=60.0))
+        R.write_views(d / "views.csv", views)
+        (d / "renders").mkdir()
+        Image.fromarray(np.full((120, 160, 3), shade, np.uint8)).save(d / "renders" / "twin_000.png")
+        with (d / "renders.csv").open("w", newline="") as f:
+            wr = csv.DictWriter(f, ["id", "wide_hfov"])
+            wr.writeheader()
+            wr.writerow({"id": "twin_000", "wide_hfov": 90.0})
+    out = tmp_path / "page"
+    P.main(["page", "rA", "rB", "--places", "town", "--root", str(tmp_path), "--out", str(out), "--exclude", ""])
+    key = json.loads((out / "key.json").read_text())
+    twin = [it for it in key["items"] if it["view"] == "twin_000"]
+    assert len(twin) == 1 and twin[0]["photo"] == "" and twin[0]["credit"] == P.NO_PHOTO
+    assert (out / twin[0]["left"]).exists() and (out / twin[0]["right"]).exists()
+    assert {it["view"] for it in key["items"]} == {"twin_000"}        # the photo views' renders did not change

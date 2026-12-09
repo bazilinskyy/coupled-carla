@@ -45,7 +45,7 @@ ROAD_WEIGHT = 0.6       # a camera in the middle of the road (a side view from a
 # the photo's own segmentation (groups of coupledcarla.realism): what a street-level frame must show
 CONTENT = {"max_road": 0.45, "min_walk_or_car": 0.03, "min_building_or_car": 0.10, "max_sky": 0.6,
            "max_building_gap": 0.4, "max_own_vehicle": 0.15}
-MAX_SPEED_KMH = 20.0    # a photo sequence moving faster than this was shot from a car (dashcam, roof): left out
+MAX_SPEED_KMH = 10.0    # a photo sequence moving faster than this was shot from a car or a bike: left out
 MAX_IGNORED = 0.25      # people, riders and two-wheelers (ignored by the score) filling this much of a frame
 OWN_ROWS = 0.12         # the bottom of a frame: a car roof, a bonnet, a helmet or handlebars of the camera's own
 PANO_PITCH = 10.0       # panorama cuts look this much up: more facade, less road and less of the camera's mount
@@ -77,6 +77,14 @@ class LonLat:
         else:
             x, y = self.proj(lon, lat)
         return x + self.offset[0], -(y + self.offset[1])
+
+    def inverse(self, x, y):
+        """CARLA x, y -> (lat, lon)."""
+        nx, ny = x - self.offset[0], -y - self.offset[1]
+        if self.proj is None:
+            return ny, nx
+        lon, lat = self.proj(nx, ny, inverse=True)
+        return lat, lon
 
 
 def view_rays(yaw, hfov, n=RAYS):
@@ -289,9 +297,10 @@ def geometry_score(f):
 
 def sequence_speeds(records, min_steps=3):
     """{(source, sequence): median speed in km/h} of the photo sequences: from consecutive captures 0.3-30 s apart.
-    A car's dashcam or roof camera shows its own car (a bonnet, a dashboard, a roof), which no render has, and stands
-    in the road: the street set keeps the sequences walked or cycled (median speed up to MAX_SPEED_KMH). Sequences
-    with fewer than min_steps such steps are unknown (not in the result)."""
+    A camera on a car or a bike shows its mount in the frame (a bonnet, a dashboard, a roof, a helmet, handlebars),
+    which no render has, and the segmentation does not see it (it calls a glossy roof or a dashboard "road"): the
+    street set keeps the sequences walked (median speed up to MAX_SPEED_KMH) and single photos. Sequences with fewer
+    than min_steps such steps are unknown (not in the result, kept)."""
     from .realism import metres, utc_time
     by = {}
     for r in records:
@@ -351,3 +360,80 @@ def content_score(fr):
 def street_class(f):
     """The view's kind in the report: pavement / open / kerb / side (a road-centre panorama's side view)."""
     return {"road": "side"}.get(f.get("where"), f.get("where", "?"))
+
+
+# ---------------------------------------------------------------- views sampled from the map (no photo)
+
+SAMPLE_HFOV = 75.0
+SAMPLE_SIZE = (768, 576)
+SAMPLE_CAM_H = 1.6
+SAMPLE_TURNS = (0.0, 180.0, 25.0, -25.0, 155.0, -155.0)     # along the pavement either way, and a little off it
+
+
+def _axis(poly):
+    """The direction (deg, CARLA yaw) of a lane run's long side (its minimum rotated rectangle)."""
+    r = list(poly.minimum_rotated_rectangle.exterior.coords)
+    best, ang = 0.0, 0.0
+    for (x0, y0), (x1, y1) in zip(r, r[1:]):
+        d = math.hypot(x1 - x0, y1 - y0)
+        if d > best:
+            best, ang = d, math.degrees(math.atan2(y1 - y0, x1 - x0))
+    return ang
+
+
+def sample_views(scene, n, seed=17, inside=None, tries=40, spacing=25.0):
+    """Up to n camera poses on the map's pavements (its sidewalk lanes; the carriageway's edge where it has none),
+    each looking along the pavement or a little off it, the best of SAMPLE_TURNS by geometry_score among those
+    geometry_ok keeps, at least `spacing` m apart: [(x, y, yaw, features)]. inside(x, y): only points it accepts
+    (the box). For the pick pages (two renders, no photo); they have no realism index."""
+    import random
+    rng = random.Random(seed)
+    polys = scene.walks or scene.roads
+    if not polys:
+        return []
+    areas = np.array([p.area for p in polys], float)
+    if areas.sum() <= 0:
+        return []
+    cum = np.cumsum(areas / areas.sum())
+    out = []
+    w, h = SAMPLE_SIZE
+    for _ in range(n * tries):
+        if len(out) >= n:
+            break
+        poly = polys[min(int(np.searchsorted(cum, rng.random())), len(polys) - 1)]
+        x0, y0, x1, y1 = poly.bounds
+        from shapely.geometry import Point
+        pt = None
+        for _ in range(20):
+            q = Point(rng.uniform(x0, x1), rng.uniform(y0, y1))
+            if poly.contains(q):
+                pt = q
+                break
+        if pt is None or (inside is not None and not inside(pt.x, pt.y)):
+            continue
+        if any(math.hypot(pt.x - o[0], pt.y - o[1]) < spacing for o in out):
+            continue
+        axis = _axis(poly)
+        best = None
+        for turn in SAMPLE_TURNS:
+            yaw = (axis + turn) % 360.0
+            f = scene.features(pt.x, pt.y, yaw, SAMPLE_HFOV, w, h, SAMPLE_CAM_H)
+            if geometry_ok(f):
+                continue
+            sc = geometry_score(f)
+            if best is None or sc > best[3]:
+                best = (pt.x, pt.y, yaw, sc, f)
+        if best is not None:
+            out.append((best[0], best[1], best[2], best[4]))
+    return out
+
+
+def sampled_view(k, lat, lon, yaw, local_time):
+    """A views.csv row for a pose sampled from the map (source "twin": no photo)."""
+    w, h = SAMPLE_SIZE
+    heading = (yaw + 90.0) % 360.0          # CARLA yaw -> compass heading (geo.heading_to_yaw's inverse)
+    return {"id": f"twin_{k:03d}", "source": "twin", "src_id": f"twin_{k:03d}", "kind": "sampled",
+            "lat": round(lat, 7), "lon": round(lon, 7), "heading": round(heading, 2), "pitch": 0.0, "roll": 0.0,
+            "hfov": SAMPLE_HFOV, "width": w, "height": h, "height_m": SAMPLE_CAM_H, "projection": "pinhole",
+            "src_heading": round(heading, 2), "utc": "", "local_time": local_time, "sun_alt": "", "url": "",
+            "url_sd": "", "page": "", "licence": "", "author": "", "camera": "", "sequence": "", "accuracy_m": ""}
