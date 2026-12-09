@@ -37,6 +37,7 @@ and facade detail are small in them. `freeze-street` adds a set of views from th
 facades, parked cars and props, with their photos (coupledcarla/streetset.py): frozen/<place>/street/. `render
 --top-sets top,top150,street` renders it as the street views are (same --render-args), `score` scores it beside them
 (score.json "street"), and `compare --set street`, `objects --set street`, realism_pick.py `--set street` work on it.
+Where the photos fall short it adds poses on the twin's pavements without a photo (source twin): pick pages only.
 
     python tools/realism_score.py freeze-street [--places a,b] [--n 40]
     python tools/realism_score.py render r1 --twins --top-sets top,top150,street --render-args "--profile Dashcam"
