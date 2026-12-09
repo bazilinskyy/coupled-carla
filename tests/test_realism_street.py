@@ -283,3 +283,43 @@ def test_score_scores_a_street_set_beside_the_street_views(tmp_path, monkeypatch
     assert json.loads((out / "street" / "run.json").read_text())["photos"] == "/scorer/photos"
     assert (out / "street" / "pairs_summary.json").exists()
     assert "street (street level): index 0.5" in capsys.readouterr().out
+
+
+def test_own_vehicle_at_the_bottom_rules_a_frame_out():
+    car = R.GROUPS.index("vehicle")
+    g = np.full((100, 160), R.GROUPS.index("building"), np.uint8)
+    assert S.own_vehicle(g) == 0.0
+    g[90:, :] = car                     # a car roof across the bottom
+    assert S.own_vehicle(g) > 0.8
+    ok = {"road": 0.2, "sidewalk": 0.15, "building": 0.35, "vehicle": 0.15, "sky": 0.15}
+    assert S.content_ok(ok, own=S.own_vehicle(g)).startswith("the camera's own car")
+    g2 = np.full((100, 160), R.GROUPS.index("road"), np.uint8)
+    g2[60:95, 10:40] = car              # a parked car standing on the road: not the camera's
+    assert S.own_vehicle(g2) < 0.2 and S.content_ok(ok, own=S.own_vehicle(g2)) == ""
+
+
+def test_panorama_cuts_look_up_and_go_all_round():
+    import realism_score as RS
+    recs = [{"source": "mapillary", "src_id": "p1", "kind": "mly_pano", "projection": "equirect", "lat": 51.44,
+             "lon": 5.48, "heading": 10.0, "pitch": 0.0, "time": "2024-06-01T12:00:00Z"},
+            {"source": "panoramax", "src_id": "f1", "kind": "phone", "projection": "pinhole", "lat": 51.4402,
+             "lon": 5.48, "heading": 90.0, "pitch": 0.0, "fov": 65, "width": 4000, "height": 3000,
+             "time": "2024-06-01T12:00:00Z"}]
+    vs = RS.street_candidates(recs, [51.43, 5.47, 51.45, 5.49], log=lambda m: None)
+    pano = [v for v in vs if v["projection"] == "equirect"]
+    assert len(pano) == len(S.PANO_OFFSETS) and all(v["pitch"] == S.PANO_PITCH for v in pano)
+    assert sorted(round((v["heading"] - 10) % 360) for v in pano) == [int(o) for o in S.PANO_OFFSETS]
+    assert [v["pitch"] for v in vs if v["projection"] == "pinhole"] == [0.0]
+
+
+def test_sequence_speeds_tell_cars_from_walkers():
+    def seq(name, step_m, dt_s, n=6):
+        return [{"source": "mapillary", "sequence": name, "lat": 51.44 + k * step_m / 111320.0, "lon": 5.48,
+                 "time": f"2024-06-01T12:00:{k * dt_s:02d}Z"} for k in range(n)]
+    sp = S.sequence_speeds(seq("car", 15.0, 2) + seq("walk", 3.0, 2) + seq("short", 3.0, 2, n=3)
+                           + [{"source": "x", "sequence": "", "lat": 1, "lon": 1, "time": "2024-06-01T12:00:00Z"}])
+    assert sp[("mapillary", "car")] == pytest.approx(27.0, abs=0.5)
+    assert sp[("mapillary", "walk")] == pytest.approx(5.4, abs=0.2)
+    assert ("mapillary", "short") not in sp and len(sp) == 2
+    ok = {"road": 0.2, "sidewalk": 0.15, "building": 0.35, "vehicle": 0.05, "sky": 0.15}
+    assert S.content_ok(ok, ignored=0.4) == "people or bikes fill the frame"

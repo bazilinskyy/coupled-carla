@@ -228,10 +228,15 @@ def cmd_freeze_top(args):
 
 def street_candidates(recs, box, size=768, spacing=None, offsets=None, log=print):
     """Every photo of the box as a street-set candidate view (realism.select: daytime, thinned to one per spacing m,
-    source and heading sector); a panorama gives one cut per offset (all round: its kerb-side views too)."""
+    source and heading sector); a panorama gives one cut per offset (all round: its kerb-side views too), pitched
+    up by streetset.PANO_PITCH."""
     from coupledcarla import streetset as S
-    return R.select(recs, box, spacing_m=spacing or S.SPACING_M, pano_offsets=offsets or S.PANO_OFFSETS,
-                    size=size, log=log)
+    views = R.select(recs, box, spacing_m=spacing or S.SPACING_M, pano_offsets=offsets or S.PANO_OFFSETS,
+                     size=size, log=log)
+    for v in views:     # panorama cuts look a little up (streetset.PANO_PITCH): facades in, the camera car's roof out
+        if v["projection"] == "equirect":
+            v["pitch"] = round(float(v.get("pitch") or 0.0) + S.PANO_PITCH, 2)
+    return views
 
 
 def street_photo_groups(v, out, labels, dead_hosts=None):
@@ -245,14 +250,22 @@ def street_photo_groups(v, out, labels, dead_hosts=None):
     from PIL import Image
     host = urlparse(v.get("url") or "").netloc
     dead = dead_hosts if dead_hosts is not None else set()
+    sd = host in dead and bool(v.get("url_sd"))
     try:
-        path = RC.real_image(v, out, sd=host in dead and bool(v.get("url_sd")))
+        if v["projection"] == "equirect":      # the cut at the view's heading and pitch, as the scorer cuts it
+            pano = np.asarray(Image.open(RC.pano_image(v, out, sd)).convert("RGB"))
+            p0 = float(v.get("pitch") or 0.0)
+            rgb = R.reproject(pano, "equirect", v["width"], v["height"], v["hfov"], pitch=p0,
+                              src_yaw=float(v["src_heading"]) - float(v["heading"]))
+            name = f"sel_{v['id']}_p{p0:+.0f}"
+        else:
+            rgb = np.asarray(Image.open(RC.real_image(v, out, sd)).convert("RGB"))
+            name = f"sel_{v['id']}"
     except Exception:
         if host:
             dead.add(host)
         raise
-    rgb = np.asarray(Image.open(path).convert("RGB"))
-    return R.groups_of(labels(f"sel_{v['id']}", rgb, rgb.shape[1]))
+    return R.groups_of(labels(name, rgb, rgb.shape[1]))
 
 
 def street_geometry(cands, scene, to_xy):
@@ -322,6 +335,11 @@ def cmd_freeze_street(args):
                        sources=p.get("sources", "panoramax,kartaview,commons").split(","))
         cands = street_candidates(recs, box, size=args.size)
         cands = [v for v in cands if str(v["id"]) not in listed and str(v["src_id"]) not in listed]
+        speeds = S.sequence_speeds(recs)        # car-mounted sequences out: their own car is in every frame
+        by_car = [v for v in cands if speeds.get((v["source"], v.get("sequence")), 0.0) > S.MAX_SPEED_KMH]
+        cands = [v for v in cands if speeds.get((v["source"], v.get("sequence")), 0.0) <= S.MAX_SPEED_KMH]
+        print(f"{p['name']}: {len(by_car)} candidate views from sequences faster than {S.MAX_SPEED_KMH:.0f} km/h "
+              f"(a car's camera) left out", flush=True)
         scene = S.Scene.from_map(gdir)
         to_xy = S.LonLat(gdir / "geo.net.xml")
         geo_kept, geo_dropped = street_geometry(cands, scene, to_xy)
@@ -344,7 +362,8 @@ def cmd_freeze_street(args):
                 print(f"{v['id']}: no photo ({type(err).__name__}: {str(err)[:80]})", flush=True)
                 continue
             fr = R.fractions(g)
-            why = street_photo(g, v["id"], listed) or S.content_ok(fr, f.get("building_pred"))
+            why = street_photo(g, v["id"], listed) or S.content_ok(fr, f.get("building_pred"), own=S.own_vehicle(g),
+                                                                   ignored=float((g == R.IGNORE).mean()))
             if why:
                 key = "building share off the map's" if why.startswith("building share") else why.split(" (")[0]
                 content_dropped[key] = content_dropped.get(key, 0) + 1
@@ -373,7 +392,7 @@ def cmd_freeze_street(args):
         for v in chosen:
             classes[v["_f"]["street_class"]] = classes.get(v["_f"]["street_class"], 0) + 1
         sel = {"place": p["name"], "photos_of": mdir.name, "geometry_of": gdir.name, "box": box,
-               "candidates": len(cands), "geometry_kept": len(geo_kept), "geometry_dropped": geo_dropped,
+               "candidates": len(cands), "from_cars": len(by_car), "geometry_kept": len(geo_kept), "geometry_dropped": geo_dropped,
                "photos_looked_at": looked, "content_kept": len(kept), "content_dropped": content_dropped,
                "chosen": len(chosen), "classes": classes, "n": n, "seed": cfg["seed"],
                "by_source": {s_: sum(1 for v in chosen if v["source"] == s_) for s_ in sorted({v["source"]

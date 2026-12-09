@@ -44,7 +44,11 @@ WHERE_BONUS = {"pavement": 0.3, "open": 0.2, "kerb": 0.2, "road": 0.0}
 ROAD_WEIGHT = 0.6       # a camera in the middle of the road (a side view from a panorama) counts this much
 # the photo's own segmentation (groups of coupledcarla.realism): what a street-level frame must show
 CONTENT = {"max_road": 0.45, "min_walk_or_car": 0.03, "min_building_or_car": 0.10, "max_sky": 0.6,
-           "max_building_gap": 0.4}
+           "max_building_gap": 0.4, "max_own_vehicle": 0.35}
+MAX_SPEED_KMH = 20.0    # a photo sequence moving faster than this was shot from a car (dashcam, roof): left out
+MAX_IGNORED = 0.25      # people, riders and two-wheelers (ignored by the score) filling this much of a frame
+OWN_ROWS = 0.12         # the bottom of a frame: a car-roof panorama's roof or a dashcam's bonnet shows there
+PANO_PITCH = 8.0        # panorama cuts look this much up: more facade, less road and less of the camera car's roof
 
 
 class LonLat:
@@ -283,11 +287,50 @@ def geometry_score(f):
     return s * (ROAD_WEIGHT if f.get("where") == "road" else 1.0)
 
 
-def content_ok(fr, building_pred=None, limits=CONTENT):
+def sequence_speeds(records, min_steps=3):
+    """{(source, sequence): median speed in km/h} of the photo sequences: from consecutive captures 0.3-30 s apart.
+    A car's dashcam or roof camera shows its own car (a bonnet, a dashboard, a roof), which no render has, and stands
+    in the road: the street set keeps the sequences walked or cycled (median speed up to MAX_SPEED_KMH). Sequences
+    with fewer than min_steps such steps are unknown (not in the result)."""
+    from .realism import metres, utc_time
+    by = {}
+    for r in records:
+        if r.get("sequence") and r.get("time"):
+            t = utc_time(r["time"], r["lon"])
+            if t is not None:
+                by.setdefault((r["source"], r["sequence"]), []).append((t, r["lat"], r["lon"]))
+    out = {}
+    for key, pts in by.items():
+        pts.sort()
+        v = []
+        for (t1, la1, lo1), (t2, la2, lo2) in zip(pts, pts[1:]):
+            dt = (t2 - t1).total_seconds()
+            if 0.3 <= dt <= 30.0:
+                v.append(metres(la1, lo1, la2, lo2) / dt * 3.6)
+        if len(v) >= min_steps:
+            out[key] = float(np.median(v))
+    return out
+
+
+def own_vehicle(groups, rows=OWN_ROWS):
+    """Share of the frame's bottom rows that is vehicle (realism groups): the camera's own car (a car-roof
+    panorama's roof, a dashcam's bonnet), which no render has."""
+    from .realism import GROUPS
+    h = groups.shape[0]
+    bottom = groups[max(0, h - max(1, int(round(h * rows)))):]
+    return float((bottom == GROUPS.index("vehicle")).mean())
+
+
+def content_ok(fr, building_pred=None, limits=CONTENT, own=0.0, ignored=0.0):
     """Why a photo's own segmentation (realism.fractions of its groups at the view's pose) rules it out ("" =
     kept); building_pred: the geometry's building share, which the photo's must not differ from by more than
-    max_building_gap (a position off by a street)."""
+    max_building_gap (a position off by a street); own: own_vehicle() of the frame; ignored: the share of the frame
+    the score ignores (people, riders, two-wheelers)."""
     walk, car, bld = fr.get("sidewalk", 0.0), fr.get("vehicle", 0.0), fr.get("building", 0.0)
+    if own > limits["max_own_vehicle"]:
+        return "the camera's own car in the frame (roof or bonnet)"
+    if ignored > MAX_IGNORED:
+        return "people or bikes fill the frame"
     if fr.get("road", 0.0) > limits["max_road"]:
         return "mostly road (a road-centre view)"
     if fr.get("sky", 0.0) > limits["max_sky"]:
