@@ -96,6 +96,8 @@ EVERGREEN_FAMILIES = {"pine", "cypress", "palm", "tropical"}
 AUTUMN = {0: ["SM_Acer_Red_01", "SM_Japanese_Maple_01", "SM_Japanese_Maple_03", "SM_Japanese_Maple_04"],
           1: ["SM_Acer01_B", "SM_JapaneseMaple01_A", "SM_JapaneseMaple01_B", "SM_JapaneseMaple01_C",
               "SM_JapaneseMaple01_D"]}
+# (1.0's SM_Acer01_B renders a crown of shards; it is spawned as scenery.BROKEN_10's stand-in, a green tree of its
+# height: until the asset is fixed its autumn trees stay green. Kept here so scenery files keep their choices.)
 BARE_SCALE = 0.5            # bare "small": the tree at this share of its height
 AUTUMN_PEAK = 0.7           # share of deciduous trees in autumn colour at MidGreendown (the rest already fallen)
 
