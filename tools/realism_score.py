@@ -240,6 +240,19 @@ def street_candidates(recs, box, size=768, spacing=None, offsets=None, log=print
     return views
 
 
+def _host_answers(host, timeout=4.0):
+    """Whether a photo host takes a connection on port 443 (once per host and run)."""
+    import socket
+    seen = _host_answers.__dict__.setdefault("seen", {})
+    if host not in seen:
+        try:
+            socket.create_connection((host.split(":")[0], 443), timeout=timeout).close()
+            seen[host] = True
+        except OSError:
+            seen[host] = False
+    return seen[host]
+
+
 def street_photo_groups(v, out, labels, dead_hosts=None):
     """The groups of a candidate's own frame (a panorama cut at the view, or the photo), segmented at the frame's
     width under its own cache name (sel_<id>): quicker than the scorer's whole-panorama labels at 2048 px, and
@@ -251,6 +264,8 @@ def street_photo_groups(v, out, labels, dead_hosts=None):
     from PIL import Image
     host = urlparse(v.get("url") or "").netloc
     dead = dead_hosts if dead_hosts is not None else set()
+    if host and v.get("url_sd") and host not in dead and not _host_answers(host):
+        dead.add(host)          # a photo from it would wait minutes for each URL's time-out before the second URL
     sd = host in dead and bool(v.get("url_sd"))
     try:
         if v["projection"] == "equirect":      # the cut at the view's heading and pitch, as the scorer cuts it

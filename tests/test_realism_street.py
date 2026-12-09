@@ -380,3 +380,24 @@ def test_pick_page_shows_two_renders_where_a_view_has_no_photo(tmp_path):
     assert len(twin) == 1 and twin[0]["photo"] == "" and twin[0]["credit"] == P.NO_PHOTO
     assert (out / twin[0]["left"]).exists() and (out / twin[0]["right"]).exists()
     assert {it["view"] for it in key["items"]} == {"twin_000"}        # the photo views' renders did not change
+
+
+def test_a_photo_host_that_does_not_answer_is_skipped_for_the_second_url(monkeypatch, tmp_path):
+    import realism_check as RC
+    import realism_score as RS
+    from PIL import Image
+    asked = []
+    monkeypatch.setattr(RS, "_host_answers", lambda host, timeout=4.0: host != "old.example.org")
+
+    def real_image(v, out, sd=False):
+        asked.append((v["id"], sd))
+        f = tmp_path / f"{v['id']}.jpg"
+        Image.fromarray(np.zeros((30, 40, 3), np.uint8)).save(f)
+        return f
+    monkeypatch.setattr(RC, "real_image", real_image)
+    labels = lambda name, rgb, w: np.zeros(rgb.shape[:2], np.uint8)      # noqa: E731
+    dead = set()
+    for vid, host in (("a", "old.example.org"), ("b", "cdn.example.org")):
+        v = dict(view(vid, vid, 1, 1, 0), url=f"https://{host}/{vid}.jpg", url_sd=f"https://cdn.example.org/{vid}")
+        RS.street_photo_groups(v, tmp_path, labels, dead)
+    assert asked == [("a", True), ("b", False)] and dead == {"old.example.org"}
