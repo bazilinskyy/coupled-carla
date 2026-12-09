@@ -20,6 +20,11 @@ the same place (each photo against RANDOM_PER_VIEW others, fixed seed): the obje
 far from its photo as a random photo of the place is, 1 = the same counts as its photo, below 0 = further off than a
 random photo. The signed log ratio per class says which way a class is off (more cyclists, fewer trees, ...).
 
+People, cyclists and moving cars are wherever they happen to be at the moment of the photo, so a view's own counts
+say little about them; the place's do. density() compares the counts over all the views: per class the mean log
+ratio (the bias), and the density index 1 - sum |bias| / the bias of renders with none of the objects (0 = as far
+off as a world without them, 1 = the photos' density). compare() gives both for an A/B on the same views.
+
 Nothing here imports torch or transformers at module level: the counting needs them (and a GPU, or patience), the
 arithmetic does not (tests, CI).
 """
@@ -48,6 +53,8 @@ NAMES = list(CLASSES)
 # Cityscapes train ids (coupledcarla.realism.CITYSCAPES) per class for the area shares
 AREA_IDS = {"person": (11,), "cyclist": (12,), "bicycle": (17, 18), "car": (13, 14, 15), "tree": (8,), "pole": (5,),
             "traffic_light": (6,), "sign": (7,)}
+
+
 def prompts_id(classes=None):
     """A short hash of the classes and their prompts: the photo cache holds raw detections per prompt set (the
     minimum scores are applied when counting, so changing one needs no new detection)."""
