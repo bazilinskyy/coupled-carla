@@ -591,7 +591,7 @@ def cmd_score(args):
             shutil.copy(ref_pairs, out / "pairs_summary.json")
         align = None
         if args.align_from:
-            align = _round_dir(args, args.align_from, p["name"]) / "compare.csv"
+            align = _round_dir(args, args.align_from, p["name"]) / getattr(args, "align_csv", "compare.csv")
             if not align.exists():
                 print(f"{p['name']}: no {align}: alignment searched as usual", flush=True)
                 align = None
@@ -1083,6 +1083,9 @@ def main():
     p.add_argument("--again", action="store_true")
     p.add_argument("--align-from", default=None,
                    help="a round whose per-view alignment this round keeps (A/B: no re-picked heading or pitch)")
+    p.add_argument("--align-csv", default="compare.csv",
+                   help="the --align-from round's file with the alignment: compare.csv (its own search) or "
+                        "pose_align.csv (tools/realism_pose.py refine: the refined turn)")
     p.add_argument("--model", default="nvidia/segformer-b2-finetuned-cityscapes-1024-1024",
                    help="segmentation of the photos for the random photo pairs (cached with the photos)")
     p.add_argument("--no-random-pairs", dest="random_pairs", action="store_false",

@@ -197,3 +197,24 @@ def test_pick_control_is_the_reference_and_never_picked():
     # a: the same-night control is as good (content or the wider search, not the move); b: the move did it;
     # c: no control rendered: against the base round
     assert res["a"][0] is None and res["b"][0] == "f4" and res["c"][0] == "f4"
+
+
+def test_score_takes_the_refined_alignment_file(tmp_path, monkeypatch):
+    import types
+
+    import realism_score as S
+    pilot = tmp_path / "pilot.yaml"
+    pilot.write_text("places:\n- {name: p, role: train, experiment: experiments/b.yaml}\n")
+    a, b = tmp_path / "rounds" / "rA" / "p", tmp_path / "rounds" / "rB" / "p"
+    for d in (a, b):
+        d.mkdir(parents=True)
+    (a / "pose_align.csv").write_text("id,heading_error,pitch_error\nv1,4.5,-1.5\n")
+    (b / "renders.csv").write_text("id\n")
+    ran = []
+    monkeypatch.setattr(S.subprocess, "run", lambda cmd, check=False: ran.append(cmd))
+    monkeypatch.setattr(S, "_top_scores", lambda *a, **k: {})
+    args = types.SimpleNamespace(pilot=str(pilot), root=str(tmp_path), round="rB", places=None, pairs_ref="ehv_centre",
+                                 perceptual=False, device="cpu", again=False, align_from="rA", top_sets="top",
+                                 model="m", random_pairs=True, align_csv="pose_align.csv")
+    S.cmd_score(args)
+    assert ran and ran[0][ran[0].index("--align-from") + 1] == str(a / "pose_align.csv")
