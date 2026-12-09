@@ -1,0 +1,285 @@
+"""The street-level view set of the realism score (coupledcarla/streetset.py, realism_score.py freeze-street and the
+street sets of render / score / compare / objects, realism_pick.py --set) on a synthetic street: no CARLA, no model,
+no network."""
+import csv
+import json
+import math
+import sys
+import types
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+
+from coupledcarla import realism as R  # noqa: E402
+from coupledcarla import streetset as S  # noqa: E402
+
+pytest.importorskip("shapely")
+
+
+def box(x0, y0, x1, y1):
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+
+def street():
+    """A street along x (CARLA): carriageway |y| < 3, pavements 3..6 on both sides, a row of 15 m buildings beyond
+    each, parked cars on the +y kerb and two benches on the +y pavement; a square (no lanes, no buildings) at
+    x > 120."""
+    fps = [(box(0, 6, 100, 30), 15.0), (box(0, -30, 100, -6), 15.0)]
+    roads = [box(-10, -3, 120, 3)]
+    walks = [box(-10, 3, 120, 6), box(-10, -6, 120, -3)]
+    parked = [(x, 2.0) for x in range(10, 60, 6)]
+    props = [(30.0, 5.0, "furniture"), (34.0, 5.0, "furniture"), (40.0, 5.0, "tree")]
+    return S.Scene(fps, roads, walks, parked, props)
+
+
+def test_where_kerb_and_facade():
+    sc = street()
+    assert sc.where(20, 4.5) == "pavement"
+    assert sc.where(20, 2.0) == "kerb" and sc.where(20, 0.0) == "road"
+    assert sc.where(20, 10) == "building"
+    assert sc.where(150, 40) == "open"
+    assert sc.kerb_m(20, 0.0) == pytest.approx(3.0)
+    assert sc.kerb_m(20, 4.5) == pytest.approx(1.5)
+    assert sc.facade_m(20, 4.5) == pytest.approx(1.5)
+    assert math.isinf(sc.kerb_m(500, 500))
+    d, h = sc.ray(20, 0, 90.0)            # CARLA yaw 90: +y
+    assert d == pytest.approx(6.0) and h == 15.0
+    assert math.isinf(sc.ray(20, 0, 0.0)[0]) or sc.ray(20, 0, 0.0)[0] > 79
+
+
+def test_building_cover_and_fov():
+    assert S.building_cover(math.inf, 10, 1.5, -20, 20) == 0.0
+    assert S.building_cover(2.0, 30, 1.5, -10, 10) == pytest.approx(1.0)      # a tall wall 2 m away fills it
+    far = S.building_cover(50.0, 10, 1.5, -20, 20)
+    assert 0.0 < far < 0.3
+    assert S.vfov_of(90, 768, 432) == pytest.approx(58.7, abs=0.1)
+    m = S.in_view([(10, 0), (10, 11), (-5, 0), (30, 0)], (0, 0), 0.0, 90.0, far=25)
+    assert m.tolist() == [True, False, False, False]
+
+
+def test_pavement_view_beats_road_centre_and_walls_are_dropped():
+    sc = street()
+    along = sc.features(20, 4.5, 0.0, 70.0, 768, 576, 1.5)       # on the pavement, along the street
+    assert along["where"] == "pavement" and along["parked"] >= 3 and along["props"] == 2
+    assert S.geometry_ok(along) == ""
+    centre = sc.features(20, 0.0, 0.0, 70.0, 768, 576, 2.2)      # a car-roof camera in the middle, along it
+    assert S.geometry_score(along) > S.geometry_score(centre)
+    wall = sc.features(20, 5.5, 90.0, 70.0, 768, 576, 1.5)       # facing the facade 0.5 m away
+    assert wall["wall_mid"] > S.MAX_WALL_MID and S.geometry_ok(wall) == "frame mostly wall"
+    inside = sc.features(20, 12.0, 0.0, 70.0, 768, 576, 1.5)
+    assert S.geometry_ok(inside) == "camera inside a footprint"
+    side = sc.features(20, 0.0, 10.0, 70.0, 768, 576, 2.2)      # a panorama's oblique cut along the kerb
+    assert S.geometry_ok(side) == "" and S.street_class(side) == "side"
+    square = sc.features(200, 60, 0.0, 70.0, 768, 576, 1.5)
+    assert S.geometry_ok(square) == "nothing close in view"
+
+
+def test_content_rules():
+    ok = {"road": 0.2, "sidewalk": 0.15, "building": 0.35, "vehicle": 0.05, "sky": 0.15}
+    assert S.content_ok(ok) == "" and S.content_ok(ok, 0.4) == ""
+    assert S.content_ok(dict(ok, road=0.6)).startswith("mostly road")
+    assert S.content_ok(dict(ok, sky=0.7)) == "mostly sky"
+    assert S.content_ok(dict(ok, sidewalk=0.0, vehicle=0.01)) == "no pavement and no cars"
+    assert S.content_ok(dict(ok, building=0.02, vehicle=0.03)) == "no building and no cars"
+    assert S.content_ok(ok, 0.9).startswith("building share")
+    assert S.content_score(ok) > S.content_score(dict(ok, sidewalk=0.0))
+
+
+def test_lonlat_from_a_net_location(tmp_path):
+    pytest.importorskip("pyproj")
+    f = tmp_path / "geo.net.xml"
+    f.write_text('<?xml version="1.0"?>\n<net><location netOffset="0.00,0.00" convBoundary="0,0,1,1" '
+                 'projParameter="+proj=tmerc +lat_0=51.44 +lon_0=5.48 +k=1 +x_0=0 +y_0=0 +datum=WGS84 +units=m '
+                 '+no_defs"/><edge id="a"/></net>\n')
+    ll = S.LonLat(f)
+    x, y = ll(51.44, 5.48)
+    assert abs(x) < 1e-6 and abs(y) < 1e-6
+    x, y = ll(51.441, 5.48)          # 111 m north: CARLA y is south
+    assert abs(x) < 0.5 and y == pytest.approx(-111.3, abs=0.5)
+    x, _ = ll(51.44, 5.481)
+    assert x == pytest.approx(69.5, abs=0.5)
+
+
+def test_scene_from_a_map_folder(tmp_path):
+    (tmp_path / "buildings.json").write_text(json.dumps([{"h": 12, "p": box(0, 6, 50, 20)}, {"p": [[0, 0]]}]))
+    (tmp_path / "parked.json").write_text(json.dumps({"slots": [[0, 10.0, 2.0, 0, 0, 0, 0.3, 6],
+                                                                [1, 10.0, 2.0, 0, 0, 0, 0.3, 6, 1]]}))
+    (tmp_path / "scenery.json").write_text(json.dumps({"items": [[0, 5.0, 4.0, 0, 0, 1, "lamp"],
+                                                                 [0, 5.0, 4.0, 0, 0, 1, "tree"]]}))
+    sc = S.Scene.from_map(tmp_path, log=lambda m: None)
+    assert len(sc.fp) == 1 and sc.fh == [12.0] and len(sc.parked) == 1 and sc.prop_kinds == ["lamp"]
+    assert sc.where(10, 10) == "building" and sc.where(10, 0) == "open"     # no map.xodr: no lanes
+
+
+# ---------------------------------------------------------------- realism_score: selection and the set's commands
+
+def view(vid, src, lat, lon, heading, kind="phone", projection="pinhole"):
+    return {"id": vid, "source": "panoramax", "src_id": src, "kind": kind, "lat": lat, "lon": lon,
+            "heading": heading, "pitch": 0.0, "roll": 0.0, "hfov": 70.0, "width": 768, "height": 576,
+            "height_m": 1.5, "projection": projection, "src_heading": heading, "utc": "", "local_time":
+            "2024-06-01 12:00", "sun_alt": 50, "url": "", "url_sd": "", "page": "", "licence": "CC BY-SA 4.0",
+            "author": "a", "camera": "", "sequence": "", "accuracy_m": ""}
+
+
+def test_geometry_step_and_pick():
+    import realism_score as RS
+    sc = street()
+    # lat/lon stand for CARLA x, y here (to_xy: identity)
+    cands = [view("p_along", "1", 20, 4.5, 90.0), view("p_wall", "2", 20, 5.5, 180.0),
+             view("p_in", "3", 20, 12, 90.0), view("p_far", "4", 200, 60, 90.0)]
+    kept, dropped = RS.street_geometry(cands, sc, lambda lat, lon: (lat, lon))
+    assert [v["id"] for v, _, _ in kept] == ["p_along"]
+    assert dropped == {"frame mostly wall": 1, "camera inside a footprint": 1, "nothing close in view": 1}
+    scored = [(view(f"v{k}_{o}", str(k), 51.44 + k * 1e-4, 5.48, 90.0 + o), {}, 1.0 + 0.01 * o)
+              for k in range(10) for o in (0, 45)]
+    pick = RS.street_pick(scored, 4, 17)
+    assert len(pick) == 4 and len({v["src_id"] for v in pick}) == 4
+    assert all(v["id"].endswith("_45") for v in pick)       # a panorama's best cut only
+
+
+def write_set(d, views):
+    d.mkdir(parents=True, exist_ok=True)
+    R.write_views(d / "views.csv", views)
+    (d / "run.json").write_text(json.dumps({"photos": str(d / "photos")}))
+
+
+def test_street_sets_are_told_from_topdown_sets(tmp_path):
+    import realism_score as RS
+    write_set(tmp_path / "street", [view("a", "1", 1, 1, 0)])
+    write_set(tmp_path / "top150", [dict(view("t", "t", 1, 1, 0), kind="topdown")])
+    assert RS.is_street_set(tmp_path / "street") and not RS.is_street_set(tmp_path / "top150")
+    assert not RS.is_street_set(tmp_path / "none")
+
+
+def test_render_renders_a_street_set_as_street_views(tmp_path, monkeypatch):
+    import realism_score as RS
+    fz = tmp_path / "frozen" / "town"
+    write_set(fz, [view("a", "1", 1, 1, 0)])
+    write_set(fz / "top", [dict(view("t", "t", 1, 1, 0), kind="topdown")])
+    write_set(fz / "top150", [dict(view("t", "t", 1, 1, 0), kind="topdown")])
+    write_set(fz / "street", [view("s", "2", 1, 1, 0)])
+    (fz / "street" / "ATTRIBUTION.csv").write_text("id,author\ns,a\n")
+    pilot = tmp_path / "pilot.yaml"
+    pilot.write_text(json.dumps({"places": [{"name": "town", "role": "train", "experiment": "x.yaml"}]}))
+    calls = []
+    monkeypatch.setattr(RS.subprocess, "run", lambda cmd, check=False: calls.append(cmd))
+    RS.cmd_render(types.SimpleNamespace(pilot=str(pilot), root=str(tmp_path), round="rX", places=None, twins=False, port=2000,
+                                        budget_min=40.0, top_sets="top,top150,street",
+                                        extra=["--profile", "Dashcam", "--people"]))
+    outs = [c[c.index("--out") + 1] for c in calls]
+    st = next(c for c, o in zip(calls, outs) if o.endswith("street"))
+    top = next(c for c, o in zip(calls, outs) if o.endswith("top150"))
+    assert "--people" in st and "--yaw-margin" not in st and "--budget-min" in st
+    assert "--people" not in top and "--yaw-margin" in top
+    rnd = Path(next(o for o in outs if o.endswith("street"))).parent
+    assert (rnd / "street" / "ATTRIBUTION.csv").exists() and (rnd / "street" / "views.csv").exists()
+
+
+def compare_csv(d, ids, score):
+    d.mkdir(parents=True, exist_ok=True)
+    with (d / "compare.csv").open("w", newline="") as f:
+        wr = csv.DictWriter(f, ["id", "heading_error", "pitch_error", "nom_real_road", "nom_real_sidewalk",
+                                "nom_real_sky", "spot_score"])
+        wr.writeheader()
+        for i in ids:
+            wr.writerow({"id": i, "heading_error": 0, "pitch_error": 0, "nom_real_road": 0.2,
+                         "nom_real_sidewalk": 0.2, "nom_real_sky": 0.2, "spot_score": score})
+
+
+def test_compare_on_a_street_set(tmp_path, capsys):
+    import realism_score as RS
+    for rnd, sc_main, sc_set in (("rA", 0.3, 0.30), ("rB", 0.3, 0.35)):
+        compare_csv(tmp_path / "rounds" / rnd / "town", ["m1", "m2"], sc_main)
+        compare_csv(tmp_path / "rounds" / rnd / "town" / "street", ["s1", "s2", "s3"], sc_set)
+    pilot = tmp_path / "pilot.yaml"
+    pilot.write_text(json.dumps({"places": [{"name": "town", "role": "train", "experiment": "x.yaml"}]}))
+    base = dict(pilot=str(pilot), root=str(tmp_path), places=None, exclude="", a="rA", b="rB", out=None)
+    RS.cmd_compare(types.SimpleNamespace(**base, set="street"))
+    out = capsys.readouterr().out
+    assert "(set street)" in out and "| town | 3 | +0.0500" in out
+    assert (tmp_path / "rounds" / "rB" / "compare_rA_street.json").exists()
+    RS.cmd_compare(types.SimpleNamespace(**base))          # no set: the street views, as before
+    out = capsys.readouterr().out
+    assert "| town | 2 | +0.0000" in out and (tmp_path / "rounds" / "rB" / "compare_rA.json").exists()
+
+
+def test_freeze_street_and_render_arguments():
+    import realism_score as RS
+    old = sys.argv
+    try:
+        sys.argv = ["realism_score.py", "freeze-street", "--places", "shibuya", "--n", "30", "--maps", "/m"]
+        seen = {}
+        orig = RS.cmd_freeze_street
+        RS.cmd_freeze_street = lambda a: seen.update(vars(a))
+        try:
+            RS.main()
+        finally:
+            RS.cmd_freeze_street = orig
+    finally:
+        sys.argv = old
+    assert seen["n"] == 30 and seen["name"] == "street" and seen["maps"] == "/m" and seen["pool"] > 0
+
+
+def test_pick_page_on_a_street_set(tmp_path):
+    import realism_pick as P
+    from test_realism_objects import make_round
+    for rnd, people in (("rA", ()), ("rB", (0, 1))):
+        d = make_round(tmp_path, rnd, "town", people)
+        # the same round's street set: its own views and spots under <place>/street
+        s = make_round(tmp_path / "st", rnd, "town", people)
+        (d / "street").mkdir()
+        for f in s.iterdir():
+            if f.is_dir():
+                (d / "street" / f.name).symlink_to(f)
+            else:
+                (d / "street" / f.name).write_bytes(f.read_bytes())
+    out = tmp_path / "page"
+    P.main(["page", "rA", "rB", "--places", "town", "--root", str(tmp_path), "--out", str(out), "--exclude", "",
+            "--set", "street"])
+    key = json.loads((out / "key.json").read_text())
+    assert key["set"] == "street" and len(key["items"]) == 2
+    assert all(it["set"] == "street" and "_street_" in it["photo"] for it in key["items"])
+    assert all((out / it["left"]).exists() for it in key["items"])
+    assert "street views" in (out / "index.html").read_text()
+
+
+def test_score_scores_a_street_set_beside_the_street_views(tmp_path, monkeypatch, capsys):
+    import realism_check as RC
+    import realism_score as RS
+    pilot = tmp_path / "pilot.yaml"
+    pilot.write_text(json.dumps({"places": [{"name": "town", "role": "train", "experiment": "x.yaml"}]}))
+    root = tmp_path / "logs"
+    fz = root / "frozen" / "town"
+    ref = {"neighbour": {"n": 40, "spot_score": 0.5}, "random": {"n": 40, "spot_score": 0.3}}
+    (fz / "street").mkdir(parents=True)
+    (fz / "pairs_summary.json").write_text(json.dumps(ref))
+    (fz / "street" / "run.json").write_text(json.dumps({"photos": "/scorer/photos"}))
+    out = root / "rounds" / "r1" / "town"
+    for d, xs, kind in ((out, [0.3, 0.32, 0.34], "phone"), (out / "street", [0.36, 0.4, 0.44], "phone"),
+                        (out / "top150", [0.1], "topdown")):
+        R.write_views(d / "views.csv", [dict(view(f"v{k}", str(k), 1, 1, 0), kind=kind) for k in range(len(xs))])
+        with (d / "compare.csv").open("w", newline="") as f:
+            wr = csv.DictWriter(f, ["id", "spot_score", "excluded"])
+            wr.writeheader()
+            wr.writerows([{"id": f"v{k}", "spot_score": x, "excluded": ""} for k, x in enumerate(xs)])
+        allv = {"n": len(xs), "spot_score": float(np.median(xs))}
+        (d / "summary.json").write_text(json.dumps({"views": {"all": allv}, "map": {"score": 1, "differences": {}},
+                                                    "real_vs_real": ref, "excluded": {},
+                                                    "realism_index": RC.realism_index(allv, ref)}))
+        (d / "renders.csv").write_text("id\n")
+    tops = []
+    monkeypatch.setattr(RS, "_top_scores", lambda p, fz_, out_, perc, sub="top": tops.append(sub) or {})
+    RS.cmd_score(types.SimpleNamespace(pilot=str(pilot), root=str(root), round="r1", places=None,
+                                       pairs_ref="ehv_centre", perceptual=False, device=None, again=False,
+                                       align_from=None, top_sets="top,top150,street", model="m", random_pairs=True))
+    s = json.loads((out / "score.json").read_text())
+    assert s["street_index"]["spot_score"] == pytest.approx(0.1)
+    assert s["street"]["street_index"]["spot_score"] == pytest.approx(0.5)      # (0.4 - 0.3) / 0.2
+    assert s["street"]["street"]["n"] == 3 and tops == ["top", "top150"]
+    assert json.loads((out / "street" / "run.json").read_text())["photos"] == "/scorer/photos"
+    assert (out / "street" / "pairs_summary.json").exists()
+    assert "street (street level): index 0.5" in capsys.readouterr().out

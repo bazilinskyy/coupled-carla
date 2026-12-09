@@ -1200,6 +1200,27 @@ ATTRIBUTION.csv is shown under it, and the sources and licences are in the foote
 and is served nowhere. Choices stay in the browser (localStorage) until "Download CSV". `tally picks*.csv` gives
 round B's win rate over the decided views per place and overall, with a Wilson 95 % interval and a sign test.
 
+**Street-level views (`realism_score.py freeze-street`).** The frozen views are framed on the photos, and most photos
+are dashcams and car-roof panoramas in the middle of the road looking along it. Facades stand 15-40 m away at the
+sides, and parked cars and props are a few pixels. Round 73's parking, Japanese props and facade detail therefore
+scored flat, and 12 of Pavlo's 14 facade picks were "can't tell". `freeze-street` adds a set of views taken where a
+pedestrian stands, looking at something close, from the same photo sources (`coupledcarla/streetset.py`):
+1. Candidates: every daytime photo in the box, one per 10 m, source and heading sector. Each panorama gives eight
+   cuts, every 45 degrees, so a panorama on the road also gives the views along its kerb.
+2. Geometry, from the map the views are rendered in: for a twin its OpenDRIVE lanes, footprints, parked-car slots
+   and props. The camera must not stand in a footprint or against a wall. Its view must reach a facade within 25 m,
+   or parked cars, or props. A frame that would be mostly wall is left out, since the score cannot align it. The
+   pavement, an open square and the kerb rank above the middle of the road.
+3. Content, from the photo's own segmentation: it must show pavement or cars, and a building or cars. It must not be
+   mostly road or sky, and its building share must agree with the geometry's (a position off by a street).
+4. The set: the best 40 by score, spread over the box, one per photo.
+
+The set lands in `frozen/<place>/street/` (views.csv, run.json, ATTRIBUTION.csv, street.csv with each view's
+geometry and photo shares, selection.json with what each step kept). `render ROUND --top-sets top,top150,street`
+renders it as the street views are, with the same `--render-args` (people, profile, season). `score` scores it into
+score.json's `street` entry, and `compare A B --set street`, `objects ROUND --set street` and
+`realism_pick.py page A B --set street` work on it. An A/B needs the set rendered in both rounds.
+
 ## Public transport
 
 Buses follow the real lines (`coupledcarla/transit.py`), built with the map:
