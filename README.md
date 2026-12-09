@@ -1226,6 +1226,35 @@ cast at render time) and `wide_fov` (render wider than 130 degrees, information 
 out views with a blocking flag in either round. The render also waits for the semantic camera's first labels, and its
 moving cars stay on the camera's own level (no cars on a deck over it). On CARLA 1.0 the scenery spawns a stand-in for
 meshes that render broken (`scenery.BROKEN_10`: the sugar maple SM_Acer01_B's crown of shards).
+**Street-level views (`realism_score.py freeze-street`).** The frozen views are framed on the photos, and most photos
+are dashcams and car-roof panoramas in the middle of the road looking along it. Facades stand 15-40 m away at the
+sides, and parked cars and props are a few pixels. Round 73's parking, Japanese props and facade detail therefore
+scored flat, and 12 of Pavlo's 14 facade picks were "can't tell". `freeze-street` adds a set of views taken where a
+pedestrian stands, looking at something close, from the same photo sources (`coupledcarla/streetset.py`):
+1. Candidates: every daytime photo in the box, one per 10 m, source and heading sector. Each panorama gives eight
+   cuts, every 45 degrees and 10 degrees up, so a panorama on the road also gives the views along its kerb. Photo
+   sequences that move faster than 10 km/h are left out: a camera on a car or a bike has its bonnet, roof, helmet
+   or handlebars in the frame, which no render has and the segmentation calls road.
+2. Geometry, from the map the views are rendered in: for a twin its OpenDRIVE lanes, footprints, parked-car slots
+   and props. The camera must not stand in a footprint or against a wall. Its view must reach a facade within 25 m,
+   or parked cars, or props. A frame that would be mostly wall is left out, since the score cannot align it. The
+   pavement, an open square and the kerb rank above the middle of the road.
+3. Content, from the photo's own segmentation: it must show pavement or cars, and a building or cars. It must not be
+   mostly road or sky, and its building share must agree with the geometry's (a position off by a street). A frame
+   whose bottom rows are vehicle or rider (the camera's own mount), or which people and bikes fill, is left out.
+4. The set: the best 40 by score, spread over the box, one per photo.
+5. Poses without a photo (source `twin`, `--sample`, default 10, more where the photos fall short of 40): points on
+   the twin's pavement lanes, at least 25 m apart, looking along the pavement or a little off it, kept by the same
+   geometry rules. They have no realism index (no photo); the pick pages show their two renders side by side and ask
+   which looks more like a real street. A place where few people walked with a camera (a campus) still gets views
+   at the kerb.
+
+The set lands in `frozen/<place>/street/` (views.csv, run.json, ATTRIBUTION.csv, street.csv with each view's
+geometry and photo shares, selection.json with what each step kept). `render ROUND --top-sets top,top150,street`
+renders it as the street views are, with the same `--render-args` (people, profile, season). `score` scores it into
+score.json's `street` entry, and `compare A B --set street`, `objects ROUND --set street` and
+`realism_pick.py page A B --set street` work on it (the views without a photo only on the pick pages). An A/B
+needs the set rendered in both rounds.
 
 ## Public transport
 

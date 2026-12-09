@@ -5,6 +5,8 @@ more CSVs into the win rate of round B with a 95 % interval.
 
     # the page (a folder: index.html and img/; send it as a zip, nothing is served)
     python tools/realism_pick.py page r73a r73p --places ehv_centre,salamanca,tue_campus --out pick/r73a_r73p
+    # the same on the street-level set (pavement and kerb views close to facades, parked cars and props)
+    python tools/realism_pick.py page r73a r73p --places shibuya --set street --out pick/r73a_r73p_street
     # the result
     python tools/realism_pick.py tally picks_*.csv
 
@@ -26,6 +28,8 @@ import random
 import sys
 from pathlib import Path
 
+import numpy as np
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
@@ -36,6 +40,8 @@ CREDIT = ("Photos: their authors via Panoramax, KartaView, Wikimedia Commons and
           "Renders: coupled-carla (CARLA digital twins). For internal review only; not for publication.")
 CHOICES = ("left", "right", "same", "mismatch")
 from coupledcarla.posefit import MATCH, mismatched  # noqa: E402,F401 - thresholds and rule shared with realism_pose.py
+NO_PHOTO = "No photo here: a view sampled on the twin's pavement. Pick the render that looks more like a real street."
+
 
 
 def _rows(path):
@@ -82,11 +88,32 @@ def sides(n, seed=74):
     return s
 
 
+def render_view(d, v, rows):
+    """A round's render of a view at the view's own framing (the wide render cut to it, as realism_check compare
+    cuts it before the alignment), or None: for the views without a photo (source "twin"), which have no spots/."""
+    from PIL import Image
+    from coupledcarla import realism as R
+    rp, r = Path(d) / "renders" / f"{v['id']}.png", rows.get(v["id"])
+    if not rp.exists() or r is None:
+        return None
+    wide = np.asarray(Image.open(rp).convert("RGB"))
+    return R.reproject(wide, "pinhole", int(v["width"]), int(v["height"]), float(v["hfov"]),
+                       src_hfov=float(r["wide_hfov"]))
+
+
+def render_changed(ra, rb, level=40, share=0.001):
+    """Whether two renders of a view differ (realism_score.changed_views' rule, on the renders themselves)."""
+    ga, gb = ra.astype(np.int16).mean(2), rb.astype(np.int16).mean(2)
+    return ga.shape == gb.shape and float((np.abs(ga - gb) > level).mean()) > share
+
+
 def build_items(a, b, places, root, excluded_fn, only_changed=True, max_per_place=40, seed=74, img_dir=None,
-                width=560, match=MATCH):
+                width=560, match=MATCH, view_set=None):
     """The page's items [{place, view, photo, left, right, left_round, right_round, credit, page}] and what was
     left out per place. img_dir: where the jpgs go (None: no images written, for tests of the selection).
-    match: mismatched()'s thresholds (None: keep the views whose photo and renders differ)."""
+    match: mismatched()'s thresholds (None: keep the views whose photo and renders differ). view_set: a further
+    street-level set of the rounds (rounds/<round>/<place>/<set>/, e.g. "street": realism_score.py freeze-street)
+    instead of the street views."""
     import realism_check as RC
     import realism_score as RS
     from coupledcarla import realism as R
@@ -94,6 +121,8 @@ def build_items(a, b, places, root, excluded_fn, only_changed=True, max_per_plac
     rr = Path(root) / "rounds"
     for place in places:
         da, db = rr / a / place, rr / b / place
+        if view_set:
+            da, db = da / view_set, db / view_set
         ca, cb = _rows(da / "compare.csv"), _rows(db / "compare.csv")
         if ca is None or cb is None:
             left_out[place] = "not in both rounds"
@@ -112,28 +141,47 @@ def build_items(a, b, places, root, excluded_fn, only_changed=True, max_per_plac
         both = sorted(i for i in set(ca) & set(cb) if i not in ex and i in views
                       and (da / "spots" / f"{i}.jpg").exists() and (db / "spots" / f"{i}.jpg").exists())
         changed = RS.changed_views(da, db, both, views) if only_changed else None
-        ids = pick_views(both, both, set(), changed, max_per_place, seed)
+        # views sampled on the map without a photo (freeze-street): the two renders side by side, no photo
+        ra_rows, rb_rows = _rows(da / "renders.csv") or {}, _rows(db / "renders.csv") or {}
+        twin, twin_img = [], {}
+        for i in sorted(i for i, v in views.items() if v.get("source") == "twin"):
+            ra, rb = render_view(da, views[i], ra_rows), render_view(db, views[i], rb_rows)
+            if ra is None or rb is None or (only_changed and not render_changed(ra, rb)):
+                continue
+            twin.append(i)
+            twin_img[i] = (ra, rb)
+        ids = pick_views(both, both, set(), changed, max_per_place, seed) + pick_views(twin, twin, set(), None,
+                                                                                         max_per_place, seed)
         left_out[place] = {"views": len(both), "excluded": len(ex - mis - broken), "mismatch": len(mis),
-                           "broken": len(broken), "shown": len(ids),
-                           "unchanged": (len(both) - len(changed)) if changed is not None else 0}
+                           "broken": len(broken), "shown": len(ids) - len(twin),
+                           "unchanged": (len(both) - len(changed)) if changed is not None else 0,
+                           "without_photo": len(twin)}
         for i, a_left in zip(ids, sides(len(ids), seed + len(items))):
             v = views[i]
             w, h = int(v["width"]), int(v["height"])
-            names = {k: f"{place}_{i}_{k}.jpg" for k in ("p", "a", "b")}
+            names = {k: f"{place}_{view_set + '_' if view_set else ''}{i}_{k}.jpg" for k in ("p", "a", "b")}
+            if i in twin_img:
+                names.pop("p")
             if img_dir is not None:
                 from PIL import Image
-                pa, ra = RC._spot_pair(da / "spots" / f"{i}.jpg", w, h)
-                _, rb = RC._spot_pair(db / "spots" / f"{i}.jpg", w, h)
-                for k, im in (("p", pa), ("a", ra), ("b", rb)):
+                if i in twin_img:
+                    pairs = (("a", twin_img[i][0]), ("b", twin_img[i][1]))
+                else:
+                    pa, ra = RC._spot_pair(da / "spots" / f"{i}.jpg", w, h)
+                    _, rb = RC._spot_pair(db / "spots" / f"{i}.jpg", w, h)
+                    pairs = (("p", pa), ("a", ra), ("b", rb))
+                for k, im in pairs:
                     pil = Image.fromarray(im)
                     if pil.width > width:
                         pil = pil.resize((width, int(round(pil.height * width / pil.width))), Image.LANCZOS)
                     pil.save(Path(img_dir) / names[k], quality=88)
             lr = ("a", "b") if a_left else ("b", "a")
             rnd = {"a": a, "b": b}
-            items.append({"place": place, "view": i, "photo": f"img/{names['p']}", "left": f"img/{names[lr[0]]}",
+            items.append({"place": place, "view": i, **({"set": view_set} if view_set else {}),
+                          "photo": f"img/{names['p']}" if "p" in names else "", "left": f"img/{names[lr[0]]}",
                           "right": f"img/{names[lr[1]]}", "left_round": rnd[lr[0]], "right_round": rnd[lr[1]],
-                          "credit": credit_line(att.get(i)), "page": (att.get(i) or {}).get("page", "")})
+                          "credit": credit_line(att.get(i)) if "p" in names else NO_PHOTO,
+                          "page": (att.get(i) or {}).get("page", "")})
     rng = random.Random(seed + 2)        # places mixed
     rng.shuffle(items)
     return items, left_out
@@ -192,7 +240,9 @@ state.choices = state.choices || {};
 function save(){ localStorage.setItem(KEY, JSON.stringify(state)); }
 function show(){
   const it = ITEMS[k];
-  document.getElementById("photo").src = it.photo;
+  const ph = document.getElementById("photo");
+  ph.style.visibility = it.photo ? "visible" : "hidden";
+  if (it.photo) { ph.src = it.photo; } else { ph.removeAttribute("src"); }
   document.getElementById("left").src = it.left;
   document.getElementById("right").src = it.right;
   const c = document.getElementById("credit");
@@ -245,16 +295,17 @@ def cmd_page(args):
     listed = RC.load_exclusions(args.exclude)
     out = Path(args.out or f"pick_{args.a}_{args.b}")
     (out / "img").mkdir(parents=True, exist_ok=True)
-    page_id = args.page_id or f"{args.a}_vs_{args.b}"
+    page_id = args.page_id or f"{args.a}_vs_{args.b}"       # tally reads round B from the page id's "_vs_" part
     items, left_out = build_items(args.a, args.b, args.places.split(","), args.root,
                                   lambda r: bool(r) and bool(RC.not_street(r, listed)), not args.all,
                                   args.max_per_place, args.seed, out / "img", args.width,
                                   None if args.keep_mismatch else {"min_dino": args.min_dino,
                                                                    "min_miou": args.min_miou,
-                                                                   "max_wall": args.max_wall})
-    (out / "index.html").write_text(page_html(items, page_id, f"{args.a} vs {args.b}"))
-    (out / "key.json").write_text(json.dumps({"page": page_id, "a": args.a, "b": args.b, "places": left_out,
-                                              "items": items}, indent=1))
+                                                                   "max_wall": args.max_wall}, args.set)
+    title = f"{args.a} vs {args.b}" + (f", {args.set} views" if args.set else "")
+    (out / "index.html").write_text(page_html(items, page_id, title))
+    (out / "key.json").write_text(json.dumps({"page": page_id, "a": args.a, "b": args.b, "set": args.set,
+                                              "places": left_out, "items": items}, indent=1))
     for place, s in left_out.items():
         print(f"{place}: {s}")
     print(f"{len(items)} views -> {out / 'index.html'}")
@@ -341,6 +392,8 @@ def main(argv=None):
     p.add_argument("--width", type=int, default=560, help="images at most this wide (px)")
     p.add_argument("--all", action="store_true", help="also the views whose two renders are the same")
     p.add_argument("--keep-mismatch", action="store_true", help="also the views whose photo and renders differ")
+    p.add_argument("--set", default=None, help="a further street-level set of the rounds (e.g. street: pavement "
+                                               "and kerb views, realism_score.py freeze-street), not the street views")
     p.add_argument("--min-dino", type=float, default=MATCH["min_dino"], help="photo-render DINO similarity floor")
     p.add_argument("--min-miou", type=float, default=MATCH["min_miou"], help="aligned layout overlap floor")
     p.add_argument("--max-wall", type=float, default=MATCH["max_wall"], help="render wall share ceiling")
