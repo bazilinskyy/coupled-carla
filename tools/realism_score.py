@@ -49,6 +49,7 @@ from coupledcarla.provenance import MEASURED_BUILDINGS as MEASURED  # noqa: E402
 PILOT = ROOT / "experiments" / "pilot" / "realism_pilot.yaml"
 EXCLUDE = ROOT / "experiments" / "pilot" / "excluded_views.yaml"     # reference photos that are not street views
 CHECK = [sys.executable, str(ROOT / "tools" / "realism_check.py")]
+SERVER_LOST = 75        # realism_check render: the server stopped answering (restart it and run again to resume)
 STREET_KEYS = ("spot_score", "al_miou_coarse", "boundary_f", "dino_patch", "dino_global", "al_skyline_mae_deg",
                "colour_hist_sim")
 TOP_KEYS = ("veg_iou", "dino_patch", "dino_global", "colour_hist_sim", "bld_iou", "bld_iou_measured", "veg_recall",
@@ -227,17 +228,20 @@ def cmd_render(args):
                 R.write_views(f, vs)
                 print(f"{p['name']}: {len(vs)} views in the twin's box ({f.parent.name})", flush=True)
         print(f"== {p['name']}: street views", flush=True)
-        subprocess.run(CHECK + ["render", exp, "--out", str(out), "--port", str(args.port),
-                                "--budget-min", str(args.budget_min)] + args.extra, check=False)
-        print(f"== {p['name']}: top-down tiles", flush=True)
-        subprocess.run(CHECK + ["render", exp, "--out", str(out / "top"), "--port", str(args.port), "--yaw-margin", "0",
-                                "--pitch-margin", "0", "--weather", "ClearNoon", "--moving-cars", "0",
-                                "--first-settle", "80", "--settle", "20"] + args.extra, check=False)
-        for t in extra_sets:
-            print(f"== {p['name']}: top-down set {t}", flush=True)
-            subprocess.run(CHECK + ["render", exp, "--out", str(out / t), "--port", str(args.port), "--yaw-margin", "0",
-                                "--pitch-margin", "0", "--weather", "ClearNoon", "--moving-cars", "0",
-                                "--first-settle", "80", "--settle", "20"] + args.extra, check=False)
+        runs = [(out, ["--budget-min", str(args.budget_min)])] + \
+            [(out / t, ["--yaw-margin", "0", "--pitch-margin", "0", "--weather", "ClearNoon", "--moving-cars", "0",
+                        "--first-settle", "80", "--settle", "20"]) for t in ["top"] + extra_sets]
+        for k, (o, opts) in enumerate(runs):
+            if k:
+                print(f"== {p['name']}: top-down {'tiles' if o.name == 'top' else 'set ' + o.name}", flush=True)
+            rc = subprocess.run(CHECK + ["render", exp, "--out", str(o), "--port", str(args.port)] + opts + args.extra,
+                                check=False).returncode
+            if rc == SERVER_LOST:
+                # the server stopped answering: the other sets would each wait for its time-out (r73k EhvCentre:
+                # 10 min on a level load after the server had crashed, then 1 min per set); the caller restarts it
+                print(f"{p['name']}: the server stopped answering; the rest of its sets left for the next run",
+                      flush=True)
+                sys.exit(SERVER_LOST)
 
 
 def footprint_iou(mdir, render_row, sem):

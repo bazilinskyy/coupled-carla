@@ -945,7 +945,18 @@ street canyon's leftover width) stay empty. What the counts say (`parked.json` "
 the 269 road sides without a parking lane are 220 tagged `parking:*=no` in OSM, 48 untagged and 1 tagged with
 parking, so the twin already has a parking lane wherever OSM has kerb parking; on the Dutch twins most untagged
 sides (Eindhoven 842, TU/e 524) have neither a parking lane nor a lay-by in the level. Kerb parking there needs
-parking lanes in the twin's own OpenDRIVE (carla-digitaltwins' lane graph) and a re-bake.
+parking lanes in the twin's own OpenDRIVE and a re-bake: carla-digitaltwins' lane graph makes them in untagged
+residential, unclassified and tertiary street canyons of the European profiles (branch parking74, 2026-12-09; not in
+any level yet), and since a lay-by car must stand off every lane, a BGT bay such a lane covers gets no second row.
+The last step of the build checks every kerb car against the OpenDRIVE's own lane outlines (`parking.lane_conflicts`,
+read offline with `odroutline`): a car more than 0.10 m into a driving, cycle, bus or tram lane is dropped, and so is
+one beside a reference line that bends more than 15° along the car's length (a folded or kinked road in the export,
+where CARLA's waypoints give a wrong heading) or that stands at an angle that is neither parallel, diagonal (60°) nor
+perpendicular to the kerb (12° tolerance). Before the check, 22 of Eindhoven's 4,708 cars and 10 of TU/e's 2,224 stood
+at 26-38° to the kerb beside such roads (one 0.40 m into the driving lane); Salamanca and Shibuya had none.
+`python tools/check_parked.py maps/<twin>... [--drop]` runs the same check on installed parked.json files (seconds,
+no server): it lists the conflicts (exit 1), and `--drop` removes them, keeps the snapped heights and the rest, and
+backs the file up as `parked.json.before-check-<date>`.
 `python tools/snap_scenery.py <experiment>` stands them on the level's ground with the rest of the scenery and takes
 out cars on uneven or obstructed ground; `python tools/parked_check.py <experiment>` checks them on a headless
 server. Eindhoven twin: 4,541 stalls (1,275 in parking lanes), none on a driving, cycle or sidewalk lane, bottoms
@@ -1092,7 +1103,11 @@ views per place against real photos (the street-photo comparison and its realism
 [docs/street_photos.md](docs/street_photos.md)), and nine 200 m squares rendered straight down against the open
 aerial photo of the same square (`coupledcarla/aerial.py`: PDOK in the Netherlands, PNOA in Spain, IGN in France,
 Geobasis NRW, GSI in Japan; vegetation cover IoU, colour and DINOv2 similarity). `freeze` draws the views and
-squares once, `render` and `score` run a round, `table` puts rounds side by side. A rule change counts as an
+squares once, `render` and `score` run a round, `table` puts rounds side by side. `render` spawns the scenery once
+and, between views of another leaf state, replaces only the props that differ (`Scenery.adopt`: Eindhoven 36,738
+actor spawns and removals for a round instead of 259,900), and parked cars only within 250 m of the views
+(`--parked-radius`, 0 for all; two thirds of Eindhoven's). A view set that loses its server (a time-out) exits with
+75, and `render` then stops the place instead of waiting out the next sets. A rule change counts as an
 improvement only when the tuning places improve and the held-out places do not get worse. Only open data is a
 target: Google's 3D tiles and Street View are never used to tune anything.
 

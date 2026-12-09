@@ -1257,8 +1257,22 @@ def build(mdir, cfg, geo, cat, cmap, ground, placer, blds, log=print):
                     continue
                 cars_grid.add(_rect(sx, sy, L + 0.3, W + 0.3, yaw))
                 place(mesh, sx, sy, z, yaw, zone(sx, sy, None), _u(*key), "lot_" + src)
-    counts["kerb_stalls"], counts["lot_stalls"] = n_kerb, n_stalls[0] - n_kerb
     meshes = sorted(mesh_index, key=mesh_index.get)
+    # the last word: the OpenDRIVE's own lanes (CARLA's waypoint queries miss a car on a folded or overlapping road)
+    if (mdir / "map.xodr").exists() and slots:
+        sizes = {cat.path(m): cat.by_name[m][1] for m in meshes}
+        lots = {src_names.index(k) for k in LOT_SOURCES}
+        bad = lane_conflicts({"slots": slots, "meshes": [cat.path(m) for m in meshes], "sources": src_names},
+                             sizes, mdir / "map.xodr")
+        for i, why in bad.items():
+            counts["skip_xodr_" + why] += 1
+            if slots[i][7] in lots:
+                n_stalls[0] -= 1
+            else:
+                n_kerb -= 1
+                n_stalls[0] -= 1
+        slots[:] = drop_slots(slots, bad)
+    counts["kerb_stalls"], counts["lot_stalls"] = n_kerb, n_stalls[0] - n_kerb
     out = {"version": VERSION, "catalog": cat.version, "cell_m": 100.0, "meshes": [cat.path(m) for m in meshes],
            "zones": ZONES, "sources": src_names, "region": reg_name, "fleet": (reg or {}).get("source"),
            "slots": slots, "counts": dict(counts), **({"level": mc["carla_level"]} if baked else {})}
@@ -1271,7 +1285,9 @@ def build(mdir, cfg, geo, cat, cmap, ground, placer, blds, log=print):
         f"road sides), {n_stalls[0] - n_kerb} in car parks ({len(areas)} parking areas); zones "
         f"{', '.join(f'{k} {v}' for k, v in sorted(zc.items()))}; skipped {counts['skip_lane']} on lanes, "
         f"{counts['skip_obstacle']} at objects, {counts['skip_intersection']} at intersections, "
-        f"{counts['skip_crossing_stop_signals']} at crossings/stops/signals -> {mdir / 'parked.json'}")
+        f"{counts['skip_crossing_stop_signals']} at crossings/stops/signals, {counts['skip_xodr_lane']} in a lane "
+        f"and {counts['skip_xodr_kink'] + counts['skip_xodr_angle']} askew or on a folded road by the OpenDRIVE "
+        f"-> {mdir / 'parked.json'}")
     return {"parked_" + k: v for k, v in counts.items() if not k.startswith("skip")}
 
 
@@ -1318,6 +1334,143 @@ def _ref_dir(road, lid, s, smin, smax, lane_at):
     dy = wb.transform.location.y - wa.transform.location.y
     n = math.hypot(dx, dy) or 1.0
     return dx / n, dy / n
+
+
+# --- checks against the map's own lane geometry (no CARLA needed) ---------------------------------------------------
+
+# lanes a car must not stand in: everything that moves along a road (a car's box may reach INTRUDE_M into one: the
+# rounding of the stored transform, a mirror over the lane line)
+TRAFFIC_LANES = {"driving", "bidirectional", "biking", "bus", "taxi", "hov", "tram", "entry", "exit", "onRamp",
+                 "offRamp", "connectingRamp", "slipLane"}
+INTRUDE_M = 0.10
+KINK_DEG = 15.0         # the road turns by more than this under one kerb car: a fold or a sharp bend, no kerb stall
+ANGLE_TOL = 12.0        # a kerb car stands parallel, diagonal (DIAGONAL_DEG) or perpendicular to its road, +- this
+REF_REACH = 15.0        # m: the road a kerb car belongs to has its reference line this close
+
+
+def _turn(a, b):
+    """Smallest angle (degrees) between two directions given in degrees."""
+    d = (a - b) % 360.0
+    return min(d, 360.0 - d)
+
+
+def _car_box(slot, m):
+    """The footprint of a parked.json car slot (catalogue entry m: ext, off) as a shapely polygon, and its length."""
+    yaw = math.radians(slot[4])
+    ux, uy, vx, vy = math.cos(yaw), math.sin(yaw), -math.sin(yaw), math.cos(yaw)
+    ox, oy = m["off"][0], m["off"][1]
+    cx, cy = slot[1] + ox * ux + oy * vx, slot[2] + ox * uy + oy * vy     # the box centre (the actor is its pivot)
+    hl, hw = m["ext"][0], m["ext"][1]
+    from shapely.geometry import Polygon
+    return Polygon([(cx + a * hl * ux + b * hw * vx, cy + a * hl * uy + b * hw * vy)
+                    for a, b in ((1, 1), (1, -1), (-1, -1), (-1, 1))]), 2 * hl
+
+
+def lane_conflicts(data, sizes, xodr):
+    """Kerb and car-park cars of a parked.json (data) that stand where no car may, checked against the OpenDRIVE's own
+    lane geometry (odroutline: no CARLA): {slot index: reason}. sizes: mesh path -> catalogue entry (ext, off).
+
+    - "lane": the car's box reaches more than INTRUDE_M into a lane traffic uses (driving, cycle, bus, ...);
+    - "kink": a kerb car where its road's reference line turns by more than KINK_DEG over the car's length (the twin
+      export's folded reference lines: Eindhoven's road 477 runs at 150 deg, -56 deg and 98 deg within 20 m, and the
+      cars placed along it stood 26-38 deg to the kerb, one of them 0.4 m into the driving lane, r73k);
+    - "angle": a kerb car neither parallel, diagonal nor perpendicular to the road nearest it (within ANGLE_TOL).
+    The planning in build() checks lanes through CARLA's waypoint queries, which a twin's overlapping or folded
+    roads can fool; this is the last word on every map."""
+    from shapely.geometry import LineString, Polygon
+    from shapely.strtree import STRtree
+    from . import odroutline as od
+    roads, _ = od.parse(xodr)
+    polys = []
+    for r in roads:
+        for ring in od.lane_outlines(r, TRAFFIC_LANES, 1.0):
+            g = Polygon([(x, -y) for x, y in ring])        # OpenDRIVE y north -> CARLA y south
+            g = g if g.is_valid else g.buffer(0)
+            if not g.is_empty and g.area > 0.5:
+                polys.append(g)
+    segs, seg_at = [], []
+    for ri, r in enumerate(roads):
+        if r.junction != "-1" or r.length < 1.0:
+            continue
+        n = max(1, int(math.ceil(r.length)))
+        pts = [r.ref(r.length * k / n) for k in range(n + 1)]
+        for k, (a, b) in enumerate(zip(pts, pts[1:])):
+            segs.append(LineString([(a[0], -a[1]), (b[0], -b[1])]))
+            seg_at.append((ri, r.length * k / n, r.length / n))
+    ptree, stree = STRtree(polys) if polys else None, STRtree(segs) if segs else None
+    lots = {i for i, s in enumerate(data.get("sources", SOURCES)) if s in LOT_SOURCES}
+
+    def hits(tree, geom):
+        return [int(i) for i in tree.query(geom)] if tree is not None else []
+
+    def heading(r, s):
+        return -math.degrees(r.ref(min(r.length, max(0.0, s)))[2])      # CARLA yaw of the reference line
+
+    out = {}
+    from shapely.geometry import Point
+    for i, sl in enumerate(data["slots"]):
+        if len(sl) > 8:
+            continue        # a car's window glass: goes with its car
+        m = sizes.get(data["meshes"][sl[0]])
+        if not m:
+            continue
+        box, length = _car_box(sl, m)
+        depth = 0.0
+        for k in hits(ptree, box):
+            g = polys[k]
+            if not g.intersects(box):
+                continue
+            c = list(box.exterior.coords)[:4]
+            probes = c + [((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for a, b in zip(c, c[1:] + c[:1])] + \
+                [(box.centroid.x, box.centroid.y)]
+            for p in probes:
+                pt = Point(p)
+                if g.contains(pt):
+                    depth = max(depth, g.exterior.distance(pt))
+        if depth > INTRUDE_M:
+            out[i] = "lane"
+            continue
+        if len(sl) > 7 and sl[7] in lots or stree is None:
+            continue
+        c = box.centroid
+        near = hits(stree, c.buffer(REF_REACH))
+        if not near:
+            continue
+        k = min(near, key=lambda j: segs[j].distance(c))
+        if segs[k].distance(c) > REF_REACH:
+            continue
+        ri, s0, ds = seg_at[k]
+        r = roads[ri]
+        s = s0 + segs[k].project(c) / max(segs[k].length, 1e-9) * ds
+        hs = [heading(r, s + d) for d in (-length / 2, 0.0, length / 2)]
+        if max(_turn(hs[0], hs[1]), _turn(hs[1], hs[2]), _turn(hs[0], hs[2])) > KINK_DEG:
+            out[i] = "kink"
+            continue
+        dev = _turn(sl[4], hs[1])
+        dev = min(dev, 180.0 - dev)        # either way along the road
+        if not (dev <= ANGLE_TOL or abs(dev - DIAGONAL_DEG) <= ANGLE_TOL or dev >= 90.0 - ANGLE_TOL):
+            out[i] = "angle"
+    return out
+
+
+def drop_slots(slots, bad):
+    """parked.json slots without the cars at the indices in bad and their window glass (the slots right after a car
+    that are longer than 8)."""
+    out, skip = [], False
+    for i, sl in enumerate(slots):
+        if len(sl) <= 8:
+            skip = i in bad
+        if not skip:
+            out.append(sl)
+    return out
+
+
+def catalogue_sizes(version):
+    """mesh path -> {ext, off} of the parked-car catalogue (data/parked_cars.json) for a CARLA version."""
+    try:
+        return json.loads((DATA / "parked_cars.json").read_text()).get(version, {})
+    except (OSError, ValueError):
+        return {}
 
 
 def photo_on(tc):
