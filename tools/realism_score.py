@@ -33,7 +33,7 @@ bootstrap interval, separately for the views whose alignment is the same in both
 street views (experiments/pilot/excluded_views.yaml, and photos with no ground and no sky) are left out of both.
 
 Street objects. The index hardly sees objects (round 73: trees, poles, parked cars and people all moved it by less
-than 0.005). `objects ROUND` counts people, bicycles, cars, trees, poles, traffic lights, signs and street furniture
+than 0.005). `objects ROUND` counts people, cyclists, bicycles, cars, trees, poles, traffic lights, signs and furniture
 in each photo and its aligned render (spots/, an open-vocabulary detector) with their area shares, and scores how
 close the render's counts are to the photo's against random photo pairs of the same place
 (coupledcarla/objectscore.py; objects.csv, objects_summary.json). `compare` adds the object part when both rounds
@@ -1098,7 +1098,6 @@ def main():
     p.add_argument("--out", default=None, help="the JSON (default rounds/<b>/compare_<a>.json)")
     p = sub.add_parser("table")
     p.add_argument("rounds", nargs="+")
-
     p = sub.add_parser("objects", help="street objects (people, cars, trees, poles, ...) per view, render against "
                                        "photo, and each place's object score (coupledcarla/objectscore.py)")
     p.add_argument("round")
@@ -1111,14 +1110,10 @@ def main():
     p.add_argument("--device", default=None)
     p.add_argument("--again", action="store_true",
                    help="count every view again (the photos' detections still come from the cache in frozen/<place>/)")
-
     args = ap.parse_args()
     args.extra = getattr(args, "render_args", "").split()
-    if args.cmd == "objects":
-        return cmd_objects(args)
-
     {"freeze": cmd_freeze, "freeze-top": cmd_freeze_top, "render": cmd_render, "score": cmd_score,
-     "random-pairs": cmd_random_pairs, "compare": cmd_compare, "table": cmd_table}[args.cmd](args)
+     "random-pairs": cmd_random_pairs, "compare": cmd_compare, "table": cmd_table, "objects": cmd_objects}[args.cmd](args)
 
 
 if __name__ == "__main__":

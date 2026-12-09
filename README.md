@@ -1147,6 +1147,59 @@ A person CARLA refuses to spawn (a parked car or a tree in the way) is left out,
 `renders.csv` records each view's walkers, cyclists and expected numbers. Off by default until an A/B round shows
 it helps; the top-down tiles never get people. Squares away from any road get no walkers, as in a trial.
 
+**Street objects (`realism_score.py objects`).** The index compares layouts, DINOv2 features and edges, and leaves
+people and two-wheelers out of both images; a tree, a lamp post or a parked car is a few per cent of the pixels at
+most. In round 73, street trees and poles (Shibuya), kerb parking and people all moved it by less than 0.005.
+`objects ROUND` counts nine classes in each photo and in its aligned render: people, cyclists, bicycles, cars,
+trees, poles, traffic lights, signs and street furniture. Both images are cut from `spots/`, the crop the index
+sees. The counts come from an open-vocabulary detector (OWLv2, a few prompts and a minimum score per class), the
+area shares from the scorer's Cityscapes segmentation (`coupledcarla/objectscore.py`). The step takes about 2 GB
+of GPU and 1 min per round. The photos' detections are cached per alignment, so both rounds of an A/B count the
+same photos. It writes two scores per place, and `compare` adds both when both rounds were counted:
+- **Per view**: the mean over the classes of |log((render + 1) / (photo + 1))|, each term capped at 10 against 0,
+  against the same distance between random photos of the place. The object index is 1 - render / random: 0 means
+  as far from the photo as a random photo of the place, 1 means the photo's own counts. This index suits objects
+  that stay put (trees, poles, signs, parked cars).
+- **Density**: per class the mean log ratio over all the views (the bias: > 0 means too many). The density index is
+  1 - sum |bias| / the bias of renders with none of the objects. 0 means as far off as a world without them, below
+  0 means further off. People are wherever they happen to be when the photo was taken, so this score, not the
+  per-view one, says whether a place has the right number of them.
+
+`compare` also counts the views whose scored render changed at all (more than 0.1 % of the pixels by more than 40
+levels), with their counts. Round 73, B against A on the same views, density index points [95 %]:
+
+| A/B | place | views (changed) | density index points | what moved (bias A -> B; per view render, photo) |
+|---|---|---|---|---|
+| r73p people | EhvCentre | 79 (21) | **+0.056 [+0.030, +0.087]** | people -0.64 -> -0.37 (0 -> 0.63, photos 1.89) |
+| r73p people | Salamanca | 37 (10) | **+0.042 [+0.016, +0.072]** | people -0.97 -> -0.73 (0 -> 0.43, photos 2.97) |
+| r73p people | Shibuya (vs r73f) | 26 (4) | **+0.083 [+0.019, +0.158]** | people -0.74 -> -0.44 (0 -> 0.54, photos 2.31) |
+| r73p people | TU/e | 80 (33) | +0.033 [-0.083, +0.093] | people -0.27 -> +0.01; cyclists -0.12 -> +0.15 (0.51, photos 0.20); bicycles -0.10 -> +0.26 (1.01, photos 0.42) |
+| r73k parking | Salamanca | 37 (12) | +0.012 [-0.006, +0.031] | cars in the changed views 2.25 -> 2.33 (photos 7.67) |
+| r73k parking | TU/e | 80 (13) | -0.015 [-0.038, +0.009] | none |
+| r73j JP props | Shibuya | 26 (6) | +0.008 [-0.059, +0.024] | trees in the changed views 0.17 -> 0.83 (photos 0.17), poles 0.67 -> 0.50 (2.17) |
+| r73f facades | Shibuya | 26 (26) | -0.043 [-0.082, +0.016] | fewer poles and signs found (0.62 -> 0.50, 0.12 -> 0.04) |
+
+- The people round moves the density index clearly on three of the four twins: the change in |bias| for people
+  is -0.24 to -0.29, and every interval excludes 0.
+- On TU/e the people are right (0.64 a view against 0.55), but the cyclists and bicycles now overshoot. The
+  per-view object index falls by 0.085 [0.041, 0.131] there, because people and cyclists stand in views whose
+  photos have none.
+- Kerb parking and the Japanese props barely reach the scored crops, which are the photos' framing, not the wider
+  render. Only 12 of Salamanca's 37 views, 13 of TU/e's 80 and 6 of Shibuya's 26 changed at all, and 2, 4 and 4
+  of them by more than 2 % of the pixels. No score of these views can show such changes. They need views that look
+  along parking lanes and planted pavements.
+- The detector sees fewer trees in the photos than in the renders. A photo's canopy merges into one green mass, so
+  the tree class reads "too many" on every twin (TU/e 4.4 against 1.0 a view). Read tree changes as changes, not
+  as levels.
+
+**A human check (`tools/realism_pick.py`).** `page A B --places ... --out DIR` writes a static page (index.html
+and img/). Per view it shows the real photo and the two rounds' aligned renders, left and right at random
+(balanced). The viewer clicks the render that looks more like a real street, or "can't tell" (keys 1, 2, 0). Views
+whose two renders do not differ are left out, as are the excluded reference photos. Each photo's credit from
+ATTRIBUTION.csv is shown under it, and the sources and licences are in the footer. The page is for internal review
+and is served nowhere. Choices stay in the browser (localStorage) until "Download CSV". `tally picks*.csv` gives
+round B's win rate over the decided views per place and overall, with a Wilson 95 % interval and a sign test.
+
 ## Public transport
 
 Buses follow the real lines (`coupledcarla/transit.py`), built with the map:
