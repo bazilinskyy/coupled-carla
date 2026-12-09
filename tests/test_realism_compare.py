@@ -84,6 +84,11 @@ def test_compare_rounds_on_the_same_views():
     assert r["biggest_drops"][0][0] == "v0"
     again = S.compare_rounds(a, b, {"v3": "indoors"}, scale=0.2)      # fixed seed: the same interval every time
     assert again["views"]["ci95"] == r["views"]["ci95"]
+    a["v4"] = dict(a["v4"], dino_global=0.05)        # photo and render show different scenes in A (pose75)
+    a["v5"] = dict(a["v5"], wall_share=0.9)
+    same = S.compare_rounds(a, b, {"v3": "indoors"}, scale=0.2, same_scene=True)
+    assert same["views"]["n"] == 36 and "different scenes: dino" in same["excluded"]["v4"]
+    assert "wall" in same["excluded"]["v5"] and S.compare_rounds(a, b, {"v3": "indoors"})["views"]["n"] == 38
 
 
 def _write(path, rows):

@@ -34,7 +34,7 @@ CREDIT = ("Photos: their authors via Panoramax, KartaView, Wikimedia Commons and
           "CC BY 4.0 or the licence named under each photo (per-photo credits in each round's ATTRIBUTION.csv). "
           "Renders: coupled-carla (CARLA digital twins). For internal review only; not for publication.")
 CHOICES = ("left", "right", "same", "mismatch")
-MATCH = {"min_dino": 0.12, "min_miou": 0.25, "max_wall": 0.7}     # mismatched(): thresholds, from round 73's pages
+from coupledcarla.posefit import MATCH, mismatched  # noqa: E402,F401 - thresholds and rule shared with realism_pose.py
 
 
 def _rows(path):
@@ -50,25 +50,6 @@ def _num(v):
     except (TypeError, ValueError):
         return None
     return None if math.isnan(x) else x
-
-
-def mismatched(row, min_dino=MATCH["min_dino"], min_miou=MATCH["min_miou"], max_wall=MATCH["max_wall"]):
-    """Why a view's photo and render show different scenes, from its compare.csv row ([] = they match): the pose
-    is suspect, the DINO similarity (dino_global) or the aligned layout overlap (al_miou_coarse) is low, or the
-    render is mostly wall (wall_share). A missing column counts as a match."""
-    if not row:
-        return []
-    why = []
-    if str(row.get("pose_suspect", "")).strip().lower() in ("1", "true", "yes"):
-        why.append("pose")
-    d, m, w = _num(row.get("dino_global")), _num(row.get("al_miou_coarse")), _num(row.get("wall_share"))
-    if d is not None and d < min_dino:
-        why.append("dino")
-    if m is not None and m < min_miou:
-        why.append("layout")
-    if w is not None and w > max_wall:
-        why.append("wall")
-    return why
 
 
 def credit_line(att):

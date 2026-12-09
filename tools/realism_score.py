@@ -698,14 +698,19 @@ def _boot(d, n=4000, seed=0):
     return sum(d) / len(d), means[int(0.025 * n)], means[int(0.975 * n) - 1]
 
 
-def compare_rounds(a_rows, b_rows, listed=None, scale=None):
+def compare_rounds(a_rows, b_rows, listed=None, scale=None, same_scene=False):
     """A/B on the views both rounds share, minus the reference photos that are not street views. scale: the place's
-    real-vs-real spread of spot_score (neighbour - random), to give the change in index points too."""
+    real-vs-real spread of spot_score (neighbour - random), to give the change in index points too. same_scene: also
+    minus the views whose photo and render show different scenes in round A (posefit.mismatched: the pick page's
+    rule; a change of the twin cannot show there)."""
     import realism_check as RC
+    from coupledcarla.posefit import mismatched
     ids = sorted(set(a_rows) & set(b_rows))
     out_ex = {}
     for i in ids:
         why = RC.not_street(a_rows[i], listed) or RC.not_street(b_rows[i], listed)
+        if not why and same_scene and mismatched(a_rows[i]):
+            why = "photo and render show different scenes: " + ",".join(mismatched(a_rows[i]))
         if why:
             out_ex[i] = why
     ids = [i for i in ids if i not in out_ex and _f(a_rows[i].get("spot_score")) is not None
@@ -940,7 +945,8 @@ def cmd_compare(args):
         b = _rows(_round_dir(args, args.b, p["name"]) / "compare.csv")
         if a is None or b is None:
             continue
-        r = compare_rounds(a, b, listed, _scale(_round_dir(args, args.b, p["name"])))
+        r = compare_rounds(a, b, listed, _scale(_round_dir(args, args.b, p["name"])),
+                           getattr(args, "same_scene", False))
         res[p["name"]] = r
         obj = compare_objects(args, p["name"], listed)      # both rounds counted (realism_score.py objects)
         if obj is not None:
@@ -1096,6 +1102,8 @@ def main():
     p.add_argument("--places", default=None)
     p.add_argument("--exclude", default=str(EXCLUDE))
     p.add_argument("--out", default=None, help="the JSON (default rounds/<b>/compare_<a>.json)")
+    p.add_argument("--same-scene", action="store_true",
+                   help="only views whose photo and render show the same scene in round A (posefit.mismatched)")
     p = sub.add_parser("table")
     p.add_argument("rounds", nargs="+")
     p = sub.add_parser("objects", help="street objects (people, cars, trees, poles, ...) per view, render against "
