@@ -234,13 +234,24 @@ def street_candidates(recs, box, size=768, spacing=None, offsets=None, log=print
                     size=size, log=log)
 
 
-def street_photo_groups(v, out, labels):
+def street_photo_groups(v, out, labels, dead_hosts=None):
     """The groups of a candidate's own frame (a panorama cut at the view, or the photo), segmented at the frame's
     width under its own cache name (sel_<id>): quicker than the scorer's whole-panorama labels at 2048 px, and
-    never mixed with them."""
+    never mixed with them. dead_hosts: hosts whose photo URL failed once; their photos are fetched from the
+    source's second URL first (KartaView's old storage hosts no longer answer, its CDN does), and a failing host
+    is added to it."""
     import realism_check as RC
+    from urllib.parse import urlparse
     from PIL import Image
-    rgb = np.asarray(Image.open(RC.real_image(v, out)).convert("RGB"))
+    host = urlparse(v.get("url") or "").netloc
+    dead = dead_hosts if dead_hosts is not None else set()
+    try:
+        path = RC.real_image(v, out, sd=host in dead and bool(v.get("url_sd")))
+    except Exception:
+        if host:
+            dead.add(host)
+        raise
+    rgb = np.asarray(Image.open(path).convert("RGB"))
     return R.groups_of(labels(f"sel_{v['id']}", rgb, rgb.shape[1]))
 
 
@@ -319,7 +330,7 @@ def cmd_freeze_street(args):
         # the photos' own content, best geometry first, until n views are kept (at most args.check photos looked at)
         labels = RC.Labels(out, args.model, args.device)
         geo_kept.sort(key=lambda t: -t[2])
-        kept, content_dropped, looked, seen = [], {}, 0, set()
+        kept, content_dropped, looked, seen, dead = [], {}, 0, set(), set()
         for v, f, gs in geo_kept:
             if looked >= args.check or len(kept) >= args.pool:
                 break
@@ -327,7 +338,7 @@ def cmd_freeze_street(args):
                 continue
             looked += 1
             try:
-                g = street_photo_groups(v, out, labels)
+                g = street_photo_groups(v, out, labels, dead)
             except Exception as err:  # noqa: BLE001 - a photo that cannot be had is left out
                 content_dropped["no photo"] = content_dropped.get("no photo", 0) + 1
                 print(f"{v['id']}: no photo ({type(err).__name__}: {str(err)[:80]})", flush=True)
