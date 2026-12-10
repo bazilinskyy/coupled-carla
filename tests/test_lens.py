@@ -65,6 +65,7 @@ def test_a_wide_pinhole_photo_is_cropped_at_its_own_focal_length():
     assert cv["height"] == min(576, cv["width"])           # vertically also at most 100 deg (108 deg here)
     assert (cv["photo_width"], cv["photo_height"], cv["photo_hfov"]) == (768, 576, 123.0)
     assert cv["lens_tag"].startswith("lens")
+    assert L.edge_tol(cv) == L.edge_tol(v) == 8           # boundary F keeps the photo's tolerance (same angle)
     # the crop is the photo's middle: the rectified image equals the centre of the photo
     img = (np.arange(576 * 768) % 251).astype(np.uint8).reshape(576, 768)
     out = L.rectify(img, cv, nearest=True)

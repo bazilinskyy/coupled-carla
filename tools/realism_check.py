@@ -920,7 +920,7 @@ def cmd_compare(args):
         m, rg, ag, arg, real_rgb = view_metrics(v, real, wide_rgb, labels(f"render_{vid}", wide_rgb),
                                                 float(rr["wide_hfov"]), gt, args.yaw_margin, args.pitch_margin,
                                                 args.pano_yaw, fixed=fixed.get(vid))
-        extra_metrics(m, rg, ag, real_rgb, arg, v["hfov"], perc)
+        extra_metrics(m, rg, ag, real_rgb, arg, v["hfov"], perc, L.edge_tol(v))
         m["excluded"] = not_street({"id": vid, **m}, listed)
         if gt is not None:      # CARLA's own labels: a view that is nearly all wall stands in or against a building
             from coupledcarla import streetphotos as SP
@@ -999,10 +999,11 @@ class Perceptual:
         return self.p(a, b)
 
 
-def extra_metrics(m, real_g, ren_g, real_rgb, ren_rgb, hfov, perc=None):
-    """Adds the boundary F-score, the differences in words, the DINOv2 similarity and the spot score to m."""
+def extra_metrics(m, real_g, ren_g, real_rgb, ren_rgb, hfov, perc=None, tol=None):
+    """Adds the boundary F-score (tol: its tolerance in px, default 1 % of the width), the differences in words, the
+    DINOv2 similarity and the spot score to m."""
     from coupledcarla import streetphotos as SP
-    m["boundary_f"] = SP.boundary_f(R.COARSE[real_g], R.COARSE[ren_g])
+    m["boundary_f"] = SP.boundary_f(R.COARSE[real_g], R.COARSE[ren_g], tol)
     m["differences"] = "; ".join(t for _, t in SP.differences(real_g, ren_g, float(hfov), R.GROUPS))
     if perc is not None:
         m.update(perc(real_rgb, ren_rgb))
@@ -1110,7 +1111,7 @@ def cmd_pairs(args):
         wide_lab = R.reproject(ol, "equirect", w2, h2, f2, src_yaw=r["heading"] - head, nearest=True)
         m, rg, ag, arg, real_rgb = view_metrics(v, real, wide, wide_lab, f2, None, args.yaw_margin,
                                                 args.pitch_margin, args.pano_yaw)
-        extra_metrics(m, rg, ag, real_rgb, arg, v["hfov"], perc)
+        extra_metrics(m, rg, ag, real_rgb, arg, v["hfov"], perc, L.edge_tol(v))
         rows.append({"id": v["id"], "other": r["src_id"], "kind": kind,
                      "dist_m": round(R.metres(r["lat"], r["lon"], v["lat"], v["lon"]), 1), **m})
         if len(sheet_rows) < 36:

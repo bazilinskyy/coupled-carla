@@ -67,6 +67,7 @@ class Cutter:
 
     def __init__(self, v, real, wide_rgb, wide_g, wide_hfov):
         self.w, self.h, self.hfov = int(v["width"]), int(v["height"]), float(v["hfov"])
+        self.tol = max(1, int(round(0.01 * float(v.get("photo_width") or v["width"]))))     # lens.edge_tol
         self.wide_rgb, self.wide_g, self.wide_hfov = wide_rgb, wide_g, float(wide_hfov)
         self.kind = real[0]
         if self.kind == "pano":
@@ -132,7 +133,7 @@ def refine(cut, yaw_range, pitch_range, perc=None, step=STEP, k=TOP_K, prior=Tru
     for dy, dp in grid(yaw_range, pitch_range, step):
         rg, ag = cut.labels(dy, dp)
         m = R.compare_labels(rg, ag, cut.hfov)
-        bf = SP.boundary_f(R.COARSE[rg], R.COARSE[ag])
+        bf = SP.boundary_f(R.COARSE[rg], R.COARSE[ag], cut.tol)
         lay = layout_score(m, bf)
         cands.append((lay - (prior_cost(dy, dp) if prior else 0.0), dy, dp, lay))
     best = distinct(cands, k)
@@ -142,7 +143,7 @@ def refine(cut, yaw_range, pitch_range, perc=None, step=STEP, k=TOP_K, prior=Tru
         if all(abs(dy - c[1]) > 1e-6 or abs(dp - c[2]) > 1e-6 for c in best):
             rg, ag = cut.labels(dy, dp)
             m = R.compare_labels(rg, ag, cut.hfov)
-            lay = layout_score(m, SP.boundary_f(R.COARSE[rg], R.COARSE[ag]))
+            lay = layout_score(m, SP.boundary_f(R.COARSE[rg], R.COARSE[ag], cut.tol))
             best.append((lay - (prior_cost(dy, dp) if prior else 0.0), dy, dp, lay))
     scored = []
     for s, dy, dp, lay in best:

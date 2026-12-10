@@ -191,6 +191,12 @@ def compare_view(v, lens_rule=None, min_shift=MIN_SHIFT):
     return out
 
 
+def edge_tol(v):
+    """Boundary F tolerance (px) of a view: 1 % of the photo's own width (streetphotos.boundary_f's default), also
+    for a cropped view, which has the same focal length: the tolerance stays the same angle as without the crop."""
+    return max(1, int(round(0.01 * float(v.get("photo_width") or v["width"]))))
+
+
 def rectify(img, cv, nearest=False, fill=0):
     """The photo (or its label map) of the row cv came from, in the compared pinhole view cv (compare_view's
     output). img is the photo at any size with the row's aspect (scaled to photo_width first)."""
