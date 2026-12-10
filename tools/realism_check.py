@@ -930,7 +930,11 @@ def cmd_compare(args):
         wide_rgb = _load(rp)
         sp = out / "renders" / f"{vid}_sem.png"
         gt = np.asarray(Image.open(sp)) if sp.exists() else None
-        m, rg, ag, arg, real_rgb = view_metrics(v, real, wide_rgb, labels(f"render_{vid}", wide_rgb),
+        wide_lab = labels(f"render_{vid}", wide_rgb)
+        if people == "mask":        # the render's people are known exactly: CARLA's labels
+            from coupledcarla import streetphotos as SP
+            wide_lab = SP.carla_people(wide_lab, gt)
+        m, rg, ag, arg, real_rgb = view_metrics(v, real, wide_rgb, wide_lab,
                                                 float(rr["wide_hfov"]), gt, args.yaw_margin, args.pitch_margin,
                                                 args.pano_yaw, fixed=fixed.get(vid))
         extra_metrics(m, rg, ag, real_rgb, arg, v["hfov"], perc, L.edge_tol(v), people)

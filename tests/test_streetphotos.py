@@ -209,6 +209,19 @@ def test_people_mask_keeps_boundary_f_and_ignores_the_fringe():
     assert SP.people_share(a) == 0.0
 
 
+def test_carla_people_marks_walkers_the_segmenter_missed():
+    lab = np.full((4, 6), 2, np.uint8)                      # Cityscapes building everywhere
+    gt = np.full((4, 6), 3, np.uint8)                       # CARLA building
+    gt[1:3, 2] = 12                                         # a pedestrian the segmenter called building
+    gt[3, 5] = 19                                           # a bicycle
+    out = SP.carla_people(lab, gt)
+    assert (out == SP.CS_PERSON).sum() == 3 and out.dtype == lab.dtype
+    assert (R.groups_of(out) == R.IGNORE).sum() == 3        # people are unlabelled in the groups
+    assert SP.carla_people(lab, None) is lab
+    assert (SP.carla_people(lab, np.dstack([gt] * 3)) == out).all()     # RGB-coded tags (red channel)
+    assert SP.carla_people(lab, gt[:2]) is lab              # another size: left as it is
+
+
 def test_patch_keep():
     m = np.zeros((28, 56), bool)
     assert SP.patch_keep(m, 2, 4) is None                   # nothing masked: all patches

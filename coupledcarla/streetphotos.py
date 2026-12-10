@@ -543,6 +543,22 @@ def people_mask(real, render, halo, ignore=255):
     return dilate((real == ignore) | (render == ignore), max(0, int(round(halo))))
 
 
+CARLA_PEOPLE = (12, 13, 18, 19)     # CARLA semantic tags: pedestrian, rider, motorcycle, bicycle
+CS_PERSON = 11                      # Cityscapes train id of person
+
+
+def carla_people(labels, carla_labels):
+    """The render's segmenter labels (Cityscapes train ids) with CARLA's own people and cyclists (its semantic tags,
+    the same size) set to person: the segmenter misses a third to a half of CARLA's walkers (round 76: 22 % of their
+    pixels at TU/e, 62 % in Salamanca, labelled building, road or vehicle), which then count as scenery."""
+    if carla_labels is None:
+        return labels
+    gt = carla_labels[..., 0] if carla_labels.ndim == 3 else carla_labels
+    if gt.shape != labels.shape:
+        return labels
+    return np.where(np.isin(gt, CARLA_PEOPLE), np.uint8(CS_PERSON), labels).astype(labels.dtype)
+
+
 def people_share(g, ignore=255):
     """Share of a group map that is people and cyclists (unlabelled)."""
     return float((g == ignore).mean()) if g.size else float("nan")
