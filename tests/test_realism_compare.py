@@ -116,3 +116,18 @@ def test_compare_command_writes_a_table_and_json(tmp_path, capsys):
     assert "| alpha | 10 | +0.0100 [+0.0100, +0.0100] | +0.050 | 0 |" in out and "beta" not in out
     js = json.loads((root / "rounds" / "rb" / "compare_ra.json").read_text())
     assert js["places"]["alpha"]["views"]["index_points"]["mean"] == pytest.approx(0.05)
+
+
+def test_score_takes_the_people_rule_of_the_round_it_aligns_to(tmp_path):
+    import realism_check as RC
+    import realism_score as RS
+    a = tmp_path / "rA" / "town"
+    a.mkdir(parents=True)
+    args = types.SimpleNamespace(people_rule=None)
+    assert RS.score_people(args, None) == RC.DEFAULT_PEOPLE == "mask"
+    assert RS.score_people(args, a / "compare.csv") == "keep"           # no summary yet: as before round 76
+    (a / "summary.json").write_text(json.dumps({"lens": None}))         # scored before round 76
+    assert RS.score_people(args, a / "compare.csv") == "keep" and RC.round_people(a) == "keep"
+    (a / "summary.json").write_text(json.dumps({"people": "mask"}))
+    assert RS.score_people(args, a / "compare.csv") == "mask"
+    assert RS.score_people(types.SimpleNamespace(people_rule="keep"), a / "compare.csv") == "keep"

@@ -820,7 +820,7 @@ def cmd_random_pairs(args):
                   + ", ".join(f"{k} {v:.3f}" for k, v in res["mean"].items()), flush=True)
 
 
-def _street_part(p, args, fz, out, own_ok, perc, listed, align, lens=None):
+def _street_part(p, args, fz, out, own_ok, perc, listed, align, lens=None, people=None):
     """realism_check compare on a folder of street renders (the street views, or a street-level set) and its parts
     of score.json: street (medians), street_mean, the index on the place's own scale and on the reference's, scale,
     map_score, differences. align: an earlier round's compare.csv for that folder (or None)."""
@@ -831,6 +831,8 @@ def _street_part(p, args, fz, out, own_ok, perc, listed, align, lens=None):
             cmd += ["--align-from", str(align)]
         if lens is not None:
             cmd += ["--lens", lens]
+        if people is not None:
+            cmd += ["--people-rule", people]
         if not args.perceptual:
             cmd.append("--no-perceptual")
         subprocess.run(cmd + (["--device", args.device] if args.device else []), check=False)
@@ -880,6 +882,18 @@ def score_lens(args, align):
         r = RC.round_lens(Path(align).parent)
         return "off" if r is None else f"{r['max_hfov']:g}"
     return RC.DEFAULT_LENS
+
+
+def score_people(args, align):
+    """realism_check compare --people-rule for a round: --people-rule when given; else the rule of the --align-from
+    round (an A/B scores both rounds the same way: a round scored before round 76 kept people in, "keep"); else the
+    default ("mask")."""
+    import realism_check as RC
+    if getattr(args, "people_rule", None):
+        return str(args.people_rule)
+    if align is not None:
+        return RC.round_people(Path(align).parent) or "keep"
+    return RC.DEFAULT_PEOPLE
 
 
 def mapillary_cache(photos):
@@ -1000,9 +1014,9 @@ def cmd_score(args):
             if not align.exists():
                 print(f"{p['name']}: no {align}: alignment searched as usual", flush=True)
                 align = None
-        lens = score_lens(args, align)
-        score = {"place": p["name"], "role": p["role"], "round": args.round, "lens": lens}
-        score.update(_street_part(p, args, fz, out, own_ok, perc, listed, align, lens))
+        lens, people = score_lens(args, align), score_people(args, align)
+        score = {"place": p["name"], "role": p["role"], "round": args.round, "lens": lens, "people": people}
+        score.update(_street_part(p, args, fz, out, own_ok, perc, listed, align, lens, people))
         score["top"] = _top_scores(p, fz, out, perc)
         for sub in args.top_sets.split(",")[1:]:        # further sets: top-down (top150) or street-level (street)
             if not (out / sub).exists():
@@ -1015,7 +1029,7 @@ def cmd_score(args):
                 al = None
                 if align is not None and (align.parent / sub / "compare.csv").exists():
                     al = align.parent / sub / "compare.csv"
-                score[sub] = _street_part(p, args, fz, out / sub, own_ok, perc, listed, al, lens)
+                score[sub] = _street_part(p, args, fz, out / sub, own_ok, perc, listed, al, lens, people)
                 si = score[sub].get("street_index", {})
                 print(f"{p['name']}: {sub} (street level): index {si.get('spot_score')} over "
                       f"{score[sub].get('street', {}).get('n')} views", flush=True)
@@ -1051,7 +1065,7 @@ def _random_base(p, args, perc, listed, views_csv=None):
 
 
 COMPARE_KEYS = ("al_miou_coarse", "al_layout_tv", "dino_patch", "dino_global", "al_skyline_mae_deg", "colour_hist_sim",
-                "boundary_f")
+                "boundary_f", "render_people_share")
 AREA_KEYS = tuple(f"al_render_{k}" for k in ("road", "sidewalk", "building", "pole_sign", "vegetation", "sky", "vehicle"))
 SAME_ALIGN_DEG = 0.5
 
@@ -1336,6 +1350,11 @@ def cmd_compare(args):
             print(f"WARNING {p['name']}: {args.a} compared its photos with lens {RC.L.rule_text(la)}, {args.b} with "
                   f"{RC.L.rule_text(lb)}: the views lens.compare_view changes are not comparable (score {args.b} "
                   f"--align-from {args.a}, or both with the same --lens)", flush=True)
+        pa, pb = (RC.round_people(_set_dir(args, x, p["name"])) for x in (args.a, args.b))
+        if pa != pb:
+            print(f"WARNING {p['name']}: {args.a} was scored with people rule {pa}, {args.b} with {pb}: boundary F "
+                  f"and DINO patch are not comparable (score {args.b} --align-from {args.a}, or both with the same "
+                  f"--people-rule)", flush=True)
         r = compare_rounds(a, b, listed, _scale(_set_dir(args, args.b, p["name"])),
                            getattr(args, "same_scene", False))
         res[p["name"]] = r
@@ -1527,6 +1546,10 @@ def main():
     p.add_argument("--lens", default=None,
                    help="realism_check compare --lens: 'on', a max hfov (deg) or 'off'; default: the --align-from "
                         "round's (off for rounds scored before round 76), else realism_check's default (on)")
+    p.add_argument("--people-rule", default=None, choices=["mask", "keep"],
+                   help="realism_check compare --people-rule: 'mask' leaves people and cyclists out of the boundary F "
+                        "and DINO patch parts too; default: the --align-from round's (keep for rounds scored before "
+                        "round 76), else realism_check's default (mask)")
     p.add_argument("--model", default="nvidia/segformer-b2-finetuned-cityscapes-1024-1024",
                    help="segmentation of the photos for the random photo pairs (cached with the photos)")
     p.add_argument("--no-random-pairs", dest="random_pairs", action="store_false",

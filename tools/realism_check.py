@@ -79,6 +79,7 @@ def _download(url, tries=3):
 
 PANO_W = 4096     # panoramas are kept at this width (768 px per 90 deg view needs 3072)
 DEFAULT_LENS = "on"     # compare: undistort distorted photos, crop wider ones to lens.MAX_HFOV (round 76)
+DEFAULT_PEOPLE = "mask"     # compare/pairs: people and cyclists left out of boundary F and DINO patch too (round 76)
 
 
 def photos_dir(out):
@@ -752,6 +753,17 @@ def round_lens(out):
         return None
 
 
+def round_people(out):
+    """The people rule a compared run used (summary.json "people"; runs from before round 76: keep), or None."""
+    p = Path(out) / "summary.json"
+    if not p.exists():
+        return None
+    try:
+        return json.loads(p.read_text()).get("people") or "keep"
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+
 def compared(v, out=None, lens_rule=None):
     """A views.csv row as its run compared it: lens.compare_view under lens_rule, or under the rule the compared run
     in `out` used (its spots/ are at that size)."""
@@ -894,6 +906,7 @@ def cmd_compare(args):
             renders[r["id"]] = r
     labels = Labels(out, args.model, args.device)
     perc = Perceptual(args) if args.perceptual else None
+    people = getattr(args, "people_rule", DEFAULT_PEOPLE)
     listed = load_exclusions(args.exclude)
     fixed = read_alignment(args.align_from)
     if args.align_from:
@@ -920,7 +933,7 @@ def cmd_compare(args):
         m, rg, ag, arg, real_rgb = view_metrics(v, real, wide_rgb, labels(f"render_{vid}", wide_rgb),
                                                 float(rr["wide_hfov"]), gt, args.yaw_margin, args.pitch_margin,
                                                 args.pano_yaw, fixed=fixed.get(vid))
-        extra_metrics(m, rg, ag, real_rgb, arg, v["hfov"], perc, L.edge_tol(v))
+        extra_metrics(m, rg, ag, real_rgb, arg, v["hfov"], perc, L.edge_tol(v), people)
         m["excluded"] = not_street({"id": vid, **m}, listed)
         if gt is not None:      # CARLA's own labels: a view that is nearly all wall stands in or against a building
             from coupledcarla import streetphotos as SP
@@ -945,7 +958,7 @@ def cmd_compare(args):
             "ignored": "person, rider, motorcycle, bicycle (both images)", "map": SP.map_score(kept),
             "perceptual_model": args.dino_model if args.perceptual else None,
             "excluded": {r["id"]: r["excluded"] for r in rows if r.get("excluded")},
-            "aligned_from": args.align_from or None, "lens": lens,
+            "aligned_from": args.align_from or None, "lens": lens, "people": people,
             "worst": [{"id": r["id"], "spot_score": round(r["spot_score"], 3), "differences": r["differences"]}
                       for r in sorted(kept, key=lambda r: _num(r["spot_score"]))[:20]]}
     pairs = out / "pairs_summary.json"
@@ -992,21 +1005,30 @@ class Perceptual:
     def __init__(self, args):
         self.args, self.p = args, None
 
-    def __call__(self, a, b):
+    def __call__(self, a, b, mask=None):
         if self.p is None:
             from coupledcarla.streetphotos import Perceptual as P
             self.p = P(self.args.dino_model, self.args.device)
-        return self.p(a, b)
+        return self.p(a, b, mask)
 
 
-def extra_metrics(m, real_g, ren_g, real_rgb, ren_rgb, hfov, perc=None, tol=None):
+def extra_metrics(m, real_g, ren_g, real_rgb, ren_rgb, hfov, perc=None, tol=None, people=DEFAULT_PEOPLE):
     """Adds the boundary F-score (tol: its tolerance in px, default 1 % of the width), the differences in words, the
-    DINOv2 similarity and the spot score to m."""
+    DINOv2 similarity, the spot score and each image's share of people and cyclists to m. people "mask": the
+    boundary F and the DINOv2 patch similarity leave out the people and cyclists of either image and a fringe
+    around them (streetphotos.people_mask), as the coarse IoU leaves out their pixels; "keep": as before round 76."""
     from coupledcarla import streetphotos as SP
-    m["boundary_f"] = SP.boundary_f(R.COARSE[real_g], R.COARSE[ren_g], tol)
+    if people not in SP.PEOPLE_RULES:
+        raise ValueError(f"people rule {people!r}: one of {', '.join(SP.PEOPLE_RULES)}")
+    if tol is None:
+        tol = max(1, int(round(0.01 * real_g.shape[1])))
+    mask = SP.people_mask(real_g, ren_g, SP.PEOPLE_HALO * tol) if people == "mask" else None
+    m["real_people_share"], m["render_people_share"] = SP.people_share(real_g), SP.people_share(ren_g)
+    m["people_masked"] = float(mask.mean()) if mask is not None else 0.0
+    m["boundary_f"] = SP.boundary_f(R.COARSE[real_g], R.COARSE[ren_g], tol, mask=mask)
     m["differences"] = "; ".join(t for _, t in SP.differences(real_g, ren_g, float(hfov), R.GROUPS))
     if perc is not None:
-        m.update(perc(real_rgb, ren_rgb))
+        m.update(perc(real_rgb, ren_rgb, mask=mask) if mask is not None and mask.any() else perc(real_rgb, ren_rgb))
     m["spot_score"] = SP.spot_score(m)
     return m
 
@@ -1094,6 +1116,7 @@ def cmd_pairs(args):
                                              for k in ("same", "neighbour", "random")), flush=True)
     labels = Labels(out, args.model, args.device)
     perc = Perceptual(args) if args.perceptual else None
+    people = getattr(args, "people_rule", DEFAULT_PEOPLE)
     rows, sheet_rows = [], []
     for k, (v, r, kind) in enumerate(pairs):
         try:
@@ -1111,7 +1134,7 @@ def cmd_pairs(args):
         wide_lab = R.reproject(ol, "equirect", w2, h2, f2, src_yaw=r["heading"] - head, nearest=True)
         m, rg, ag, arg, real_rgb = view_metrics(v, real, wide, wide_lab, f2, None, args.yaw_margin,
                                                 args.pitch_margin, args.pano_yaw)
-        extra_metrics(m, rg, ag, real_rgb, arg, v["hfov"], perc, L.edge_tol(v))
+        extra_metrics(m, rg, ag, real_rgb, arg, v["hfov"], perc, L.edge_tol(v), people)
         rows.append({"id": v["id"], "other": r["src_id"], "kind": kind,
                      "dist_m": round(R.metres(r["lat"], r["lon"], v["lat"], v["lon"]), 1), **m})
         if len(sheet_rows) < 36:
@@ -1121,6 +1144,7 @@ def cmd_pairs(args):
             print(f"{k + 1}/{len(pairs)} pairs", flush=True)
     _write_rows(out / "pairs.csv", rows)
     summ = summarise(rows, by="kind")
+    summ["people"] = people
     (out / "pairs_summary.json").write_text(json.dumps(summ, indent=1))
     contact_sheets(sheet_rows, out, "pairs")
     for kind in ("same", "neighbour", "random"):
@@ -1417,6 +1441,10 @@ def main():
     seg.add_argument("--no-perceptual", dest="perceptual", action="store_false",
                      help="leave out the DINOv2 similarity (transformers model, ~350 MB)")
     seg.add_argument("--dino-model", default="facebook/dinov2-base")
+    seg.add_argument("--people-rule", default=DEFAULT_PEOPLE, choices=["mask", "keep"],
+                     help="mask (default): people and cyclists of either image and a fringe around them are left out "
+                          "of the boundary F and DINOv2 patch similarity, as the IoU leaves out their pixels; keep: "
+                          "as before round 76 (only the IoU leaves them out)")
     p = sub.add_parser("prepare", parents=[common, views, seg])
     p.add_argument("--no-images", action="store_true")
     p.add_argument("--labels", action="store_true", help="also segment the real images (torch, transformers)")

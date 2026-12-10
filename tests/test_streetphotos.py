@@ -186,6 +186,64 @@ def test_boundary_f():
     assert SP.boundary_f(flat, flat) != SP.boundary_f(flat, flat)        # NaN: no outlines in either
 
 
+def _walker(g, x=60, top=30, bottom=70, fringe="vehicle"):
+    """A person (unlabelled) standing in front of the scene, with a fringe the segmenter labels as something else."""
+    out = g.copy()
+    out[top - 3:bottom, x - 7:x + 7] = R.GROUPS.index(fringe)
+    out[top:bottom, x - 4:x + 4] = R.IGNORE
+    return out
+
+
+def test_people_mask_keeps_boundary_f_and_ignores_the_fringe():
+    a = _scene()
+    b = _walker(a)
+    tol = 2
+    keep = SP.boundary_f(R.COARSE[a], R.COARSE[b], tol)
+    mask = SP.people_mask(a, b, SP.PEOPLE_HALO * tol)
+    masked = SP.boundary_f(R.COARSE[a], R.COARSE[b], tol, mask=mask)
+    assert keep < 0.95 and masked == pytest.approx(1.0)
+    # the same mask on both images: a person in the photo is treated like one in the render
+    assert SP.boundary_f(R.COARSE[b], R.COARSE[a], tol, mask=mask) == pytest.approx(1.0)
+    assert mask.sum() > (b == R.IGNORE).sum() and not mask[:, :40].any()
+    assert SP.people_share(b) == pytest.approx(8 * 40 / b.size)
+    assert SP.people_share(a) == 0.0
+
+
+def test_patch_keep():
+    m = np.zeros((28, 56), bool)
+    assert SP.patch_keep(m, 2, 4) is None                   # nothing masked: all patches
+    m[:14, :14] = True                                      # one patch of 2 x 4 fully covered
+    k = SP.patch_keep(m, 2, 4)
+    assert k.tolist() == [False, True, True, True, True, True, True, True]
+    m[:, :] = True                                          # everything masked: keep all rather than none
+    assert SP.patch_keep(m, 2, 4) is None
+
+
+def test_extra_metrics_people_rule():
+    import realism_check as RC
+    a = _scene()
+    b = _walker(a)
+    rgb = np.zeros(a.shape + (3,), np.uint8)
+    seen = []
+
+    def perc(x, y, mask=None):
+        seen.append(None if mask is None else int(mask.sum()))
+        return {"dino_patch": 0.5, "dino_global": 0.5}
+
+    mk = RC.extra_metrics({"al_miou_coarse": 1.0}, a, b, rgb, rgb, 90.0, perc, 2, "mask")
+    kp = RC.extra_metrics({"al_miou_coarse": 1.0}, a, b, rgb, rgb, 90.0, perc, 2, "keep")
+    assert mk["boundary_f"] == pytest.approx(1.0) and kp["boundary_f"] < 0.95
+    assert mk["spot_score"] > kp["spot_score"]
+    assert seen[0] > 0 and seen[1] is None                  # DINO patch gets the mask only under "mask"
+    assert mk["render_people_share"] > 0 and mk["real_people_share"] == 0 and mk["people_masked"] > 0
+    assert kp["people_masked"] == 0
+    # no people in either image: both rules give the same numbers
+    same = [RC.extra_metrics({"al_miou_coarse": 1.0}, a, a, rgb, rgb, 90.0, None, 2, r) for r in ("mask", "keep")]
+    assert same[0]["boundary_f"] == same[1]["boundary_f"] and same[0]["spot_score"] == same[1]["spot_score"]
+    with pytest.raises(ValueError):
+        RC.extra_metrics({}, a, b, rgb, rgb, 90.0, None, 2, "drop")
+
+
 def test_differences_in_words():
     real, render = _scene(building_left=True, road=0.3), _scene(building_left=False, road=0.9)
     texts = [t for _, t in SP.differences(real, render, 90.0, R.GROUPS)]
