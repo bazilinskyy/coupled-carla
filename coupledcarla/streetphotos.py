@@ -506,11 +506,26 @@ def boundaries(g, ignore=255):
     return b
 
 
-def boundary_f(real, render, tol=None, ignore=255):
+def boundary_f(real, render, tol=None, ignore=255, mask=None):
     """Boundary F-score (0..1) of two label maps: the share of each one's outlines within tol px (default 1 % of
     the width) of the other's, combined. It says whether the edges of road, buildings, trees and sky line up, which
-    area overlaps (IoU) cannot see for thin strips. NaN when neither has outlines."""
+    area overlaps (IoU) cannot see for thin strips. NaN when neither has outlines. mask (people_mask: people and
+    cyclists in either image and a fringe around them): its outline pixels are not counted in either image, but an
+    outline outside it may still find its match inside it (in the other image's own labels), so a person standing
+    next to an edge neither hides that edge's match nor makes an edge of its own."""
     tol = max(1, int(round(0.01 * real.shape[1]))) if tol is None else int(tol)
+    if mask is not None:
+        br_all, bd_all = boundaries(real, ignore), boundaries(render, ignore)
+        counted = ~mask & (real != ignore) & (render != ignore)
+        br, bd = br_all & counted, bd_all & counted
+        nr, nd = int(br.sum()), int(bd.sum())
+        if nr == 0 and nd == 0:
+            return float("nan")
+        if nr == 0 or nd == 0:
+            return 0.0
+        precision = float((bd & dilate(br_all, tol)).sum()) / nd
+        recall = float((br & dilate(bd_all, tol)).sum()) / nr
+        return 0.0 if precision + recall == 0 else 2 * precision * recall / (precision + recall)
     valid = (real != ignore) & (render != ignore)
     br, bd = boundaries(real, ignore) & valid, boundaries(render, ignore) & valid
     nr, nd = int(br.sum()), int(bd.sum())
@@ -521,6 +536,60 @@ def boundary_f(real, render, tol=None, ignore=255):
     precision = float((bd & dilate(br, tol)).sum()) / nd
     recall = float((br & dilate(bd, tol)).sum()) / nr
     return 0.0 if precision + recall == 0 else 2 * precision * recall / (precision + recall)
+
+
+# People and cyclists (Cityscapes person, rider, bicycle, motorcycle: the groups' IGNORE) differ by the minute: a
+# photo shows whoever passed. Each image's own people are left out of its IoU (and of the edges of its boundary F),
+# so a round with more people is judged on fewer, other pixels than its baseline: walkers stand on the ground line,
+# where photo and render agree best, and the fringe the segmenter labels around them adds edges. An A/B that changes
+# the people (or anything unlabelled) therefore compares both rounds over the same pixels: the union of both rounds'
+# people (CARLA's own labels in the renders) and a fringe of PEOPLE_HALO x the edge tolerance (shared_parts,
+# realism_check compare --pair-with). Round 76 (ppl76): r73p vs r73a on TU/e -0.0027 [-0.0046, -0.0012] per round,
+# -0.0006 [-0.0015, +0.0003] on shared pixels (at r73a's turn and at one fitted on both: realism_pose refine --with).
+PEOPLE_HALO = 2.0
+PATCH_MAX_COVER = 0.25      # a DINOv2 patch more covered than this by the people mask is left out of dino_patch
+
+
+def people_mask(real, render, halo, ignore=255):
+    """Pixels where either label map (the same size) is unlabelled: people and cyclists, also any part of the frame
+    outside the photo or render, grown by halo px."""
+    return dilate((real == ignore) | (render == ignore), max(0, int(round(halo))))
+
+
+CARLA_PEOPLE = (12, 13, 18, 19)     # CARLA semantic tags: pedestrian, rider, motorcycle, bicycle
+CS_PERSON = 11                      # Cityscapes train id of person
+
+
+def carla_people(labels, carla_labels):
+    """The render's segmenter labels (Cityscapes train ids) with CARLA's own people and cyclists (its semantic tags,
+    the same size) set to person: the segmenter misses a third to a half of CARLA's walkers (round 76: 22 % of their
+    pixels at TU/e, 62 % in Salamanca, labelled building, road or vehicle), which then count as scenery."""
+    if carla_labels is None:
+        return labels
+    gt = carla_labels[..., 0] if carla_labels.ndim == 3 else carla_labels
+    if gt.shape != labels.shape:
+        return labels
+    return np.where(np.isin(gt, CARLA_PEOPLE), np.uint8(CS_PERSON), labels).astype(labels.dtype)
+
+
+def people_share(g, ignore=255):
+    """Share of a group map that is people and cyclists (unlabelled)."""
+    return float((g == ignore).mean()) if g.size else float("nan")
+
+
+def patch_keep(mask, gh, gw, max_cover=PATCH_MAX_COVER):
+    """mask (H x W bool) -> which of a gh x gw grid of patches to keep (flat, row-major): those covered at most
+    max_cover by it. None (keep all) when the mask is empty or would leave fewer than a tenth of the patches."""
+    if mask is None or not mask.any():
+        return None
+    h, w = mask.shape
+    ys = (np.arange(h) * gh) // h
+    xs = (np.arange(w) * gw) // w
+    cell = (ys[:, None] * gw + xs[None, :]).ravel()
+    cover = np.bincount(cell, weights=mask.ravel().astype(np.float64), minlength=gh * gw) / \
+        np.maximum(1, np.bincount(cell, minlength=gh * gw))
+    keep = cover <= max_cover
+    return keep if keep.sum() >= max(1, 0.1 * keep.size) else None
 
 
 def _share(g, i, valid, rows=slice(None), cols=slice(None)):
@@ -609,13 +678,18 @@ class Perceptual:
         with torch.no_grad():
             hs = self.model(pixel_values=t.to(self.device)).last_hidden_state
         hs = torch.nn.functional.normalize(hs, dim=-1)
+        self.grid = (h // 14, w // 14)
         return hs[:, 0], hs[:, 1:]
 
-    def __call__(self, a, b):
+    def __call__(self, a, b, mask=None):
+        """mask (a's size, bool): pixels whose patches are left out of dino_patch (patch_keep); None: all."""
         cls, patches = self._tokens([a, b])
         g = float((cls[0] * cls[1]).sum())
-        p = float((patches[0] * patches[1]).sum(-1).mean())
-        return {"dino_global": g, "dino_patch": p}
+        sim = (patches[0] * patches[1]).sum(-1)
+        keep = patch_keep(mask, *self.grid) if mask is not None else None
+        if keep is not None and len(keep) == sim.shape[0]:
+            sim = sim[self.torch.from_numpy(keep).to(sim.device)]
+        return {"dino_global": g, "dino_patch": float(sim.mean())}
 
 
 SPOT_PARTS = ("al_miou_coarse", "boundary_f", "dino_patch")

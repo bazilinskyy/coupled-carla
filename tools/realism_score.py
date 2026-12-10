@@ -840,6 +840,8 @@ def _street_part(p, args, fz, out, own_ok, perc, listed, align, lens=None):
         cmd = CHECK + ["compare", "--out", str(out), "--exclude", str(EXCLUDE)]
         if align is not None:
             cmd += ["--align-from", str(align)]
+            if getattr(args, "pair", True) and (align.parent / "renders.csv").exists():
+                cmd += ["--pair-with", str(align.parent)]       # A/B over shared pixels too (pair_* columns)
         if lens is not None:
             cmd += ["--lens", lens]
         if not args.perceptual:
@@ -1062,7 +1064,10 @@ def _random_base(p, args, perc, listed, views_csv=None):
 
 
 COMPARE_KEYS = ("al_miou_coarse", "al_layout_tv", "dino_patch", "dino_global", "al_skyline_mae_deg", "colour_hist_sim",
-                "boundary_f")
+                "boundary_f", "render_people_share")
+PAIRED_PARTS = ("al_miou_coarse", "boundary_f", "dino_patch")
+PAIR_MAX_MASKED = 0.5       # a view whose people (and their fringe) cover more of the frame is left out of the paired
+                            # change: what is left of it says little about the scene (a cyclist filling the photo)
 AREA_KEYS = tuple(f"al_render_{k}" for k in ("road", "sidewalk", "building", "pole_sign", "vegetation", "sky", "vehicle"))
 SAME_ALIGN_DEG = 0.5
 
@@ -1128,8 +1133,23 @@ def compare_rounds(a_rows, b_rows, listed=None, scale=None, same_scene=False):
              if _f(a_rows[i].get(k)) is not None and _f(b_rows[i].get(k)) is not None]
         comps[k] = sum(d) / len(d) if d else None
     moved = sorted(ids, key=lambda i: _f(b_rows[i]["spot_score"]) - _f(a_rows[i]["spot_score"]))
+    paired = None
+    pids = [i for i in ids if _f(b_rows[i].get("pair_spot_score")) is not None
+            and _f(b_rows[i].get("pair_a_spot_score")) is not None]
+    crowded = [i for i in pids if (_f(b_rows[i].get("pair_masked")) or 0.0) > PAIR_MAX_MASKED]
+    pids = [i for i in pids if i not in crowded]
+    if pids:        # B scored with --pair-with A: both rounds over the pixels where neither shows people
+        d = [_f(b_rows[i]["pair_spot_score"]) - _f(b_rows[i]["pair_a_spot_score"]) for i in pids]
+        m, lo, hi = _boot(d)
+        paired = {"n": len(pids), "mean": m, "ci95": [lo, hi], "components": {}, "crowded": crowded}
+        if scale and m is not None:
+            paired["index_points"] = {"mean": m / scale, "ci95": [lo / scale, hi / scale]}
+        for k in PAIRED_PARTS:
+            dk = [_f(b_rows[i].get(f"pair_{k}")) - _f(b_rows[i].get(f"pair_a_{k}")) for i in pids
+                  if _f(b_rows[i].get(f"pair_{k}")) is not None and _f(b_rows[i].get(f"pair_a_{k}")) is not None]
+            paired["components"][k] = sum(dk) / len(dk) if dk else None
     return {"views": block(ids), "same_alignment": block(aligned), "realigned": len(ids) - len(aligned),
-            "components": comps, "excluded": out_ex,
+            "paired": paired, "components": comps, "excluded": out_ex,
             "biggest_drops": [[i, round(_f(b_rows[i]["spot_score"]) - _f(a_rows[i]["spot_score"]), 4)] for i in moved[:5]],
             "biggest_gains": [[i, round(_f(b_rows[i]["spot_score"]) - _f(a_rows[i]["spot_score"]), 4)]
                               for i in moved[::-1][:5]]}
@@ -1358,12 +1378,15 @@ def cmd_compare(args):
         def ci(x):
             return "n/a" if x["mean"] is None else f"{x['mean']:+.4f} [{x['ci95'][0]:+.4f}, {x['ci95'][1]:+.4f}]"
         idx = f"{v['index_points']['mean']:+.3f}" if v.get("index_points") else ""
-        lines.append(f"| {p['name']} | {v['n']} | {ci(v)} | {idx} | {r['realigned']} | {ci(s)} | {len(r['excluded'])} |")
+        pr = r.get("paired")
+        lines.append(f"| {p['name']} | {v['n']} | {ci(v)} | {idx} | {r['realigned']} | {ci(s)} | "
+                     f"{ci(pr) if pr else '-'} | {len(r['excluded'])} |")
     st = getattr(args, "set", None)
     print(f"{args.a} -> {args.b}{f' (set {st})' if st else ''}: mean change of spot_score on the same "
           f"views [95 % bootstrap]\n")
-    print("| place | views | change | index points | realigned | change, same alignment only | excluded |")
-    print("|---|---|---|---|---|---|---|")
+    print("| place | views | change | index points | realigned | change, same alignment only | change, shared pixels "
+          "(paired) | excluded |")
+    print("|---|---|---|---|---|---|---|---|")
     print("\n".join(lines))
     objs = {k: v["objects"] for k, v in res.items() if v.get("objects")}
     if objs:
@@ -1535,6 +1558,9 @@ def main():
     p.add_argument("--align-csv", default="compare.csv",
                    help="the --align-from round's file with the alignment: compare.csv (its own search) or "
                         "pose_align.csv (tools/realism_pose.py refine: the refined turn)")
+    p.add_argument("--no-pair", dest="pair", action="store_false",
+                   help="with --align-from: do not also score both rounds over shared pixels (realism_check compare "
+                        "--pair-with the --align-from round; the 'paired' column of compare)")
     p.add_argument("--lens", default=None,
                    help="realism_check compare --lens: 'on', a max hfov (deg) or 'off'; default: the --align-from "
                         "round's (off for rounds scored before round 76), else realism_check's default (on)")

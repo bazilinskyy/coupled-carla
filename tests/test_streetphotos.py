@@ -186,6 +186,100 @@ def test_boundary_f():
     assert SP.boundary_f(flat, flat) != SP.boundary_f(flat, flat)        # NaN: no outlines in either
 
 
+def _walker(g, x=60, top=30, bottom=70, fringe="vehicle"):
+    """A person (unlabelled) standing in front of the scene, with a fringe the segmenter labels as something else."""
+    out = g.copy()
+    out[top - 3:bottom, x - 7:x + 7] = R.GROUPS.index(fringe)
+    out[top:bottom, x - 4:x + 4] = R.IGNORE
+    return out
+
+
+def test_people_mask_keeps_boundary_f_and_ignores_the_fringe():
+    a = _scene()
+    b = _walker(a)
+    tol = 2
+    keep = SP.boundary_f(R.COARSE[a], R.COARSE[b], tol)
+    mask = SP.people_mask(a, b, SP.PEOPLE_HALO * tol)
+    masked = SP.boundary_f(R.COARSE[a], R.COARSE[b], tol, mask=mask)
+    assert keep < 0.95 and masked == pytest.approx(1.0)
+    assert SP.boundary_f(R.COARSE[b], R.COARSE[a], tol, mask=mask) == pytest.approx(1.0)
+    assert mask.sum() > (b == R.IGNORE).sum() and not mask[:, :40].any()
+    assert SP.people_share(b) == pytest.approx(8 * 40 / b.size)
+    assert SP.people_share(a) == 0.0
+
+
+def test_boundary_f_mask_keeps_matches_inside_the_mask():
+    a = _scene()                                            # building on the left third: edge at x = 40
+    b = a.copy()
+    b[10:45, 40:42] = R.GROUPS.index("building")           # the render's edge 2 px further right
+    mask = np.zeros(a.shape, bool)
+    mask[:, 41:60] = True                                   # a person (and fringe) right next to the edge
+    tol = 3
+    assert SP.boundary_f(R.COARSE[a], R.COARSE[b], tol) == pytest.approx(1.0)
+    # the photo's edge at x = 39/40 is counted, its match in the render (x = 41/42) lies under the mask: still found
+    assert SP.boundary_f(R.COARSE[a], R.COARSE[b], tol, mask=mask) == pytest.approx(1.0)
+    cut = SP.boundary_f(np.where(mask, R.IGNORE, R.COARSE[a]), np.where(mask, R.IGNORE, R.COARSE[b]), tol)
+    assert cut < 1.0                                        # masking the labels themselves loses it
+
+
+def test_carla_people_marks_walkers_the_segmenter_missed():
+    lab = np.full((4, 6), 2, np.uint8)                      # Cityscapes building everywhere
+    gt = np.full((4, 6), 3, np.uint8)                       # CARLA building
+    gt[1:3, 2] = 12                                         # a pedestrian the segmenter called building
+    gt[3, 5] = 19                                           # a bicycle
+    out = SP.carla_people(lab, gt)
+    assert (out == SP.CS_PERSON).sum() == 3 and out.dtype == lab.dtype
+    assert (R.groups_of(out) == R.IGNORE).sum() == 3        # people are unlabelled in the groups
+    assert SP.carla_people(lab, None) is lab
+    assert (SP.carla_people(lab, np.dstack([gt] * 3)) == out).all()     # RGB-coded tags (red channel)
+    assert SP.carla_people(lab, gt[:2]) is lab              # another size: left as it is
+
+
+def test_patch_keep():
+    m = np.zeros((28, 56), bool)
+    assert SP.patch_keep(m, 2, 4) is None                   # nothing masked: all patches
+    m[:14, :14] = True                                      # one patch of 2 x 4 fully covered
+    k = SP.patch_keep(m, 2, 4)
+    assert k.tolist() == [False, True, True, True, True, True, True, True]
+    m[:, :] = True                                          # everything masked: keep all rather than none
+    assert SP.patch_keep(m, 2, 4) is None
+
+
+def test_shared_parts_scores_both_renders_over_the_same_pixels():
+    import realism_check as RC
+    photo = _scene()
+    a = photo.copy()                                        # round A: the scene, no people
+    b = _walker(photo)                                      # round B: a walker with a fringe the segmenter mislabels
+    walker_a = _walker(photo, x=20, top=50, bottom=80, fringe="sidewalk")    # a person in round A elsewhere
+    rgb = np.zeros(photo.shape + (3,), np.uint8)
+    seen = []
+
+    def perc(x, y, mask=None):
+        seen.append(None if mask is None else int(mask.sum()))
+        return {"dino_patch": 0.5, "dino_global": 0.5}
+
+    res, masked = RC.shared_parts(photo, rgb, {"a": (a, rgb), "b": (b, rgb)}, 90.0, 2, perc)
+    assert res["a"]["boundary_f"] == pytest.approx(1.0) and res["b"]["boundary_f"] == pytest.approx(1.0)
+    assert res["a"]["spot_score"] == pytest.approx(res["b"]["spot_score"])
+    assert 0 < masked < 0.2 and seen[0] == seen[1] > 0      # DINO patch gets the same mask for both
+    # each round over its own pixels (per round, as compare does without --pair-with) differs; shared ones do not
+    own_b = SP.boundary_f(R.COARSE[photo], R.COARSE[b], 2)
+    assert own_b < 0.95
+    res2, _ = RC.shared_parts(photo, rgb, {"a": (walker_a, rgb), "b": (b, rgb)}, 90.0, 2, None)
+    assert res2["a"]["boundary_f"] == pytest.approx(res2["b"]["boundary_f"]) == pytest.approx(1.0)
+    assert "dino_patch" not in res2["a"]
+
+
+def test_extra_metrics_people_shares():
+    import realism_check as RC
+    a = _scene()
+    b = _walker(a)
+    rgb = np.zeros(a.shape + (3,), np.uint8)
+    m = RC.extra_metrics({"al_miou_coarse": 1.0}, a, b, rgb, rgb, 90.0, None, 2)
+    assert m["render_people_share"] > 0 and m["real_people_share"] == 0
+    assert m["boundary_f"] == pytest.approx(SP.boundary_f(R.COARSE[a], R.COARSE[b], 2))     # unchanged rule
+
+
 def test_differences_in_words():
     real, render = _scene(building_left=True, road=0.3), _scene(building_left=False, road=0.9)
     texts = [t for _, t in SP.differences(real, render, 90.0, R.GROUPS)]

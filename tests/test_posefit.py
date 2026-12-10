@@ -218,3 +218,20 @@ def test_score_takes_the_refined_alignment_file(tmp_path, monkeypatch):
                                  model="m", random_pairs=True, align_csv="pose_align.csv")
     S.cmd_score(args)
     assert ran and ran[0][ran[0].index("--align-from") + 1] == str(a / "pose_align.csv")
+
+
+def test_refine_with_several_renders_fits_one_turn_for_all():
+    w, h, hfov = 320, 180, 90.0
+    ww, wh, wf = R.wide_size(w, h, hfov, 12.0, 6.0)
+    real = scene(w, h, hfov, yaw=6.0)
+    v = {"width": w, "height": h, "hfov": hfov, "pitch": 0.0}
+
+    def cut(render_yaw):        # a round whose render of the street sits render_yaw deg further right
+        return PF.Cutter(v, ("photo", np.zeros((h, w, 3), np.uint8), TO_CS[real]),
+                         np.zeros((wh, ww, 3), np.uint8), scene(ww, wh, wf, yaw=-render_yaw), wf)
+    a, b = cut(0.0), cut(-3.0)
+    ra, rb = PF.refine(a, 12.0, 6.0, step=1.5), PF.refine(b, 12.0, 6.0, step=1.5)
+    joint = PF.refine([a, b], 12.0, 6.0, step=1.5)
+    assert ra["heading_error"] == pytest.approx(6.0, abs=0.8) and rb["heading_error"] == pytest.approx(3.0, abs=0.8)
+    assert 3.0 - 0.8 <= joint["heading_error"] <= 6.0 + 0.8
+    assert PF.refine([a], 12.0, 6.0, step=1.5) == ra

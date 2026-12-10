@@ -116,3 +116,85 @@ def test_compare_command_writes_a_table_and_json(tmp_path, capsys):
     assert "| alpha | 10 | +0.0100 [+0.0100, +0.0100] | +0.050 | 0 |" in out and "beta" not in out
     js = json.loads((root / "rounds" / "rb" / "compare_ra.json").read_text())
     assert js["places"]["alpha"]["views"]["index_points"]["mean"] == pytest.approx(0.05)
+
+
+def test_compare_pair_with_scores_both_rounds_over_shared_pixels(tmp_path, monkeypatch):
+    """Round B adds a walker on the skyline that the segmenter calls building: per round B loses spot score, over
+    the pixels neither round's people cover (compare --pair-with A) both rounds score the same."""
+    pytest.importorskip("PIL")
+    from PIL import Image
+    import realism_check as RC
+    import realism_score as S
+    w, h, hfov = 320, 180, 90.0
+    ww, wh, wf = R.wide_size(w, h, hfov, 12.0, 6.0)
+    cs = {R.GROUPS.index(k): c for k, c in (("road", 0), ("sidewalk", 1), ("building", 2), ("vegetation", 8),
+                                             ("sky", 10))}
+    to_cs = np.vectorize(lambda g: cs[int(g)])
+    v = {"id": "map_1", "source": "mapillary", "src_id": "1", "kind": "mapillary", "lat": 51.0, "lon": 5.0,
+         "heading": 0.0, "pitch": 0.0, "roll": 0.0, "hfov": hfov, "width": w, "height": h, "height_m": 1.4,
+         "projection": "pinhole", "src_heading": 0.0, "local_time": "2026-06-01 12:00", "url": "u"}
+    wide = to_cs(scene(ww, wh, wf)).astype(np.uint8)
+    walker = np.zeros(wide.shape, bool)
+    walker[wh // 2 - 40:wh // 2 + 10, ww // 2 + 20:ww // 2 + 34] = True        # standing across the skyline
+    rounds = {}
+    for name, lab, sem in (("ra", wide, np.full(wide.shape, 3, np.uint8)),
+                           ("rb", np.where(walker, 2, wide).astype(np.uint8),
+                            np.where(walker, 12, 3).astype(np.uint8))):
+        d = tmp_path / name / "alpha"
+        (d / "renders").mkdir(parents=True)
+        R.write_views(d / "views.csv", [v])
+        Image.fromarray(np.repeat(lab[..., None] * 20, 3, -1)).save(d / "renders" / "map_1.png")
+        Image.fromarray(sem).save(d / "renders" / "map_1_sem.png")
+        (d / "renders.csv").write_text(f"id,wide_hfov\nmap_1,{wf}\n")
+        rounds[name] = d
+    pp = tmp_path / "photo.png"
+    Image.fromarray(np.repeat(to_cs(scene(w, h, hfov)).astype(np.uint8)[..., None] * 20, 3, -1)).save(pp)
+    monkeypatch.setattr(RC, "real_image", lambda v, out, sd=False: pp)
+
+    class Labels:
+        def __init__(self, *a):
+            pass
+
+        def __call__(self, name, rgb, width=None):
+            return ((rgb[..., 0].astype(int) + 10) // 20).astype(np.uint8)
+
+    monkeypatch.setattr(RC, "Labels", Labels)
+
+    def args(out, align=None, pair=None):
+        return types.SimpleNamespace(out=str(out), model="m", device="cpu", perceptual=False, exclude=None,
+                                     align_from=align, pair_with=pair, sd=False, yaw_margin=12.0, pitch_margin=6.0,
+                                     pano_yaw=30.0, lens="off", dino_model="d")
+    RC.cmd_compare(args(rounds["ra"]))
+    RC.cmd_compare(args(rounds["rb"], str(rounds["ra"] / "compare.csv"), str(rounds["ra"])))
+    a = {r["id"]: r for r in csv.DictReader((rounds["ra"] / "compare.csv").open())}
+    b = {r["id"]: r for r in csv.DictReader((rounds["rb"] / "compare.csv").open())}
+    assert float(b["map_1"]["spot_score"]) < float(a["map_1"]["spot_score"]) - 0.01     # per round: B loses
+    assert float(b["map_1"]["pair_spot_score"]) == pytest.approx(float(b["map_1"]["pair_a_spot_score"]))
+    assert float(b["map_1"]["pair_boundary_f"]) == pytest.approx(float(b["map_1"]["pair_a_boundary_f"]))
+    assert 0 < float(b["map_1"]["pair_masked"]) < 0.2 and "pair_spot_score" not in a["map_1"]
+    assert json.loads((rounds["rb"] / "summary.json").read_text())["paired_with"] == str(rounds["ra"])
+    r = S.compare_rounds(a, b)
+    assert r["views"]["mean"] < -0.01 and r["paired"]["n"] == 1 and r["paired"]["mean"] == pytest.approx(0.0)
+    assert r["paired"]["components"]["boundary_f"] == pytest.approx(0.0)
+    assert S.compare_rounds(a, a)["paired"] is None
+    b["map_1"]["pair_masked"] = str(S.PAIR_MAX_MASKED + 0.1)      # people over most of the frame: no paired change
+    assert S.compare_rounds(a, b)["paired"] is None
+
+
+def test_shared_miou_coarse_counts_the_same_classes_for_both_renders():
+    import realism_check as RC
+    b, v, s = (R.GROUPS.index(k) for k in ("building", "vegetation", "sky"))
+    real = np.full((100, 100), b, np.uint8)
+    real[:40] = s
+    a = real.copy()
+    bb = real.copy()
+    bb[40:43, :30] = v                 # a sliver of vegetation (0.9 %): its own class only in B's per-render mIoU
+    mask = np.zeros(real.shape, bool)
+    own_a = R.compare_labels(real, a, 90.0)["miou_coarse"]
+    own_b = R.compare_labels(real, bb, 90.0)["miou_coarse"]
+    assert own_a == pytest.approx(1.0) and own_b < 0.7                     # the threshold jump
+    sh = RC.shared_miou_coarse(real, {"a": a, "b": bb}, mask)
+    assert sh["a"] == pytest.approx(2 / 3) and sh["b"] == pytest.approx((5910 / 6000 + 0 + 1) / 3)   # 0.005 apart
+    mask[40:43] = True                  # masked: vegetation is no class for either
+    sh = RC.shared_miou_coarse(real, {"a": a, "b": bb}, mask)
+    assert sh["a"] == pytest.approx(1.0) and sh["b"] == pytest.approx(1.0)

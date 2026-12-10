@@ -123,34 +123,41 @@ def distinct(cands, k=TOP_K, sep=MIN_SEP):
     return out
 
 
+def _layout(cuts, dy, dp):
+    from coupledcarla import streetphotos as SP
+    vals = []
+    for c in cuts:
+        rg, ag = c.labels(dy, dp)
+        vals.append(layout_score(R.compare_labels(rg, ag, c.hfov), SP.boundary_f(R.COARSE[rg], R.COARSE[ag], c.tol)))
+    return float(np.mean(vals))
+
+
 def refine(cut, yaw_range, pitch_range, perc=None, step=STEP, k=TOP_K, prior=True, keep=()):
     """The turn (dy, dp) whose cut best matches the photo: layout score (coarse IoU + boundary F) minus the pose
     prior over the grid, then the k best (and `keep`: e.g. the stated pose and the old alignment) re-ranked with
     DINOv2's patch similarity when `perc` is given. Returns a dict: heading_error, pitch_error, score, layout,
-    dino_patch (or None), at_edge, candidates (n)."""
-    from coupledcarla import streetphotos as SP
+    dino_patch (or None), at_edge, candidates (n).
+
+    cut may be a list of Cutters of the same view (the same photo against several rounds' renders): the turn then
+    maximises their mean, so it favours none of them. A turn fitted on one round's render alone favours that round
+    in an A/B scored at it (round 76: r73p vs r73a on TU/e -0.0027 at r73a's turn, -0.0006 at r73p's own)."""
+    cuts = list(cut) if isinstance(cut, (list, tuple)) else [cut]
     cands = []
     for dy, dp in grid(yaw_range, pitch_range, step):
-        rg, ag = cut.labels(dy, dp)
-        m = R.compare_labels(rg, ag, cut.hfov)
-        bf = SP.boundary_f(R.COARSE[rg], R.COARSE[ag], cut.tol)
-        lay = layout_score(m, bf)
+        lay = _layout(cuts, dy, dp)
         cands.append((lay - (prior_cost(dy, dp) if prior else 0.0), dy, dp, lay))
     best = distinct(cands, k)
     for dy, dp in keep:
         if dy is None or dp is None or abs(dy) > yaw_range + 1e-6 or abs(dp) > pitch_range + 1e-6:
             continue
         if all(abs(dy - c[1]) > 1e-6 or abs(dp - c[2]) > 1e-6 for c in best):
-            rg, ag = cut.labels(dy, dp)
-            m = R.compare_labels(rg, ag, cut.hfov)
-            lay = layout_score(m, SP.boundary_f(R.COARSE[rg], R.COARSE[ag], cut.tol))
+            lay = _layout(cuts, dy, dp)
             best.append((lay - (prior_cost(dy, dp) if prior else 0.0), dy, dp, lay))
     scored = []
     for s, dy, dp, lay in best:
         dino = None
         if perc is not None:
-            a, b = cut.rgb(dy, dp)
-            dino = perc(a, b)["dino_patch"]
+            dino = float(np.mean([perc(*c.rgb(dy, dp))["dino_patch"] for c in cuts]))
             # the spot score's three parts (layout is the mean of two of them) minus the prior
             s = (2 * lay + dino) / 3 - (prior_cost(dy, dp) if prior else 0.0)
         scored.append((s, dy, dp, lay, dino))

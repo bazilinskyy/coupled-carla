@@ -82,6 +82,10 @@ def cmd_refine(args):
         old = _rows(out / "compare.csv")
         listed = RC.load_exclusions(args.exclude)
         labels = RC.Labels(out, args.model, args.device)
+        others = []         # --with: other rounds' renders of the same views, fitted together (no round favoured)
+        for w in (args.with_rounds.split(",") if getattr(args, "with_rounds", None) else []):
+            d = _round(args, w, place)
+            others.append((d, _rows(d / "renders.csv"), RC.Labels(d, args.model, args.device)))
         rows, t0 = [], time.time()
         for k, (vid, rr) in enumerate(renders.items()):
             v, rp = views.get(vid), out / "renders" / f"{vid}.png"
@@ -98,13 +102,25 @@ def cmd_refine(args):
                 continue
             wide_rgb = np.asarray(Image.open(rp).convert("RGB"))
             cut = PF.Cutter(v, real, wide_rgb, R.groups_of(labels(f"render_{vid}", wide_rgb)), float(rr["wide_hfov"]))
-            yr = args.pano_yaw if cut.kind == "pano" else args.yaw_margin
+            if others:
+                cuts = [cut]
+                for d, orr, olab in others:
+                    op = d / "renders" / f"{vid}.png"
+                    if vid in orr and op.exists():
+                        orgb = np.asarray(Image.open(op).convert("RGB"))
+                        cuts.append(PF.Cutter(v, real, orgb, R.groups_of(olab(f"render_{vid}", orgb)),
+                                              float(orr[vid]["wide_hfov"])))
+                if len(cuts) < len(others) + 1:
+                    continue        # a view another round lacks: no joint turn
+                cut = cuts
+            kind = cut[0].kind if isinstance(cut, list) else cut.kind
+            yr = args.pano_yaw if kind == "pano" else args.yaw_margin
             he0, pe0 = PF._num(o.get("heading_error")), PF._num(o.get("pitch_error"))
             res = PF.refine(cut, yr, args.pitch_margin, perc, args.step, prior=args.prior,
                             keep=[(0.0, 0.0), (he0, pe0)])
             old_edge = (he0 is not None and abs(he0) >= yr - PF.EDGE) or (pe0 is not None and
                                                                        abs(pe0) >= args.pitch_margin - PF.EDGE)
-            rows.append({"id": vid, "kind": cut.kind, "heading_error": round(res["heading_error"], 2),
+            rows.append({"id": vid, "kind": kind, "heading_error": round(res["heading_error"], 2),
                          "pitch_error": round(res["pitch_error"], 2), "old_heading_error": he0,
                          "old_pitch_error": pe0, "at_edge": res["at_edge"], "old_at_edge": int(bool(old_edge)),
                          "score": round(res["score"], 4), "layout": round(res["layout"], 4),
@@ -112,11 +128,13 @@ def cmd_refine(args):
                          "old_mismatch": ",".join(PF.mismatched(o, max_wall=args.max_wall))})
             if (k + 1) % 10 == 0:
                 print(f"{place}: {k + 1}/{len(renders)} ({(time.time() - t0) / (k + 1):.1f} s each)", flush=True)
-        _write(out / "pose.csv", rows)
-        _write(out / "pose_align.csv", rows, ["id", "heading_error", "pitch_error"])
+        tag = "_with_" + "_".join(args.with_rounds.split(",")) if getattr(args, "with_rounds", None) else ""
+        _write(out / f"pose{tag}.csv", rows)
+        _write(out / f"pose_align{tag}.csv", rows, ["id", "heading_error", "pitch_error"])
         n = len(rows)
         e0, e1 = sum(r["old_at_edge"] for r in rows), sum(r["at_edge"] for r in rows)
-        print(f"{place}: {n} views refined; at the search edge {e0} -> {e1}; {out / 'pose_align.csv'}", flush=True)
+        print(f"{place}: {n} views refined; at the search edge {e0} -> {e1}; {out / f'pose_align{tag}.csv'}",
+              flush=True)
 
 
 def usable_counts(rows, listed=None, max_wall=PF.MATCH["max_wall"]):
@@ -273,6 +291,10 @@ def main():
     p.add_argument("--pano-yaw", type=float, default=30.0)
     p.add_argument("--step", type=float, default=PF.STEP)
     p.add_argument("--no-prior", dest="prior", action="store_false", help="no pose prior (the old search, finer)")
+    p.add_argument("--with", dest="with_rounds", default=None,
+                   help="other rounds (comma separated) whose renders of the same views are fitted together with this "
+                        "round's: one turn for an A/B that favours neither (pose_align_with_<B>.csv); a turn fitted "
+                        "on A alone favours A")
     p.add_argument("--no-perceptual", dest="perceptual", action="store_false")
     p.add_argument("--model", default="nvidia/segformer-b2-finetuned-cityscapes-1024-1024")
     p.add_argument("--dino-model", default="facebook/dinov2-base")
