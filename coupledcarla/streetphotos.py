@@ -544,8 +544,8 @@ def boundary_f(real, render, tol=None, ignore=255, mask=None):
 # where photo and render agree best, and the fringe the segmenter labels around them adds edges. An A/B that changes
 # the people (or anything unlabelled) therefore compares both rounds over the same pixels: the union of both rounds'
 # people (CARLA's own labels in the renders) and a fringe of PEOPLE_HALO x the edge tolerance (shared_parts,
-# realism_check compare --pair-with). Round 76 (ppl76): r73p's walkers cost TU/e -0.0027 per-round, about -0.001 on
-# shared pixels (as much as a change without people, which is the turn's bias: see realism_pose refine --with).
+# realism_check compare --pair-with). Round 76 (ppl76): r73p vs r73a on TU/e -0.0027 [-0.0046, -0.0012] per round,
+# -0.0006 [-0.0015, +0.0003] on shared pixels (at r73a's turn and at one fitted on both: realism_pose refine --with).
 PEOPLE_HALO = 2.0
 PATCH_MAX_COVER = 0.25      # a DINOv2 patch more covered than this by the people mask is left out of dino_patch
 
