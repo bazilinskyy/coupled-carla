@@ -226,6 +226,38 @@ paths; 40 drawn fleets for the station map (230 ships) all reach their ends, at 
 at the gate within a second of the drawn time; figure `docs/img/ais_traffic.png` (hourly rates and headways against
 the recording, the paths).
 
+**Fitted on the full week (2026-12-09).** The recording ended on 9 December 14:41:47 UTC (257,144 events). The model
+on 2 December 15:00 to 9 December 14:41 UTC (167.7 h), against the 38-hour draft:
+
+| | 38 hours | week |
+|---|---|---|
+| crossings in / out | 140 / 143 | 563 / 539 |
+| an hour, in / out | 3.68 / 3.76 | 3.36 / 3.21 |
+| paths in / out | 136 / 139 | 548 / 530 |
+| of them sailable on the station map | 93 / 98 | 361 / 329 |
+| hourly rate, lowest to highest, in | 2.3 to 6.1 | 2.1 to 4.7 |
+| hourly rate, lowest to highest, out | 1.9 to 6.2 | 1.5 to 4.8 |
+| minutes between ships, median, in / out | 9.7 / 9.8 | 11.6 / 11.8 |
+| minutes between ships, mean, in / out | 16.0 / 15.7 | 17.9 / 18.6 |
+| speed at the gate, median, in / out | 8.2 / 10.2 kn | 8.4 / 10.0 kn |
+
+The draft's hours (Wednesday afternoon to Friday morning) were busier than the week: crossings in / out by UTC day are
+Thu 97 / 100, Fri 82 / 89, Sat 70 / 66, Sun 70 / 57, Mon 78 / 78, Tue 91 / 74. Each hour of day now has 7 hours
+behind it (6.7 for 14:00 UTC) instead of 1 or 2, so the hourly rates no longer jump: inbound peaks 06:00-10:00 UTC,
+outbound 13:00-17:00 UTC and again in the evening, both lowest at night. Looks, in / out: feeder 40 / 40 %, tanker 22 / 25 %, tug 20 / 19 %,
+barge 8 / 7 %, KCS 6 / 6 %, ro-pax 4 / 4 % (was 2 %), cruise 1 %. The longest time without a crossing one way is
+170 minutes, as in the draft.
+
+The 40-fleet check was run again by script (the tool has no command for it; the draft's hour and length were not
+kept, so the 230 ships cannot be compared): seeds 1 to 40, ten minutes from 13:00 UTC, the station map's box, each
+ship sailed again from the fleet entry as written (speed to 0.1 kn, start to 0.1 s). Week model: 84 ships, all reach
+their ends, at most 61 m off the path (median 14 m), at the gate within 4.5 s. The same check on the 38-hour model:
+110 ships, 60 m (median 15 m), 5.6 s. The clip's own call (`--hour 11 --minutes 5 --seed 38`) now draws a ro-pax
+inbound from 162 s and a feeder outbound from 233 s, after the clip's window (60-84 s); the 38-hour model gave a
+feeder under way and a tanker from 14 s. The published clip still shows the 38-hour fleet (kept as
+`ais/hoek_van_holland_traffic.38h.yaml`, the model as `ais/traffic_nieuwe_waterweg.38h.json`); a re-render needs a
+seed or hour whose ships are in view in the window.
+
 Learned on the way (both fixed in `coupledcarla/shipmodel.py`): the tug spun on the spot under the autopilot: at
 C_b B/L 0.21 it lies beyond Kijima's fitted range (to about 0.16), where N'_rr turns positive and the rudder's inflow
 terms collapse; `estimate_hull` now takes C_b B/L at most 0.16 (tug tactical diameter 1.8 lengths). And every hull

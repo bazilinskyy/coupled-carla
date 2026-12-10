@@ -1178,6 +1178,136 @@ A person CARLA refuses to spawn (a parked car or a tree in the way) is left out,
 `renders.csv` records each view's walkers, cyclists and expected numbers. Off by default until an A/B round shows
 it helps; the top-down tiles never get people. Squares away from any road get no walkers, as in a trial.
 
+**Street objects (`realism_score.py objects`).** The index compares layouts, DINOv2 features and edges, and leaves
+people and two-wheelers out of both images; a tree, a lamp post or a parked car is a few per cent of the pixels at
+most. In round 73, street trees and poles (Shibuya), kerb parking and people all moved it by less than 0.005.
+`objects ROUND` counts nine classes in each photo and in its aligned render: people, cyclists, bicycles, cars,
+trees, poles, traffic lights, signs and street furniture. Both images are cut from `spots/`, the crop the index
+sees. The counts come from an open-vocabulary detector (OWLv2, a few prompts and a minimum score per class), the
+area shares from the scorer's Cityscapes segmentation (`coupledcarla/objectscore.py`). The step takes about 2 GB
+of GPU and 1 min per round. The photos' detections are cached per alignment, so both rounds of an A/B count the
+same photos. It writes two scores per place, and `compare` adds both when both rounds were counted:
+- **Per view**: the mean over the classes of |log((render + 1) / (photo + 1))|, each term capped at 10 against 0,
+  against the same distance between random photos of the place. The object index is 1 - render / random: 0 means
+  as far from the photo as a random photo of the place, 1 means the photo's own counts. This index suits objects
+  that stay put (trees, poles, signs, parked cars).
+- **Density**: per class the mean log ratio over all the views (the bias: > 0 means too many). The density index is
+  1 - sum |bias| / the bias of renders with none of the objects. 0 means as far off as a world without them, below
+  0 means further off. People are wherever they happen to be when the photo was taken, so this score, not the
+  per-view one, says whether a place has the right number of them.
+
+`compare` also counts the views whose scored render changed at all (more than 0.1 % of the pixels by more than 40
+levels), with their counts. Round 73, B against A on the same views, density index points [95 %]:
+
+| A/B | place | views (changed) | density index points | what moved (bias A -> B; per view render, photo) |
+|---|---|---|---|---|
+| r73p people | EhvCentre | 79 (21) | **+0.056 [+0.030, +0.087]** | people -0.64 -> -0.37 (0 -> 0.63, photos 1.89) |
+| r73p people | Salamanca | 37 (10) | **+0.042 [+0.016, +0.072]** | people -0.97 -> -0.73 (0 -> 0.43, photos 2.97) |
+| r73p people | Shibuya (vs r73f) | 26 (4) | **+0.083 [+0.019, +0.158]** | people -0.74 -> -0.44 (0 -> 0.54, photos 2.31) |
+| r73p people | TU/e | 80 (33) | +0.033 [-0.083, +0.093] | people -0.27 -> +0.01; cyclists -0.12 -> +0.15 (0.51, photos 0.20); bicycles -0.10 -> +0.26 (1.01, photos 0.42) |
+| r73k parking | Salamanca | 37 (12) | +0.012 [-0.006, +0.031] | cars in the changed views 2.25 -> 2.33 (photos 7.67) |
+| r73k parking | TU/e | 80 (13) | -0.015 [-0.038, +0.009] | none |
+| r73j JP props | Shibuya | 26 (6) | +0.008 [-0.059, +0.024] | trees in the changed views 0.17 -> 0.83 (photos 0.17), poles 0.67 -> 0.50 (2.17) |
+| r73f facades | Shibuya | 26 (26) | -0.043 [-0.082, +0.016] | fewer poles and signs found (0.62 -> 0.50, 0.12 -> 0.04) |
+
+- The people round moves the density index clearly on three of the four twins: the change in |bias| for people
+  is -0.24 to -0.29, and every interval excludes 0.
+- On TU/e the people are right (0.64 a view against 0.55), but the cyclists and bicycles now overshoot. The
+  per-view object index falls by 0.085 [0.041, 0.131] there, because people and cyclists stand in views whose
+  photos have none.
+- Kerb parking and the Japanese props barely reach the scored crops, which are the photos' framing, not the wider
+  render. Only 12 of Salamanca's 37 views, 13 of TU/e's 80 and 6 of Shibuya's 26 changed at all, and 2, 4 and 4
+  of them by more than 2 % of the pixels. No score of these views can show such changes. They need views that look
+  along parking lanes and planted pavements.
+- The detector sees fewer trees in the photos than in the renders. A photo's canopy merges into one green mass, so
+  the tree class reads "too many" on every twin (TU/e 4.4 against 1.0 a view). Read tree changes as changes, not
+  as levels.
+
+**A human check (`tools/realism_pick.py`).** `page A B --places ... --out DIR` writes a static page (index.html
+and img/). Per view it shows the real photo and the two rounds' aligned renders, left and right at random
+(balanced). The viewer clicks the render that looks more like a real street, or "can't tell" (keys 1, 2, 0). Views
+whose two renders do not differ are left out, as are the excluded reference photos. Each photo's credit from
+ATTRIBUTION.csv is shown under it, and the sources and licences are in the footer. The page is for internal review
+and is served nowhere. Choices stay in the browser (localStorage) until "Download CSV". `tally picks*.csv` gives
+round B's win rate over the decided views per place and overall, with a Wilson 95 % interval and a sign test.
+
+**Better photo poses (`tools/realism_pose.py`, `coupledcarla/posefit.py`).** A photo's GPS position and compass
+heading are often off by metres and degrees, and its pitch is not known: then the render shows another scene than
+the photo and the view tells nothing about the twin. The check's own heading/pitch search (coarse layout IoU, 3 deg
+steps, +-12 / +-6 deg) ended at the edge of its range for about half of round 73's views: with nothing holding it
+near the stated pose, the turn made up for differences of the twin. `refine ROUND` searches the turn again inside
+the existing wide renders (no CARLA) at 1.5 deg steps with the spot score's own parts (layout IoU and boundary F,
+then DINOv2's patch similarity on the six best layout candidates) minus a pose prior (8 deg heading, 4 deg pitch at
+1 sigma), and writes `pose.csv` and `pose_align.csv`; `realism_check.py compare --align-from .../pose_align.csv`
+scores any round with that turn. `usable` counts the views whose photo and render show the same scene (the pick
+page's rule, `posefit.mismatched`), and `realism_score.py compare A B --same-scene` leaves the others out of an A/B.
+Views still mismatched get position candidates: `candidates` moves each by a few metres along and across its
+heading (4 and 8 m forward/back, 3 m left/right) plus a control at the stated position (`c0`), as frozen view sets
+with ids `<id>~<offset>` that render as one round with a wider margin (+-20 / +-8 deg); `score` splits that round
+per offset and compares each, and `pick` keeps a move only when its photo and render show the same scene, the
+camera did not land on a roof, and its spot score beats the control's by 0.03; it writes `views_posefit.csv`, the
+view set with the corrected poses, for later rounds.
+
+**Broken renders (`coupledcarla/renderdefects.py`).** `realism_score.py score` writes `<place>/defects.csv` per round
+(also `realism_score.py defects ROUND`), one row per view with its flags: `dark_ground` (the lower part nearly black
+under a lit sky: a surface over the camera, such as a ground slab under a viaduct), `inside` (one non-open class fills
+the labels: the camera in a building or vehicle), `flat` (one colour), `sem_invalid` (the `_sem.png` is a picture,
+not labels), `under_surface` (renders.csv `overhead_m` under 3 m: something solid just over the camera, from a ray
+cast at render time) and `wide_fov` (render wider than 130 degrees, information only). `realism_pick.py page` leaves
+out views with a blocking flag in either round. The render also waits for the semantic camera's first labels, and its
+moving cars stay on the camera's own level (no cars on a deck over it). On CARLA 1.0 the scenery spawns a stand-in for
+meshes that render broken (`scenery.BROKEN_10`: the sugar maple SM_Acer01_B's crown of shards).
+**Photo lenses (`coupledcarla/lens.py`).** The renders are pinhole images, but many street photos are not: action
+cameras, dash cameras and some phones record with barrel distortion, and ultra-wide phone photos reach 120 degrees.
+Compared as they were, a distorted photo's outer third sat up to 45 % of its radius away from where the render put
+the same ray, and a 120-degree view spent half of its pixels (in photo and render alike) on the few degrees next to
+the camera, where the render's edge is stretched 4x and a tree 3 m away fills the frame. Mapillary gives each
+image's camera model from its structure-from-motion (`camera_type` perspective / fisheye / spherical, focal length,
+k1, k2, OpenSfM's models); views.csv keeps it in four columns (`camera_type`, `focal`, `k1`, `k2`; blank: a
+pinhole photo at its `hfov`, as for older files and for Panoramax/KartaView/Commons, whose EXIF gives the focal length
+only; a lens or camera named fisheye there is taken as an equidistant fisheye). `realism_check.py compare --lens`
+(default `on`) compares each photo in one projection: a photo whose border lies more than 2 % of its width from
+where a pinhole camera would put it is undistorted to a pinhole camera with its own focal length, cropped to the
+largest centred rectangle it covers, and every pinhole photo is cropped to at most `lens.MAX_HFOV` (100 degrees)
+wide and high (`--lens 90` another maximum, `--lens off` the old way). The render is cut at the same focal length,
+so no new render is needed; other photos keep their row and their numbers. compare.csv says per view what was
+compared (`cmp_width`, `cmp_height`, `cmp_hfov`, `lens`) and summary.json the rule; `realism_score.py score
+--align-from A` takes A's rule (rounds scored before this: `off`), so an A/B compares both rounds' photos the same
+way, and `compare` warns when two rounds differ. `realism_score.py lens [--round R] [--write] [--fetch]` fills the
+camera models into older views.csv from the photo folder's Mapillary cache (or the graph API) and lists the views
+the rule changes. `realism_check.py render --lens on` sizes the wide renders for the compared photo instead of the
+row's hfov (a narrower render for a wide photo; leave it off while A/B rounds are compared with older baselines).
+
+**Street-level views (`realism_score.py freeze-street`).** The frozen views are framed on the photos, and most photos
+are dashcams and car-roof panoramas in the middle of the road looking along it. Facades stand 15-40 m away at the
+sides, and parked cars and props are a few pixels. Round 73's parking, Japanese props and facade detail therefore
+scored flat, and 12 of Pavlo's 14 facade picks were "can't tell". `freeze-street` adds a set of views taken where a
+pedestrian stands, looking at something close, from the same photo sources (`coupledcarla/streetset.py`):
+1. Candidates: every daytime photo in the box, one per 10 m, source and heading sector. Each panorama gives eight
+   cuts, every 45 degrees and 10 degrees up, so a panorama on the road also gives the views along its kerb. Photo
+   sequences that move faster than 10 km/h are left out: a camera on a car or a bike has its bonnet, roof, helmet
+   or handlebars in the frame, which no render has and the segmentation calls road.
+2. Geometry, from the map the views are rendered in: for a twin its OpenDRIVE lanes, footprints, parked-car slots
+   and props. The camera must not stand in a footprint or against a wall. Its view must reach a facade within 25 m,
+   or parked cars, or props. A frame that would be mostly wall is left out, since the score cannot align it. The
+   pavement, an open square and the kerb rank above the middle of the road.
+3. Content, from the photo's own segmentation: it must show pavement or cars, and a building or cars. It must not be
+   mostly road or sky, and its building share must agree with the geometry's (a position off by a street). A frame
+   whose bottom rows are vehicle or rider (the camera's own mount), or which people and bikes fill, is left out.
+4. The set: the best 40 by score, spread over the box, one per photo.
+5. Poses without a photo (source `twin`, `--sample`, default 10, more where the photos fall short of 40): points on
+   the twin's pavement lanes, at least 25 m apart, looking along the pavement or a little off it, kept by the same
+   geometry rules. They have no realism index (no photo); the pick pages show their two renders side by side and ask
+   which looks more like a real street. A place where few people walked with a camera (a campus) still gets views
+   at the kerb.
+
+The set lands in `frozen/<place>/street/` (views.csv, run.json, ATTRIBUTION.csv, street.csv with each view's
+geometry and photo shares, selection.json with what each step kept). `render ROUND --top-sets top,top150,street`
+renders it as the street views are, with the same `--render-args` (people, profile, season). `score` scores it into
+score.json's `street` entry, and `compare A B --set street`, `objects ROUND --set street` and
+`realism_pick.py page A B --set street` work on it (the views without a photo only on the pick pages). An A/B
+needs the set rendered in both rounds.
+
 ## Public transport
 
 Buses follow the real lines (`coupledcarla/transit.py`), built with the map:
@@ -2926,11 +3056,25 @@ same direction at random, with its look, its speed at the gate and its path thro
 lanes and the routes into the harbours keep their real shares and belong together (a tug keeps a tug's path). The
 paths are clipped to the map's box and sailed once by the hull's MMG model: a path the hull cannot follow is left
 out, and each ship is timed from that run so it passes the gate when drawn, with ships already under way at the
-start set ahead (`advance_s`). Across 40 drawn fleets (230 ships) every ship reached the end of its route, at most
-63 m off its path (median 15 m), and passed the gate within a second of its drawn time. The figure checks the model
-against the recording: crossings per hour of day and the time between ships. Like the replays, the model and the
-fleets stay out of git ([`experiments/hoek_van_holland_traffic.yaml`](experiments/hoek_van_holland_traffic.yaml)
-reads one through `ships.fleet_file`). Drafted on 38 hours; it is fitted again on the full week after 9 December.
+start set ahead (`advance_s`). The figure checks the model against the recording: crossings per hour of day and the
+time between ships. Like the replays, the model and the fleets stay out of git
+([`experiments/hoek_van_holland_traffic.yaml`](experiments/hoek_van_holland_traffic.yaml) reads one through
+`ships.fleet_file`).
+
+Fitted on the full week on 9 December 2026 (2 December 15:00 to 9 December 14:41 UTC, 167.7 hours): 563 crossings
+in and 539 out, 3.4 and 3.2 an hour, with 548 inbound and 530 outbound paths to draw from (361 and 329 of them can
+be sailed on the station map). The 38-hour draft of 4 December had 140 in and 143 out, about 3.7 an hour each way,
+and 136 and 139 paths: its hours, a Wednesday afternoon to a Friday morning, were busier than the week (Thursday had
+97 in and 100 out, Saturday 70 and 66, Sunday 70 and 57). With seven days behind every hour of the day instead of
+one or two, the hourly rates are steadier: 2.1 to 4.7 an hour inbound and 1.5 to 4.8 outbound (the draft: 2.3 to
+6.1 and 1.9 to 6.2), with the fewest ships at night and the most from 06:00 to 10:00 UTC inbound and from
+13:00 to 17:00 UTC and in the evening outbound. The median time between ships going the same way is 11.6 minutes in and 11.8 out (the draft:
+9.7 and 9.8). The looks are shared out much as before (feeders 40 %, tankers 22-25 %, tugs and launches 19-20 %,
+inbound 25 % in the draft); ro-pax ferries went from 2 % to 4 %. Across 40 drawn fleets for the station map (seeds 1 to 40, ten minutes from 13:00
+UTC, 84 ships) every ship reached the end of its route, at most 61 m off its path (median 14 m), and passed the
+gate within 5 s of its drawn time when sailed again from the fleet file's rounded speed and start. The clip
+*Generated ship traffic at Hoek van Holland* still shows the fleet drawn from the 38-hour model: the same hour and
+seed on the week's model give a ro-pax ferry and a feeder that enter the map after the clip's window.
 
 [![Generated ship traffic against the AIS recording: crossings per hour of day, minutes between ships and the paths the generator draws from](docs/img/ais_traffic.png)](https://htmlpreview.github.io/?https://github.com/bazilinskyy/coupled-carla/blob/main/docs/img/ais_traffic.html)
 

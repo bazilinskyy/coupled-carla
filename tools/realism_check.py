@@ -39,6 +39,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from coupledcarla import lens as L  # noqa: E402
 from coupledcarla import realism as R  # noqa: E402
 
 
@@ -77,6 +78,7 @@ def _download(url, tries=3):
 
 
 PANO_W = 4096     # panoramas are kept at this width (768 px per 90 deg view needs 3072)
+DEFAULT_LENS = "on"     # compare: undistort distorted photos, crop wider ones to lens.MAX_HFOV (round 76)
 
 
 def photos_dir(out):
@@ -222,6 +224,11 @@ def write_attribution(views, path):
 
 # ---------------------------------------------------------------- rendering (CARLA)
 
+CAMERA_HEIGHT = 1.4     # m: a street view's camera over its ground (views' height_m), for MovingCars' level test
+LEVEL_DZ = 4.0          # m: lanes further above or below the camera's ground are another level (a viaduct) ...
+LEVEL_SLOPE = 0.08      # ... plus this much per metre of distance (a street climbing a hill stays one level)
+
+
 class MovingCars:
     """A few cars on the driving lanes in each view, as a street photo has them: vehicle actors with physics off at
     points of the lanes 10-80 m in front of the camera and inside its field of view, cars_per_km per km of lane
@@ -238,6 +245,7 @@ class MovingCars:
         self.seed = seed
         pts = [w.transform for w in cmap.generate_waypoints(self.SPACING) if w.lane_type == carla.LaneType.Driving]
         self.xy = np.array([[t.location.x, t.location.y] for t in pts]) if pts else np.zeros((0, 2))
+        self.z = np.array([t.location.z for t in pts]) if pts else np.zeros(0)
         self.tf = pts
         lib = world.get_blueprint_library()
         self.bps = [b for b in lib.filter("vehicle.*")
@@ -258,7 +266,11 @@ class MovingCars:
         d = self.xy - np.array([loc.x, loc.y])
         dist = np.hypot(d[:, 0], d[:, 1])
         ang = (np.degrees(np.arctan2(d[:, 1], d[:, 0])) - yaw + 180.0) % 360.0 - 180.0
-        cand = np.where((dist > 10.0) & (dist < 80.0) & (np.abs(ang) < hfov / 2.0 + 5.0))[0]
+        # not on a lane of another level: cars on a viaduct over the camera (or a street under it) floated in the
+        # renders, as a twin's deck has no underside (Shibuya round 73); a slope of up to LEVEL_SLOPE still counts
+        dz = np.abs(self.z - (loc.z - CAMERA_HEIGHT)) if len(self.z) == len(self.xy) else np.zeros(len(self.xy))
+        cand = np.where((dist > 10.0) & (dist < 80.0) & (np.abs(ang) < hfov / 2.0 + 5.0)
+                        & (dz < LEVEL_DZ + LEVEL_SLOPE * dist))[0]
         chosen, cmds = [], []
         for i in cand[np.argsort(dist[cand])]:
             if rng.random() >= self.p or any(np.hypot(*(self.xy[i] - self.xy[j])) < 8.0 for j in chosen):
@@ -288,6 +300,21 @@ class MovingCars:
 PARKED_RADIUS_M = 250.0     # render: parked cars within this of a view's camera (the trials' simulation.parked radius)
 SERVER_LOST = 75       # render's exit status when the server stopped answering (EX_TEMPFAIL): start it again, resume
 GROUND_TICKS = 30      # render: ticks at most for a twin's ground under a view to stream in (geo.level_ground)
+SEM_WARMUP = 10        # render: ticks the semantic camera streams before a run's first view is kept
+SEM_RETRIES = 3        # render: later frames tried when a semantic frame is no label image
+# render: seconds a call to the server may take. The CARLA 1.0 editor -game server on win5090 stops answering for
+# 60-150 s at times while it renders (one frame, nothing in its log, then it goes on by itself): round 74g's TU/e run
+# ended three times on a 60 s time-out (62, 70 and 135 s stalls) and rendered 67 of 80 views, r75a's Shibuya run
+# 0 of 32 (135 s). A dead server still ends the run, after this long.
+RENDER_TIMEOUT = 300.0
+CLEANUP_TIMEOUT = 30.0  # render: per call in the clean-up after a failed run (a dead server: minutes, not an hour)
+MAX_LABELS = 40        # more distinct values than this in a semantic frame: not labels (renderdefects.MAX_LABELS)
+
+
+def _labels_ok(simg):
+    """A semantic camera's frame holds labels (few distinct values in its red channel), not a picture."""
+    s = np.frombuffer(simg.raw_data, np.uint8).reshape(simg.height, simg.width, 4)[..., 2]
+    return len(np.unique(s)) <= MAX_LABELS
 
 
 def cmd_render(args):
@@ -295,7 +322,7 @@ def cmd_render(args):
 
     import carla
     from coupledcarla import compat, look
-    from coupledcarla.geo import Geo, heading_to_yaw, level_ground
+    from coupledcarla.geo import Geo, heading_to_yaw, level_ground, overhead
     from coupledcarla.scenery import Scenery
     cfg, mdir, bbox = _map(args.experiment)
     out = Path(args.out)
@@ -316,7 +343,8 @@ def cmd_render(args):
     geo = Geo(mdir / "geo.net.xml")
     t0 = time.time()
     client = carla.Client(args.host, args.port)
-    client.set_timeout(60.0)
+    timeout = float(getattr(args, "timeout", RENDER_TIMEOUT))
+    client.set_timeout(timeout)
     world = client.get_world()
     level = cfg["map"].get("carla_level")
     if not level or not world.get_map().name.endswith(level):
@@ -396,7 +424,8 @@ def cmd_render(args):
                 people = None
         wide = {}
         for v in todo:
-            wide[v["id"]] = R.wide_size(v["width"], v["height"], v["hfov"], args.yaw_margin, args.pitch_margin)
+            cv = L.compare_view(v, L.rule(getattr(args, "lens", "off")))     # --lens: the frame the compared photo needs
+            wide[v["id"]] = R.wide_size(cv["width"], cv["height"], cv["hfov"], args.yaw_margin, args.pitch_margin)
         sizes = sorted({(w, h, round(f, 2)) for w, h, f in wide.values()})
         # views grouped by camera size, and one camera pair alive at a time: every camera streams a frame each
         # tick, and cameras kept for other sizes filled their queues until WSL ran out of memory (47 GB, the
@@ -458,6 +487,7 @@ def cmd_render(args):
         weather_key = None
         spectator = world.get_spectator()
         t_render = time.time()
+        again = set()       # views whose frame did not come: tried once more at the end of the run (todo grows)
         for k, v in enumerate(todo):
             if args.budget_min and time.time() - t_render > args.budget_min * 60:
                 print(f"time budget of {args.budget_min} min reached: {k} of {len(todo)} rendered; run again to "
@@ -512,6 +542,7 @@ def cmd_render(args):
                     if gsrc == "ray":
                         break
             loc = carla.Location(x=x, y=y, z=gz + v["height_m"])
+            over = overhead(world, x, y, gz, loc.z)      # a surface just over the camera: renderdefects under_surface
             tf = carla.Transform(loc, carla.Rotation(yaw=heading_to_yaw(v["heading"]), pitch=v["pitch"], roll=0.0))
             ev = None
             if args.look == "capture" and capture_09:
@@ -528,27 +559,45 @@ def cmd_render(args):
                 n_walk, n_bike = people.place(v["id"], loc, tf.rotation.yaw, wide[v["id"]][2], v.get("local_time", ""),
                                               v["lat"], v["lon"], traffic.n if traffic is not None else 0)
             n = max(3, args.first_settle if k == 0 else args.settle)
-            for _ in range(n - 2):
+            # the labels need no exposure: streamed for the last ticks only; on a run's first view longer, as the
+            # first frames of a semantic camera after the server started are the scene's colours, not labels (one
+            # view per run in every round up to 74 had a grey picture as its _sem.png)
+            sem_ticks = SEM_WARMUP if k == 0 else 2
+            for _ in range(max(0, n - sem_ticks)):
                 world.tick()
             sq = queue.Queue()
-            sem.listen(sq.put)        # the labels need no exposure: streamed for the last two ticks only
-            world.tick()
+            sem.listen(sq.put)
+            for _ in range(sem_ticks - 1):
+                world.tick()
             frame = world.tick()
             img = simg = None
-            deadline = time.time() + 10
-            while time.time() < deadline and (img is None or simg is None):
-                try:
-                    while img is None or img.frame < frame:
-                        img = q.get(timeout=2.0)
-                    while simg is None or simg.frame < frame:
-                        simg = sq.get(timeout=2.0)
-                except queue.Empty:
+            for attempt in range(SEM_RETRIES + 1):
+                deadline = time.time() + 10
+                while time.time() < deadline and (img is None or simg is None or simg.frame < frame):
+                    try:
+                        while img is None or img.frame < frame:
+                            img = q.get(timeout=2.0)
+                        while simg is None or simg.frame < frame:
+                            simg = sq.get(timeout=2.0)
+                    except queue.Empty:
+                        break
+                if simg is None or _labels_ok(simg) or attempt == SEM_RETRIES:
                     break
+                print(f"{v['id']}: the semantic frame is no label image; again", flush=True)
+                frame = world.tick()        # a later frame of both cameras (the RGB one has settled already)
+                img = None
             sem.stop()
             while not q.empty():
                 q.get_nowait()
             if img is None or simg is None:
-                print(f"{v['id']}: no image", flush=True)
+                # a slow server (the frame later than the 10 s wait): r74g's three TU/e "no image" views had rendered
+                # in r73a and r74c, so once more at the end of the run, when the server may be quick again
+                if v["id"] not in again:
+                    again.add(v["id"])
+                    todo.append(v)
+                    print(f"{v['id']}: no image; again at the end of the run", flush=True)
+                else:
+                    print(f"{v['id']}: no image", flush=True)
                 continue
             from PIL import Image
             a = np.frombuffer(img.raw_data, np.uint8).reshape(img.height, img.width, 4)[..., [2, 1, 0]]
@@ -562,6 +611,7 @@ def cmd_render(args):
                          "wide_w": w_, "wide_h": h_, "wide_hfov": round(f_, 2), "frame": frame,
                          "sun_alt": round(world.get_weather().sun_altitude_angle, 1),
                          "cloudiness": round(world.get_weather().cloudiness, 1), "ev": "" if ev is None else ev,
+                         "overhead_m": "" if over is None else over,
                          "moving_cars": traffic.n if traffic is not None else 0, "walkers": n_walk, "cyclists": n_bike,
                          "walkers_expected": round(people.last.get("expected_walkers", 0.0), 2) if people else "",
                          "cyclists_expected": round(people.last.get("expected_bikes", 0.0), 2) if people else ""})
@@ -569,6 +619,9 @@ def cmd_render(args):
                 el = time.time() - t_render
                 print(f"{k + 1}/{len(todo)} rendered, {el / (k + 1):.2f} s per view", flush=True)
         print(f"rendered {len(rows)} views in {time.time() - t0:.0f} s", flush=True)
+    except BaseException:
+        client.set_timeout(min(timeout, CLEANUP_TIMEOUT))     # the clean-up below on a server that may be gone
+        raise
     finally:
         if rows:        # before the clean-up, which may fail on a server that stopped answering
             _merge_csv(out / "renders.csv", rows, "id")
@@ -699,12 +752,43 @@ def view_metrics(v, real, wide_rgb, wide_lab, wide_hfov, gt_wide=None, yaw_range
 
 
 def real_spec(v, out, labels, sd=False):
-    """The real side of a view for view_metrics (fetched and labelled as needed)."""
+    """The real side of a view for view_metrics (fetched and labelled as needed). v may be a compared view
+    (lens.compare_view): the photo is then undistorted and cropped to it, and labelled as such (its own label file)."""
     if v["projection"] == "equirect":
         pl, prgb = labels.pano(v["src_id"], pano_image(v, out, sd))
         return ("pano", prgb, pl, float(v["src_heading"]) - float(v["heading"]))     # labels at 2048 x 1024
+    if "photo_width" in v:
+        rgb = L.rectify(_load(real_image(photo_view(v), out, sd)), v)
+        return ("photo", rgb, labels(f"real_{v['id']}_{v['lens_tag']}", rgb))
     rgb = _load(real_image(v, out, sd))
     return ("photo", rgb, labels(f"real_{v['id']}", rgb))
+
+
+def photo_view(v):
+    """The views.csv row a compared view (lens.compare_view) came from."""
+    if "photo_width" not in v:
+        return v
+    out = dict(v, width=int(v["photo_width"]), height=int(v["photo_height"]), hfov=float(v["photo_hfov"]))
+    for k in ("photo_width", "photo_height", "photo_hfov", "lens_tag"):
+        out.pop(k, None)
+    return out
+
+
+def round_lens(out):
+    """The lens rule a compared run used (summary.json "lens"; runs from before it: off)."""
+    p = Path(out) / "summary.json"
+    if not p.exists():
+        return None
+    try:
+        return L.rule(json.loads(p.read_text()).get("lens"))
+    except (ValueError, TypeError):
+        return None
+
+
+def compared(v, out=None, lens_rule=None):
+    """A views.csv row as its run compared it: lens.compare_view under lens_rule, or under the rule the compared run
+    in `out` used (its spots/ are at that size)."""
+    return L.compare_view(v, round_lens(out) if lens_rule is None and out is not None else lens_rule)
 
 
 def _font(size):
@@ -847,12 +931,16 @@ def cmd_compare(args):
     fixed = read_alignment(args.align_from)
     if args.align_from:
         print(f"alignment of {len(fixed)} views taken from {args.align_from}", flush=True)
+    lens = L.rule(args.lens)
+    views = {k: L.compare_view(v, lens) for k, v in views.items()}
+    nl = sum("photo_width" in v for v in views.values())
+    print(f"lens: {L.rule_text(lens)}; {nl} photos undistorted or cropped", flush=True)
     rows, sheet_rows = [], []
     t0 = time.time()
     for k, (vid, rr) in enumerate(renders.items()):
         v = views.get(vid)
         rp = out / "renders" / f"{vid}.png"
-        if v is None or not rp.exists():
+        if v is None or not rp.exists() or v.get("source") == "twin":     # twin: a pose sampled on the map, no photo
             continue
         try:
             real = real_spec(v, out, labels, args.sd)
@@ -865,7 +953,7 @@ def cmd_compare(args):
         m, rg, ag, arg, real_rgb = view_metrics(v, real, wide_rgb, labels(f"render_{vid}", wide_rgb),
                                                 float(rr["wide_hfov"]), gt, args.yaw_margin, args.pitch_margin,
                                                 args.pano_yaw, fixed=fixed.get(vid))
-        extra_metrics(m, rg, ag, real_rgb, arg, v["hfov"], perc)
+        extra_metrics(m, rg, ag, real_rgb, arg, v["hfov"], perc, L.edge_tol(v))
         m["excluded"] = not_street({"id": vid, **m}, listed)
         if gt is not None:      # CARLA's own labels: a view that is nearly all wall stands in or against a building
             from coupledcarla import streetphotos as SP
@@ -875,7 +963,8 @@ def cmd_compare(args):
                 m["differences"] = "camera in or against a building (photo position off?)" + (
                     "; " + m["differences"] if m["differences"] else "")
         rows.append({"id": vid, "source": v["source"], "kind": v["kind"], "lat": v["lat"], "lon": v["lon"],
-                     "heading": v["heading"], "local_time": v["local_time"], **m})
+                     "heading": v["heading"], "local_time": v["local_time"], "cmp_width": v["width"],
+                     "cmp_height": v["height"], "cmp_hfov": v["hfov"], "lens": v.get("lens_tag", ""), **m})
         imgs = [real_rgb, arg, R.colourise(rg), R.colourise(ag)]
         cap = _caption(vid, v["source"] + " " + v["local_time"], m)
         sheet_rows.append({"imgs": imgs, "caption": cap})
@@ -889,7 +978,7 @@ def cmd_compare(args):
             "ignored": "person, rider, motorcycle, bicycle (both images)", "map": SP.map_score(kept),
             "perceptual_model": args.dino_model if args.perceptual else None,
             "excluded": {r["id"]: r["excluded"] for r in rows if r.get("excluded")},
-            "aligned_from": args.align_from or None,
+            "aligned_from": args.align_from or None, "lens": lens,
             "worst": [{"id": r["id"], "spot_score": round(r["spot_score"], 3), "differences": r["differences"]}
                       for r in sorted(kept, key=lambda r: _num(r["spot_score"]))[:20]]}
     pairs = out / "pairs_summary.json"
@@ -943,10 +1032,11 @@ class Perceptual:
         return self.p(a, b)
 
 
-def extra_metrics(m, real_g, ren_g, real_rgb, ren_rgb, hfov, perc=None):
-    """Adds the boundary F-score, the differences in words, the DINOv2 similarity and the spot score to m."""
+def extra_metrics(m, real_g, ren_g, real_rgb, ren_rgb, hfov, perc=None, tol=None):
+    """Adds the boundary F-score (tol: its tolerance in px, default 1 % of the width), the differences in words, the
+    DINOv2 similarity and the spot score to m."""
     from coupledcarla import streetphotos as SP
-    m["boundary_f"] = SP.boundary_f(R.COARSE[real_g], R.COARSE[ren_g])
+    m["boundary_f"] = SP.boundary_f(R.COARSE[real_g], R.COARSE[ren_g], tol)
     m["differences"] = "; ".join(t for _, t in SP.differences(real_g, ren_g, float(hfov), R.GROUPS))
     if perc is not None:
         m.update(perc(real_rgb, ren_rgb))
@@ -1031,7 +1121,8 @@ def cmd_pairs(args):
     set_photos_dir(out, mdir, getattr(args, "photos", None))
     recs = R.fetch(mdir, bbox, sources=("panoramax", "kartaview"), refresh=False)
     views = R.read_views(out / "views.csv")
-    pairs = make_pairs(views, R.daytime(recs), args.max_pairs)
+    pairs = [(L.compare_view(v, L.rule(args.lens)), r, kind) for v, r, kind in
+             make_pairs(views, R.daytime(recs), args.max_pairs)]
     print(f"{len(pairs)} pairs: " + ", ".join(f"{k} {sum(p[2] == k for p in pairs)}"
                                              for k in ("same", "neighbour", "random")), flush=True)
     labels = Labels(out, args.model, args.device)
@@ -1053,7 +1144,7 @@ def cmd_pairs(args):
         wide_lab = R.reproject(ol, "equirect", w2, h2, f2, src_yaw=r["heading"] - head, nearest=True)
         m, rg, ag, arg, real_rgb = view_metrics(v, real, wide, wide_lab, f2, None, args.yaw_margin,
                                                 args.pitch_margin, args.pano_yaw)
-        extra_metrics(m, rg, ag, real_rgb, arg, v["hfov"], perc)
+        extra_metrics(m, rg, ag, real_rgb, arg, v["hfov"], perc, L.edge_tol(v))
         rows.append({"id": v["id"], "other": r["src_id"], "kind": kind,
                      "dist_m": round(R.metres(r["lat"], r["lon"], v["lat"], v["lon"]), 1), **m})
         if len(sheet_rows) < 36:
@@ -1191,7 +1282,7 @@ def cmd_critique(args):
                 args.backend == "auto" and get_secret("anthropic_api_key")[0]) else {"effort": args.effort}
             critic = SP.make_critic(args.backend, args.vlm, **kw)
             print(f"critic: {critic.name} {getattr(critic, 'model_id', getattr(critic, 'model', ''))}", flush=True)
-        v = views[r["id"]]
+        v = compared(views[r["id"]], out)
         photo, render = _spot_pair(out / "spots" / f"{r['id']}.jpg", int(v["width"]), int(v["height"]))
         try:
             diffs, raw = critic(photo, render)
@@ -1374,6 +1465,9 @@ def main():
     p.add_argument("--profile", default="Dashcam", help="CARLA 1.0 post-process profile")
     p.add_argument("--weather", default="real", help="'real' (Open-Meteo at the photo's hour), a preset or 'fixed'")
     p.add_argument("--budget-min", type=float, default=10.0, help="stop rendering after this many minutes")
+    p.add_argument("--timeout", type=float, default=RENDER_TIMEOUT,
+                   help="seconds a call to the server may take before the run ends (a stalled server goes on by "
+                        "itself after 60-150 s at times)")
     p.add_argument("--no-scenery", action="store_true")
     p.add_argument("--no-parked", action="store_true")
     p.add_argument("--parked-radius", type=float, default=PARKED_RADIUS_M,
@@ -1395,6 +1489,9 @@ def main():
     p.add_argument("--cloud-scale", type=float, default=None,
                    help="CARLA cloudiness per % of real cloud cover (default simulation.cloud_scale)")
     p.add_argument("--again", action="store_true", help="render views that already have a render")
+    p.add_argument("--lens", default="off",
+                   help="'on' or a max hfov (deg): size each wide render for the photo as compared (undistorted, "
+                        "cropped: coupledcarla/lens.py); default off (the views.csv hfov, as before)")
     p.add_argument("--season", default="leaf", choices=["leaf", "photo"],
                    help="trees in leaf (default), or each view's leaf state on its photo's date (season.py)")
     p = sub.add_parser("compare", parents=[common, seg])
@@ -1404,9 +1501,15 @@ def main():
     p.add_argument("--align-from", default=None,
                    help="an earlier round's compare.csv: each view keeps that round's alignment (no search), so an "
                         "A/B difference cannot come from a re-picked alignment")
+    p.add_argument("--lens", default=DEFAULT_LENS,
+                   help="photos with lens distortion (views.csv camera_type/focal/k1/k2) are undistorted to a pinhole "
+                        "view and every pinhole photo is cropped to at most this wide and high: 'on' (= "
+                        f"{L.MAX_HFOV:g} deg), a max hfov in deg, or 'off' (each photo as its row says, as before "
+                        f"round 76); default {DEFAULT_LENS}")
     p = sub.add_parser("pairs", parents=[common, seg])
     p.add_argument("experiment")
     p.add_argument("--max-pairs", type=int, default=60)
+    p.add_argument("--lens", default=DEFAULT_LENS, help="as compare --lens")
     p = sub.add_parser("sources", parents=[common], help="street photos per source in the map's box")
     p.add_argument("experiment")
     p.add_argument("--sources", default="panoramax,kartaview,commons,mapillary")
