@@ -202,7 +202,6 @@ def test_people_mask_keeps_boundary_f_and_ignores_the_fringe():
     mask = SP.people_mask(a, b, SP.PEOPLE_HALO * tol)
     masked = SP.boundary_f(R.COARSE[a], R.COARSE[b], tol, mask=mask)
     assert keep < 0.95 and masked == pytest.approx(1.0)
-    # the same mask on both images: a person in the photo is treated like one in the render
     assert SP.boundary_f(R.COARSE[b], R.COARSE[a], tol, mask=mask) == pytest.approx(1.0)
     assert mask.sum() > (b == R.IGNORE).sum() and not mask[:, :40].any()
     assert SP.people_share(b) == pytest.approx(8 * 40 / b.size)
@@ -246,29 +245,39 @@ def test_patch_keep():
     assert SP.patch_keep(m, 2, 4) is None
 
 
-def test_extra_metrics_people_rule():
+def test_shared_parts_scores_both_renders_over_the_same_pixels():
     import realism_check as RC
-    a = _scene()
-    b = _walker(a)
-    rgb = np.zeros(a.shape + (3,), np.uint8)
+    photo = _scene()
+    a = photo.copy()                                        # round A: the scene, no people
+    b = _walker(photo)                                      # round B: a walker with a fringe the segmenter mislabels
+    walker_a = _walker(photo, x=20, top=50, bottom=80, fringe="sidewalk")    # a person in round A elsewhere
+    rgb = np.zeros(photo.shape + (3,), np.uint8)
     seen = []
 
     def perc(x, y, mask=None):
         seen.append(None if mask is None else int(mask.sum()))
         return {"dino_patch": 0.5, "dino_global": 0.5}
 
-    mk = RC.extra_metrics({"al_miou_coarse": 1.0}, a, b, rgb, rgb, 90.0, perc, 2, "mask")
-    kp = RC.extra_metrics({"al_miou_coarse": 1.0}, a, b, rgb, rgb, 90.0, perc, 2, "keep")
-    assert mk["boundary_f"] == pytest.approx(1.0) and kp["boundary_f"] < 0.95
-    assert mk["spot_score"] > kp["spot_score"]
-    assert seen[0] > 0 and seen[1] is None                  # DINO patch gets the mask only under "mask"
-    assert mk["render_people_share"] > 0 and mk["real_people_share"] == 0 and mk["people_masked"] > 0
-    assert kp["people_masked"] == 0
-    # no people in either image: both rules give the same numbers
-    same = [RC.extra_metrics({"al_miou_coarse": 1.0}, a, a, rgb, rgb, 90.0, None, 2, r) for r in ("mask", "keep")]
-    assert same[0]["boundary_f"] == same[1]["boundary_f"] and same[0]["spot_score"] == same[1]["spot_score"]
-    with pytest.raises(ValueError):
-        RC.extra_metrics({}, a, b, rgb, rgb, 90.0, None, 2, "drop")
+    res, masked = RC.shared_parts(photo, rgb, {"a": (a, rgb), "b": (b, rgb)}, 90.0, 2, perc)
+    assert res["a"]["boundary_f"] == pytest.approx(1.0) and res["b"]["boundary_f"] == pytest.approx(1.0)
+    assert res["a"]["spot_score"] == pytest.approx(res["b"]["spot_score"])
+    assert 0 < masked < 0.2 and seen[0] == seen[1] > 0      # DINO patch gets the same mask for both
+    # each round over its own pixels (per round, as compare does without --pair-with) differs; shared ones do not
+    own_b = SP.boundary_f(R.COARSE[photo], R.COARSE[b], 2)
+    assert own_b < 0.95
+    res2, _ = RC.shared_parts(photo, rgb, {"a": (walker_a, rgb), "b": (b, rgb)}, 90.0, 2, None)
+    assert res2["a"]["boundary_f"] == pytest.approx(res2["b"]["boundary_f"]) == pytest.approx(1.0)
+    assert "dino_patch" not in res2["a"]
+
+
+def test_extra_metrics_people_shares():
+    import realism_check as RC
+    a = _scene()
+    b = _walker(a)
+    rgb = np.zeros(a.shape + (3,), np.uint8)
+    m = RC.extra_metrics({"al_miou_coarse": 1.0}, a, b, rgb, rgb, 90.0, None, 2)
+    assert m["render_people_share"] > 0 and m["real_people_share"] == 0
+    assert m["boundary_f"] == pytest.approx(SP.boundary_f(R.COARSE[a], R.COARSE[b], 2))     # unchanged rule
 
 
 def test_differences_in_words():

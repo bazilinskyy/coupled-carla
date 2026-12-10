@@ -539,19 +539,20 @@ def boundary_f(real, render, tol=None, ignore=255, mask=None):
 
 
 # People and cyclists (Cityscapes person, rider, bicycle, motorcycle: the groups' IGNORE) differ by the minute: a
-# photo shows whoever passed at that moment. The coarse IoU leaves their pixels out of both images; the boundary F
-# and the DINOv2 patch similarity leave out the same pixels and a fringe around them (PEOPLE_HALO x the edge
-# tolerance), where the segmenter's labels and DINOv2's patch tokens change with a person in front (round 76: r73p's
-# walkers cost TU/e 0.0027 of spot score, 60 % of it boundary F, though they were picked 20 to 5 by eye). How many
-# people a place shows is scored apart: real_people_share / render_people_share per view.
-PEOPLE_RULES = ("mask", "keep")
+# photo shows whoever passed. Each image's own people are left out of its IoU (and of the edges of its boundary F),
+# so a round with more people is judged on fewer, other pixels than its baseline: walkers stand on the ground line,
+# where photo and render agree best, and the fringe the segmenter labels around them adds edges. An A/B that changes
+# the people (or anything unlabelled) therefore compares both rounds over the same pixels: the union of both rounds'
+# people (CARLA's own labels in the renders) and a fringe of PEOPLE_HALO x the edge tolerance (shared_parts,
+# realism_check compare --pair-with). Round 76 (ppl76): r73p's walkers cost TU/e -0.0027 per-round, about -0.001 on
+# shared pixels (as much as a change without people, which is the turn's bias: see realism_pose refine --with).
 PEOPLE_HALO = 2.0
 PATCH_MAX_COVER = 0.25      # a DINOv2 patch more covered than this by the people mask is left out of dino_patch
 
 
 def people_mask(real, render, halo, ignore=255):
     """Pixels where either label map (the same size) is unlabelled: people and cyclists, also any part of the frame
-    outside the photo or render, grown by halo px. Applied to both images, so it cannot favour either."""
+    outside the photo or render, grown by halo px."""
     return dilate((real == ignore) | (render == ignore), max(0, int(round(halo))))
 
 

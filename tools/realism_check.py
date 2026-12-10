@@ -79,7 +79,6 @@ def _download(url, tries=3):
 
 PANO_W = 4096     # panoramas are kept at this width (768 px per 90 deg view needs 3072)
 DEFAULT_LENS = "on"     # compare: undistort distorted photos, crop wider ones to lens.MAX_HFOV (round 76)
-DEFAULT_PEOPLE = "mask"     # compare/pairs: people and cyclists left out of boundary F and DINO patch too (round 76)
 
 
 def photos_dir(out):
@@ -753,17 +752,6 @@ def round_lens(out):
         return None
 
 
-def round_people(out):
-    """The people rule a compared run used (summary.json "people"; runs from before round 76: keep), or None."""
-    p = Path(out) / "summary.json"
-    if not p.exists():
-        return None
-    try:
-        return json.loads(p.read_text()).get("people") or "keep"
-    except (ValueError, TypeError, AttributeError):
-        return None
-
-
 def compared(v, out=None, lens_rule=None):
     """A views.csv row as its run compared it: lens.compare_view under lens_rule, or under the rule the compared run
     in `out` used (its spots/ are at that size)."""
@@ -906,11 +894,19 @@ def cmd_compare(args):
             renders[r["id"]] = r
     labels = Labels(out, args.model, args.device)
     perc = Perceptual(args) if args.perceptual else None
-    people = getattr(args, "people_rule", DEFAULT_PEOPLE)
     listed = load_exclusions(args.exclude)
     fixed = read_alignment(args.align_from)
     if args.align_from:
         print(f"alignment of {len(fixed)} views taken from {args.align_from}", flush=True)
+    pair = Path(args.pair_with) if getattr(args, "pair_with", None) else None
+    if pair is not None:
+        pair_renders = {}
+        if (pair / "renders.csv").exists():
+            with (pair / "renders.csv").open(newline="") as f:
+                pair_renders = {r["id"]: r for r in csv.DictReader(f)}
+        pair_labels = Labels(pair, args.model, args.device)
+        print(f"paired with {pair}: {len(pair_renders)} renders, both rounds scored over shared pixels too "
+              f"(pair_* columns)", flush=True)
     lens = L.rule(args.lens)
     views = {k: L.compare_view(v, lens) for k, v in views.items()}
     nl = sum("photo_width" in v for v in views.values())
@@ -930,14 +926,19 @@ def cmd_compare(args):
         wide_rgb = _load(rp)
         sp = out / "renders" / f"{vid}_sem.png"
         gt = np.asarray(Image.open(sp)) if sp.exists() else None
-        wide_lab = labels(f"render_{vid}", wide_rgb)
-        if people == "mask":        # the render's people are known exactly: CARLA's labels
-            from coupledcarla import streetphotos as SP
-            wide_lab = SP.carla_people(wide_lab, gt)
-        m, rg, ag, arg, real_rgb = view_metrics(v, real, wide_rgb, wide_lab,
+        m, rg, ag, arg, real_rgb = view_metrics(v, real, wide_rgb, labels(f"render_{vid}", wide_rgb),
                                                 float(rr["wide_hfov"]), gt, args.yaw_margin, args.pitch_margin,
                                                 args.pano_yaw, fixed=fixed.get(vid))
-        extra_metrics(m, rg, ag, real_rgb, arg, v["hfov"], perc, L.edge_tol(v), people)
+        extra_metrics(m, rg, ag, real_rgb, arg, v["hfov"], perc, L.edge_tol(v))
+        if pair is not None and vid in pair_renders and (pair / "renders" / f"{vid}.png").exists():
+            pa_rgb = _load(pair / "renders" / f"{vid}.png")
+            pa_sem = pair / "renders" / f"{vid}_sem.png"
+            pa_gt = np.asarray(Image.open(pa_sem)) if pa_sem.exists() else None
+            turn = fixed.get(vid) or (m["heading_error"], m["pitch_error"])
+            m.update(pair_metrics_of(v, real, (pa_rgb, pair_labels(f"render_{vid}", pa_rgb),
+                                               float(pair_renders[vid]["wide_hfov"]), pa_gt),
+                                     (wide_rgb, labels(f"render_{vid}", wide_rgb), float(rr["wide_hfov"]), gt),
+                                     turn, perc, L.edge_tol(v), args.yaw_margin, args.pitch_margin, args.pano_yaw))
         m["excluded"] = not_street({"id": vid, **m}, listed)
         if gt is not None:      # CARLA's own labels: a view that is nearly all wall stands in or against a building
             from coupledcarla import streetphotos as SP
@@ -962,7 +963,7 @@ def cmd_compare(args):
             "ignored": "person, rider, motorcycle, bicycle (both images)", "map": SP.map_score(kept),
             "perceptual_model": args.dino_model if args.perceptual else None,
             "excluded": {r["id"]: r["excluded"] for r in rows if r.get("excluded")},
-            "aligned_from": args.align_from or None, "lens": lens, "people": people,
+            "aligned_from": args.align_from or None, "lens": lens, "paired_with": str(pair) if pair else None,
             "worst": [{"id": r["id"], "spot_score": round(r["spot_score"], 3), "differences": r["differences"]}
                       for r in sorted(kept, key=lambda r: _num(r["spot_score"]))[:20]]}
     pairs = out / "pairs_summary.json"
@@ -1016,23 +1017,60 @@ class Perceptual:
         return self.p(a, b, mask)
 
 
-def extra_metrics(m, real_g, ren_g, real_rgb, ren_rgb, hfov, perc=None, tol=None, people=DEFAULT_PEOPLE):
-    """Adds the boundary F-score (tol: its tolerance in px, default 1 % of the width), the differences in words, the
-    DINOv2 similarity, the spot score and each image's share of people and cyclists to m. people "mask": the
-    boundary F and the DINOv2 patch similarity leave out the people and cyclists of either image and a fringe
-    around them (streetphotos.people_mask), as the coarse IoU leaves out their pixels; "keep": as before round 76."""
+PAIR_KEYS = ("al_miou_coarse", "boundary_f", "dino_patch", "spot_score")
+
+
+def shared_parts(real_g, real_rgb, sides, hfov, tol, perc=None, halo=None):
+    """The spot score's parts of several renders of one view (sides: {name: (render groups, render RGB)}, all cut at
+    the same turn against the same photo), each over the same pixels: the union of every side's people and cyclists
+    (and the photo's) grown by streetphotos.PEOPLE_HALO x tol is left out of all of them. An A/B that adds or moves
+    people then compares both rounds where both show the scene, instead of each round over its own visible pixels.
+    Returns {name: {al_miou_coarse, boundary_f, dino_patch, spot_score}} and the masked share of the frame."""
     from coupledcarla import streetphotos as SP
-    if people not in SP.PEOPLE_RULES:
-        raise ValueError(f"people rule {people!r}: one of {', '.join(SP.PEOPLE_RULES)}")
-    if tol is None:
-        tol = max(1, int(round(0.01 * real_g.shape[1])))
-    mask = SP.people_mask(real_g, ren_g, SP.PEOPLE_HALO * tol) if people == "mask" else None
+    halo = SP.PEOPLE_HALO * tol if halo is None else halo
+    mask = np.zeros(real_g.shape, bool)
+    for g, _ in sides.values():
+        mask |= SP.people_mask(real_g, g, halo)
+    out = {}
+    for name, (g, rgb) in sides.items():
+        m = {"al_miou_coarse": R.compare_labels(np.where(mask, R.IGNORE, real_g), np.where(mask, R.IGNORE, g),
+                                                float(hfov))["miou_coarse"],
+             "boundary_f": SP.boundary_f(R.COARSE[real_g], R.COARSE[g], tol, mask=mask)}
+        if perc is not None:
+            m["dino_patch"] = (perc(real_rgb, rgb, mask=mask) if mask.any() else perc(real_rgb, rgb))["dino_patch"]
+        m["spot_score"] = SP.spot_score(m)
+        out[name] = m
+    return out, float(mask.mean())
+
+
+def pair_metrics_of(v, real, a_side, b_side, turn, perc, tol, yaw_margin=12.0, pitch_margin=6.0, pano_yaw=30.0):
+    """compare --pair-with: round A's and round B's render of a view (each (wide RGB, wide segmenter labels, wide
+    hfov, CARLA labels or None)) cut at the same turn, their people taken from CARLA's labels, scored over shared
+    pixels (shared_parts). Returns the pair_* (B) and pair_a_* (A) columns of B's compare.csv."""
+    from coupledcarla import streetphotos as SP
+    sides, real_g, real_rgb = {}, None, None
+    for name, (rgb, lab, hfov, gt) in (("a", a_side), ("b", b_side)):
+        _, rg, ag, arg, rrgb = view_metrics(v, real, rgb, SP.carla_people(lab, gt), hfov, None, yaw_margin,
+                                            pitch_margin, pano_yaw, fixed=turn)
+        sides[name] = (ag, arg)
+        real_g, real_rgb = rg, rrgb
+    res, masked = shared_parts(real_g, real_rgb, sides, v["hfov"], tol, perc)
+    out = {"pair_masked": masked}
+    for k in PAIR_KEYS:
+        if k in res["b"]:
+            out[f"pair_{k}"], out[f"pair_a_{k}"] = res["b"][k], res["a"][k]
+    return out
+
+
+def extra_metrics(m, real_g, ren_g, real_rgb, ren_rgb, hfov, perc=None, tol=None):
+    """Adds the boundary F-score (tol: its tolerance in px, default 1 % of the width), the differences in words, the
+    DINOv2 similarity, the spot score and each image's share of people and cyclists (unlabelled) to m."""
+    from coupledcarla import streetphotos as SP
     m["real_people_share"], m["render_people_share"] = SP.people_share(real_g), SP.people_share(ren_g)
-    m["people_masked"] = float(mask.mean()) if mask is not None else 0.0
-    m["boundary_f"] = SP.boundary_f(R.COARSE[real_g], R.COARSE[ren_g], tol, mask=mask)
+    m["boundary_f"] = SP.boundary_f(R.COARSE[real_g], R.COARSE[ren_g], tol)
     m["differences"] = "; ".join(t for _, t in SP.differences(real_g, ren_g, float(hfov), R.GROUPS))
     if perc is not None:
-        m.update(perc(real_rgb, ren_rgb, mask=mask) if mask is not None and mask.any() else perc(real_rgb, ren_rgb))
+        m.update(perc(real_rgb, ren_rgb))
     m["spot_score"] = SP.spot_score(m)
     return m
 
@@ -1120,7 +1158,6 @@ def cmd_pairs(args):
                                              for k in ("same", "neighbour", "random")), flush=True)
     labels = Labels(out, args.model, args.device)
     perc = Perceptual(args) if args.perceptual else None
-    people = getattr(args, "people_rule", DEFAULT_PEOPLE)
     rows, sheet_rows = [], []
     for k, (v, r, kind) in enumerate(pairs):
         try:
@@ -1138,7 +1175,7 @@ def cmd_pairs(args):
         wide_lab = R.reproject(ol, "equirect", w2, h2, f2, src_yaw=r["heading"] - head, nearest=True)
         m, rg, ag, arg, real_rgb = view_metrics(v, real, wide, wide_lab, f2, None, args.yaw_margin,
                                                 args.pitch_margin, args.pano_yaw)
-        extra_metrics(m, rg, ag, real_rgb, arg, v["hfov"], perc, L.edge_tol(v), people)
+        extra_metrics(m, rg, ag, real_rgb, arg, v["hfov"], perc, L.edge_tol(v))
         rows.append({"id": v["id"], "other": r["src_id"], "kind": kind,
                      "dist_m": round(R.metres(r["lat"], r["lon"], v["lat"], v["lon"]), 1), **m})
         if len(sheet_rows) < 36:
@@ -1148,7 +1185,6 @@ def cmd_pairs(args):
             print(f"{k + 1}/{len(pairs)} pairs", flush=True)
     _write_rows(out / "pairs.csv", rows)
     summ = summarise(rows, by="kind")
-    summ["people"] = people
     (out / "pairs_summary.json").write_text(json.dumps(summ, indent=1))
     contact_sheets(sheet_rows, out, "pairs")
     for kind in ("same", "neighbour", "random"):
@@ -1445,10 +1481,6 @@ def main():
     seg.add_argument("--no-perceptual", dest="perceptual", action="store_false",
                      help="leave out the DINOv2 similarity (transformers model, ~350 MB)")
     seg.add_argument("--dino-model", default="facebook/dinov2-base")
-    seg.add_argument("--people-rule", default=DEFAULT_PEOPLE, choices=["mask", "keep"],
-                     help="mask (default): people and cyclists of either image and a fringe around them are left out "
-                          "of the boundary F and DINOv2 patch similarity, as the IoU leaves out their pixels; keep: "
-                          "as before round 76 (only the IoU leaves them out)")
     p = sub.add_parser("prepare", parents=[common, views, seg])
     p.add_argument("--no-images", action="store_true")
     p.add_argument("--labels", action="store_true", help="also segment the real images (torch, transformers)")
@@ -1493,6 +1525,10 @@ def main():
     p.add_argument("--align-from", default=None,
                    help="an earlier round's compare.csv: each view keeps that round's alignment (no search), so an "
                         "A/B difference cannot come from a re-picked alignment")
+    p.add_argument("--pair-with", default=None,
+                   help="round A's place folder (renders/, seg/): each view of A is also cut at this round's turn and "
+                        "both are scored over the pixels where neither shows people (pair_* and pair_a_* columns; "
+                        "realism_score compare reports their change as 'paired')")
     p.add_argument("--lens", default=DEFAULT_LENS,
                    help="photos with lens distortion (views.csv camera_type/focal/k1/k2) are undistorted to a pinhole "
                         "view and every pinhole photo is cropped to at most this wide and high: 'on' (= "
