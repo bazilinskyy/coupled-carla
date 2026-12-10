@@ -177,3 +177,24 @@ def test_compare_pair_with_scores_both_rounds_over_shared_pixels(tmp_path, monke
     assert r["views"]["mean"] < -0.01 and r["paired"]["n"] == 1 and r["paired"]["mean"] == pytest.approx(0.0)
     assert r["paired"]["components"]["boundary_f"] == pytest.approx(0.0)
     assert S.compare_rounds(a, a)["paired"] is None
+    b["map_1"]["pair_masked"] = str(S.PAIR_MAX_MASKED + 0.1)      # people over most of the frame: no paired change
+    assert S.compare_rounds(a, b)["paired"] is None
+
+
+def test_shared_miou_coarse_counts_the_same_classes_for_both_renders():
+    import realism_check as RC
+    b, v, s = (R.GROUPS.index(k) for k in ("building", "vegetation", "sky"))
+    real = np.full((100, 100), b, np.uint8)
+    real[:40] = s
+    a = real.copy()
+    bb = real.copy()
+    bb[40:43, :30] = v                 # a sliver of vegetation (0.9 %): its own class only in B's per-render mIoU
+    mask = np.zeros(real.shape, bool)
+    own_a = R.compare_labels(real, a, 90.0)["miou_coarse"]
+    own_b = R.compare_labels(real, bb, 90.0)["miou_coarse"]
+    assert own_a == pytest.approx(1.0) and own_b < 0.7                     # the threshold jump
+    sh = RC.shared_miou_coarse(real, {"a": a, "b": bb}, mask)
+    assert sh["a"] == pytest.approx(2 / 3) and sh["b"] == pytest.approx((5910 / 6000 + 0 + 1) / 3)   # 0.005 apart
+    mask[40:43] = True                  # masked: vegetation is no class for either
+    sh = RC.shared_miou_coarse(real, {"a": a, "b": bb}, mask)
+    assert sh["a"] == pytest.approx(1.0) and sh["b"] == pytest.approx(1.0)

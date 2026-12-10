@@ -1256,8 +1256,9 @@ as building, pole or vehicle (it also misses a fifth to a half of CARLA's walker
 therefore also cuts A's render at the same turn and scores both rounds over the same pixels: the union of both
 renders' people (CARLA's own semantic tags) and the photo's, grown by `streetphotos.PEOPLE_HALO` (2) x the edge
 tolerance, is left out of the IoU, of the boundary F (an edge outside the mask may still match inside it) and of
-DINO patch (patches more than a quarter covered). compare.csv gets `pair_*` (B) and `pair_a_*` (A) columns and
-`pair_masked`; `realism_score.py compare` adds a column "change, shared pixels (paired)". Leaving people out of
+DINO patch (patches more than a quarter covered); the coarse IoU counts the same classes for both (a sliver
+crossing the 0.5 % class threshold in one render only made a third of its IoU jump), and views more than half masked
+are left out. compare.csv gets `pair_*` (B) and `pair_a_*` (A) columns and `pair_masked`; `realism_score.py compare` adds a column "change, shared pixels (paired)". Leaving people out of
 each round on its own does not help: it makes B's pixels harder still (TU/e r73p: -0.0057 instead of -0.0027).
 (2) A turn fitted on A's render alone (A's own search or `realism_pose.py refine A`) favours A at every view where
 the fit hesitates between turns: r73p vs r73a on TU/e is -0.0027 at r73a's refined turn and -0.0006 at r73p's.

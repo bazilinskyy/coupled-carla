@@ -1055,6 +1055,8 @@ def _random_base(p, args, perc, listed, views_csv=None):
 COMPARE_KEYS = ("al_miou_coarse", "al_layout_tv", "dino_patch", "dino_global", "al_skyline_mae_deg", "colour_hist_sim",
                 "boundary_f", "render_people_share")
 PAIRED_PARTS = ("al_miou_coarse", "boundary_f", "dino_patch")
+PAIR_MAX_MASKED = 0.5       # a view whose people (and their fringe) cover more of the frame is left out of the paired
+                            # change: what is left of it says little about the scene (a cyclist filling the photo)
 AREA_KEYS = tuple(f"al_render_{k}" for k in ("road", "sidewalk", "building", "pole_sign", "vegetation", "sky", "vehicle"))
 SAME_ALIGN_DEG = 0.5
 
@@ -1123,10 +1125,12 @@ def compare_rounds(a_rows, b_rows, listed=None, scale=None, same_scene=False):
     paired = None
     pids = [i for i in ids if _f(b_rows[i].get("pair_spot_score")) is not None
             and _f(b_rows[i].get("pair_a_spot_score")) is not None]
+    crowded = [i for i in pids if (_f(b_rows[i].get("pair_masked")) or 0.0) > PAIR_MAX_MASKED]
+    pids = [i for i in pids if i not in crowded]
     if pids:        # B scored with --pair-with A: both rounds over the pixels where neither shows people
         d = [_f(b_rows[i]["pair_spot_score"]) - _f(b_rows[i]["pair_a_spot_score"]) for i in pids]
         m, lo, hi = _boot(d)
-        paired = {"n": len(pids), "mean": m, "ci95": [lo, hi], "components": {}}
+        paired = {"n": len(pids), "mean": m, "ci95": [lo, hi], "components": {}, "crowded": crowded}
         if scale and m is not None:
             paired["index_points"] = {"mean": m / scale, "ci95": [lo / scale, hi / scale]}
         for k in PAIRED_PARTS:

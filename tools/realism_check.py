@@ -1020,22 +1020,43 @@ class Perceptual:
 PAIR_KEYS = ("al_miou_coarse", "boundary_f", "dino_patch", "spot_score")
 
 
+def shared_miou_coarse(real_g, renders, mask, min_union=0.005):
+    """Coarse mIoU (realism.compare_labels' miou_coarse) of several renders against one photo outside mask, over one
+    set of classes: a coarse class counts for every render when its union with the photo reaches min_union of the
+    pixels in any of them. compare_labels decides per render, so a render whose sliver of vegetation crosses the
+    threshold adds a class at IoU ~0 and drops a third of its mIoU, a jump an A/B would read as a change of the scene
+    (round 76: TU/e map_979952817258062, 0.50 -> 0.33)."""
+    keep = ~mask & (real_g != R.IGNORE)
+    cr = R.COARSE[real_g]
+    inter, union = {}, {}
+    for name, g in renders.items():
+        valid = keep & (g != R.IGNORE)
+        n = max(1, int(valid.sum()))
+        cd = R.COARSE[g]
+        inter[name] = [int(((cr == i) & (cd == i) & valid).sum()) for i in range(4)]
+        union[name] = [int((((cr == i) | (cd == i)) & valid).sum()) for i in range(4)]
+        union[name + "/n"] = n
+    used = [i for i in range(4) if any(union[k][i] >= min_union * union[k + "/n"] for k in renders)]
+    return {k: (float(np.mean([inter[k][i] / union[k][i] if union[k][i] else 0.0 for i in used])) if used
+                else float("nan")) for k in renders}
+
+
 def shared_parts(real_g, real_rgb, sides, hfov, tol, perc=None, halo=None):
     """The spot score's parts of several renders of one view (sides: {name: (render groups, render RGB)}, all cut at
     the same turn against the same photo), each over the same pixels: the union of every side's people and cyclists
-    (and the photo's) grown by streetphotos.PEOPLE_HALO x tol is left out of all of them. An A/B that adds or moves
-    people then compares both rounds where both show the scene, instead of each round over its own visible pixels.
+    (and the photo's) grown by streetphotos.PEOPLE_HALO x tol is left out of all of them, and the coarse IoU counts
+    the same classes for all (shared_miou_coarse). An A/B that adds or moves people then compares both rounds where
+    both show the scene, instead of each round over its own visible pixels.
     Returns {name: {al_miou_coarse, boundary_f, dino_patch, spot_score}} and the masked share of the frame."""
     from coupledcarla import streetphotos as SP
     halo = SP.PEOPLE_HALO * tol if halo is None else halo
     mask = np.zeros(real_g.shape, bool)
     for g, _ in sides.values():
         mask |= SP.people_mask(real_g, g, halo)
+    ious = shared_miou_coarse(real_g, {name: g for name, (g, _) in sides.items()}, mask)
     out = {}
     for name, (g, rgb) in sides.items():
-        m = {"al_miou_coarse": R.compare_labels(np.where(mask, R.IGNORE, real_g), np.where(mask, R.IGNORE, g),
-                                                float(hfov))["miou_coarse"],
-             "boundary_f": SP.boundary_f(R.COARSE[real_g], R.COARSE[g], tol, mask=mask)}
+        m = {"al_miou_coarse": ious[name], "boundary_f": SP.boundary_f(R.COARSE[real_g], R.COARSE[g], tol, mask=mask)}
         if perc is not None:
             m["dino_patch"] = (perc(real_rgb, rgb, mask=mask) if mask.any() else perc(real_rgb, rgb))["dino_patch"]
         m["spot_score"] = SP.spot_score(m)
