@@ -300,6 +300,12 @@ class MovingCars:
 GROUND_TICKS = 30      # render: ticks at most for a twin's ground under a view to stream in (geo.level_ground)
 SEM_WARMUP = 10        # render: ticks the semantic camera streams before a run's first view is kept
 SEM_RETRIES = 3        # render: later frames tried when a semantic frame is no label image
+# render: seconds a call to the server may take. The CARLA 1.0 editor -game server on win5090 stops answering for
+# 60-150 s at times while it renders (one frame, nothing in its log, then it goes on by itself): round 74g's TU/e run
+# ended three times on a 60 s time-out (62, 70 and 135 s stalls) and rendered 67 of 80 views, r75a's Shibuya run
+# 0 of 32 (135 s). A dead server still ends the run, after this long.
+RENDER_TIMEOUT = 300.0
+CLEANUP_TIMEOUT = 30.0  # render: per call in the clean-up after a failed run (a dead server: minutes, not an hour)
 MAX_LABELS = 40        # more distinct values than this in a semantic frame: not labels (renderdefects.MAX_LABELS)
 
 
@@ -335,7 +341,8 @@ def cmd_render(args):
     geo = Geo(mdir / "geo.net.xml")
     t0 = time.time()
     client = carla.Client(args.host, args.port)
-    client.set_timeout(60.0)
+    timeout = float(getattr(args, "timeout", RENDER_TIMEOUT))
+    client.set_timeout(timeout)
     world = client.get_world()
     level = cfg["map"].get("carla_level")
     if not level or not world.get_map().name.endswith(level):
@@ -409,7 +416,7 @@ def cmd_render(args):
                 people = None
         wide = {}
         for v in todo:
-            cv = L.compare_view(v, L.rule(args.lens))     # --lens: the frame the compared photo needs
+            cv = L.compare_view(v, L.rule(getattr(args, "lens", "off")))     # --lens: the frame the compared photo needs
             wide[v["id"]] = R.wide_size(cv["width"], cv["height"], cv["hfov"], args.yaw_margin, args.pitch_margin)
         sizes = sorted({(w, h, round(f, 2)) for w, h, f in wide.values()})
         # views grouped by camera size, and one camera pair alive at a time: every camera streams a frame each
@@ -472,6 +479,7 @@ def cmd_render(args):
         weather_key = None
         spectator = world.get_spectator()
         t_render = time.time()
+        again = set()       # views whose frame did not come: tried once more at the end of the run (todo grows)
         for k, v in enumerate(todo):
             if args.budget_min and time.time() - t_render > args.budget_min * 60:
                 print(f"time budget of {args.budget_min} min reached: {k} of {len(todo)} rendered; run again to "
@@ -567,7 +575,14 @@ def cmd_render(args):
             while not q.empty():
                 q.get_nowait()
             if img is None or simg is None:
-                print(f"{v['id']}: no image", flush=True)
+                # a slow server (the frame later than the 10 s wait): r74g's three TU/e "no image" views had rendered
+                # in r73a and r74c, so once more at the end of the run, when the server may be quick again
+                if v["id"] not in again:
+                    again.add(v["id"])
+                    todo.append(v)
+                    print(f"{v['id']}: no image; again at the end of the run", flush=True)
+                else:
+                    print(f"{v['id']}: no image", flush=True)
                 continue
             from PIL import Image
             a = np.frombuffer(img.raw_data, np.uint8).reshape(img.height, img.width, 4)[..., [2, 1, 0]]
@@ -589,6 +604,9 @@ def cmd_render(args):
                 el = time.time() - t_render
                 print(f"{k + 1}/{len(todo)} rendered, {el / (k + 1):.2f} s per view", flush=True)
         print(f"rendered {len(rows)} views in {time.time() - t0:.0f} s", flush=True)
+    except BaseException:
+        client.set_timeout(min(timeout, CLEANUP_TIMEOUT))     # the clean-up below on a server that may be gone
+        raise
     finally:
         if rows:        # before the clean-up, which may fail on a server that stopped answering
             _merge_csv(out / "renders.csv", rows, "id")
@@ -1432,6 +1450,9 @@ def main():
     p.add_argument("--profile", default="Dashcam", help="CARLA 1.0 post-process profile")
     p.add_argument("--weather", default="real", help="'real' (Open-Meteo at the photo's hour), a preset or 'fixed'")
     p.add_argument("--budget-min", type=float, default=10.0, help="stop rendering after this many minutes")
+    p.add_argument("--timeout", type=float, default=RENDER_TIMEOUT,
+                   help="seconds a call to the server may take before the run ends (a stalled server goes on by "
+                        "itself after 60-150 s at times)")
     p.add_argument("--no-scenery", action="store_true")
     p.add_argument("--no-parked", action="store_true")
     p.add_argument("--moving-cars", type=float, default=20.0, help="cars per km of driving lane in view (0: none)")
