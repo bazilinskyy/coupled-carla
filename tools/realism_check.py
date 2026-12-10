@@ -416,7 +416,7 @@ def cmd_render(args):
                 people = None
         wide = {}
         for v in todo:
-            cv = L.compare_view(v, L.rule(args.lens))     # --lens: the frame the compared photo needs
+            cv = L.compare_view(v, L.rule(getattr(args, "lens", "off")))     # --lens: the frame the compared photo needs
             wide[v["id"]] = R.wide_size(cv["width"], cv["height"], cv["hfov"], args.yaw_margin, args.pitch_margin)
         sizes = sorted({(w, h, round(f, 2)) for w, h, f in wide.values()})
         # views grouped by camera size, and one camera pair alive at a time: every camera streams a frame each
