@@ -488,7 +488,15 @@ def is_street_set(d):
 
 
 def cmd_render(args):
+    """Renders each place's views and sets (a realism_check render each); exits 1 when one of them failed (a server
+    time-out ends it early), so a job script that retries sees it: up to round 75 it exited 0 whatever happened."""
     cfg = load(args.pilot)
+    failed = []
+
+    def run(name, cmd):
+        rc = subprocess.run(cmd, check=False).returncode
+        if rc != 0:
+            failed.append(f"{name} (exit {rc})")
     for p in places(cfg, args.places):
         if args.twins and not p.get("twin"):
             continue
@@ -515,24 +523,27 @@ def cmd_render(args):
                 R.write_views(f, vs)
                 print(f"{p['name']}: {len(vs)} views in the twin's box ({f.parent.name})", flush=True)
         print(f"== {p['name']}: street views", flush=True)
-        subprocess.run(CHECK + ["render", exp, "--out", str(out), "--port", str(args.port),
-                                "--budget-min", str(args.budget_min)] + args.extra, check=False)
+        run(f"{p['name']} street views", CHECK + ["render", exp, "--out", str(out), "--port", str(args.port),
+                                                  "--budget-min", str(args.budget_min)] + args.extra)
         print(f"== {p['name']}: top-down tiles", flush=True)
-        subprocess.run(CHECK + ["render", exp, "--out", str(out / "top"), "--port", str(args.port), "--yaw-margin", "0",
-                                "--pitch-margin", "0", "--weather", "ClearNoon", "--moving-cars", "0",
-                                "--first-settle", "80", "--settle", "20", "--no-people"] + street_only(args.extra),
-                       check=False)
+        run(f"{p['name']} top", CHECK + ["render", exp, "--out", str(out / "top"), "--port", str(args.port),
+                                         "--yaw-margin", "0", "--pitch-margin", "0", "--weather", "ClearNoon",
+                                         "--moving-cars", "0", "--first-settle", "80", "--settle", "20",
+                                         "--no-people"] + street_only(args.extra))
         for t in extra_sets:
             if is_street_set(out / t):      # a street-level set (freeze-street): rendered as the street views are
                 print(f"== {p['name']}: street-level set {t}", flush=True)
-                subprocess.run(CHECK + ["render", exp, "--out", str(out / t), "--port", str(args.port),
-                                        "--budget-min", str(args.budget_min)] + args.extra, check=False)
+                run(f"{p['name']} {t}", CHECK + ["render", exp, "--out", str(out / t), "--port", str(args.port),
+                                                 "--budget-min", str(args.budget_min)] + args.extra)
                 continue
             print(f"== {p['name']}: top-down set {t}", flush=True)
-            subprocess.run(CHECK + ["render", exp, "--out", str(out / t), "--port", str(args.port), "--yaw-margin", "0",
-                                "--pitch-margin", "0", "--weather", "ClearNoon", "--moving-cars", "0",
-                                "--first-settle", "80", "--settle", "20", "--no-people"] + street_only(args.extra),
-                       check=False)
+            run(f"{p['name']} {t}", CHECK + ["render", exp, "--out", str(out / t), "--port", str(args.port),
+                                             "--yaw-margin", "0", "--pitch-margin", "0", "--weather", "ClearNoon",
+                                             "--moving-cars", "0", "--first-settle", "80", "--settle", "20",
+                                             "--no-people"] + street_only(args.extra))
+    if failed:
+        print("render failed: " + ", ".join(failed), flush=True)
+        sys.exit(1)
 
 
 def footprint_iou(mdir, render_row, sem):

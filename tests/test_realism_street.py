@@ -166,7 +166,8 @@ def test_render_renders_a_street_set_as_street_views(tmp_path, monkeypatch):
     pilot = tmp_path / "pilot.yaml"
     pilot.write_text(json.dumps({"places": [{"name": "town", "role": "train", "experiment": "x.yaml"}]}))
     calls = []
-    monkeypatch.setattr(RS.subprocess, "run", lambda cmd, check=False: calls.append(cmd))
+    monkeypatch.setattr(RS.subprocess, "run",
+                        lambda cmd, check=False: calls.append(cmd) or RS.subprocess.CompletedProcess(cmd, 0))
     RS.cmd_render(types.SimpleNamespace(pilot=str(pilot), root=str(tmp_path), round="rX", places=None, twins=False,
                                         port=2000, budget_min=40.0, top_sets="top,top150,street",
                                         extra=["--profile", "Dashcam", "--people"]))
@@ -401,3 +402,28 @@ def test_a_photo_host_that_does_not_answer_is_skipped_for_the_second_url(monkeyp
         v = dict(view(vid, vid, 1, 1, 0), url=f"https://{host}/{vid}.jpg", url_sd=f"https://cdn.example.org/{vid}")
         RS.street_photo_groups(v, tmp_path, labels, dead)
     assert asked == [("a", True), ("b", False)] and dead == {"old.example.org"}
+
+
+def test_render_exits_1_when_a_set_failed(tmp_path, monkeypatch):
+    # up to round 75 realism_score render exited 0 after a server time-out ended a set early (job73.sh logged
+    # "render exit 0, 67 of 80"): a failed set now makes it exit 1, after the remaining sets were tried
+    import realism_score as RS
+    fz = tmp_path / "frozen" / "town"
+    write_set(fz, [view("a", "1", 1, 1, 0)])
+    write_set(fz / "top", [dict(view("t", "t", 1, 1, 0), kind="topdown")])
+    pilot = tmp_path / "pilot.yaml"
+    pilot.write_text(json.dumps({"places": [{"name": "town", "role": "train", "experiment": "x.yaml"}]}))
+    calls = []
+
+    def run(cmd, check=False):
+        calls.append(cmd)
+        return RS.subprocess.CompletedProcess(cmd, 1 if len(calls) == 1 else 0)
+    monkeypatch.setattr(RS.subprocess, "run", run)
+    args = types.SimpleNamespace(pilot=str(pilot), root=str(tmp_path), round="rX", places=None, twins=False,
+                                 port=2000, budget_min=40.0, top_sets="top", extra=[])
+    with pytest.raises(SystemExit) as e:
+        RS.cmd_render(args)
+    assert e.value.code == 1 and len(calls) == 2           # the top-down tiles still rendered
+    calls.clear()
+    monkeypatch.setattr(RS.subprocess, "run", lambda cmd, check=False: RS.subprocess.CompletedProcess(cmd, 0))
+    RS.cmd_render(args)                                       # all went well: no exit

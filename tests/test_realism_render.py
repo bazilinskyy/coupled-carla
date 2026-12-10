@@ -310,3 +310,66 @@ def test_render_cut_short_by_a_time_out_keeps_the_rows_of_the_views_it_saved(tmp
     dead.clear()
     T.cmd_render(args)                            # resumed: v1 only, v0's row kept
     assert [r["id"] for r in csv.DictReader((out / "renders.csv").open())] == ["v0", "v1"]
+
+
+def test_render_waits_out_a_stalled_server_and_tries_a_missed_view_again(tmp_path, monkeypatch):
+    # round 74g (TU/e, 67 of 80): the editor -game server stalled for 62-135 s within one frame and went on by itself,
+    # but the client gave up after 60 s each time; views whose frame came late ("no image") were left out until the
+    # next server start. Now: a 300 s time-out (--timeout), a missed view once more at the end of the run, and a
+    # short time-out for the clean-up after a failed run.
+    pytest.importorskip("sumolib")
+    carla = fake_carla()
+    base = carla.Client
+    timeouts = []
+
+    class Client(base):
+        def __init__(self, host, port):
+            super().__init__(host, port)
+            w = self.world
+            w.moves = 0             # RGB camera moves = views placed
+            tick, spawn = w.tick, w.spawn_actor
+
+            def late_tick():        # the second view's frames never come the first time
+                if w.moves == 2:
+                    w.frame += 1
+                    return w.frame
+                return tick()
+
+            def spawn_actor(bp, tf):
+                sensor = spawn(bp, tf)
+                if "semantic" not in bp.id:
+                    move = sensor.set_transform
+
+                    def set_transform(tf_):
+                        w.moves += 1
+                        move(tf_)
+                    sensor.set_transform = set_transform
+                return sensor
+            w.tick, w.spawn_actor = late_tick, spawn_actor
+
+        def set_timeout(self, t):
+            timeouts.append(t)
+    carla.Client = Client
+    monkeypatch.setitem(sys.modules, "carla", carla)
+    T, R, out, args = _render_setup(tmp_path, monkeypatch, carla)
+    T.cmd_render(args)
+    rows = list(csv.DictReader((out / "renders.csv").open()))
+    assert sorted(r["id"] for r in rows) == ["v0", "v1"]           # v1 rendered on its second try
+    assert (out / "renders" / "v1.png").exists() and carla.last.world.moves == 3
+    assert timeouts == [T.RENDER_TIMEOUT] and T.RENDER_TIMEOUT >= 150
+    # a server that stops answering: the run ends, the clean-up waits CLEANUP_TIMEOUT per call, not the full time-out
+    timeouts.clear()
+
+    class Cars:
+        n, loaded = 0, {}
+
+        def __init__(self, *a, **k):
+            pass
+
+        def place(self, vid, *a):
+            raise RuntimeError("time-out of 200000ms while waiting for the simulator")
+    monkeypatch.setattr(T, "MovingCars", Cars)
+    args.moving_cars, args.again, args.timeout = 1, True, 200.0
+    with pytest.raises(RuntimeError):
+        T.cmd_render(args)
+    assert timeouts == [200.0, T.CLEANUP_TIMEOUT]
