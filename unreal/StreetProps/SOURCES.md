@@ -225,6 +225,8 @@ Data the shapes and the choices follow (facts, not copied works):
 | SM_CC_JP_Billboard_6 | `/Game/CoupledCarla/Street/JP/Static/SM_CC_JP_Billboard_6` | 8.08 x 0.35 x 4.58 | 14 | - | wall billboard, invented ad, 16:9 | MIT (procedural) |
 | SM_CC_JP_Billboard_7 | `/Game/CoupledCarla/Street/JP/Static/SM_CC_JP_Billboard_7` | 8.08 x 0.35 x 4.58 | 14 | - | wall billboard, invented ad, 16:9 | MIT (procedural) |
 | SM_CC_JP_Billboard_8 | `/Game/CoupledCarla/Street/JP/Static/SM_CC_JP_Billboard_8` | 8.08 x 0.35 x 4.58 | 14 | - | wall billboard, invented ad, 16:9 | MIT (procedural) |
+| SM_CC_JP_GuardFence2 | `/Game/CoupledCarla/Street/JP/Static/SM_CC_JP_GuardFence2` | 2.00 x 0.07 x 0.85 | 368 | - | pedestrian guard fence panel, 2 m, post at its start | MIT (procedural) |
+| SM_CC_JP_GuardFencePost | `/Game/CoupledCarla/Street/JP/Static/SM_CC_JP_GuardFencePost` | 0.07 x 0.07 x 0.85 | 144 | - | the last post of a guard fence row | MIT (procedural) |
 | SM_CC_JP_Kanban_books_1 | `/Game/CoupledCarla/Street/JP/Static/SM_CC_JP_Kanban_books_1` | 3.60 x 0.22 x 0.90 | 14 | - | lit signboard: 書店 ふみの森 (invented) | MIT (procedural) |
 | SM_CC_JP_Kanban_books_2 | `/Game/CoupledCarla/Street/JP/Static/SM_CC_JP_Kanban_books_2` | 3.60 x 0.22 x 0.90 | 14 | - | lit signboard: 古書 しおり堂 (invented) | MIT (procedural) |
 | SM_CC_JP_Kanban_cafe_1 | `/Game/CoupledCarla/Street/JP/Static/SM_CC_JP_Kanban_cafe_1` | 3.60 x 0.22 x 0.90 | 14 | - | lit signboard: 喫茶 こもれび (invented) | MIT (procedural) |
@@ -299,6 +301,18 @@ Data the shapes and the choices follow (facts, not copied works):
 | SM_CC_JP_Tenant_4 | `/Game/CoupledCarla/Street/JP/Static/SM_CC_JP_Tenant_4` | 0.30 x 1.05 x 7.20 | 40 | - | multi-tenant vertical sign (floors, generic trades) | MIT (procedural) |
 | SM_CC_JP_Tenant_5 | `/Game/CoupledCarla/Street/JP/Static/SM_CC_JP_Tenant_5` | 0.30 x 1.05 x 7.20 | 40 | - | multi-tenant vertical sign (floors, generic trades) | MIT (procedural) |
 | SM_CC_JP_Tenant_6 | `/Game/CoupledCarla/Street/JP/Static/SM_CC_JP_Tenant_6` | 0.30 x 1.05 x 7.20 | 40 | - | multi-tenant vertical sign (floors, generic trades) | MIT (procedural) |
+| SM_CC_JP_UtilityPole | `/Game/CoupledCarla/Street/JP/Pole/SM_CC_JP_UtilityPole` | 0.80 x 1.69 x 10.50 | 1240 | - | concrete utility pole (denchu), 12 m class, one-sided crossarm | MIT (procedural) |
+| SM_CC_JP_UtilityPoleTransformer | `/Game/CoupledCarla/Street/JP/Pole/SM_CC_JP_UtilityPoleTransformer` | 0.80 x 1.69 x 10.50 | 1452 | - | the same with a pole-mounted transformer | MIT (procedural) |
+| SM_CC_JP_Vending_Blue | `/Game/CoupledCarla/Street/JP/Static/SM_CC_JP_Vending_Blue` | 1.42 x 0.81 x 1.83 | 892 | SM_CarlaCola | drinks vending machine, no brand, recycling bin beside it | MIT (procedural) |
+| SM_CC_JP_Vending_Red | `/Game/CoupledCarla/Street/JP/Static/SM_CC_JP_Vending_Red` | 1.42 x 0.81 x 1.83 | 892 | SM_CarlaCola | drinks vending machine, no brand, recycling bin beside it | MIT (procedural) |
+| SM_CC_JP_Vending_White | `/Game/CoupledCarla/Street/JP/Static/SM_CC_JP_Vending_White` | 1.00 x 0.81 x 1.83 | 864 | SM_CarlaCola | drinks vending machine, no brand | MIT (procedural) |
+| SM_CC_JP_Vending_WhiteBin | `/Game/CoupledCarla/Street/JP/Static/SM_CC_JP_Vending_WhiteBin` | 1.42 x 0.81 x 1.83 | 892 | SM_CarlaCola | drinks vending machine, no brand, recycling bin beside it | MIT (procedural) |
+| SM_CC_JP_Wires14 | `/Game/CoupledCarla/Street/JP/Pole/SM_CC_JP_Wires14` | 14.00 x 1.48 x 4.86 | 960 | - | overhead wires of a 14 m span (high and low voltage, telecom) | MIT (procedural) |
+| SM_CC_JP_Wires18 | `/Game/CoupledCarla/Street/JP/Pole/SM_CC_JP_Wires18` | 18.00 x 1.48 x 4.93 | 960 | - | overhead wires of a 18 m span (high and low voltage, telecom) | MIT (procedural) |
+| SM_CC_JP_Wires22 | `/Game/CoupledCarla/Street/JP/Pole/SM_CC_JP_Wires22` | 22.00 x 1.48 x 5.02 | 960 | - | overhead wires of a 22 m span (high and low voltage, telecom) | MIT (procedural) |
+| SM_CC_JP_Wires26 | `/Game/CoupledCarla/Street/JP/Pole/SM_CC_JP_Wires26` | 26.00 x 1.48 x 5.12 | 960 | - | overhead wires of a 26 m span (high and low voltage, telecom) | MIT (procedural) |
+| SM_CC_JP_Wires30 | `/Game/CoupledCarla/Street/JP/Pole/SM_CC_JP_Wires30` | 30.00 x 1.48 x 5.25 | 1152 | - | overhead wires of a 30 m span (high and low voltage, telecom) | MIT (procedural) |
+| SM_CC_JP_Wires34 | `/Game/CoupledCarla/Street/JP/Pole/SM_CC_JP_Wires34` | 34.00 x 1.48 x 5.39 | 1248 | - | overhead wires of a 34 m span (high and low voltage, telecom) | MIT (procedural) |
 | SM_CC_NL_ABoard_1 | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_ABoard_1` | 0.60 x 0.50 x 1.00 | 8 | - | chalk A-board | MIT (procedural) |
 | SM_CC_NL_ABoard_2 | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_ABoard_2` | 0.60 x 0.50 x 1.00 | 8 | - | chalk A-board | MIT (procedural) |
 | SM_CC_NL_Amsterdammertje | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Amsterdammertje` | 0.14 x 0.14 x 1.01 | 680 | SM_Bollard_Grey | bollard_amsterdam | MIT (procedural) |

@@ -14,7 +14,9 @@ real dimensions; data/street_props.json lists them), scenery.py places a region'
   Eindhoven" bench in the register's colour (zitbanken0), round or square bins in its colour (afvalbakken0),
   steel bollards (the red-brown "Amsterdammertje" in Amsterdam), rows of bike stands ("nietjes") by capacity,
   shark-teeth give-way lines at the register's B6 signs and OSM's give-way points, red asphalt on cycle lanes;
-- the UK and Japan: their lamp columns and (UK) litter bins; elsewhere (and the US, which CARLA's own props are
+- the UK and Japan: their lamp columns and (UK) litter bins; Japan also its street-tree rows, shrub planting
+  strips and guard fences along the main roads, utility poles with overhead wires along the side streets and
+  vending machines at the building fronts (japanstreet.py); elsewhere (and the US, which CARLA's own props are
   modelled on) CARLA's props as before;
 - anywhere: road wear (cracks, repair patches, potholes where OSM maps a bad smoothness, oil spots in parking
   lanes and car parks, autumn leaves under deciduous street trees in autumn) and rooftop clutter (air-conditioning
@@ -776,6 +778,16 @@ def add_to_scenery(pl, cat, cmap, carla, geo, mc, sc, mdir, els, blds, look, log
         from . import streetlife
         streetlife.add_to_scenery(pl, cat, cmap, carla, geo, mc, sc, mdir, blds, look.region, bgt_data, free, log,
                                   iso3=getattr(look, "iso3", None))
+    from . import japanstreet
+    if free is not None and japanstreet.applies(look.region, sc):
+        # street trees, planting strips, guard fences, utility poles and wires, vending machines (after the bikes
+        # and signage, which they keep clear of)
+        try:
+            got = japanstreet.add_to_scenery(pl, cat, cmap, carla, geo, mc, sc, mdir, blds, free, log)
+            if got:
+                log("scenery: " + got)
+        except Exception as err:  # noqa: BLE001 - the scenery stands without them
+            log(f"scenery: Japanese street look failed ({type(err).__name__}: {err})")
 
 
 # --- night: CARLA's lit lamp in place of ours ----------------------------------------------------------------------
