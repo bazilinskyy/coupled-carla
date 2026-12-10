@@ -954,6 +954,17 @@ one beside a reference line that bends more than 15° along the car's length (a 
 where CARLA's waypoints give a wrong heading) or that stands at an angle that is neither parallel, diagonal (60°) nor
 perpendicular to the kerb (12° tolerance). Before the check, 22 of Eindhoven's 4,708 cars and 10 of TU/e's 2,224 stood
 at 26-38° to the kerb beside such roads (one 0.40 m into the driving lane); Salamanca and Shibuya had none.
+The same step keeps every car off the real cycle paths, footways and crossings, whatever the OpenDRIVE says
+(`parking.path_conflicts`): the OpenDRIVE's biking, sidewalk and walking lanes and crosswalks, OSM's cycleways,
+designated cycle paths, footways, pedestrian areas and crossing ways (map.osm, real/osm_streets.json,
+real/osm_cycling.json) and, in the Netherlands, the BGT's fietspaden and voetpaden. A car with more than a quarter of
+its footprint on a cycle path, a twentieth on a crossing or half on a footway is dropped; cars of OSM-tagged parking
+may stand on a footway (on_kerb, half_on_kerb), and kerb cars are held to the OpenDRIVE's and OSM's footways only
+(the twin's street is drawn from OSM's centre lines, 2-3 m off the BGT's). The twins' street canyons had made parking
+lanes from the leftover beside the carriageway on top of cycle tracks OSM maps as ways of their own (carla-digitaltwins
+parking74 now makes those biking lanes): in the r74k maps 152 of EhvCentre's 4,686 cars stood on a cycle path and 64
+on a footway, TU/e 3 and 25 of 2,214, Salamanca 1 of 375 on a crossing, Shibuya and NYC none; EhvCity 982 and 545 of
+67,369.
 `python tools/check_parked.py maps/<twin>... [--drop]` runs the same check on installed parked.json files (seconds,
 no server): it lists the conflicts (exit 1), and `--drop` removes them, keeps the snapped heights and the rest, and
 backs the file up as `parked.json.before-check-<date>`.

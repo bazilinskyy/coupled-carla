@@ -1272,6 +1272,16 @@ def build(mdir, cfg, geo, cat, cmap, ground, placer, blds, log=print):
                 n_kerb -= 1
                 n_stalls[0] -= 1
         slots[:] = drop_slots(slots, bad)
+        # ... and the real cycle paths, footways and crossings, which a twin's OpenDRIVE may have turned into parking
+        # lanes or left out (separate OSM cycle tracks, BGT fietspaden)
+        bad = path_conflicts({"slots": slots, "meshes": [cat.path(m) for m in meshes], "sources": src_names}, sizes,
+                             mdir, geo)
+        for i, why in bad.items():
+            counts["skip_path_" + why] += 1
+            n_stalls[0] -= 1
+            if slots[i][7] not in lots:
+                n_kerb -= 1
+        slots[:] = drop_slots(slots, bad)
     counts["kerb_stalls"], counts["lot_stalls"] = n_kerb, n_stalls[0] - n_kerb
     out = {"version": VERSION, "catalog": cat.version, "cell_m": 100.0, "meshes": [cat.path(m) for m in meshes],
            "zones": ZONES, "sources": src_names, "region": reg_name, "fleet": (reg or {}).get("source"),
@@ -1287,7 +1297,8 @@ def build(mdir, cfg, geo, cat, cmap, ground, placer, blds, log=print):
         f"{counts['skip_obstacle']} at objects, {counts['skip_intersection']} at intersections, "
         f"{counts['skip_crossing_stop_signals']} at crossings/stops/signals, {counts['skip_xodr_lane']} in a lane "
         f"and {counts['skip_xodr_kink'] + counts['skip_xodr_angle']} askew or on a folded road by the OpenDRIVE "
-        f"-> {mdir / 'parked.json'}")
+        f"; {counts['skip_path_cycle']} on cycle paths, {counts['skip_path_foot']} on footways and "
+        f"{counts['skip_path_crossing']} on crossings (OSM/BGT/OpenDRIVE) -> {mdir / 'parked.json'}")
     return {"parked_" + k: v for k, v in counts.items() if not k.startswith("skip")}
 
 
@@ -1462,6 +1473,203 @@ def drop_slots(slots, bad):
             skip = i in bad
         if not skip:
             out.append(sl)
+    return out
+
+
+# --- real cycle paths, footways and crossings under the cars (no CARLA needed) --------------------------------------
+
+# How much of a car's footprint may lie on each: a car with more stands on it. A cycle path or a crossing: a quarter
+# (a car beside a cycle track whose drawn line passes 1 m off its door keeps its place); a footway: half (a mirror or
+# a kerb overhang, half_on_kerb parking and a pavement drawn a little wide stay)
+PATH_SHARE = {"cycle": 0.25, "crossing": 0.05, "foot": 0.5}
+PATH_WIDTH = {"cycle": 2.0, "foot": 1.5, "crossing": 4.0}    # m: a way's width when OSM does not tag it
+FOOT_WAYS = {"footway", "pedestrian", "path", "steps", "bridleway", "corridor", "platform"}
+BGT_PATHS = {"fietspad": "cycle", "voetpad": "foot", "voetgangersgebied": "foot", "voetpad op trap": "foot"}
+
+
+class _XodrGeo:
+    """lat/lon -> CARLA x, y through an OpenDRIVE's own geoReference (pyproj; a map folder without geo.net.xml or
+    without sumolib, e.g. tools/check_parked.py on a machine with no SUMO)."""
+
+    def __init__(self, xodr):
+        import re
+        from pyproj import Transformer
+        from . import odroutline as od
+        _, georef = od.parse(xodr)
+        georef = re.sub(r"\s*\+geoidgrids=\S+|\s*\+vunits=\S+", "", georef or "")
+        if "+proj" not in georef:
+            raise ValueError(f"{xodr}: no geoReference")
+        self._t = Transformer.from_crs("EPSG:4326", georef, always_xy=True)
+
+    def to_carla(self, lat, lon):
+        x, y = self._t.transform(lon, lat)
+        return x, -y
+
+
+def offline_geo(mdir):
+    """The map's Geo (geo.net.xml through sumolib) where it can be had, else its OpenDRIVE's geoReference, else None."""
+    mdir = Path(mdir)
+    if (mdir / "geo.net.xml").exists():
+        try:
+            from .geo import Geo
+            return Geo(mdir / "geo.net.xml")
+        except Exception:  # noqa: BLE001 - no sumolib here: the OpenDRIVE's projection is the same one
+            pass
+    try:
+        return _XodrGeo(mdir / "map.xodr")
+    except Exception:  # noqa: BLE001 - no geoReference (a CARLA town) or no pyproj
+        return None
+
+
+def _path_ways(mdir):
+    """[(tags, [(lat, lon), ...])] of the map's OSM ways that are not car roads' carriageways (cycle and foot ways,
+    crossings): map.osm (maps from OSM), else real/osm_streets.json (a baked level's Overpass cache), and the cycle
+    ways of real/osm_cycling.json (cycling.py's cache; maps built before osm_streets.json have it)."""
+    mdir = Path(mdir)
+    out = []
+    if (mdir / "map.osm").exists():
+        import xml.etree.ElementTree as ET
+        root = ET.parse(mdir / "map.osm").getroot()
+        nodes = {n.get("id"): (float(n.get("lat")), float(n.get("lon"))) for n in root.iter("node")}
+        for w in root.iter("way"):
+            tags = {t.get("k"): t.get("v") for t in w.findall("tag")}
+            if tags.get("highway") or tags.get("area:highway"):
+                out.append((tags, [nodes[r.get("ref")] for r in w.findall("nd") if r.get("ref") in nodes]))
+    seen = set()
+    for name in (("osm_cycling.json",) if out else ("osm_streets.json", "osm_cycling.json")):
+        f = mdir / "real" / name
+        try:
+            data = json.loads(f.read_text()) if f.exists() else {}
+        except ValueError:
+            data = {}
+        for el in data.get("elements", []):
+            wid = el.get("id")
+            if el.get("type") == "way" and el.get("geometry") and (wid is None or wid not in seen):
+                seen.add(wid)
+                out.append((el.get("tags") or {}, [(q["lat"], q["lon"]) for q in el["geometry"] if q]))
+    return out
+
+
+def _way_kind(tags):
+    """"cycle", "foot", "crossing" or None for an OSM way. Sidewalks drawn as their own footway=sidewalk lines are
+    left out: they run along the kerb a metre or two off the twin's (Salamanca: 38 cars in the twin's own parking lanes
+    under such a line), and the OpenDRIVE's sidewalk lanes stand for them."""
+    hw = tags.get("highway") or tags.get("area:highway")
+    if "crossing" in (tags.get("footway"), tags.get("cycleway"), tags.get("path")):
+        return "crossing"
+    if hw == "cycleway" or hw in ("path", "footway", "bridleway") and tags.get("bicycle") == "designated":
+        return "cycle"
+    if hw in FOOT_WAYS and tags.get("footway") != "sidewalk":
+        return "foot"
+    return None
+
+
+def path_areas(mdir, geo=None):
+    """{"cycle" | "foot" | "crossing": [shapely polygons in CARLA x, y]}: the real cycle paths, footways and crossings
+    of a map, from every source it has:
+
+    - its OpenDRIVE: biking lanes (cycle), sidewalk and walking lanes (foot), crosswalk objects (crossing);
+    - OSM (map.osm or real/osm_streets.json): highway=cycleway and designated cycle paths, footways, paths, steps and
+      pedestrian areas, footway/cycleway=crossing ways, as wide as their width tag (else PATH_WIDTH);
+    - the Netherlands' BGT (real/bgt.json): wegdeel fietspad (cycle), voetpad, voetgangersgebied and voetpad op trap
+      (kind "foot_bgt": path_conflicts holds lane cars only to the OpenDRIVE's and OSM's footways, see there).
+
+    A twin's export draws its roads from OSM's centre lines and its street canyons; where OSM maps the cycle track as a
+    way of its own beside the road, the canyon's leftover between the carriageway and the pavement became a parking lane
+    on top of it (EhvCentre: 132 cars of its parking lanes over the BGT's fietspaden, r74k). These are the real paths
+    whatever the OpenDRIVE says."""
+    from shapely.geometry import LineString, Point, Polygon
+    from . import odroutline as od
+    mdir = Path(mdir)
+    out = defaultdict(list)
+
+    def add(kind, g):
+        g = g if g.is_valid else g.buffer(0)
+        if not g.is_empty and g.area > 0.3:
+            out[kind].append(g)
+    xodr = mdir / "map.xodr"
+    if xodr.exists():
+        roads, _ = od.parse(xodr)
+        for r in roads:
+            for kind, types in (("cycle", {"biking"}), ("foot", {"sidewalk", "walking"})):
+                for ring in od.lane_outlines(r, types, 1.0):
+                    add(kind, Polygon([(x, -y) for x, y in ring]))
+        from .stoplines import xodr_crosswalks
+        for ring in xodr_crosswalks(xodr):
+            add("crossing", Polygon([(x, -y) for x, y in ring]))
+    geo = geo or offline_geo(mdir)
+    if geo is None:
+        return dict(out)
+    for tags, ll in _path_ways(mdir):
+        kind = _way_kind(tags)
+        if kind is None or len(ll) < 2:
+            continue
+        pts = [geo.to_carla(lat, lon) for lat, lon in ll]
+        try:
+            w = float(str(tags.get("width", "")).replace(",", ".").rstrip(" m"))
+        except ValueError:
+            w = 0.0
+        w = w if 0.8 <= w <= 10.0 else PATH_WIDTH[kind]
+        closed = len(pts) > 3 and pts[0] == pts[-1]
+        if closed and (tags.get("area") == "yes" or tags.get("area:highway") or tags.get("highway") == "pedestrian"):
+            add(kind, Polygon(pts))
+        else:
+            add(kind, LineString(pts).buffer(w / 2, cap_style=2))
+    f = mdir / "real" / "bgt.json"
+    if f.exists():
+        from .bgt import _xy_many
+        try:
+            bgt = json.loads(f.read_text())
+        except ValueError:
+            bgt = {}
+        for s in bgt.get("surfaces", []):
+            kind = BGT_PATHS.get(s.get("f")) if s.get("c") == "wegdeel" else None
+            rings = [_xy_many(geo, r) for r in s.get("r", []) if len(r) >= 4] if kind else []
+            if rings:
+                add("foot_bgt" if kind == "foot" else kind, Polygon(rings[0], rings[1:]))
+    return dict(out)
+
+
+def path_conflicts(data, sizes, mdir, geo=None, areas=None):
+    """Cars of a parked.json (data) that stand on a real cycle path, footway or crossing (path_areas): {slot index:
+    "cycle" | "crossing" | "foot"}, when more than PATH_SHARE of the car's footprint lies on one (the first of cycle,
+    crossing, foot that it meets). Kerb, lay-by and car-park cars alike, on every map; no CARLA needed. A car whose
+    side OSM tags with parking (source osm_tag) may stand on a footway: the tag may say on_kerb or half_on_kerb, and
+    where the twin's carriageway is wider than the BGT's the tagged lane lies on its pavement (TUe campus). Lane cars
+    (osm_tag, parking_lane) are not held to the BGT's footways either: the level's street is the twin's cross section,
+    drawn from OSM's centre lines up to 2-3 m beside the BGT's (EhvCity: 8,066 of its 31,468 lane cars stand half on a
+    BGT voetpad and in their own parking lane, beside the BGT's parkeervlak), so a lane car on a footway is one on the
+    OpenDRIVE's own sidewalk or an OSM footway; car-park and lay-by cars are held to all three."""
+    from shapely.ops import unary_union
+    from shapely.strtree import STRtree
+    areas = path_areas(mdir, geo) if areas is None else areas
+    trees = {k: (STRtree(v), v) for k, v in areas.items() if v}
+    srcs = data.get("sources", SOURCES)
+    tagged = srcs.index("osm_tag") if "osm_tag" in srcs else None
+    lane_src = {srcs.index(n) for n in ("osm_tag", "parking_lane") if n in srcs}
+    out = {}
+    for i, sl in enumerate(data["slots"]):
+        if len(sl) > 8:
+            continue        # a car's window glass: goes with its car
+        m = sizes.get(data["meshes"][sl[0]])
+        if not m:
+            continue
+        box, _ = _car_box(sl, m)
+        a = box.area or 1.0
+        src = sl[7] if len(sl) > 7 else None
+        for kind in ("cycle", "crossing", "foot", "foot_bgt"):
+            if (kind not in trees or kind == "foot" and tagged is not None and src == tagged
+                    or kind == "foot_bgt" and src in lane_src):
+                continue
+            tree, geoms = trees[kind]
+            near = [geoms[int(j)] for j in tree.query(box)]
+            if not near:
+                continue
+            hit = [g.intersection(box) for g in near if g.intersects(box)]
+            on = unary_union(hit).area if len(hit) > 1 else (hit[0].area if hit else 0.0)
+            if on / a > PATH_SHARE[kind.replace("_bgt", "")]:
+                out[i] = kind.replace("_bgt", "")
+                break
     return out
 
 
