@@ -209,6 +209,20 @@ def test_people_mask_keeps_boundary_f_and_ignores_the_fringe():
     assert SP.people_share(a) == 0.0
 
 
+def test_boundary_f_mask_keeps_matches_inside_the_mask():
+    a = _scene()                                            # building on the left third: edge at x = 40
+    b = a.copy()
+    b[10:45, 40:42] = R.GROUPS.index("building")           # the render's edge 2 px further right
+    mask = np.zeros(a.shape, bool)
+    mask[:, 41:60] = True                                   # a person (and fringe) right next to the edge
+    tol = 3
+    assert SP.boundary_f(R.COARSE[a], R.COARSE[b], tol) == pytest.approx(1.0)
+    # the photo's edge at x = 39/40 is counted, its match in the render (x = 41/42) lies under the mask: still found
+    assert SP.boundary_f(R.COARSE[a], R.COARSE[b], tol, mask=mask) == pytest.approx(1.0)
+    cut = SP.boundary_f(np.where(mask, R.IGNORE, R.COARSE[a]), np.where(mask, R.IGNORE, R.COARSE[b]), tol)
+    assert cut < 1.0                                        # masking the labels themselves loses it
+
+
 def test_carla_people_marks_walkers_the_segmenter_missed():
     lab = np.full((4, 6), 2, np.uint8)                      # Cityscapes building everywhere
     gt = np.full((4, 6), 3, np.uint8)                       # CARLA building

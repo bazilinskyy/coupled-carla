@@ -509,11 +509,23 @@ def boundaries(g, ignore=255):
 def boundary_f(real, render, tol=None, ignore=255, mask=None):
     """Boundary F-score (0..1) of two label maps: the share of each one's outlines within tol px (default 1 % of
     the width) of the other's, combined. It says whether the edges of road, buildings, trees and sky line up, which
-    area overlaps (IoU) cannot see for thin strips. NaN when neither has outlines. mask: pixels left out of both
-    (people_mask: people and cyclists in either image and the fringe the segmenter labels around them)."""
+    area overlaps (IoU) cannot see for thin strips. NaN when neither has outlines. mask (people_mask: people and
+    cyclists in either image and a fringe around them): its outline pixels are not counted in either image, but an
+    outline outside it may still find its match inside it (in the other image's own labels), so a person standing
+    next to an edge neither hides that edge's match nor makes an edge of its own."""
     tol = max(1, int(round(0.01 * real.shape[1]))) if tol is None else int(tol)
     if mask is not None:
-        real, render = np.where(mask, ignore, real), np.where(mask, ignore, render)
+        br_all, bd_all = boundaries(real, ignore), boundaries(render, ignore)
+        counted = ~mask & (real != ignore) & (render != ignore)
+        br, bd = br_all & counted, bd_all & counted
+        nr, nd = int(br.sum()), int(bd.sum())
+        if nr == 0 and nd == 0:
+            return float("nan")
+        if nr == 0 or nd == 0:
+            return 0.0
+        precision = float((bd & dilate(br_all, tol)).sum()) / nd
+        recall = float((br & dilate(bd_all, tol)).sum()) / nr
+        return 0.0 if precision + recall == 0 else 2 * precision * recall / (precision + recall)
     valid = (real != ignore) & (render != ignore)
     br, bd = boundaries(real, ignore) & valid, boundaries(render, ignore) & valid
     nr, nd = int(br.sum()), int(bd.sum())

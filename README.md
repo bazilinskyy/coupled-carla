@@ -1247,6 +1247,23 @@ camera models into older views.csv from the photo folder's Mapillary cache (or t
 the rule changes. `realism_check.py render --lens on` sizes the wide renders for the compared photo instead of the
 row's hfov (a narrower render for a wide photo; leave it off while A/B rounds are compared with older baselines).
 
+**People and cyclists in the spot score (`--people-rule`).** People and cyclists differ by the minute: a photo
+shows whoever passed at that moment, so the spot score is not meant to reward or punish a render for having one
+where the photo has none. The coarse IoU always left their pixels (Cityscapes person, rider, bicycle, motorcycle) out
+of both images, but the boundary F and the DINOv2 patch similarity did not: a walker in the render hid edges, made
+the segmenter label its fringe as building, pole or vehicle, and changed the patch tokens around it. Round 73's
+people (r73p) therefore lost spot score on TU/e although Pavlo preferred them 20 to 5 by eye (round 76, helper
+ppl76). `realism_check.py compare --people-rule mask` (the default; also `pairs`) now (1) labels the render's people
+from CARLA's own semantic tags (pedestrian, rider, motorcycle, bicycle) instead of trusting the segmenter, which
+misses a fifth to a half of their pixels, and (2) leaves the people of either image plus a fringe of
+`streetphotos.PEOPLE_HALO` (2) x the edge tolerance out of the boundary F, and out of DINO patch every patch more than
+a quarter covered by that mask, in both images alike. `--people-rule keep` is the old way. compare.csv adds
+`real_people_share` and `render_people_share` (the share of each image that is people and cyclists) and
+`people_masked`; how many people a place shows is judged from those and from `realism_score.py objects` (counts per
+view, photo against render), not from the spot score. summary.json records the rule; `realism_score.py score
+--align-from A` takes A's rule (rounds scored before round 76: `keep`), and `compare` warns when two rounds differ.
+The random photo pairs of a place's scale keep their cached numbers (both sides are photos).
+
 **Street-level views (`realism_score.py freeze-street`).** The frozen views are framed on the photos, and most photos
 are dashcams and car-roof panoramas in the middle of the road looking along it. Facades stand 15-40 m away at the
 sides, and parked cars and props are a few pixels. Round 73's parking, Japanese props and facade detail therefore
