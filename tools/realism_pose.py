@@ -90,6 +90,7 @@ def cmd_refine(args):
             o = old.get(vid, {})
             if o and RC.not_street({"id": vid, **o}, listed):
                 continue
+            v = RC.compared(v, out)     # the photo as the round compared it (lens rule of its summary.json)
             try:
                 real = RC.real_spec(v, out, labels, False)
             except Exception as err:  # noqa: BLE001

@@ -16,6 +16,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .lens import LENS_FIELDS, from_exif
+
 SOURCES = {
     "panoramax": ("Panoramax, the open federated street-level imagery commons (api.panoramax.xyz)", "CC BY-SA 4.0"),
     "kartaview": ("KartaView street-level photos (api.kartaview.org, keyless v2 API)", "CC BY-SA 4.0"),
@@ -114,6 +116,7 @@ def panoramax_record(f):
         f35 = _ratio(exif.get("Exif.Photo.FocalLengthIn35mmFilm"))
         fov = fov_from_f35(f35, w, h) if f35 and w and h else None
     action = bool(model and ("GoPro" in model or "HERO" in model)) and not pano
+    lens = {} if pano else from_exif(exif.get("Exif.Photo.LensModel"), model, fov, w, h)
     kind = "pano" if pano else ("action" if action else "phone")
     assets = f.get("assets") or {}
     nxt = [lk for lk in f.get("links", []) if lk.get("rel") == "next" and "geometry" in lk]
@@ -128,7 +131,7 @@ def panoramax_record(f):
         "licence": "CC BY-SA 4.0" if "BY-SA" in str(p.get("license") or "CC-BY-SA-4.0") else p.get("license"),
         "author": ", ".join(pr.get("name", "") for pr in f.get("providers") or []) or p.get("geovisio:producer"),
         "sequence": f.get("collection"),
-        "next": nxt[0]["geometry"]["coordinates"] if nxt else None,
+        "next": nxt[0]["geometry"]["coordinates"] if nxt else None, **lens,
     }
 
 
@@ -227,6 +230,7 @@ def commons_record(page, pov=None, sdc_heading=None):
     w, h = ii.get("width"), ii.get("height")
     f35 = _ratio(md.get("FocalLengthIn35mmFilm"))
     fov = fov_from_f35(f35, w, h) if f35 and w and h else None
+    lens = from_exif(md.get("LensModel") or md.get("Lens"), md.get("Model"), fov, w, h)
     date = md.get("DateTimeOriginal") or em.get("DateTimeOriginal") or ""
     date = re.sub(r"^(\d{4}):(\d\d):(\d\d)[ T](\d\d:\d\d(:\d\d)?).*", r"\1-\2-\3T\4", str(date).strip())
     lic = em.get("LicenseShortName")
@@ -237,7 +241,7 @@ def commons_record(page, pov=None, sdc_heading=None):
         "kind": "commons", "width": w, "height": h, "time": date if re.match(r"\d{4}-\d\d-\d\dT", date) else None,
         "camera": md.get("Model"), "accuracy_m": None, "url": ii.get("thumburl") or ii.get("url"), "url_sd": None,
         "page": ii.get("descriptionurl") or f"https://commons.wikimedia.org/?curid={page['pageid']}",
-        "licence": lic, "author": author, "sequence": None, "next": None, "title": page.get("title"),
+        "licence": lic, "author": author, "sequence": None, "next": None, "title": page.get("title"), **lens,
     }
 
 
@@ -417,6 +421,7 @@ def select(records, bbox, spacing_m=20.0, pano_offsets=(0.0,), max_views=0, incl
                 "url_sd": r.get("url_sd") or "", "page": r.get("page") or "", "licence": r.get("licence") or "",
                 "author": r.get("author") or "", "camera": r.get("camera") or "", "sequence": r.get("sequence") or "",
                 "accuracy_m": r.get("accuracy_m") or "",
+                **{k: ("" if r.get(k) is None else r.get(k)) for k in LENS_FIELDS},
             })
     if max_views and len(kept) > max_views:
         step = len(kept) / max_views
@@ -453,7 +458,8 @@ def route_order(views):
 
 VIEW_FIELDS = ["id", "source", "src_id", "kind", "lat", "lon", "heading", "pitch", "roll", "hfov", "width", "height",
                "height_m", "projection", "src_heading", "utc", "local_time", "sun_alt", "url", "url_sd", "page",
-               "licence", "author", "camera", "sequence", "accuracy_m"]
+               "licence", "author", "camera", "sequence", "accuracy_m",
+               "camera_type", "focal", "k1", "k2"]     # the photo's lens (coupledcarla.lens; blank = pinhole)
 NUM = {"lat", "lon", "heading", "pitch", "roll", "hfov", "height_m", "src_heading"}
 
 

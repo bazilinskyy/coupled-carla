@@ -820,7 +820,7 @@ def cmd_random_pairs(args):
                   + ", ".join(f"{k} {v:.3f}" for k, v in res["mean"].items()), flush=True)
 
 
-def _street_part(p, args, fz, out, own_ok, perc, listed, align):
+def _street_part(p, args, fz, out, own_ok, perc, listed, align, lens=None):
     """realism_check compare on a folder of street renders (the street views, or a street-level set) and its parts
     of score.json: street (medians), street_mean, the index on the place's own scale and on the reference's, scale,
     map_score, differences. align: an earlier round's compare.csv for that folder (or None)."""
@@ -829,6 +829,8 @@ def _street_part(p, args, fz, out, own_ok, perc, listed, align):
         cmd = CHECK + ["compare", "--out", str(out), "--exclude", str(EXCLUDE)]
         if align is not None:
             cmd += ["--align-from", str(align)]
+        if lens is not None:
+            cmd += ["--lens", lens]
         if not args.perceptual:
             cmd.append("--no-perceptual")
         subprocess.run(cmd + (["--device", args.device] if args.device else []), check=False)
@@ -868,6 +870,102 @@ def _street_part(p, args, fz, out, own_ok, perc, listed, align):
     return score
 
 
+def score_lens(args, align):
+    """realism_check compare --lens for a round: --lens when given; else the rule of the --align-from round (an A/B
+    compares both rounds' photos the same way: a round scored before round 76 had none, "off"); else the default."""
+    import realism_check as RC
+    if getattr(args, "lens", None):
+        return str(args.lens)
+    if align is not None:
+        r = RC.round_lens(Path(align).parent)
+        return "off" if r is None else f"{r['max_hfov']:g}"
+    return RC.DEFAULT_LENS
+
+
+def mapillary_cache(photos):
+    """Mapillary graph records cached in a photo folder (its image search per box and per-image details), by id."""
+    recs = {}
+    d = Path(photos) / "mapillary"
+    for sub in ("search", "images"):
+        for f in sorted((d / sub).glob("*.json")) if (d / sub).exists() else []:
+            try:
+                data = json.loads(f.read_text())
+            except ValueError:
+                continue
+            for x in data if isinstance(data, list) else [data]:
+                if isinstance(x, dict) and "id" in x:
+                    recs[str(x["id"])] = x
+    return recs
+
+
+def fill_lens(views, photos, fetch=False, log=print):
+    """Puts the photo's camera model (coupledcarla.lens LENS_FIELDS) into view rows that lack it: Mapillary's from
+    the photo folder's cache, and with fetch from the graph API (cached there); other sources keep blank fields
+    (pinhole at their hfov). Returns how many rows got a model."""
+    from coupledcarla import lens as L
+    todo = [v for v in views if v.get("source") == "mapillary" and v.get("projection") == "pinhole"
+            and not str(v.get("focal") or "").strip()]
+    recs = mapillary_cache(photos) if todo else {}
+    missing = [v["src_id"] for v in todo if v["src_id"] not in recs or "camera_parameters" not in recs[v["src_id"]]]
+    if missing and fetch:
+        from coupledcarla.streetphotos import Mapillary
+        recs.update(Mapillary(photos, log=log).details(missing))
+    n = 0
+    for v in views:
+        for k in L.LENS_FIELDS:
+            v.setdefault(k, "")
+    for v in todo:
+        x = recs.get(v["src_id"])
+        if x and x.get("camera_parameters"):
+            v.update(L.from_mapillary(x))
+            n += 1
+    if len(todo) > n:
+        log(f"{len(todo) - n} Mapillary photos without camera parameters in {photos} (--fetch asks the graph API)")
+    return n
+
+
+def cmd_lens(args):
+    """The photos' camera models in views.csv (frozen sets, or a round's copies), and how each photo is compared
+    under --lens: which views lens.compare_view undistorts or crops, and how far their borders were off."""
+    import realism_check as RC
+    from coupledcarla import lens as L
+    cfg = load(args.pilot)
+    rule = L.rule(args.lens)
+    rows = []
+    for p in places(cfg, args.places):
+        base = Path(args.root) / ("frozen" if not args.round else f"rounds/{args.round}") / p["name"]
+        for d in [base] + [base / t for t in args.sets.split(",") if t and (base / t / "views.csv").exists()]:
+            vp = d / "views.csv"
+            if not vp.exists():
+                continue
+            views = R.read_views(vp)
+            n = fill_lens(views, RC.photos_dir(d), args.fetch)
+            for v in views:
+                cv = L.compare_view(v, rule)
+                if cv is v:
+                    continue
+                rows.append({"place": p["name"], "set": d.name if d != base else "", "id": v["id"],
+                             "camera": v.get("camera", ""), "camera_type": v.get("camera_type", ""),
+                             "hfov": v["hfov"], "border_shift_px": round(L.border_shift(v), 1),
+                             "compared": f"{cv['width']}x{cv['height']}", "compared_hfov": cv["hfov"]})
+            print(f"{p['name']}{'/' + d.name if d != base else ''}: {len(views)} views, {n} lens models filled, "
+                  f"{sum(r['place'] == p['name'] for r in rows)} compared otherwise under lens {L.rule_text(rule)}",
+                  flush=True)
+            if args.write and n:
+                bak = vp.with_name("views.csv.before-lens")
+                if not bak.exists():
+                    shutil.copy(vp, bak)
+                R.write_views(vp, views)
+    for r in rows:
+        print("  " + "  ".join(f"{k}={v}" for k, v in r.items()), flush=True)
+    if args.csv:
+        Path(args.csv).parent.mkdir(parents=True, exist_ok=True)
+        with open(args.csv, "w", newline="") as f:
+            wr = csv.DictWriter(f, list(rows[0]) if rows else ["place"])
+            wr.writeheader()
+            wr.writerows(rows)
+
+
 def cmd_score(args):
     import realism_check as RC
     cfg = load(args.pilot)
@@ -902,8 +1000,9 @@ def cmd_score(args):
             if not align.exists():
                 print(f"{p['name']}: no {align}: alignment searched as usual", flush=True)
                 align = None
-        score = {"place": p["name"], "role": p["role"], "round": args.round}
-        score.update(_street_part(p, args, fz, out, own_ok, perc, listed, align))
+        lens = score_lens(args, align)
+        score = {"place": p["name"], "role": p["role"], "round": args.round, "lens": lens}
+        score.update(_street_part(p, args, fz, out, own_ok, perc, listed, align, lens))
         score["top"] = _top_scores(p, fz, out, perc)
         for sub in args.top_sets.split(",")[1:]:        # further sets: top-down (top150) or street-level (street)
             if not (out / sub).exists():
@@ -916,7 +1015,7 @@ def cmd_score(args):
                 al = None
                 if align is not None and (align.parent / sub / "compare.csv").exists():
                     al = align.parent / sub / "compare.csv"
-                score[sub] = _street_part(p, args, fz, out / sub, own_ok, perc, listed, al)
+                score[sub] = _street_part(p, args, fz, out / sub, own_ok, perc, listed, al, lens)
                 si = score[sub].get("street_index", {})
                 print(f"{p['name']}: {sub} (street level): index {si.get('spot_score')} over "
                       f"{score[sub].get('street', {}).get('n')} views", flush=True)
@@ -1067,7 +1166,8 @@ def objects_rows(out, views, cmp_rows, detect, segment, photo_cache, old=None):
         if vid in old:
             rows.append(old[vid])
             continue
-        w, h = int(v["width"]), int(v["height"])
+        cv = RC.compared(v, out)        # the spot is at the size the photo was compared at
+        w, h = int(cv["width"]), int(cv["height"])
         photo, render = RC._spot_pair(sp, w, h)
         key = f"{vid}|{_f(c.get('heading_error')) or 0:.2f}|{_f(c.get('pitch_error')) or 0:.2f}"
         row = {"id": vid}
@@ -1178,11 +1278,14 @@ def changed_views(da, db, ids, views):
     """The views whose aligned render (spots/<id>.jpg's render panel) differs between two rounds: more than
     CHANGED_SHARE of the pixels by more than CHANGED_LEVEL grey levels."""
     from PIL import Image
+
+    import realism_check as RC
     out = []
     for i in ids:
         pa, pb, v = da / "spots" / f"{i}.jpg", db / "spots" / f"{i}.jpg", views.get(i)
         if v is None or not pa.exists() or not pb.exists():
             continue
+        v = RC.compared(v, da)          # the spots are at the size the photo was compared at
         w, h = int(v["width"]), int(v["height"])
         ga = np.asarray(Image.open(pa).convert("L"), np.int16)[:h, w + 4:2 * w + 4]
         gb = np.asarray(Image.open(pb).convert("L"), np.int16)[:h, w + 4:2 * w + 4]
@@ -1228,6 +1331,11 @@ def cmd_compare(args):
         b = _rows(_set_dir(args, args.b, p["name"]) / "compare.csv")
         if a is None or b is None:
             continue
+        la, lb = (RC.round_lens(_set_dir(args, x, p["name"])) for x in (args.a, args.b))
+        if la != lb:
+            print(f"WARNING {p['name']}: {args.a} compared its photos with lens {RC.L.rule_text(la)}, {args.b} with "
+                  f"{RC.L.rule_text(lb)}: the views lens.compare_view changes are not comparable (score {args.b} "
+                  f"--align-from {args.a}, or both with the same --lens)", flush=True)
         r = compare_rounds(a, b, listed, _scale(_set_dir(args, args.b, p["name"])),
                            getattr(args, "same_scene", False))
         res[p["name"]] = r
@@ -1416,6 +1524,9 @@ def main():
     p.add_argument("--align-csv", default="compare.csv",
                    help="the --align-from round's file with the alignment: compare.csv (its own search) or "
                         "pose_align.csv (tools/realism_pose.py refine: the refined turn)")
+    p.add_argument("--lens", default=None,
+                   help="realism_check compare --lens: 'on', a max hfov (deg) or 'off'; default: the --align-from "
+                        "round's (off for rounds scored before round 76), else realism_check's default (on)")
     p.add_argument("--model", default="nvidia/segformer-b2-finetuned-cityscapes-1024-1024",
                    help="segmentation of the photos for the random photo pairs (cached with the photos)")
     p.add_argument("--no-random-pairs", dest="random_pairs", action="store_false",
@@ -1443,6 +1554,15 @@ def main():
                                        "image): <round>/<place>/defects.csv (coupledcarla/renderdefects.py)")
     p.add_argument("round")
     p.add_argument("--places", default=None)
+    p = sub.add_parser("lens", help="the photos' camera models (Mapillary k1/k2, fisheye) into views.csv, and the "
+                                     "views compare --lens undistorts or crops (coupledcarla/lens.py)")
+    p.add_argument("--round", default=None, help="a round's views.csv copies instead of the frozen sets")
+    p.add_argument("--places", default=None)
+    p.add_argument("--sets", default="street", help="further view sets of each place (comma separated)")
+    p.add_argument("--lens", default="on", help="the rule to report: 'on', a max hfov (deg) or 'off'")
+    p.add_argument("--fetch", action="store_true", help="ask Mapillary's graph API for parameters not cached")
+    p.add_argument("--write", action="store_true", help="write the models into views.csv (views.csv.before-lens kept)")
+    p.add_argument("--csv", default=None, help="also write the list of changed views here")
     p = sub.add_parser("table")
     p.add_argument("rounds", nargs="+")
     p = sub.add_parser("objects", help="street objects (people, cars, trees, poles, ...) per view, render against "
@@ -1462,7 +1582,7 @@ def main():
     args.extra = getattr(args, "render_args", "").split()
     {"freeze": cmd_freeze, "freeze-top": cmd_freeze_top, "freeze-street": cmd_freeze_street, "render": cmd_render,
      "score": cmd_score, "random-pairs": cmd_random_pairs, "compare": cmd_compare, "table": cmd_table,
-     "objects": cmd_objects, "defects": cmd_defects}[args.cmd](args)
+     "objects": cmd_objects, "defects": cmd_defects, "lens": cmd_lens}[args.cmd](args)
 
 
 if __name__ == "__main__":

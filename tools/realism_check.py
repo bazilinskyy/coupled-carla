@@ -39,6 +39,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from coupledcarla import lens as L  # noqa: E402
 from coupledcarla import realism as R  # noqa: E402
 
 
@@ -77,6 +78,7 @@ def _download(url, tries=3):
 
 
 PANO_W = 4096     # panoramas are kept at this width (768 px per 90 deg view needs 3072)
+DEFAULT_LENS = "on"     # compare: undistort distorted photos, crop wider ones to lens.MAX_HFOV (round 76)
 
 
 def photos_dir(out):
@@ -407,7 +409,8 @@ def cmd_render(args):
                 people = None
         wide = {}
         for v in todo:
-            wide[v["id"]] = R.wide_size(v["width"], v["height"], v["hfov"], args.yaw_margin, args.pitch_margin)
+            cv = L.compare_view(v, L.rule(args.lens))     # --lens: the frame the compared photo needs
+            wide[v["id"]] = R.wide_size(cv["width"], cv["height"], cv["hfov"], args.yaw_margin, args.pitch_margin)
         sizes = sorted({(w, h, round(f, 2)) for w, h, f in wide.values()})
         # views grouped by camera size, and one camera pair alive at a time: every camera streams a frame each
         # tick, and cameras kept for other sizes filled their queues until WSL ran out of memory (47 GB, the
@@ -716,12 +719,43 @@ def view_metrics(v, real, wide_rgb, wide_lab, wide_hfov, gt_wide=None, yaw_range
 
 
 def real_spec(v, out, labels, sd=False):
-    """The real side of a view for view_metrics (fetched and labelled as needed)."""
+    """The real side of a view for view_metrics (fetched and labelled as needed). v may be a compared view
+    (lens.compare_view): the photo is then undistorted and cropped to it, and labelled as such (its own label file)."""
     if v["projection"] == "equirect":
         pl, prgb = labels.pano(v["src_id"], pano_image(v, out, sd))
         return ("pano", prgb, pl, float(v["src_heading"]) - float(v["heading"]))     # labels at 2048 x 1024
+    if "photo_width" in v:
+        rgb = L.rectify(_load(real_image(photo_view(v), out, sd)), v)
+        return ("photo", rgb, labels(f"real_{v['id']}_{v['lens_tag']}", rgb))
     rgb = _load(real_image(v, out, sd))
     return ("photo", rgb, labels(f"real_{v['id']}", rgb))
+
+
+def photo_view(v):
+    """The views.csv row a compared view (lens.compare_view) came from."""
+    if "photo_width" not in v:
+        return v
+    out = dict(v, width=int(v["photo_width"]), height=int(v["photo_height"]), hfov=float(v["photo_hfov"]))
+    for k in ("photo_width", "photo_height", "photo_hfov", "lens_tag"):
+        out.pop(k, None)
+    return out
+
+
+def round_lens(out):
+    """The lens rule a compared run used (summary.json "lens"; runs from before it: off)."""
+    p = Path(out) / "summary.json"
+    if not p.exists():
+        return None
+    try:
+        return L.rule(json.loads(p.read_text()).get("lens"))
+    except (ValueError, TypeError):
+        return None
+
+
+def compared(v, out=None, lens_rule=None):
+    """A views.csv row as its run compared it: lens.compare_view under lens_rule, or under the rule the compared run
+    in `out` used (its spots/ are at that size)."""
+    return L.compare_view(v, round_lens(out) if lens_rule is None and out is not None else lens_rule)
 
 
 def _font(size):
@@ -864,6 +898,10 @@ def cmd_compare(args):
     fixed = read_alignment(args.align_from)
     if args.align_from:
         print(f"alignment of {len(fixed)} views taken from {args.align_from}", flush=True)
+    lens = L.rule(args.lens)
+    views = {k: L.compare_view(v, lens) for k, v in views.items()}
+    nl = sum("photo_width" in v for v in views.values())
+    print(f"lens: {L.rule_text(lens)}; {nl} photos undistorted or cropped", flush=True)
     rows, sheet_rows = [], []
     t0 = time.time()
     for k, (vid, rr) in enumerate(renders.items()):
@@ -892,7 +930,8 @@ def cmd_compare(args):
                 m["differences"] = "camera in or against a building (photo position off?)" + (
                     "; " + m["differences"] if m["differences"] else "")
         rows.append({"id": vid, "source": v["source"], "kind": v["kind"], "lat": v["lat"], "lon": v["lon"],
-                     "heading": v["heading"], "local_time": v["local_time"], **m})
+                     "heading": v["heading"], "local_time": v["local_time"], "cmp_width": v["width"],
+                     "cmp_height": v["height"], "cmp_hfov": v["hfov"], "lens": v.get("lens_tag", ""), **m})
         imgs = [real_rgb, arg, R.colourise(rg), R.colourise(ag)]
         cap = _caption(vid, v["source"] + " " + v["local_time"], m)
         sheet_rows.append({"imgs": imgs, "caption": cap})
@@ -906,7 +945,7 @@ def cmd_compare(args):
             "ignored": "person, rider, motorcycle, bicycle (both images)", "map": SP.map_score(kept),
             "perceptual_model": args.dino_model if args.perceptual else None,
             "excluded": {r["id"]: r["excluded"] for r in rows if r.get("excluded")},
-            "aligned_from": args.align_from or None,
+            "aligned_from": args.align_from or None, "lens": lens,
             "worst": [{"id": r["id"], "spot_score": round(r["spot_score"], 3), "differences": r["differences"]}
                       for r in sorted(kept, key=lambda r: _num(r["spot_score"]))[:20]]}
     pairs = out / "pairs_summary.json"
@@ -1048,7 +1087,8 @@ def cmd_pairs(args):
     set_photos_dir(out, mdir, getattr(args, "photos", None))
     recs = R.fetch(mdir, bbox, sources=("panoramax", "kartaview"), refresh=False)
     views = R.read_views(out / "views.csv")
-    pairs = make_pairs(views, R.daytime(recs), args.max_pairs)
+    pairs = [(L.compare_view(v, L.rule(args.lens)), r, kind) for v, r, kind in
+             make_pairs(views, R.daytime(recs), args.max_pairs)]
     print(f"{len(pairs)} pairs: " + ", ".join(f"{k} {sum(p[2] == k for p in pairs)}"
                                              for k in ("same", "neighbour", "random")), flush=True)
     labels = Labels(out, args.model, args.device)
@@ -1208,7 +1248,7 @@ def cmd_critique(args):
                 args.backend == "auto" and get_secret("anthropic_api_key")[0]) else {"effort": args.effort}
             critic = SP.make_critic(args.backend, args.vlm, **kw)
             print(f"critic: {critic.name} {getattr(critic, 'model_id', getattr(critic, 'model', ''))}", flush=True)
-        v = views[r["id"]]
+        v = compared(views[r["id"]], out)
         photo, render = _spot_pair(out / "spots" / f"{r['id']}.jpg", int(v["width"]), int(v["height"]))
         try:
             diffs, raw = critic(photo, render)
@@ -1408,6 +1448,9 @@ def main():
     p.add_argument("--cloud-scale", type=float, default=None,
                    help="CARLA cloudiness per % of real cloud cover (default simulation.cloud_scale)")
     p.add_argument("--again", action="store_true", help="render views that already have a render")
+    p.add_argument("--lens", default="off",
+                   help="'on' or a max hfov (deg): size each wide render for the photo as compared (undistorted, "
+                        "cropped: coupledcarla/lens.py); default off (the views.csv hfov, as before)")
     p.add_argument("--season", default="leaf", choices=["leaf", "photo"],
                    help="trees in leaf (default), or each view's leaf state on its photo's date (season.py)")
     p = sub.add_parser("compare", parents=[common, seg])
@@ -1417,9 +1460,15 @@ def main():
     p.add_argument("--align-from", default=None,
                    help="an earlier round's compare.csv: each view keeps that round's alignment (no search), so an "
                         "A/B difference cannot come from a re-picked alignment")
+    p.add_argument("--lens", default=DEFAULT_LENS,
+                   help="photos with lens distortion (views.csv camera_type/focal/k1/k2) are undistorted to a pinhole "
+                        "view and every pinhole photo is cropped to at most this wide and high: 'on' (= "
+                        f"{L.MAX_HFOV:g} deg), a max hfov in deg, or 'off' (each photo as its row says, as before "
+                        f"round 76); default {DEFAULT_LENS}")
     p = sub.add_parser("pairs", parents=[common, seg])
     p.add_argument("experiment")
     p.add_argument("--max-pairs", type=int, default=60)
+    p.add_argument("--lens", default=DEFAULT_LENS, help="as compare --lens")
     p = sub.add_parser("sources", parents=[common], help="street photos per source in the map's box")
     p.add_argument("experiment")
     p.add_argument("--sources", default="panoramax,kartaview,commons,mapillary")

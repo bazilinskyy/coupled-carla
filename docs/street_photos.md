@@ -106,6 +106,12 @@ Outputs in `--out`:
 
 ## What the scores mean
 
+Before anything is measured, each photo is put in the render's projection (`--lens`, default on;
+`coupledcarla/lens.py`): a photo with lens distortion (Mapillary's camera model in views.csv: `camera_type`,
+`focal`, `k1`, `k2`) is undistorted to a pinhole camera with its own focal length and cropped to what it covers,
+and any photo wider or taller than 100 degrees is cropped to 100. The render is cut at the same size. compare.csv's
+`cmp_width`, `cmp_height`, `cmp_hfov` and `lens` say what was compared.
+
 All scores compare the photo and the render after the alignment search.
 
 | Score | Meaning |

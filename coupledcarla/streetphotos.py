@@ -364,7 +364,7 @@ class Mapillary:
                             {"Authorization": f"OAuth {self.token}"}, what="Mapillary image search").json()
         return next((x.get("thumb_2048_url") for x in res.get("data", []) if str(x.get("id")) == str(image_id)), None)
 
-    def images(self, bbox, spacing_m=8.0, tile_deg=0.002):
+    def images(self, bbox, spacing_m=8.0, tile_deg=0.002, fisheye=False):
         """Image records (realism.py's record format) in bbox from the graph API's search over tiles of tile_deg,
         thinned to one per spacing_m along each sequence. Images whose files Mapillary withholds (no thumbnail URL:
         all of Ukraine in 2026) and images without a heading are left out and counted."""
@@ -377,7 +377,7 @@ class Mapillary:
                 for x in self.search(b):
                     raw[str(x["id"])] = x
         withheld = sum(1 for x in raw.values() if not x.get("thumb_2048_url"))
-        recs = [mapillary_record(x) for x in raw.values() if x.get("thumb_2048_url")]
+        recs = [mapillary_record(x, fisheye) for x in raw.values() if x.get("thumb_2048_url")]
         no_head = sum(1 for r in recs if r is None)
         recs = [r for r in recs if r and s <= r["lat"] <= n and w <= r["lon"] <= e]
         kept, last = [], {}
@@ -423,21 +423,30 @@ def _metres(lat1, lon1, lat2, lon2):
 
 
 def mapillary_fov(camera_type, params, width, height):
-    """Horizontal field of view (deg) of a Mapillary perspective camera: camera_parameters[0] is the focal length
-    as a fraction of the larger image side. None when unknown; 360 for spherical images."""
+    """Horizontal field of view (deg) of a Mapillary camera: camera_parameters[0] is the focal length as a fraction
+    of the larger image side. A perspective camera's as if pinhole (its k1/k2 kept apart: coupledcarla.lens); a
+    fisheye's the true one (OpenSfM's fisheye model). None when unknown; 360 for spherical images."""
     if camera_type in ("spherical", "equirectangular"):
         return 360.0
     if not params or not width or not height or not params[0]:
         return None
     f = float(params[0]) * max(width, height)
+    if camera_type == "fisheye":
+        from .lens import fold_radius, undistort_radius
+        k1, k2 = (float(params[1]), float(params[2])) if len(params) >= 3 else (0.0, 0.0)
+        r = undistort_radius(width / (2.0 * f), "fisheye", k1, k2) or fold_radius("fisheye", k1, k2)
+        return min(359.0, 2.0 * math.degrees(math.atan(r)))
     return math.degrees(2.0 * math.atan(width / (2.0 * f)))
 
 
-def mapillary_record(x):
-    """A graph API image -> realism.py record, or None (fisheye cameras and images without a heading)."""
+def mapillary_record(x, fisheye=False):
+    """A graph API image -> realism.py record, or None (images without a heading; fisheye cameras unless fisheye:
+    then kind "action", which realism.select leaves out unless asked). The camera model (camera_type, focal, k1,
+    k2: coupledcarla.lens) goes with the record, so a distorted photo can be undistorted before it is compared."""
+    from .lens import from_mapillary
     ctype = x.get("camera_type") or ("spherical" if x.get("is_pano") else "perspective")
-    if ctype not in ("perspective", "spherical", "equirectangular"):
-        return None        # fisheye (action cams on helmets and handlebars): no pinhole model
+    if ctype not in ("perspective", "spherical", "equirectangular") and not (fisheye and ctype == "fisheye"):
+        return None        # fisheye (action cams on helmets and handlebars)
     # exactly 0 means not computed / not recorded (GoPro Fusion panoramas in Chernihiv): no heading
     head = x.get("computed_compass_angle") or x.get("compass_angle") or None
     geom = x.get("computed_geometry") or x.get("geometry")
@@ -445,20 +454,23 @@ def mapillary_record(x):
         return None
     lon, lat = geom["coordinates"][:2]
     w, h = x.get("width"), x.get("height")
-    pano = ctype != "perspective"
+    pano = ctype in ("spherical", "equirectangular")
     fov = mapillary_fov(ctype, x.get("camera_parameters"), w, h)
     t = x.get("captured_at")
     when = datetime.fromtimestamp(t / 1000.0, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if t else None
     creator = (x.get("creator") or {}).get("username")
+    lens = from_mapillary(dict(x, camera_type=ctype))
     return {
         "source": "mapillary", "src_id": str(x["id"]), "lat": float(lat), "lon": float(lon),
         "heading": float(head) % 360.0, "pitch": 0.0, "roll": 0.0, "fov": fov,
-        "projection": "equirect" if pano else "pinhole", "kind": "mly_pano" if pano else "mapillary",
+        "projection": "equirect" if pano else "pinhole",
+        "kind": "mly_pano" if pano else ("action" if ctype == "fisheye" else "mapillary"),
         "width": w, "height": h, "time": when,
         "camera": " ".join(v for v in (x.get("make"), x.get("model")) if v) or None,
         "accuracy_m": None, "url": x.get("thumb_2048_url"), "url_sd": None,
         "page": f"https://www.mapillary.com/app/?pKey={x['id']}", "licence": "CC BY-SA 4.0",
         "author": creator, "sequence": str(x.get("sequence") or ""), "next": None,
+        **({} if pano else lens),
     }
 
 

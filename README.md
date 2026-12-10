@@ -1226,6 +1226,27 @@ cast at render time) and `wide_fov` (render wider than 130 degrees, information 
 out views with a blocking flag in either round. The render also waits for the semantic camera's first labels, and its
 moving cars stay on the camera's own level (no cars on a deck over it). On CARLA 1.0 the scenery spawns a stand-in for
 meshes that render broken (`scenery.BROKEN_10`: the sugar maple SM_Acer01_B's crown of shards).
+**Photo lenses (`coupledcarla/lens.py`).** The renders are pinhole images, but many street photos are not: action
+cameras, dash cameras and some phones record with barrel distortion, and ultra-wide phone photos reach 120 degrees.
+Compared as they were, a distorted photo's outer third sat up to 45 % of its radius away from where the render put
+the same ray, and a 120-degree view spent half of its pixels (in photo and render alike) on the few degrees next to
+the camera, where the render's edge is stretched 4x and a tree 3 m away fills the frame. Mapillary gives each
+image's camera model from its structure-from-motion (`camera_type` perspective / fisheye / spherical, focal length,
+k1, k2, OpenSfM's models); views.csv keeps it in four columns (`camera_type`, `focal`, `k1`, `k2`; blank: a
+pinhole photo at its `hfov`, as for older files and for Panoramax/KartaView/Commons, whose EXIF gives the focal length
+only; a lens or camera named fisheye there is taken as an equidistant fisheye). `realism_check.py compare --lens`
+(default `on`) compares each photo in one projection: a photo whose border lies more than 2 % of its width from
+where a pinhole camera would put it is undistorted to a pinhole camera with its own focal length, cropped to the
+largest centred rectangle it covers, and every pinhole photo is cropped to at most `lens.MAX_HFOV` (100 degrees)
+wide and high (`--lens 90` another maximum, `--lens off` the old way). The render is cut at the same focal length,
+so no new render is needed; other photos keep their row and their numbers. compare.csv says per view what was
+compared (`cmp_width`, `cmp_height`, `cmp_hfov`, `lens`) and summary.json the rule; `realism_score.py score
+--align-from A` takes A's rule (rounds scored before this: `off`), so an A/B compares both rounds' photos the same
+way, and `compare` warns when two rounds differ. `realism_score.py lens [--round R] [--write] [--fetch]` fills the
+camera models into older views.csv from the photo folder's Mapillary cache (or the graph API) and lists the views
+the rule changes. `realism_check.py render --lens on` sizes the wide renders for the compared photo instead of the
+row's hfov (a narrower render for a wide photo; leave it off while A/B rounds are compared with older baselines).
+
 **Street-level views (`realism_score.py freeze-street`).** The frozen views are framed on the photos, and most photos
 are dashcams and car-roof panoramas in the middle of the road looking along it. Facades stand 15-40 m away at the
 sides, and parked cars and props are a few pixels. Round 73's parking, Japanese props and facade detail therefore

@@ -157,7 +157,7 @@ def build_items(a, b, places, root, excluded_fn, only_changed=True, max_per_plac
                            "unchanged": (len(both) - len(changed)) if changed is not None else 0,
                            "without_photo": len(twin)}
         for i, a_left in zip(ids, sides(len(ids), seed + len(items))):
-            v = views[i]
+            v = views[i] if i in twin_img else RC.compared(views[i], da)    # spots: the photo's compared size
             w, h = int(v["width"]), int(v["height"])
             names = {k: f"{place}_{view_set + '_' if view_set else ''}{i}_{k}.jpg" for k in ("p", "a", "b")}
             if i in twin_img:
