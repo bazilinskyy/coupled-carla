@@ -1147,6 +1147,35 @@ A person CARLA refuses to spawn (a parked car or a tree in the way) is left out,
 `renders.csv` records each view's walkers, cyclists and expected numbers. Off by default until an A/B round shows
 it helps; the top-down tiles never get people. Squares away from any road get no walkers, as in a trial.
 
+*How many, where and who, fitted on the photos (round 76).* Round 73's people (r73p) were off in both directions
+and looked cloned: on TU/e the objects score found 0.6 people and 0.5 cyclists per view in the renders against 0.5
+and 0.2 in the photos, in Eindhoven's centre, Salamanca and Shibuya 3-7 times fewer people than the photos; three of
+the four white men's outfits of CARLA 1.0 (0045, 0047, 0048) and the omafiets rider (walker 0048's red jacket, 4 of
+6 bikes) are red, and walkers stood evenly spread on the kerb samples' 2.5 m grid, many behind buildings. Now:
+- *how many*: only the kerb and lanes the camera sees past the map's buildings count (`stillpeople.visible`: of
+  r73p's kerb in the field of view 28 % was hidden in Eindhoven's centre, 30 % in Salamanca, 49 % in Shibuya), times
+  a factor from `coupledcarla/data/people_calibration.json` (`peoplecal.py`): photo people over render people, as the
+  objects score's detector counts them, boxes at least 4 % of the image high (it misses far CARLA walkers more than
+  far real people), shrunk towards its prior by 5 people. A view inside a place with photos takes that place's
+  factor (the twin and any generated map of the same streets), any other view its place type's (`landuse.py`),
+  else the global one. Fitted on r73p (231 views): walkers TU/e x0.55, Eindhoven x2.3, Salamanca x4.8,
+  Shibuya x4.2; cyclists x0.46-1.3; by type campus x0.60, arterial x1.7, station x2.8, shopping x2.2, pedestrian
+  zone x3.6. Refit after a round with people: `python tools/people_calibrate.py --root ~/cc-tuner10/logs/pilot
+  --rounds r76p --maps <maps>` (`renders.csv` now records each view's `people_factor`, `bike_factor`,
+  `place_type`, `kerb_visible`, `outfit_repeats`). `--people-calibration off` renders round 73's numbers.
+- *where*: walking units gather in clusters (about 3 units each, centres drawn by attraction and 1 + 4 x nearness to
+  OSM building entrances, crosswalks and stops, units within about 5 m of their centre), off the samples' grid;
+  `--people-rows` restores round 73's spread.
+- *who*: each view is dressed as a whole (`walkerlooks.Looks.dress_view`): no outfit twice while the drawn group has
+  one the view does not show, then the least shown ones far from their copies; within 15 m of a copy another
+  group's walker stands in (for at most 20 % of the view's walkers); a body, a colour or the presentation the view
+  already has more of weigh less, and the outfit's warmth follows the season of the view (`walker_looks.csv`
+  `colour`, `warmth`). Bikes are drawn alike (each brings its rider), none twice in a view, and their riders count
+  as people of the view. `--walker-hold none` also spawns the imported walkers 0100-0111 (fixed on win5090's editor
+  content since 2026-11-29; held by default), which Shibuya's crowds need (5 East Asian stock outfits).
+- `tools/people_plan_check.py --round r73p` plans every view of a round without a server, the round-73 way against
+  the current one (numbers, visible kerb, outfit repeats, colours, women, Clark-Evans spacing).
+
 **Street objects (`realism_score.py objects`).** The index compares layouts, DINOv2 features and edges, and leaves
 people and two-wheelers out of both images; a tree, a lamp post or a parked car is a few per cent of the pixels at
 most. In round 73, street trees and poles (Shibuya), kerb parking and people all moved it by less than 0.005.

@@ -387,3 +387,141 @@ def test_avoiding_neighbours_does_not_hand_the_crowd_to_also_walkers():
         picks.append(b)
     groups = Counter(lk.group_of(b) for b in picks)
     assert groups["east_asian"] == 600
+
+
+# --- one view dressed as a whole (round 76, crowd76) -------------------------------------------------------------
+
+def _stock_1_0(hold=True):
+    rows = [r for r in wl.catalogue() if r["carla"] in ("1.0", "cc")]
+    walkers = [{"id": r["blueprint"], "age": r["carla_age"], "gender": r["carla_gender"],
+                "wheelchair": r["wheelchair"] == "true"} for r in rows]
+    entries = wl.entries_for(walkers)[0]
+    return [e for e in entries if not (hold and wl.is_held(e["id"], set(wl.holds_from_file())))]
+
+
+def test_1_0_catalogue_has_colour_and_warmth():
+    rows = [r for r in wl.catalogue() if r["carla"] == "1.0"]
+    assert rows and all(r.get("colour") and r.get("warmth") in ("light", "mid", "warm") for r in rows)
+    # round 73's "same red jacket": the bright red of 0043 and 0048 (the omafiets rider's), the maroon of 0045, 0047
+    red = {r["blueprint"][-4:] for r in rows if r["colour"] == "red"}
+    assert red == {"0043", "0048"}
+    assert {"0045", "0047"} <= {r["blueprint"][-4:] for r in rows if r["colour"] == "maroon"}
+
+
+def test_season_by_month_and_hemisphere():
+    assert wl.season("2024-12-11 10:00", 51.4) == "winter"
+    assert wl.season("2024-07-01 10:00", 51.4) == "summer"
+    assert wl.season("2024-07-01 10:00", -34.6) == "winter"
+    assert wl.season("2024-04-01 10:00", 51.4) == "spring" and wl.season("2024-10-01", 51.4) == "autumn"
+    assert wl.season("2024-01-15 10:00", -1.95) == "summer"         # Kigali: no winter clothes
+    assert wl.season("", 51.4) is None and wl.season("n/a", 51.4) is None
+
+
+def _old_view(lk, n, rng):
+    return [lk.pick(rng=rng) for _ in range(n)]
+
+
+def _repeats(ids):
+    c = Counter(b for b in ids if b)
+    return sum(k - 1 for k in c.values() if k > 1)
+
+
+def test_no_outfit_twice_in_a_view_while_the_pool_has_another():
+    ents = _stock_1_0()
+    st = wl.street("eindhoven")
+    old = new = 0
+    for k in range(300):
+        lk = wl.Looks(ents, st, seed=k)
+        old += _repeats(_old_view(lk, 8, random.Random(k)))
+        ids = [b for u in lk.dress_view([[None]] * 8, random.Random(k)) for b in u]
+        assert len(ids) == 8 and all(ids)
+        new += _repeats(ids)
+    assert old / 300 > 1.0            # round 73: each walker on its own, 9 white outfits for 70 % of the walkers
+    assert new / 300 < 0.15           # a repeat only where a small group's pool runs out
+
+
+def test_a_view_bigger_than_the_pool_repeats_far_from_the_copies():
+    ents = [e for e in _stock_1_0() if e["group"] == "white" and not e["child"]]
+    st = {"mix": {g: 1.0 if g == "white" else 0.0 for g in wl.GROUPS}, "residents": None, "visitors": None,
+          "visitor_share": 0.0}
+    st["residents"] = st["mix"]
+    lk = wl.Looks(ents, st, seed=1)
+    view = wl.InView()
+    xy = [(i * 40.0, 0.0) for i in range(len(ents))] + [(0.5, 0.0)]
+    ids = [b for u in lk.dress_view([[p] for p in xy], random.Random(3), view=view) for b in u]
+    assert _repeats(ids[:len(ents)]) == 0 and _repeats(ids) == 1
+    # the 10th walker stands next to the first one: its outfit is not the first one's
+    assert ids[-1] != ids[0]
+
+
+def test_a_close_clone_gives_way_to_another_groups_walker_within_the_cap():
+    ents = _stock_1_0()
+    st = wl.street("eindhoven")
+    close = 0
+    groups = Counter()
+    for k in range(200):
+        lk = wl.Looks(ents, st, seed=k)
+        view = wl.InView()
+        ids = [b for u in lk.dress_view([[(i * 1.0, 0.0)] for i in range(14)], random.Random(k), view=view) for b in u]
+        c = Counter(ids)
+        close += sum(n - 1 for n in c.values() if n > 1)
+        assert view.stand_ins <= wl.STAND_IN_MAX * 14 + 1e-9
+        groups.update(lk.group_of(b) for b in ids)
+    white = groups["white"] / sum(groups.values())
+    assert 0.5 < white < 0.75                 # the place's mix still shows (target 70 %)
+
+
+def test_bike_riders_count_as_people_of_the_view():
+    ents = _stock_1_0()
+    st = wl.street("eindhoven")
+    rider = next(e for e in ents if e["id"] == "walker.pedestrian.0048")
+    for k in range(100):
+        lk = wl.Looks(ents, st, seed=k)
+        view = wl.InView()
+        view.add(rider)
+        ids = [b for u in lk.dress_view([[None]] * 5, random.Random(k), view=view) for b in u]
+        assert "walker.pedestrian.0048" not in ids
+
+
+def test_colours_bodies_and_presentations_spread_in_a_view():
+    ents = _stock_1_0()
+    st = wl.street("eindhoven")
+    two_red_old = two_red_new = women = n = 0
+    colour = {e["id"]: e["colour"] for e in ents}
+    pres = {e["id"]: e["presentation"] for e in ents}
+    for k in range(300):
+        lk = wl.Looks(ents, st, seed=k)
+        o = _old_view(lk, 6, random.Random(k))
+        w = [b for u in wl.Looks(ents, st, seed=k).dress_view([[None]] * 6, random.Random(k)) for b in u]
+        two_red_old += sum(colour[b] == "red" for b in o) >= 2
+        two_red_new += sum(colour[b] == "red" for b in w) >= 2
+        women += sum(pres[b] == "female" for b in w)
+        n += 6
+    assert two_red_new < 0.7 * two_red_old          # two bright red jackets in one view of six
+    assert 0.4 < women / n < 0.6
+
+
+def test_warmth_follows_the_season():
+    ents = _stock_1_0()
+    st = wl.street("eindhoven")
+    warmth = {e["id"]: e["warmth"] for e in ents}
+
+    def light_share(season_name):
+        got = []
+        for k in range(300):
+            lk = wl.Looks(ents, st, seed=k)
+            got += [b for u in lk.dress_view([[None]] * 4, random.Random(k), season_name) for b in u]
+        return sum(warmth[b] == "light" for b in got) / len(got)
+    assert light_share("winter") < 0.6 * light_share("summer")
+
+
+def test_view_weights_keep_to_unshown_outfits():
+    ents = [e for e in _stock_1_0() if e["group"] == "white" and not e["child"]]
+    view = wl.InView()
+    view.add(ents[0])
+    ws = wl.view_weights([(e, 1.0) for e in ents], view)
+    assert ents[0]["id"] not in {e["id"] for e, _ in ws} and len(ws) == len(ents) - 1
+    same_body = [w for e, w in ws if e["mesh"] == ents[0]["mesh"]]
+    other = [w for e, w in ws if e["mesh"] != ents[0]["mesh"] and e["colour"] != ents[0]["colour"]
+             and e["presentation"] != ents[0]["presentation"]]
+    assert same_body and other and max(same_body) < min(other)

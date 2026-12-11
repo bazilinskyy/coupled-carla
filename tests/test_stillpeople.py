@@ -352,7 +352,7 @@ def _people(monkeypatch, refuse=(), rates=None, sites=None):
     if sites is None:
         sites = (sites_of(street(400.0)), SP.bike_sites(_net()))
     sp = SP.StillPeople(client, world, tc, Path("/nonexistent"), None, [0, 0, 1, 1], seed=1, log=lambda m: None,
-                        sites=sites, rates=rates or StubRates(wpk=140.0, bpm=8.0))
+                        sites=sites, rates=rates or StubRates(wpk=140.0, bpm=8.0), calibration="off")
     return carla, client, world, sp
 
 
@@ -441,3 +441,110 @@ def test_render_without_people_when_they_cannot_be_set_up(tmp_path, monkeypatch)
     import csv
     rows = list(csv.DictReader((out / "renders.csv").open()))
     assert [r["id"] for r in rows] == ["v0", "v1"] and {r["walkers"] for r in rows} == {"0"}
+
+
+# --- round 76 (crowd76): visible kerb, calibration, clusters, dressing ---------------------------------------------
+
+def _box(x0, y0, x1, y1):
+    return (x0, y0, x1, y1, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], "b")
+
+
+def test_walls_hide_what_is_behind_them_but_not_the_walker_at_the_facade():
+    sight = SP.sight_of([_box(10.0, -5.0, 20.0, 5.0)])
+    pts = np.array([[30.0, 0.0], [30.0, 20.0], [9.5, 0.0], [5.0, 0.0]])
+    assert SP.visible(pts, (0.0, 0.0), sight).tolist() == [False, True, True, True]
+    # standing inside a footprint (an arcade): its own walls do not block
+    assert SP.visible(np.array([[30.0, 0.0]]), (15.0, 0.0), sight).tolist() == [True]
+    assert SP.visible(pts, (0.0, 0.0), None).all() and SP.sight_of([]) is None
+
+
+def test_hotspots_draw_cluster_centres():
+    xy = np.array([[0.0, 0.0], [10.0, 0.0], [100.0, 0.0]])
+    h = SP.hot_weights(xy, [(0.0, 1.0)])
+    assert h[0] == pytest.approx(1 + SP.HOT_BOOST, rel=0.01) and h[0] > h[1] > h[2] == pytest.approx(1.0)
+    assert SP.hot_weights(xy, []).tolist() == [1.0, 1.0, 1.0]
+
+
+def test_expected_people_count_the_visible_kerb_times_the_calibration():
+    s = sites_of(street(400.0))
+    b = SP.bike_sites(_net())
+    r = StubRates(wpk=140.0, bpm=8.0)
+    cal = {"global": {"walkers": {"factor": 0.5}, "cyclists": {"factor": 0.25}}}
+    base = SP.plan_view(s, b, r, "v1", (0.0, 0.0), 0.0, 90.0, "2024-06-01 14:00")
+    got = SP.plan_view(s, b, r, "v1", (0.0, 0.0), 0.0, 90.0, "2024-06-01 14:00", cal=cal)
+    assert got["expected_walkers"] == pytest.approx(0.5 * base["expected_walkers"])
+    assert got["expected_bikes"] == pytest.approx(0.25 * base["expected_bikes"])
+    assert got["people_factor"] == 0.5 and got["bike_factor"] == 0.25 and got["calibration"] == "global"
+    # a building over the far half of the street's left kerb (y = +5): that kerb's far part is not seen
+    wall = SP.sight_of([_box(30.0, 6.0, 80.0, 30.0), _box(30.0, 1.0, 31.0, 4.0)])
+    hid = SP.plan_view(s, None, r, "v1", (0.0, 0.0), 0.0, 90.0, "2024-06-01 14:00", sight=wall)
+    assert hid["visible_share"] < 1.0 and hid["expected_walkers"] < base["expected_walkers"]
+
+
+def test_density_per_view_follows_the_calibrated_expectation():
+    s = sites_of(street(400.0))
+    r = StubRates(wpk=14.0, persons=2.0)
+    cal = {"global": {"walkers": {"factor": 2.0}, "cyclists": {"factor": 1.0}}}
+    got, exp = [], None
+    for k in range(300):
+        p = SP.plan_view(s, None, r, f"v{k}", (0.0, 0.0), 0.0, 90.0, cal=cal)
+        got.append(len(p["walkers"]))
+        exp = p["expected_walkers"]
+    assert np.mean(got) == pytest.approx(exp, rel=0.15)
+
+
+def _clark_evans(units, s, mask, rng):
+    """Mean nearest-neighbour distance of units over that of as many random kerb samples in mask."""
+    def nn(a):
+        a = np.asarray(a, float)
+        d = np.hypot(*(a[:, None, :] - a[None, :, :]).transpose(2, 0, 1))
+        np.fill_diagonal(d, np.inf)
+        return d.min(1).mean()
+    idx = np.nonzero(mask)[0]
+    base = np.mean([nn(s["xy"][rng.sample(list(idx), len(units))]) for _ in range(30)])
+    return nn(units) / base
+
+
+def test_walkers_cluster_instead_of_spreading_in_rows():
+    s = sites_of(street(400.0))
+    m = SP.in_view(s["xy"], (0.0, 0.0), 0.0, 90.0)
+    ce = {True: [], False: []}
+    on_grid = []
+    for k in range(60):
+        for clustered in (True, False):
+            plan = SP.plan_walkers(s, m, 12, random.Random(k), clustered=clustered)
+            units = [(w["x"], w["y"]) for i, w in enumerate(plan) if i == 0 or plan[i - 1]["unit"] != w["unit"]]
+            if len(units) >= 4:
+                ce[clustered].append(_clark_evans(units, s, m, random.Random(k)))
+            if clustered:
+                on_grid += [abs((x / SP.STEP_M) - round(x / SP.STEP_M)) < 0.01 for x, _ in units]
+    assert np.median(ce[True]) < 0.8 < np.median(ce[False])
+    assert np.mean(on_grid) < 0.2              # off the kerb samples' 2.5 m grid
+    plan = SP.plan_walkers(s, m, 30, random.Random(1))
+    lead = [w for i, w in enumerate(plan) if i == 0 or plan[i - 1]["unit"] != w["unit"]]
+    assert min(math.hypot(a["x"] - b["x"], a["y"] - b["y"]) for i, a in enumerate(lead)
+               for b in lead[i + 1:]) >= SP.UNIT_GAP_M - 1e-6
+
+
+def test_bikes_none_twice_in_a_view_while_one_is_left():
+    ids = sorted(SP.BIKE_RIDERS)
+    for k in range(50):
+        got = SP.pick_bikes(5, ids, random.Random(k))
+        assert len(got) == 5 and len(set(got[:3])) == 3 and len(set(got[3:])) == 2
+    assert SP.pick_bikes(2, [], random.Random(1)) == []
+
+
+def test_dress_keeps_the_riders_outfits_out_and_repeats_none():
+    from coupledcarla import walkerlooks as wl
+    rows = [r for r in wl.catalogue() if r["carla"] == "1.0"]
+    ents = wl.entries_for([{"id": r["blueprint"], "age": r["carla_age"], "gender": r["carla_gender"],
+                            "wheelchair": r["wheelchair"] == "true"} for r in rows])[0]
+    s = sites_of(street(400.0))
+    m = SP.in_view(s["xy"], (0.0, 0.0), 0.0, 90.0)
+    for k in range(40):
+        plan = SP.plan_walkers(s, m, 7, random.Random(k))
+        lk = wl.Looks(ents, wl.street("eindhoven"), seed=k)
+        ids, view = SP.dress(plan, ["vehicle.gazelle.omafiets"], lk, random.Random(k), "2024-12-11 10:00", 51.4)
+        assert len(ids) == len(plan) and all(ids)
+        assert "walker.pedestrian.0048" not in ids          # the omafiets' rider wears 0048's jacket
+        assert view.repeats() <= 1

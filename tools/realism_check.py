@@ -407,9 +407,16 @@ def cmd_render(args):
         if getattr(args, "people", False):
             try:
                 from coupledcarla.stillpeople import StillPeople
-                people = StillPeople(client, world, cfg, mdir, geo.net, bbox, args.seed,
+                pcfg = cfg
+                if getattr(args, "walker_hold", "auto") != "auto":     # e.g. none: the server has the fixed imports
+                    tr = dict(cfg.get("traffic") or {})
+                    tr["walkers"] = dict(tr.get("walkers") or {}, hold=args.walker_hold)
+                    pcfg = dict(cfg, traffic=tr)
+                people = StillPeople(client, world, pcfg, mdir, geo.net, bbox, args.seed,
                                      getattr(args, "people_scale", 1.0), log=lambda m: print(m, flush=True),
-                                     bike_scale=getattr(args, "bike_scale", 1.0))
+                                     bike_scale=getattr(args, "bike_scale", 1.0),
+                                     calibration=getattr(args, "people_calibration", "auto"),
+                                     clustered=not getattr(args, "people_rows", False))
                 spawned.append(people)
             except Exception as err:  # noqa: BLE001 - the views without people rather than none
                 print(f"people left out ({type(err).__name__}: {err})", flush=True)
@@ -599,7 +606,8 @@ def cmd_render(args):
                          "overhead_m": "" if over is None else over,
                          "moving_cars": traffic.n if traffic is not None else 0, "walkers": n_walk, "cyclists": n_bike,
                          "walkers_expected": round(people.last.get("expected_walkers", 0.0), 2) if people else "",
-                         "cyclists_expected": round(people.last.get("expected_bikes", 0.0), 2) if people else ""})
+                         "cyclists_expected": round(people.last.get("expected_bikes", 0.0), 2) if people else "",
+                         **(people_columns(people.last) if people else {})})
             if (k + 1) % 25 == 0:
                 el = time.time() - t_render
                 print(f"{k + 1}/{len(todo)} rendered, {el / (k + 1):.2f} s per view", flush=True)
@@ -768,6 +776,18 @@ def round_lens(out):
         return L.rule(json.loads(p.read_text()).get("lens"))
     except (ValueError, TypeError):
         return None
+
+
+def people_columns(last):
+    """renders.csv columns of a view's people beyond the counts: its place type, the factors its expected walkers
+    and cyclists were multiplied by (calibration x --people-scale, x --bike-scale), where the factor came from, the
+    share of the kerb in the field of view the camera sees past the buildings, and the walkers wearing an outfit
+    another one in the view wears (tools/people_calibrate.py refits from these)."""
+    if not last:
+        return {}
+    return {"place_type": last.get("place_type", ""), "people_factor": round(last.get("people_factor", 1.0), 4),
+            "bike_factor": round(last.get("bike_factor", 1.0), 4), "people_calibration": last.get("calibration", ""),
+            "kerb_visible": round(last.get("visible_share", 1.0), 3), "outfit_repeats": last.get("outfit_repeats", "")}
 
 
 def compared(v, out=None, lens_rule=None):
@@ -1547,6 +1567,14 @@ def main():
     p.add_argument("--no-people", dest="people", action="store_false", help="no pedestrians or cyclists (default)")
     p.add_argument("--people-scale", type=float, default=1.0, help="times the expected people of each view")
     p.add_argument("--bike-scale", type=float, default=1.0, help="times the expected cyclists again (--people)")
+    p.add_argument("--people-calibration", default="auto",
+                   help="auto: coupledcarla/data/people_calibration.json (people per view fitted on the photos, "
+                        "tools/people_calibrate.py); a file; off: the model's rates as they are (round 73)")
+    p.add_argument("--walker-hold", default="auto",
+                   help="auto: leave out data/walker_holds.json's walkers (default); none: spawn them too (a server "
+                        "with the fixed imported walkers 0100-0111, as win5090's editor content since 2026-11-29)")
+    p.add_argument("--people-rows", action="store_true",
+                   help="walkers each on their own by attraction, as round 73 (default: in clusters)")
     p.add_argument("--look", default="capture", choices=["capture", "auto"],
                    help="CARLA 0.9.x: capture (look.py: manual exposure from sun and clouds, no blur or flare) or "
                         "auto (CARLA's auto exposure); CARLA 1.0 uses --profile")

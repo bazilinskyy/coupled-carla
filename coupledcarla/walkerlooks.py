@@ -351,14 +351,109 @@ def entries_for(walkers, rows=None):
             untagged.append(w["id"])
             r = {"blueprint": w["id"], "group": "mixed_unclear", "also_reads_as": (), "crowd_weight": UNKNOWN_WEIGHT,
                  "age_group": "child" if w["age"] == "child" else "adult", "presentation": w["gender"],
-                 "clothing": "", "special": "", "skin_tone": None}
+                 "clothing": "", "special": "", "skin_tone": None, "colour": "", "warmth": ""}
         child = (w["age"] == "child") if w["age"] else r.get("age_group") == "child"
         wheel = w["wheelchair"] if w["age"] else str(r.get("wheelchair", "")).lower() == "true"
         out.append({"id": w["id"], "group": r["group"], "also": tuple(r.get("also_reads_as") or ()),
                     "weight": float(r.get("crowd_weight", 1.0)), "child": child, "wheelchair": wheel,
                     "presentation": r.get("presentation") or w["gender"], "clothing": r.get("clothing", ""),
-                    "special": r.get("special", ""), "mesh": r.get("mesh") or w["id"]})
+                    "special": r.get("special", ""), "mesh": r.get("mesh") or w["id"],
+                    "colour": r.get("colour") or "", "warmth": r.get("warmth") or ""})
     return out, version, untagged
+
+
+# --- one view's people: varied, as a street is (round 76) -------------------------------------------------------
+
+# A frame of a street rarely shows the same outfit twice; CARLA 1.0 has 37 stock walkers, and a place's main group
+# 9 of them at most (white: 5 women's and 4 men's outfits on 4 bodies). Round 73's realism renders drew each walker on
+# its own from the place's mix, so a view of 15 walkers in Eindhoven repeated outfits, and three of the four white
+# men's outfits are red or maroon, as is the omafiets rider (walker 0048's outfit): "the same red jacket" (crowd76).
+MESH_REPEAT = 0.35       # a body already in the view (another outfit of the same person): its weight times this
+COLOUR_REPEAT = 0.35     # per walker of the view in the same dominant colour
+PRESENTATION_LEAN = 0.7  # per walker the view has more of this presentation than of the other
+CLOSE_REPEAT_M = 15.0    # an outfit twice in a view this close: another group's walker stands in (_stand_in) ...
+STAND_IN_MAX = 0.2       # ... for at most this share of the view's walkers (the place's mix still shows)
+SEASON_WEIGHTS = {       # outfit warmth by the season of the view (an assumption: few wear shorts in a Dutch December)
+    "winter": {"light": 0.25, "mid": 1.0, "warm": 1.5},
+    "summer": {"light": 1.5, "mid": 1.0, "warm": 0.2},
+    "spring": {"light": 0.7, "mid": 1.0, "warm": 0.7},
+    "autumn": {"light": 0.7, "mid": 1.0, "warm": 0.7},
+}
+TROPICS_LAT = 23.5
+
+
+def season(local_time="", lat=None):
+    """The season of a view: winter / spring / summer / autumn from its local time's month and the hemisphere
+    (meteorological seasons), summer within the tropics; None without a month."""
+    try:
+        month = int(str(local_time)[5:7])
+    except ValueError:
+        return None
+    if not 1 <= month <= 12:
+        return None
+    if lat is not None and abs(float(lat)) < TROPICS_LAT:
+        return "summer"
+    names = ("winter", "spring", "summer", "autumn")
+    k = (month % 12) // 3
+    if lat is not None and float(lat) < 0:
+        k = (k + 2) % 4
+    return names[k]
+
+
+class InView:
+    """What one view already shows: blueprints (and where), bodies (meshes), dominant colours, presentations."""
+
+    def __init__(self):
+        self.bps, self.meshes, self.colours, self.pres = {}, {}, {}, {}
+        self.where = {}
+        self.walkers = self.stand_ins = 0
+
+    def add(self, entry, xy=None):
+        """entry: a catalogue entry (entries_for) or {id, mesh, colour, presentation} (a bike's rider)."""
+        for d, k in ((self.bps, entry.get("id")), (self.meshes, entry.get("mesh")), (self.colours, entry.get("colour")),
+                     (self.pres, entry.get("presentation"))):
+            if k:
+                d[k] = d.get(k, 0) + 1
+        if xy is not None and entry.get("id"):
+            self.where.setdefault(entry["id"], []).append(tuple(xy))
+
+    def repeats(self):
+        """Walkers of the view that wear an outfit someone else in it already wears."""
+        return sum(n - 1 for n in self.bps.values() if n > 1)
+
+
+def _gap(where, xy):
+    """Metres from xy to the nearest of the points where (inf without any)."""
+    if not where or xy is None:
+        return math.inf
+    return min(math.hypot(xy[0] - a, xy[1] - b) for a, b in where)
+
+
+def view_weights(cands, view, season_name=None, xy=None):
+    """[(entry, weight)] of candidates [(entry, weight)] for the next walker of a view: no outfit (blueprint) twice
+    while the pool has one the view does not show yet; when every one is shown, the least shown ones, far from their
+    copies. Within that, a body already in the view, a colour already in it and the presentation it has more of
+    weigh less (MESH_REPEAT, COLOUR_REPEAT, PRESENTATION_LEAN), and the outfit's warmth follows the season."""
+    if not cands:
+        return []
+    used = [view.bps.get(e["id"], 0) for e, _ in cands]
+    low = min(used)
+    pool = [(e, w) for (e, w), u in zip(cands, used) if u == low]
+    sw = SEASON_WEIGHTS.get(season_name or "", {})
+    out = []
+    for e, w in pool:
+        w = float(w)
+        w *= MESH_REPEAT ** view.meshes.get(e.get("mesh"), 0) if e.get("mesh") else 1.0
+        w *= COLOUR_REPEAT ** view.colours.get(e.get("colour"), 0) if e.get("colour") else 1.0
+        p = e.get("presentation")
+        if p:
+            more = view.pres.get(p, 0) - sum(n for q, n in view.pres.items() if q != p)
+            w *= PRESENTATION_LEAN ** max(0, more)
+        w *= sw.get(e.get("warmth") or "", 1.0)
+        if low > 0:               # a repeat: as far as can be from the copies already standing
+            w *= min(1.0, _gap(view.where.get(e["id"]), xy) / 30.0) ** 2 + 1e-3
+        out.append((e, w))
+    return out
 
 
 class Looks:
@@ -493,6 +588,81 @@ class Looks:
     def pick_keyed(self, key):
         """A blueprint id fixed by a key (a scripted walker's id): the same walker every run."""
         return self.pick(rng=random.Random(zlib.crc32(str(key).encode())))
+
+    # one view -----------------------------------------------------------------------------------------------------
+    def _view_choose(self, group, view, rng, season_name=None, xy=None, child=False, visitor=False):
+        """A catalogue entry for the next walker of a view (view_weights over the group's candidates, then
+        mixed_unclear, then any adult, as choose() falls back); None when no walker fits. When every walker of the
+        group is in the view already and the copy would stand within CLOSE_REPEAT_M of its twin, a walker of
+        another group the view does not show yet stands in (drawn by the place's mix): clones side by side read
+        worse than a slightly different crowd (crowd76: Eindhoven's pedestrian streets, 9 white outfits)."""
+        tiers = [self.candidates(group, child)]
+        if not child:
+            tiers += [self.candidates("mixed_unclear"), [(e, e["weight"]) for e in self.entries if not e["child"]]]
+        for k, cands in enumerate(tiers):
+            ws = [(e, w) for e, w in view_weights(cands, view, season_name, xy) if w > 0]
+            if not ws:
+                continue
+            if k:
+                self.gaps["group"][group] = self.gaps["group"].get(group, 0) + 1
+            e = self._draw(ws, rng)
+            if view.bps.get(e["id"], 0) and _gap(view.where.get(e["id"]), xy) < CLOSE_REPEAT_M and not child \
+                    and self.street.get("mix") and view.stand_ins + 1 <= STAND_IN_MAX * (view.walkers + 1):
+                other = self._stand_in(group, view, rng, season_name, xy, visitor)
+                if other is not None:
+                    view.stand_ins += 1
+                    return other
+            return e
+        return None
+
+    def _stand_in(self, group, view, rng, season_name, xy, visitor):
+        """An adult of another group (drawn by the place's mix among the groups with a walker the view does not show)
+        that the view does not show yet; None when every walker is shown."""
+        mix = (self.street["visitors"] if visitor and self.street.get("visitors") else
+               self.street["residents"]) or self.street["mix"]
+        groups = {}
+        for g in GROUPS:
+            if g == group or mix.get(g, 0.0) <= 0:
+                continue
+            c = [(e, w) for e, w in self.candidates(g) if not view.bps.get(e["id"], 0)]
+            if c:
+                groups[g] = c
+        if not groups:
+            return None
+        g = rng.choices(list(groups), weights=[mix[g] for g in groups])[0]
+        ws = [(e, w) for e, w in view_weights(groups[g], view, season_name, xy) if w > 0]
+        return self._draw(ws, rng) if ws else None
+
+    def dress_view(self, units, rng, season_name=None, view=None):
+        """Blueprint ids for one view's walkers. units: [[(x, y), ...] per walking unit] (a single walker or a
+        group); the unit's leader is a resident or a visitor, its group drawn from that mix, members share it
+        (family_same_group) or draw again; every walker by view_weights (view: an InView, e.g. with the view's bike
+        riders already in it). Returns [[bp id or None per member] per unit]."""
+        view = view if view is not None else InView()
+        v = float(self.street.get("visitor_share") or 0.0)
+        same = float(self.cfg["family_same_group"])
+        out = []
+        for members in units:
+            visitor = rng.random() < v
+            lead_group = self.draw_group(visitor, rng) if self.street.get("mix") else None
+            ids = []
+            for k, xy in enumerate(members):
+                if self.street.get("mix") is None:        # uniform looks: every walker alike, still no repeats
+                    cands = [(e, 1.0) for e in self.entries if not e["child"]]
+                    ws = view_weights(cands, view, season_name, xy)
+                    e = self._draw(ws, rng) if ws else None
+                    group = None
+                else:
+                    group = lead_group if k == 0 or rng.random() < same else self.draw_group(visitor, rng)
+                    e = self._view_choose(group, view, rng, season_name, xy, visitor=visitor)
+                if e is not None:
+                    view.add(e, xy)
+                    view.walkers += 1
+                    self.picked.append(e["id"])
+                    self.drawn.append(group or e["group"])
+                ids.append(e["id"] if e is not None else None)
+            out.append(ids)
+        return out
 
     # reports ------------------------------------------------------------------------------------------------------
     def group_of(self, bp_id):
