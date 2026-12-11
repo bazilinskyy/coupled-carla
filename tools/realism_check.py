@@ -297,6 +297,8 @@ class MovingCars:
         self.loaded["cars"], self.n = [], 0
 
 
+PARKED_RADIUS_M = 250.0     # render: parked cars within this of a view's camera (the trials' simulation.parked radius)
+SERVER_LOST = 75       # render's exit status when the server stopped answering (EX_TEMPFAIL): start it again, resume
 GROUND_TICKS = 30      # render: ticks at most for a twin's ground under a view to stream in (geo.level_ground)
 SEM_WARMUP = 10        # render: ticks the semantic camera streams before a run's first view is kept
 SEM_RETRIES = 3        # render: later frames tried when a semantic frame is no label image
@@ -385,16 +387,22 @@ def cmd_render(args):
             nonlocal scen, scen_state
             if args.no_scenery or not (mdir / "scenery.json").exists() or (scen is not None and state == scen_state):
                 return
-            if scen is not None:
-                ids = [i for key in scen.loaded for i in scen.loaded[key]]
-                client.apply_batch_sync([carla.command.DestroyActor(i) for i in ids], False)
-                spawned.remove(scen)
             sea = {"state": state[0], "progress": state[1], "bare": "small"} if state else None
-            scen = Scenery(client, world, mdir, {"radius_m": 0}, season=sea, log=lambda m: None)
-            scen.update([])
+            new = Scenery(client, world, mdir, {"radius_m": 0}, season=sea, log=lambda m: None)
+            how = ""
+            if scen is not None:
+                # only the placements that differ (the deciduous trees, autumn's leaf litter) are replaced: every
+                # actor destroyed and spawned again at each leaf state was 220,000 props per place run, and the
+                # server timed out mid-round (r73k EhvCentre: 3 of 80 views)
+                spawned.remove(scen)
+                kept, added, gone = new.adopt(scen)
+                how = f", {kept} kept, {added} spawned, {gone} removed"
+            else:
+                new.update([])
+            scen = new
             spawned.append(scen)
             scen_state = state
-            print(f"scenery: {scen.n} meshes" + (f" (leaves: {state[0]})" if state else ""), flush=True)
+            print(f"scenery: {scen.n} meshes" + (f" (leaves: {state[0]}{how})" if state else how), flush=True)
         scenery_for(seasons[todo[0]["id"]] if seasons and todo else None)
         parked_done = False
         cmap = world.get_map()
@@ -499,17 +507,24 @@ def cmd_render(args):
                 parked_done = True
                 try:
                     from coupledcarla import parking
-                    tc = dict(cfg, map=dict(cfg["map"], bbox=bbox),
-                              simulation=dict(cfg["simulation"], time=v["local_time"] or None))
+                    sim = dict(cfg["simulation"], time=v["local_time"] or None)
+                    if getattr(args, "parked_occupancy", None) is not None:     # a what-if: this share taken
+                        sim["parked"] = dict(sim.get("parked") or {}, occupancy=args.parked_occupancy)
+                    tc = dict(cfg, map=dict(cfg["map"], bbox=bbox), simulation=sim)
                     data = parking.trial_data(mdir, tc, log=lambda m: None)
                     if not (mdir / "parked.json").exists():
                         print(f"no parked cars: {mdir / 'parked.json'} is missing (python -m coupledcarla.mapbuild "
                               f"{args.experiment} --scenery makes it)", flush=True)
                     if data and data["items"]:
-                        pk = Scenery(client, world, mdir, {"radius_m": 0, "kinds": ["parked"]}, data=data)
-                        pk.update([])
+                        # only around the views (cells within --parked-radius of a camera): EhvCentre has 3,700
+                        # parked cars, most of them out of every view
+                        rad = max(0.0, float(getattr(args, "parked_radius", 0.0) or 0.0))
+                        pk = Scenery(client, world, mdir, {"radius_m": rad, "kinds": ["parked"]}, data=data)
+                        pk.update([carla.Location(x=px, y=py) for px, py in
+                                   (geo.to_carla(t["lat"], t["lon"]) for t in todo)])
                         spawned.append(pk)
-                        print(f"parked cars: {pk.n}", flush=True)
+                        print(f"parked cars: {pk.n}" + (f" (within {rad:.0f} m of the views)" if rad else ""),
+                              flush=True)
                 except Exception as err:  # noqa: BLE001 - views without parked cars
                     print(f"parked cars left out ({err})", flush=True)
             x, y = geo.to_carla(v["lat"], v["lon"])
@@ -1540,6 +1555,10 @@ def main():
                         "itself after 60-150 s at times)")
     p.add_argument("--no-scenery", action="store_true")
     p.add_argument("--no-parked", action="store_true")
+    p.add_argument("--parked-radius", type=float, default=PARKED_RADIUS_M,
+                   help="parked cars only within this many metres of a view's camera (0: all of the map's)")
+    p.add_argument("--parked-occupancy", type=float, default=None,
+                   help="share of the parked-car stalls taken (a what-if; default: by zone and the photo's hour)")
     p.add_argument("--moving-cars", type=float, default=20.0, help="cars per km of driving lane in view (0: none)")
     p.add_argument("--seed", type=int, default=1, help="draw of the moving cars and the people")
     p.add_argument("--people", dest="people", action="store_true", default=False,
@@ -1611,8 +1630,19 @@ def main():
     p.add_argument("runs", nargs="+", help="output folders of compared runs (the first is the reference)")
     p.add_argument("--json", default=None)
     args = ap.parse_args()
-    {"prepare": cmd_prepare, "render": cmd_render, "compare": cmd_compare, "pairs": cmd_pairs,
-     "table": cmd_table, "sources": cmd_sources, "objects": cmd_objects, "critique": cmd_critique}[args.cmd](args)
+    try:
+        {"prepare": cmd_prepare, "render": cmd_render, "compare": cmd_compare, "pairs": cmd_pairs,
+         "table": cmd_table, "sources": cmd_sources, "objects": cmd_objects, "critique": cmd_critique}[args.cmd](args)
+    except RuntimeError as err:
+        if args.cmd != "render" or "time-out" not in str(err):
+            raise
+        # the server stopped answering (it hung or crashed: the editor -game server's CesiumGaussianSplatSubsystem
+        # assertion on a level load). The views rendered so far are kept (renders.csv): start the server again and
+        # run the same command to render the rest; realism_score render skips the place's other sets on this status
+        import traceback
+        traceback.print_exc()
+        print(f"server lost ({str(err)[:120]}): exit {SERVER_LOST}; restart the server and resume", flush=True)
+        sys.exit(SERVER_LOST)
 
 
 if __name__ == "__main__":

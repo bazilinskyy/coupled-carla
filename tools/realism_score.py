@@ -81,6 +81,7 @@ from coupledcarla.provenance import MEASURED_BUILDINGS as MEASURED  # noqa: E402
 PILOT = ROOT / "experiments" / "pilot" / "realism_pilot.yaml"
 EXCLUDE = ROOT / "experiments" / "pilot" / "excluded_views.yaml"     # reference photos that are not street views
 CHECK = [sys.executable, str(ROOT / "tools" / "realism_check.py")]
+SERVER_LOST = 75        # realism_check render: the server stopped answering (restart it and run again to resume)
 STREET_KEYS = ("spot_score", "al_miou_coarse", "boundary_f", "dino_patch", "dino_global", "al_skyline_mae_deg",
                "colour_hist_sim")
 TOP_KEYS = ("veg_iou", "dino_patch", "dino_global", "colour_hist_sim", "bld_iou", "bld_iou_measured", "veg_recall",
@@ -495,6 +496,11 @@ def cmd_render(args):
 
     def run(name, cmd):
         rc = subprocess.run(cmd, check=False).returncode
+        if rc == SERVER_LOST:
+            # the server stopped answering: the other sets would each wait for its time-out (r73k EhvCentre:
+            # 10 min on a level load after the server had crashed, then 1 min per set); the caller restarts it
+            print(f"{name}: the server stopped answering; the rest left for the next run", flush=True)
+            sys.exit(SERVER_LOST)
         if rc != 0:
             failed.append(f"{name} (exit {rc})")
     for p in places(cfg, args.places):

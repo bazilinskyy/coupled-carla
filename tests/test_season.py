@@ -413,3 +413,28 @@ def test_scenery_logs_meshes_the_server_refuses_once(monkeypatch, tmp_path):
     assert sc.refused == {maple: 1} and sc.n == 1
     sc.update([SimpleNamespace(x=400.0, y=0.0)])      # more cells, the same mesh: no second line
     assert len([m for m in msgs if "refused" in m]) == 1
+
+
+def test_scenery_adopt_replaces_only_what_the_leaf_state_changes(monkeypatch, tmp_path):
+    # realism_check render switches the leaf state between views: the new state's scenery takes over the actors of
+    # the placements both states share (lamps, furniture, evergreens) and replaces only the deciduous trees
+    _fake_carla(monkeypatch)
+    _scenery_json(tmp_path)
+    client, world = _Client(), _World()
+    leaf = scenery.Scenery(client, world, tmp_path, {"radius_m": 0}, lambda m: None)
+    leaf.update([])
+    assert leaf.n == 3 and len(client.alive) == 3
+    lamps = {i for i, c in client.alive.items() if "StreetLight" in c.attrs["mesh_path"]}
+    bare = scenery.Scenery(client, world, tmp_path, {"radius_m": 0}, lambda m: None,
+                           season={"state": "bare", "bare": "small"})
+    assert bare.adopt(leaf) == (2, 1, 1)
+    assert bare.n == 3 and len(client.alive) == 3 and lamps <= set(client.alive)
+    assert sorted(c.attrs["mesh_path"].rsplit(".", 1)[-1] for c in client.alive.values()) == \
+        ["SM_Maple01_M_A", "SM_StreetLight06_A", "SM_StreetLight06_A"]
+    assert leaf.loaded == {} and sorted(i for ids in bare.loaded.values() for i in ids) == sorted(client.alive)
+    back = scenery.Scenery(client, world, tmp_path, {"radius_m": 0}, lambda m: None)
+    assert back.adopt(bare) == (2, 1, 1)
+    assert sorted(c.attrs["mesh_path"].rsplit(".", 1)[-1] for c in client.alive.values()) == \
+        ["SM_Maple01_L_A", "SM_StreetLight06_A", "SM_StreetLight06_A"]
+    same = scenery.Scenery(client, world, tmp_path, {"radius_m": 0}, lambda m: None)
+    assert same.adopt(back) == (3, 0, 0)        # the same state again: nothing spawned or destroyed

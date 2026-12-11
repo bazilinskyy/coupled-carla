@@ -17,8 +17,9 @@ Where cars park (map build time, `build()`, called by scenery.build; writes park
      tagged; none on sides with two or more lanes in one direction; none in Japan (the Garage Act requires an
      off-street space for every car and forbids overnight kerb parking). In the Netherlands, where the BGT maps the
      parking strips, an untagged side without one keeps 0.3 of the default (parking on the carriageway itself).
-  Never within 5 m of an intersection (Dutch RVV art. 24 and most European codes), 5 m of a pedestrian crossing,
-  10 m of traffic signals or 12 m of a bus stop (OSM's bus_stop nodes, and on every map the stops the trial's buses
+  Never within 5 m of an intersection (Dutch RVV art. 24 and most European codes), 5 m of a pedestrian crossing or
+  a fire hydrant, across a driveway (12 m of a service way from each end), 10 m of traffic signals or 12 m of a bus
+  stop (OSM's bus_stop nodes, and on every map the stops the trial's buses
   use, transit.json: `bus_stop_zones`); never on a lane CARLA drives, rides or walks on (checked against
   the CARLA map, as all scenery), clear of trees, lamps, furniture, signs and buildings. An OpenDRIVE parking lane
   on a side is where its cars stand (centred in it; under 3.2 m wide parallel, under 4.3 m diagonal, else
@@ -26,9 +27,16 @@ Where cars park (map build time, `build()`, called by scenery.build; writes park
 - Baked levels (map.carla_level, e.g. the Eindhoven twin): the level's OpenDRIVE has its real lanes out to the kerb
   and its pavements as sidewalk lanes, so a car beside the outermost driving lane would stand on the pavement or
   block the lane SUMO drives. There kerb cars stand only in the OpenDRIVE's parking lanes (the twin has 10.7 km of
-  them, mostly 2.5 m wide between the driving lane and the pavement); crossings and traffic signals come from its
-  crosswalk objects and dynamic signals (there is no map.osm). Heights are the OpenDRIVE's (car parks: the terrain
-  model's); tools/snap_scenery.py then stands the cars on the level's own ground, as it does the scenery.
+  them, mostly 2.5 m wide between the driving lane and the pavement), on shoulders 2.1-3.4 m wide where OSM tags
+  parking or the region's default has it (BAKED_SHOULDER_M), and in lay-bys beyond the kerb (BGT/OSM street-side
+  parking areas) with the whole car off every lane; crossings and traffic signals come from its crosswalk objects and
+  dynamic signals. There is no map.osm: the parking tags, bus stops, hydrants and driveways come from Overpass
+  (osm_streets, real/osm_streets.json). A tagged `no` empties a parking lane; in a region without default kerb
+  parking (Japan) an untagged parking lane of the twin stays empty. A car parallel in a parking lane keeps
+  TRAFFIC_MARGIN from the traffic side and may reach over the kerb by its mirror (kerb_fit); a wider car gives way to
+  one that fits (Chooser.fit). Sides with no room are counted (side_no_room_*) for the twin's export to fix. Heights
+  are the OpenDRIVE's (car parks: the terrain model's); tools/snap_scenery.py then stands the cars on the level's own
+  ground, as it does the scenery (tools/rebuild_parked.py rebuilds only parked.json).
 - Car parks: OSM amenity=parking areas (parking=surface or untagged; not multi-storey, underground or rooftop) and
   BGT parking surfaces at least 4.6 m wide away from the kerbs are filled with rows of perpendicular stalls
   (2.5 x 5 m, 6 m aisles).
@@ -196,8 +204,30 @@ def default_share(highway, reg, lanes_one_way, bgt_covered=False, bgt_strip=Fals
 PITCH = {"parallel": 6.0, "diagonal": 3.0, "perpendicular": 2.6}
 DIAGONAL_DEG = 60.0
 GAP = 0.25
+# a car parallel in a parking lane: its box (mirrors included) stays TRAFFIC_MARGIN inside the lane's edge on the
+# traffic side, so no SUMO car (the sublane model lets one drive along its lane's edge) touches it; a car wider than
+# the lane less that margin stands closer to the kerb and its kerb-side mirror reaches over the kerb by up to
+# KERB_OVERHANG (at mirror height, over the pavement: the wheels stay on the lane). Wider cars give way to one that
+# fits (Chooser.fit): Salamanca's parking lanes are 2.0 m, CARLA 1.0's car boxes 1.8-2.5 m.
+TRAFFIC_MARGIN = 0.1
+KERB_OVERHANG = 0.2
+
+
+def kerb_fit(lane_w, box_w):
+    """A car (box width box_w) parallel in a parking lane lane_w wide: (shift of its centre from the lane's centre
+    towards the kerb, a, b), a..b the part of its box across the lane (from its centre, + towards the kerb) that must
+    lie on the parking lane alone; None when it does not fit (TRAFFIC_MARGIN, KERB_OVERHANG)."""
+    if box_w > lane_w - TRAFFIC_MARGIN + KERB_OVERHANG + 1e-9:
+        return None
+    shift = max(0.0, box_w / 2 - lane_w / 2 + TRAFFIC_MARGIN)
+    return shift, -box_w / 2 - 0.02, min(box_w / 2 + 0.02, lane_w / 2 - shift - 0.03)
+
+
+ORDER = {"parallel": 0, "diagonal": 1, "perpendicular": 2}
+BAKED_SHOULDER_M = (2.1, 3.4)   # a baked level's shoulder this wide is a parking strip where OSM/the region says so
 STALL_W, STALL_L, AISLE = 2.5, 5.0, 6.0
-BUFFER = {"intersection": 5.0, "crossing": 5.0, "signals": 10.0, "bus_stop": 12.0}
+BUFFER = {"intersection": 5.0, "crossing": 5.0, "signals": 10.0, "bus_stop": 12.0, "hydrant": 5.0,
+          "driveway": 2.0}     # driveway: either side of its centre line, where it crosses the kerb
 STOP_ALONG = 12.0      # m: no parking this far before and after a bus stop's SUMO stop zone (BUFFER["bus_stop"])
 STOP_SIDE = 3.5        # m: ... out to this far beyond its lane's edges (a kerb stall's centre is ~1.2 m past the edge)
 
@@ -410,6 +440,11 @@ class Chooser:
     def __call__(self, u1, u2=None):
         return _pick(self.names, [self.weights[m] for m in self.names], u1)
 
+    def fit(self, u, max_w, cat):
+        """A mesh no wider than max_w (its box), drawn by the same weights among those; None if none is."""
+        names = [m for m in self.names if cat.size(m)[1] <= max_w]
+        return _pick(names, [self.weights[m] for m in names], u) if names else None
+
 
 def _pick(items, weights, u):
     tot = sum(weights)
@@ -425,31 +460,122 @@ def _pick(items, weights, u):
 
 # --- map build ---------------------------------------------------------------------------------------------------
 
-def _osm_ways(mdir, geo, road_types):
-    """Highway ways of the map's OSM extract in CARLA coordinates: [(tags, [(x, y), ...])]."""
+NO_PARK_NODES = {"crossing": 'node["highway"="crossing"]', "crossing2": 'node["crossing"]',
+                 "signals": 'node["highway"="traffic_signals"]', "bus_stop": 'node["highway"="bus_stop"]',
+                 "hydrant": 'node["emergency"="fire_hydrant"]'}
+
+
+def osm_streets(bbox, path, log=print):
+    """The streets of the box with all their tags (parking:*), and the points nothing parks at (crossings, signals,
+    bus stops, fire hydrants), as Overpass JSON (cached in path); {} when it fails. A baked level has no map.osm:
+    without this its kerbs knew no OSM parking tags, no crossings but the OpenDRIVE's and no driveways."""
+    from . import realworld as rw
+    if path.exists():
+        return json.loads(path.read_text())
+    s, w, n, e = bbox
+    b = f"({s},{w},{n},{e})"
+    q = (f'[out:json][timeout:180];(way["highway"]{b};' + "".join(f"{v}{b};" for v in NO_PARK_NODES.values())
+         + ");out tags geom;")
+    try:
+        data = rw.overpass_json(q, timeout=200)
+    except Exception as err:  # noqa: BLE001 - offline: the OpenDRIVE's own parking lanes and the defaults
+        log(f"parked: OSM streets not fetched ({err})")
+        return {}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, separators=(",", ":")))
+    return data
+
+
+def _node_kind(tags):
+    """What a tagged OSM node means for parking: "bus_stop", "signals", "crossing", "hydrant", or None."""
+    hw = tags.get("highway")
+    if hw == "bus_stop":
+        return "bus_stop"
+    if hw == "traffic_signals":
+        return "signals"
+    if hw == "crossing" or tags.get("crossing"):
+        return "crossing"
+    if tags.get("emergency") == "fire_hydrant":
+        return "hydrant"
+    return None
+
+
+DRIVEWAY = {"driveway", "parking_aisle", "drive-through", "alley"}
+DRIVEWAY_REACH = 12.0       # m of a driveway from each of its ends kept clear (where it crosses the kerb)
+
+
+def _end_pieces(pts, reach=DRIVEWAY_REACH):
+    """The first and last `reach` metres of a polyline (a driveway: one of its ends meets the street)."""
+    def piece(seq):
+        out, d = [seq[0]], 0.0
+        for a, b in zip(seq, seq[1:]):
+            step = math.hypot(b[0] - a[0], b[1] - a[1])
+            if d + step >= reach:
+                t = (reach - d) / step if step else 0.0
+                out.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+                return out
+            out.append(b)
+            d += step
+        return out
+    return [piece(list(pts)), piece(list(pts)[::-1])]
+
+
+def _street_ways(data, geo, road_types):
+    """_osm_ways from osm_streets' Overpass JSON: the car roads, the no-parking points, and the driveways' ends (where
+    a service way meets a street, cars must get in and out)."""
+    ways, points = [], defaultdict(list)
+    for el in data.get("elements", []):
+        tags = el.get("tags") or {}
+        if el.get("type") == "node":
+            k = _node_kind(tags)
+            if k:
+                points[k].append(geo.to_carla(el["lat"], el["lon"]))
+            continue
+        if el.get("type") != "way" or not el.get("geometry"):
+            continue
+        g = [q for q in el["geometry"] if q]
+        if len(g) < 2:
+            continue
+        pts = [geo.to_carla(q["lat"], q["lon"]) for q in g]
+        hw = tags.get("highway")
+        if hw == "service" and (tags.get("service") in DRIVEWAY or not tags.get("service")):
+            points["driveway"] += _end_pieces(pts)
+        if hw in road_types:
+            ways.append((tags, pts))
+    return ways, dict(points)
+
+
+def _osm_ways(mdir, geo, road_types, streets=None):
+    """Highway ways of the map's OSM extract in CARLA coordinates: [(tags, [(x, y), ...])], and the points nothing
+    parks at ({kind: [(x, y)]}). Without map.osm (a baked level) from osm_streets' data (streets)."""
     import xml.etree.ElementTree as ET
     f = mdir / "map.osm"
     if not f.exists():
-        return [], {}
+        return _street_ways(streets, geo, road_types) if streets else ([], {})
     root = ET.parse(f).getroot()
-    nodes, points = {}, {}
+    nodes, points, drives = {}, {}, []
     for n in root.iter("node"):
         nodes[n.get("id")] = (float(n.get("lat")), float(n.get("lon")))
         tags = {t.get("k"): t.get("v") for t in n.findall("tag")}
-        if tags.get("highway") in ("crossing", "traffic_signals") or tags.get("crossing") or \
-                tags.get("highway") == "bus_stop":
-            kind = "bus_stop" if tags.get("highway") == "bus_stop" else \
-                "signals" if tags.get("highway") == "traffic_signals" else "crossing"
+        kind = _node_kind(tags) if tags else None
+        if kind:
             points.setdefault(kind, []).append(nodes[n.get("id")])
     ways = []
     for w in root.iter("way"):
         tags = {t.get("k"): t.get("v") for t in w.findall("tag")}
-        if tags.get("highway") not in road_types:
+        hw = tags.get("highway")
+        if hw == "service" and (tags.get("service") in DRIVEWAY or not tags.get("service")):
+            line = [geo.to_carla(*nodes[r.get("ref")]) for r in w.findall("nd") if r.get("ref") in nodes]
+            if len(line) >= 2:
+                drives += _end_pieces(line)
+        if hw not in road_types:
             continue
         pts = [geo.to_carla(*nodes[r.get("ref")]) for r in w.findall("nd") if r.get("ref") in nodes]
         if len(pts) >= 2:
             ways.append((tags, pts))
     pts_xy = {k: [geo.to_carla(lat, lon) for lat, lon in v] for k, v in points.items()}
+    if drives:
+        pts_xy["driveway"] = drives
     return ways, pts_xy
 
 
@@ -619,6 +745,8 @@ class _Grid:
         return False
 
 
+CAR_ROADS = ["motorway", "motorway_link", "trunk", "trunk_link", "primary", "primary_link", "secondary",
+             "secondary_link", "tertiary", "tertiary_link", "unclassified", "residential", "living_street", "busway"]
 OBSTACLE_R = {"tree": 0.6, "lamp": 0.35, "sign": 0.3, "furniture": 0.4, "bush": 0.8}
 
 
@@ -628,6 +756,19 @@ def median_side(lefthand):
     centre of the street in right-hand traffic and along the kerb in left-hand traffic (London: all 200 "left" sides
     once skipped as a median had no lane within 8 m beyond them)."""
     return "right" if lefthand else "left"
+
+
+def place_fleet(cfg, bbox, mdir, log=print):
+    """Where no open register is read: the body mix of the place's region (data/place_vehicles.json, as the trial's
+    traffic uses it: traffic.py), or None offline."""
+    from . import crowdpeds, crowdtraffic, fleet
+    try:
+        iso3 = crowdpeds.locate(cfg, bbox, Path(mdir) / "real" / "crowdpeds_country.json")[0]
+        pv = crowdtraffic.place_vehicles(iso3, (bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2)
+        return fleet.prior(pv) if pv.get("body") else None
+    except Exception as err:  # noqa: BLE001 - offline: traffic.car_types
+        log(f"parked: the place's vehicle mix not found ({type(err).__name__}: {err})")
+        return None
 
 
 def build(mdir, cfg, geo, cat, cmap, ground, placer, blds, log=print):
@@ -652,6 +793,8 @@ def build(mdir, cfg, geo, cat, cmap, ground, placer, blds, log=print):
     reg_name = region(bbox)
     tc = cfg.get("traffic") or {}
     reg = fleet.registry(bbox) if tc.get("fleet", "auto") == "auto" else None
+    if reg is None and tc.get("fleet", "auto") == "auto":
+        reg = place_fleet(cfg, bbox, mdir, log)
     choose = Chooser(cars, reg, tc.get("car_types"))
     LT = carla.LaneType
     passable = {LT.Driving, LT.Biking, LT.Parking, LT.Bidirectional, LT.Restricted}
@@ -672,11 +815,12 @@ def build(mdir, cfg, geo, cat, cmap, ground, placer, blds, log=print):
                                         (LT.Bidirectional, "bidirectional"), (LT.Sidewalk, "sidewalk"),
                                         (LT.Restricted, "restricted")) if have is None or name in have]
 
-    def on_lane(x, y, z):
+    def on_lane(x, y, z, roads_only=False):
         # one query per lane type: with the types OR-ed into one query, a point in a parking lane that another
         # road's driving lane overlaps (the twin has such overlaps) comes back as on no blocking lane
         loc = carla.Location(x=x, y=y, z=z)
-        return any(cmap.get_waypoint(loc, project_to_road=False, lane_type=t) is not None for t in blocking_types)
+        return any(cmap.get_waypoint(loc, project_to_road=False, lane_type=t) is not None for t in blocking_types
+                   if not roads_only or t in (LT.Driving, LT.Biking, LT.Bidirectional))
 
     # what to keep clear of: scenery objects, buildings, and the stalls already placed
     names = {i: m for m, i in placer.mesh_index.items()}
@@ -693,22 +837,32 @@ def build(mdir, cfg, geo, cat, cmap, ground, placer, blds, log=print):
         clear.add(b["poly"])
     cars_grid = _Grid()
     counts = defaultdict(int)
-    ways, pts = _osm_ways(mdir, geo, set(mc.get("road_types") or []) | {"living_street"})
+    streets = None
+    if not (mdir / "map.osm").exists() and not mc.get("carla_town"):
+        # a baked level has no map.osm: the streets' parking tags, bus stops, hydrants and driveways from Overpass
+        streets = osm_streets(bbox, mdir / "real" / "osm_streets.json", log)
+    ways, pts = _osm_ways(mdir, geo, set(mc.get("road_types") or CAR_ROADS) | {"living_street"}, streets)
+    counts["osm_ways"] = len(ways)
     wseg = _Grid(30.0)
     for wi, (tags, line) in enumerate(ways):
         for a, b in zip(line, line[1:]):
             seg = _Seg(LineString([a, b]), wi, (b[0] - a[0], b[1] - a[1]))
             wseg.add(seg)
     no_park = _Grid()
+    xp = _xodr_points(mdir / "map.xodr", cmap) if baked else {"crossing": [], "signals": []}
     for kind, r in BUFFER.items():
-        if kind == "intersection":
-            continue
-        for x, y in pts.get(kind, ()):
-            no_park.add(Point(x, y).buffer(r, 8))
+        if kind == "intersection" or baked and kind in ("crossing", "signals") and (xp["crossing"] or xp["signals"]):
+            continue        # (a baked level: its OpenDRIVE's crosswalks and signals are where the level has them)
+        for p in pts.get(kind, ()):
+            if kind == "driveway":
+                no_park.add(LineString(p).buffer(r, 4))
+            else:
+                no_park.add(Point(p).buffer(r, 8))
+        if pts.get(kind):
+            counts["osm_" + kind] = len(pts[kind])
     for poly in bus_stop_zones(mdir):        # the stops the trial's buses serve (transit.json), on every map
         no_park.add(poly)
-    if baked and not pts:        # a baked level has no map.osm: its OpenDRIVE's crosswalks and signals
-        xp = _xodr_points(mdir / "map.xodr", cmap)
+    if baked:        # a baked level: its OpenDRIVE's crosswalks and signals
         for poly in xp["crossing"]:
             no_park.add(poly.buffer(BUFFER["crossing"], 8))
         for x, y in xp["signals"]:
@@ -881,9 +1035,30 @@ def build(mdir, cfg, geo, cat, cmap, ground, placer, blds, log=print):
             if park is not None:        # a parking lane on this side (also inside a cycle lane): the cars stand in it
                 outer, lid = park
             on_parking_lane = parks(outer)
+            on_shoulder = False
             if baked and not on_parking_lane:
-                counts["side_no_parking_lane"] += 1     # the twin's lanes reach the real kerb: no room beside them
-                continue
+                # the twin's lanes reach the real kerb: cars only on a shoulder wide enough for one, and only where
+                # OSM tags parking on that side or the region's default has it (below); else no room
+                nxt = lid + step if lid + step != 0 else lid + 2 * step
+                w = lane_at(road, nxt, smid)
+                if w is not None and w.lane_type == LT.Shoulder and \
+                        BAKED_SHOULDER_M[0] <= w.lane_width <= BAKED_SHOULDER_M[1]:
+                    outer, lid, on_parking_lane, on_shoulder = w, nxt, True, True
+            on_bay = False
+            if baked and not on_parking_lane:
+                ex, ey = _edge_point(outer, road, lid, smid, smin, smax, side, lane_at)
+                bx, by = _ref_dir(road, lid, smid, smin, smax, lane_at)
+                nx, ny = (-by, bx) if side == "right" else (by, -bx)
+                probe = Point(ex + nx * 2.0, ey + ny * 2.0).buffer(1.5)
+                if any(g.intersects(probe) for g in _cands(street_areas, probe)):
+                    on_bay = True     # a lay-by beyond the kerb (BGT parkeervlak, OSM parking=street_side area)
+                else:
+                    tags, wside, _ = osm_side(ex, ey, math.degrees(math.atan2(by, bx)))
+                    t = side_tags(tags, wside) if tags else None
+                    counts["side_no_parking_lane"] += 1
+                    counts["side_no_room_" + ("tagged_parking" if t else "tagged_no" if t is False else
+                                              "untagged")] += 1
+                    continue
             if outer.lane_type == LT.Restricted:
                 counts["side_bus_lane"] += 1
                 continue
@@ -894,7 +1069,8 @@ def build(mdir, cfg, geo, cat, cmap, ground, placer, blds, log=print):
             ey = tf.location.y + ny * outer.lane_width / 2
             # another road's lane just beyond (the other half of a two-way street: netconvert writes each
             # direction as its own road) means this edge is not a kerb
-            if not on_parking_lane and on_lane(ex + nx * 0.7, ey + ny * 0.7, tf.location.z):
+            if (not on_parking_lane or on_shoulder) and \
+                    on_lane(ex + nx * 0.7, ey + ny * 0.7, tf.location.z, roads_only=on_bay):
                 counts["side_beside_road"] += 1
                 continue
             tags, wside, highway = osm_side(ex, ey, math.degrees(math.atan2(uy, ux)))
@@ -902,7 +1078,7 @@ def build(mdir, cfg, geo, cat, cmap, ground, placer, blds, log=print):
                                      or tags.get("highway", "").endswith("_link")):
                 counts["side_roundabout_or_link"] += 1
                 continue
-            if side == median and not on_parking_lane and (tags is None or tags.get("oneway") not in
+            if side == median and not baked and not on_parking_lane and (tags is None or tags.get("oneway") not in
                                                            ("yes", "true", "1", "-1")):
                 counts["side_median"] += 1      # the inner edge of a carriageway that is not a one-way street
                 continue
@@ -911,8 +1087,25 @@ def build(mdir, cfg, geo, cat, cmap, ground, placer, blds, log=print):
                 counts["side_tagged_no"] += 1
                 continue
             position = "lane"
-            if tagged:
+            if on_shoulder:     # a baked level's shoulder: a parking strip only where OSM or the region says so
+                if tagged or _u(road, sec, side, "side") < default_share(highway, reg_name, n_drive,
+                                                                          scale=default_scale):
+                    src, orient = ("osm_tag" if tagged else "default"), "parallel"
+                else:
+                    counts["side_shoulder_none"] += 1
+                    continue
+            elif tagged and on_parking_lane:    # the lane's width says which orientations fit; the tag picks among them
+                d = outer.lane_width
+                fits = "parallel" if d < 3.2 else "diagonal" if d < 4.3 else "perpendicular"
+                orient = tagged["orientation"] if ORDER[tagged["orientation"]] <= ORDER[fits] else fits
+                src = "osm_tag"
+            elif tagged:
                 src, orient, position = "osm_tag", tagged["orientation"], tagged["position"]
+            elif on_parking_lane and baked and not DEFAULT_SIDE.get(reg_name, DEFAULT_SIDE["other"]):
+                # a region without kerb parking unless signed (Japan): the twin's untagged parking lane (its export
+                # makes them from a street canyon's leftover width) stays empty
+                counts["side_untagged_lane_region_none"] += 1
+                continue
             elif on_parking_lane and baked:     # the twin's own parking lane: its width tells the orientation
                 d = outer.lane_width
                 src, orient = "parking_lane", "parallel" if d < 3.2 else "diagonal" if d < 4.3 else "perpendicular"
@@ -952,6 +1145,15 @@ def build(mdir, cfg, geo, cat, cmap, ground, placer, blds, log=print):
                 u = _u(road, sec, side, k)
                 mesh = choose(_u(road, sec, side, k, "body"), _u(road, sec, side, k, "mesh"))
                 L, W, H = cat.size(mesh)
+                max_w = w.lane_width - TRAFFIC_MARGIN + KERB_OVERHANG
+                if on_parking_lane and orient == "parallel" and kerb_fit(w.lane_width, W) is None:
+                    # too wide for this lane: one that fits, by the same weights
+                    mesh = choose.fit(_u(road, sec, side, k, "fit"), max_w, cat)
+                    if mesh is None:
+                        counts["skip_narrow_lane"] += 1     # the lane narrows (its start or end)
+                        continue
+                    counts["refit_narrower"] += 1
+                    L, W, H = cat.size(mesh)
                 ux, uy = _ref_dir(road, lid, sc_, smin, smax, lane_at)
                 nx, ny = (-uy, ux) if side == "right" else (uy, -ux)
                 tf = w.transform
@@ -970,11 +1172,14 @@ def build(mdir, cfg, geo, cat, cmap, ground, placer, blds, log=print):
                     depth, along = L * math.sin(a) + W * math.cos(a), 0.1 * jitter
                     yaw = math.degrees(math.atan2(math.cos(a) * dy + math.sin(a) * ny,
                                                   math.cos(a) * dx + math.sin(a) * nx)) + 2.0 * jitter
+                shift = 0.0     # towards the kerb (parallel in a parking lane)
                 if on_parking_lane:
-                    if w.lane_width < (W if orient == "parallel" else 0.8 * depth) - 0.15:
+                    if orient != "parallel" and w.lane_width < 0.8 * depth - 0.15:
                         counts["skip_narrow_lane"] += 1     # the lane narrows (its start or end)
                         continue
-                    cx, cy = tf.location.x + ux * along, tf.location.y + uy * along
+                    shift = kerb_fit(w.lane_width, W)[0] if orient == "parallel" else 0.0
+                    cx = tf.location.x + ux * along + nx * shift
+                    cy = tf.location.y + uy * along + ny * shift
                 else:
                     lat = GAP + {"on_kerb": 1.0, "half_on_kerb": 0.5}.get(position, 0.0) + depth / 2
                     cx = tf.location.x + nx * (w.lane_width / 2 + lat) + ux * along
@@ -989,7 +1194,12 @@ def build(mdir, cfg, geo, cat, cmap, ground, placer, blds, log=print):
                     continue
                 # in a parking lane the car fills its lane: its own footprint (2 cm out, for the rounding of the
                 # stored transform) must stay off the lanes beside, not one 5 cm bigger all round
-                body = _rect(cx, cy, L + 0.04, W + 0.04, yaw) if on_parking_lane else fp
+                # (on the kerb side only up to 3 cm short of the kerb: the mirror may reach over it)
+                if on_parking_lane:
+                    a, b = kerb_fit(w.lane_width, W)[1:] if orient == "parallel" else (-W / 2 - 0.02, W / 2 + 0.02)
+                    body = _rect(cx + nx * (a + b) / 2, cy + ny * (a + b) / 2, L + 0.04, b - a, yaw)
+                else:
+                    body = fp
                 if any(on_lane(px, py, z) for px, py in list(body.exterior.coords)[:4] + _edge_mids(body) + [(cx, cy)]):
                     counts["skip_lane"] += 1
                     continue
@@ -1047,8 +1257,32 @@ def build(mdir, cfg, geo, cat, cmap, ground, placer, blds, log=print):
                     continue
                 cars_grid.add(_rect(sx, sy, L + 0.3, W + 0.3, yaw))
                 place(mesh, sx, sy, z, yaw, zone(sx, sy, None), _u(*key), "lot_" + src)
-    counts["kerb_stalls"], counts["lot_stalls"] = n_kerb, n_stalls[0] - n_kerb
     meshes = sorted(mesh_index, key=mesh_index.get)
+    # the last word: the OpenDRIVE's own lanes (CARLA's waypoint queries miss a car on a folded or overlapping road)
+    if (mdir / "map.xodr").exists() and slots:
+        sizes = {cat.path(m): cat.by_name[m][1] for m in meshes}
+        lots = {src_names.index(k) for k in LOT_SOURCES}
+        bad = lane_conflicts({"slots": slots, "meshes": [cat.path(m) for m in meshes], "sources": src_names},
+                             sizes, mdir / "map.xodr")
+        for i, why in bad.items():
+            counts["skip_xodr_" + why] += 1
+            if slots[i][7] in lots:
+                n_stalls[0] -= 1
+            else:
+                n_kerb -= 1
+                n_stalls[0] -= 1
+        slots[:] = drop_slots(slots, bad)
+        # ... and the real cycle paths, footways and crossings, which a twin's OpenDRIVE may have turned into parking
+        # lanes or left out (separate OSM cycle tracks, BGT fietspaden)
+        bad = path_conflicts({"slots": slots, "meshes": [cat.path(m) for m in meshes], "sources": src_names}, sizes,
+                             mdir, geo)
+        for i, why in bad.items():
+            counts["skip_path_" + why] += 1
+            n_stalls[0] -= 1
+            if slots[i][7] not in lots:
+                n_kerb -= 1
+        slots[:] = drop_slots(slots, bad)
+    counts["kerb_stalls"], counts["lot_stalls"] = n_kerb, n_stalls[0] - n_kerb
     out = {"version": VERSION, "catalog": cat.version, "cell_m": 100.0, "meshes": [cat.path(m) for m in meshes],
            "zones": ZONES, "sources": src_names, "region": reg_name, "fleet": (reg or {}).get("source"),
            "slots": slots, "counts": dict(counts), **({"level": mc["carla_level"]} if baked else {})}
@@ -1061,7 +1295,10 @@ def build(mdir, cfg, geo, cat, cmap, ground, placer, blds, log=print):
         f"road sides), {n_stalls[0] - n_kerb} in car parks ({len(areas)} parking areas); zones "
         f"{', '.join(f'{k} {v}' for k, v in sorted(zc.items()))}; skipped {counts['skip_lane']} on lanes, "
         f"{counts['skip_obstacle']} at objects, {counts['skip_intersection']} at intersections, "
-        f"{counts['skip_crossing_stop_signals']} at crossings/stops/signals -> {mdir / 'parked.json'}")
+        f"{counts['skip_crossing_stop_signals']} at crossings/stops/signals, {counts['skip_xodr_lane']} in a lane "
+        f"and {counts['skip_xodr_kink'] + counts['skip_xodr_angle']} askew or on a folded road by the OpenDRIVE "
+        f"; {counts['skip_path_cycle']} on cycle paths, {counts['skip_path_foot']} on footways and "
+        f"{counts['skip_path_crossing']} on crossings (OSM/BGT/OpenDRIVE) -> {mdir / 'parked.json'}")
     return {"parked_" + k: v for k, v in counts.items() if not k.startswith("skip")}
 
 
@@ -1089,6 +1326,13 @@ def _edge_mids(poly):
     return [((c[i][0] + c[(i + 1) % 4][0]) / 2, (c[i][1] + c[(i + 1) % 4][1]) / 2) for i in range(4)]
 
 
+def _edge_point(w, road, lid, s, smin, smax, side, lane_at):
+    """The outer edge of lane w (lane lid of road at s) on that side, in CARLA x, y."""
+    ux, uy = _ref_dir(road, lid, s, smin, smax, lane_at)
+    nx, ny = (-uy, ux) if side == "right" else (uy, -ux)
+    return w.transform.location.x + nx * w.lane_width / 2, w.transform.location.y + ny * w.lane_width / 2
+
+
 def _ref_dir(road, lid, s, smin, smax, lane_at):
     """Unit vector along the road's reference line (increasing s) at s, from two points of the lane."""
     a, b = max(smin, s - 1.0), min(smax, s + 1.0)
@@ -1101,6 +1345,340 @@ def _ref_dir(road, lid, s, smin, smax, lane_at):
     dy = wb.transform.location.y - wa.transform.location.y
     n = math.hypot(dx, dy) or 1.0
     return dx / n, dy / n
+
+
+# --- checks against the map's own lane geometry (no CARLA needed) ---------------------------------------------------
+
+# lanes a car must not stand in: everything that moves along a road (a car's box may reach INTRUDE_M into one: the
+# rounding of the stored transform, a mirror over the lane line)
+TRAFFIC_LANES = {"driving", "bidirectional", "biking", "bus", "taxi", "hov", "tram", "entry", "exit", "onRamp",
+                 "offRamp", "connectingRamp", "slipLane"}
+INTRUDE_M = 0.10
+KINK_DEG = 15.0         # the road turns by more than this under one kerb car: a fold or a sharp bend, no kerb stall
+ANGLE_TOL = 12.0        # a kerb car stands parallel, diagonal (DIAGONAL_DEG) or perpendicular to its road, +- this
+REF_REACH = 15.0        # m: the road a kerb car belongs to has its reference line this close
+
+
+def _turn(a, b):
+    """Smallest angle (degrees) between two directions given in degrees."""
+    d = (a - b) % 360.0
+    return min(d, 360.0 - d)
+
+
+def _car_box(slot, m):
+    """The footprint of a parked.json car slot (catalogue entry m: ext, off) as a shapely polygon, and its length."""
+    yaw = math.radians(slot[4])
+    ux, uy, vx, vy = math.cos(yaw), math.sin(yaw), -math.sin(yaw), math.cos(yaw)
+    ox, oy = m["off"][0], m["off"][1]
+    cx, cy = slot[1] + ox * ux + oy * vx, slot[2] + ox * uy + oy * vy     # the box centre (the actor is its pivot)
+    hl, hw = m["ext"][0], m["ext"][1]
+    from shapely.geometry import Polygon
+    return Polygon([(cx + a * hl * ux + b * hw * vx, cy + a * hl * uy + b * hw * vy)
+                    for a, b in ((1, 1), (1, -1), (-1, -1), (-1, 1))]), 2 * hl
+
+
+def lane_conflicts(data, sizes, xodr):
+    """Kerb and car-park cars of a parked.json (data) that stand where no car may, checked against the OpenDRIVE's own
+    lane geometry (odroutline: no CARLA): {slot index: reason}. sizes: mesh path -> catalogue entry (ext, off).
+
+    - "lane": the car's box reaches more than INTRUDE_M into a lane traffic uses (driving, cycle, bus, ...);
+    - "kink": a kerb car where its road's reference line turns by more than KINK_DEG over the car's length (the twin
+      export's folded reference lines: Eindhoven's road 477 runs at 150 deg, -56 deg and 98 deg within 20 m, and the
+      cars placed along it stood 26-38 deg to the kerb, one of them 0.4 m into the driving lane, r73k);
+    - "angle": a kerb car neither parallel, diagonal nor perpendicular to the road nearest it (within ANGLE_TOL).
+    The planning in build() checks lanes through CARLA's waypoint queries, which a twin's overlapping or folded
+    roads can fool; this is the last word on every map."""
+    from shapely.geometry import LineString, Polygon
+    from shapely.strtree import STRtree
+    from . import odroutline as od
+    roads, _ = od.parse(xodr)
+    polys = []
+    for r in roads:
+        for ring in od.lane_outlines(r, TRAFFIC_LANES, 1.0):
+            g = Polygon([(x, -y) for x, y in ring])        # OpenDRIVE y north -> CARLA y south
+            g = g if g.is_valid else g.buffer(0)
+            if not g.is_empty and g.area > 0.5:
+                polys.append(g)
+    segs, seg_at = [], []
+    for ri, r in enumerate(roads):
+        if r.junction != "-1" or r.length < 1.0:
+            continue
+        n = max(1, int(math.ceil(r.length)))
+        pts = [r.ref(r.length * k / n) for k in range(n + 1)]
+        for k, (a, b) in enumerate(zip(pts, pts[1:])):
+            segs.append(LineString([(a[0], -a[1]), (b[0], -b[1])]))
+            seg_at.append((ri, r.length * k / n, r.length / n))
+    ptree, stree = STRtree(polys) if polys else None, STRtree(segs) if segs else None
+    lots = {i for i, s in enumerate(data.get("sources", SOURCES)) if s in LOT_SOURCES}
+
+    def hits(tree, geom):
+        return [int(i) for i in tree.query(geom)] if tree is not None else []
+
+    def heading(r, s):
+        return -math.degrees(r.ref(min(r.length, max(0.0, s)))[2])      # CARLA yaw of the reference line
+
+    out = {}
+    from shapely.geometry import Point
+    for i, sl in enumerate(data["slots"]):
+        if len(sl) > 8:
+            continue        # a car's window glass: goes with its car
+        m = sizes.get(data["meshes"][sl[0]])
+        if not m:
+            continue
+        box, length = _car_box(sl, m)
+        depth = 0.0
+        for k in hits(ptree, box):
+            g = polys[k]
+            if not g.intersects(box):
+                continue
+            c = list(box.exterior.coords)[:4]
+            probes = c + [((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for a, b in zip(c, c[1:] + c[:1])] + \
+                [(box.centroid.x, box.centroid.y)]
+            for p in probes:
+                pt = Point(p)
+                if g.contains(pt):
+                    depth = max(depth, g.exterior.distance(pt))
+        if depth > INTRUDE_M:
+            out[i] = "lane"
+            continue
+        if len(sl) > 7 and sl[7] in lots or stree is None:
+            continue
+        c = box.centroid
+        near = hits(stree, c.buffer(REF_REACH))
+        if not near:
+            continue
+        k = min(near, key=lambda j: segs[j].distance(c))
+        if segs[k].distance(c) > REF_REACH:
+            continue
+        ri, s0, ds = seg_at[k]
+        r = roads[ri]
+        s = s0 + segs[k].project(c) / max(segs[k].length, 1e-9) * ds
+        hs = [heading(r, s + d) for d in (-length / 2, 0.0, length / 2)]
+        if max(_turn(hs[0], hs[1]), _turn(hs[1], hs[2]), _turn(hs[0], hs[2])) > KINK_DEG:
+            out[i] = "kink"
+            continue
+        dev = _turn(sl[4], hs[1])
+        dev = min(dev, 180.0 - dev)        # either way along the road
+        if not (dev <= ANGLE_TOL or abs(dev - DIAGONAL_DEG) <= ANGLE_TOL or dev >= 90.0 - ANGLE_TOL):
+            out[i] = "angle"
+    return out
+
+
+def drop_slots(slots, bad):
+    """parked.json slots without the cars at the indices in bad and their window glass (the slots right after a car
+    that are longer than 8)."""
+    out, skip = [], False
+    for i, sl in enumerate(slots):
+        if len(sl) <= 8:
+            skip = i in bad
+        if not skip:
+            out.append(sl)
+    return out
+
+
+# --- real cycle paths, footways and crossings under the cars (no CARLA needed) --------------------------------------
+
+# How much of a car's footprint may lie on each: a car with more stands on it. A cycle path or a crossing: a quarter
+# (a car beside a cycle track whose drawn line passes 1 m off its door keeps its place); a footway: half (a mirror or
+# a kerb overhang, half_on_kerb parking and a pavement drawn a little wide stay)
+PATH_SHARE = {"cycle": 0.25, "crossing": 0.05, "foot": 0.5}
+PATH_WIDTH = {"cycle": 2.0, "foot": 1.5, "crossing": 4.0}    # m: a way's width when OSM does not tag it
+FOOT_WAYS = {"footway", "pedestrian", "path", "steps", "bridleway", "corridor", "platform"}
+BGT_PATHS = {"fietspad": "cycle", "voetpad": "foot", "voetgangersgebied": "foot", "voetpad op trap": "foot"}
+
+
+class _XodrGeo:
+    """lat/lon -> CARLA x, y through an OpenDRIVE's own geoReference (pyproj; a map folder without geo.net.xml or
+    without sumolib, e.g. tools/check_parked.py on a machine with no SUMO)."""
+
+    def __init__(self, xodr):
+        import re
+        from pyproj import Transformer
+        from . import odroutline as od
+        _, georef = od.parse(xodr)
+        georef = re.sub(r"\s*\+geoidgrids=\S+|\s*\+vunits=\S+", "", georef or "")
+        if "+proj" not in georef:
+            raise ValueError(f"{xodr}: no geoReference")
+        self._t = Transformer.from_crs("EPSG:4326", georef, always_xy=True)
+
+    def to_carla(self, lat, lon):
+        x, y = self._t.transform(lon, lat)
+        return x, -y
+
+
+def offline_geo(mdir):
+    """The map's Geo (geo.net.xml through sumolib) where it can be had, else its OpenDRIVE's geoReference, else None."""
+    mdir = Path(mdir)
+    if (mdir / "geo.net.xml").exists():
+        try:
+            from .geo import Geo
+            return Geo(mdir / "geo.net.xml")
+        except Exception:  # noqa: BLE001 - no sumolib here: the OpenDRIVE's projection is the same one
+            pass
+    try:
+        return _XodrGeo(mdir / "map.xodr")
+    except Exception:  # noqa: BLE001 - no geoReference (a CARLA town) or no pyproj
+        return None
+
+
+def _path_ways(mdir):
+    """[(tags, [(lat, lon), ...])] of the map's OSM ways that are not car roads' carriageways (cycle and foot ways,
+    crossings): map.osm (maps from OSM), else real/osm_streets.json (a baked level's Overpass cache), and the cycle
+    ways of real/osm_cycling.json (cycling.py's cache; maps built before osm_streets.json have it)."""
+    mdir = Path(mdir)
+    out = []
+    if (mdir / "map.osm").exists():
+        import xml.etree.ElementTree as ET
+        root = ET.parse(mdir / "map.osm").getroot()
+        nodes = {n.get("id"): (float(n.get("lat")), float(n.get("lon"))) for n in root.iter("node")}
+        for w in root.iter("way"):
+            tags = {t.get("k"): t.get("v") for t in w.findall("tag")}
+            if tags.get("highway") or tags.get("area:highway"):
+                out.append((tags, [nodes[r.get("ref")] for r in w.findall("nd") if r.get("ref") in nodes]))
+    seen = set()
+    for name in (("osm_cycling.json",) if out else ("osm_streets.json", "osm_cycling.json")):
+        f = mdir / "real" / name
+        try:
+            data = json.loads(f.read_text()) if f.exists() else {}
+        except ValueError:
+            data = {}
+        for el in data.get("elements", []):
+            wid = el.get("id")
+            if el.get("type") == "way" and el.get("geometry") and (wid is None or wid not in seen):
+                seen.add(wid)
+                out.append((el.get("tags") or {}, [(q["lat"], q["lon"]) for q in el["geometry"] if q]))
+    return out
+
+
+def _way_kind(tags):
+    """"cycle", "foot", "crossing" or None for an OSM way. Sidewalks drawn as their own footway=sidewalk lines are
+    left out: they run along the kerb a metre or two off the twin's (Salamanca: 38 cars in the twin's own parking lanes
+    under such a line), and the OpenDRIVE's sidewalk lanes stand for them."""
+    hw = tags.get("highway") or tags.get("area:highway")
+    if "crossing" in (tags.get("footway"), tags.get("cycleway"), tags.get("path")):
+        return "crossing"
+    if hw == "cycleway" or hw in ("path", "footway", "bridleway") and tags.get("bicycle") == "designated":
+        return "cycle"
+    if hw in FOOT_WAYS and tags.get("footway") != "sidewalk":
+        return "foot"
+    return None
+
+
+def path_areas(mdir, geo=None):
+    """{"cycle" | "foot" | "crossing": [shapely polygons in CARLA x, y]}: the real cycle paths, footways and crossings
+    of a map, from every source it has:
+
+    - its OpenDRIVE: biking lanes (cycle), sidewalk and walking lanes (foot), crosswalk objects (crossing);
+    - OSM (map.osm or real/osm_streets.json): highway=cycleway and designated cycle paths, footways, paths, steps and
+      pedestrian areas, footway/cycleway=crossing ways, as wide as their width tag (else PATH_WIDTH);
+    - the Netherlands' BGT (real/bgt.json): wegdeel fietspad (cycle), voetpad, voetgangersgebied and voetpad op trap
+      (kind "foot_bgt": path_conflicts holds lane cars only to the OpenDRIVE's and OSM's footways, see there).
+
+    A twin's export draws its roads from OSM's centre lines and its street canyons; where OSM maps the cycle track as a
+    way of its own beside the road, the canyon's leftover between the carriageway and the pavement became a parking lane
+    on top of it (EhvCentre: 132 cars of its parking lanes over the BGT's fietspaden, r74k). These are the real paths
+    whatever the OpenDRIVE says."""
+    from shapely.geometry import LineString, Point, Polygon
+    from . import odroutline as od
+    mdir = Path(mdir)
+    out = defaultdict(list)
+
+    def add(kind, g):
+        g = g if g.is_valid else g.buffer(0)
+        if not g.is_empty and g.area > 0.3:
+            out[kind].append(g)
+    xodr = mdir / "map.xodr"
+    if xodr.exists():
+        roads, _ = od.parse(xodr)
+        for r in roads:
+            for kind, types in (("cycle", {"biking"}), ("foot", {"sidewalk", "walking"})):
+                for ring in od.lane_outlines(r, types, 1.0):
+                    add(kind, Polygon([(x, -y) for x, y in ring]))
+        from .stoplines import xodr_crosswalks
+        for ring in xodr_crosswalks(xodr):
+            add("crossing", Polygon([(x, -y) for x, y in ring]))
+    geo = geo or offline_geo(mdir)
+    if geo is None:
+        return dict(out)
+    for tags, ll in _path_ways(mdir):
+        kind = _way_kind(tags)
+        if kind is None or len(ll) < 2:
+            continue
+        pts = [geo.to_carla(lat, lon) for lat, lon in ll]
+        try:
+            w = float(str(tags.get("width", "")).replace(",", ".").rstrip(" m"))
+        except ValueError:
+            w = 0.0
+        w = w if 0.8 <= w <= 10.0 else PATH_WIDTH[kind]
+        closed = len(pts) > 3 and pts[0] == pts[-1]
+        if closed and (tags.get("area") == "yes" or tags.get("area:highway") or tags.get("highway") == "pedestrian"):
+            add(kind, Polygon(pts))
+        else:
+            add(kind, LineString(pts).buffer(w / 2, cap_style=2))
+    f = mdir / "real" / "bgt.json"
+    if f.exists():
+        from .bgt import _xy_many
+        try:
+            bgt = json.loads(f.read_text())
+        except ValueError:
+            bgt = {}
+        for s in bgt.get("surfaces", []):
+            kind = BGT_PATHS.get(s.get("f")) if s.get("c") == "wegdeel" else None
+            rings = [_xy_many(geo, r) for r in s.get("r", []) if len(r) >= 4] if kind else []
+            if rings:
+                add("foot_bgt" if kind == "foot" else kind, Polygon(rings[0], rings[1:]))
+    return dict(out)
+
+
+def path_conflicts(data, sizes, mdir, geo=None, areas=None):
+    """Cars of a parked.json (data) that stand on a real cycle path, footway or crossing (path_areas): {slot index:
+    "cycle" | "crossing" | "foot"}, when more than PATH_SHARE of the car's footprint lies on one (the first of cycle,
+    crossing, foot that it meets). Kerb, lay-by and car-park cars alike, on every map; no CARLA needed. A car whose
+    side OSM tags with parking (source osm_tag) may stand on a footway: the tag may say on_kerb or half_on_kerb, and
+    where the twin's carriageway is wider than the BGT's the tagged lane lies on its pavement (TUe campus). Lane cars
+    (osm_tag, parking_lane) are not held to the BGT's footways either: the level's street is the twin's cross section,
+    drawn from OSM's centre lines up to 2-3 m beside the BGT's (EhvCity: 8,066 of its 31,468 lane cars stand half on a
+    BGT voetpad and in their own parking lane, beside the BGT's parkeervlak), so a lane car on a footway is one on the
+    OpenDRIVE's own sidewalk or an OSM footway; car-park and lay-by cars are held to all three."""
+    from shapely.ops import unary_union
+    from shapely.strtree import STRtree
+    areas = path_areas(mdir, geo) if areas is None else areas
+    trees = {k: (STRtree(v), v) for k, v in areas.items() if v}
+    srcs = data.get("sources", SOURCES)
+    tagged = srcs.index("osm_tag") if "osm_tag" in srcs else None
+    lane_src = {srcs.index(n) for n in ("osm_tag", "parking_lane") if n in srcs}
+    out = {}
+    for i, sl in enumerate(data["slots"]):
+        if len(sl) > 8:
+            continue        # a car's window glass: goes with its car
+        m = sizes.get(data["meshes"][sl[0]])
+        if not m:
+            continue
+        box, _ = _car_box(sl, m)
+        a = box.area or 1.0
+        src = sl[7] if len(sl) > 7 else None
+        for kind in ("cycle", "crossing", "foot", "foot_bgt"):
+            if (kind not in trees or kind == "foot" and tagged is not None and src == tagged
+                    or kind == "foot_bgt" and src in lane_src):
+                continue
+            tree, geoms = trees[kind]
+            near = [geoms[int(j)] for j in tree.query(box)]
+            if not near:
+                continue
+            hit = [g.intersection(box) for g in near if g.intersects(box)]
+            on = unary_union(hit).area if len(hit) > 1 else (hit[0].area if hit else 0.0)
+            if on / a > PATH_SHARE[kind.replace("_bgt", "")]:
+                out[i] = kind.replace("_bgt", "")
+                break
+    return out
+
+
+def catalogue_sizes(version):
+    """mesh path -> {ext, off} of the parked-car catalogue (data/parked_cars.json) for a CARLA version."""
+    try:
+        return json.loads((DATA / "parked_cars.json").read_text()).get(version, {})
+    except (OSError, ValueError):
+        return {}
 
 
 def photo_on(tc):

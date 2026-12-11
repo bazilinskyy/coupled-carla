@@ -2373,6 +2373,58 @@ class Scenery:
             self._relight(key)
         return len(new)
 
+    def adopt(self, old):
+        """Load all of this scenery's cells (radius_m 0) taking over the actors of `old`, a Scenery of the same map
+        with everything loaded (another leaf state, say), for the placements both have; spawn only the rest and
+        destroy old's other actors. A leaf-state change then replaces the deciduous trees and autumn's leaf litter
+        (EhvCentre: up to 9,000 of 33,000 placements) instead of destroying and spawning every actor: the realism
+        renders of 2026-12-08 spawned and destroyed 220,000 props per place run, and the server timed out or hung
+        in 4 of 16 runs. Returns (kept, spawned, destroyed). Lamps with lights (night) are not adopted: a full
+        respawn then."""
+        import carla
+        if self.light_bp or old.light_bp or self.radius > 0 or old.radius > 0:
+            ids = [i for key in old.loaded for i in old.loaded[key]]
+            self.client.apply_batch_sync([carla.command.DestroyActor(i) for i in ids], False)
+            old.loaded = {}
+            n0 = self.n
+            self.update([])
+            return 0, self.n - n0, len(ids)
+
+        def key(sc, it):
+            pr = it[7] if len(it) > 7 else (0.0, 0.0)
+            return (sc.meshes[it[0]], round(it[1], 2), round(it[2], 2), round(it[3], 2), round(it[4], 1),
+                    round(it[5], 3), round(pr[0], 1), round(pr[1], 1))
+        pool = defaultdict(list)
+        for its in old.cells.values():
+            for it in its:
+                aid = old.actor_of.get(id(it))
+                if aid is not None:
+                    pool[key(old, it)].append(aid)
+        used, n0 = set(), self.n
+        for ck, its in self.cells.items():
+            if ck in self.loaded:
+                continue
+            ids, rest = [], []
+            for it in its:
+                lst = pool.get(key(self, it))
+                if lst:
+                    aid = lst.pop()
+                    ids.append(aid)
+                    used.add(aid)
+                    self.actor_of[id(it)] = aid
+                else:
+                    rest.append(it)
+            self.loaded[ck] = ids
+            self.n += len(ids)
+            if rest:
+                self._spawn(ck, rest)
+        spawned = self.n - n0 - len(used)
+        drop = [i for ids in old.loaded.values() for i in ids if i not in used]
+        if drop:
+            self.client.apply_batch_sync([carla.command.DestroyActor(i) for i in drop], False)
+        old.loaded, old.actor_of = {}, {}
+        return len(used), spawned, len(drop)
+
     def take_at(self, x, y, reach=0.6):
         """Removes the item standing at (x, y) for good (its actor, if spawned, and from its cell): a parked car that
         drives away (livingcity.py). True when there was one."""

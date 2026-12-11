@@ -914,7 +914,8 @@ the trial's local hour. Where: OSM parking tags (`parking:left/right/both` with 
 parallel, diagonal or perpendicular), else a default share of road sides by road class (residential 0.8,
 unclassified 0.5, tertiary 0.4, secondary 0.15 in Europe, the Americas and Oceania; none on primary roads, on sides
 with two lanes in one direction, or in Japan), and OSM/BGT car parks as rows of stalls. Never within 5 m of a
-junction or crossing, 10 m of signals or 12 m of a bus stop, nor beside a bus lane or on a lane. The bus stops are
+junction or crossing, 10 m of signals, 12 m of a bus stop or 5 m of a fire hydrant, nor across a driveway (the
+first and last 12 m of each `service=driveway`/untagged service way), beside a bus lane or on a lane. The bus stops are
 OSM's and, on every map, the stops the trial's buses serve (`transit.json` on the SUMO net): baked twins have no
 OSM extract, and until 2026-12-06 their stalls knew no stops, so a delivery van parked in one at Shibuya's stop11
 and the bus serving it drove through the van. A trial leaves those stalls empty in any `parked.json`, and living
@@ -923,13 +924,50 @@ when its random number is below its zone's occupancy (residential, centre or mix
 at the local hour, an assumption in the spirit of CROW's presence percentages (`simulation.parked.occupancy`
 overrides it). The cars are CARLA's static car meshes (23 in 0.9.16), streamed within 250 m: 300 cost the server
 0.8 ms per tick, against 11 ms as vehicle actors. A static mesh keeps its paint, so the register sets the body types
-and favours the meshes whose paint is common in it. Eindhoven centre: 5,307 stalls (1,460 at the kerb, 929 of
+and favours the meshes whose paint is common in it; where no open register is read, the body mix of the place's
+region (`data/place_vehicles.json`, as for its traffic). A car parallel in a parking lane keeps its box (mirrors
+included) 0.1 m inside the lane's traffic edge, so no SUMO car (the sublane model drives along the lane's edge)
+touches it; one wider than that stands closer to the kerb, its kerb-side mirror over the pavement by at most 0.2 m,
+and one wider still gives way to a narrower model by the same weights (Salamanca's parking lanes are 2.0 m, CARLA
+1.0's car boxes 1.8-2.5 m: before this half its stalls stayed empty). Eindhoven centre: 5,307 stalls (1,460 at the kerb, 929 of
 those from the BGT), 3,180 taken at 03:00 and 3,541 at 14:00 on a weekday; every car off the lanes, RTF 0.991 ->
 0.988. CARLA 1.0 has its own measured set (`data/parked_cars.json` "1.0", made by `tools/parked_catalog.py` on a
 running server): 23 parked-car meshes, their paint read from each mesh's car-paint material, and the window glass
 that 13 of them keep in a second mesh, placed with the car. On a baked level (`map.carla_level`) the level's
 OpenDRIVE reaches the real kerbs and has its pavements as sidewalk lanes, so kerb cars stand only in its parking
-lanes (the Eindhoven twin has 10.7 km of them), with its crosswalks and traffic signals as no-parking zones.
+lanes (the Eindhoven twin has 10.7 km of them), on a shoulder 2.1-3.4 m wide where OSM tags parking on that side or
+the region's default has it, and in lay-bys beyond the kerb (BGT parkeervlak, OSM `parking=street_side` areas) where
+the whole car is off every lane, with its crosswalks and traffic signals as no-parking zones. A baked level has no
+map.osm: the streets' parking tags, bus stops, hydrants and driveways come from Overpass (`real/osm_streets.json`),
+so a parking lane OSM tags `no` stays empty and a tagged orientation is used where the lane is wide enough for it; in
+a region without kerb parking unless signed (Japan) the twin's untagged parking lanes (its export makes them from a
+street canyon's leftover width) stay empty. What the counts say (`parked.json` "counts", 2026-12-08): on Salamanca
+the 269 road sides without a parking lane are 220 tagged `parking:*=no` in OSM, 48 untagged and 1 tagged with
+parking, so the twin already has a parking lane wherever OSM has kerb parking; on the Dutch twins most untagged
+sides (Eindhoven 842, TU/e 524) have neither a parking lane nor a lay-by in the level. Kerb parking there needs
+parking lanes in the twin's own OpenDRIVE and a re-bake: carla-digitaltwins' lane graph makes them in untagged
+residential, unclassified and tertiary street canyons of the European profiles (branch parking74, 2026-12-09; not in
+any level yet), and since a lay-by car must stand off every lane, a BGT bay such a lane covers gets no second row.
+The last step of the build checks every kerb car against the OpenDRIVE's own lane outlines (`parking.lane_conflicts`,
+read offline with `odroutline`): a car more than 0.10 m into a driving, cycle, bus or tram lane is dropped, and so is
+one beside a reference line that bends more than 15° along the car's length (a folded or kinked road in the export,
+where CARLA's waypoints give a wrong heading) or that stands at an angle that is neither parallel, diagonal (60°) nor
+perpendicular to the kerb (12° tolerance). Before the check, 22 of Eindhoven's 4,708 cars and 10 of TU/e's 2,224 stood
+at 26-38° to the kerb beside such roads (one 0.40 m into the driving lane); Salamanca and Shibuya had none.
+The same step keeps every car off the real cycle paths, footways and crossings, whatever the OpenDRIVE says
+(`parking.path_conflicts`): the OpenDRIVE's biking, sidewalk and walking lanes and crosswalks, OSM's cycleways,
+designated cycle paths, footways, pedestrian areas and crossing ways (map.osm, real/osm_streets.json,
+real/osm_cycling.json) and, in the Netherlands, the BGT's fietspaden and voetpaden. A car with more than a quarter of
+its footprint on a cycle path, a twentieth on a crossing or half on a footway is dropped; cars of OSM-tagged parking
+may stand on a footway (on_kerb, half_on_kerb), and kerb cars are held to the OpenDRIVE's and OSM's footways only
+(the twin's street is drawn from OSM's centre lines, 2-3 m off the BGT's). The twins' street canyons had made parking
+lanes from the leftover beside the carriageway on top of cycle tracks OSM maps as ways of their own (carla-digitaltwins
+parking74 now makes those biking lanes): in the r74k maps 152 of EhvCentre's 4,686 cars stood on a cycle path and 64
+on a footway, TU/e 3 and 25 of 2,214, Salamanca 1 of 375 on a crossing, Shibuya and NYC none; EhvCity 982 and 545 of
+67,369.
+`python tools/check_parked.py maps/<twin>... [--drop]` runs the same check on installed parked.json files (seconds,
+no server): it lists the conflicts (exit 1), and `--drop` removes them, keeps the snapped heights and the rest, and
+backs the file up as `parked.json.before-check-<date>`.
 `python tools/snap_scenery.py <experiment>` stands them on the level's ground with the rest of the scenery and takes
 out cars on uneven or obstructed ground; `python tools/parked_check.py <experiment>` checks them on a headless
 server. Eindhoven twin: 4,541 stalls (1,275 in parking lanes), none on a driving, cycle or sidewalk lane, bottoms
@@ -1076,7 +1114,11 @@ views per place against real photos (the street-photo comparison and its realism
 [docs/street_photos.md](docs/street_photos.md)), and nine 200 m squares rendered straight down against the open
 aerial photo of the same square (`coupledcarla/aerial.py`: PDOK in the Netherlands, PNOA in Spain, IGN in France,
 Geobasis NRW, GSI in Japan; vegetation cover IoU, colour and DINOv2 similarity). `freeze` draws the views and
-squares once, `render` and `score` run a round, `table` puts rounds side by side. A rule change counts as an
+squares once, `render` and `score` run a round, `table` puts rounds side by side. `render` spawns the scenery once
+and, between views of another leaf state, replaces only the props that differ (`Scenery.adopt`: Eindhoven 36,738
+actor spawns and removals for a round instead of 259,900), and parked cars only within 250 m of the views
+(`--parked-radius`, 0 for all; two thirds of Eindhoven's). A view set that loses its server (a time-out) exits with
+75, and `render` then stops the place instead of waiting out the next sets. A rule change counts as an
 improvement only when the tuning places improve and the held-out places do not get worse. Only open data is a
 target: Google's 3D tiles and Street View are never used to tune anything.
 
