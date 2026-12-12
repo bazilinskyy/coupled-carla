@@ -242,19 +242,29 @@ def test_steer_spacing_and_keep_side():
     assert dy2 > 0.05
 
 
-def test_steer_many_matches_steer():
+def test_steer_many_steers_walkers_with_walkerspace():
+    # walkers among walkers: the shared avoidance step (walkerspace.avoid, peds77), the spacing as personal space
+    from coupledcarla import walkerspace as ws
     rng = random.Random(4)
     others = [(rng.uniform(-3, 3), rng.uniform(-3, 3), rng.uniform(-1, 1), rng.uniform(-1, 1)) for _ in range(40)]
     reqs = [((o[0], o[1]), (rng.uniform(-20, 20), rng.uniform(-20, 20)), rng.uniform(0.8, 1.6), 0.75)
             for o in others[:15]] + [((0.0, 0.0), (0.0, 0.0), 1.0, 0.75)]
     for keep_left in (False, True):
         many = S.steer_many(reqs, others, keep_left)
-        for (p, g, v, sp), ((dx, dy), speed) in zip(reqs, many):
-            nb = [o for o in others if (o[0], o[1]) != tuple(p)]
-            (ex, ey), es = S.steer(p[0], p[1], g[0], g[1], v, nb, keep_left, sp)
-            assert speed == pytest.approx(es, abs=1e-9)
-            if es > 0:
-                assert (dx, dy) == pytest.approx((ex, ey), abs=1e-9)
+        want = []
+        for p, g, v, sp in reqs:
+            d = math.hypot(g[0] - p[0], g[1] - p[1])
+            e = ((g[0] - p[0]) / d, (g[1] - p[1]) / d) if d > 1e-6 else (0.0, 0.0)
+            want.append((p[0], p[1], e[0], e[1], v, -1, 0.25, max(0.1, sp - 0.5)))
+        ref = ws.avoid(want, [tuple(o) + (-1, 0.25) for o in others], keep_left=keep_left,
+                       progress=S.AVOID_PROGRESS)
+        for ((dx, dy), speed), ((rx, ry), rs), (p, g, *_r) in zip(many, ref, reqs):
+            if p == g:
+                assert speed == 0.0
+                continue
+            assert speed <= rs + 1e-6                   # cars may slow it further, never speed it up
+            if speed > 0 and rs > 0:                   # the same way, but for the forward share kept in a crowd
+                assert dx * rx + dy * ry > 0.0
 
 
 # --- the model, kinematically -----------------------------------------------------------------------------------------

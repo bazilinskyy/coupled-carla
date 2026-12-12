@@ -1,0 +1,613 @@
+"""Personal space between walkers: the shared numbers, the avoidance step every walker kind uses, and the measures
+of a trial (tools/walker_spacing.py).
+
+Pavlo on the twin_salamanca clip (2026-12-12): "pedestrians bump into each other, make it more realistic in all
+cases". Walkers of the kerb crowd (crowdpeds.CrowdSim) walked straight at their next kerb sample, and group members
+(livingcity.dress_groups) at a spot beside their leader, with no regard for the walkers around them: CARLA's walker
+capsules then pushed through one another. This module gives them what real pedestrians do, from published
+pedestrian dynamics:
+
+  bodies        an adult's body is an ellipse of half shoulder breadth 0.23 m and half chest depth 0.14 m (ANSUR II
+                bideltoid breadth ~0.46-0.50 m, chest depth ~0.25-0.28 m, Gordon et al. 2014); a child's 0.16 x 0.10.
+                Two walkers whose ellipses overlap interpenetrate ("overlap"); whose clothed ellipses (Fruin's 1971
+                body ellipse, 0.61 x 0.46 m: half 0.30 x 0.23) overlap touch ("contact").
+  personal      strangers keep about 0.7-1.2 m centre to centre when they can (Helbing & Molnar 1995's social force,
+  space         range ~0.3 m beyond the bodies; Moussaid et al. 2009, Proc. R. Soc. B 276: interaction strength and
+                anisotropy fitted on tracked pedestrians: people react mostly to what is in front of them)
+  avoidance     a walker looks ahead (time to closest approach, Karamouzas et al. 2014, PRL 113: the anticipatory
+                power law, horizon ~3 s) and turns early and a little rather than late and hard; it slows behind a
+                slower walker and overtakes when there is room beside it; walkers meeting head-on pass on the
+                country's keep side (right, left in left-hand countries)
+  groups        members walk abreast at low density (a line, 0.7-0.8 m apart centre to centre: Moussaid et al. 2010,
+                PLoS ONE 5: e10047; Zanlungo et al. 2014, PRE 89: 012811: dyads ~0.75 m abreast), and turn into a V
+                (the middle walker back) and then a river-like line when it gets dense or there is no room beside
+  turning       a walker turns at most TURN_DEG_S (people turn their walking direction at ~90-120 deg/s at walking
+                speed; Hicheur et al. 2005) and its speed changes at most ACCEL m/s2 (no sudden turns, no sliding)
+
+The step is plain numpy over all walkers at once (one call per crowd step): neighbours within NEAR_M on a grid, so
+the cost grows with the walkers and their neighbours, not their square (420 walkers: about 2 ms).
+Measures (measure()): pairwise distances per frame between walker centres against the body ellipses, from a trial's
+frames.csv (tools/walker_spacing.py prints them per trial and in a camera's view).
+"""
+import csv
+import math
+from pathlib import Path
+
+BODY = {"adult": (0.23, 0.14), "child": (0.16, 0.10)}      # half shoulder breadth, half chest depth (m)
+CLOTHED = {"adult": (0.30, 0.23), "child": (0.21, 0.16)}   # Fruin's body ellipse (with clothing, a little slack)
+NEAR_M = 3.0                # neighbours farther than this are left out of a walker's step
+LEVEL_DZ_M = 1.5            # two walkers more than this apart in height are on different levels (a bridge, stairs)
+
+
+def _children():
+    """Blueprint ids of CARLA's child walkers (walker_looks.csv carla_age child)."""
+    out = set()
+    p = Path(__file__).resolve().parent / "data" / "walker_looks.csv"
+    try:
+        with open(p, newline="", encoding="utf-8") as f:
+            rows = csv.DictReader(line for line in f if not line.startswith("#"))
+            for r in rows:
+                if (r.get("carla_age") or "").strip() == "child":
+                    out.add(r["blueprint"].strip())
+    except OSError:
+        pass
+    return out
+
+
+CHILDREN = _children()
+
+
+def body_of(type_id, clothed=False):
+    """(half breadth, half depth) of a walker blueprint's body ellipse."""
+    t = CLOTHED if clothed else BODY
+    return t["child" if type_id in CHILDREN else "adult"]
+
+
+def radius_towards(half_breadth, half_depth, heading, ux, uy):
+    """The distance from a body ellipse's centre to its edge in the direction (ux, uy) (unit), heading (unit) the way
+    the body faces: 1 / sqrt(cos^2 / depth^2 + sin^2 / breadth^2)."""
+    c = ux * heading[0] + uy * heading[1]
+    s2 = max(0.0, 1.0 - c * c)
+    return 1.0 / math.sqrt(c * c / (half_depth * half_depth) + s2 / (half_breadth * half_breadth))
+
+
+def gap(a, b, clothed=False):
+    """Edge-to-edge gap (m, negative: overlap) between two walkers a, b = (x, y, heading (hx, hy), type id): the
+    centre distance minus both ellipses' radii along the line between them."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    d = math.hypot(dx, dy)
+    if d < 1e-6:
+        return -sum(body_of(a[3], clothed))
+    ux, uy = dx / d, dy / d
+    ra = radius_towards(*body_of(a[3], clothed), a[2], ux, uy)
+    rb = radius_towards(*body_of(b[3], clothed), b[2], -ux, -uy)
+    return d - ra - rb
+
+
+# --- the avoidance step ----------------------------------------------------------------------------------------
+
+RADIUS = {"adult": 0.25, "child": 0.18}     # a walker's body as a disc for steering (CARLA 1.0's walker capsule ~0.25)
+PERSONAL_M = 0.35           # strangers keep this much beyond their bodies when they can (centre to centre ~0.85 m)
+MEMBER_M = 0.1              # members of one group push each other off only closer than ~0.6 m (abreast 0.75 m)
+REPEL, REACH = 0.6, 0.25    # personal space: REPEL m/s x exp((R - d) / REACH) (Helbing & Molnar 1995's form)
+MEMBER_REACH = 0.15
+ANISO = 0.3                 # weight of what is behind against what is in front (Helbing et al. 2000's lambda)
+HORIZON_S = 3.0             # anticipation horizon (Karamouzas et al. 2014: ~3 s)
+ANTICIPATE = 1.4            # m/s at a time to contact of 0, falling to 0 at HORIZON_S (squared)
+KEEP_SIDE = 0.45            # m/s to the keep side when someone comes the other way within KEEP_SIDE_M
+KEEP_SIDE_M = 4.0
+FOLLOW_M = 0.6              # a walker this close behind another (beyond their bodies) in its lane walks at its pace
+LOOK_M = 7.0                # neighbours farther than this are left out of a walker's step
+TURN_DEG_S = 120.0          # the walking direction turns at most this fast (Hicheur et al. 2005: ~90-120 deg/s)
+ACCEL, DECEL = 1.2, 2.0     # m/s2: speeding up, slowing down (a stop for a car or another walker is quicker)
+FREE_TURN_MPS = 0.3         # slower than this a walker turns on the spot (no limit)
+
+
+def radius_of(type_id):
+    return RADIUS["child" if type_id in CHILDREN else "adult"]
+
+
+def avoid(reqs, others, keep_left=False, progress=0.0, horizon_s=HORIZON_S):
+    """One avoidance step for many walkers at once (numpy). reqs [(x, y, ex, ey, v0, group, radius, personal)]: a
+    walker's position, the unit direction it wants to walk, its speed, its group id (-1: alone), its body radius and
+    the personal space it keeps beyond the bodies (None: PERSONAL_M); others [(x, y, vx, vy, group, radius)]: every
+    walker on the street, the requesters among them (skipped at distance 0). Returns [((dx, dy), speed)].
+
+    The wanted velocity is changed by: personal space (exponential, weaker behind), anticipation (a walker whose
+    time to contact with another is under horizon_s moves to the side the two would pass on, earlier and gentler
+    the further off the contact; Karamouzas et al. 2014), the keep side when someone comes the other way (right;
+    left when keep_left), and walking at the pace of a slower walker straight ahead too close to pass. Group members
+    keep MEMBER_M beyond their bodies from each other and do not anticipate each other. progress: share of v0 kept
+    towards the goal whatever the others do (0: a walker may stop; the scramble's dense crowds keep a little)."""
+    import numpy as np
+    if not reqs:
+        return []
+    R_ = np.array([r[:7] for r in reqs], float)
+    pers = np.array([PERSONAL_M if r[7] is None else float(r[7]) for r in reqs], float) if len(reqs[0]) > 7 \
+        else np.full(len(reqs), PERSONAL_M)
+    P, E, v0, gid, rad = R_[:, 0:2], R_[:, 2:4], R_[:, 4], R_[:, 5].astype(int), R_[:, 6]
+    n = np.hypot(E[:, 0], E[:, 1])
+    still = n < 1e-6
+    E = E / np.where(still, 1.0, n)[:, None]
+    U = E * v0[:, None]
+    F = U.copy()
+    slow = v0.copy()
+    O = np.array(others, float).reshape(-1, 6)
+    if len(O):
+        dx = P[:, 0:1] - O[None, :, 0]
+        dy = P[:, 1:2] - O[None, :, 1]
+        r2 = dx * dx + dy * dy
+        k, m = np.nonzero((r2 > 1e-6) & (r2 < LOOK_M * LOOK_M))
+        if len(k):
+            x, y = dx[k, m], dy[k, m]
+            d = np.sqrt(r2[k, m])
+            ex, ey = E[k, 0], E[k, 1]
+            member = (gid[k] >= 0) & (O[m, 4].astype(int) == gid[k])
+            Rb = rad[k] + O[m, 5]
+            R = Rb + np.where(member, MEMBER_M, pers[k])
+            cosf = -(x * ex + y * ey) / d                   # > 0: the other is in front
+            w = ANISO + (1.0 - ANISO) * (1.0 + cosf) / 2.0
+            mag = np.minimum(2.5, REPEL * np.exp((R - d) / np.where(member, MEMBER_REACH, REACH)) * w)
+            mag = np.where(member & (d > R), 0.0, mag)      # members keep their formation (followers steer to it)
+            F[:, 0] += np.bincount(k, mag * x / d, minlength=len(P))
+            F[:, 1] += np.bincount(k, mag * y / d, minlength=len(P))
+            # anticipation: time to contact with the bodies + 0.1 m, from my wanted and the other's velocity
+            vx, vy = U[k, 0] - O[m, 2], U[k, 1] - O[m, 3]
+            a = vx * vx + vy * vy
+            b = x * vx + y * vy
+            Rc = Rb + 0.1
+            c = d * d - Rc * Rc
+            disc = b * b - a * c
+            ok = (~member) & (a > 1e-6) & (b < 0) & (c > 0) & (disc > 0)
+            tau = np.where(ok, (-b - np.sqrt(np.maximum(disc, 0.0))) / np.maximum(a, 1e-9), np.inf)
+            ok &= tau < horizon_s
+            if ok.any():
+                kk = k[ok]
+                sx, sy = x[ok] + vx[ok] * tau[ok], y[ok] + vy[ok] * tau[ok]      # apart at the moment of contact
+                ekx, eky = E[kk, 0], E[kk, 1]
+                rx, ry = -eky, ekx                       # to the walker's right (CARLA's x, y are left-handed)
+                lat = sx * rx + sy * ry                  # > 0: at contact it would be to the other's right
+                lon = sx * ekx + sy * eky
+                keep = -1.0 if keep_left else 1.0
+                side = np.where(np.abs(lat) < 0.25, keep, np.sign(lat))    # nearly head on: the keep side
+                closing = np.minimum(1.0, np.sqrt(a[ok]) / 1.0)            # a slow approach: a gentle answer
+                am = ANTICIPATE * ((horizon_s - tau[ok]) / horizon_s) ** 2 * closing
+                br = 0.35 * am * np.clip(-lon / np.maximum(np.hypot(sx, sy), 1e-6), 0.0, 1.0)
+                F[:, 0] += np.bincount(kk, am * side * rx - br * ekx, minlength=len(P))
+                F[:, 1] += np.bincount(kk, am * side * ry - br * eky, minlength=len(P))
+            # someone coming the other way ahead: the keep side
+            along_o = O[m, 2] * ex + O[m, 3] * ey
+            onc = (~member) & (cosf > 0.5) & (d < KEEP_SIDE_M) & (along_o < -0.2)
+            if onc.any():
+                ko = k[onc]
+                lx, ly = (E[ko, 1], -E[ko, 0]) if keep_left else (-E[ko, 1], E[ko, 0])
+                ks = KEEP_SIDE * (1.0 - d[onc] / KEEP_SIDE_M)
+                F[:, 0] += np.bincount(ko, ks * lx, minlength=len(P))
+                F[:, 1] += np.bincount(ko, ks * ly, minlength=len(P))
+            # a slower walker straight ahead, too close to pass: its pace (it is overtaken once there is room beside)
+            side_off = np.abs(x * ey - y * ex)
+            front = (cosf > 0.0) & (side_off < Rb) & (d * cosf < R + FOLLOW_M) & (along_o > 0.1)
+            # (someone standing in the way is walked round: personal space and anticipation, not a stop behind it)
+            if front.any():
+                np.minimum.at(slow, k[front], np.maximum(0.0, along_o[front]))
+    fwd = F[:, 0] * E[:, 0] + F[:, 1] * E[:, 1]
+    if progress > 0:
+        F += E * np.maximum(0.0, progress * v0 - fwd)[:, None]
+    else:                        # no walking backwards from a crowd: sideways or a stop instead
+        F -= E * np.minimum(0.0, fwd)[:, None]
+    nF = np.hypot(F[:, 0], F[:, 1])
+    okF = (nF > 1e-6) & ~still
+    dirs = np.where(okF[:, None], F / np.where(okF, nF, 1.0)[:, None], E)
+    speed = np.where(okF, np.minimum(np.minimum(nF, np.maximum(slow, 0.0)), v0 * 1.3), 0.0)
+    speed = np.where(slow < v0 * 0.999, np.minimum(speed, np.maximum(slow, 0.0)), speed)
+    return [((float(a_), float(b_)), float(s_)) for (a_, b_), s_ in zip(dirs, speed)]
+
+
+def smooth(prev_dir, prev_speed, new_dir, new_speed, dt, turn_deg_s=TURN_DEG_S, accel=ACCEL, decel=DECEL):
+    """((dx, dy), speed) from the last command towards the new one, turning at most turn_deg_s and changing speed at
+    most accel/decel (no sudden turns, no sliding); a walker slower than FREE_TURN_MPS turns at once."""
+    dt = max(1e-3, float(dt))
+    sp = float(new_speed)
+    ps = float(prev_speed or 0.0)
+    sp = min(sp, ps + accel * dt) if sp > ps else max(sp, ps - decel * dt)
+    if prev_dir is None or ps < FREE_TURN_MPS or sp < 1e-3:
+        return new_dir, sp
+    a0 = math.atan2(prev_dir[1], prev_dir[0])
+    a1 = math.atan2(new_dir[1], new_dir[0])
+    da = (a1 - a0 + math.pi) % (2 * math.pi) - math.pi
+    lim = math.radians(turn_deg_s) * dt
+    if abs(da) > lim:
+        a = a0 + math.copysign(lim, da)
+        if abs(da) > math.radians(100.0):       # turning round: slow down while turning (people stop to turn back)
+            sp = min(sp, max(0.0, ps - decel * dt))
+        return (math.cos(a), math.sin(a)), sp
+    return new_dir, sp
+
+
+# formations of a walking group (offsets right, back of the leader, m): abreast at low density (Moussaid et al.
+# 2010: dyads and triads walk side by side, ~0.75 m apart), a V and then a line (river-like) when it gets dense or
+# narrow; FORMATION[k] = (abreast offsets, file offsets) for the k - 1 members
+FORMATION = {
+    2: ([(0.75, 0.0)], [(0.15, 1.0)]),
+    3: ([(0.75, 0.0), (-0.75, 0.0)], [(0.15, 1.0), (-0.1, 2.0)]),
+    4: ([(0.75, 0.0), (-0.75, 0.0), (0.0, 1.1)], [(0.15, 1.0), (0.6, 1.1), (0.0, 2.1)]),
+    5: ([(0.75, 0.0), (-0.75, 0.0), (0.4, 1.1), (-0.4, 1.1)], [(0.15, 1.0), (0.6, 1.1), (0.0, 2.1), (0.6, 2.2)]),
+}
+SQUEEZE_S = 1.5             # a group changes formation over about this long
+
+
+def formation_offset(size, rank, squeeze, child=False):
+    """(right, back) of member rank (1..size-1) of a group of size at squeeze 0 (abreast) .. 1 (in a line)."""
+    size = max(2, min(5, int(size)))
+    ab, fi = FORMATION[size]
+    r = (rank - 1) % len(ab)
+    (ra, ba), (rf, bf) = ab[r], fi[r]
+    q = max(0.0, min(1.0, float(squeeze)))
+    right, back = ra + (rf - ra) * q, ba + (bf - ba) * q
+    if child:                    # a child walks close beside its adult
+        right *= 0.8
+    return right, back
+
+
+def crowding(x, y, hx, hy, others, own_group=-1, reach=2.5):
+    """How crowded it is around a walker heading (hx, hy): 0 (free) .. 1 (strangers close beside or coming the other
+    way in its lane) from others [(x, y, vx, vy, group, radius)]: a group squeezes into a line with it."""
+    score = 0.0
+    for ox, oy, vx, vy, g, _r in others:
+        if own_group >= 0 and int(g) == own_group:
+            continue
+        dx, dy = ox - x, oy - y
+        d = math.hypot(dx, dy)
+        if d < 1e-3 or d > reach:
+            continue
+        ahead = (dx * hx + dy * hy) / d
+        lateral = abs(dx * hy - dy * hx)
+        if ahead > 0.3 and lateral < 1.6 and (vx * hx + vy * hy) < 0.2:   # in its lane ahead, coming or standing
+            score += 0.6 * (1.0 - d / reach) + 0.2
+        elif lateral < 1.6:
+            score += 0.25 * (1.0 - d / reach)
+    return min(1.0, score)
+
+
+# --- measures of a trial ---------------------------------------------------------------------------------------
+
+SAMPLE_S = 0.2              # frames.csv sampled this often
+VEL_S = 0.4                 # a walker's velocity from its positions this far apart (an animation steps its root)
+MOVING = 0.4                # m/s: a walker faster than this walks
+TURN_WINDOW_S = 0.4         # a sudden turn: the walking direction changes more than SUDDEN_DEG within this
+SUDDEN_DEG = 70.0
+UTURN_DEG, UTURN_S = 150.0, 3.0     # a U-turn: the walking direction reverses (> UTURN_DEG) within UTURN_S
+SLIDE_DEG = 50.0            # sliding: facing more than this off the way it moves while walking
+GROUP_M, GROUP_S = 2.0, 6.0  # two walkers within GROUP_M for GROUP_S, moving alike: a walking group
+EPISODE_GAP_S = 0.6
+
+
+def read_walkers(frames_csv, t0=None, t1=None, sample_s=SAMPLE_S):
+    """[(t, {actor id: (x, y, z, yaw, type id, vx, vy)})] of the walkers (vx, vy: CARLA's reported velocity: the
+    walk it is told to do, also while a wall or another walker holds it back) in a trial's frames.csv every sample_s (hidden
+    walkers, 50 m or more under the ground, left out)."""
+    out, cur, ct, next_t = [], None, None, None
+    with open(frames_csv, newline="") as f:
+        rd = csv.reader(f, delimiter=";")
+        head = next(rd)
+        ix = {k: i for i, k in enumerate(head)}
+        it, ik, ity = ix["timestamp"], ix["kind"], ix["type_id"]
+        iid, ixx, iy, iz, iyaw = ix["actor_id"], ix["pos_x"], ix["pos_y"], ix["pos_z"], ix["rot_yaw"]
+        ivx, ivy = ix["vel_x"], ix["vel_y"]
+        for r in rd:
+            ty = r[ity]
+            if not ty.startswith("walker."):
+                continue
+            t = float(r[it])
+            if (t0 is not None and t < t0) or (t1 is not None and t > t1):
+                continue
+            if t != ct:
+                if next_t is not None and t < next_t - 1e-6:
+                    continue
+                cur, ct = {}, t
+                out.append((t, cur))
+                next_t = t + sample_s
+            z = float(r[iz])
+            if z < -50.0:
+                continue
+            cur[r[iid]] = (float(r[ixx]), float(r[iy]), z, float(r[iyaw]), ty, float(r[ivx] or 0.0),
+                           float(r[ivy] or 0.0))
+    return out
+
+
+def read_camera(path):
+    with open(path, newline="") as f:
+        return [tuple(float(r[k]) for k in ("t", "x", "y", "z", "yaw", "pitch"))
+                for r in csv.DictReader(f, delimiter=";")]
+
+
+def in_view(cam, x, y, fov_deg, view_m=60.0):
+    dx, dy = x - cam[1], y - cam[2]
+    d = math.hypot(dx, dy)
+    if d > view_m:
+        return False
+    if d < 2.0:
+        return True
+    off = abs((math.degrees(math.atan2(dy, dx)) - cam[4] + 180.0) % 360.0 - 180.0)
+    return off <= fov_deg / 2.0
+
+
+def _velocities(samples, vel_s=VEL_S):
+    """{t index: {id: (vx, vy)}} from positions vel_s apart (centred)."""
+    k = max(1, int(round(vel_s / 2 / SAMPLE_S)))
+    out = []
+    for i, (t, rows) in enumerate(samples):
+        a, b = samples[max(0, i - k)], samples[min(len(samples) - 1, i + k)]
+        dt = b[0] - a[0]
+        v = {}
+        for aid in rows:
+            pa, pb = a[1].get(aid), b[1].get(aid)
+            if pa is None or pb is None or dt <= 0:
+                v[aid] = (0.0, 0.0)
+            else:
+                v[aid] = ((pb[0] - pa[0]) / dt, (pb[1] - pa[1]) / dt)
+        out.append(v)
+    return out
+
+
+def _episodes(times_by_key, gap_s=EPISODE_GAP_S):
+    """{key: [(t start, t end)]} from {key: sorted times}."""
+    out = {}
+    for key, ts in times_by_key.items():
+        eps = []
+        for t in ts:
+            if eps and t - eps[-1][1] <= gap_s:
+                eps[-1][1] = t
+            else:
+                eps.append([t, t])
+        out[key] = [tuple(e) for e in eps]
+    return out
+
+
+def measure(samples, cam=None, fov=90.0, view_m=60.0, obstacles=()):
+    """Spacing and motion measures of walkers (read_walkers' samples). cam: a film camera.csv's rows (then the "view"
+    measures count walkers in its field of view within view_m); obstacles: [(x, y, yaw, half length, half width)]
+    (parked bicycles and cars) walkers should not walk into. Returns a dict (see tools/walker_spacing.py)."""
+    import bisect
+    vel = _velocities(samples)
+    cam_t = [c[0] for c in cam] if cam else []
+
+    def cam_at(t):
+        if not cam:
+            return None
+        i = min(max(0, bisect.bisect_left(cam_t, t)), len(cam) - 1)
+        return cam[i] if abs(cam[i][0] - t) < 0.2 else None
+
+    walker_s = view_walker_s = 0.0
+    over, touch, near_nn = {}, {}, []
+    over_v, touch_v = {}, {}
+    rel_at = {}
+    together = {}            # pair -> [(t, d, same velocity)]
+    slide = moving = slide_v = moving_v = 0
+    inside_obs = {}
+    for i, (t, rows) in enumerate(samples):
+        c = cam_at(t)
+        seen = {aid for aid, r in rows.items() if c is not None and in_view(c, r[0], r[1], fov, view_m)}
+        walker_s += SAMPLE_S * len(rows)
+        view_walker_s += SAMPLE_S * len(seen)
+        v = vel[i]
+        heads = {}
+        for aid, r in rows.items():
+            vx, vy = v.get(aid, (0.0, 0.0))
+            sp = math.hypot(vx, vy)
+            yaw = math.radians(r[3])
+            fx, fy = math.cos(yaw), math.sin(yaw)
+            heads[aid] = (fx, fy)
+            if sp > MOVING:
+                moving += 1
+                cosd = (vx * fx + vy * fy) / sp
+                sl = cosd < math.cos(math.radians(SLIDE_DEG))
+                slide += sl
+                if aid in seen:
+                    moving_v += 1
+                    slide_v += sl
+        grid = {}
+        for aid, r in rows.items():
+            grid.setdefault((int(r[0] // 3), int(r[1] // 3)), []).append(aid)
+        nn = {}
+        for aid, r in rows.items():
+            gx, gy = int(r[0] // 3), int(r[1] // 3)
+            for ox in (-1, 0, 1):
+                for oy in (-1, 0, 1):
+                    for bid in grid.get((gx + ox, gy + oy), ()):
+                        if bid == aid:
+                            continue
+                        q = rows[bid]
+                        if abs(q[2] - r[2]) > LEVEL_DZ_M:
+                            continue
+                        d = math.hypot(q[0] - r[0], q[1] - r[1])
+                        if d < nn.get(aid, 9e9):
+                            nn[aid] = d
+                        if bid < aid:
+                            continue
+                        if d > GROUP_M:
+                            continue
+                        key = (aid, bid)
+                        va, vb = v.get(aid, (0, 0)), v.get(bid, (0, 0))
+                        rel = math.hypot(va[0] - vb[0], va[1] - vb[1])
+                        alike = math.hypot(*va) > MOVING and math.hypot(*vb) > MOVING and rel < 0.35
+                        together.setdefault(key, []).append((t, d, alike))
+                        A = (r[0], r[1], heads[aid], r[4])
+                        B = (q[0], q[1], heads[bid], q[4])
+                        if gap(A, B) < 0.0:
+                            over.setdefault(key, []).append(t)
+                            rel_at.setdefault(key, []).append(rel)
+                            if aid in seen or bid in seen:
+                                over_v.setdefault(key, []).append(t)
+                        if gap(A, B, clothed=True) < 0.0:
+                            touch.setdefault(key, []).append(t)
+                            if aid in seen or bid in seen:
+                                touch_v.setdefault(key, []).append(t)
+        for aid, d in nn.items():
+            if math.hypot(*v.get(aid, (0, 0))) > MOVING:
+                near_nn.append(d)
+        for ob in obstacles:
+            ox_, oy_, oyaw, hl, hw = ob
+            cs, sn = math.cos(math.radians(oyaw)), math.sin(math.radians(oyaw))
+            gx0, gy0 = int(ox_ // 3), int(oy_ // 3)
+            for aid in [a for dx in (-1, 0, 1) for dy in (-1, 0, 1) for a in grid.get((gx0 + dx, gy0 + dy), ())]:
+                r = rows[aid]
+                f = (r[0] - ox_) * cs + (r[1] - oy_) * sn
+                lat = -(r[0] - ox_) * sn + (r[1] - oy_) * cs
+                if abs(f) < hl + 0.1 and abs(lat) < hw + 0.1:       # its centre inside the box (+ a body's edge)
+                    inside_obs.setdefault((aid, ob[:2]), []).append(t)
+    eps_over = _episodes(over)
+    eps_touch = _episodes(touch)
+    through = 0
+    for key, eps in eps_over.items():
+        if max(rel_at.get(key, [0.0])) > 0.5:
+            through += len(eps)
+    groups = []
+    for key, rows in together.items():
+        alike = [d for _t, d, a in rows if a]
+        if len(alike) * SAMPLE_S >= GROUP_S:
+            groups.extend(alike)
+    walker_min = walker_s / 60.0 or 1.0
+    view_min = view_walker_s / 60.0 or 1.0
+
+    def pct(xs, q):
+        if not xs:
+            return None
+        xs = sorted(xs)
+        return round(xs[min(len(xs) - 1, int(q * len(xs)))], 2)
+    over_s = sum(len(ts) for ts in over.values()) * SAMPLE_S
+    touch_s = sum(len(ts) for ts in touch.values()) * SAMPLE_S
+    over_vs = sum(len(ts) for ts in over_v.values()) * SAMPLE_S
+    touch_vs = sum(len(ts) for ts in touch_v.values()) * SAMPLE_S
+    turns = motion(samples, vel)
+    return {
+        "walker_min": round(walker_s / 60.0, 1), "view_walker_min": round(view_walker_s / 60.0, 1),
+        "overlap_pair_s": round(over_s, 1), "overlap_episodes": sum(len(e) for e in eps_over.values()),
+        "overlap_s_per_walker_min": round(over_s / walker_min, 3),
+        "through_episodes": through,
+        "contact_pair_s": round(touch_s, 1), "contact_episodes": sum(len(e) for e in eps_touch.values()),
+        "contact_s_per_walker_min": round(touch_s / walker_min, 3),
+        "view_overlap_pair_s": round(over_vs, 1), "view_contact_pair_s": round(touch_vs, 1),
+        "view_overlap_s_per_walker_min": round(over_vs / view_min, 3) if view_walker_s else None,
+        "view_overlap_episodes": sum(len(e) for e in _episodes(over_v).values()),
+        "nn_moving_p05": pct(near_nn, 0.05), "nn_moving_p50": pct(near_nn, 0.5),
+        "group_pair_d_p10": pct(groups, 0.1), "group_pair_d_p50": pct(groups, 0.5),
+        "group_pair_under_0_5": round(sum(1 for d in groups if d < 0.5) / len(groups), 3) if groups else None,
+        "slide_share": round(slide / moving, 3) if moving else None,
+        "view_slide_share": round(slide_v / moving_v, 3) if moving_v else None,
+        "sudden_turns_per_walker_min": round(turns["sudden"] / walker_min, 3),
+        "uturns": turns["uturns"], "uturns_per_walker_min": round(turns["uturns"] / walker_min, 3),
+        "inside_obstacle_episodes": sum(len(e) for e in _episodes(inside_obs).values()),
+        "inside_obstacle_s": round(sum(len(ts) for ts in inside_obs.values()) * SAMPLE_S, 1),
+        "worst_overlaps": sorted(((round(e[0], 1), round(e[1] - e[0] + SAMPLE_S, 1), k[0], k[1])
+                                  for k, es in eps_over.items() for e in es), key=lambda r: -r[1])[:8],
+        "uturn_list": turns["uturn_list"][:12],
+    }
+
+
+def motion(samples, vel=None):
+    """Sudden turns and U-turns of walking walkers: {"sudden": n, "uturns": n, "uturn_list": [(t, id, x, y)]}."""
+    vel = vel or _velocities(samples)
+    hist = {}                # id -> [(t, angle)] while moving
+    sudden = uturns = 0
+    ulist = []
+    last_u = {}
+    for i, (t, rows) in enumerate(samples):
+        for aid, r in rows.items():
+            vx, vy = vel[i].get(aid, (0.0, 0.0))
+            h = hist.setdefault(aid, [])
+            if math.hypot(vx, vy) <= MOVING:
+                continue
+            a = math.degrees(math.atan2(vy, vx))
+            for tb, ab in reversed(h):
+                if t - tb > UTURN_S:
+                    break
+                dd = abs((a - ab + 180.0) % 360.0 - 180.0)
+                if t - tb <= TURN_WINDOW_S + 1e-6 and dd > SUDDEN_DEG:
+                    sudden += 1
+                    break
+            for tb, ab in h:
+                if t - tb <= UTURN_S and abs((a - ab + 180.0) % 360.0 - 180.0) > UTURN_DEG:
+                    if t - last_u.get(aid, -99.0) > UTURN_S * 2:
+                        uturns += 1
+                        ulist.append((round(t, 1), aid, round(r[0], 1), round(r[1], 1)))
+                    last_u[aid] = t
+                    break
+            h.append((t, a))
+            while h and t - h[0][0] > UTURN_S:
+                del h[0]
+    return {"sudden": sudden, "uturns": uturns, "uturn_list": ulist}
+
+
+# --- stuck walkers -------------------------------------------------------------------------------------------------
+
+STUCK_S = 4.0               # told to walk but moving slower than STUCK_MPS for this long: stuck
+STUCK_MPS = 0.2
+INTENT_MPS = 0.3            # told to walk: the walker's command (walker_intents.csv), else CARLA's reported velocity
+
+
+def read_intents(path):
+    """{actor id: [(t, commanded speed)]} from a trial's walker_intents.csv (crowdpeds/scramble write it), or None."""
+    p = Path(path)
+    if not p.exists():
+        return None
+    out = {}
+    with open(p, newline="") as f:
+        for r in csv.DictReader(f, delimiter=";"):
+            out.setdefault(r["actor_id"], []).append((float(r["t"]), float(r["cmd"])))
+    return out
+
+
+def stuck(samples, cam=None, fov=90.0, view_m=60.0, intents=None, stuck_s=STUCK_S):
+    """Walkers that are told to walk but do not get anywhere (a wall, a post, a knot of walkers pushing into each
+    other): {"stuck_walkers": n, "view_stuck_walkers": n in the camera's view, "stuck_s": walker-seconds,
+    "stuck_list": [(t start, seconds, id, x, y, in view)]}. Told to walk: the walker's command in intents (read_intents)
+    when the trial logged them, else CARLA's reported velocity (which keeps the commanded walk while something holds
+    the walker back)."""
+    import bisect
+    cam_t = [c[0] for c in cam] if cam else []
+
+    def cam_at(t):
+        if not cam:
+            return None
+        i = min(max(0, bisect.bisect_left(cam_t, t)), len(cam) - 1)
+        return cam[i] if abs(cam[i][0] - t) < 0.2 else None
+
+    def told(aid, t, r):
+        if intents is not None:
+            xs = intents.get(aid)
+            if not xs:
+                return False
+            i = bisect.bisect_right([x[0] for x in xs], t) - 1
+            return i >= 0 and xs[i][1] > INTENT_MPS and t - xs[i][0] < 2.0
+        return math.hypot(r[5], r[6]) > INTENT_MPS
+
+    track = {}               # id -> [(t, x, y, told)]
+    runs = {}                # id -> start t of the current stuck run
+    out = []
+    total = 0.0
+    k = int(round(stuck_s / SAMPLE_S))
+    for t, rows in samples:
+        c = cam_at(t)
+        for aid, r in rows.items():
+            h = track.setdefault(aid, [])
+            h.append((t, r[0], r[1], told(aid, t, r)))
+            if len(h) > k + 1:
+                del h[0]
+            ok = len(h) > k and h[-1][0] - h[0][0] >= stuck_s - 1e-6 and all(x[3] for x in h) and \
+                sum(math.hypot(b[1] - a[1], b[2] - a[2]) for a, b in zip(h, h[1:])) < STUCK_MPS * stuck_s
+            if ok:
+                total += SAMPLE_S
+                if aid not in runs:
+                    runs[aid] = [h[0][0], t, r[0], r[1], False]
+                runs[aid][1] = t
+                if c is not None and in_view(c, r[0], r[1], fov, view_m):
+                    runs[aid][4] = True
+            elif aid in runs:
+                s0, s1, x, y, seen = runs.pop(aid)
+                out.append((round(s0, 1), round(s1 - s0, 1), aid, round(x, 1), round(y, 1), seen))
+    for aid, (s0, s1, x, y, seen) in runs.items():
+        out.append((round(s0, 1), round(s1 - s0, 1), aid, round(x, 1), round(y, 1), seen))
+    out.sort(key=lambda r: -r[1])
+    return {"stuck_walkers": len({r[2] for r in out}), "view_stuck_walkers": len({r[2] for r in out if r[5]}),
+            "stuck_s": round(total, 1), "stuck_list": out[:20]}

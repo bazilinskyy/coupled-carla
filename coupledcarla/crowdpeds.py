@@ -36,6 +36,7 @@ import xml.etree.ElementTree as ET
 from functools import lru_cache
 from pathlib import Path
 
+from . import walkerspace
 from .geo import nearest_waypoint
 
 DATA = Path(__file__).resolve().parent / "data" / "crowd_pedestrians.json"
@@ -997,9 +998,71 @@ def plan(segments, att, params, count, duration_s, rng):
     return walkers
 
 
+CORNER_M = 20.0         # a kerb end continues round its block corner onto another road's kerb end this close
+TURN_BACK_S = (1.0, 3.0)    # where no kerb continues, a walker stands a moment before it walks back
+
+
+def corner_next(segments, k, side, end):
+    """Where a walker at kerb end (k, side, end) goes on round its block's corner: (k2, side2, end2, via) with via
+    the CARLA points to walk (the corner where the two kerb lines meet, then the other kerb's end), or None (a dead
+    end, or no kerb of another road on the same block within CORNER_M). The other kerb end must lie on the same side
+    of road k as this one, and this one on the same side of road k2 as that one: the walk round the corner crosses
+    no road. Cached on the segment."""
+    s = segments[k]
+    cache = s.__dict__.setdefault("_corners", {})
+    key = (side, end)
+    if key in cache:
+        return cache[key]
+    best = None
+    px, py = s.sides[side][end]
+    mx, my = s.mid(end)
+    nx, ny = px - mx, py - my
+    nn = math.hypot(nx, ny) or 1.0
+    nx, ny = nx / nn, ny / nn
+    j = end - 1 if end > 0 else 1
+    tx, ty = px - s.sides[side][j][0], py - s.sides[side][j][1]     # out of the segment at this end
+    tn = math.hypot(tx, ty) or 1.0
+    tx, ty = tx / tn, ty / tn
+    for k2, s2 in enumerate(segments):
+        if k2 == k or s2.n < 2:
+            continue
+        for side2 in (0, 1):
+            if not getattr(s2, "walkable", (True, True))[side2]:
+                continue
+            for end2 in (0, s2.n - 1):
+                qx, qy = s2.sides[side2][end2]
+                d = math.hypot(qx - px, qy - py)
+                if d > CORNER_M or (best is not None and d >= best[0]):
+                    continue
+                if (qx - mx) * nx + (qy - my) * ny < 0.5:          # across road k
+                    continue
+                m2x, m2y = s2.mid(end2)
+                n2x, n2y = qx - m2x, qy - m2y
+                n2 = math.hypot(n2x, n2y) or 1.0
+                if (px - m2x) * n2x / n2 + (py - m2y) * n2y / n2 < 0.5:    # across road k2
+                    continue
+                j2 = end2 - 1 if end2 > 0 else 1
+                ux, uy = qx - s2.sides[side2][j2][0], qy - s2.sides[side2][j2][1]
+                un = math.hypot(ux, uy) or 1.0
+                ux, uy = ux / un, uy / un
+                via = []
+                cr = tx * uy - ty * ux
+                if abs(cr) > 0.2:                 # the two kerb lines meet at the block corner: walk round it there
+                    a = ((qx - px) * uy - (qy - py) * ux) / cr
+                    b = ((qx - px) * ty - (qy - py) * tx) / cr
+                    if 0.0 < a < 12.0 and 0.0 < b < 12.0:
+                        via.append((px + tx * a, -(py + ty * a)))
+                best = (d, k2, side2, end2, via + [(qx, -qy)])
+    cache[key] = None if best is None else best[1:]
+    return cache[key]
+
+
 def plan_from(segments, params, k, side, i, duration_s, rng):
     """One walker of plan() that starts at kerb sample (k, side, i) (crowdwindow.py places walkers ahead of a
-    driver with it); the same draws, in the same order, as plan() makes after choosing the start."""
+    driver with it); the same draws, in the same order, as plan() makes after choosing the start. At the end of its
+    stretch it walks on round the block's corner onto the next road's kerb (corner_next); only where none goes on
+    does it stand a moment and walk back (2026-12-12, twin_tue_campus: walkers walked to a junction and turned
+    straight back)."""
     rate = params["crossings_per_km"] / 1000.0
     jay = params["jaywalk_share"]
     s = segments[k]
@@ -1024,7 +1087,18 @@ def plan_from(segments, params, k, side, i, duration_s, rng):
         if wish > stretch:
             walk(end)
             wish -= stretch
-            d = -d
+            nxt = corner_next(segments, k, side, end) if s.junction[0 if end == 0 else 1] else None
+            if nxt is not None:
+                ex, ey = s.sides[side][end]
+                k, side, i, via = nxt
+                s = segments[k]
+                legs.append(("to", list(via)))
+                path = [(ex, -ey)] + list(via)            # CARLA x, y
+                walked += sum(math.hypot(q[0] - p[0], q[1] - p[1]) for p, q in zip(path, path[1:]))
+                d = 1 if i == 0 else -1
+            else:
+                legs.append(("stop", None, round(rng.uniform(*TURN_BACK_S), 1), None))
+                d = -d
             continue
         walk(max(0, min(s.n - 1, i + d * int(round(wish / s.step)))))
         wish = rng.expovariate(rate)
@@ -1046,6 +1120,17 @@ def plan_from(segments, params, k, side, i, duration_s, rng):
             side = 1 - side
             d = rng.choice((-1, 1))
     return {"seg": start[0], "side": start[1], "i": start[2], "speed": round(speed, 3), "legs": legs}
+
+
+def _leg_s(leg, speed):
+    """Seconds a ("to", points) or ("stop", spot, seconds, face) leg takes at speed (a corner: about its points'
+    length)."""
+    if leg[0] == "stop":
+        return float(leg[2])
+    if leg[0] == "to":
+        pts = list(leg[1])
+        return (2.0 + sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(pts, pts[1:]))) / max(0.3, speed)
+    return 0.0
 
 
 def plan_calibrated(segments, att, params, count, duration_s, seed=1, rounds=6, sample=1500):
@@ -1077,6 +1162,11 @@ def plan_stats(segments, walkers, duration_s):
     for w in walkers:
         t = 0.0
         for leg in w["legs"]:
+            if leg[0] not in ("walk", "cross"):         # round a corner, a stop
+                t += _leg_s(leg, w["speed"])
+                if t > duration_s:
+                    break
+                continue
             s = segments[leg[1]]
             if leg[0] == "walk":
                 t += abs(leg[4] - leg[3]) * s.step / w["speed"]
@@ -1164,6 +1254,9 @@ def replay(segments, walkers, frames, duration_s, dt=0.5, decider=None):
         for leg in w["legs"]:
             if t > duration_s:
                 break
+            if leg[0] not in ("walk", "cross"):
+                t += _leg_s(leg, v)
+                continue
             s = segments[leg[1]]
             if leg[0] == "walk":
                 t += abs(leg[4] - leg[3]) * s.step / v
@@ -1315,7 +1408,15 @@ class CrowdSim:
 
     PHONE_RECHECK_S = 2.0
 
-    def __init__(self, world, geo, segments, walkers, params, seed=1, log=_log):
+    PARTICIPANT_RADIUS = 0.9   # a participant on foot (and its eye camera) as an obstacle: ~1.5 m centre to centre
+    PARTICIPANT_CLEAR_M = 2.5  # nobody of the crowd appears closer than this to a participant on foot
+
+    def __init__(self, world, geo, segments, walkers, params, seed=1, log=_log, keep_clear=()):
+        # participants on foot (run.py: pedestrians, scripted walkers): obstacles every walker keeps its distance from
+        # (2026-12-12, eindhoven_pedestrian_ehmi: a crowd walker walked into the participant's eye camera and its
+        # clothes filled the picture); keep_clear: their places at the start (no walker spawns there)
+        self.participants = []
+        self.keep_clear = [tuple(p) for p in keep_clear]
         self.send = None   # (actor, WalkerControl) -> None; the runner sends them with the tick's batch
         self.velocities = None   # {actor id: (vx, vy)}: SUMO vehicles' speeds (CARLA reads 0 m/s for them)
         self.signals = None      # pedsignals.PedSignals: at a signal, cross only when the cars crossing it have red
@@ -1341,9 +1442,21 @@ class CrowdSim:
         self.dead_ids = set()         # actor ids whose controls came back "dead" (the bridge's batch replies)
         self.actors, self.state = [], []
         self.log = log
+        self._leaders = set()    # walkers someone follows (group ids, _gid)
+        self.keep_left = False   # walkers meeting keep left (a left-hand country's map: make_crowd), else right
+        self._wants = []
+        self._intents, self._intent_t = None, -1e9     # walker_intents.csv (open_log): what each walker is told
+        self._step_t = None
         index = {}               # plan index -> state index (CARLA can refuse a spot, which shifts the indices)
         for i, w in enumerate(walkers):
-            k = self.add(w)
+            f = w.get("follow")
+            k = None
+            if f is not None and "xy" not in w and f[0] in index:
+                # beside its leader in the group's formation, not on the leader's own kerb sample (a group spawned
+                # on one spot and pushed itself apart: walkerspace.py)
+                k = self.add(dict(w, **self._beside(index[f[0]], w)))
+            if k is None:
+                k = self.add(w)
             if k is not None:
                 index[i] = k
         for st in self.state:    # a group member's leader by its index in the plan: re-pointed, or alone
@@ -1410,6 +1523,9 @@ class CrowdSim:
         """Spawns one walker of a plan (see the class doc); its index, or None when CARLA refused the spot."""
         carla = self.carla
         x, y = w["xy"] if "xy" in w else self.xy(w["seg"], w["side"], w["i"])
+        clear = self.PARTICIPANT_CLEAR_M ** 2
+        if any((x - px) ** 2 + (y - py) ** 2 < clear for px, py, *_ in self._participant_xy() or self.keep_clear):
+            return None                  # on a participant on foot (in its eye camera)
         if w.get("bp"):
             bp = self.lib.find(w["bp"])
         else:       # the place's look (walkerlooks.py), else a uniform pick
@@ -1436,8 +1552,37 @@ class CrowdSim:
                            "alive": True, "follow": w.get("follow"), "phone": bool(w.get("phone")),
                            "tag": w.get("tag", "crowd"), "standing": None, "stop_until": None, "pos": (x, y),
                            "heading": (1.0, 0.0), "cmd": 0.0, "hurry": 1.0, "hurry_until": -1.0,
-                           "back_until": -1.0, "next_check": -1.0, "released": False, "plan": w})
+                           "back_until": -1.0, "next_check": -1.0, "released": False, "plan": w,
+                           "vel": (0.0, 0.0), "dir": None, "best": None, "squeeze": 0.0, "stall_t": None,
+                           "radius": walkerspace.radius_of(bp.id)})
         return len(self.actors) - 1
+
+    def _beside(self, li, w):
+        """{"xy"} of a group member's spawn: its formation spot beside its leader (state li), the leader facing
+        its first route point."""
+        from .walkerspace import formation_offset
+        lead = self.state[li]
+        lx, ly = lead["pos"]
+        hx, hy = 1.0, 0.0
+        for _kind, pts, _w, _m in lead["route"]:
+            for tx, ty in pts:
+                d = math.hypot(tx - lx, ty - ly)
+                if d > 0.5:
+                    hx, hy = (tx - lx) / d, (ty - ly) / d
+                    break
+            else:
+                continue
+            break
+        f = w["follow"]
+        rank = sum(1 for st in self.state if st.get("follow") and st["follow"][0] == f[0]) + 1
+        right, back = formation_offset(int(w.get("group") or 2), rank, 0.0, bool(w.get("child")))
+        return {"xy": (lx - hx * back - hy * right, ly - hy * back + hx * right)}
+
+    def _gid(self, k, st):
+        """The group id of walker k (its leader's index; -1 alone)."""
+        if st["follow"] is not None:
+            return st["follow"][0]
+        return k if k in self._leaders or int((st.get("plan") or {}).get("group") or 1) > 1 else -1
 
     def walkers_near(self, x, y, r):
         """Whether a walker of the crowd (or of its crossing crowds) is within r m of (x, y) (CARLA)."""
@@ -1516,12 +1661,20 @@ class CrowdSim:
         return out
 
     def open_log(self, out):
+        try:
+            self._intents = open(Path(out) / "walker_intents.csv", "w", encoding="utf-8")
+            self._intents.write("t;actor_id;cmd;kind\n")
+        except OSError:
+            self._intents = None
         if self.decider is not None:
             self.decider.open_log(out)
         if self.crossings is not None:
             self.crossings.open_log(out)
 
     def close(self):
+        if self._intents is not None:
+            self._intents.close()
+            self._intents = None
         if self.decider is not None:
             self.decider.close()
         up = self.uprighted + (getattr(self.crossings, "uprighted", 0) if self.crossings is not None else 0)
@@ -1570,13 +1723,21 @@ class CrowdSim:
                 st["stuck"] = True
                 self.events.append(("crowd_stuck", f"{actor.id} {st['tag']} at {loc.x:.1f}, {loc.y:.1f} for "
                                                    f"{t - mt:.0f} s"))
-                if st["tag"] != "crowd":       # a living-city walker that cannot walk on leaves the street
-                    self.remove(k, "stuck")
+                # it cannot walk on (spawned in a wall, a knot it cannot leave): it leaves the street once nobody sees
+                # it go (remove); the crowd's window plans another (before 2026-12-12 crowd walkers stayed, pushing
+                # into a shop front for a whole twin_shibuya trial)
+                self.remove(k, "stuck")
 
     def _follow(self, k, actor, st, t, send):
         """A group member: beside its leader (offset right/back in the leader's heading), at the leader's pace."""
         carla = self.carla
         li, right, back = st["follow"]
+        if (st.get("plan") or {}).get("group"):        # the group's formation (walkerspace.FORMATION), squeezed
+            rank = st.setdefault("rank", 1 + sum(1 for j, o in enumerate(self.state[:k])
+                                                 if o.get("follow") and o["follow"][0] == li))
+            lead_sq = self.state[li].get("squeeze", 0.0) if 0 <= li < len(self.state) else 0.0
+            right, back = walkerspace.formation_offset(int(st["plan"]["group"]), rank, lead_sq,
+                                                       bool(st["plan"].get("child")))
         if not 0 <= li < len(self.state) or li == k:      # no such leader: walks its own route
             st["follow"] = None
             return
@@ -1608,9 +1769,120 @@ class CrowdSim:
             return      # (2026-12-07, Salamanca: a member hurrying after its group at 2.5 m/s ran into a car and died)
         self._walking(k, actor, st)
         self._check_stuck(k, actor, st, t, loc)
-        speed = min(2.5, max(0.0, lead["cmd"]) + 0.8 * d) if d > 0.3 else lead["cmd"]
-        st["heading"], st["cmd"] = (dx / d, dy / d), speed
-        send(actor, carla.WalkerControl(direction=carla.Vector3D(dx / d, dy / d, 0.0), speed=speed))
+        speed = min(2.2, max(0.0, lead["cmd"]) + 0.8 * d) if d > 0.3 else lead["cmd"]
+        # a member that cannot reach its spot (a wall, a post, strangers beside the leader): the group walks in a line
+        moving = math.hypot(*st.get("vel", (0.0, 0.0)))
+        if d > 0.6 and moving < 0.25 and speed > 0.3:
+            st["stall_t"] = st["stall_t"] if st.get("stall_t") is not None else t
+            if t - st["stall_t"] > 1.0:
+                lead["squeeze_until"] = t + 6.0
+        else:
+            st["stall_t"] = None
+        self._want(k, actor, st, dx / d, dy / d, speed)
+
+    def _want(self, k, actor, st, ex, ey, speed):
+        """Walker k wants to walk (ex, ey) at speed: steered among the others in _steer (this step)."""
+        self._wants.append((k, actor, ex, ey, float(speed)))
+
+    STALL_S = 3.0          # no closer to its next kerb point for this long: that point is passed (walkerspace)
+    STALL_NEAR_M = 4.0
+
+    def _passed(self, st, kind, pts, loc, d, t):
+        """Whether a walker should give up its next route point: it got no closer for STALL_S within STALL_NEAR_M
+        of it (another walker stands on it, a post, a facade: 2026-12-12, four walkers of two groups pushed into a
+        shop front at a kerb end for the whole twin_shibuya trial), or it went past it (the point is behind it and
+        the one after nearer). Never a crossing's far kerb, nor a stop's spot."""
+        if kind == "cross" or (kind == "stop" and st["pt"] >= len(pts) - 1):
+            return False
+        best = st.get("best")
+        if best is None or best[2] != (st["leg"], st["pt"]) or d < best[0] - 0.3:
+            st["best"] = (d, t, (st["leg"], st["pt"]))
+            best = st["best"]
+        if d < self.STALL_NEAR_M and t - best[1] > self.STALL_S:
+            self.events.append(("crowd_skip", f"{self.actors[self.state.index(st)].id} gave up a route point "
+                                              f"{d:.1f} m away after {t - best[1]:.0f} s"))
+            return True
+        if st["pt"] + 1 < len(pts):
+            nx, ny = pts[st["pt"] + 1]
+            if math.hypot(nx - loc.x, ny - loc.y) < d and d < 2.5:
+                ax, ay = pts[st["pt"]]
+                vx, vy = nx - ax, ny - ay          # the point lies behind it along the way to the next one
+                if (loc.x - ax) * vx + (loc.y - ay) * vy > 0:
+                    return True
+        return False
+
+    def _participant_xy(self):
+        """[(x, y, vx, vy)] of the participants on foot now."""
+        out = []
+        for a in self.participants or ():
+            try:
+                loc, v = a.get_location(), a.get_velocity()
+            except (RuntimeError, AttributeError):
+                continue
+            out.append((loc.x, loc.y, v.x, v.y))
+        return out
+
+    def _others(self, crossings=True):
+        """[(x, y, vx, vy, group, radius)] of every walker on the street: the crowd's, its crossing crowds' and the
+        participants on foot (a wide body: PARTICIPANT_RADIUS)."""
+        out = [(st["pos"][0], st["pos"][1], st["vel"][0], st["vel"][1], self._gid(k, st), st["radius"])
+               for k, st in enumerate(self.state) if st["alive"]]
+        out += [(x, y, vx, vy, -2, self.PARTICIPANT_RADIUS) for x, y, vx, vy in self._participant_xy()]
+        if not crossings:
+            return out
+        cc = self.crossings
+        if cc is not None:
+            for p in cc.model.peds:
+                if p.state != "gone":
+                    g = (p.lead.i if p.lead is not None else (p.i if cc.model.members.get(p.i) else -1))
+                    out.append((p.pos[0], p.pos[1], p.vel[0], p.vel[1], 100000 + g if g >= 0 else -1, 0.25))
+        return out
+
+    def _steer(self, t, send):
+        """The step's wanted walks (_want), steered among all walkers (walkerspace.avoid: personal space,
+        anticipation, keep side, following), smoothed (walkerspace.smooth: turn rate, acceleration), sent."""
+        carla = self.carla
+        dt = 0.08 if self._step_t is None else max(1e-3, t - self._step_t)
+        for st in self.state:                     # velocities from the positions (CARLA reads a walk's command)
+            if st["alive"]:
+                prev = st.get("pos_prev")
+                if prev is not None:
+                    v = ((st["pos"][0] - prev[0]) / dt, (st["pos"][1] - prev[1]) / dt)
+                    st["vel"] = v if math.hypot(*v) < 6.0 else (0.0, 0.0)
+                st["pos_prev"] = st["pos"]
+        self._step_t = t
+        self._leaders = {st["follow"][0] for st in self.state if st["alive"] and st["follow"] is not None}
+        wants, self._wants = self._wants, []
+        if wants:
+            others = self._others()
+            reqs = [(self.state[k]["pos"][0], self.state[k]["pos"][1], ex, ey, sp, self._gid(k, self.state[k]),
+                     self.state[k]["radius"], None) for k, _a, ex, ey, sp in wants]
+            try:
+                out = walkerspace.avoid(reqs, others, keep_left=self.keep_left)
+            except Exception:  # noqa: BLE001 - numpy missing or a bad value: walked as wanted
+                out = [((ex, ey), sp) for _k, _a, ex, ey, sp in wants]
+            for (k, actor, ex, ey, sp), ((dx, dy), speed) in zip(wants, out):
+                st = self.state[k]
+                if sp > 0.3 and st["follow"] is None and (st.get("plan") or {}).get("group"):
+                    q = 1.0 if t < st.get("squeeze_until", -1.0) else walkerspace.crowding(
+                        st["pos"][0], st["pos"][1], ex, ey, others, self._gid(k, st))
+                    st["squeeze"] += (q - st["squeeze"]) * min(1.0, dt / walkerspace.SQUEEZE_S)
+                (dx, dy), speed = walkerspace.smooth(st.get("dir"), st["cmd"], (dx, dy), speed, dt)
+                st["dir"], st["heading"], st["cmd"] = (dx, dy), (dx, dy), speed
+                try:
+                    send(actor, carla.WalkerControl(direction=carla.Vector3D(dx, dy, 0.0), speed=speed))
+                except RuntimeError:
+                    pass
+        if self._intents is not None and t - self._intent_t >= 0.5:
+            self._intent_t = t
+            w = self._intents
+            for actor, st in zip(self.actors, self.state):
+                if st["alive"]:
+                    w.write(f"{t:.2f};{actor.id};{max(0.0, st['cmd']):.2f};crowd\n")
+            cc = self.crossings
+            if cc is not None:
+                for aid, sp in (getattr(cc, "last_cmds", None) or {}).items():
+                    w.write(f"{t:.2f};{aid};{sp:.2f};crossing\n")
 
     def _dead(self, k, actor, st):
         """Walker k was killed by a vehicle: it goes once nobody sees it go. Logged once, not on every tick it waits
@@ -1624,6 +1896,7 @@ class CrowdSim:
         carla = self.carla
         send = self.send or (lambda actor, ctl: actor.apply_control(ctl))
         vehicles = None
+        self._wants = []
         for k, (actor, st) in enumerate(zip(self.actors, self.state)):
             if not st["alive"]:
                 continue
@@ -1710,8 +1983,9 @@ class CrowdSim:
                 tx, ty = pts[st["pt"]]
                 dx, dy = tx - loc.x, ty - loc.y
                 d = math.hypot(dx, dy)
-                if d < 0.8:
+                if d < 0.8 or self._passed(st, kind, pts, loc, d, t):
                     st["pt"] += 1
+                    st["best"] = None
                     if st["pt"] >= len(pts) and kind != "stop":
                         st["leg"], st["pt"], st["crossing"] = st["leg"] + 1, 0, False
                     continue
@@ -1724,13 +1998,16 @@ class CrowdSim:
                 self._walking(k, actor, st)
                 self._check_stuck(k, actor, st, t, loc)
                 speed = st["speed"] * (st["hurry"] if t < st["hurry_until"] else 1.0)
-                st["heading"], st["cmd"] = (dx / d, dy / d), speed
-                send(actor, carla.WalkerControl(direction=carla.Vector3D(dx / d, dy / d, 0.0), speed=speed))
+                if d < 1.5 and kind == "stop" or (st["pt"] >= len(pts) - 1 and st["leg"] >= len(st["route"]) - 1):
+                    speed = min(speed, 0.3 + 0.7 * d)      # slowing down into a stop, not braking at it
+                self._want(k, actor, st, dx / d, dy / d, speed)
             except RuntimeError:
                 pass
+        self._steer(t, send)
         if self.crossings is not None:          # the crossing crowds, with the same batch and the same eyes
             cc = self.crossings
             cc.send, cc.hidden, cc.poses, cc.dead_ids = send, self.hidden, self.poses, self.dead_ids
+            cc.model.extra_others = self._others(crossings=False)
             cc.step(t)
             self.events.extend(cc.events)
             cc.events.clear()
@@ -1771,10 +2048,12 @@ def blocked(x, y, poses, margin=0.3):
     return False
 
 
-def make_crowd(world, geo, tc, mdir, centres, night, duration_s, log=_log, parts=None):
+def make_crowd(world, geo, tc, mdir, centres, night, duration_s, log=_log, parts=None, on_foot=()):
     """The trial's crowd: None without walkers, ai.Crowd (beside the roads, never crossing) with behaviour off, else
     a CrowdSim planned by prepare(). parts (run.py's participants): with traffic.walkers.window on and a driving
-    participant, the walkers are planned in the drivers' windows and kept there (crowdwindow.py, sim.window)."""
+    participant, the walkers are planned in the drivers' windows and kept there (crowdwindow.py, sim.window).
+    on_foot: the actors of participants on foot (and scripted walkers): every walker keeps its distance from them and
+    none spawns on them."""
     wc = {**DEFAULTS, **(tc["traffic"].get("walkers") or {})}
     count = wc.get("count", 0)
     if count != "auto" and int(count or 0) <= 0:
@@ -1826,7 +2105,16 @@ def make_crowd(world, geo, tc, mdir, centres, night, duration_s, log=_log, parts
     looks = walkerlooks.for_library(world.get_blueprint_library(), int(wc.get("seed", 1)), log)
     if looks is not None:
         looks.dress(walkers)
-    sim = CrowdSim(world, geo, segs, walkers, params, int(wc.get("seed", 1)), log)
+    clear = []
+    for a in on_foot or ():
+        try:
+            loc = a.get_location()
+            clear.append((loc.x, loc.y))
+        except (RuntimeError, AttributeError):
+            pass
+    sim = CrowdSim(world, geo, segs, walkers, params, int(wc.get("seed", 1)), log, keep_clear=clear)
+    sim.participants = list(on_foot or ())
+    sim.keep_left = bool((tc.get("map") or {}).get("lefthand"))
     walkerlooks.report(sim.actors, log)
     sim.stats = stats
     sim.extend = extend
