@@ -1377,6 +1377,49 @@ score.json's `street` entry, and `compare A B --set street`, `objects ROUND --se
 `realism_pick.py page A B --set street` work on it (the views without a photo only on the pick pages). An A/B
 needs the set rendered in both rounds.
 
+**Held-out photos and a second measure (round 77).** Every A/B decision rested on one photo per view and one
+score built on two models (SegFormer labels, which also pick the turn each view is scored at, and DINOv2 patches).
+A change could then fit those photos' accidents, or those models' blind spots, rather than the street. Two checks
+report beside the spot score:
+1. **Held-out photos (`realism_score.py freeze-heldout`, `coupledcarla/heldout.py`).** Up to three more photos per
+   rendered view from other rides: within 8 m of the camera, another sequence and another day than the view's own
+   photo, in daylight, no action cam or fisheye, and no photo of any frozen set. A panorama is cut at the render's
+   heading; a framed photo must look within 20 degrees of it and the wide render must cover 75 % of its width; the
+   turn goes into the view as `yaw_offset`, and `realism_check compare` searches the alignment around it. The set is
+   drawn once from the photo caches (Mapillary's unthinned image search included) into `frozen/<place>/heldout/`
+   (street views) and `heldout_street/` (the street-level set), with its own photo folder, and no tuning step uses
+   it. It has no renders of its own: `score-heldout ROUND [--align-from A]` links the round's renders of each
+   photo's view into `rounds/<round>/<place>/heldout/` and scores them, and `compare A B --set heldout` gives the
+   A/B, counting the photos of one render as one view in the interval. Coverage at the four tuning places (8 m,
+   base r76b): Eindhoven 28 of 80 views (57 photos), TU/e 27 of 80 (68), Salamanca 11 of 39 (24), Shibuya 6 of 32
+   (10); street-level set 19/50, 4/40, 8/50 and 12/50.
+2. **A second measure (`realism_score.py embed`, `coupledcarla/embedscore.py`).** SigLIP 2 (`google/siglip2-base-patch16-256`,
+   Apache 2.0; not trained on Cityscapes, not a DINO, not the CLIP inside OWLv2) embeds the photo as compared and the
+   render cut at the view's stated pose (no alignment). Per view: the cosine of photo and render; per place: an
+   index between a random render of the place (0: the photo against three other views' renders) and a second photo
+   of the same spot (1: the photo against its held-out photo), and the kernel inception distance (KID, unbiased MMD
+   with the cubic kernel) between the renders and the photos, with the held-out photos (same spots) and the other
+   places' photos as its reference points. KID and not the Frechet distance: 30-80 views against 768 dimensions
+   leave FD's covariance singular. `embed ROUND [--set street|heldout|heldout_street]` writes `embed.csv` and
+   `embed_summary.json`; `compare A B` then adds the change of the cosine and of KID with 95 % intervals. CPU is
+   enough (about 0.1 s an image; the model is downloaded once, about 1.5 GB).
+
+Each round from now on: `score-heldout B --align-from A` and `embed B` (plus `--set street`, `--set heldout`) after
+`score` and `objects`, and `compare A B`, `compare A B --set heldout`. Keep a change when the spot score does not
+drop on the held-out photos either, and read the second measure beside it. The second measure sees what the paired
+spot score leaves out (people) and how far the rendered look is from a photo.
+
+What the check found when it re-scored rounds 73-76 (report `pilot/tuner/round-77-logs/scorecheck77`):
+- **The kept changes hold up.** None of them turns round on the held-out photos. The spot score's A/B changes were
+  all under 0.003, and nearly all were inside noise on both photo sets.
+- **The renders score lower on the held-out photos, but not because of tuning.** They score 0.02-0.035 lower there
+  at Salamanca and TU/e, and r73a, before those rounds, had the same gap. So the gap is a difference between the
+  photo sets.
+- **The second measure sees people and parking.** People lower KID at all four places (4-5 % of its distance), and
+  kerb parking raises the cosine.
+- **The renders are still far from the photos.** On SigLIP the renders stay only 0.09-0.23 of the way from a
+  random render to a second photo of the spot. The four places' renders are nearer each other than to the photos.
+
 ## Public transport
 
 Buses follow the real lines (`coupledcarla/transit.py`), built with the map:
