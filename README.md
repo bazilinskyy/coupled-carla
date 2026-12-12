@@ -591,8 +591,10 @@ How it is placed (`coupledcarla/scenery.py`, `coupledcarla/realworld.py`):
   half the fill's planting get no fill; canopy-map and fill trees stay where the register has none. The `trees`
   scenery feature re-plants an older map's trees at its next trial from the cached data (backup
   `scenery.json.before-trees`); `python -m tools.tree_registers audit maps/X` counts trees per source and checks them
-  against the canopy map. Eindhoven centre: register trees placed within 1 m of their record 81.6 % -> 87.6 %,
-  TU/e 76 % -> 94 %; Shibuya gains 83 street trees from Tokyo's register. Salamanca has no open register.
+  against the canopy map. Eindhoven centre: register trees placed within 1 m of their record 81.6 % -> 82.0 %,
+  TU/e 76.1 % -> 79.5 %; Shibuya gains 83 street trees from Tokyo's register. Salamanca has no open register.
+  Rendered against the street photos (rounds r77t-r77w), the Eindhoven twin scores level with the old trees and the
+  TU/e twin about 0.03 index points lower.
 - **Trees nobody maps.** Registers and OSM list public trees; gardens, courtyards and private ground hold many more.
   In central Eindhoven only 44.7 % of the canopy map's cover over 3 m outside buildings had a placed tree within 5 m
   (street-photo comparisons found "missing trees" at 221-307 of 350 spots). The canopy map's crowns (the tallest
