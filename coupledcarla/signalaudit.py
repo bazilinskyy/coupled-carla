@@ -64,10 +64,12 @@ def walking_axis(poly, road_yaw):
     return (road_yaw + 90.0) % 360.0
 
 
-def ped_checks(x, y, travel_yaw, poly, road_yaw, kerb_m, in_building=False, wall_ahead=False):
-    """{problem: bool} of a pedestrian head at (x, y) with travel yaw (deg) for crosswalk poly: not_at_crossing,
-    facing_off (its face more than FACING_DEG off the walking line, or looking away from the crosswalk),
-    in_walk (kerb_m: metres past the carriageway's edge, negative on a lane), on_lane, in_building, faces_wall."""
+def ped_checks(x, y, travel_yaw, poly, road_yaw, kerb_m, in_building=False, wall_ahead=False, cycle_m=0.0):
+    """{problem: bool} of a pedestrian head at (x, y) with travel yaw (deg) for crosswalk poly: not_at_crossing
+    (more than AT_CROSSING_M from it, not counting cycle_m: the cycle path between them, when the head stands past
+    one), facing_off (its face more than FACING_DEG off the walking line, or looking away from the crosswalk),
+    in_walk (kerb_m: metres past the traffic's edge, cycle paths included; negative on a lane), on_lane,
+    in_building, faces_wall."""
     cx = sum(p[0] for p in poly) / len(poly)
     cy = sum(p[1] for p in poly) / len(poly)
     face = face_of(travel_yaw)
@@ -75,7 +77,7 @@ def ped_checks(x, y, travel_yaw, poly, road_yaw, kerb_m, in_building=False, wall
     axis = walking_axis(poly, road_yaw)
     off = angle(face, towards) > 90.0 or (axis is not None and min(angle(face, axis), angle(face, axis + 180.0))
                                           > FACING_DEG)
-    return {"not_at_crossing": point_poly_dist(x, y, poly) > AT_CROSSING_M, "facing_off": off,
+    return {"not_at_crossing": point_poly_dist(x, y, poly) - cycle_m > AT_CROSSING_M, "facing_off": off,
             "in_walk": kerb_m is not None and kerb_m > KERB_STRIP_M,
             "on_lane": kerb_m is not None and kerb_m < 0.0,
             "in_building": bool(in_building), "faces_wall": bool(wall_ahead)}
