@@ -1,0 +1,42 @@
+# delft_centre, Netherlands as a baked CARLA 1.0 level: the carla-digitaltwins twin DelftCentre
+# (a 1 km square around 52.01171, 4.35919; made by coupledcarla.mapmaker --twin on 2026-12-12).
+# Roads from OpenStreetMap with lane markings, kerbs and sidewalks; terrain ahn_wcs; aerial photo pdok_luchtfoto;
+# 4510 real buildings from 3dbag with facade styles. Credits: ATTRIBUTION.md next to the level.
+# Needs a CARLA 1.0 server that has the level (baked into its source tree, or a cooked package or content pack holding it; see README, "A twin of any place").
+# Drive it:  python -m coupledcarla.run experiments/places/delft_centre_twin.yaml
+name: delft_centre_twin
+city:
+  name: delft_centre
+  country: Netherlands
+  continent: Europe
+  size: small
+  population: 109435
+  lat: 52.01171
+  lon: 4.35919
+  drive: right
+  country_code: NL
+map:
+  opendrive: twins/DelftCentre.xodr
+  carla_level: DelftCentre
+  bbox:
+  - 52.00722
+  - 4.3519
+  - 52.0162
+  - 4.36649
+  lefthand: false
+server:
+  quality: Epic
+simulation:
+  step: 0.02
+  weather: CloudyNoon
+traffic:
+  cars_per_hour: 650
+  bikes_per_hour: auto
+  buses_per_hour: 3
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300
