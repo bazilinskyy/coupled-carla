@@ -45,3 +45,14 @@ def test_local_from_utc_uses_the_zone_and_summer_time():
     assert run.local_from_utc(51.44, 5.48, datetime(2026, 7, 1, 12, 0)) == datetime(2026, 7, 1, 14, 0)
     assert run.local_from_utc(51.44, 5.48, datetime(2026, 1, 1, 12, 0)) == datetime(2026, 1, 1, 13, 0)
     assert run.local_from_utc(35.66, 139.70, datetime(2026, 1, 1, 12, 0)) == datetime(2026, 1, 1, 21, 0)
+
+
+def test_cloud_mode_auto_is_light_on_carla_10_only():
+    from coupledcarla import run
+
+    def world(has_profile):
+        bp = NS(has_attribute=lambda k: has_profile and k == "post_process_profile")
+        return NS(get_blueprint_library=lambda: NS(find=lambda name: bp))
+    assert run.cloud_mode(world(True), {}) == "light" and run.cloud_mode(world(False), {}) == "cover"
+    assert run.cloud_mode(world(True), {"clouds": "cover"}) == "cover"
+    assert run.cloud_mode(FakeWorld(), {"clouds": "auto"}) == "cover"      # no blueprint library: as before

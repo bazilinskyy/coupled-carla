@@ -137,9 +137,10 @@ DEFAULTS = {
         "weather": "CloudyNoon",     # a carla.WeatherParameters preset name, a dict of its fields, or "real"
         "cloud_scale": 0.6,          # weather "real": CARLA cloudiness per % of cloud cover (0.6: overcast = 60;
                                      # above ~60 CARLA 0.9.16 draws an OpenDRIVE world's sky dark grey to black)
-        "clouds": "cover",           # weather "real": CARLA cloudiness from the cloud cover (x cloud_scale) or "light":
+        "clouds": "auto",            # weather "real": CARLA cloudiness from the cloud cover (x cloud_scale), "light":
                                      # from the share of clear-sky sunlight that got through (Open-Meteo direct
-                                     # radiation; realworld.sun_beam), the way CARLA 1.0 dims its sun by cloudiness
+                                     # radiation; realworld.sun_beam), the way CARLA 1.0 dims its sun by cloudiness;
+                                     # "auto": light on CARLA 1.0, cover on 0.9.x (run.cloud_mode)
         "sun_altitude": None,
         "tls_manager": "sumo",       # who runs the traffic lights: sumo | carla | none
         "traffic_lights": {"style": "head",    # how SUMO's lights show in CARLA (signals.py): "head" (a signal
