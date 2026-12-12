@@ -95,6 +95,9 @@ class SimulationSynchronization(object):
         # who moves with physics, which stay with focus()
         self.view_focus = None
         self.view_radius = 0.0
+        self.view_max = 0              # at most this many SUMO actors in CARLA for the views alone (0: no limit)
+        self._view_ids = set()         # SUMO ids in CARLA only for a view point (not near a participant)
+        self.view_capped = 0           # spawns the limit held back (summary)
         # coupled-carla: SUMO vehicles within animate_radius of a participant move with physics on, so wheels roll
         # and cyclists pedal (bridge/animate.py); velocity and poses give every SUMO vehicle's speed to the CARLA
         # side (CARLA reads 0 m/s for one placed with physics off): {carla id: (vx, vy)}, {carla id: (x, y, yaw,
@@ -218,6 +221,10 @@ class SimulationSynchronization(object):
             else:
                 near, far = self._near_far(loc, centres, views)
             in_carla = sumo_actor_id in self.sumo2carla_ids
+            by_view = bool(views) and near and not self._near_far(loc, centres, None)[0]
+            if not in_carla and near and by_view and self._view_full():
+                self.view_capped = getattr(self, "view_capped", 0) + 1
+                continue
             if not in_carla and (centres is None or near):
                 if lod:   # everything about it now (traci fills the results at once, without a step)
                     self.sumo.subscribe(sumo_actor_id)
@@ -231,10 +238,13 @@ class SimulationSynchronization(object):
                 if carla_actor_id != INVALID_ACTOR_ID:
                     self.sumo2carla_ids[sumo_actor_id] = carla_actor_id
                     self._note_model(carla_actor_id, carla_blueprint)
+                    if by_view:
+                        self.__dict__.setdefault("_view_ids", set()).add(sumo_actor_id)
                 elif lod:
                     self.sumo.unsubscribe(sumo_actor_id)   # SUMO adds to a subscription: drop it first
                     self.sumo.subscribe_pose(sumo_actor_id)
             elif in_carla and far:
+                self.__dict__.get("_view_ids", set()).discard(sumo_actor_id)
                 self.carla.destroy_actor(self.sumo2carla_ids.pop(sumo_actor_id))
                 if lod:
                     self.sumo.unsubscribe(sumo_actor_id)
@@ -661,6 +671,18 @@ class SimulationSynchronization(object):
             near = dv <= vr
             far = far and dv > vr + 30.0
         return near, far
+
+    def _view_full(self):
+        """coupled-carla: whether the views' share of CARLA actors (drones.view.max_vehicles) is used up (ids that
+        left CARLA are no longer counted)."""
+        cap = int(getattr(self, "view_max", 0) or 0)
+        if cap <= 0:
+            return False
+        ids = getattr(self, "_view_ids", None)
+        if ids is None:
+            self._view_ids = ids = set()
+        ids &= set(self.sumo2carla_ids)
+        return len(ids) >= cap
 
     def _views(self):
         """coupled-carla: the view points of the level of detail (view_focus), [] without."""

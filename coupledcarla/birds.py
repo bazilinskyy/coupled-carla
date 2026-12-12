@@ -120,9 +120,10 @@ def habitat_of(x, y, obs=None, water=None, tree_r=25.0):
 
 
 def plan_flocks(sp_weights, centre, cfg, data, rng, obs=None, water=None, act=1.0):
-    """[{species, n, home (x, y), home_r}] of the flocks round centre (CARLA x, y): their number from
-    flocks_per_km2 x the area of birds.radius_m x density x activity, species by weight, sizes from the species'
-    range (or birds.flock_size), the total capped at birds.max_birds; homes by habitat."""
+    """[{species, n, home (x, y), home_r}] of the flocks round centre (CARLA x, y, or a list of such anchors: the
+    participants and a drone's flight path, homes round each of them): their number from flocks_per_km2 x the area
+    of birds.radius_m x density x activity, species by weight, sizes from the species' range (or
+    birds.flock_size), the total capped at birds.max_birds; homes by habitat."""
     if not sp_weights or act <= 0:
         return []
     r = float(cfg["radius_m"])
@@ -132,8 +133,12 @@ def plan_flocks(sp_weights, centre, cfg, data, rng, obs=None, water=None, act=1.
         n = max(n, 1)
     keys = sorted(sp_weights)
     ws = [sp_weights[k] for k in keys]
-    cands = [(centre[0] + rr * math.cos(a), centre[1] + rr * math.sin(a))
-             for rr, a in ((r * math.sqrt(rng.random()), rng.random() * 2 * math.pi) for _ in range(160))]
+    anchors = [tuple(centre)] if np.ndim(centre) == 1 else [tuple(c) for c in centre] or [(0.0, 0.0)]
+    cands = []
+    for _ in range(160):
+        ax, ay = anchors[rng.randrange(len(anchors))]
+        rr, a = r * math.sqrt(rng.random()), rng.random() * 2 * math.pi
+        cands.append((ax + rr * math.cos(a), ay + rr * math.sin(a)))
     habs = [habitat_of(x, y, obs, water) for x, y in cands]
     out, total = [], 0
     cap = int(cfg["max_birds"])
@@ -381,7 +386,7 @@ class BirdWorld:
     log and destroy. viewers() -> [(x, y, z, forward (x, y, z) or None, hfov deg)] of everyone who looks (film
     cameras, drone cameras, participants); avoid() -> [(x, y, z, r)] (drones, cameras)."""
 
-    def __init__(self, world, client, tc, mdir, out, log=print, obstacles=None, iso3=None, centre=(0.0, 0.0),
+    def __init__(self, world, client, tc, mdir, out, log=print, obstacles=None, iso3=None, centre=((0.0, 0.0),),
                  sun_altitude=None, place_type=None, viewers=None, avoid=None):
         import carla
         self.carla, self.world, self.client, self.tc = carla, world, client, tc

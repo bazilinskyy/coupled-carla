@@ -1,9 +1,14 @@
 """Builds the coupled-carla flying birds as Unreal assets in a CARLA 1.0 (UE 5.8) tree, headless:
 
     python tools/bird_mesh.py /tmp/birds          # the glTF meshes (numpy)
-    UnrealEditor-Cmd <tree>/Unreal/CarlaUnreal/CarlaUnreal.uproject -run=pythonscript \\
-        -script="<repo>/tools/ue_bird_assets.py --src /tmp/birds --birds <repo>/coupledcarla/data/birds.json" \\
+    UnrealEditor-Cmd <tree>/Unreal/CarlaUnreal/CarlaUnreal.uproject \\
+        -ExecutePythonScript="<repo>/tools/ue_bird_assets.py --src /tmp/birds --birds <repo>/coupledcarla/data/birds.json" \\
         -unattended -nosplash -nullrhi -nosound
+
+A full editor (-ExecutePythonScript; it quits at the end), not a -run=pythonscript commandlet: only the editor has
+the StaticMeshEditorSubsystem, which turns off the lightmap UVs that Unreal otherwise builds INTO UV channel 1 (its
+default destination), overwriting the wing coordinates the wingbeat needs (2026-12-12: in the first import the wings
+turned about the wrong hinges and the birds showed as specks). Without the subsystem the script stops.
 
 Writes /Game/CoupledCarla/Birds (CARLA 1.0's content has no bird or animal mesh or animation, checked 2026-12-12 on
 win5090's C:\\cc58\\carla: 138,389 assets):
@@ -220,11 +225,32 @@ def mi(name, parent, scalars):
     return inst
 
 
+def fix_build_settings(mesh, name):
+    """LOD 0: no generated lightmap UVs (they would replace UV channel 1, the wing coordinates), full-precision UVs
+    (the span fraction near 1 needs more than half floats), the imported normals kept."""
+    sub = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+    bs = sub.get_lod_build_settings(mesh, 0)
+    before = {k: bs.get_editor_property(k) for k in ("generate_lightmap_u_vs", "dst_lightmap_index",
+                                                       "use_full_precision_u_vs", "recompute_normals")}
+    bs.set_editor_property("generate_lightmap_u_vs", False)
+    bs.set_editor_property("use_full_precision_u_vs", True)
+    bs.set_editor_property("recompute_normals", False)
+    bs.set_editor_property("recompute_tangents", True)
+    sub.set_lod_build_settings(mesh, 0, bs)
+    after = sub.get_lod_build_settings(mesh, 0)
+    log("%s build settings: before %s; now generate_lightmap_u_vs %s, full precision UVs %s, UV channels %d" % (
+        name, before, after.get_editor_property("generate_lightmap_u_vs"),
+        after.get_editor_property("use_full_precision_u_vs"), sub.get_num_uv_channels(mesh, 0)))
+
+
 def main(argv):
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", required=True, help="folder with tools/bird_mesh.py's output")
     ap.add_argument("--birds", required=True, help="coupledcarla/data/birds.json")
     a = ap.parse_args(argv)
+    if unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem) is None:
+        log("FAILED: no StaticMeshEditorSubsystem (a -run=pythonscript commandlet): run it with -ExecutePythonScript")
+        return
     EAL.make_directory(DEST)
     data = json.load(open(a.birds))
     info = json.load(open(os.path.join(a.src, "birds_meshes.json")))
@@ -240,6 +266,7 @@ def main(argv):
         for k, sm in enumerate(mesh.get_editor_property("static_materials")):
             slot = str(sm.get_editor_property("material_slot_name"))
             mesh.set_material(k, eye if slot.startswith("Eye") else inst)
+        fix_build_settings(mesh, mesh_name)
         ext = float(mi_info["semi_span_m"]) * 100.0 * 1.05
         try:
             mesh.set_editor_property("positive_bounds_extension", unreal.Vector(0.0, 0.0, ext))
@@ -263,4 +290,8 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     if len(args) == 1 and " " in args[0]:
         args = shlex.split(args[0])
-    main(args)
+    try:
+        main(args)
+    finally:
+        if unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem) is not None:
+            unreal.SystemLibrary.quit_editor()

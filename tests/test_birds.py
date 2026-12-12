@@ -199,3 +199,16 @@ def test_footprint_covers_what_the_camera_sees():
     assert not drones.in_footprint((0, 0, 50), 0.0, -15.0, 50.0, -100, 0, 700.0)    # behind
     assert not drones.in_footprint((0, 0, 50), 0.0, -15.0, 50.0, 20, 0, 700.0)      # under the frame
     assert not drones.in_footprint((0, 0, 50), 0.0, -15.0, 50.0, 800, 0, 700.0)     # beyond far
+
+
+def test_flock_homes_round_every_anchor():
+    """Homes round each participant and path point (a drone's flight), not only round their mean."""
+    data = birds.table()
+    anchors = [(0.0, 0.0), (2000.0, 0.0)]
+    homes = []
+    for s in range(10):
+        homes += [f["home"] for f in birds.plan_flocks({"pigeon": 1.0}, anchors, cfg(radius_m=100.0, density=3.0),
+                                                       data, random.Random(s))]
+    near = [min(math.hypot(h[0] - a[0], h[1] - a[1]) for a in anchors) for h in homes]
+    assert max(near) <= 100.0 + 1e-6
+    assert any(h[0] > 1000 for h in homes) and any(h[0] < 1000 for h in homes)

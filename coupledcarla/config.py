@@ -414,9 +414,13 @@ DEFAULTS = {
             "walkers_far_m": 350.0,  # the crowd of a bot pilot is planned over the ground its camera will see
                                      # along the flight out to this far (a walker is about 5 px tall there)
             "parked_far_m": 400.0,   # parked cars (simulation.parked) over the picture out to this far
-            "hide_far_m": 450.0,     # no SUMO trip starts or ends where a pilot's camera sees it within this far
-                                     # (no car appears from nothing mid-street; farther a car is under 10 px);
-                                     # 0: only near the participants (simulation.depart_hide_m)
+            "hide_far_m": 150.0,     # no SUMO trip starts or ends where a pilot's camera sees it within this far
+                                     # (no car appears from nothing mid-street near the camera; farther a car is
+                                     # under 30 px; 450 m held back the local trips: in twin_drones SUMO had 6x
+                                     # fewer bikes within 250 m of the camera); 0: only near the participants
+                                     # (simulation.depart_hide_m)
+            "max_vehicles": 250,     # at most this many SUMO vehicles in CARLA for the camera views alone (each costs
+                                     # server and bridge time; twin_drones had ~210 at 700 m); 0: no limit
             "fov_deg": 90.0,         # the pilot camera's horizontal field of view these are worked out for
         },
         "routing": {                 # delivery and patrol routes in 3D (droneplan.Router); a mission's `routing`

@@ -415,7 +415,7 @@ def start_birds(tc, world, client, mdir, out, log, wx, focus_actors, drone_world
         locs = [a.get_location() for a in focus_actors]
         if drone_world is not None:
             locs += [carla.Location(x, y, 0.0) for x, y in drone_world.path_points(look=False)]
-        centre = (sum(p.x for p in locs) / len(locs), sum(p.y for p in locs) / len(locs)) if locs else (0.0, 0.0)
+        centre = [(p.x, p.y) for p in locs] or [(0.0, 0.0)]       # homes round each participant and path point
         cmap = world.get_map()
 
         def road_z(x, y):
@@ -713,6 +713,7 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             # the traffic of every street a pilot's camera sees, not only within lod_radius_m (drones.view)
             sync.view_focus = lambda: drone_world.view_points() if drone_world.pilots else []
             sync.view_radius = float(drones_view["radius_m"])
+            sync.view_max = int(drones_view.get("max_vehicles") or 0)
 
         def watch_collisions(actor, role):
             col = world.spawn_actor(world.get_blueprint_library().find("sensor.other.collision"),
@@ -960,8 +961,8 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             x.open_log(out)
         logger.velocities = sync.velocity        # SUMO vehicles' speeds in frames.csv (see above)
         if drone_world is not None:              # AI actors near the drones and where their cameras look, too
-            logger.extra_centres = lambda: [a.get_location() for a in focus_actors] + drone_world.look_points() + \
-                (drone_world.view_points() if drone_world.pilots and float(drones_view["far_m"] or 0) > 0 else [])
+            # (not the whole camera footprint: logging every actor there cost 50 ms per tick in twin_drones)
+            logger.extra_centres = lambda: [a.get_location() for a in focus_actors] + drone_world.look_points()
         fc = tc.get("film") or {}
         if fc.get("camera") or fc.get("cameras"):       # demo-video cameras on a sim-time grid (tools/make_videos.py)
             from .film import Film
@@ -1439,6 +1440,9 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             summary["ships"] = ship_world.summary()
         if bird_world is not None:
             summary["birds"] = bird_world.summary()
+        if sync is not None and getattr(sync, "view_focus", None):
+            summary["drone_view"] = {"vehicles_for_views": len(getattr(sync, "_view_ids", ())),
+                                     "held_back_by_max_vehicles": getattr(sync, "view_capped", 0)}
         if scenery is not None:
             summary.update({"scenery_meshes": scenery.n, "scenery_refused": scenery.n_failed})
             if scenery.n_failed:        # which meshes this server lacks (a CARLA package without the content packs)

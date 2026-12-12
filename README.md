@@ -3009,7 +3009,8 @@ drones:
     margin_deg: 25      # wider than the 90 deg picture (turns)
     walkers_far_m: 350  # the crowd over the camera's ground
     parked_far_m: 400   # parked cars over it and along the bot's path
-    hide_far_m: 450     # no SUMO departures or arrivals in the camera's view nearer than this
+    hide_far_m: 150     # no SUMO departures or arrivals in the camera's view nearer than this
+    max_vehicles: 250   # at most this many SUMO vehicles in CARLA for the views alone (frame time)
 ```
 
 ## Birds

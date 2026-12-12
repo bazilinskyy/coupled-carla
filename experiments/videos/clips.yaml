@@ -569,9 +569,11 @@ clips:
     notice: the pilot climbs over the twin's real roof shapes; delivery and swarm drones fly in the cruise band
     experiment: experiments/eindhoven_drones.yaml
     time: "2026-09-22 13:00"      # a weekday's midday (traffic, buses, sun); unset meant 08:00
-    # birds round the pilot's whole flight (they keep 15 m from every drone); the street traffic the camera sees comes
-    # from drones.view (the ground in the camera's frustum as a level-of-detail focus, 2026-12-12)
-    set: {birds: {radius_m: 300, density: 2.0}}
+    # birds along the pilot's flight (homes within 150 m of its path; they keep 15 m from every drone): the first
+    # birds77 take (homes within 300 m of the flight's mean) had the nearest flock 70-225 m from the camera, a few
+    # pixels; the street traffic the camera sees comes from drones.view (the ground in the camera's frustum as a
+    # level-of-detail focus, 2026-12-12)
+    set: {birds: {radius_m: 150, density: 6.0}}
     start_s: 25
     duration_s: 20
     camera:

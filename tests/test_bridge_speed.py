@@ -517,3 +517,16 @@ def test_bridge_view_focus_brings_far_vehicles_in(mods):
     assert sync._near_far(NS(x=100.0, y=0.0), centres, views) == (True, False)
     sync.view_focus = None
     assert sync._views() == []
+
+
+def test_view_vehicles_are_capped(mods):
+    """drones.view.max_vehicles: the views bring at most that many SUMO actors into CARLA."""
+    S = mods.sync.SimulationSynchronization
+    sync = S.__new__(S)
+    sync.sumo2carla_ids = {"a": 1, "b": 2, "c": 3}
+    sync.view_max, sync._view_ids = 2, {"a", "b", "gone"}
+    assert sync._view_full()                   # a and b count; gone left CARLA
+    sync.view_max = 3
+    assert not sync._view_full()
+    sync.view_max = 0
+    assert not sync._view_full()
