@@ -750,7 +750,7 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             crowd_centres += [carla.Location(x, y, 0.0) for x, y in extra]
             log(f"crowd: also along the drivers' routes ahead ({len(extra)} points, {reach:.0f} m at most)")
         crowd = crowdpeds.make_crowd(world, geo, tc, mdir, crowd_centres, wx["night"], duration, log,
-                                     parts=parts if wcfg["enabled"] else None)
+                                     parts=parts if wcfg["enabled"] else None, on_foot=walkers_all)
         wai = (tc["traffic"].get("walkers") or {}).get("ai") or {}
         if int(wai.get("count") or 0) > 0 and tc["map"].get("carla_level"):   # CARLA's AI walkers (navigation mesh)
             navw = towns.NavWalkers(client, world, wai, [p.actor.get_location() for p in parts], log,

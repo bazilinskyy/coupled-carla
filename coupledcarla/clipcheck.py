@@ -910,6 +910,12 @@ def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=()
     rep.metrics["sumo"] = {"teleports_total": len(tele), "teleports_near_window": n_tele_win,
                            "collisions_total": n_coll if coll.exists() else None}
 
+    # walkers: stuck (told to walk, going nowhere: a wall, a knot of walkers) and walking through each other
+    try:
+        walker_check(rep, trial, lo, hi, cam_rows, fov, visible)
+    except Exception as err:  # noqa: BLE001 - the clip's other checks stand
+        rep.metrics["walkers"] = {"error": f"{type(err).__name__}: {err}"}
+
     # camera jitter at the clip's frame times
     if cam_rows:
         fps = float(film.get("fps", 25.0))
@@ -1008,6 +1014,39 @@ def lens_intrusions(frames, times, cam_at, fov, eye_role=None, every=1, viewers=
                 if d < LENS_M or (front and d < FILL_M):
                     hits.append((t, aid, (d, front, f"{r['role'] or r['kind']} {aid} ({r['type']})")))
     return hits, nearest
+
+
+STUCK_BLOCK_S = 6.0        # a walker stuck this long in view blocks a clip ...
+STUCK_BLOCK_N = 3          # ... and so do this many stuck in view at all
+OVERLAP_BLOCK_N = 2        # walkers' bodies interpenetrating in view this often (episodes) block a clip
+
+
+def walker_check(rep, trial, lo, hi, cam_rows, fov, visible):
+    """Clip QA of the walkers (walkerspace.py): "walker_stuck" for a walker told to walk that gets nowhere for
+    walkerspace.STUCK_S (its command from walker_intents.csv, else CARLA's reported velocity), blocking when one in
+    view lasts STUCK_BLOCK_S or STUCK_BLOCK_N are in view; "walker_overlap" for two walkers' bodies interpenetrating
+    (body ellipses), blocking from OVERLAP_BLOCK_N episodes in view. Metrics under rep.metrics["walkers"]."""
+    from . import walkerspace as ws
+    samples = ws.read_walkers(Path(trial) / "frames.csv", lo, hi)
+    if not samples:
+        return
+    cam = list(cam_rows) or None
+    st = ws.stuck(samples, cam=cam, fov=fov, intents=ws.read_intents(Path(trial) / "walker_intents.csv"))
+    m = ws.measure(samples, cam=cam, fov=fov)
+    seen_stuck = [r for r in st["stuck_list"] if r[5]]
+    for t0_, dur, aid, x, y, seen in st["stuck_list"]:
+        vis = bool(seen) if cam else visible(t0_, x, y)
+        rep.add("walker_stuck", t0_, t0_ + dur, f"walker {aid} told to walk but stuck at {x:.1f}, {y:.1f} for "
+                f"{dur:.1f} s", visible=vis,
+                blocking=vis and (dur >= STUCK_BLOCK_S or len(seen_stuck) >= STUCK_BLOCK_N))
+    over_view = m.get("view_overlap_episodes", 0) if cam else 0
+    for t0_, dur, a, b in m["worst_overlaps"]:
+        rep.add("walker_overlap", t0_, t0_ + dur, f"walkers {a} and {b} walk through each other ({dur:.1f} s)",
+                visible=over_view > 0, blocking=over_view >= OVERLAP_BLOCK_N)
+    rep.metrics["walkers"] = {k: m.get(k) for k in (
+        "walker_min", "view_walker_min", "overlap_episodes", "view_overlap_episodes", "contact_s_per_walker_min",
+        "nn_moving_p05", "group_pair_d_p50", "slide_share", "sudden_turns_per_walker_min", "uturns")}
+    rep.metrics["walkers"].update({k: st[k] for k in ("stuck_walkers", "view_stuck_walkers", "stuck_s")})
 
 
 def _xy_at(s, t):

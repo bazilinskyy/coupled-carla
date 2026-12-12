@@ -114,7 +114,7 @@ def test_shop_stops_face_the_shop():
     assert (0, 0) in active and (0, 1) not in active
     n = lc.add_shop_stops(walkers, segs, active, [shop], s)
     assert n > 0
-    stops = [leg for w in walkers for leg in w["legs"] if leg[0] == "stop"]
+    stops = [leg for w in walkers for leg in w["legs"] if leg[0] == "stop" and leg[1] is not None]
     for _, (x, y), secs, face in stops:
         assert 5.0 <= secs <= 40.0
         want = math.degrees(math.atan2(-(shop[1] - -y), shop[0] - x))
@@ -252,7 +252,8 @@ def test_redirect_and_hurry(monkeypatch):
     plan = [{"xy": (0.0, 0.0), "speed": 1.0, "legs": [("to", [(50.0, 0.0)])]}]
     sim, _ = _sim(monkeypatch, plan)
     sim.state[0]["hurry"], sim.state[0]["hurry_until"] = 1.44, 10.0
-    _tick(sim, 0.0)
+    for k in range(20):          # it speeds up to its pace (walkerspace.smooth: no jump from standing to 1.44 m/s)
+        _tick(sim, 0.1 * k)
     assert sim.walkers[0].ctl.speed == pytest.approx(1.44)
     sim.redirect(0, [("to", [(0.0, 10.0)])])
     _tick(sim, 20.0)
