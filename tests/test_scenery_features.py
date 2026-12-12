@@ -40,7 +40,7 @@ def _new():
 def test_stamp_and_what_an_unstamped_file_has():
     assert sf.have({"features": {"signage": 1}}) == {"signage": 1}
     old = _old()
-    assert sf.have(old) == {"signage": 0, "parked_bikes": 0, "tree_climate": 3, "furniture_off_lanes": 1,
+    assert sf.have(old) == {"signage": 0, "parked_bikes": 0, "trees": 0, "tree_climate": 3, "furniture_off_lanes": 1,
                             "on_map": 0, "shark_teeth": 2, "bike_stands": 1}     # no markings or BGT stands
     assert sf.have(dict(old, tree_climate={"coldest_month_c": 4.1}))["tree_climate"] == 1   # before 29 Nov
     assert sf.have(dict(old, tree_climate={"coldest_month_c": 4.1, "palm_like": "none"}))["tree_climate"] == 2
@@ -51,12 +51,14 @@ def test_stamp_and_what_an_unstamped_file_has():
     assert set(sf.stamp()) == set(sf.FEATURES) and all(v >= 1 for v in sf.stamp().values())
     for k, f in sf.FEATURES.items():        # every entry says what it is and how to tell / fix it
         assert f["kind"] in ("layer", "in_place") and f["what"] and f["since"] and callable(f["applies"])
-        assert f["kind"] != "layer" or f["sources"]
+        assert f["kind"] != "layer" or f["sources"] or callable(f.get("select"))
 
 
 def test_status_only_where_the_feature_applies(tmp_path):
     old = dict(_old(), place={"iso3": "NLD"})
     assert [k for k, _h, _w in sf.status(old, TWIN["map"], tmp_path)] == ["signage", "parked_bikes"]
+    opted = dict(TWIN["map"], scenery={"tree_registers": True})       # the register re-plant is opt-in
+    assert [k for k, _h, _w in sf.status(old, opted, tmp_path)] == ["signage", "parked_bikes", "trees"]
     osm_map = {"name": "lyon", "bbox": [45.7, 4.8, 45.8, 4.9]}        # generated map: signage is for twins
     assert sf.status(old, osm_map, tmp_path) == [("parked_bikes", 0, sf.FEATURES["parked_bikes"]["version"])]     # parked bikes everywhere (thinned)
     off = dict(TWIN["map"], scenery={"signage": False, "screens": False, "parked_bikes": False})
@@ -111,7 +113,8 @@ def test_offsets_local_then_area_then_all():
 
 
 def _but_on_map(features):
-    return {k: v for k, v in features.items() if k != "on_map"}
+    """The features but on_map (no geo.net.xml in these maps) and trees (opt-in: map.scenery.tree_registers)."""
+    return {k: v for k, v in features.items() if k not in ("on_map", "trees")}
 
 
 def _map(tmp_path, data=None, cached=True):
@@ -123,6 +126,7 @@ def _map(tmp_path, data=None, cached=True):
     (m / "real" / "crowdpeds_country.json").write_text(json.dumps({"iso2": "NL"}))
     if cached:
         (m / "real" / "osm_streetlife.json").write_text(json.dumps({"elements": []}))
+        (m / "real" / "osm_scenery.json").write_text(json.dumps({"elements": []}))
         (m / "real" / "landuse.json").write_text(json.dumps({"version": 3, "bike_parking": [], "polygons": []}))
     return m
 
