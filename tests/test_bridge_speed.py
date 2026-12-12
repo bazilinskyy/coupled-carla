@@ -566,3 +566,17 @@ def test_physics_starts_from_the_pose_shown(mods, monkeypatch):
     sim._shown, sim.tick_frame = {7: 10}, 11
     sim.follow_vehicle(7, c.Transform(c.Location(1.0, 0.0, 4.80), c.Rotation(yaw=0.0)), 4.0, 0.0, 10.0)
     assert starts == [(pytest.approx(0.9), pytest.approx(4.70), 0.02)]
+
+
+def test_a_placed_vehicle_takes_carla_s_road_height_only_near_sumo_s(mods):
+    # 2026-12-13, eindhoven_rush_hour: bikes placed on a cycle path between two roads 3.2 m apart in height took one
+    # road's height, then the other's, every 3 s; a road 5 cm off SUMO's height is still taken (the 6 cm hop)
+    cs, c = mods.cs, mods.carla
+    sent = []
+    sim = object.__new__(cs.CarlaSimulation)
+    sim._pending, sim._physics, sim._glide, sim._lights, sim.snapshot = [], set(), {}, {}, None
+    sim.synchronize_vehicle = lambda i, tf, lights=None: sent.append(tf.location.z) or True
+    for road in (5.70, 2.55):
+        sim.road_z = lambda *a, z=road: z
+        sim.place_vehicle(1, c.Transform(c.Location(0.0, 0.0, 2.50), c.Rotation(yaw=0.0)))
+    assert sent == [pytest.approx(2.50), pytest.approx(2.51)]       # 5.7 m left; 2.55 reached at 1 cm a tick
