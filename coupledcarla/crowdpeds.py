@@ -1897,6 +1897,7 @@ class CrowdSim:
             ang = self.DETOUR_DEG[i] * (-1.0 if self.keep_left else 1.0)
             st["detour_i"] = i + 1
         st["detour"], st["detour_ok"], st["slow_t"] = (t + self.DETOUR_S, ang), None, None
+        st["squeeze_until"] = t + 6.0      # its group falls in behind it (in its way beside it at a corner, a wall)
         self.detours += 1
         return _turn(ex, ey, ang)
 
