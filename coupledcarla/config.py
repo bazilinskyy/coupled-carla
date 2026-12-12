@@ -403,6 +403,22 @@ DEFAULTS = {
                                      # {lat, lon, height_m} | nearest, every_s, fov, size}
         "centre": None,              # {lat, lon} missions plan round (default: the first pilot, participant, box)
         "seed": 1,
+        "view": {                    # what a pilot's camera sees from above (drones.footprint_points): the place's
+                                     # traffic, crowd and parked cars over the ground in its picture, not only
+                                     # near the drone (simulation.lod_radius_m)
+            "far_m": 700.0,          # SUMO's vehicles in CARLA out to this far (horizontal) in the picture: a car
+                                     # is about 6 px long there in a 1920 px wide 90 deg view; 0 = off
+            "radius_m": 200.0,       # ... within this of points spread over that ground (rings 1.35 x apart)
+            "margin_deg": 25.0,      # ... and this much either side of the picture (a turning camera, at most
+                                     # 25 deg/s for the bot, finds the traffic there already)
+            "walkers_far_m": 350.0,  # the crowd of a bot pilot is planned over the ground its camera will see
+                                     # along the flight out to this far (a walker is about 5 px tall there)
+            "parked_far_m": 400.0,   # parked cars (simulation.parked) over the picture out to this far
+            "hide_far_m": 450.0,     # no SUMO trip starts or ends where a pilot's camera sees it within this far
+                                     # (no car appears from nothing mid-street; farther a car is under 10 px);
+                                     # 0: only near the participants (simulation.depart_hide_m)
+            "fov_deg": 90.0,         # the pilot camera's horizontal field of view these are worked out for
+        },
         "routing": {                 # delivery and patrol routes in 3D (droneplan.Router); a mission's `routing`
                                      # overrides these keys for that mission
             "mode": "band",          # band: cruise in a fixed height band and fly round what reaches into it |
@@ -456,6 +472,29 @@ DEFAULTS = {
             "gust_ti": None,         # measured at Hoek van Holland, shipmodel.GUST_TI_HOEK_VAN_HOLLAND)
         },
         "log_every_s": 0.5,          # ships.csv (frames.csv has every frame)
+    },
+    "birds": {                       # flying birds over the participants (coupledcarla/birds.py, data/birds.json;
+                                     # meshes tools/bird_mesh.py + tools/ue_bird_assets.py, CARLA 1.0 only)
+        "enabled": "auto",           # auto: on when the server has the bird meshes (/Game/CoupledCarla/Birds) | true |
+                                     # false
+        "density": 1.0,              # x the flocks in the air (data/birds.json flocks_per_km2 x the area of radius_m);
+                                     # none at night, fewer in rain and strong wind
+        "species": "auto",           # auto: by country, month, time of day and place type (data/birds.json) | a
+                                     # {species: weight} table, e.g. {gull: 3, pigeon: 1} (gull, pigeon, crow,
+                                     # jackdaw, swift, starling, stork)
+        "flock_size": "auto",        # auto: the species' range (pigeons 6-30, starlings 10-60, gulls 1-6, ...) |
+                                     # [min, max]
+        "height_m": "auto",          # auto: the species' band above the street (swifts 20-90 m, pigeons 6-35 m, ...)
+                                     # | [min, max]; always above the roofs and tree tops of their home
+        "max_birds": 80,             # at most this many birds (one actor each, moved every tick)
+        "radius_m": 350.0,           # flocks live within this of the participants at the start
+        "relocate_m": 700.0,         # a flock farther than this from every participant and camera moves to a new home
+                                     # within radius_m of them, out of every camera's view
+        "clearance_m": 6.0,          # above roofs and tree tops they fly over (look-ahead 1 and 2 s)
+        "drone_distance_m": 15.0,    # birds keep at least this far from every drone
+        "camera_distance_m": 6.0,    # ... and from every camera and participant (none crosses a lens)
+        "log_every_s": 0.5,          # birds.csv
+        "seed": 7,
     },
     "coupling": {"port": 2100, "wait_for_stations_s": 600, "visual_sync_at_s": []},
     "ehmi": {},                      # {states: {name: {text, color}}, slots}; default in coupledcarla/ai.py; design:

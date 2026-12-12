@@ -11,6 +11,10 @@ defaults:
                exposure_compensation: -0.7, exposure_max_bright: 15}
   # soft daylight (the sun stands where it did at the clip's time); a clip's own weather replaces it
   weather: {cloudiness: 20, precipitation: 0, precipitation_deposits: 0, wetness: 0, wind_intensity: 10, fog_density: 0}
+  # birds in the sky of every clip (coupledcarla/birds.py; CARLA 1.0 with /Game/CoupledCarla/Birds, else none): the
+  # place's species, flocks nearer the camera than in a trial (220 m) and more of them, so a chase or street camera
+  # sees some above the roofs; a clip's own `set: {birds: ...}` replaces these, `{birds: {density: 0}}` turns them off
+  set: {birds: {radius_m: 220, density: 2.5}}
 
 clips:
   - name: eindhoven_rush_hour
@@ -565,6 +569,9 @@ clips:
     notice: the pilot climbs over the twin's real roof shapes; delivery and swarm drones fly in the cruise band
     experiment: experiments/eindhoven_drones.yaml
     time: "2026-09-22 13:00"      # a weekday's midday (traffic, buses, sun); unset meant 08:00
+    # birds round the pilot's whole flight (they keep 15 m from every drone); the street traffic the camera sees comes
+    # from drones.view (the ground in the camera's frustum as a level-of-detail focus, 2026-12-12)
+    set: {birds: {radius_m: 300, density: 2.0}}
     start_s: 25
     duration_s: 20
     camera:

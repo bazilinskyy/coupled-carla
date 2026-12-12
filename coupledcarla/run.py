@@ -16,6 +16,7 @@ its own view and applies its own controls; the host waits for the stations befor
 """
 import argparse
 import json
+import math
 import random
 import time
 from pathlib import Path
@@ -391,6 +392,86 @@ def signal_region(tc, mdir, major):
         return None
 
 
+def start_birds(tc, world, client, mdir, out, log, wx, focus_actors, drone_world, film_of, parts, geo, queue):
+    """The trial's flying birds (birds.py), or None (off, night without birds, no bird meshes on the server)."""
+    from . import birds
+    bc = birds.settings(tc)
+    en = bc.get("enabled", "auto")
+    if en in (False, "off", None, "false") or float(bc.get("density", 1.0) or 0) <= 0:
+        return None
+    try:
+        import carla
+        if compat.server_major(client) < 1 or not birds.mesh_available(world):
+            log("birds: off (no /Game/CoupledCarla/Birds meshes on this server: CARLA 1.0 with the bird content, "
+                "tools/ue_bird_assets.py)")
+            return None
+        from . import crowdpeds
+        from .drones import load_obstacles, view_settings
+        bbox = tc["map"].get("bbox") or json.loads((mdir / "meta.json").read_text())["bbox"]
+        try:
+            iso3 = crowdpeds.locate(tc, bbox, mdir / "real" / "crowdpeds_country.json")[0]
+        except Exception:  # noqa: BLE001 - the world's birds
+            iso3 = None
+        locs = [a.get_location() for a in focus_actors]
+        if drone_world is not None:
+            locs += [carla.Location(x, y, 0.0) for x, y in drone_world.path_points(look=False)]
+        centre = (sum(p.x for p in locs) / len(locs), sum(p.y for p in locs) / len(locs)) if locs else (0.0, 0.0)
+        cmap = world.get_map()
+
+        def road_z(x, y):
+            wp = cmap.get_waypoint(carla.Location(x=x, y=y, z=0.0), project_to_road=True,
+                                   lane_type=carla.LaneType.Any)
+            return wp.transform.location.z if wp is not None else 0.0
+        obs = getattr(drone_world, "obs", None) if drone_world is not None else None
+        if obs is None:
+            obs = load_obstacles(mdir, tc, road_z, log, geo)
+        hfov = float(view_settings(tc)["fov_deg"])
+
+        def viewers():
+            out_ = []
+            f = film_of()
+            for r in (f.rigs if f is not None else []):
+                cam = getattr(r, "camera", None)
+                if cam is not None:
+                    try:
+                        tf = cam.get_transform()
+                        fw = tf.get_forward_vector()
+                        out_.append((tf.location.x, tf.location.y, tf.location.z, (fw.x, fw.y, fw.z), 90.0))
+                    except RuntimeError:
+                        pass
+            if drone_world is not None:
+                for c, h, _p, _agl in drone_world._cameras():
+                    out_.append((c[0], c[1], c[2], (math.cos(math.radians(h)), math.sin(math.radians(h)), 0.0), hfov))
+            for a in focus_actors:
+                try:
+                    tf = a.get_transform()
+                    fw = tf.get_forward_vector()
+                    out_.append((tf.location.x, tf.location.y, tf.location.z, (fw.x, fw.y, fw.z), 120.0))
+                except RuntimeError:
+                    pass
+            return out_
+        dr, cr = float(bc["drone_distance_m"]), float(bc["camera_distance_m"])
+
+        def avoid():
+            out_ = [(v[0], v[1], v[2] + 1.5, cr) for v in viewers()]
+            if drone_world is not None:
+                from .drones import to_carla
+                for pos in drone_world.fleet.pos:
+                    c = to_carla(pos)
+                    out_.append((c[0], c[1], c[2], dr))
+            return out_
+        bw = birds.BirdWorld(world, client, tc, mdir, out, log, obstacles=obs, iso3=iso3, centre=centre,
+                             sun_altitude=(wx or {}).get("sun_altitude"),
+                             place_type=((tc.get("traffic") or {}).get("_local") or {}).get("type"),
+                             viewers=viewers, avoid=avoid)
+        bw.queue = queue
+        bw.start()
+        return bw
+    except Exception as err:  # noqa: BLE001 - the trial without birds rather than no trial
+        log(f"birds: not started ({type(err).__name__}: {err})")
+        return None
+
+
 DEPART_WALKER_M = 8.0     # no SUMO trip starts this close to a walker (it would appear in them and kill them)
 
 
@@ -470,6 +551,7 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
     client = server.start()
     look.DEBUG_COMPRESS = compat.server_major(client) == 0     # debug colours (traffic lights, eHMIs): look.py
     sync = view = recorder = world = logger = drone_world = ship_world = film = host_audio = photo = navw = city = react = None
+    bird_world = None
     own_logs = []
     collisions, agents = [], []
     summary = {"trial": trial_idx, "ticks": 0}
@@ -533,6 +615,23 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             if drone_world is not None:
                 pts += drone_world.look_points()
             return pts
+
+        def parked_points():
+            """focus_points and, for drone pilots, the ground their cameras see (drones.view.parked_far_m) now and,
+            for bot pilots, along the whole planned flight (loaded once: no parked car appears in the picture)."""
+            pts = focus_points()
+            if drone_world is not None and drone_world.pilots:
+                far = float(drones_view["parked_far_m"] or 0)
+                if far > 0:
+                    pts += drone_world.view_points(far)
+                    if "path" not in parked_path:
+                        parked_path["path"] = [carla.Location(x, y, 0.0) for x, y in
+                                               drone_world.path_view_points(far_m=far)]
+                    pts += parked_path["path"]
+            return pts
+        parked_path = {}
+        from .drones import view_settings as _drone_view
+        drones_view = _drone_view(tc)
         sync = SimulationSynchronization(
             sumo, carla_sim, tc["simulation"]["tls_manager"], sync_vehicle_lights=True,
             sync_vehicle_color=True,     # each SUMO car's colour (traffic.py: from the vehicle register) on its CARLA car
@@ -610,6 +709,10 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             drone_world = DroneWorld(world, client, geo, tc, mdir, out, log, side.debug)
         if ships_has(tc):                             # AI ships (ships.py): a fleet or a fleet_file
             ship_world = ShipWorld(world, client, geo, tc, mdir, out, log)
+        if drone_world is not None and float(drones_view["far_m"] or 0) > 0:
+            # the traffic of every street a pilot's camera sees, not only within lod_radius_m (drones.view)
+            sync.view_focus = lambda: drone_world.view_points() if drone_world.pilots else []
+            sync.view_radius = float(drones_view["radius_m"])
 
         def watch_collisions(actor, role):
             col = world.spawn_actor(world.get_blueprint_library().find("sensor.other.collision"),
@@ -711,8 +814,10 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                 parked = parking.scenery(client, world, mdir, tc, log,
                                          on_spawn=lambda ids: carla_sim._kinds.update({i: False for i in ids}))
             if parked is not None:
-                parked.update(focus_points())
-                log(f"parked: {parked.n} cars within {parked.radius:.0f} m of the participants")
+                parked.update(parked_points())
+                log(f"parked: {parked.n} cars within {parked.radius:.0f} m of the participants"
+                    + (" and of the ground the drone pilots' cameras see" if drone_world is not None and
+                       drone_world.pilots else ""))
                 write_parked_csv(out, parked, mdir, log)
         for part in parts:   # BasicAgent planned from (0, 0, 0) before the first tick: plan from the spawn lane
             if hasattr(part.input, "attach"):     # the SUMO driver: its route from the spawn lane (sumodriver.py)
@@ -731,9 +836,12 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
         crowd_centres = [p.actor.get_location() for p in parts]
         if drone_world is not None:   # a bot pilot's crowd covers its flight and the ground its camera films
             fly = drone_world.path_points()
-            if fly:
-                crowd_centres += [carla.Location(x, y, 0.0) for x, y in fly]
-                log(f"crowd: also along the drone flights and their camera views ({len(fly)} points)")
+            seen_ = drone_world.path_view_points() if float(drones_view["walkers_far_m"] or 0) > 0 else []
+            if fly or seen_:
+                crowd_centres += [carla.Location(x, y, 0.0) for x, y in fly + seen_]
+                log(f"crowd: also along the drone flights and their camera views ({len(fly)} points"
+                    + (f"; {len(seen_)} over the ground the cameras see to {drones_view['walkers_far_m']:.0f} m"
+                       if seen_ else "") + ")")
         wcfg = crowdwindow.settings(tc)     # a rolling window keeps the crowd around the drivers (crowdwindow.py)
         reach = crowdpeds.route_reach(duration, wcfg["route_max_m"] if wcfg["enabled"] else
                                       crowdpeds.ROUTE_AHEAD_MAX_M)
@@ -830,12 +938,20 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                                               (city is not None and not city.hidden(x, y)))
         # ... and no trip ends where a film camera sees it (bridge _extend_arrivals_in_sight: driven on out of sight)
         sync.arrive_block = lambda x, y: bool(city is not None and not city.hidden(x, y))
+        _hide = min(float(drones_view["hide_far_m"] or 0), float(drones_view["far_m"] or 0))
+        if drone_world is not None and drone_world.pilots and _hide > 0:
+            # ... nor where a drone pilot's camera sees the street from above (drones.view.hide_far_m)
+            _db, _ab = sync.depart_block, sync.arrive_block
+            sync.depart_block = lambda x, y: bool(_db(x, y) or drone_world.sees(x, y, _hide))
+            sync.arrive_block = lambda x, y: bool(_ab(x, y) or drone_world.sees(x, y, _hide))
         if drone_world is not None:      # obstacles, wind and AI missions once the participants stand
             drone_world.queue = queue
             drone_world.start([a.get_location() for a in focus_actors])
         if ship_world is not None:
             ship_world.queue = queue
             ship_world.start()
+        bird_world = start_birds(tc, world, client, mdir, out, log, wx, focus_actors, drone_world,
+                                 lambda: film, parts, geo, queue)
         if tc["logging"]["carla_recorder"]:
             recorder = client.start_recorder(f"coupledcarla_{tc['name']}_{stamp}_trial{trial_idx}.log", True)
         logger = TrialLogger(out, geo, tc["logging"], step)
@@ -844,7 +960,8 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             x.open_log(out)
         logger.velocities = sync.velocity        # SUMO vehicles' speeds in frames.csv (see above)
         if drone_world is not None:              # AI actors near the drones and where their cameras look, too
-            logger.extra_centres = lambda: [a.get_location() for a in focus_actors] + drone_world.look_points()
+            logger.extra_centres = lambda: [a.get_location() for a in focus_actors] + drone_world.look_points() + \
+                (drone_world.view_points() if drone_world.pilots and float(drones_view["far_m"] or 0) > 0 else [])
         fc = tc.get("film") or {}
         if fc.get("camera") or fc.get("cameras"):       # demo-video cameras on a sim-time grid (tools/make_videos.py)
             from .film import Film
@@ -995,6 +1112,9 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             if ship_world is not None:    # the ship model and the ships' transforms
                 ship_world.step(t, step)
                 laps("ships")
+            if bird_world is not None:    # the flocks' boids and the birds' transforms
+                bird_world.step(t, step)
+                laps("birds")
             t_a = time.time()
             bw_t[0] = t
             sync.tick()
@@ -1024,7 +1144,7 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             if scenery is not None and summary["ticks"] % 50 == 25:
                 scenery.update([a.get_location() for a in focus_actors])
             if parked is not None and summary["ticks"] % 50 == 35:
-                parked.update(focus_points())
+                parked.update(parked_points())
             if photo is not None and photo.s.get("cameras") == "spectator" and summary["ticks"] % 5 == 0:
                 # Cesium streams the photo tiles for the spectator's view: keep it where the saved or shown view is
                 # (with cameras: sensors the plugin hands CARLA's camera sensors to Cesium instead)
@@ -1317,6 +1437,8 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             summary["bike_window"] = bikewin.summary()
         if ship_world is not None:
             summary["ships"] = ship_world.summary()
+        if bird_world is not None:
+            summary["birds"] = bird_world.summary()
         if scenery is not None:
             summary.update({"scenery_meshes": scenery.n, "scenery_refused": scenery.n_failed})
             if scenery.n_failed:        # which meshes this server lacks (a CARLA package without the content packs)
@@ -1353,6 +1475,8 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             drone_world.close()
         if ship_world is not None:
             ship_world.close()
+        if bird_world is not None:
+            bird_world.close()
         if navw is not None:
             navw.destroy()
         if city is not None:

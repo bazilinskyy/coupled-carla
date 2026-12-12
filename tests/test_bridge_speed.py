@@ -500,3 +500,20 @@ def test_a_route_ending_in_sight_is_driven_on_out_of_sight(mods, monkeypatch):
     for _ in range(sync.ARRIVE_EVERY):
         sync._extend_arrivals_in_sight()
     assert set_routes == {"car2": ["C", "E", "F"]}
+
+
+def test_bridge_view_focus_brings_far_vehicles_in(mods):
+    """A drone camera's ground (view_focus) brings SUMO vehicles far from the participants into CARLA."""
+    NS = types.SimpleNamespace
+    S = mods.sync.SimulationSynchronization
+    sync = S.__new__(S)
+    sync.radius, sync.view_radius = 250.0, 200.0
+    sync.view_focus = lambda: [NS(x=600.0, y=0.0)]
+    centres = [NS(x=0.0, y=0.0)]
+    views = sync._views()
+    assert sync._near_far(NS(x=650.0, y=0.0), centres, views) == (True, False)
+    assert sync._near_far(NS(x=650.0, y=0.0), centres, []) == (False, True)
+    assert sync._near_far(NS(x=840.0, y=0.0), centres, views) == (False, True)
+    assert sync._near_far(NS(x=100.0, y=0.0), centres, views) == (True, False)
+    sync.view_focus = None
+    assert sync._views() == []

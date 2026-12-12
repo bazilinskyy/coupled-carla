@@ -76,7 +76,7 @@ the drivable road network, cycleways in red, the participant in red and SUMO tra
 - [Maps](#cities): [19 cities](#cities), [real-world scenery, terrain and weather](#real-world-scenery-terrain-and-weather), [parked cars](#parked-cars), [night and rain](#night-and-rain), [scenery on CARLA 1.0](#scenery-on-carla-10-and-on-baked-levels), [public transport](#public-transport), [standard CARLA maps](#standard-carla-maps)
 - [Experiments](#experiment-files): [experiment files](#experiment-files), [participants, inputs and views](#participants-inputs-and-views), [coupled experiments](#coupled-experiments-phase-2), [the Eindhoven crossing](#running-the-eindhoven-crossing), [study tools](#study-tools), [simulated humans](#simulated-humans-optional), [session dashboard](#session-dashboard), [VR stations](docs/lab_guide.md#vr-stations), [sound, in-car displays and eHMIs](#sound-in-car-displays-and-designed-ehmis), [drones](#drones), [ships](#ships)
 - [CARLA 1.0 and the digital twin](#phase-3-carla-10-and-the-eindhoven-digital-twin): [running on CARLA 1.0](#running-on-carla-10), [the Eindhoven twin](#the-eindhoven-digital-twin)
-- [Ships](#ships): [the ship model](#how-a-ship-moves), [how ships look](#how-a-ship-looks), [real ship traffic (AIS)](#real-ship-traffic-an-ais-recording), [a twin of the port of Rotterdam](#a-twin-of-the-port-of-rotterdam-planning) · [Drones](#drones)
+- [Ships](#ships): [the ship model](#how-a-ship-moves), [how ships look](#how-a-ship-looks), [real ship traffic (AIS)](#real-ship-traffic-an-ais-recording), [a twin of the port of Rotterdam](#a-twin-of-the-port-of-rotterdam-planning) · [Drones](#drones) · [Birds](#birds)
 - [Traffic](#traffic) · [Who the pedestrians are](#who-the-pedestrians-are) · [Traffic lights](#traffic-lights)
 - [Data](#logging-and-data): [logging](#logging-and-data), [analysis](#analysis), [trial viewer](#trial-viewer)
 - [Performance](#performance) · [coupled-sim features](#coupled-sim-features-in-coupled-carla) · [Known limits](#known-limits) · [Roadmap](#roadmap)
@@ -2990,6 +2990,96 @@ Eindhoven twin: on lin5080 (CARLA 1.0, `-nullrhi`, 120 s) 14 drones cost 3.1 ms 
 every AI drone stayed 19-43 m above the roofs, and the pilot bot flew 587 m and landed at 0.5 m/s. Not yet checked:
 the rendered looks and views, the rotor sound by ear, a station pilot with a real camera, and the 0.9.16 fallback on
 a 0.9.16 server.
+
+**Traffic seen from the air.** CARLA holds only the SUMO traffic within `simulation.lod_radius_m` (250 m) of the
+participants, but a drone camera 50 m up sees the streets 700 m ahead: in the first `twin_drones` take SUMO had about
+110 motor vehicles in the camera's view within 800 m and CARLA showed about 8, so the city looked empty. Now the
+ground a pilot's camera sees (its frustum on the ground, out to `drones.view.far_m`, with a margin for turns)
+is a focus of the level of detail too: SUMO vehicles within `radius_m` of points spread over that footprint come into
+CARLA ([`drones.footprint_points`](coupledcarla/drones.py)); parked cars fill the same ground to `parked_far_m` and
+along the bot's path; the crowd is planned over the footprint to `walkers_far_m`; and trips neither start nor end
+where the camera sees the street (`hide_far_m`), so nothing pops in. All of it follows the place's own demand (SUMO,
+CROWD), for any drone participant on any map:
+
+```yaml
+drones:
+  view:
+    far_m: 700          # the ground a pilot's camera sees, as a level-of-detail focus (0: the participants' radius only)
+    radius_m: 200       # round each footprint point
+    margin_deg: 25      # wider than the 90 deg picture (turns)
+    walkers_far_m: 350  # the crowd over the camera's ground
+    parked_far_m: 400   # parked cars over it and along the bot's path
+    hide_far_m: 450     # no SUMO departures or arrivals in the camera's view nearer than this
+```
+
+## Birds
+
+Flocks of birds fly over every map in every view (participants, film cameras, drone cameras), on CARLA 1.0 with the
+bird meshes ([`birds.py`](coupledcarla/birds.py), [`data/birds.json`](coupledcarla/data/birds.json)). Which birds
+fly depends on the place and time:
+
+- **Country and season.** The weights come from the country (the crowd's `locate`), with Europe's table for
+  European countries and a world table for the rest. Swifts fly only in their breeding months, and the seasons are
+  mirrored south of the equator.
+- **Place type.** More pigeons fly in pedestrian zones and at stations, more corvids and starlings on a campus.
+- **Habitat.** Each flock gets a home where its species lives: gulls over the map's water, pigeons over open squares
+  and streets, jackdaws over roofs, crows near trees.
+- **Time and weather.** Starlings gather in big flocks on winter dusks. No birds fly at night, fewer in rain and
+  strong wind.
+
+Seven species are modelled: herring gull, feral pigeon, carrion crow, jackdaw, common swift, starling and white
+stork. Their lengths and spans, cruising speeds, flock sizes and height bands are published values (sources in the
+json's `about`). Wingbeats are capped at 8 Hz so they do not alias in 20-30 fps video.
+
+**How they fly.** Each bird keeps its species' speed and steers by:
+
+- separation, alignment and cohesion within its flock (Reynolds 1987);
+- its flock's wander point, or a thermal circle for soaring gulls and storks;
+- its height band.
+
+It looks 1 and 2 s ahead in the roof and tree-top grid that the drones use, and climbs over what it would hit, so no
+bird flies through a building or a tree. Birds keep `drone_distance_m` from every drone and `camera_distance_m` from
+every camera and participant, so none crosses a lens. A flock that drifts out of sight (beyond `relocate_m` of
+everyone) moves to a new home round the participants, and only out of every camera's view, so no bird appears or
+vanishes in a picture.
+
+**How they look.** The meshes are made by [`tools/bird_mesh.py`](tools/bird_mesh.py), each about 3k triangles with
+plumage in vertex colours (a gull's black wing tips, a pigeon's wing bars). Every bird is one moving prop. The
+wingbeat is in the material, M_CCBird_Feather, made by [`tools/ue_bird_assets.py`](tools/ue_bird_assets.py), so it
+costs nothing on the host:
+
+- the wing turns about the shoulder, and the hand lags the arm;
+- the span folds on the upstroke;
+- birds flap and glide in turn;
+- each bird has its own phase.
+
+CARLA 1.0's content has no bird, so the meshes live in `/Game/CoupledCarla/Birds`. They must be cooked into the
+package (or the content pack's `CoupledCarlaStreet`); without them, and on 0.9.16, there are no birds and the log
+says so once.
+
+How to control them, per experiment or per clip (`set:` in `experiments/videos/*.yaml`):
+
+```yaml
+birds:
+  enabled: auto            # auto (on when the server has the meshes) | true | false
+  density: 1.0             # x the flocks in the air (0: none)
+  species: auto            # or a table of weights: {gull: 3, pigeon: 1, swift: 2}
+  flock_size: auto         # or [min, max] birds per flock
+  height_m: auto           # or [min, max] above the street (always over the roofs and tree tops)
+  max_birds: 80            # at most this many (one actor each)
+  radius_m: 350            # flocks start within this of the participants
+  relocate_m: 700          # a flock farther than this from everyone moves, out of view
+  clearance_m: 6           # above roofs and tree tops
+  drone_distance_m: 15     # from every drone
+  camera_distance_m: 6     # from every camera and participant
+  seed: 7                  # the same flocks and flights for the same seed
+```
+
+All the keys, with comments, are in `config.py`'s `DEFAULTS["birds"]`. The log has `birds.csv` (every bird every
+`log_every_s`), and the summary has a `birds` entry (the species mix, flocks, relocations). For example,
+`{birds: {density: 0}}` turns the birds off; `{birds: {species: {gull: 1}, density: 2}}` gives twice the flocks,
+all gulls.
+
 
 ## Ships
 
