@@ -145,3 +145,14 @@ def test_a_puddle_goes_on_the_road_not_the_ground_plane_under_it():
               + [[0, 20.0 + i, 0.0, 10.0, 0, 1.0, "puddle"] for i in range(5)])
     ss.snap_items(d, _Cat(), lvl)
     assert [it[3] for it in d["items"][:2]] == [10.0, 10.0]      # also one lying on the hidden plane already
+
+
+def test_flat_things_find_their_layer_whatever_the_float_rounding():
+    """The layer of the hit nearest to the planned height is found by the hit, not by planned + (hit - planned),
+    which in floating point is not always the hit (6.93 + (0.316 - 6.93) != 0.316): DelftCentre's snap stopped with
+    StopIteration on one puddle, and no item of the map was snapped."""
+    assert 6.93 + (0.316 - 6.93) != 0.316
+    hits = [0.316, 0.35, 6.2]                        # the ground (two hits within LAYER_GAP) and a deck above
+    assert ss.top_layer_of(hits, 6.93) == [6.2]
+    assert ss.top_layer_of(hits, 0.5) == [0.316, 0.35]
+    assert ss.top_layer_of([0.316], 6.93) == [0.316]

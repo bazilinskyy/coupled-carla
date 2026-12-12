@@ -9,6 +9,8 @@ crossed close in front). Driven by SUMO instead it follows SUMO's lanes and junc
 (EIDM), junction, signal and lane-change rules as the traffic (drivers.py), yields to the CARLA walkers like it
 (yielding.py), and the bridge moves its CARLA car with physics on (bridge/animate.py), so its wheels turn and steer.
 
+Pace: participant `speed_kmh` caps the car's (or bike's) speed, e.g. a cyclist at the place's measured cycling speed.
+
 Route: participant `route: [[lat, lon], ...]` (via points, in order: SUMO's shortest path through the nearest edge
 of each) or `destination: {lat, lon}`; without them a random destination 600-1500 m away, and when a route nears its
 end a new random destination (the car never arrives, so it never leaves CARLA). `hold` (film.py): the car is put into
@@ -205,6 +207,7 @@ class SumoDriver:
     def attach(self, sync, net, geo, p, offset, log=print):
         """Plans the route from the car's spawn lane; adds the SUMO vehicle now or when the hold ends."""
         self.sync, self.net, self.offset, self.log = sync, net, offset, log
+        self.cfg = p
         self.sid = f"ego_{p['role']}"
         tf = self.vehicle.get_transform()
         x, y = sumo_xy(offset, tf.location.x, tf.location.y)
@@ -295,6 +298,9 @@ class SumoDriver:
         traci.vehicletype.setWidth(vid, min(2.1, 2.0 * ext.y))
         traci.vehicletype.setSpeedFactor(vid, 1.0)
         traci.vehicletype.setSpeedDeviation(vid, 0.0)
+        kmh = (getattr(self, "cfg", None) or {}).get("speed_kmh")
+        if kmh:     # a participant's own pace (a cyclist at the place's measured speed): never above the lane's limit
+            traci.vehicletype.setMaxSpeed(vid, float(kmh) / 3.6)
         return vid
 
     def _insert(self, lane="index", pos="spot"):

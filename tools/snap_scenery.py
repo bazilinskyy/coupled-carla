@@ -78,6 +78,15 @@ def layers(zs, gap=LAYER_GAP):
     return out
 
 
+def top_layer_of(hits, planned):
+    """The ground layer (layers) holding the hit nearest to `planned`. Found by the hit itself, not by its height
+    recomputed as planned + (hit - planned): in floating point that is not always the hit again (DelftCentre
+    2026-12-12: StopIteration on a puddle, and no item of the map was snapped)."""
+    k = min(range(len(hits)), key=lambda j: abs(hits[j] - planned))
+    z = hits[k]
+    return next(lay for lay in layers(hits) if z in lay)
+
+
 def snap_items(data, cat, ray, stream=lambda cx, cy: None, max_shift=4.0):
     """Stand scenery.json's items on the level's ground (in place) and return the summary for data["snapped"].
 
@@ -153,8 +162,7 @@ def snap_items(data, cat, ray, stream=lambda cx, cy: None, max_shift=4.0):
     near = {i: min(h, key=lambda z, p=p: abs(z - p)) - p for i, (p, h, _b, _t) in cand.items()}
     for i, (p, h, _b, _t) in cand.items():      # flat things and road surfaces: from the visible top of that layer
         if data["items"][i][6] in FLAT + SURFACE:
-            g = p + near[i]
-            near[i] = max(next(lay for lay in layers(h) if g in lay)) - p
+            near[i] = max(top_layer_of(h, p)) - p
     sure = {i for i, (_p, h, _b, _t) in cand.items() if len(layers(h)) == 1}
     area, local = defaultdict(list), defaultdict(list)
     for i, d in near.items():
