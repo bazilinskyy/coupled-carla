@@ -223,7 +223,7 @@ def group_links(lanes, phases):
 
 
 HEAD_BEYOND_KERB_M = 0.6   # a head's pole this far past the carriageway's edge: in the kerb strip (CROW, MUTCD 2 ft)
-HEAD_OUTS = (0.0, 0.5, 1.0, 1.5, 2.0)   # a kerb head's pole: this much further out to leave
+HEAD_OUTS = (0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0)   # a kerb head's pole: this much further out to leave
                                                           # a cycle track or parking strip beside the lane
 
 
@@ -263,10 +263,9 @@ def head_spot(k, groups, by_index, place, on_road):
 
 
 def carriageway_types(carla_mod=None):
-    """The CARLA lane types no pole may stand on: the carriageway's lanes (driving, cycling, both ways), its parking
-    strips, shoulders and restricted (bus) lanes, as one get_waypoint mask."""
-    lt = (carla_mod or carla).LaneType
-    return lt.Driving | lt.Biking | lt.Bidirectional | lt.Parking | lt.Shoulder | lt.Restricted
+    """The CARLA lane types no pole may stand on (placement.carriageway)."""
+    from .placement import carriageway
+    return carriageway(carla_mod or carla)
 
 
 def plan_heads(cmap, net, offset, controlled, programmes, stop_offsets=None, lefthand=False, style="head"):
@@ -281,7 +280,7 @@ def plan_heads(cmap, net, offset, controlled, programmes, stop_offsets=None, lef
     country we model (Vienna Convention art. 23 / CROW, Japan's 信号機設置の指針, MUTCD 4D.13 lets the near-side head
     supplement the far-side ones). Offline use (no SUMO, no server): tools/signal_placement_audit.py."""
     stop_offsets = dict(stop_offsets or {})
-    off_lane = carla.LaneType.Driving | carla.LaneType.Biking | carla.LaneType.Bidirectional
+    off_lane = carriageway_types()
     lanes_out = {}
     approaches = {}   # edge id -> {lane index: (lane, [(tls, link index)])}
     for tls, links_of in controlled.items():

@@ -23,12 +23,47 @@ def test_heads_at_both_ends_facing_across():
     heads = pedsignals.crossing_heads([CROSSING], links, _road)
     assert len(heads) == 2
     for x, y, yaw, ctl in heads:
-        assert x == pytest.approx(50.0) and 3.5 < abs(y) <= 3.5 + 0.25 + pedsignals.HEAD_BEYOND_M + 1e-6
+        # beside the crosswalk (not in the walkers' landing), on its approach's side (the stop line at x 47)
+        assert x == pytest.approx(48.0 - pedsignals.ASIDE_M)
+        assert 3.5 < abs(y) <= 3.5 + 0.25 + pedsignals.HEAD_BEYOND_M + 1e-6
         assert not _road(x, y)                                         # on the kerb, not the road
         # lenses face away from the travel yaw: back across the road, towards the people at the other end
         face = (-math.cos(math.radians(yaw)), -math.sin(math.radians(yaw)))
         assert face[1] * y < 0 and abs(face[0]) < 1e-9
         assert ctl == [("tl1", 0), ("tl1", 1)]
+
+
+def _junction(x, y):
+    """A main road along x (|y| <= 3.5) and a one-lane side street running south from it (y > 0, 0 <= x <= 3.5)."""
+    return (abs(y) <= 3.5 and -100 <= x <= 100) or (0.0 <= x <= 3.5 and 0 <= y <= 60)
+
+
+def test_side_street_crossing_heads_stand_at_its_own_kerbs():
+    """The crosswalk across a side street's mouth (Shibuya, 2026-12-12): the nearest stop line is the main road's,
+    whose lane runs along the crosswalk's line. Its heads stand at the side street's two kerbs, beside the zebra,
+    facing across it, not 6-20 m down the street or across the main road facing along it."""
+    zebra = [(0.0, 5.0), (3.5, 5.0), (3.5, 9.0), (0.0, 9.0)]       # 3.5 m across the street, 4 m along it
+    links = [("tl1", 0, (-2.0, 1.75), (1.0, 0.0)),                     # the main road's stop line, 5 m away
+             ("tl1", 1, (1.75, 12.0), (0.0, -1.0))]                    # the side street's own, northbound
+    heads = pedsignals.crossing_heads([zebra], links, _junction)
+    assert len(heads) == 2
+    xs = sorted(round(h[0], 2) for h in heads)
+    assert xs[0] < 0.0 < 3.5 < xs[1] and xs[1] - xs[0] < 3.5 + 2 * (0.25 + pedsignals.HEAD_BEYOND_M) + 0.01
+    for x, y, yaw, ctl in heads:
+        assert 5.0 - 1.0 < y < 9.0 + 1.0 and not _junction(x, y)       # at the zebra's ends, on the kerb
+        face = (-math.cos(math.radians(yaw)), -math.sin(math.radians(yaw)))
+        assert abs(face[1]) < 1e-9 and face[0] * (x - 1.75) < 0         # across the street, towards the other end
+        assert ctl == [("tl1", 1)]
+
+
+def test_an_end_without_a_kerb_near_the_crosswalk_gets_no_head():
+    """A crosswalk whose one end runs on into a wide paved area (a junction box) gets no head there: none stands
+    END_SLACK_M or more past the crosswalk's end."""
+    def road(x, y):
+        return abs(y) <= 3.5 and -100 <= x <= 100 or (40 <= x <= 60 and -30 <= y <= 0)
+    links = [("tl1", 0, (47.0, -1.75), (1.0, 0.0))]
+    heads = pedsignals.crossing_heads([CROSSING], links, road)
+    assert len(heads) == 1 and heads[0][1] > 3.5
 
 
 def test_unsignalised_crossings_get_none():

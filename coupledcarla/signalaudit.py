@@ -102,8 +102,9 @@ def side_of(x, y, lx, ly, lane_yaw):
 def sign_checks(x, y, face_yaw, governed, edge_m, lefthand, opposite_between=False, in_building=False,
                 wall_ahead=False):
     """{problem: bool} of a sign post at (x, y) whose plates face face_yaw (deg). governed: (lane x, lane y, lane
-    yaw) of the nearest carriageway lane whose traffic reads it (travel within 45 deg of face + 180), or None:
-    facing_off (no such lane: it faces no traffic); wrong_side: it stands on the far side of its traffic
+    yaw) of the nearest carriageway lane whose traffic reads it (travel within 45 deg of face + 180, or of face for
+    a no-entry sign facing against a one-way lane), or None: facing_off (no such lane: it is turned across every
+    road near it); wrong_side: it stands on the far side of its traffic
     (left of it on right-hand roads) with the other direction's lanes in between (opposite_between); in_walk:
     edge_m (metres past the outermost carriageway or cycle lane beside it) over SIGN_STRIP_M; in_building,
     faces_wall."""

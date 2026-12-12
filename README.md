@@ -830,6 +830,20 @@ signs are US. make them local, also same for all videos ... make them spanish").
   shown in another country's design. The US, its territories and Canada keep CARLA's plates, and so do CARLA's own
   towns (North American). The scenery's OSM and NDW signs follow the same rule (`placement.sign_fits`): CARLA's speed
   and no-entry plates no longer stand in Eindhoven. `simulation.stock_signs`: `auto` (default), `keep`, `remove`.
+- **Where they stand.** A sign stands in the strip beside the carriageway (or cycle track) it faces, not out in the
+  walking width: a post more than 1.5 m past that edge moves straight towards it, to the country's kerb clearance
+  past the edge (NL 0.6 m: the Staatscourant 1997/239 guideline, 0.60-3.60 m from the paved edge, 2.50 m headroom over
+  footways; ES 0.5 m in towns, Norma 8.1-IC; JP 0.5 m; US 2 ft, MUTCD Fig. 2A-2), with its plates, and beside another
+  moved post of the same traffic rather than on it (`coupledcarla/signkerb.py`; scenery feature `signs_at_kerb`, so
+  built maps get it in place before their next trial). Eindhoven's NDW register puts a sign where the surveyor stood,
+  often at the back of a 4-6 m pavement: on twin_eindhoven a no-parking sign stood in the middle of the walkway
+  (Pavlo, 2026-12-12). On 16 maps 6,340 of 21,026 posts stood in the walking width; 1,029 still do (signs facing a
+  road beyond a building or a square, which the rule leaves alone). `python tools/signal_placement_audit.py maps/*
+  --out DIR` measures, without a server, every pedestrian head (at its crossing's end, facing along it), vehicle
+  head (at its stop line, off the lanes), the level's own signals and every sign post (facing its traffic, its side,
+  walking width, inside a building, facing a wall, stacked), writes per-map JSON, a Markdown table and sketches of
+  the worst ones. Sign facing is reported, not changed: the NDW register gives only N/E/S/W, so about a third of
+  Eindhoven's signs are 45-135 deg off their nearest lane (some rightly: they face a side street).
 - **Plates.** `coupledcarla/plates.py` sets the vehicle attribute `license_plate` (our CARLA 1.0 server code,
   `unreal/patches/LicensePlates_BodySpots.patch` on top of the plate commit) to the map's country; the server mounts a
   plate of the country's format and real size (`tools/plate_faces.py`, imported by `tools/ue_plates.py` into
@@ -3909,8 +3923,16 @@ in a world built from OpenDRIVE: they have no OpenDRIVE id, so they cannot be li
   bus head (in the Netherlands the white bar signal, "OV-licht": horizontal bar, dot, vertical bar), else its car
   head (trams: none, CARLA has no tram);
 - **pedestrian heads** at every signalised crossing (a crosswalk that a signalised stream crosses,
-  `pedsignals.crossing_heads`): one at each end, on the kerb (or a median wide enough for the pole), facing across to
-  the people waiting at the other end, as far-side heads are; the walking figure is lit while every stream crossing
+  `pedsignals.crossing_heads`): one at each end, on the kerb (or a refuge island at least 1.5 m wide), 0.6 m back
+  from the kerb edge and 0.3 m beside the crosswalk (on its stop line's side, not round a corner), facing across to
+  the people waiting at the other end, as far-side heads are. The walking line is the crosswalk's own: of its two
+  axes (and the nearest SUMO link's), the one with a kerb at both ends within 3 m of the zebra's end; an end with no
+  kerb there gets no head. Until 2026-12-12 the line came from the nearest SUMO link alone, which at a side street's
+  mouth runs along the street: Shibuya's heads then stood 6-20 m from their zebra on the shop-front pavement, facing
+  across it (Pavlo, 2026-12-12; 18 of 206 heads, 432 of 3,235 on 16 maps; now 2 and 64, the rest kerbs the map
+  lacks). Vehicle heads stand on the kerb side of the stop line, off every lane CARLA drives or parks on (parking,
+  shoulder and restricted lanes included: until 2026-12-12 they stood on Shibuya's and New York's parking strips,
+  905 of 3,182 heads, now 216); the walking figure is lit while every stream crossing
   it shows red (the rule by which the crowd's walkers cross), flashing at 1 Hz in a declared programme's
   flashing-walk stage ([declared signal programmes](#declared-signal-programmes)), else the standing one. The region's head (NL, UK, JP),
   else a region-free one; drawn where the server has no mesh for it;

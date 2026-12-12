@@ -99,6 +99,13 @@ def _lanes_infer(data, sources):
     return FEATURES["furniture_off_lanes"]["version"]
 
 
+def _kerb_infer(data, sources):
+    """0 when a file built before stamps has road signs (never moved to the kerb), else up to date."""
+    if any(isinstance(it, list) and len(it) > 6 and it[6] == "sign" for it in data.get("items") or ()):
+        return 0
+    return FEATURES["signs_at_kerb"]["version"]
+
+
 def _on_map_applies(mc, sc, place):
     """Items off the map: wherever the map has a box and its projection (geo.net.xml, every built map)."""
     return bool(mc.get("bbox")) and (Path(mc.get("_mdir") or ".") / "geo.net.xml").exists()
@@ -188,6 +195,13 @@ FEATURES = {
         "what": "no furniture in a driving lane: benches, bins, containers, bus shelters, parked bikes, A-boards and "
                 "banners whose footprint reaches more than LANE_MARGIN into one are taken out (clear_lanes)",
         "applies": lambda mc, sc, place: True, "infer": _lanes_infer,
+    },
+    "signs_at_kerb": {
+        "version": 1, "since": "2026-12-12", "kind": "in_place",
+        "what": "road signs beside the carriageway they face: a post more than signkerb.STRIP_M past its "
+                "carriageway's (or cycle track's) edge, out in the walking width, moves to the kerb strip "
+                "(signkerb.fix_items)",
+        "applies": lambda mc, sc, place: True, "infer": _kerb_infer,
     },
     "on_map": {
         "version": 1, "since": "2026-12-07", "kind": "in_place",
@@ -591,6 +605,14 @@ def drive_lanes(mdir, name=None):
     return LanePoints.of_map(cmap, {carla.LaneType.Driving, carla.LaneType.Bidirectional})
 
 
+def kerb_lookups(mdir, name=None):
+    """signkerb.fix_items' nearest_lane and on_lane on the map's OpenDRIVE (carla.Map offline: no server)."""
+    import carla
+    from . import signkerb
+    xodr = Path(mdir) / "map.xodr"
+    return signkerb.carla_lookups(carla.Map(name or Path(mdir).name, xodr.read_text(encoding="utf-8")), carla)
+
+
 def map_projection(mdir):
     """(lat, lon) -> CARLA (x, y) of the built map (its geo.net.xml, geo.Geo)."""
     from .geo import Geo
@@ -614,6 +636,12 @@ def fix_in_place(feature, data, mc, mdir, log=print):
         n, names = clear_lanes(data, scenery.Catalog(data["catalog"]), drive_lanes(mdir, mc.get("name")))
         return (f"furniture off the driving lanes: {n} items reaching more than {LANE_MARGIN} m into one taken out"
                 + (f" ({', '.join(f'{k} {v}' for k, v in names.items())})" if names else ""))
+    if feature == "signs_at_kerb":
+        from . import signkerb
+        if not any(isinstance(it, list) and len(it) > 6 and it[6] == "sign" for it in data.get("items") or ()):
+            return "road signs at the kerb: no road signs"
+        n = signkerb.fix_items(data, *kerb_lookups(mdir, mc.get("name")), iso3=(data.get("place") or {}).get("iso3"))
+        return f"road signs at the kerb: {n} posts moved from the walking width to the kerb strip"
     if feature == "on_map":
         bbox = mc.get("bbox")
         if not bbox:

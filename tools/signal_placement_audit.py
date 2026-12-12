@@ -27,7 +27,7 @@ import carla
 import sumolib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from coupledcarla import pedsignals, signalaudit as SA, signals, stoplines  # noqa: E402
+from coupledcarla import signalaudit as SA, signals, stoplines  # noqa: E402
 from coupledcarla.geo import nearest_waypoint  # noqa: E402
 from coupledcarla.placement import approach  # noqa: E402
 
@@ -216,6 +216,13 @@ def audit_map(mdir, lefthand=None):
     sj = mdir / "scenery.json"
     if sj.exists():
         data = json.loads(sj.read_text())
+        try:        # what a trial sees: an older file gets the signs-at-kerb feature first (sceneryfeatures.ensure)
+            from coupledcarla import sceneryfeatures, signkerb
+            if (data.get("features") or {}).get("signs_at_kerb", 0) < sceneryfeatures.FEATURES["signs_at_kerb"][
+                    "version"]:
+                out["signs_moved"] = signkerb.fix_items(data, *signkerb.carla_lookups(g.cmap, carla))
+        except (ImportError, KeyError):
+            pass            # code before the feature
         meshes = data.get("meshes") or []
         seen = set()
         for it in data.get("items") or ():
@@ -234,8 +241,12 @@ def audit_map(mdir, lefthand=None):
         face = (pyaw + 90.0) % 360.0          # plates face their post's +y: towards the oncoming traffic
         tyaw = (face + 180.0) % 360.0
         gov, between = g.traffic_lanes(x, y, tyaw)
+        against = None if gov is not None else g.traffic_lanes(x, y, (tyaw + 180.0) % 360.0)[0]
         edge = g.kerb_m(x, y)
-        c = SA.sign_checks(x, y, face, gov, edge, lefthand, between, g.in_building(x, y), g.wall_ahead(x, y, face))
+        if edge is not None and gov is None and against is None:
+            edge = None                       # by no road of its own: a path, a square (not measured)
+        c = SA.sign_checks(x, y, face, gov or against, edge, lefthand, between and gov is not None,
+                           g.in_building(x, y), g.wall_ahead(x, y, face))
         c["stacked"] = i in stack
         rows.append(c)
         if any(c.values()):
@@ -283,7 +294,6 @@ def sketch(g, polys, item, path, r=25.0, heads=()):
     col = {LT.Driving: "#555555", LT.Sidewalk: "#d8cfb8", LT.Biking: "#c05050", LT.Parking: "#5080b0",
            LT.Shoulder: "#999999"}
     for wp in g.cmap.generate_waypoints(1.0):
-        v = wp
         for lane in [wp] + [v for v in (wp.get_left_lane(), wp.get_right_lane()) if v is not None]:
             loc = lane.transform.location
             if abs(loc.x - cx) <= r and abs(loc.y - cy) <= r:

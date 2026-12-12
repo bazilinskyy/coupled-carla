@@ -227,18 +227,59 @@ def links_aspect(ctl, logic_of, timing):
 
 
 HEAD_BEYOND_M = 0.6     # a pedestrian head's pole this far beyond the road's edge at the crossing's end
-HEAD_REACH_M = 25.0     # a crossing's end is looked for this far from its middle
+HEAD_REACH_M = 25.0     # a crossing's end is looked for at most this far from its middle
 HEAD_APART_M = 1.5      # two heads facing the same way closer than this are one
+END_SLACK_M = 3.0       # ... and at most this far past the crosswalk's own end: a head stands at the kerb where its
+                        # crosswalk lands, never across a junction or down the street
+ASIDE_M = 0.3           # the pole stands this far beside the crosswalk's edge, not in the walkers' landing
+ISLAND_M = 1.5          # a strip off the road narrower than this (a gap between carriageways, a painted median) is
+                        # passed over: a head stands on a kerb or a refuge island at least this wide
+
+
+def _axes(poly, links_near):
+    """Candidate directions (unit (x, y)) of a crossing's walking line: the crosswalk's own sides (an OpenDRIVE
+    crosswalk is a rectangle, an OSM crossing a strip across its road) and across the nearest signalised stream's
+    lane. The lane alone was wrong at junctions: the nearest stop line there is often the cross street's, so at the
+    mouth of a side street the line ran down that street, and the heads stood 6-20 m away on the pavement facing
+    along it (Shibuya, 2026-12-12)."""
+    out = []
+
+    def add(dx, dy):
+        L = math.hypot(dx, dy)
+        if L < 1e-6:
+            return
+        dx, dy = dx / L, dy / L
+        if any(abs(dx * ox + dy * oy) > math.cos(math.radians(10.0)) for ox, oy in out):
+            return
+        out.append((dx, dy))
+    for i in range(len(poly)):
+        (x0, y0), (x1, y1) = poly[i], poly[(i + 1) % len(poly)]
+        if math.hypot(x1 - x0, y1 - y0) > 0.5:
+            add(x1 - x0, y1 - y0)
+    if links_near:
+        dx, dy = links_near[0][3]
+        add(-dy, dx)
+    return out
+
+
+def _extent(poly, cx, cy, ux, uy):
+    """How far the crosswalk reaches from (cx, cy) along (ux, uy)."""
+    return max(0.0, max((x - cx) * ux + (y - cy) * uy for x, y in poly))
 
 
 def crossing_heads(polygons, links, on_road, near=NEAR_M, step=0.25):
     """Where the pedestrian heads of the signalised crossings stand: [(x, y, travel yaw (deg), [(tls, index)])] in
-    CARLA coordinates, two per crossing, one at each end on the kerb (HEAD_BEYOND_M past where the crossing's axis
-    leaves the road for a strip at least that wide: a narrow median is passed over), each facing across the crossing towards the people waiting at the other end, as the far-side
-    heads of Dutch, British and Japanese crossings do (travel yaw: the direction the head's lenses face away from,
-    signals.regional_points' convention). A crossing (a polygon [(x, y)] in CARLA coordinates: the map's crosswalks,
-    stoplines.crossings with y flipped) is signalised when a signalised link (net_links) controls it (crossing_links);
-    its axis runs across the nearest such link's lane. on_road(x, y): a driving or cycling lane of the map is there."""
+    CARLA coordinates, two per crossing, one at each end of the crosswalk: on the kerb (HEAD_BEYOND_M past where the
+    walking line leaves the road for a strip at least ISLAND_M wide: a narrow median or gap is passed over), beside
+    the crosswalk (ASIDE_M past its edge, on the side of its approach's stop line where that is off the road and
+    the kerb is still within HEAD_BEYOND_M + 0.6 m: not round a corner into the pavement), each
+    facing along the crossing towards the people waiting at the other end, as the far-side heads of Dutch, British,
+    Japanese, Spanish and US crossings do (travel yaw: the direction the head's lenses face away from,
+    signals.regional_points' convention). The walking line is the candidate direction (_axes) along which the road
+    is narrowest from the crosswalk's middle, both ends within END_SLACK_M of the crosswalk's own ends; an end that
+    does not reach a kerb there gets no head. A crossing (a polygon [(x, y)] in CARLA coordinates: the map's
+    crosswalks, stoplines.crossings with y flipped) is signalised when a signalised link (net_links) controls it
+    (crossing_links). on_road(x, y): a carriageway lane of the map is there."""
     out = []
     for poly in polygons:
         if len(poly) < 3:
@@ -249,31 +290,56 @@ def crossing_heads(polygons, links, on_road, near=NEAR_M, step=0.25):
                        if math.hypot(x - cx, y - cy) <= near), key=lambda t: t[0])
         if not cand:
             continue
-        dx, dy = cand[0][1][3]
-        L = math.hypot(dx, dy) or 1.0
-        nx, ny = -dy / L, dx / L                       # the crossing's axis: across the nearest stream's lane
+        if not on_road(cx, cy):                       # the crossing's middle is not on a road: not a road crossing
+            continue
+
+        def off(nx, ny, t, sgn):
+            return not on_road(cx + sgn * nx * t, cy + sgn * ny * t)
+
+        def kerb(nx, ny, sgn):
+            """Metres from the middle to the first strip off the road wide enough for the pole, or None."""
+            limit = min(HEAD_REACH_M, _extent(poly, cx, cy, sgn * nx, sgn * ny) + END_SLACK_M)
+            t = step
+            while t <= limit:
+                if all(off(nx, ny, t + k * step, sgn) for k in range(int(round(ISLAND_M / step)) + 1)):
+                    return t
+                t += step
+            return None
+        best = None
+        for nx, ny in _axes(poly, [c[1] for c in cand]):
+            ends = {sgn: kerb(nx, ny, sgn) for sgn in (1.0, -1.0)}
+            found = [e for e in ends.values() if e is not None]
+            if not found:
+                continue
+            score = (-len(found), sum(found))          # both ends at a kerb first, then the narrowest road
+            if best is None or score < best[0]:
+                best = (score, nx, ny, ends)
+        if best is None:
+            continue
+        _score, nx, ny, ends = best
         a = (cx - nx * HEAD_REACH_M, cy - ny * HEAD_REACH_M)
         b = (cx + nx * HEAD_REACH_M, cy + ny * HEAD_REACH_M)
         ctl = crossing_links([c[1] for c in cand], a, b, near)
         if not ctl:
             continue
-        def off(t, sgn):
-            return not on_road(cx + sgn * nx * t, cy + sgn * ny * t)
-        if off(0.0, 1.0):                             # the crossing's middle is not on a road: not a road crossing
-            continue
+        mx, my = -ny, nx                              # along the road (across the walking line)
+        sx, sy = next(((x, y) for _d, (t, i, (x, y), _dd) in cand if (t, i) in set(ctl)), cand[0][1][2])
+        first = 1.0 if (sx - cx) * mx + (sy - cy) * my >= 0 else -1.0    # the approach's side of the crosswalk
         for sgn in (1.0, -1.0):
-            t, edge = step, None
-            while t <= HEAD_REACH_M:                  # the first strip off the road wide enough for the pole
-                if off(t, sgn) and off(t + HEAD_BEYOND_M / 2, sgn) and off(t + HEAD_BEYOND_M, sgn):
-                    edge = t
-                    break
-                t += step
-            if edge is None:                          # never leaves the road
+            edge = ends[sgn]
+            if edge is None:                          # never reaches a kerb near the crosswalk's end
                 continue
             hx, hy = cx + sgn * nx * (edge + HEAD_BEYOND_M), cy + sgn * ny * (edge + HEAD_BEYOND_M)
+            back = HEAD_BEYOND_M + 0.6
+            for side in (first, -first):              # beside the crosswalk, off the road, still at its kerb
+                w = _extent(poly, cx, cy, side * mx, side * my) + ASIDE_M
+                px, py = hx + side * mx * w, hy + side * my * w
+                if not on_road(px, py) and on_road(px - sgn * nx * back, py - sgn * ny * back):
+                    hx, hy = px, py
+                    break
             yaw = math.degrees(math.atan2(sgn * ny, sgn * nx))      # lenses face back across (-sgn * axis)
-            if any(math.hypot(hx - x, hy - y) < HEAD_APART_M and abs((yaw - w + 180) % 360 - 180) < 45
-                   for x, y, w, _ in out):
+            if any(math.hypot(hx - x, hy - y) < HEAD_APART_M and abs((yaw - w_ + 180) % 360 - 180) < 45
+                   for x, y, w_, _ in out):
                 continue
             out.append((hx, hy, yaw, exclusive(sorted(set(ctl)), links)))
     return out
