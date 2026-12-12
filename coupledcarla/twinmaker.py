@@ -16,7 +16,8 @@ twin.json``, or the file in COUPLED_CARLA_TWIN_CONFIG):
      "engine": "~/carla58/UnrealEngine5_carla",       # its Unreal Engine 5.8
      "carla_python": "~/carla58/venv/bin/python",     # a Python with the CARLA 1.0 wheel (Traffic Manager cache)
      "builds": "~/twins",                             # where the twins are built (default <digitaltwins>/TwinModel/build)
-     "no_nav_build": false, "max_rss_gb": 24, "min_avail_gb": 8}
+     "no_nav_build": false, "max_rss_gb": 24, "min_avail_gb": 8,
+     "clearance_max_walk": 0, "clearance_max_road": 0}  # blocked lane samples the bake still accepts (default 0)
 
 Without ``carla_root``/``engine`` the twin stops before the bake (its manifest can be baked later). make_twin runs
 the pipeline with plain-language progress, copies the twin's OpenDRIVE to twins/<Name>.xodr and writes an
@@ -136,6 +137,12 @@ def command(cfg, p, name, force=False):
                 cmd += [flag, str(cfg[key])]
         if cfg.get("no_nav_build"):
             cmd.append("--no-nav-build")
+    # the clearance check stops a twin before the bake for any lane sample a building still blocks; its own advice
+    # is to raise these limits, which the map maker could not pass on (newplace77, 2026-12-12: Delft stopped for one
+    # sidewalk sample of 19,347, a 0.3 m passage wall where a sidewalk lane leaves a cut building)
+    for key, flag in (("clearance_max_road", "--clearance-max-road"), ("clearance_max_walk", "--clearance-max-walk")):
+        if cfg.get(key) not in (None, "", 0):
+            cmd += [flag, str(int(cfg[key]))]
     if force:
         cmd.append("--force")
     return cmd
@@ -271,6 +278,9 @@ def make_twin(p, emit, force=False, cfg=None, runner=None):
         kind, key, text = got
         step = f"twin_{key}" if key else None
         if kind == "advice":
+            if "--clearance-max" in text:       # the twin's flags, in the map maker's terms
+                text += (f" From the map maker: \"clearance_max_walk\" / \"clearance_max_road\" in "
+                         f"{config_path()}.")
             failure["advice"] = text
             return
         if step not in TITLES:

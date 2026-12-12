@@ -1357,7 +1357,9 @@ pedestrian stands, looking at something close, from the same photo sources (`cou
    sequences that move faster than 10 km/h are left out: a camera on a car or a bike has its bonnet, roof, helmet
    or handlebars in the frame, which no render has and the segmentation calls road.
 2. Geometry, from the map the views are rendered in: for a twin its OpenDRIVE lanes, footprints, parked-car slots
-   and props. The camera must not stand in a footprint or against a wall. Its view must reach a facade within 25 m,
+   and props. The camera must not stand in a footprint or against a wall, nor over the map's water off its lanes
+   (a quay photo whose position fell into the canal is rendered from the canal bed; the photo-framed `freeze` leaves
+   those out too). A lane on a bridge or along the quay edge counts as a lane. Its view must reach a facade within 25 m,
    or parked cars, or props. A frame that would be mostly wall is left out, since the score cannot align it. The
    pavement, an open square and the kerb rank above the middle of the road.
 3. Content, from the photo's own segmentation: it must show pavement or cars, and a building or cars. It must not be

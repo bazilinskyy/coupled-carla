@@ -94,6 +94,9 @@ def test_command(tmp_path, proj):
     assert cmd[cmd.index("--max-rss-gb") + 1] == "20" and "--no-nav-build" in cmd
     nobake = tm.command(toolchain(tmp_path, bake=False), p, "X", force=True)
     assert "--bake" not in nobake and "--force" in nobake
+    assert "--clearance-max-walk" not in cmd and "--clearance-max-road" not in cmd     # the twin's default: 0
+    lim = tm.command(dict(cfg, clearance_max_walk=2, clearance_max_road=0), p, "X")
+    assert lim[lim.index("--clearance-max-walk") + 1] == "2" and "--clearance-max-road" not in lim
 
 
 def test_progress_lines():
@@ -167,6 +170,13 @@ def test_make_twin_failure_in_plain_words(tmp_path, proj):
     assert any(ev["step"] == "twin_build" and ev["state"] == "failed" for ev in events)
     with pytest.raises(tm.TwinError):
         tm.make_twin(p, events.append, cfg={"digitaltwins": str(tmp_path / "none")})
+    # the clearance stop's advice names the twin's flags: the map maker adds its own config keys
+    lines = ["[twin] start clearance: x", "[twin] failed clearance: exit code 3",
+             "[twin] failed twin: Buildings still stand on the lanes after the clearance cut.",
+             "[twin] advice: See clearance.json; raise --clearance-max-road/--clearance-max-walk or --skip clearance."]
+    with pytest.raises(tm.TwinError) as e:
+        tm.make_twin(p, events.append, cfg=cfg, runner=fake_runner(tm.build_dir(cfg, "X"), rc=2, lines=lines))
+    assert "clearance_max_walk" in e.value.advice and str(tm.config_path()) in e.value.advice
 
 
 def test_mapmaker_twin_cli_and_flow(tmp_path, proj, monkeypatch):
