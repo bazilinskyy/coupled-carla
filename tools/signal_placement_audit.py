@@ -90,6 +90,27 @@ class MapGeo:
             t += 0.1
         return k
 
+    def head_kerb(self, x, y):
+        """A head's kerb measure: kerb_m when on a lane or with no lane near, else edge_m (past the traffic's edge,
+        cycle paths included; a head on a cycle path keeps its kerb_m: on_cycle flags it)."""
+        k = self.kerb_m(x, y)
+        if k is None or k < 0 or not self._cycle:
+            return k
+        e = self.edge_m(x, y)
+        return k if e is None or e < 0 else e
+
+    def cycle_between(self, x, y, poly):
+        """Metres of cycle path on the straight line from (x, y) to the nearest point of polygon poly."""
+        if not self._cycle:
+            return 0.0
+        from shapely.geometry import Point, Polygon
+        from shapely.ops import nearest_points
+        q = nearest_points(Polygon(poly).buffer(0), Point(x, y))[0]
+        d = math.hypot(q.x - x, q.y - y)
+        n = int(d / 0.1)
+        return sum(0.1 for k in range(n) if self.on_cycle(x + (q.x - x) * (k + 0.5) / max(n, 1),
+                                                          y + (q.y - y) * (k + 0.5) / max(n, 1)))
+
     def z(self, x, y):
         wp = nearest_waypoint(self.cmap, x, y, lane_type=LT.Any, carla=carla)
         return wp.transform.location.z if wp is not None else 0.0
@@ -215,7 +236,7 @@ def audit_map(mdir, lefthand=None):
             sx, sy, lane_yaw = stop_point(net, offset, lane_id, stop_offsets)
             r = math.radians(lane_yaw)
             dist = abs((loc.x - sx) * math.cos(r) + (loc.y - sy) * math.sin(r))
-        kerb = g.kerb_m(loc.x, loc.y)
+        kerb = g.head_kerb(loc.x, loc.y)
         c = SA.vehicle_checks(dist, yaw, lane_yaw, kerb, g.in_building(loc.x, loc.y),
                               g.wall_ahead(loc.x, loc.y, SA.face_of(yaw)))
         c["on_cycle"] = g.on_cycle(loc.x, loc.y)
@@ -243,9 +264,9 @@ def audit_map(mdir, lefthand=None):
         cy = sum(p[1] for p in poly) / len(poly)
         ryaw = g.lane_yaw(cx, cy)
         for loc, yaw, _ctl in heads:
-            kerb = g.kerb_m(loc.x, loc.y)
+            kerb = g.head_kerb(loc.x, loc.y)
             c = SA.ped_checks(loc.x, loc.y, yaw, poly, ryaw, kerb, g.in_building(loc.x, loc.y),
-                              g.wall_ahead(loc.x, loc.y, SA.face_of(yaw)))
+                              g.wall_ahead(loc.x, loc.y, SA.face_of(yaw)), cycle_m=g.cycle_between(loc.x, loc.y, poly))
             c["on_cycle"] = g.on_cycle(loc.x, loc.y)
             rows.append(c)
             if any(c.values()):
