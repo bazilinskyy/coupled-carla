@@ -55,6 +55,7 @@ class CarlaSimulation(object):
         self._glide = {}         # coupled-carla: vehicles sliding back onto their pose: {id: (x, y, z, yaw) shown}
         self._still = {}         # coupled-carla: animated vehicles standing since frame (placed after STILL_TICKS)
         self._snapped_still = set()      # coupled-carla: ... and placed so
+        self._shown = {}                 # coupled-carla: vehicle -> last frame it was placed on its pose (physics off)
         self.check_level = False   # coupled-carla: SUMO's heights match CARLA's roads: keep cars on their level (levels.py)
         self.level_teleports = 0   # coupled-carla: put back for being off their level or tipped (levels.py)
         self._road_z = {}          # coupled-carla: vehicle -> (frame, CARLA road height under its SUMO pose)
@@ -195,6 +196,9 @@ class CarlaSimulation(object):
         # coupled-carla: queued and sent as one batch in tick(); one RPC per vehicle per tick was the
         # bottleneck (real-time factor fell to 0.2 with ~100 SUMO vehicles at 50 Hz).
         self._pending.append(carla.command.ApplyTransform(vehicle_id, transform))
+        if not hasattr(self, '_shown'):
+            self._shown = {}
+        self._shown[vehicle_id] = getattr(self, 'tick_frame', 0) or 0     # on its pose now (follow_vehicle's lift)
         if lights is not None and self._lights.get(vehicle_id) != lights:
             self._lights[vehicle_id] = lights
             self._pending.append(carla.command.SetVehicleLightState(vehicle_id, carla.VehicleLightState(lights)))
@@ -253,12 +257,18 @@ class CarlaSimulation(object):
         else:
             self._still.pop(vehicle_id, None)
         resumed = vehicle_id not in self._physics and vehicle_id in self._snapped_still
+        # a vehicle placed on its pose up to now (it drove into the animate radius, in plain view of a chase camera
+        # 60 m ahead) is on the road already: lifted 0.15 m and dropped, it bounced on its suspension (2026-12-12,
+        # eindhoven_rush_hour: five buses at the station's stops jumped 0.15 m one after another as the car passed)
+        shown = frame - getattr(self, '_shown', {}).get(vehicle_id, -10 ** 9) <= animate.SHOWN_TICKS
         snap = self.snapshot.find(vehicle_id) if self.snapshot is not None else None
         if vehicle_id not in self._physics or snap is None:
             self._physics.add(vehicle_id)
             self._pending.append(cmd.SetSimulatePhysics(vehicle_id, True))
-            # pulling away after standing placed (on the road already): no drop from the usual lift
-            self._pending.append(cmd.ApplyTransform(vehicle_id, _lifted(transform, 0.02 if resumed else 0.15)))
+            # pulling away after standing placed, or placed on its pose until now (on the road already): no drop
+            # from the usual lift, which is for a vehicle CARLA has not shown on its pose yet
+            self._pending.append(cmd.ApplyTransform(vehicle_id, _lifted(
+                transform, animate.SETTLE_LIFT_M if (resumed or shown) else animate.FIRST_LIFT_M)))
             self._snapped_still.discard(vehicle_id)
             vx, vy = animate.velocity(speed, transform.rotation.yaw)
             self._pending.append(cmd.ApplyTargetVelocity(vehicle_id, carla.Vector3D(vx, vy, 0.0)))
@@ -375,6 +385,7 @@ class CarlaSimulation(object):
             self._unstable.pop(gone, None)
             self._still.pop(gone, None)
             self._snapped_still.discard(gone)
+            getattr(self, '_shown', {}).pop(gone, None)
         current_actors = {i for i in ids if self._kinds.get(i)}
         self.spawned_actors = current_actors.difference(self._active_actors)
         self.destroyed_actors = self._active_actors.difference(current_actors)
