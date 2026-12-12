@@ -6,11 +6,14 @@ Needs the carla client package (carla.Map built from map.xodr offline) and sumol
 trial does (signals.plan_heads, signals.plan_ped_heads: the same code, on the map's own net and stop lines) and reads
 the road signs of scenery.json (NDW register signs, OSM signs: their posts) and the level's own signal records
 (the OpenDRIVE's traffic-light and pedestrian-light signals, which a baked twin carries as rigs), then counts by
-signalaudit's rules (README "Signals and signs: where they stand"):
+signalaudit's rules (README "Traffic lights" and "Road signs and number plates of the place"):
 
-    ped heads      not_at_crossing, facing_off, in_walk, on_lane, in_building, faces_wall
-    vehicle heads  not_at_stop, facing_off, in_walk, on_lane, in_building, faces_wall
-    signs (posts)  facing_off, wrong_side, in_walk, in_building, faces_wall, stacked
+    ped heads      not_at_crossing, facing_off, in_walk, on_lane, on_cycle, in_building, faces_wall
+    vehicle heads  not_at_stop, facing_off, in_walk, on_lane, on_cycle, in_building, faces_wall
+    signs (posts)  facing_off, wrong_side, in_walk, on_cycle, in_building, faces_wall, stacked
+
+on_cycle: on a cycle path the OpenDRIVE lacks (cyclepaths.py: the Dutch BGT fietspad, the net's bike-only lanes); a
+sign's in_walk is measured from the nearest traffic surface, cycle paths included.
     level lights   (xodr 1000001/1000002) in_walk, on_lane, and for pedestrian ones not_at_crossing, facing_off
 
 Writes <out>/<map>.json (counts and every flagged item with its position) and <out>/audit.md (one table); with
@@ -54,6 +57,38 @@ class MapGeo:
             except Exception as err:  # noqa: BLE001
                 print(f"  buildings not read: {err}")
                 self.buildings = []
+
+        self._cycle = None
+        try:        # the cycle paths the OpenDRIVE lacks (BGT fietspad, the net's bike-only lanes): cyclepaths.py
+            import sumolib as _sl
+            from coupledcarla import cyclepaths
+            if (self.mdir / "geo.net.xml").exists():
+                self._cycle = cyclepaths.of_mapdir(self.mdir, _sl.net.readNet(str(self.mdir / "geo.net.xml")))
+        except Exception as err:  # noqa: BLE001 - code before cyclepaths, or no data: lanes only
+            print(f"  cycle paths not read: {type(err).__name__}: {err}")
+
+    def on_cycle(self, x, y):
+        """A cycle path the OpenDRIVE lacks is at (x, y) (CARLA; geo.net y = -y)."""
+        return bool(self._cycle) and self._cycle.on_cycle(x, -y, margin=0.0)
+
+    def edge_m(self, x, y, types=CARRIAGEWAY):
+        """Metres from (x, y) to the nearest traffic surface (a lane of `types`, or a cycle path) on the way to the
+        nearest such lane; negative: on one; None when no lane is near (as kerb_m)."""
+        k = self.kerb_m(x, y, types)
+        if k is None or k < 0:
+            return k
+        if self.on_cycle(x, y):
+            return -0.1
+        loc = carla.Location(x=x, y=y, z=self.z(x, y))
+        wp = self.cmap.get_waypoint(loc, project_to_road=True, lane_type=types)
+        lx, ly = wp.transform.location.x, wp.transform.location.y
+        d = math.hypot(lx - x, ly - y) or 1.0
+        t = 0.1
+        while t < k:
+            if self.on_cycle(x + (lx - x) * t / d, y + (ly - y) * t / d):
+                return round(t, 2)
+            t += 0.1
+        return k
 
     def z(self, x, y):
         wp = nearest_waypoint(self.cmap, x, y, lane_type=LT.Any, carla=carla)
@@ -179,6 +214,7 @@ def audit_map(mdir, lefthand=None):
         kerb = g.kerb_m(loc.x, loc.y)
         c = SA.vehicle_checks(dist, yaw, lane_yaw, kerb, g.in_building(loc.x, loc.y),
                               g.wall_ahead(loc.x, loc.y, SA.face_of(yaw)))
+        c["on_cycle"] = g.on_cycle(loc.x, loc.y)
         rows.append(c)
         if any(c.values()):
             flagged.append({"x": round(loc.x, 2), "y": round(loc.y, 2), "yaw": round(yaw, 1), "mode": mode,
@@ -203,6 +239,7 @@ def audit_map(mdir, lefthand=None):
             kerb = g.kerb_m(loc.x, loc.y)
             c = SA.ped_checks(loc.x, loc.y, yaw, poly, ryaw, kerb, g.in_building(loc.x, loc.y),
                               g.wall_ahead(loc.x, loc.y, SA.face_of(yaw)))
+            c["on_cycle"] = g.on_cycle(loc.x, loc.y)
             rows.append(c)
             if any(c.values()):
                 flagged.append({"x": round(loc.x, 2), "y": round(loc.y, 2), "yaw": round(yaw, 1), "crosswalk": k,
@@ -220,7 +257,11 @@ def audit_map(mdir, lefthand=None):
             from coupledcarla import sceneryfeatures, signkerb
             if (data.get("features") or {}).get("signs_at_kerb", 0) < sceneryfeatures.FEATURES["signs_at_kerb"][
                     "version"]:
-                out["signs_moved"] = signkerb.fix_items(data, *signkerb.carla_lookups(g.cmap, carla))
+                try:
+                    out["signs_moved"] = signkerb.fix_items(data, *signkerb.carla_lookups(g.cmap, carla),
+                                                            on_cycle=g.on_cycle if g._cycle else None)
+                except TypeError:       # signkerb before cycle paths
+                    out["signs_moved"] = signkerb.fix_items(data, *signkerb.carla_lookups(g.cmap, carla))
         except (ImportError, KeyError):
             pass            # code before the feature
         meshes = data.get("meshes") or []
@@ -242,12 +283,13 @@ def audit_map(mdir, lefthand=None):
         tyaw = (face + 180.0) % 360.0
         gov, between = g.traffic_lanes(x, y, tyaw)
         against = None if gov is not None else g.traffic_lanes(x, y, (tyaw + 180.0) % 360.0)[0]
-        edge = g.kerb_m(x, y)
+        edge = g.edge_m(x, y)
         if edge is not None and gov is None and against is None:
             edge = None                       # by no road of its own: a path, a square (not measured)
         c = SA.sign_checks(x, y, face, gov or against, edge, lefthand, between and gov is not None,
                            g.in_building(x, y), g.wall_ahead(x, y, face))
         c["stacked"] = i in stack
+        c["on_cycle"] = g.on_cycle(x, y)
         rows.append(c)
         if any(c.values()):
             flagged.append({"x": round(x, 2), "y": round(y, 2), "face": round(face, 1), "edge_m": edge,
@@ -320,9 +362,9 @@ def sketch(g, polys, item, path, r=25.0, heads=()):
     plt.close(fig)
 
 
-COLS = [("ped", ("n", "not_at_crossing", "facing_off", "in_walk", "on_lane", "in_building", "faces_wall")),
-        ("vehicle", ("n", "not_at_stop", "facing_off", "in_walk", "on_lane", "in_building", "faces_wall")),
-        ("signs", ("n", "facing_off", "wrong_side", "in_walk", "in_building", "faces_wall", "stacked")),
+COLS = [("ped", ("n", "not_at_crossing", "facing_off", "in_walk", "on_lane", "on_cycle", "in_building", "faces_wall")),
+        ("vehicle", ("n", "not_at_stop", "facing_off", "in_walk", "on_lane", "on_cycle", "in_building", "faces_wall")),
+        ("signs", ("n", "facing_off", "wrong_side", "in_walk", "on_cycle", "in_building", "faces_wall", "stacked")),
         ("level_ped", ("n", "not_at_crossing", "in_walk", "on_lane")),
         ("level_car", ("n", "in_walk", "on_lane"))]
 
