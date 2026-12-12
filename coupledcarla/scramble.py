@@ -1379,6 +1379,42 @@ class CrossingModel:
             return False
         return d < STALL_NEAR_M and t - p.prog[1] > STALL_S
 
+    def _lane_through_vehicle(self, p):
+        """p's line across its leg passes within its body + CAR_KEEP_M of a standing vehicle's disc (a car stopped at
+        the edge of a wide band): p takes the nearest lane of the leg's width that clears every one, it and its group
+        (2026-12-12 twin_shibuya: two walkers on the outer edge of the 7 m east band walked into the taxi standing at
+        its stop line and stood pressed against it for 34 s). True when it moved."""
+        discs = [o for o in self.obstacles if len(o) > 5 and o[5] == 1.0]          # standing vehicles' discs
+        if not discs:
+            return False
+        a0, b0 = p.leg.ends()
+        if not p.from_a:
+            a0, b0 = b0, a0
+        L = math.hypot(b0[0] - a0[0], b0[1] - a0[1]) or 1.0
+        ux, uy = (b0[0] - a0[0]) / L, (b0[1] - a0[1]) / L
+        nx, ny = uy, -ux
+        keep = CAR_KEEP_M + 0.25
+
+        def clear(lane):
+            ax, ay = a0[0] + nx * lane, a0[1] + ny * lane
+            for o in discs:
+                s_ = max(0.0, min(L, (o[0] - ax) * ux + (o[1] - ay) * uy))
+                if math.hypot(o[0] - ax - ux * s_, o[1] - ay - uy * s_) < o[2] + keep:
+                    return False
+            return True
+        if clear(p.lane):
+            return False
+        half = 0.95 * p.leg.width / 2.0
+        steps = [k * 0.25 for k in range(1, int(2 * half / 0.25) + 2)]
+        for d in steps:
+            for lane in (p.lane - d, p.lane + d):
+                if abs(lane) <= half and clear(lane):
+                    p.lane = lane
+                    for q in self.members.get(p.i, []):
+                        q.lane = lane
+                    return True
+        return False
+
     def _taken(self, p, tgt):
         """Someone else stands on p's waiting spot tgt and p is within TAKEN_NEAR_M of it: p waits where it is
         (2026-12-12 twin_shibuya: a follower walked into a stranger on its spot at 0.3 m/s and stood 0.33 m from
@@ -1476,6 +1512,8 @@ class CrossingModel:
             return self._arrive(p, t)
         if s >= L - ARRIVE_NEAR_M and self._blocked_on_the_way(p, t, b):
             return self._arrive(p, t)                # the far kerb's crowd stands on its end point: across anyway
+        if p.lead is None and s < 1.0 and self._lane_through_vehicle(p):
+            a, b = self._leg_ends(p)                 # its line ran through a car standing at the band's edge
         if p.lead is None and self._blocked_on_the_way(p, t, b):
             # no closer to its far kerb for TOSLOT_STALL_S (a corner's crowd in the way): it tries another line
             # through it (keep_lane: on its band's side, mostly) (2026-12-12 twin_shibuya: a diagonal crosser pushed 35 s

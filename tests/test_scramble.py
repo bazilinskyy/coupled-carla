@@ -1430,3 +1430,27 @@ def test_a_walker_leaving_through_a_corner_crowd_waits_and_tries_again():
     assert model._leader(p, S.TOSLOT_STALL_S + 1.0, st, None, None, None)[0] == "stand"
     t = S.TOSLOT_STALL_S + 0.5 + S.HELD_S + 0.1
     assert model._leader(p, t, st, None, None, None)[0] == "go"                           # and tries again
+
+
+def test_a_crosser_does_not_start_on_a_line_through_a_standing_car():
+    # 2026-12-12 twin_shibuya: two walkers on the outer edge of the 7 m east band walked into the taxi standing at its
+    # stop line and stood pressed against it for 34 s; their line moves to the nearest one clear of it
+    site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
+    sc = S.settings({})
+    units = [[{"kind": "commuter", "speed": 1.3, "run": 2.6, "react": 0.5, "leader": True}]]
+    model = S.CrossingModel([site], [units], {**sc, **TIMING}, {}, seed=1)
+    p = model.peds[0]
+    p.leg = next(lg for lg in site.legs if lg.kind == "side")
+    p.from_a, p.lane, p.state = True, 2.0, "cross"
+    a, b = model._leg_ends(p)
+    mx, my = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+    model.obstacles = S.car_discs({7: (mx, my, 0.0, 0.0, 2.3, 0.9)}, [(0.0, 0.0)])     # standing on its line
+    assert model._lane_through_vehicle(p)
+    a2, b2 = model._leg_ends(p)
+    for o in model.obstacles:
+        L = math.hypot(b2[0] - a2[0], b2[1] - a2[1])
+        ux, uy = (b2[0] - a2[0]) / L, (b2[1] - a2[1]) / L
+        s_ = max(0.0, min(L, (o[0] - a2[0]) * ux + (o[1] - a2[1]) * uy))
+        assert math.hypot(o[0] - a2[0] - ux * s_, o[1] - a2[1] - uy * s_) >= o[2] + S.CAR_KEEP_M
+    assert abs(p.lane) <= p.leg.width / 2.0
+    assert not model._lane_through_vehicle(p)                 # clear now: stays
