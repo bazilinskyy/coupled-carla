@@ -21,7 +21,8 @@ A hold can instead name a moment at the car's next signal: `{arrive: red, after_
 reaches the first signalised link on its route that many seconds after its light turns red (egostart.arrival_release:
 the programme SUMO runs, read ahead from its current phase, and the drive there from standstill at the vehicle type's
 acceleration and comfortable deceleration up to the lanes' speed): it drives up, gets the red, stops at the stop line
-at the head of the queue (the green before cleared it) and waits there until its green, as at any light. `not_before_s`
+at the head of the queue (the green before cleared it) and waits there until its green, as at any light (standing
+still: egostart.stop_hold ends SUMO's creep to the line). `not_before_s`
 keeps the release from coming earlier (traffic builds up first); without a signal on the route the hold ends then.
 
 The CARLA car does not copy SUMO's pose: it drives a smoothed copy of it (bridge/animate.PathSmoother, the gentle
@@ -39,7 +40,7 @@ import carla
 import traci
 
 from . import egostart, levels
-from .egostart import arrival_release, drive_time, red_onsets
+from .egostart import arrival_release, drive_time, red_onsets, stop_hold
 
 STUCK_S = 10.0      # standing this long where its route cannot go on from its lane: take another road
 
@@ -336,6 +337,22 @@ class SumoDriver:
         self.log(msg)
         self.events.append(("sumo_driver", msg))
 
+    def _stop_at_red(self):
+        """Stopped at a red light's stop line: it stands still there until the light changes (egostart.stop_hold);
+        without this SUMO's car-following rolls it on at walking pace for a few seconds."""
+        try:
+            tls = traci.vehicle.getNextTLS(self.sid)
+            state, dist = (tls[0][3], tls[0][2]) if tls else (None, None)
+            what = stop_hold(state, dist, traci.vehicle.getSpeed(self.sid), getattr(self, "_red_hold", False))
+            if what == "hold":
+                traci.vehicle.setSpeed(self.sid, 0.0)
+                self._red_hold = True
+            elif what == "release":
+                traci.vehicle.setSpeed(self.sid, -1.0)
+                self._red_hold = False
+        except traci.TraCIException:
+            pass
+
     def _place_on_lane(self, offset):
         """Moves the CARLA car to its SUMO start (self.lane at self.pos), facing along the lane."""
         sx, sy = self.lane.getShape()[0]
@@ -366,6 +383,7 @@ class SumoDriver:
     def _insert(self, lane="index", pos="spot"):
         """Adds the car to SUMO at its start (lane index / pos), after clearing that spot of SUMO's own vehicles;
         lane "free" / pos "free": SUMO picks a free lane of the edge / a free place on the lane."""
+        self._red_hold = False
         if pos == "spot":
             self._clear_spot()
         rid = f"{self.sid}_r{self.rng.randrange(10 ** 6)}"
@@ -495,6 +513,7 @@ class SumoDriver:
                                                    f"{now - self._pending_since:.1f} s pending"))
             self._pending_since, self._escalated = None, set()
         self._live = (tuple(route), idx)                   # route_xy: the crowd's window follows it
+        self._stop_at_red()
         self._unblock(route, idx, now)
         if idx >= 0 and len(route) - idx <= 3:                # near the end: drive on to a new destination
             nxt = random_destination(self.net, self.net.getEdge(route[-1]), self.rng)

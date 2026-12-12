@@ -504,8 +504,10 @@ clips:
     # turns red (sumodriver/egostart.arrival_release; the declared programme, offset 129 s: east-west green 40-84 s,
     # amber 84-87 s, so released ~77 s, at the line ~90 s), at the head of the queue (the green before cleared it).
     # It waits through the north-south green (90-123 s), the walk (129-166 s), flashing (166-176 s) and all red
-    # (176-180 s) and drives on at its green (180 s). The cuts: the drive up and the stop; the last cars stopping and
-    # the wave in every direction (both diagonals); the stragglers on the flashing green, the box empty, the green.
+    # (176-180 s) and drives on at its green (180 s). The cuts: the drive up under the tracks and the stop (the
+    # no-render check: a lane change behind a bike on edge 216 made it ~8 s later than planned, at the line at 98.5 s);
+    # the box empty and the wave in every direction from 129 s (both diagonals); the last stragglers in the all red and
+    # the taxi pulling away on its green.
     patch:
       participants:
         driver:
@@ -515,7 +517,7 @@ clips:
           route: [[35.659438, 139.700986], [35.659416, 139.700860], [35.659501, 139.700084]]
     hold:
       driver: {arrive: red, after_s: 3, not_before_s: 60}
-    segments: [[82, 92], [127, 140], [173, 183]]
+    segments: [[90, 99.5], [128, 140], [176, 184]]
     qa: {max_still_share: 0.85}
     camera: {kind: follow, target: driver, offset: [-8.5, 0, 3.4], look_ahead_m: 12, look_up_m: 1.5, smooth_s: 0.8}
     carla: '1.0'

@@ -149,7 +149,8 @@ def test_osm_crossings_json_and_clusters(tmp_path):
     assert cs[0][2] == 3 and cs[1][:2] == (500, 500)
     centres = P.scramble_centres(tmp_path, None, lambda la, lo: (lo * 1000, la * 1000), fetch=False)
     assert len(centres) == 1 and centres[0][4] == 3
-    assert P.osm_crossings(tmp_path / "nothing", fetch=False) == {"scramble": [], "signals": []}
+    assert P.osm_crossings(tmp_path / "nothing", fetch=False) == {"scramble": [], "signals": [], "ways": []}
+    assert got["ways"] == [([(35.6596, 139.7004), (35.6594, 139.7007)], False)]     # no markings tag, not signals
 
 
 def test_published_counts_near_shibuya():
@@ -1175,3 +1176,59 @@ def test_a_walker_read_at_the_world_origin_keeps_its_place():
     assert math.hypot(p.pos[0] - 12.0, p.pos[1] - 7.0) < 1.0              # where the model had it
     model.step(1.08, {0: (12.5, 7.0)}, lambda s, lg: (False, 0.0), dt=0.08)
     assert p.pos == (12.5, 7.0)                                            # a real reading is taken
+
+
+# --- painted diagonals, keep-side lanes, speed and density (scramble77) -------------------------------------------------
+
+def test_crossing_marked_from_tags():
+    assert P.crossing_marked({"footway": "crossing", "crossing:markings": "zebra"}) is True
+    assert P.crossing_marked({"footway": "crossing", "crossing:markings": "no", "crossing": "traffic_signals"}) is False
+    assert P.crossing_marked({"footway": "crossing", "crossing": "traffic_signals"}) is True
+    assert P.crossing_marked({"footway": "crossing", "crossing": "unmarked"}) is False
+    assert P.crossing_marked({"highway": "footway"}) is None
+
+
+def test_osm_ways_paint_one_diagonal_and_the_other_is_walked_less():
+    site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
+    diags = [lg for lg in site.legs if lg.kind == "diagonal"]
+    d0 = diags[0]
+    (ax, ay), (bx, by) = d0.a.p, d0.b.p
+    way = [(ax + 0.2 * (bx - ax) + 1.0, ay + 0.2 * (by - ay)), (ax + 0.8 * (bx - ax) + 1.0, ay + 0.8 * (by - ay))]
+    side = next(lg for lg in site.legs if lg.kind == "side")
+    unpainted = [side.a.p, side.b.p]
+    assert S.mark_legs(site.legs, [(way, True), (unpainted, False)]) == 1
+    assert d0.marked is True and diags[1].marked is None and side.marked is False
+    assert S.leg_weight(d0, site.legs) == S.DIAGONAL_W
+    assert S.leg_weight(diags[1], site.legs) == S.UNMARKED_DIAGONAL_W      # the other diagonal: fewer, not none
+    assert S.leg_weight(side, site.legs) == 1.0
+    S.mark_legs(site.legs, [])                                              # no OSM: both diagonals as before
+    assert [S.leg_weight(lg, site.legs) for lg in diags] == [S.DIAGONAL_W, S.DIAGONAL_W]
+
+
+def test_keep_lane_puts_most_walkers_on_the_keep_side():
+    rng = random.Random(3)
+    left = [S.keep_lane(3.5, True, rng) for _ in range(2000)]
+    right = [S.keep_lane(3.5, False, rng) for _ in range(2000)]
+    assert 0.83 < sum(v > 0 for v in left) / 2000 < 0.93               # all but WRONG_SIDE_SHARE
+    assert 0.83 < sum(v < 0 for v in right) / 2000 < 0.93
+    assert max(abs(v) for v in left + right) <= 0.95 * 3.5
+
+
+def test_weidmann_speed_density():
+    assert S.weidmann(0.0) == 1.0
+    assert S.weidmann(0.5) == pytest.approx(0.969, abs=0.005)            # Weidmann 1993: free below ~0.5 per m2
+    assert S.weidmann(1.0) == pytest.approx(0.790, abs=0.005)
+    assert S.weidmann(2.0) == pytest.approx(0.452, abs=0.005)
+    assert S.weidmann(5.4) == 0.0
+
+
+def test_model_counterflow_walks_in_lanes():
+    model, _ = run_model(seconds=250.0, n=150)
+    by_leg = {}
+    for p in model.peds:
+        if p.leg is not None and p.leg.kind == "side" and p.lead is None:
+            by_leg.setdefault(p.leg.k, []).append(p)
+    # keep_left=True: walkers going a->b have lane > 0 (left of a->b), those going b->a lane > 0 too, i.e. on the
+    # other side of the leg's middle line: the two directions mostly in different halves
+    for k, ps in by_leg.items():
+        assert sum(p.lane > 0 for p in ps) >= 0.75 * len(ps), k

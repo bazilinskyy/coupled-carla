@@ -170,3 +170,20 @@ def arrival_release(onsets, travel_s, after_s, earliest):
         if rel >= earliest:
             return rel, t_red
     return None
+
+
+STOP_LINE_M = 2.0        # a car this close to its red light's stop line ...
+CREEP_MPS = 0.3          # ... and slower than this has stopped there (SUMO's car-following rolls on at ~0.1 m/s for a
+                         # few seconds, 0.4 m on Shibuya's line, 2026-12-12: a creep a driver would not do)
+
+
+def stop_hold(state, dist, speed, held):
+    """'hold' (stand still: speed 0), 'release' (back to the car-following) or None (no change) for a car whose next
+    light shows SUMO link `state` dist metres ahead at `speed`: held from its stop at a red (or amber, red-amber)
+    stop line until the light changes to anything else."""
+    stop = state is not None and state in "rRyYu"
+    if held:
+        return None if stop else "release"
+    if stop and dist is not None and dist <= STOP_LINE_M and speed < CREEP_MPS:
+        return "hold"
+    return None

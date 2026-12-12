@@ -509,3 +509,16 @@ def test_arrival_release_times_a_car_to_its_red():
     assert rel[1] == 87.0 and rel[0] == pytest.approx(90.0 - t)
     assert sd.arrival_release(on, t, 3.0, 80.0)[1] == 227.0     # too late for the first: the next red
     assert sd.arrival_release(on, t, 3.0, 1000.0) is None
+
+
+def test_stop_hold_keeps_a_car_still_at_its_red():
+    from coupledcarla import egostart as sd
+    # SUMO rolled the Shibuya taxi on at 0.13 m/s for 3.5 s after its stop (2026-12-12): held from the stop instead
+    assert sd.stop_hold("r", 0.5, 0.13, False) == "hold"
+    assert sd.stop_hold("r", 0.5, 0.13, True) is None          # held: stays held while red
+    assert sd.stop_hold("y", 1.0, 0.0, False) == "hold"
+    assert sd.stop_hold("G", 0.2, 0.0, True) == "release"      # its green: drives on
+    assert sd.stop_hold("g", 0.2, 0.0, False) is None
+    assert sd.stop_hold("r", 12.0, 0.0, False) is None         # stopped in a queue further back: car-following
+    assert sd.stop_hold("r", 0.5, 4.0, False) is None          # still braking towards the line
+    assert sd.stop_hold(None, None, 0.0, True) == "release"    # past the light (or none ahead)

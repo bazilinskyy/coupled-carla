@@ -492,10 +492,22 @@ OVERPASS_CROSSINGS = """[out:json][timeout:90];
 out tags geom;"""
 
 
+def crossing_marked(tags):
+    """Whether an OSM crossing's tags say it is painted (crossing:markings other than no; without that tag
+    crossing=zebra/marked/traffic_signals/uncontrolled counts as painted), None when not a crossing."""
+    if tags.get("footway") != "crossing" and tags.get("highway") != "crossing" and "crossing" not in tags:
+        return None
+    mk = tags.get("crossing:markings")
+    if mk is not None:
+        return mk not in ("no", "none")
+    return tags.get("crossing") in ("zebra", "marked", "traffic_signals", "uncontrolled")
+
+
 def osm_crossings_json(path):
-    """{"scramble": [(lat, lon)], "signals": [(lat, lon)]} from a cached Overpass answer (real/osm_crossings.json)."""
+    """{"scramble": [(lat, lon)], "signals": [(lat, lon)], "ways": [([(lat, lon)], marked)]} from a cached Overpass
+    answer (real/osm_crossings.json); ways: the crossing ways (footway=crossing) and whether they are painted."""
     data = json.loads(Path(path).read_text())
-    out = {"scramble": [], "signals": []}
+    out = {"scramble": [], "signals": [], "ways": []}
     for el in data.get("elements", []):
         t = el.get("tags") or {}
         if el.get("type") == "node":
@@ -506,7 +518,26 @@ def osm_crossings_json(path):
             out["scramble"] += pts
         if t.get("crossing") == "traffic_signals" and el.get("type") == "node":
             out["signals"] += pts
+        if el.get("type") == "way" and t.get("footway") == "crossing" and len(pts) >= 2:
+            out["ways"].append((pts, bool(crossing_marked(t))))
     return out
+
+
+def osm_crossing_ways(osm_path):
+    """[([(lat, lon)], marked)] of the footway=crossing ways in an .osm file."""
+    nodes, ways = {}, []
+    try:
+        for _, el in ET.iterparse(str(osm_path)):
+            if el.tag == "node":
+                nodes[el.get("id")] = (float(el.get("lat")), float(el.get("lon")))
+            elif el.tag == "way":
+                tags = {t.get("k"): t.get("v") for t in el.iter("tag")}
+                if tags.get("footway") == "crossing":
+                    ways.append(([nd.get("ref") for nd in el.iter("nd")], bool(crossing_marked(tags))))
+                el.clear()
+    except (OSError, ET.ParseError):
+        return []
+    return [([nodes[r] for r in refs if r in nodes], mk) for refs, mk in ways if sum(r in nodes for r in refs) >= 2]
 
 
 def osm_crossings(map_dir, bbox=None, fetch=True, log=print):
@@ -515,25 +546,26 @@ def osm_crossings(map_dir, bbox=None, fetch=True, log=print):
     osm = Path(map_dir) / "map.osm"
     if osm.exists():
         from .crowdpeds import osm_crossings as xings
-        return {"scramble": scramble_points(osm), "signals": [(la, lo) for la, lo, sig in xings(osm) if sig]}
+        return {"scramble": scramble_points(osm), "signals": [(la, lo) for la, lo, sig in xings(osm) if sig],
+                "ways": osm_crossing_ways(osm)}
     cache = Path(map_dir) / "real" / "osm_crossings.json"
     if not cache.exists():
         if not fetch or not bbox:
-            return {"scramble": [], "signals": []}
+            return {"scramble": [], "signals": [], "ways": []}
         try:
             from .realworld import overpass_json
             s, w, n, e = bbox
             data = overpass_json(OVERPASS_CROSSINGS.format(s=s, w=w, n=n, e=e))
         except Exception as err:  # noqa: BLE001 - offline: no scramble crossings, not cached (tried again next time)
             log(f"scramble crossings: no OSM crossings ({type(err).__name__}: {err})")
-            return {"scramble": [], "signals": []}
+            return {"scramble": [], "signals": [], "ways": []}
         cache.parent.mkdir(parents=True, exist_ok=True)
         cache.write_text(json.dumps(data))
     try:
         return osm_crossings_json(cache)
     except (OSError, ValueError, KeyError) as err:
         log(f"scramble crossings: {cache} unreadable ({err})")
-        return {"scramble": [], "signals": []}
+        return {"scramble": [], "signals": [], "ways": []}
 
 
 def clusters(points, reach=SCRAMBLE_CLUSTER_M):

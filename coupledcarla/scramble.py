@@ -87,6 +87,14 @@ ROW_DELAY_S = 0.45           # start-up delay per row behind the kerb
 START_WAVE_S = 0.04          # and per metre along it
 CROSSERS_PER_LEG = 6.0       # crossers per cycle and leg at the world's CROWD density and a typical junction
 LEG_WIDTH = {"side": 5.0, "diagonal": 7.0, "busy": 4.0}
+MARK_NEAR_M, MARK_DEG = 6.0, 25.0     # an OSM crossing way this near a leg's line and this parallel paints it
+DIAGONAL_W = 0.8             # walkers pick a diagonal this often against a side crossing
+UNMARKED_DIAGONAL_W = 0.45   # ... an unpainted diagonal where the other is painted
+WRONG_SIDE_SHARE = 0.12      # walkers who start on the other half of the leg (not the keep side)
+WEIDMANN_RHO_MAX, WEIDMANN_GAMMA = 5.4, 1.913      # Weidmann (1993): jam density (1/m2), the curve's shape
+DENSITY_R_M = 1.5            # local density: walkers within this radius (a disc of 7.1 m2)
+LANE_AIM_M = 3.0             # a crosser aims this far ahead along its lane line ...
+LANE_DRIFT = 5.0             # ... plus this much per metre off it (at most ~11 deg off the lane line)
 APPROACH_M = (15.0, 70.0)    # walkers come from this far along a pavement (at most its kerb's length)
 LEAVE_M = (25.0, 70.0)       # and those who leave walk this far away after crossing
 LEAVE_SHARE = 0.35           # of the walkers arriving at a corner, these leave the junction; the others go on across
@@ -196,12 +204,73 @@ class KerbEnd:
 
 
 class Leg:
-    __slots__ = ("a", "b", "kind", "width", "length", "k")
+    __slots__ = ("a", "b", "kind", "width", "length", "k", "marked")
 
     def __init__(self, a, b, kind, width):
         self.a, self.b, self.kind, self.width = a, b, kind, width
         self.length = math.hypot(b.p[0] - a.p[0], b.p[1] - a.p[1])
         self.k = None
+        self.marked = None           # painted (OSM crossing way along it), False: not, None: unknown (mark_legs)
+
+
+def mark_legs(legs, ways, near_m=MARK_NEAR_M, max_deg=MARK_DEG):
+    """Marks each leg painted when an OSM crossing way (ways [([(x, y)], painted)], CARLA x, y) runs along it: its
+    middle within near_m of the leg's line and its direction within max_deg; unpainted when only unpainted ways do,
+    else unknown (None). Returns how many legs got a painted way."""
+    n = 0
+    for lg in legs:
+        ax, ay = lg.a.p
+        bx, by = lg.b.p
+        L = lg.length or 1.0
+        ux, uy = (bx - ax) / L, (by - ay) / L
+        best = None
+        for pts, painted in ways:
+            (x0, y0), (x1, y1) = pts[0], pts[-1]
+            wl = math.hypot(x1 - x0, y1 - y0)
+            if wl < 2.0:
+                continue
+            ang = math.degrees(math.acos(min(1.0, abs((x1 - x0) * ux + (y1 - y0) * uy) / wl)))
+            mx, my = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+            s_ = (mx - ax) * ux + (my - ay) * uy
+            off = abs(-(mx - ax) * uy + (my - ay) * ux)
+            if ang <= max_deg and off <= near_m and -near_m <= s_ <= L + near_m:
+                best = True if painted else (best or False)
+        lg.marked = best
+        n += bool(best)
+    return n
+
+
+def leg_weight(lg, legs):
+    """How often walkers pick a leg against a side crossing (1): a diagonal DIAGONAL_W, an unpainted diagonal of a
+    junction whose other diagonal is painted UNMARKED_DIAGONAL_W (Shibuya: one painted diagonal, OSM and JAF; people
+    still cross the other way on the all-pedestrian phase, fewer)."""
+    if lg.kind != "diagonal":
+        return 1.0
+    if lg.marked is False or (lg.marked is None and any(o.kind == "diagonal" and o.marked for o in legs)):
+        return UNMARKED_DIAGONAL_W
+    return DIAGONAL_W
+
+
+def keep_lane(half, keep_left, rng, wrong=WRONG_SIDE_SHARE):
+    """A walker's lateral place in a leg (m, + to the left of its walking direction): on the keep side of the leg's
+    middle (left in left-hand countries) for all but `wrong` of them, so walkers coming the other way are mostly in
+    the other half and lanes form at once (bands on wide crosswalks: Yamori 1998; side preference: Moussaid et al.
+    2009), scattered over that half."""
+    side = 1.0 if keep_left else -1.0
+    if rng.random() < wrong:
+        side = -side
+    off = abs(rng.gauss(0.5 * half, 0.28 * half))
+    return side * max(0.05 * half, min(0.95 * half, off))
+
+
+def weidmann(density, rho_max=WEIDMANN_RHO_MAX, gamma=WEIDMANN_GAMMA):
+    """The share of the free walking speed at a local density (persons per m2): Weidmann (1993)'s fundamental
+    diagram v / v0 = 1 - exp(-gamma (1/rho - 1/rho_max)), 1 when nearly empty, 0 at rho_max."""
+    if density <= 0.05:
+        return 1.0
+    if density >= rho_max:
+        return 0.0
+    return max(0.0, 1.0 - math.exp(-gamma * (1.0 / density - 1.0 / rho_max)))
 
 
 class Site:
@@ -908,13 +977,11 @@ class CrossingModel:
         opts = site.legs_from.get(corner) or []
         if not opts:
             return False
-        w = [0.8 if lg.kind == "diagonal" else 1.0 for lg, _ in opts]
+        w = [leg_weight(lg, site.legs) for lg, _ in opts]
         lg, from_a = self.rng.choices(opts, weights=w)[0]
         p.leg, p.from_a = lg, from_a
         p.end = lg.a if from_a else lg.b
-        half = lg.width / 2.0
-        bias = 0.25 * half * (1 if self.keep_left else -1)       # a little to the keep side
-        p.lane = max(-half, min(half, self.rng.gauss(bias, half / 2.0)))
+        p.lane = keep_lane(lg.width / 2.0, self.keep_left, self.rng)
         for q in self.members.get(p.i, []):
             q.leg, q.from_a, q.end, q.lane = p.leg, p.from_a, p.end, p.lane
         return True
@@ -1051,6 +1118,8 @@ class CrossingModel:
                     stages[(k, lg.k)] = st
                 self._phase_edge(self.key(k, lg), st[0] == "walk", t)
         grid = None                                         # steering: _steer_all
+        self._dgrid = Grid([(q.pos[0], q.pos[1], self._gid(q), q.i) for q in self.peds if q.state != "gone"] +
+                           [(o[0], o[1], -2, -1) for o in self.extra_others or ()], cell=DENSITY_R_M)
         cmds = {}
         for p in self.peds:
             if p.lead is None:
@@ -1294,9 +1363,13 @@ class CrossingModel:
             p.ran = True
         else:
             v = min(p.vmax, 1.15 * p.v0)              # crossing on red: briskly
-        tx = a[0] + ux * min(L, max(0.0, s) + 3.0)
-        ty = a[1] + uy * min(L, max(0.0, s) + 3.0)
-        return self._go(p, (tx, ty), v, grid)
+        # a dense crowd walks slower, hurrying or not (Weidmann 1993's speed-density relation)
+        v *= weidmann(self.density(p))
+        # towards its lane line, gently: the farther off it the farther ahead it aims (a walker from the end of the
+        # waiting crowd drifts into its band over the crossing instead of cutting across the others at the kerb)
+        off = abs((p.pos[0] - a[0]) * uy - (p.pos[1] - a[1]) * ux)
+        ahead = min(L, max(0.0, s) + LANE_AIM_M + LANE_DRIFT * off)
+        return self._go(p, (a[0] + ux * ahead, a[1] + uy * ahead), v, grid)
 
     def _arrive(self, p, t, stuck=False):
         k0 = p.kerb_t if p.kerb_t is not None else t
@@ -1323,11 +1396,10 @@ class CrossingModel:
         opts = [(lg, fa) for lg, fa in site.legs_from.get(dest.corner, ()) if lg is not crossed]
         if not opts:
             return False
-        lg, from_a = self.rng.choice(opts)
+        lg, from_a = self.rng.choices(opts, weights=[leg_weight(o, site.legs) for o, _ in opts])[0]
         p.leg, p.from_a = lg, from_a
         p.end = lg.a if from_a else lg.b
-        half = lg.width / 2.0
-        p.lane = max(-half, min(half, self.rng.gauss(0.25 * half * (1 if self.keep_left else -1), half / 2.0)))
+        p.lane = keep_lane(lg.width / 2.0, self.keep_left, self.rng)
         for q in self.members.get(p.i, []):
             q.leg, q.from_a, q.end, q.lane = p.leg, p.from_a, p.end, p.lane
         if not self._take_slot(p):
@@ -1339,6 +1411,18 @@ class CrossingModel:
             self._reset(q)
             self._take_slot(q, near=self._slot_xy(p))
         return True
+
+    def density(self, p):
+        """Other walkers per m2 within DENSITY_R_M of p (p and its own group not counted), this step."""
+        g = getattr(self, "_dgrid", None)
+        if g is None:
+            return 0.0
+        r2 = DENSITY_R_M * DENSITY_R_M
+        gid = self._gid(p)
+        # strangers only: a group walking abreast is not a crowd (its members alone gave ~0.4 per m2 and slowed it)
+        n = sum(1 for q in g.near(*p.pos) if q[3] != p.i and (gid < 0 or q[2] != gid)
+                and (q[0] - p.pos[0]) ** 2 + (q[1] - p.pos[1]) ** 2 <= r2)
+        return n / (math.pi * r2)
 
     def _go(self, p, target, v, grid):
         """A walk towards target at v: steered with everyone else's in one go at the end of step()."""
@@ -1990,12 +2074,22 @@ def find_sites(tc, mdir, geo, signals, segments, centres_xy, params, pois=(), lo
             if all(math.hypot(c[0] - s[0][0], c[1] - s[0][1]) > 60 for s in scr):
                 scr.append((c, None))
     used = set()
+    ways = None
     for (cx, cy), ll in scr:
         site = make_site("scramble", segments, (cx, cy), name="scramble", rows=int(sc["rows"]), ok=spot_ok,
                          arm_fix=arm_fix)
         if site is None:
             log(f"crossings: scramble junction at {cx:.0f}, {cy:.0f} has no kerbs around it")
             continue
+        if ways is None:            # OSM's crossing ways (cached with the scramble tags): which legs are painted
+            try:
+                ways = [([_geo_xy(geo, la, lo) for la, lo in pts], mk) for pts, mk in
+                        pedsignals.osm_crossings(mdir, bbox, fetch=False, log=log).get("ways", [])]
+            except Exception as err:  # noqa: BLE001 - no OSM: every leg unknown, walked as before
+                log(f"crossings: no OSM crossing ways ({type(err).__name__}: {err})")
+                ways = []
+        if ways:
+            mark_legs(site.legs, ways)
         near = sorted(t for t, c in centre_of.items() if math.hypot(c[0] - cx, c[1] - cy) <= 60.0)
         # its lights: those with the all-pedestrian phase (another junction's light nearby never goes all red)
         site.tls = [t for t in near if t in has_scramble] or near
@@ -2139,7 +2233,8 @@ def make(sim, tc, mdir, geo, signals, centres_xy, log=_log):
     model = CrossingModel(sites, units, sc, sim.params, int(sc["seed"]), keep_left=lefthand, log=log)
     for s in sites:
         log(f"crossings: {s.kind} site at {s.centre[0]:.0f}, {s.centre[1]:.0f}: {len(s.corners)} corners, "
-            f"{len(s.legs)} legs ({sum(lg.kind == 'diagonal' for lg in s.legs)} diagonal), {len(s.slots)} waiting "
+            f"{len(s.legs)} legs ({sum(lg.kind == 'diagonal' for lg in s.legs)} diagonal, "
+            f"{sum(bool(lg.marked) for lg in s.legs)} painted in OSM), {len(s.slots)} waiting "
             f"spots, {s.per_cycle:.0f} crossers per cycle ({s.per_cycle_from}) -> {s.target} walkers"
             + (f", lights {', '.join(s.tls)}" if s.kind == "scramble" else ""))
     log(f"crossings: kinds {_kind_counts(model)}; photo stops from CROWD's stopped mid-crossing "

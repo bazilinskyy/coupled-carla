@@ -93,7 +93,7 @@ def only_segments(rep, spans):
     for p in rep.get("problems") or []:
         if p.get("in_window") and not any(p.get("t_end", p["t"]) >= a and p["t"] <= b for a, b in spans):
             p["in_window"], p["blocking"] = False, False
-            p["detail"] = (p.get("detail") or "") + " (in the time skipped between segments)"
+            p["skipped"] = True  # in the time skipped between segments
         if p.get("in_window"):
             counts[p["check"]] = counts.get(p["check"], 0) + 1
     blocking = [p for p in rep.get("problems") or [] if p.get("blocking")]
