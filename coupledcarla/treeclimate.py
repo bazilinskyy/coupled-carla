@@ -18,7 +18,7 @@ keeps the result plausible for the climate:
   square, 2026-11-29); a beech or plane becomes another broadleaf of its height. SM_PlatanusBase01_C too (trees77,
   2026-12-12): its crown is as sparse and yellow-brown, which read as autumn or bare in the summer street photos'
   renders once the tree registers made every Eindhoven plane one (round r77t: summer views whose vegetation is more
-  red than green 4 % -> 23 %). A plane is therefore a maple of its height on CARLA 1.0, as on 0.9.16.
+  red than green 4 % -> 23 %). A plane is therefore another broadleaf of its height on CARLA 1.0 (scenery._tree).
 
 The coldest month is the lowest monthly mean of ten years of daily mean temperature at the map's centre (Open-Meteo
 archive, ERA5; CC BY 4.0), cached in the map's real/climate.json. Without it (offline) a latitude rule stands in.

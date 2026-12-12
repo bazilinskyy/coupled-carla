@@ -577,6 +577,22 @@ How it is placed (`coupledcarla/scenery.py`, `coupledcarla/realworld.py`):
   The map reads urban trees about 6.5 m low and misses most under 8 m, so its values are corrected with a line
   fitted to Eindhoven's tree register (6 m + 1.1 x canopy, r = 0.34: a rough guide, unproven outside Europe).
   Where it sees no tree, the size stays a guess. `map.scenery.canopy: false` turns it off.
+- **Tree registers.** Where a city publishes its trees, those trees are placed at their recorded positions
+  (provenance "register"): Eindhoven, Amsterdam, New York (Forestry Tree Points), Helsinki, Lyon and Tokyo's
+  metropolitan street trees, one entry each in `coupledcarla/treeregisters.py` (`REGISTERS`: box, protocol, field
+  names, licence; a new city is one more entry; `python -m tools.tree_registers list` prints the table). A register
+  tree's height is the measured one, else its height class, else one from its trunk diameter (per-genus fit on Lyon's
+  103,124 measured trees), else from its planting year; its crown width is measured or from the genus's crown/height
+  ratio. The height sets the scale and picks the mesh of the family; the crown width can pick it instead
+  (`scenery.CROWN_WEIGHT`), but that is off: it chose narrower meshes, and the Eindhoven renders lost vegetation
+  against the street photos (0.141 -> 0.130 of the image, photos 0.176).
+  Where the register covers a place it wins: OSM trees within 3 m of a register tree (5 m with the same or no
+  genus) are dropped, tree rows skip points within 5 m of one, and green areas whose register trees already give
+  half the fill's planting get no fill; canopy-map and fill trees stay where the register has none. The `trees`
+  scenery feature re-plants an older map's trees at its next trial from the cached data (backup
+  `scenery.json.before-trees`); `python -m tools.tree_registers audit maps/X` counts trees per source and checks them
+  against the canopy map. Eindhoven centre: register trees placed within 1 m of their record 81.6 % -> 87.6 %,
+  TU/e 76 % -> 94 %; Shibuya gains 83 street trees from Tokyo's register. Salamanca has no open register.
 - **Trees nobody maps.** Registers and OSM list public trees; gardens, courtyards and private ground hold many more.
   In central Eindhoven only 44.7 % of the canopy map's cover over 3 m outside buildings had a placed tree within 5 m
   (street-photo comparisons found "missing trees" at 221-307 of 350 spots). The canopy map's crowns (the tallest
@@ -1009,7 +1025,8 @@ outside a warm climate. All were swapped in place (the old file stays as `scener
 built from now on gets the rule from the scenery build itself. CARLA 1.0's plane trees (`SM_PlatanusBase01_A/B/C`) and its beech
 `SM_Beech01_A` are left out everywhere: their sparse, brown crowns read as palms from a drone and as autumn or bare
 trees in summer street views (once the tree registers made every Eindhoven plane a `PlatanusBase01_C`, the summer
-views whose vegetation is more red than green went from 4 % to 23 %); a plane or beech is a maple of its height.
+views whose vegetation is more red than green went from 4 % to 23 %); a plane or beech is another broadleaf (oak,
+maple, ash or sassafras) of its height.
 The scenery feature `tree_climate` (version 3) swaps them in older maps at their next trial.
 
 **Scenery built with older code is brought up to date before each trial** (`coupledcarla/sceneryfeatures.py`,

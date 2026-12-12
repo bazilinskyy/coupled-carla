@@ -64,7 +64,8 @@ def test_palm_like_broadleaves_are_left_out_and_swapped_everywhere():
         for k in range(20):
             for fam in ("beech", "plane"):
                 mesh, _ = scenery._tree(cat, fam, 12.0, f"t{k}", crown=9.0 if k % 2 else None)
-                assert not treeclimate.is_palm_like(mesh) and mesh in cat.m.TREES["maple"]
+                broad = [m for f in treeclimate.BROADLEAF for m in cat.m.TREES.get(f, ())]
+                assert not treeclimate.is_palm_like(mesh) and mesh in broad
     finally:
         scenery._CLIMATE[0] = keep
     L = "/Game/Carla/Static/Vegetation/00_LegacyAssets/Trees/"

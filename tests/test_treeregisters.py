@@ -133,12 +133,14 @@ def test_register_trees_same_near_and_plants():
     assert rt.inside(park) == 2 and rt.plants(park, 16.0) and not rt.plants(park, 7.0)
 
 
-def test_tree_mesh_by_height_and_crown():
+def test_tree_mesh_by_height_and_crown(monkeypatch):
     from coupledcarla import scenery, treeclimate
     cat = scenery.Catalog("1.0")
     scenery._CLIMATE[0] = treeclimate.Climate(4.0, 51.4, "test")
     try:
+        assert scenery._tree(cat, "ash", 18.0, 1, crown=6.0) == scenery._tree(cat, "ash", 18.0, 1)   # off by default
         m0, s0 = scenery._tree(cat, "ash", 18.0, 1)
+        monkeypatch.setattr(scenery, "CROWN_WEIGHT", 0.6)
         m1, s1 = scenery._tree(cat, "ash", 18.0, 1, crown=6.0)        # a slim ash: 18 m tall, 6 m wide
         for m, s in ((m0, s0), (m1, s1)):
             assert s * cat.size(m)[2] == pytest.approx(18.0, rel=0.02)      # the register's height kept

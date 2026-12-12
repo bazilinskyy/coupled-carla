@@ -434,7 +434,11 @@ def _tree_family_raw(tags, lat, genera=None):
 
 
 TREE_SCALE = (0.5, 1.6)
-CROWN_WEIGHT = 0.6      # how much a misfit of the crown width counts against one of the height in the mesh choice (_tree)
+# How much a misfit of the crown width counts against one of the height in the mesh choice (_tree). Off (0): at 0.6
+# the registers' crowns (measured, or the genus's ratio fitted on Lyon's pruned street trees) chose narrower meshes,
+# the register trees seen from the Eindhoven photo spots shrank 18 % and the renders' vegetation share fell from
+# 0.141 to 0.130 against the photos' 0.176 (rounds r77u/r77v, trees77); CARLA's crowns are sparser than real ones.
+CROWN_WEIGHT = 0.0
 
 
 def _tree(cat, fam, height, key, crown=None):
@@ -445,8 +449,11 @@ def _tree(cat, fam, height, key, crown=None):
     if isinstance(fam, list):
         fam = fam[_h(key, "fam") % len(fam)]
     trees = _ms(cat).TREES
-    meshes = [m for m in treeclimate.meshes(fam, trees.get(fam, ()), _CLIMATE[0]) if m in cat] or \
-        [m for m in trees["maple"] if m in cat]
+    meshes = [m for m in treeclimate.meshes(fam, trees.get(fam, ()), _CLIMATE[0]) if m in cat]
+    if not meshes and fam in treeclimate.BROADLEAF + ("beech",):    # a family with no mesh left (1.0's plane, beech):
+        meshes = [m for f in treeclimate.BROADLEAF                    # another broadleaf of its height, as
+                  for m in treeclimate.meshes(f, trees.get(f, ()), _CLIMATE[0]) if m in cat]   # tree_climate swaps
+    meshes = meshes or [m for m in trees["maple"] if m in cat]
     target = height or (7.0 + (_h(key, "h") % 70) / 10.0)       # 7 to 14 m
     lo, hi = TREE_SCALE
     if not crown or not height or not CROWN_WEIGHT:      # CROWN_WEIGHT 0: by height alone, as before
