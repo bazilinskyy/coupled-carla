@@ -438,8 +438,11 @@ def _tree(cat, fam, height, key):
     if isinstance(fam, list):
         fam = fam[_h(key, "fam") % len(fam)]
     trees = _ms(cat).TREES
-    meshes = [m for m in treeclimate.meshes(fam, trees.get(fam, ()), _CLIMATE[0]) if m in cat] or \
-        [m for m in trees["maple"] if m in cat]
+    meshes = [m for m in treeclimate.meshes(fam, trees.get(fam, ()), _CLIMATE[0]) if m in cat]
+    if not meshes and fam in treeclimate.BROADLEAF + ("beech",):    # a family with no mesh left (1.0's plane, beech):
+        meshes = [m for f in treeclimate.BROADLEAF                    # another broadleaf of its height, as
+                  for m in treeclimate.meshes(f, trees.get(f, ()), _CLIMATE[0]) if m in cat]   # tree_climate swaps
+    meshes = meshes or [m for m in trees["maple"] if m in cat]
     target = height or (7.0 + (_h(key, "h") % 70) / 10.0)       # 7 to 14 m
     mesh = min(meshes, key=lambda m: abs(math.log(cat.size(m)[2] / target)) + (_h(key, m) % 10) / 100.0)
     return mesh, max(0.5, min(1.6, target / cat.size(mesh)[2]))
@@ -2038,7 +2041,8 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
         out["lamp_specs"] = specs
     if pl.surface is not None and len(pl.surface):      # the ground's top, for signals.py's poles
         out["ground_planes"] = pl.surface.to_list()
-    out["tree_climate"] = dict(_CLIMATE[0].as_dict(), palm_like="none") if _CLIMATE[0] is not None else None
+    out["tree_climate"] = (dict(_CLIMATE[0].as_dict(), palm_like="none", sparse_plane="none")
+                           if _CLIMATE[0] is not None else None)
     if water_out:       # the water bodies (CARLA x, y; level = the water tiles' top): ships.py, placement.carla_xodr
         out["water"] = water_out
     from .ndwsigns import fallbacks
