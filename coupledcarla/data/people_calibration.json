@@ -1,0 +1,224 @@
+{
+ "about": "People per view for the realism renders (coupledcarla/peoplecal.py, stillpeople.py): factors on the model's expected walkers and cyclists, fitted so the objects score's detector counts as many people in a render as in its photo. Written by tools/people_calibrate.py; refit after a round with people (renders.csv people_factor / bike_factor say what each view was rendered with).",
+ "fitted": {
+  "date": "2026-12-11",
+  "rounds": [
+   "r73p/ehv_centre",
+   "r73p/tue_campus",
+   "r73p/salamanca",
+   "r73p/shibuya"
+  ],
+  "views": 231,
+  "min_box": 0.04,
+  "pseudo": 5.0,
+  "clamp": [
+   0.1,
+   10.0
+  ],
+  "detector": "realism_score.py objects (objects_dets.json, objectscore.keep_boxes)"
+ },
+ "global": {
+  "views": 231,
+  "walkers": {
+   "factor": 2.1451612903225805,
+   "photo": 261.0,
+   "render": 119.0
+  },
+  "cyclists": {
+   "factor": 0.8260869565217391,
+   "photo": 14.0,
+   "render": 18.0
+  }
+ },
+ "types": {
+  "arterial": {
+   "views": 49,
+   "walkers": {
+    "factor": 1.706989247311828,
+    "photo": 20.0,
+    "render": 13.0
+   },
+   "cyclists": {
+    "factor": 0.7130434782608696,
+    "photo": 3.0,
+    "render": 5.0
+   }
+  },
+  "campus": {
+   "views": 45,
+   "walkers": {
+    "factor": 0.6030684500393391,
+    "photo": 14.0,
+    "render": 36.0
+   },
+   "cyclists": {
+    "factor": 0.47536231884057967,
+    "photo": 3.0,
+    "render": 10.0
+   }
+  },
+  "pedestrian_zone": {
+   "views": 75,
+   "walkers": {
+    "factor": 3.5846774193548385,
+    "photo": 147.0,
+    "render": 39.0
+   },
+   "cyclists": {
+    "factor": 1.1614906832298135,
+    "photo": 4.0,
+    "render": 2.0
+   }
+  },
+  "residential": {
+   "views": 6,
+   "walkers": {
+    "factor": 2.5451612903225804,
+    "photo": 2.0,
+    "render": 0.0
+   },
+   "cyclists": {
+    "factor": 0.826086956521739,
+    "photo": 0.0,
+    "render": 0.0
+   }
+  },
+  "shopping": {
+   "views": 27,
+   "walkers": {
+    "factor": 2.2402073732718892,
+    "photo": 52.0,
+    "render": 23.0
+   },
+   "cyclists": {
+    "factor": 1.4260869565217391,
+    "photo": 3.0,
+    "render": 0.0
+   }
+  },
+  "station": {
+   "views": 18,
+   "walkers": {
+    "factor": 2.7932551319648096,
+    "photo": 20.0,
+    "render": 6.0
+   },
+   "cyclists": {
+    "factor": 0.6884057971014492,
+    "photo": 0.0,
+    "render": 1.0
+   }
+  },
+  "urban": {
+   "views": 11,
+   "walkers": {
+    "factor": 2.389400921658986,
+    "photo": 6.0,
+    "render": 2.0
+   },
+   "cyclists": {
+    "factor": 1.026086956521739,
+    "photo": 1.0,
+    "render": 0.0
+   }
+  }
+ },
+ "places": {
+  "ehv_centre": {
+   "lat": 51.442158,
+   "lon": 5.475794,
+   "radius_m": 1230,
+   "views": 80,
+   "types": {
+    "pedestrian_zone": 34,
+    "shopping": 12,
+    "station": 8,
+    "urban": 8,
+    "arterial": 12,
+    "residential": 6
+   },
+   "walkers": {
+    "factor": 2.2626438958900983,
+    "prior": 3.121381400544941,
+    "photo": 93.0,
+    "render": 43.0
+   },
+   "cyclists": {
+    "factor": 1.2950598113641592,
+    "prior": 0.9311076604554864,
+    "photo": 7.0,
+    "render": 4.0
+   }
+  },
+  "salamanca": {
+   "lat": 40.965052,
+   "lon": -5.664054,
+   "radius_m": 909,
+   "views": 39,
+   "types": {
+    "pedestrian_zone": 33,
+    "shopping": 5,
+    "arterial": 1
+   },
+   "walkers": {
+    "factor": 4.80653801843318,
+    "prior": 3.226152073732719,
+    "photo": 80.0,
+    "render": 15.0
+   },
+   "cyclists": {
+    "factor": 1.183914636088549,
+    "prior": 1.183914636088549,
+    "photo": 0.0,
+    "render": 0.0
+   }
+  },
+  "shibuya": {
+   "lat": 35.65933,
+   "lon": 139.700767,
+   "radius_m": 834,
+   "views": 32,
+   "types": {
+    "station": 10,
+    "shopping": 10,
+    "pedestrian_zone": 8,
+    "urban": 3,
+    "arterial": 1
+   },
+   "walkers": {
+    "factor": 4.182923707117256,
+    "prior": 2.4585253456221197,
+    "photo": 63.0,
+    "render": 13.0
+   },
+   "cyclists": {
+    "factor": 1.269629917184265,
+    "prior": 1.069629917184265,
+    "photo": 1.0,
+    "render": 0.0
+   }
+  },
+  "tue_campus": {
+   "lat": 51.447338,
+   "lon": 5.485377,
+   "radius_m": 845,
+   "views": 80,
+   "types": {
+    "campus": 45,
+    "arterial": 35
+   },
+   "walkers": {
+    "factor": 0.5546272310714586,
+    "prior": 0.8790486493574613,
+    "photo": 25.0,
+    "render": 48.0
+   },
+   "cyclists": {
+    "factor": 0.4587555846137082,
+    "prior": 0.5432712215320911,
+    "photo": 6.0,
+    "render": 14.0
+   }
+  }
+ }
+}

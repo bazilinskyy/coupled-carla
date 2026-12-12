@@ -11,15 +11,23 @@ from the place's own data and never from the photo being compared:
                 cyclists: the bike window's floor of bikes per km of route (traffic.py: 2 kerbs x 14 walkers per km x
                 CROWD's bicycles per person of the place x the place type's bicycles factor), at least CROWD's bicycles
                 per motor vehicle x the moving cars of the view (bikewindow.target); day or night from the photo's
-                local time (crowdtraffic.is_night)
+                local time (crowdtraffic.is_night); counted only on the kerb and lanes the camera sees past the
+                map's buildings (visible: of r73p's kerb in the field of view 30 % was hidden in Salamanca,
+                49 % in Shibuya), and times the people calibration (peoplecal.py, data/people_calibration.json:
+                the factor that makes the objects score's detector count as many people in the renders as in the
+                place's photos; its place's, else its place type's: round 76, TU/e x0.55 walkers, Salamanca x4.8)
   where         walkers on the crowd's own kerb lines (crowdpeds.kerb_segments: off the lanes, out of buildings and
                 out of the water), weighted by the crowd's attraction (shops, food, stations, bus stops, pedestrian
                 counts: crowdpeds.attraction), so a view expects walkers per km x the kerb in it x its relative
-                attraction; cyclists on the lanes bikes may use (cycle tracks `TRACK_WEIGHT` x as likely), at the
-                outer edge of a shared lane, riding its way
+                attraction; in clusters (plan_walkers: centres at doors, crosswalks and stops, hotspots), off the
+                kerb samples' grid; cyclists on the lanes bikes may use (cycle tracks `TRACK_WEIGHT` x as likely),
+                at the outer edge of a shared lane, riding its way
   who           walker blueprints of the place's street mix (walkerlooks.py), in groups of 1-5 (livingcity
                 .group_sizes, Moussaid et al. 2010), `STAND_SHARE` of the units standing, the others walking along
-                the kerb at the place's CROWD walking speed (mid-stride in the still); bikes of traffic.bike_types
+                the kerb at the place's CROWD walking speed (mid-stride in the still); dressed per view
+                (walkerlooks.Looks.dress_view): no outfit twice while the place's pool has another, colours and
+                bodies spread, women and men balanced, warmth by the season; bikes of traffic.bike_types, alike
+                likely and none twice in a view, their riders (BIKE_RIDERS) counted as people of the view
   the view      inside the camera's field of view (+ `MARGIN_DEG`), from `NEAR_M` (nobody blocks the lens) to `FAR_M`;
                 a Poisson draw around the expected number, seeded by the view's id (A/B rounds see the same people)
 
@@ -45,6 +53,20 @@ EDGE_GAP_M = 0.7      # a cyclist on a shared lane rides this far inside its out
 MAX_WALKERS = 40      # per view, at most (a dense crossing: the server's cost)
 MAX_BIKES = 12
 WALKERS_PER_KM = 14.0  # crowdpeds.DEFAULTS["walkers_per_km"]: the floor of bikes per km uses the same 14
+# where in the view (round 76, crowd76): r73p's walkers stood on the kerb samples' 2.5 m grid, spread evenly over the
+# kerb in view (rows of small walkers along far pavements), many of them behind buildings
+CLUSTER_UNITS = 3.0    # walking units per cluster on average (people gather at a door, a crossing, a stop: assumed)
+CLUSTER_SIGMA_M = 5.0  # a cluster's spread around its centre
+HOT_SIGMA_M = 10.0     # a door, a crosswalk or a stop draws cluster centres from about this far
+HOT_BOOST = 4.0        # a kerb sample at one is 1 + this times as likely a centre
+ALONG_JITTER_M = STEP_M / 2   # off the kerb samples' grid
+AWAY_JITTER_M = 0.6    # and a little further onto the pavement
+SIGHT_END_M = 1.0      # the last metre of the line of sight to a walker is not checked (it stands at a facade)
+# a CARLA bicycle comes with its rider: these are the 1.0 walkers whose outfit each rider wears (catalogue stills,
+# Docs/img/catalogue/vehicles), so a view with an omafiets does not also get walker 0048 walking past in the same
+# red jacket; the stills draw the bikes alike (each is a person, not a share of the fleet), no bike twice in a view
+BIKE_RIDERS = {"vehicle.gazelle.omafiets": "walker.pedestrian.0048", "vehicle.bh.crossbike": "walker.pedestrian.0017",
+               "vehicle.diamondback.century": "walker.pedestrian.0038"}
 
 
 # --- pure: the places people can be -------------------------------------------------------------------------------
@@ -151,6 +173,87 @@ def in_view(xy, cam_xy, yaw, hfov, near=NEAR_M, far=FAR_M, margin=MARGIN_DEG):
     return (dist >= near) & (dist <= far) & (np.abs(ang) <= hfov / 2.0 + margin)
 
 
+def sight_of(items):
+    """The building walls that block a camera's sight: {"e": (n, 4) wall segments x0 y0 x1 y1, "owner": (n,) their
+    footprint, "items": the footprints} from inbuildings.load_footprints items (CARLA x, y); None without any."""
+    e, owner = [], []
+    for k, it in enumerate(items or ()):
+        ring = list(it[4])
+        if len(ring) > 1 and ring[0] == ring[-1]:
+            ring = ring[:-1]
+        for a, b in zip(ring, ring[1:] + ring[:1]):
+            e.append((a[0], a[1], b[0], b[1]))
+            owner.append(k)
+    if not e:
+        return None
+    return {"e": np.asarray(e, float), "owner": np.asarray(owner, int), "items": list(items)}
+
+
+def sight_for_map(mdir, log=print):
+    """sight_of the map's footprints (a twin's cut footprints, else buildings.json); None without them."""
+    from . import inbuildings
+    try:
+        fp = inbuildings.footprints_path(mdir)
+        return sight_of(inbuildings.load_footprints(fp)) if fp else None
+    except Exception as err:  # noqa: BLE001 - without walls every kerb in the field of view counts
+        log(f"people: no building walls ({type(err).__name__}: {err}); people behind buildings too")
+        return None
+
+
+def visible(xy, cam_xy, sight, far=FAR_M, end=SIGHT_END_M, chunk=256):
+    """Mask of the points (CARLA x, y) a camera at cam_xy sees past the buildings: the line of sight, but for its
+    last `end` m, crosses no wall of sight (sight_of). The footprint the camera stands in (an arcade, a passage)
+    does not block. All True without walls."""
+    xy = np.asarray(xy, float).reshape(-1, 2)
+    ok = np.ones(len(xy), bool)
+    if sight is None or not len(xy):
+        return ok
+    cx, cy = float(cam_xy[0]), float(cam_xy[1])
+    e = sight["e"]
+    reach = far + end
+    near = (np.minimum(e[:, 0], e[:, 2]) <= cx + reach) & (np.maximum(e[:, 0], e[:, 2]) >= cx - reach) & (
+        np.minimum(e[:, 1], e[:, 3]) <= cy + reach) & (np.maximum(e[:, 1], e[:, 3]) >= cy - reach)
+    if not near.any():
+        return ok
+    from .inbuildings import point_in_ring
+    inside = []
+    for k in set(sight["owner"][near].tolist()):
+        b = sight["items"][k]
+        if b[0] <= cx <= b[2] and b[1] <= cy <= b[3] and point_in_ring(cx, cy, b[4]):
+            inside.append(k)
+    if inside:
+        near &= ~np.isin(sight["owner"], inside)
+    E = e[near]
+    a, s = E[:, :2], E[:, 2:] - E[:, :2]
+    d = xy - (cx, cy)
+    L = np.hypot(d[:, 0], d[:, 1])
+    r = d * (np.maximum(0.0, L - end) / np.maximum(L, 1e-9))[:, None]
+    ac = a - (cx, cy)
+    for i in range(0, len(xy), chunk):
+        rr = r[i:i + chunk]
+        den = rr[:, None, 0] * s[None, :, 1] - rr[:, None, 1] * s[None, :, 0]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            t = (ac[None, :, 0] * s[None, :, 1] - ac[None, :, 1] * s[None, :, 0]) / den
+            u = (ac[None, :, 0] * rr[:, None, 1] - ac[None, :, 1] * rr[:, None, 0]) / den
+        hit = (np.abs(den) > 1e-12) & (t >= 0) & (t <= 1) & (u >= 0) & (u <= 1)
+        ok[i:i + chunk] = ~hit.any(axis=1)
+    return ok
+
+
+def hot_weights(xy, hot_xy, sigma=HOT_SIGMA_M, boost=HOT_BOOST, chunk=32):
+    """1 + boost x exp(-d^2 / 2 sigma^2) per point (CARLA x, y), d its distance to the nearest hotspot (a building
+    entrance, a crosswalk, a stop): where clusters of people form. Ones without hotspots."""
+    xy = np.asarray(xy, float).reshape(-1, 2)
+    h = np.ones(len(xy))
+    hot = np.asarray(hot_xy if hot_xy is not None else [], float).reshape(-1, 2)
+    if not len(hot) or not len(xy):
+        return h
+    d2 = np.full(len(xy), np.inf)
+    for i in range(0, len(hot), chunk):
+        d2 = np.minimum(d2, ((xy[:, None, :] - hot[None, i:i + chunk, :]) ** 2).sum(-1).min(1))
+    return 1.0 + boost * np.exp(-d2 / (2.0 * sigma ** 2))
+
+
 # --- pure: how many ------------------------------------------------------------------------------------------------
 
 def poisson(lam, rng):
@@ -213,21 +316,59 @@ def _pick(idx, weights, rng, taken, gap, xy, tries=25):
 MEMBER_OFFSETS = [(0.75, 0.0), (0.0, 1.0), (0.75, 1.0), (0.0, 2.0)]   # (away from the road, back) of members 2-5
 
 
-def plan_walkers(sites, mask, n_people, rng, speed=(1.35, 0.2), density=1.0, cam_xy=None, near=NEAR_M):
-    """[{x, y, yaw, speed, unit}] of n_people walkers in groups (livingcity.group_sizes) at kerb samples in mask,
-    weighted by their attraction: a walking unit heads along the kerb (either way) at the place's speed (a group
-    slower), a standing one (STAND_SHARE) faces any way. Members stand beside (away from the road) and behind their
-    leader. cam_xy: members nearer than `near` to the camera are left out."""
+def plan_walkers(sites, mask, n_people, rng, speed=(1.35, 0.2), density=1.0, cam_xy=None, near=NEAR_M,
+                 clustered=True):
+    """[{x, y, yaw, speed, unit}] of n_people walkers in groups (livingcity.group_sizes) at kerb samples in mask: a
+    walking unit heads along the kerb (either way) at the place's speed (a group slower), a standing one
+    (STAND_SHARE) faces any way. Members stand beside (away from the road) and behind their leader. cam_xy: members
+    nearer than `near` to the camera are left out.
+
+    clustered (default): the units gather as people do, in clusters (a Thomas process on the kerb): about one
+    cluster per CLUSTER_UNITS units, its centre a kerb sample drawn by attraction x hot_weights (sites["hot"]:
+    doors, crosswalks, stops), each unit within about CLUSTER_SIGMA_M of its cluster's centre, off the samples' grid
+    (ALONG_JITTER_M along the kerb, up to AWAY_JITTER_M onto the pavement). Without: each unit on its own by
+    attraction (round 73)."""
     from .livingcity import group_sizes, group_speed_factor
     idx = np.nonzero(mask)[0]
     if n_people <= 0 or not len(idx):
         return []
+    sizes = group_sizes(int(n_people), density, rng)
+    w = np.maximum(np.asarray(sites["w"], float)[idx], 0.0)
+    centres = []
+    if clustered:
+        hot = np.asarray(sites.get("hot", np.ones(len(sites["xy"]))), float)[idx]
+        n_cl = max(1, min(len(sizes), 1 + poisson(max(0.0, len(sizes) / CLUSTER_UNITS - 1.0), rng)))
+        ctaken = []
+        for _ in range(n_cl):
+            j = _pick(idx, w * hot, rng, ctaken, 2.0 * CLUSTER_SIGMA_M, sites["xy"])
+            if j is None:
+                break
+            ctaken.append(tuple(sites["xy"][j]))
+            centres.append(sites["xy"][j])
+    pts = sites["xy"][idx]
     out, taken = [], []
-    for u, k in enumerate(group_sizes(int(n_people), density, rng)):
-        j = _pick(idx, sites["w"][idx], rng, taken, UNIT_GAP_M, sites["xy"])
+    for u, k in enumerate(sizes):
+        if centres:
+            c = centres[u] if u < len(centres) else centres[rng.randrange(len(centres))]
+            d2 = ((pts - c) ** 2).sum(1)
+            wu = w * np.exp(-d2 / (2.0 * CLUSTER_SIGMA_M ** 2))
+            if wu.sum() <= 0:
+                wu = w
+        else:
+            wu = w
+        j = _pick(idx, wu, rng, taken, UNIT_GAP_M, sites["xy"])
+        if j is None and centres:      # the cluster is full: anywhere in view
+            j = _pick(idx, w, rng, taken, UNIT_GAP_M, sites["xy"])
         if j is None:
             break
-        x, y = sites["xy"][j]
+        x, y = (float(v) for v in sites["xy"][j])
+        ax, ay = sites["away"][j]
+        if clustered:          # off the 2.5 m grid of kerb samples: no evenly spaced rows (still UNIT_GAP_M apart)
+            ka = math.radians(float(sites["yaw"][j]))
+            al, aw = rng.uniform(-ALONG_JITTER_M, ALONG_JITTER_M), rng.uniform(0.0, AWAY_JITTER_M)
+            jx, jy = x + math.cos(ka) * al + ax * aw, y + math.sin(ka) * al + ay * aw
+            if all(math.hypot(jx - tx, jy - ty) >= UNIT_GAP_M for tx, ty in taken):
+                x, y = jx, jy
         taken.append((x, y))
         standing = rng.random() < STAND_SHARE
         head = float(sites["yaw"][j]) + (180.0 if rng.random() < 0.5 else 0.0)
@@ -236,7 +377,6 @@ def plan_walkers(sites, mask, n_people, rng, speed=(1.35, 0.2), density=1.0, cam
             v = 0.0
         else:
             v = max(0.6, min(2.2, rng.gauss(*speed))) * group_speed_factor(k, density)
-        ax, ay = sites["away"][j]
         fx, fy = math.cos(math.radians(head)), math.sin(math.radians(head))
         for m in range(k):
             a, b = (0.0, 0.0) if m == 0 else MEMBER_OFFSETS[(m - 1) % len(MEMBER_OFFSETS)]
@@ -339,27 +479,111 @@ def is_night(local_time):
 
 
 def plan_view(walk, bikes, rates, vid, cam_xy, yaw, hfov, local_time="", lat=None, lon=None, motors=0, seed=1,
-              scale=1.0, bike_scale=1.0):
+              scale=1.0, bike_scale=1.0, sight=None, cal=None, clustered=True):
     """Everything about one view's people that needs no server: ({walkers, bikes, expected_walkers, expected_bikes,
-    place_type}). walk/bikes: walker_sites / bike_sites (None: none); rates: a Rates; scale: times the expected
-    walkers and cyclists, bike_scale: times the cyclists again."""
+    place_type, people_factor, bike_factor, calibration, visible_share}). walk/bikes: walker_sites / bike_sites
+    (None: none); rates: a Rates; sight: sight_of the map's buildings (None: everything in the field of view is
+    seen); cal: a people calibration (peoplecal.load(); None: none); scale: times the expected walkers and cyclists,
+    bike_scale: times the cyclists again. The expected numbers count only kerb and lane the camera sees past the
+    buildings, times the calibration's factor of the view (its place's, else its place type's)."""
+    from . import peoplecal
     rng = view_rng(seed, vid)
     r = rates.at(is_night(local_time))
     ptype, f = rates.place_type(lat, lon)
-    out = {"walkers": [], "bikes": [], "expected_walkers": 0.0, "expected_bikes": 0.0, "place_type": ptype}
+    fk, src = peoplecal.lookup(cal, lat, lon, ptype) if cal else ({"walkers": 1.0, "cyclists": 1.0}, "none")
+    pf, bf = fk["walkers"] * float(scale), fk["cyclists"] * float(scale) * float(bike_scale)
+    out = {"walkers": [], "bikes": [], "expected_walkers": 0.0, "expected_bikes": 0.0, "place_type": ptype,
+           "people_factor": pf, "bike_factor": bf, "calibration": src, "visible_share": 1.0}
     if walk is not None and len(walk["xy"]):
         m = in_view(walk["xy"], cam_xy, yaw, hfov)
-        e = expected_walkers(walk, m, r["walkers_per_km"], f["persons"]) * scale
+        if sight is not None and m.any():
+            seen = m.copy()
+            seen[m] = visible(walk["xy"][m], cam_xy, sight)
+            out["visible_share"] = float(seen.sum()) / float(m.sum())
+            m = seen
+        e = expected_walkers(walk, m, r["walkers_per_km"], f["persons"]) * pf
         out["expected_walkers"] = e
         n = min(MAX_WALKERS, poisson(e, rng))
         dens = r["walkers_per_km"] * f["persons"] / WALKERS_PER_KM
-        out["walkers"] = plan_walkers(walk, m, n, rng, r["speed"], dens, cam_xy)[:MAX_WALKERS]
+        out["walkers"] = plan_walkers(walk, m, n, rng, r["speed"], dens, cam_xy, clustered=clustered)[:MAX_WALKERS]
     if bikes is not None and len(bikes["xy"]):
         m = in_view(bikes["xy"], cam_xy, yaw, hfov)
+        if sight is not None and m.any():
+            m[m] = visible(bikes["xy"][m], cam_xy, sight)
         pk = bikes_per_km(r["bicycles_per_min"], r["world_persons"], f["bicycles"])
-        e = expected_bikes(bikes, m, pk, r["bikes_per_motor"] * f["bicycles"], motors) * scale * bike_scale
+        e = expected_bikes(bikes, m, pk, r["bikes_per_motor"] * f["bicycles"], motors) * bf
         out["expected_bikes"] = e
-        out["bikes"] = plan_bikes(bikes, m, min(MAX_BIKES, poisson(e, rng)), rng)
+        brng = random.Random(f"{seed}:{vid}:people-bikes")     # its own draw: a change to the walkers keeps the bikes
+        out["bikes"] = plan_bikes(bikes, m, min(MAX_BIKES, poisson(e, brng)), brng)
+    return out
+
+
+def pick_bikes(n, bike_ids, rng):
+    """n bike blueprint ids of bike_ids for one view, all alike likely, none twice while one is left (a bike brings
+    its rider: BIKE_RIDERS)."""
+    out, pool = [], []
+    for _ in range(int(n)):
+        if not pool:
+            pool = list(bike_ids)
+            if not pool:
+                break
+        b = pool.pop(rng.randrange(len(pool)))
+        out.append(b)
+    return out
+
+
+def dress(walkers, bike_ids, looks, rng, local_time="", lat=None):
+    """Blueprint ids for a view's walkers (plan_walkers' dicts, grouped by "unit"), by looks.dress_view (no outfit
+    twice in the view while the place's pool has another, colours and bodies spread, warmth by the season) with the
+    view's bike riders (BIKE_RIDERS) already in it. Returns ([bp id or None per walker], the view's InView)."""
+    from . import walkerlooks as WL
+    view = WL.InView()
+    for b in bike_ids:
+        rid = BIKE_RIDERS.get(b)
+        e = next((x for x in looks.entries if x["id"] == rid), None) if rid else None
+        if e is not None and getattr(looks, "version", "1.0") == "1.0":
+            view.add(e)
+    order, units = [], {}
+    for i, w in enumerate(walkers):
+        if w["unit"] not in units:
+            units[w["unit"]] = []
+            order.append(w["unit"])
+        units[w["unit"]].append(i)
+    ids = looks.dress_view([[(walkers[i]["x"], walkers[i]["y"]) for i in units[u]] for u in order], rng,
+                           WL.season(local_time, lat), view)
+    out = [None] * len(walkers)
+    for u, got in zip(order, ids):
+        for i, b in zip(units[u], got):
+            out[i] = b
+    return out, view
+
+
+def hotspots(mdir, net, log=print):
+    """[(x, y)] CARLA x, y of the places people gather at on a map: building entrances (real/landuse.json, OSM),
+    crosswalks (stoplines.crossings: map.xodr's, else OSM's; their centres) and bus / tram stops (osm_scenery)."""
+    import json
+    from pathlib import Path
+    mdir = Path(mdir)
+    out = []
+    to_xy = net.convertLonLat2XY
+    try:
+        lu = mdir / "real" / "landuse.json"
+        pts = json.loads(lu.read_text()).get("entrances", []) if lu.exists() else []
+        from . import crowdpeds
+        pts = list(pts) + [s[:2] for s in crowdpeds.transit_stops(mdir / "real")]
+        for lat, lon in pts:
+            x, y = to_xy(float(lon), float(lat))
+            out.append((x, -y))
+    except Exception as err:  # noqa: BLE001 - no doors or stops: clusters by attraction alone
+        log(f"people: no doors or stops ({type(err).__name__}: {err})")
+    try:
+        if (mdir / "map.xodr").exists() or (mdir / "crossings.json").exists():
+            from . import stoplines
+            for poly in stoplines.crossings(mdir, log=lambda m: None):
+                if poly:
+                    out.append((sum(p[0] for p in poly) / len(poly), -sum(p[1] for p in poly) / len(poly)))
+    except Exception as err:  # noqa: BLE001
+        log(f"people: no crosswalks ({type(err).__name__}: {err})")
     return out
 
 
@@ -389,8 +613,10 @@ def sites_for_map(tc, mdir, net, log=print):
         att = crowdpeds.attraction(segs, [(*to_xy(lon, lat), w) for lat, lon, w, _ in pois],
                                    [(*to_xy(c["lon"], c["lat"]), c["count"]) for c in counts])
         walk = walker_sites(segs, att)
+        hot = hotspots(mdir, net, log)
+        walk["hot"] = hot_weights(walk["xy"], hot)
         log(f"people: {len(walk['xy'])} kerb samples on {len(segs)} streets, {len(pois)} places, "
-            f"{len(counts)} count sites")
+            f"{len(counts)} count sites, {len(hot)} doors, crosswalks and stops")
     except Exception as err:  # noqa: BLE001 - no kerbs: no walkers
         log(f"people: no kerbs ({type(err).__name__}: {err}); no walkers")
     try:
@@ -438,7 +664,7 @@ class StillPeople:
     (realism_check's clean-up destroys them on the way out)."""
 
     def __init__(self, client, world, tc, mdir, net, bbox, seed=1, scale=1.0, log=print, sites=None, rates=None,
-                 bike_scale=1.0):
+                 bike_scale=1.0, calibration="auto", sight="auto", clustered=True):
         import carla
         self.client, self.world, self.carla, self.log = client, world, carla, log
         self.tc, self.seed, self.scale = dict(tc, map=dict(tc.get("map") or {}, bbox=bbox)), seed, float(scale)
@@ -447,6 +673,12 @@ class StillPeople:
         self.lib = world.get_blueprint_library()
         self.walk, self.bikes = sites if sites is not None else sites_for_map(self.tc, mdir, net, log)
         self.rates = rates if rates is not None else Rates(self.tc, mdir, bbox, log)
+        from . import peoplecal
+        # calibration: "auto" data/people_calibration.json, a path, or None / "off" (the model's rates as they are)
+        self.cal = (peoplecal.load() if calibration == "auto" else None if calibration in (None, "off", False)
+                    else peoplecal.load(calibration))
+        self.sight = sight_for_map(mdir, log) if sight == "auto" else sight
+        self.clustered = bool(clustered)
         from . import walkerlooks
         self.looks = walkerlooks
         try:
@@ -457,8 +689,12 @@ class StillPeople:
         self.bike_bps = bike_blueprints(self.lib, self.tc)
         self.loaded = {"walkers": [], "bikes": []}
         self.last = {}
+        fit = (self.cal or {}).get("fitted") or {}
         log(f"people: {len(self.walker_bps)} walker and {len(self.bike_bps)} bike blueprints, scale {self.scale}"
-            + (f", cyclists x{self.bike_scale}" if self.bike_scale != 1.0 else ""))
+            + (f", cyclists x{self.bike_scale}" if self.bike_scale != 1.0 else "")
+            + (f"; calibrated on {fit.get('views')} views of {', '.join(fit.get('rounds') or [])}" if self.cal else
+               "; not calibrated")
+            + (f"; {len(self.sight['e'])} building walls block the view" if self.sight else "; no building walls"))
 
     def _ground(self, x, y):
         from .geo import level_ground
@@ -473,36 +709,60 @@ class StillPeople:
         self.clear()
         try:
             p = plan_view(self.walk, self.bikes, self.rates, vid, (cam.x, cam.y), yaw, hfov, local_time, lat, lon,
-                          motors, self.seed, self.scale, self.bike_scale)
+                          motors, self.seed, self.scale, self.bike_scale, self.sight, self.cal, self.clustered)
+            p["bike_bps"] = pick_bikes(len(p["bikes"]), [b.id for b, _ in self.bike_bps],
+                                       random.Random(f"{self.seed}:{vid}:bikes"))
         except Exception as err:  # noqa: BLE001 - the view without people
             self.log(f"{vid}: no people ({type(err).__name__}: {err})")
             return 0, 0
         self.last = p
         try:
-            self._spawn_walkers(vid, p["walkers"])
+            self._spawn_walkers(vid, p["walkers"], p["bike_bps"], local_time, lat)
         except Exception as err:  # noqa: BLE001
             self.log(f"{vid}: walkers left out ({type(err).__name__}: {err})")
         try:
-            self._spawn_bikes(vid, p["bikes"])
+            self._spawn_bikes(vid, p["bikes"], p["bike_bps"])
         except Exception as err:  # noqa: BLE001
             self.log(f"{vid}: cyclists left out ({type(err).__name__}: {err})")
         return len(self.loaded["walkers"]), len(self.loaded["bikes"])
 
-    def _spawn_walkers(self, vid, plan):
+    def _blueprints(self, vid, plan, bike_ids, local_time="", lat=None):
+        """A walker blueprint per walker of the plan: the trial's looks dressed for the view (dress), else the
+        allowed walkers, none twice while one is left."""
+        rng = random.Random(f"{self.seed}:{vid}:walker-looks")
+        lk = self.looks.for_library(self.lib)
+        if lk is not None:
+            ids, view = dress(plan, bike_ids, lk, rng, local_time, lat)
+            self.last["outfit_repeats"] = view.repeats()
+            out = []
+            for bid in ids:
+                try:
+                    out.append(self.lib.find(bid) if bid else None)
+                except (RuntimeError, IndexError):
+                    out.append(None)
+            return [b if b is not None else self.looks.choose_blueprint(self.lib, rng, self.walker_bps) for b in out]
+        out, pool = [], []
+        for _ in plan:
+            if not pool:
+                pool = list(self.walker_bps)
+            out.append(pool.pop(rng.randrange(len(pool))))
+        self.last["outfit_repeats"] = max(0, len(plan) - len(self.walker_bps))
+        return out
+
+    def _spawn_walkers(self, vid, plan, bike_ids=(), local_time="", lat=None):
         carla = self.carla
         if not plan or not self.walker_bps:
             return
-        rng = random.Random(f"{self.seed}:{vid}:walker-looks")
+        bps = self._blueprints(vid, plan, bike_ids, local_time, lat)
         cmds, moves = [], []
         zs = {}
-        for w in plan:
+        for w, bp in zip(plan, bps):
             key = w["unit"]
             if key not in zs:          # one ground height per group (they stand within 2 m)
                 zs[key] = self._ground(w["x"], w["y"])
             z = zs[key]
             if z is None:
                 continue
-            bp = self.looks.choose_blueprint(self.lib, rng, self.walker_bps)
             if bp.has_attribute("role_name"):
                 bp.set_attribute("role_name", "still")
             tf = carla.Transform(carla.Location(x=w["x"], y=w["y"], z=z + 1.0), carla.Rotation(yaw=w["yaw"]))
@@ -523,17 +783,19 @@ class StillPeople:
         if ctl:
             self.client.apply_batch_sync(ctl, False)
 
-    def _spawn_bikes(self, vid, plan):
+    def _spawn_bikes(self, vid, plan, bike_ids=None):
         carla = self.carla
         if not plan or not self.bike_bps:
             return
-        rng = random.Random(f"{self.seed}:{vid}:bikes")
+        rng = random.Random(f"{self.seed}:{vid}:bike-colours")
+        by_id = {b.id: b for b, _ in self.bike_bps}
+        ids = list(bike_ids) if bike_ids else pick_bikes(len(plan), list(by_id), rng)
         cmds = []
-        for b in plan:
+        for b, bid in zip(plan, ids):
             z = self._ground(b["x"], b["y"])
             if z is None:
                 continue
-            bp = rng.choices([x for x, _ in self.bike_bps], [w for _, w in self.bike_bps])[0]
+            bp = by_id.get(bid) or self.bike_bps[0][0]
             if bp.has_attribute("color"):
                 vals = bp.get_attribute("color").recommended_values
                 if vals:

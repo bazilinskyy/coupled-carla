@@ -457,20 +457,22 @@ def _set_dir(args, rnd, name):
     return d / args.set if getattr(args, "set", None) else d
 
 
-PEOPLE_FLAGS = ("--people", "--no-people")
+PEOPLE_FLAGS = ("--people", "--no-people", "--people-rows")
+PEOPLE_VALUED = ("--people-scale", "--bike-scale", "--people-calibration", "--walker-hold")
 
 
 def street_only(extra):
-    """The render options without the people's (--people, --no-people, --people-scale X, --bike-scale X): the
-    top-down tiles stay without pedestrians and cyclists, whatever the street views get."""
+    """The render options without the people's (--people, --no-people, --people-rows, --people-scale X,
+    --bike-scale X, --people-calibration X): the top-down tiles stay without pedestrians and cyclists, whatever the
+    street views get."""
     out, skip = [], False
     for a in extra:
         if skip:
             skip = False
             continue
-        if a in PEOPLE_FLAGS or a.startswith(("--people-scale=", "--bike-scale=")):
+        if a in PEOPLE_FLAGS or a.startswith(tuple(f"{v}=" for v in PEOPLE_VALUED)):
             continue
-        if a in ("--people-scale", "--bike-scale"):
+        if a in PEOPLE_VALUED:
             skip = True
             continue
         out.append(a)

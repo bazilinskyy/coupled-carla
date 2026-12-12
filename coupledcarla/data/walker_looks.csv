@@ -13,102 +13,106 @@
 # crowd_weight: relative chance among walkers of the same group (uniforms are rare in a crowd).
 # carla = cc: walkers imported by coupled-carla (tools/fetch_walker_assets.py, blender_reskin_walker.py,
 #   import_walkers.py; ids 0100-0111 on a server that has them; tagged from Blender renders of the re-skinned meshes).
-carla,blueprint,carla_age,carla_gender,wheelchair,mesh,group,also_reads_as,skin_tone,age_group,presentation,clothing,special,crowd_weight,note
-1.0,walker.pedestrian.0015,adult,female,true,AfroF01,black,latin_american;mixed_unclear,4,adult,female,casual,,1,quilted jacket and jeans
-1.0,walker.pedestrian.0016,adult,female,true,AfroF01,black,latin_american;mixed_unclear,4,adult,female,casual,,1,
-1.0,walker.pedestrian.0017,adult,female,false,AfroF02,black,,5,adult,female,casual,,1,track jacket
-1.0,walker.pedestrian.0018,adult,female,false,AfroF02,black,,5,adult,female,casual,,1,
-1.0,walker.pedestrian.0019,adult,female,false,AfroF02,black,,5,adult,female,workwear,,1,utility suit
-1.0,walker.pedestrian.0020,adult,female,false,AfroF02,black,,5,adult,female,uniform,police,0.1,police officer
-1.0,walker.pedestrian.0021,adult,female,false,AfroF02,black,,5,adult,female,casual,,1,
-1.0,walker.pedestrian.0022,adult,female,false,AfroF03,black,,5,adult,female,casual,,1,
-1.0,walker.pedestrian.0023,adult,female,false,AfroF03,black,,5,adult,female,casual,,1,
-1.0,walker.pedestrian.0024,adult,female,false,AfroF03,black,,5,adult,female,casual,,1,
-1.0,walker.pedestrian.0025,adult,male,true,AfroM01,black,,4,adult,male,casual,,1,
-1.0,walker.pedestrian.0026,adult,male,true,AfroM01,black,,4,adult,male,casual,,1,puffer jacket
-1.0,walker.pedestrian.0027,adult,male,false,AfroM02,black,,5,older_adult,male,business,,1,waistcoat and tie; grey hair
-1.0,walker.pedestrian.0028,adult,male,true,AmerM01,latin_american,mixed_unclear;mena,3,adult,male,casual,,1,
-1.0,walker.pedestrian.0029,adult,male,true,AmerM01,latin_american,mixed_unclear;mena,3,adult,male,casual,,1,
-1.0,walker.pedestrian.0030,adult,male,false,AmerM01,latin_american,mixed_unclear;mena,3,adult,male,casual,,1,
-1.0,walker.pedestrian.0031,adult,male,false,AmerM01,latin_american,mixed_unclear;mena,3,adult,male,uniform,police,0.1,police officer
-1.0,walker.pedestrian.0032,adult,female,false,AsiaF01,east_asian,latin_american,2,adult,female,casual,,1,
-1.0,walker.pedestrian.0033,adult,female,false,AsiaF01,east_asian,latin_american,2,adult,female,casual,,1,
-1.0,walker.pedestrian.0034,adult,male,false,AsiaM01,south_asian,mena;latin_american,3,adult,male,casual,,1,
-1.0,walker.pedestrian.0035,adult,male,false,AsiaM01,south_asian,mena;latin_american,3,adult,male,casual,,1,
-1.0,walker.pedestrian.0036,adult,male,false,AsiaM02,east_asian,,2,adult,male,casual,,1,
-1.0,walker.pedestrian.0037,adult,male,false,AsiaM02,east_asian,,2,adult,male,casual,,1,
-1.0,walker.pedestrian.0038,adult,male,false,AsiaM02,east_asian,,2,adult,male,casual,,1,
-1.0,walker.pedestrian.0039,adult,female,false,EuroF01,white,,1,adult,female,casual,,1,knitted dress
-1.0,walker.pedestrian.0040,adult,female,false,EuroF01,white,,1,adult,female,casual,,1,
-1.0,walker.pedestrian.0041,adult,female,false,EuroF01,white,,1,adult,female,casual,,1,
-1.0,walker.pedestrian.0042,adult,female,false,EuroF02,white,mena,1,adult,female,casual,,1,
-1.0,walker.pedestrian.0043,adult,female,false,EuroF02,white,mena,1,adult,female,casual,,1,
-1.0,walker.pedestrian.0045,adult,male,false,EuroM01,white,,1,older_adult,male,casual,,1,bald; lined face
-1.0,walker.pedestrian.0046,adult,male,false,EuroM01,white,,1,older_adult,male,casual,,1,
-1.0,walker.pedestrian.0047,adult,male,false,EuroM02,white,,1,adult,male,casual,,1,hoodie
-1.0,walker.pedestrian.0048,adult,male,false,EuroM02,white,,1,adult,male,casual,,1,
-1.0,walker.pedestrian.0049,child,female,false,EuroG02,white,,1,child,female,casual,,1,
-1.0,walker.pedestrian.0050,child,male,false,EuroB02,mixed_unclear,latin_american;white;mena;south_asian,3,child,male,casual,,1,
-1.0,walker.pedestrian.0051,child,female,false,AfroG01,black,mixed_unclear,4,child,female,casual,,1,
-1.0,walker.pedestrian.0052,child,male,false,AfroB01,black,mixed_unclear,4,child,male,casual,,1,
-0.9.16,walker.pedestrian.0001,adult,,,Gen1F,white,,1,adult,female,casual,,1,first-generation female
-0.9.16,walker.pedestrian.0002,adult,,,Gen1M,white,,1,adult,male,casual,,1,first-generation male
-0.9.16,walker.pedestrian.0003,adult,,,Gen1M,white,,1,adult,male,casual,,1,
-0.9.16,walker.pedestrian.0004,adult,,,Gen1M,white,,1,adult,male,casual,,1,
-0.9.16,walker.pedestrian.0005,adult,,,Gen1F,white,,1,adult,female,casual,,1,
-0.9.16,walker.pedestrian.0006,adult,,,Gen1F,white,,1,adult,female,casual,,1,
-0.9.16,walker.pedestrian.0007,adult,,,Gen1F,white,,1,adult,female,casual,,1,
-0.9.16,walker.pedestrian.0008,adult,,,Gen1F,white,,1,adult,female,casual,,1,
-0.9.16,walker.pedestrian.0009,child,,,Gen1G,white,,1,child,female,casual,,1,
-0.9.16,walker.pedestrian.0010,child,,,Gen1G,white,,1,child,female,casual,,1,
-0.9.16,walker.pedestrian.0011,child,,,Gen1G,white,,1,child,female,casual,,1,
-0.9.16,walker.pedestrian.0012,child,,,Gen1B,white,,1,child,male,casual,,1,dungarees
-0.9.16,walker.pedestrian.0013,child,,,Gen1B,white,,1,child,male,casual,,1,
-0.9.16,walker.pedestrian.0014,child,,,Gen1B,white,,1,child,male,casual,,1,
-0.9.16,walker.pedestrian.0015,adult,,,AfroF01,black,latin_american;mixed_unclear,4,adult,female,casual,,1,= 1.0 0015
-0.9.16,walker.pedestrian.0016,adult,,,EuroM01,white,,1,older_adult,male,casual,,1,= 1.0 0045
-0.9.16,walker.pedestrian.0017,adult,,,EuroM01,white,,1,older_adult,male,casual,,1,= 1.0 0046
-0.9.16,walker.pedestrian.0018,adult,,,AfroM01,black,,4,adult,male,casual,,1,= 1.0 0025
-0.9.16,walker.pedestrian.0019,adult,,,AfroF01,black,latin_american;mixed_unclear,4,adult,female,casual,,1,= 1.0 0016
-0.9.16,walker.pedestrian.0020,adult,,,EuroF02,white,mena,1,adult,female,casual,,1,= 1.0 0042
-0.9.16,walker.pedestrian.0021,adult,,,EuroF02,white,mena,1,adult,female,casual,,1,= 1.0 0043
-0.9.16,walker.pedestrian.0022,adult,,,AsiaF01,east_asian,latin_american,2,adult,female,casual,,1,= 1.0 0032
-0.9.16,walker.pedestrian.0023,adult,,,AsiaF01,east_asian,latin_american,2,adult,female,casual,,1,= 1.0 0033
-0.9.16,walker.pedestrian.0024,adult,,,AsiaM01,south_asian,mena;latin_american,3,adult,male,casual,,1,= 1.0 0034
-0.9.16,walker.pedestrian.0025,adult,,,AsiaM01,south_asian,mena;latin_american,3,adult,male,casual,,1,= 1.0 0035
-0.9.16,walker.pedestrian.0026,adult,,,AfroM01,black,,4,adult,male,casual,,1,= 1.0 0026
-0.9.16,walker.pedestrian.0027,adult,,,AmerM01,latin_american,mixed_unclear;mena,3,adult,male,casual,,1,= 1.0 0028
-0.9.16,walker.pedestrian.0028,adult,,,AmerM01,latin_american,mixed_unclear;mena,3,adult,male,casual,,1,= 1.0 0029
-0.9.16,walker.pedestrian.0029,adult,,,AmerM01,latin_american,mixed_unclear;mena,3,adult,male,casual,,1,= 1.0 0030
-0.9.16,walker.pedestrian.0030,adult,,,AmerM01,latin_american,mixed_unclear;mena,3,adult,male,uniform,police,0.1,= 1.0 0031 (police)
-0.9.16,walker.pedestrian.0031,adult,,,AfroF02,black,,5,adult,female,casual,,1,= 1.0 0021
-0.9.16,walker.pedestrian.0032,adult,,,AfroF02,black,,5,adult,female,uniform,police,0.1,= 1.0 0020 (police)
-0.9.16,walker.pedestrian.0033,adult,,,AfroF02,black,,5,adult,female,casual,,1,= 1.0 0018
-0.9.16,walker.pedestrian.0034,adult,,,EuroM02,white,,1,adult,male,casual,,1,= 1.0 0047
-0.9.16,walker.pedestrian.0035,adult,,,EuroF01,white,,1,adult,female,casual,,1,= 1.0 0039
-0.9.16,walker.pedestrian.0036,adult,,,EuroF01,white,,1,adult,female,casual,,1,= 1.0 0041
-0.9.16,walker.pedestrian.0037,adult,,,EuroF01,white,,1,adult,female,casual,,1,= 1.0 0040
-0.9.16,walker.pedestrian.0038,adult,,,EuroM02,white,,1,adult,male,casual,,1,= 1.0 0048
-0.9.16,walker.pedestrian.0039,adult,,,AfroM02,black,,5,older_adult,male,business,,1,= 1.0 0027
-0.9.16,walker.pedestrian.0040,adult,,,AfroF02,black,,5,adult,female,workwear,,1,= 1.0 0019
-0.9.16,walker.pedestrian.0041,adult,,,AfroF02,black,,5,adult,female,casual,,1,= 1.0 0017
-0.9.16,walker.pedestrian.0042,adult,,,AfroF03,black,,5,adult,female,casual,,1,= 1.0 0022
-0.9.16,walker.pedestrian.0043,adult,,,AfroF03,black,,5,adult,female,casual,,1,= 1.0 0023
-0.9.16,walker.pedestrian.0044,adult,,,AfroF03,black,,5,adult,female,casual,,1,= 1.0 0024
-0.9.16,walker.pedestrian.0045,adult,,,AsiaM02,east_asian,,2,adult,male,casual,,1,= 1.0 0038
-0.9.16,walker.pedestrian.0046,adult,,,AsiaM02,east_asian,,2,adult,male,casual,,1,= 1.0 0036
-0.9.16,walker.pedestrian.0047,adult,,,AsiaM02,east_asian,,2,adult,male,casual,,1,= 1.0 0037
-0.9.16,walker.pedestrian.0048,child,,,EuroG02,white,,1,child,female,casual,,1,= 1.0 0049
-0.9.16,walker.pedestrian.0049,child,,,EuroB02,mixed_unclear,latin_american;white;mena;south_asian,3,child,male,casual,,1,= 1.0 0050
-cc,walker.pedestrian.0100,adult,female,false,RB_Female_Adult_03,east_asian,latin_american,2,adult,female,casual,,1,Rocketbox Female_Adult_03 (MIT) re-skinned to CARLA GEN3; tools/import_walkers.py
-cc,walker.pedestrian.0101,adult,male,false,AsiaM03,south_asian,mena;latin_american;mixed_unclear,3,adult,male,workwear,,0.3,CARLA's unused SK_AsiaM03_G3 mesh registered (GEN3); hi-vis safety vest; bald, medium-brown skin; tagged from its first render (win5090 still 2026-11-29)
-cc,walker.pedestrian.0102,adult,male,false,RB_Male_Adult_09,east_asian,,2,adult,male,casual,,1,Rocketbox Male_Adult_09; ponytail
-cc,walker.pedestrian.0103,adult,male,false,RB_Male_Adult_10,east_asian,latin_american;mixed_unclear,2,adult,male,casual,,1,Rocketbox Male_Adult_10; track jacket
-cc,walker.pedestrian.0104,adult,male,false,RB_Business_Male_02,east_asian,,2,adult,male,business,,1,Rocketbox Business_Male_02; suit
-cc,walker.pedestrian.0105,adult,female,false,RB_Female_Adult_06,mena,south_asian,2,adult,female,casual,,1,Rocketbox Female_Adult_06; headscarf
-cc,walker.pedestrian.0106,adult,female,false,RB_Female_Adult_10,mena,south_asian,3,adult,female,casual,,1,Rocketbox Female_Adult_10; abaya
-cc,walker.pedestrian.0107,child,female,false,RB_Female_Child_02,mena,south_asian,2,child,female,casual,,1,Rocketbox Female_Child_02; headscarf
-cc,walker.pedestrian.0108,adult,male,false,RB_Male_Adult_15,mena,south_asian,3,adult,male,casual,,1,Rocketbox Male_Adult_15; thobe and cap
-cc,walker.pedestrian.0109,adult,male,false,RB_Male_Adult_19,mena,,3,adult,male,casual,,0.5,Rocketbox Male_Adult_19; thobe and keffiyeh (Gulf dress: rarer in a crowd)
-cc,walker.pedestrian.0110,adult,male,false,RB_Male_Adult_17,south_asian,mena;latin_american,3,adult,male,casual,,1,Rocketbox Male_Adult_17; hoodie and cap
-cc,walker.pedestrian.0111,adult,female,false,RB_Business_Female_01,south_asian,black;mixed_unclear;latin_american,3,adult,female,business,,1,Rocketbox Business_Female_01; suit
+# colour: the outfit's dominant colour from the street (coat or top: red, maroon, orange, yellow, green, blue, pink,
+#   brown, beige, grey, white, dark, multi), so one jacket does not fill a view; warmth: light (summer clothes: a blouse,
+#   shirt sleeves, shorts), mid, warm (padded or knitted winter wear), weighed by the season of the view. Tagged
+#   2026-12-11 (crowd76) from the same 1.0 stills; cc rows from their notes and first render; blank: unknown.
+carla,blueprint,carla_age,carla_gender,wheelchair,mesh,group,also_reads_as,skin_tone,age_group,presentation,clothing,special,crowd_weight,colour,warmth,note
+1.0,walker.pedestrian.0015,adult,female,true,AfroF01,black,latin_american;mixed_unclear,4,adult,female,casual,,1,brown,mid,quilted jacket and jeans
+1.0,walker.pedestrian.0016,adult,female,true,AfroF01,black,latin_american;mixed_unclear,4,adult,female,casual,,1,brown,mid,
+1.0,walker.pedestrian.0017,adult,female,false,AfroF02,black,,5,adult,female,casual,,1,blue,mid,track jacket
+1.0,walker.pedestrian.0018,adult,female,false,AfroF02,black,,5,adult,female,casual,,1,dark,mid,
+1.0,walker.pedestrian.0019,adult,female,false,AfroF02,black,,5,adult,female,workwear,,1,beige,mid,utility suit
+1.0,walker.pedestrian.0020,adult,female,false,AfroF02,black,,5,adult,female,uniform,police,0.1,dark,mid,police officer
+1.0,walker.pedestrian.0021,adult,female,false,AfroF02,black,,5,adult,female,casual,,1,maroon,mid,
+1.0,walker.pedestrian.0022,adult,female,false,AfroF03,black,,5,adult,female,casual,,1,yellow,light,
+1.0,walker.pedestrian.0023,adult,female,false,AfroF03,black,,5,adult,female,casual,,1,white,light,
+1.0,walker.pedestrian.0024,adult,female,false,AfroF03,black,,5,adult,female,casual,,1,white,light,
+1.0,walker.pedestrian.0025,adult,male,true,AfroM01,black,,4,adult,male,casual,,1,blue,mid,
+1.0,walker.pedestrian.0026,adult,male,true,AfroM01,black,,4,adult,male,casual,,1,yellow,warm,puffer jacket
+1.0,walker.pedestrian.0027,adult,male,false,AfroM02,black,,5,older_adult,male,business,,1,grey,light,waistcoat and tie; grey hair
+1.0,walker.pedestrian.0028,adult,male,true,AmerM01,latin_american,mixed_unclear;mena,3,adult,male,casual,,1,dark,mid,
+1.0,walker.pedestrian.0029,adult,male,true,AmerM01,latin_american,mixed_unclear;mena,3,adult,male,casual,,1,grey,mid,
+1.0,walker.pedestrian.0030,adult,male,false,AmerM01,latin_american,mixed_unclear;mena,3,adult,male,casual,,1,blue,mid,
+1.0,walker.pedestrian.0031,adult,male,false,AmerM01,latin_american,mixed_unclear;mena,3,adult,male,uniform,police,0.1,dark,mid,police officer
+1.0,walker.pedestrian.0032,adult,female,false,AsiaF01,east_asian,latin_american,2,adult,female,casual,,1,orange,mid,
+1.0,walker.pedestrian.0033,adult,female,false,AsiaF01,east_asian,latin_american,2,adult,female,casual,,1,green,mid,
+1.0,walker.pedestrian.0034,adult,male,false,AsiaM01,south_asian,mena;latin_american,3,adult,male,casual,,1,yellow,warm,
+1.0,walker.pedestrian.0035,adult,male,false,AsiaM01,south_asian,mena;latin_american,3,adult,male,casual,,1,brown,mid,
+1.0,walker.pedestrian.0036,adult,male,false,AsiaM02,east_asian,,2,adult,male,casual,,1,white,light,
+1.0,walker.pedestrian.0037,adult,male,false,AsiaM02,east_asian,,2,adult,male,casual,,1,white,light,
+1.0,walker.pedestrian.0038,adult,male,false,AsiaM02,east_asian,,2,adult,male,casual,,1,blue,light,
+1.0,walker.pedestrian.0039,adult,female,false,EuroF01,white,,1,adult,female,casual,,1,white,warm,knitted dress
+1.0,walker.pedestrian.0040,adult,female,false,EuroF01,white,,1,adult,female,casual,,1,grey,warm,
+1.0,walker.pedestrian.0041,adult,female,false,EuroF01,white,,1,adult,female,casual,,1,multi,mid,
+1.0,walker.pedestrian.0042,adult,female,false,EuroF02,white,mena,1,adult,female,casual,,1,brown,mid,
+1.0,walker.pedestrian.0043,adult,female,false,EuroF02,white,mena,1,adult,female,casual,,1,red,warm,
+1.0,walker.pedestrian.0045,adult,male,false,EuroM01,white,,1,older_adult,male,casual,,1,maroon,mid,bald; lined face
+1.0,walker.pedestrian.0046,adult,male,false,EuroM01,white,,1,older_adult,male,casual,,1,blue,mid,
+1.0,walker.pedestrian.0047,adult,male,false,EuroM02,white,,1,adult,male,casual,,1,maroon,mid,hoodie
+1.0,walker.pedestrian.0048,adult,male,false,EuroM02,white,,1,adult,male,casual,,1,red,mid,
+1.0,walker.pedestrian.0049,child,female,false,EuroG02,white,,1,child,female,casual,,1,yellow,light,
+1.0,walker.pedestrian.0050,child,male,false,EuroB02,mixed_unclear,latin_american;white;mena;south_asian,3,child,male,casual,,1,blue,mid,
+1.0,walker.pedestrian.0051,child,female,false,AfroG01,black,mixed_unclear,4,child,female,casual,,1,pink,light,
+1.0,walker.pedestrian.0052,child,male,false,AfroB01,black,mixed_unclear,4,child,male,casual,,1,blue,light,
+0.9.16,walker.pedestrian.0001,adult,,,Gen1F,white,,1,adult,female,casual,,1,,,first-generation female
+0.9.16,walker.pedestrian.0002,adult,,,Gen1M,white,,1,adult,male,casual,,1,,,first-generation male
+0.9.16,walker.pedestrian.0003,adult,,,Gen1M,white,,1,adult,male,casual,,1,,,
+0.9.16,walker.pedestrian.0004,adult,,,Gen1M,white,,1,adult,male,casual,,1,,,
+0.9.16,walker.pedestrian.0005,adult,,,Gen1F,white,,1,adult,female,casual,,1,,,
+0.9.16,walker.pedestrian.0006,adult,,,Gen1F,white,,1,adult,female,casual,,1,,,
+0.9.16,walker.pedestrian.0007,adult,,,Gen1F,white,,1,adult,female,casual,,1,,,
+0.9.16,walker.pedestrian.0008,adult,,,Gen1F,white,,1,adult,female,casual,,1,,,
+0.9.16,walker.pedestrian.0009,child,,,Gen1G,white,,1,child,female,casual,,1,,,
+0.9.16,walker.pedestrian.0010,child,,,Gen1G,white,,1,child,female,casual,,1,,,
+0.9.16,walker.pedestrian.0011,child,,,Gen1G,white,,1,child,female,casual,,1,,,
+0.9.16,walker.pedestrian.0012,child,,,Gen1B,white,,1,child,male,casual,,1,,,dungarees
+0.9.16,walker.pedestrian.0013,child,,,Gen1B,white,,1,child,male,casual,,1,,,
+0.9.16,walker.pedestrian.0014,child,,,Gen1B,white,,1,child,male,casual,,1,,,
+0.9.16,walker.pedestrian.0015,adult,,,AfroF01,black,latin_american;mixed_unclear,4,adult,female,casual,,1,,,= 1.0 0015
+0.9.16,walker.pedestrian.0016,adult,,,EuroM01,white,,1,older_adult,male,casual,,1,,,= 1.0 0045
+0.9.16,walker.pedestrian.0017,adult,,,EuroM01,white,,1,older_adult,male,casual,,1,,,= 1.0 0046
+0.9.16,walker.pedestrian.0018,adult,,,AfroM01,black,,4,adult,male,casual,,1,,,= 1.0 0025
+0.9.16,walker.pedestrian.0019,adult,,,AfroF01,black,latin_american;mixed_unclear,4,adult,female,casual,,1,,,= 1.0 0016
+0.9.16,walker.pedestrian.0020,adult,,,EuroF02,white,mena,1,adult,female,casual,,1,,,= 1.0 0042
+0.9.16,walker.pedestrian.0021,adult,,,EuroF02,white,mena,1,adult,female,casual,,1,,,= 1.0 0043
+0.9.16,walker.pedestrian.0022,adult,,,AsiaF01,east_asian,latin_american,2,adult,female,casual,,1,,,= 1.0 0032
+0.9.16,walker.pedestrian.0023,adult,,,AsiaF01,east_asian,latin_american,2,adult,female,casual,,1,,,= 1.0 0033
+0.9.16,walker.pedestrian.0024,adult,,,AsiaM01,south_asian,mena;latin_american,3,adult,male,casual,,1,,,= 1.0 0034
+0.9.16,walker.pedestrian.0025,adult,,,AsiaM01,south_asian,mena;latin_american,3,adult,male,casual,,1,,,= 1.0 0035
+0.9.16,walker.pedestrian.0026,adult,,,AfroM01,black,,4,adult,male,casual,,1,,,= 1.0 0026
+0.9.16,walker.pedestrian.0027,adult,,,AmerM01,latin_american,mixed_unclear;mena,3,adult,male,casual,,1,,,= 1.0 0028
+0.9.16,walker.pedestrian.0028,adult,,,AmerM01,latin_american,mixed_unclear;mena,3,adult,male,casual,,1,,,= 1.0 0029
+0.9.16,walker.pedestrian.0029,adult,,,AmerM01,latin_american,mixed_unclear;mena,3,adult,male,casual,,1,,,= 1.0 0030
+0.9.16,walker.pedestrian.0030,adult,,,AmerM01,latin_american,mixed_unclear;mena,3,adult,male,uniform,police,0.1,,,= 1.0 0031 (police)
+0.9.16,walker.pedestrian.0031,adult,,,AfroF02,black,,5,adult,female,casual,,1,,,= 1.0 0021
+0.9.16,walker.pedestrian.0032,adult,,,AfroF02,black,,5,adult,female,uniform,police,0.1,,,= 1.0 0020 (police)
+0.9.16,walker.pedestrian.0033,adult,,,AfroF02,black,,5,adult,female,casual,,1,,,= 1.0 0018
+0.9.16,walker.pedestrian.0034,adult,,,EuroM02,white,,1,adult,male,casual,,1,,,= 1.0 0047
+0.9.16,walker.pedestrian.0035,adult,,,EuroF01,white,,1,adult,female,casual,,1,,,= 1.0 0039
+0.9.16,walker.pedestrian.0036,adult,,,EuroF01,white,,1,adult,female,casual,,1,,,= 1.0 0041
+0.9.16,walker.pedestrian.0037,adult,,,EuroF01,white,,1,adult,female,casual,,1,,,= 1.0 0040
+0.9.16,walker.pedestrian.0038,adult,,,EuroM02,white,,1,adult,male,casual,,1,,,= 1.0 0048
+0.9.16,walker.pedestrian.0039,adult,,,AfroM02,black,,5,older_adult,male,business,,1,,,= 1.0 0027
+0.9.16,walker.pedestrian.0040,adult,,,AfroF02,black,,5,adult,female,workwear,,1,,,= 1.0 0019
+0.9.16,walker.pedestrian.0041,adult,,,AfroF02,black,,5,adult,female,casual,,1,,,= 1.0 0017
+0.9.16,walker.pedestrian.0042,adult,,,AfroF03,black,,5,adult,female,casual,,1,,,= 1.0 0022
+0.9.16,walker.pedestrian.0043,adult,,,AfroF03,black,,5,adult,female,casual,,1,,,= 1.0 0023
+0.9.16,walker.pedestrian.0044,adult,,,AfroF03,black,,5,adult,female,casual,,1,,,= 1.0 0024
+0.9.16,walker.pedestrian.0045,adult,,,AsiaM02,east_asian,,2,adult,male,casual,,1,,,= 1.0 0038
+0.9.16,walker.pedestrian.0046,adult,,,AsiaM02,east_asian,,2,adult,male,casual,,1,,,= 1.0 0036
+0.9.16,walker.pedestrian.0047,adult,,,AsiaM02,east_asian,,2,adult,male,casual,,1,,,= 1.0 0037
+0.9.16,walker.pedestrian.0048,child,,,EuroG02,white,,1,child,female,casual,,1,,,= 1.0 0049
+0.9.16,walker.pedestrian.0049,child,,,EuroB02,mixed_unclear,latin_american;white;mena;south_asian,3,child,male,casual,,1,,,= 1.0 0050
+cc,walker.pedestrian.0100,adult,female,false,RB_Female_Adult_03,east_asian,latin_american,2,adult,female,casual,,1,,,Rocketbox Female_Adult_03 (MIT) re-skinned to CARLA GEN3; tools/import_walkers.py
+cc,walker.pedestrian.0101,adult,male,false,AsiaM03,south_asian,mena;latin_american;mixed_unclear,3,adult,male,workwear,,0.3,orange,mid,"CARLA's unused SK_AsiaM03_G3 mesh registered (GEN3); hi-vis safety vest; bald, medium-brown skin; tagged from its first render (win5090 still 2026-11-29)"
+cc,walker.pedestrian.0102,adult,male,false,RB_Male_Adult_09,east_asian,,2,adult,male,casual,,1,,,Rocketbox Male_Adult_09; ponytail
+cc,walker.pedestrian.0103,adult,male,false,RB_Male_Adult_10,east_asian,latin_american;mixed_unclear,2,adult,male,casual,,1,,,Rocketbox Male_Adult_10; track jacket
+cc,walker.pedestrian.0104,adult,male,false,RB_Business_Male_02,east_asian,,2,adult,male,business,,1,dark,mid,Rocketbox Business_Male_02; suit
+cc,walker.pedestrian.0105,adult,female,false,RB_Female_Adult_06,mena,south_asian,2,adult,female,casual,,1,,,Rocketbox Female_Adult_06; headscarf
+cc,walker.pedestrian.0106,adult,female,false,RB_Female_Adult_10,mena,south_asian,3,adult,female,casual,,1,dark,mid,Rocketbox Female_Adult_10; abaya
+cc,walker.pedestrian.0107,child,female,false,RB_Female_Child_02,mena,south_asian,2,child,female,casual,,1,,,Rocketbox Female_Child_02; headscarf
+cc,walker.pedestrian.0108,adult,male,false,RB_Male_Adult_15,mena,south_asian,3,adult,male,casual,,1,white,light,Rocketbox Male_Adult_15; thobe and cap
+cc,walker.pedestrian.0109,adult,male,false,RB_Male_Adult_19,mena,,3,adult,male,casual,,0.5,white,light,Rocketbox Male_Adult_19; thobe and keffiyeh (Gulf dress: rarer in a crowd)
+cc,walker.pedestrian.0110,adult,male,false,RB_Male_Adult_17,south_asian,mena;latin_american,3,adult,male,casual,,1,,,Rocketbox Male_Adult_17; hoodie and cap
+cc,walker.pedestrian.0111,adult,female,false,RB_Business_Female_01,south_asian,black;mixed_unclear;latin_american,3,adult,female,business,,1,dark,mid,Rocketbox Business_Female_01; suit
