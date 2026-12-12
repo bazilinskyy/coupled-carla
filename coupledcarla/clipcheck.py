@@ -16,8 +16,10 @@ participant for station clips):
   swerve      a participant's car, or a vehicle in view, with lateral acceleration beyond human driving
               (LAT_ACC m/s^2, from positions over 0.2 s at speed; a vehicle in view blocks from TRAFFIC_LAT_ACC) or a
               heading jump (HEADING_JUMP deg in 0.1 s)
-  jump        an actor moving farther in one tick than its speed allows (JUMP_MARGIN m), or appearing / vanishing in
-              view closer than POP_M (a SUMO teleport, a level-of-detail spawn in plain sight)
+  jump        an actor moving farther in one tick than its speed allows (JUMP_MARGIN m), a vehicle (not a
+              participant) rising or sinking more than Z_JUMP_M in one tick beyond a MAX_GRADE slope at its speed (set
+              up and dropped onto its wheels when it got physics: it bounces), or appearing / vanishing in view closer
+              than POP_M (a SUMO teleport, a level-of-detail spawn in plain sight)
   teleport    SUMO teleported a vehicle ("waited too long", jam, wrong lane), from sumo.log
   sumo_collision  SUMO's own collision output
   jitter      the camera shakes: its pose minus a smooth fit over 7 frames (Savitzky-Golay, order 2) beyond
@@ -72,6 +74,9 @@ BUILDING_VIEW_M = 50.0  # a vehicle inside a building blocks a clip when in view
 HEADING_JUMP = 45.0     # deg within 0.1 s
 SWERVE_MIN_SPEED = 2.0  # m/s: slower than this, turning on the spot is normal
 JUMP_MARGIN = 0.3       # m beyond speed * dt in one tick
+Z_JUMP_M = 0.06         # m: a vehicle's height changing more than this in one tick beyond its speed x MAX_GRADE: set
+MAX_GRADE = 0.15        # up (or down) and dropped onto its wheels (2026-12-12, eindhoven_rush_hour: buses lifted
+#                         0.15 m when they got physics bounced on their suspension in view; 0.15 is a steep ramp)
 POP_M = 40.0            # appearing / vanishing closer than this in view (a car's length; longer vehicles from
 POP_REF_LEN = 4.5       # proportionally farther, as they look as big there: a minibus spawning 61 m from the camera
 #                         in main51's twin_shibuya_scramble was plain on screen and missed; up to VIEW_M)
@@ -716,7 +721,7 @@ def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=()
     for t in times:
         for aid, r in frames[t].items():
             series.setdefault(aid, []).append((t, r))
-    swerves, jumps, pops = [], [], []
+    swerves, jumps, pops, zjumps = [], [], [], []
     parts = {}
     for aid, s in series.items():
         r0 = s[0][1]
@@ -763,6 +768,10 @@ def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=()
             allowed = max(ra["speed"], rb["speed"]) * dt + JUMP_MARGIN
             if d > allowed:
                 jumps.append((tb, aid, (rb["x"], rb["y"], d, allowed - JUMP_MARGIN, r0["kind"], r0["type"])))
+            elif r0["type"].startswith("vehicle.") and not is_part:
+                dz, dxy = rb["z"] - ra["z"], max(d, max(ra["speed"], rb["speed"]) * dt)
+                if abs(dz) > Z_JUMP_M + MAX_GRADE * dxy:
+                    zjumps.append((tb, aid, (rb["x"], rb["y"], dz, r0["kind"], r0["type"])))
         # appearing / vanishing in view
         if r0["kind"] in ("participant",):
             continue
@@ -784,6 +793,10 @@ def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=()
         rep.add("swerve", t, t_e, what, visible=vis or is_part, blocking=(is_part or (vis and hard)))
     for t, t_e, aid, (x, y, d, sp, kind, typ) in _episodes(jumps, 0.3, lambda d: d[2]):
         rep.add("jump", t, t_e, f"{kind} {aid} ({typ}) moved {d:.2f} m in one tick (speed allows {sp:.2f} m)",
+                visible=visible(t, x, y))
+    for t, t_e, aid, (x, y, dz, kind, typ) in _episodes(zjumps, 0.3, lambda d: abs(d[2])):
+        rep.add("jump", t, t_e, f"{kind} {aid} ({typ}) {'rose' if dz > 0 else 'sank'} {abs(dz):.2f} m in one tick "
+                f"(set {'up and dropped onto' if dz > 0 else 'down onto'} its wheels: it bounces)",
                 visible=visible(t, x, y))
     for t, aid, (how, r, pop_m) in pops:
         rep.add("jump", t, t, f"{r['kind']} {aid} ({r['type']}) {how} {pop_m:.0f} m or closer to the camera",

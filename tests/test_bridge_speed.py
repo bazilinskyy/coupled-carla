@@ -418,6 +418,36 @@ def test_a_standing_followed_vehicle_is_placed_so_no_crowd_shoves_it(mods, monke
     assert placed == [6] and not lifts and 6 not in sim._physics
 
 
+def test_a_vehicle_placed_on_its_pose_gets_physics_without_a_drop(mods, monkeypatch):
+    # 2026-12-12, eindhoven_rush_hour: buses placed at the station's stops got physics as the filmed car came within
+    # the animate radius, were set 0.15 m up and dropped onto their suspension, in view, one after another
+    cs, c = mods.cs, mods.carla
+    cmd = c.command
+    monkeypatch.setattr(cmd, "SetSimulatePhysics", lambda i, on: ("physics", i, on), raising=False)
+    monkeypatch.setattr(cmd, "ApplyTargetVelocity", lambda i, v: ("velocity", i), raising=False)
+    lifts = []
+    monkeypatch.setattr(cs, "_lifted", lambda tf, dz=0.15: lifts.append(dz) or tf)
+    sim = object.__new__(cs.CarlaSimulation)
+    sim._pending, sim._physics, sim._teleports, sim._unstable, sim._glide = [], set(), {}, {}, {}
+    sim._still, sim._snapped_still, sim._lights, sim.snapshot, sim._shown = {}, set(), {}, None, {}
+    sim.road_z = lambda *a: None
+    tf = c.Transform(c.Location(1.0, 2.0, 0.0), c.Rotation(yaw=10.0))
+    for f in range(5):                                       # out of the animate radius: placed on its pose
+        sim.tick_frame = f
+        sim.place_vehicle(7, tf)
+    sim.tick_frame = 5
+    sim.follow_vehicle(7, tf, 4.0, 0.0, 12.0)                # comes within reach, moving: physics on, on the road
+    from coupledcarla.bridge import animate
+    assert 7 in sim._physics and lifts == [animate.SETTLE_LIFT_M]
+    sim.tick_frame = 6
+    sim.follow_vehicle(8, tf, 4.0, 0.0, 12.0)                # never shown on its pose (just spawned): the usual lift
+    assert lifts[-1] == animate.FIRST_LIFT_M
+    sim._physics.discard(7)                                  # placed long ago, not since: the usual lift too
+    sim.tick_frame = 6 + animate.SHOWN_TICKS + 1
+    sim.follow_vehicle(7, tf, 4.0, 0.0, 12.0)
+    assert lifts[-1] == animate.FIRST_LIFT_M
+
+
 def test_a_vehicle_removed_with_traci_counts_as_arrived(mods, monkeypatch):
     # 2026-12-05, twin_shibuya: traci.vehicle.remove never shows in SUMO's arrived list; the truck and the bus the SUMO
     # driver cleared off its insertion spot kept their CARLA actors, standing on the taxi for the whole trial
