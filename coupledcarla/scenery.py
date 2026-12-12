@@ -449,7 +449,7 @@ def _tree(cat, fam, height, key, crown=None):
         [m for m in trees["maple"] if m in cat]
     target = height or (7.0 + (_h(key, "h") % 70) / 10.0)       # 7 to 14 m
     lo, hi = TREE_SCALE
-    if not crown or not height:
+    if not crown or not height or not CROWN_WEIGHT:      # CROWN_WEIGHT 0: by height alone, as before
         mesh = min(meshes, key=lambda m: abs(math.log(cat.size(m)[2] / target)) + (_h(key, m) % 10) / 100.0)
         return mesh, max(lo, min(hi, target / cat.size(mesh)[2]))
     w = CROWN_WEIGHT
