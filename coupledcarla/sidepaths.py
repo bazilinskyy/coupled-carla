@@ -23,6 +23,9 @@ Before that, apply() joins the cycle paths at their junctions (join(), junction_
 OpenDRIVE connects driving lanes only, so a separate cycle path stopped at every junction and roads did not lead into
 the OSM cycle tracks (eindhoven_centre: the bike network grew from 661 to 1289 edges once joined).
 
+First of all, apply() lets bikes into the bus lanes OSM says they share (open_bus_lanes(): cycleway[:side]=
+share_busway, the French couloir bus-velo; the OpenDRIVE's restricted lanes lost that as well: Lyon's 79 bus lanes).
+
 Closing lanes never cuts a bike route: keep_routes() closes the matched edges one at a time, longest first, each only
 when every edge of the bike graph's largest strongly connected part stays in it (lane by lane), and apply() checks
 the patched net once more. Pure parts (match, plan from given ways) need no SUMO.
@@ -32,7 +35,7 @@ import math
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-VERSION = 4
+VERSION = 6
 SAMPLE_M = 5.0        # along each car edge
 MATCH_M = 7.0         # a lane's sample is on the way when the way's centre line is this near (half a wide road)
 MATCH_DEG = 30.0      # ... and runs this close to the lane's direction (either way)
@@ -74,15 +77,14 @@ def ways_from_osm(osm_path):
     return out
 
 
-def ways_from_overpass(map_dir, bbox, timeout=90):
-    """The same from Overpass, cached in real/osm_sidepaths.json (a twin's map folder has no map.osm)."""
-    path = Path(map_dir) / "real" / "osm_sidepaths.json"
+def _overpass(path, query, bbox, timeout=90):
+    """Ways [{"id", "tags", "geom": [[lat, lon]]}] of an Overpass query on the box, cached in `path`."""
     if path.exists():
         return json.loads(path.read_text())["ways"]
     import requests
     from .realworld import OVERPASS, UA
     s, w, n, e = bbox
-    q = QUERY.format(t=timeout, b=f"({s},{w},{n},{e})")
+    q = query.format(t=timeout, b=f"({s},{w},{n},{e})")
     data = None
     for url in OVERPASS:
         try:
@@ -94,12 +96,18 @@ def ways_from_overpass(map_dir, bbox, timeout=90):
             continue
     if data is None:
         raise RuntimeError("no Overpass server answered")
-    ways = [{"id": str(el["id"]), "bicycle": (el.get("tags") or {}).get("bicycle"),
-             "geom": [[g["lat"], g["lon"]] for g in el["geometry"]]}
+    ways = [{"id": str(el["id"]), "tags": el.get("tags") or {}, "geom": [[g["lat"], g["lon"]] for g in el["geometry"]]}
             for el in data.get("elements", []) if el.get("type") == "way" and len(el.get("geometry") or []) >= 2]
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"source": "OpenStreetMap via Overpass (ODbL)", "ways": ways}))
     return ways
+
+
+def ways_from_overpass(map_dir, bbox, timeout=90):
+    """The same from Overpass, cached in real/osm_sidepaths.json (a twin's map folder has no map.osm)."""
+    ways = _overpass(Path(map_dir) / "real" / "osm_sidepaths.json", QUERY, bbox, timeout)
+    return [{"id": w["id"], "bicycle": w.get("bicycle") or (w.get("tags") or {}).get("bicycle"), "geom": w["geom"]}
+            for w in ways]
 
 
 def ways_for(map_dir, bbox=None):
@@ -198,14 +206,32 @@ def plan_from_lines(edges, banned_lines, share=SHARE):
         mid = cars[len(cars) // 2]
         if matched_share(_shape(mid), grid) < share:
             continue
-        rows = []
-        for ln in cars:
-            i = int(ln.get("index", ln["id"].rsplit("_", 1)[-1]))
-            if ln.get("allow") and "all" not in ln["allow"].split():
-                rows.append((i, ("allow", " ".join(v for v in ln["allow"].split() if v != "bicycle"))))
-            else:
-                rows.append((i, ("disallow", " ".join((ln.get("disallow") or "").split() + ["bicycle"]))))
-        patch[eid] = rows
+        patch[eid] = _closed_to_bikes(cars)
+    return patch
+
+
+def _closed_to_bikes(cars):
+    """[(lane index, (attr, value))] closing these lanes to bikes, keeping every other class."""
+    rows = []
+    for ln in cars:
+        i = int(ln.get("index", ln["id"].rsplit("_", 1)[-1]))
+        if ln.get("allow") and "all" not in ln["allow"].split():
+            rows.append((i, ("allow", " ".join(v for v in ln["allow"].split() if v != "bicycle"))))
+        else:
+            rows.append((i, ("disallow", " ".join((ln.get("disallow") or "").split() + ["bicycle"]))))
+    return rows
+
+
+def plan_beside_bus_lanes(edges):
+    """{edge: rows}: the car lanes of each edge that also has a bus lane bikes share (bus and bike, no cars), closed
+    to bikes: they ride the bus lane, as on an edge with a bike lane. edges: read_car_edges()."""
+    patch = {}
+    for eid, e in edges.items():
+        if not any(_allows(ln, "bus") and _allows(ln, "bicycle") and not _allows(ln, "passenger") for ln in e["lanes"]):
+            continue
+        cars = [ln for ln in e["lanes"] if _allows(ln, "passenger") and _allows(ln, "bicycle")]
+        if cars:
+            patch[eid] = _closed_to_bikes(cars)
     return patch
 
 
@@ -387,6 +413,134 @@ def write_patch(patch, path):
     Path(path).write_text("\n".join(lines) + "\n")
 
 
+# --- bus lanes shared with bikes ------------------------------------------------------------------------------------
+BUS_QUERY = ('[out:json][timeout:{t}];(way["highway"]["cycleway"="share_busway"]{b};'
+             'way["highway"]["cycleway:right"="share_busway"]{b};way["highway"]["cycleway:left"="share_busway"]{b};'
+             'way["highway"]["cycleway:both"="share_busway"]{b};);out geom;')
+BUS_MATCH_M = 9.0     # a bus lane lies at the road's edge: farther from the way's centre line than a middle lane
+
+
+def bus_sides(tags):
+    """The sides of an OSM way whose bus lane bikes share (cycleway[:side]=share_busway): a set of "right", "left"."""
+    out = set()
+    for k, sides in (("cycleway", ("right", "left")), ("cycleway:both", ("right", "left")),
+                     ("cycleway:right", ("right",)), ("cycleway:left", ("left",))):
+        if tags.get(k) == "share_busway":
+            out.update(sides)
+    return out
+
+
+def bus_ways_from_osm(osm_path):
+    """[{"id", "sides", "oneway", "geom": [(lat, lon)]}] of the roads whose bus lanes bikes share, from OSM XML."""
+    nodes, out = {}, []
+    for _, el in ET.iterparse(str(osm_path)):
+        if el.tag == "node":
+            nodes[el.get("id")] = (float(el.get("lat")), float(el.get("lon")))
+            el.clear()
+        elif el.tag == "way":
+            tags = {t.get("k"): t.get("v") for t in el.findall("tag")}
+            sides = bus_sides(tags) if tags.get("highway") else set()
+            if sides:
+                geom = [nodes[n.get("ref")] for n in el.findall("nd") if n.get("ref") in nodes]
+                if len(geom) >= 2:
+                    out.append({"id": el.get("id"), "sides": sorted(sides), "oneway": tags.get("oneway") == "yes",
+                                "geom": geom})
+            el.clear()
+    return out
+
+
+def bus_ways_for(map_dir, bbox=None):
+    """The shared bus lanes' ways of a map folder: its map.osm, else Overpass (real/osm_busbike.json)."""
+    osm = Path(map_dir) / "map.osm"
+    if osm.exists() and osm.stat().st_size > 0:
+        return bus_ways_from_osm(osm)
+    if bbox is None:
+        bbox = json.loads((Path(map_dir) / "meta.json").read_text())["bbox"]
+    return [{"id": w["id"], "sides": sorted(bus_sides(w["tags"])), "oneway": w["tags"].get("oneway") == "yes",
+             "geom": w["geom"]} for w in _overpass(Path(map_dir) / "real" / "osm_busbike.json", BUS_QUERY, bbox)]
+
+
+def _directions(sides, oneway, lefthand=False):
+    """Which way a bus lane must run along its OSM way to be one of the shared sides: {"fwd", "bwd"}."""
+    near, far = ("left", "right") if lefthand else ("right", "left")
+    out = set()
+    if near in sides:
+        out.add("fwd")
+    if far in sides:
+        out.add("fwd" if oneway else "bwd")
+    return out
+
+
+def plan_bus_from_lines(lanes, ways_xy, match_m=BUS_MATCH_M, share=SHARE, lefthand=False):
+    """{edge: [(lane index, ("allow", ... bicycle))]}: the bus lanes (bus, no cars, no bikes) running along a way
+    whose bus lane on that side bikes share, for at least `share` of the lane. lanes: read_lanes()[0]; ways_xy:
+    [(sides, oneway, [(x, y)])]."""
+    fwd = {"fwd": [], "bwd": []}
+    for sides, oneway, pts in ways_xy:
+        for d in _directions(set(sides), oneway, lefthand):
+            fwd[d].append(pts)
+    grids = {d: _SegGrid(v) for d, v in fwd.items() if v}
+    patch = {}
+    for eid, ls in lanes.items():
+        for i, ln in ls.items():
+            if not (_allows(ln, "bus") and not _allows(ln, "passenger") and not _allows(ln, "bicycle")):
+                continue
+            pts = samples(_shape(ln))
+            hit = 0
+            for x, y, h in pts:
+                ok = False
+                for d, g in grids.items():
+                    for _, x0, y0, x1, y1 in g.near(x, y):
+                        if _seg_dist(x, y, x0, y0, x1, y1) > match_m:
+                            continue
+                        a = abs((h - math.degrees(math.atan2(y1 - y0, x1 - x0)) + 180.0) % 360.0 - 180.0)
+                        if (d == "fwd" and a <= MATCH_DEG) or (d == "bwd" and a >= 180.0 - MATCH_DEG):
+                            ok = True
+                            break
+                    if ok:
+                        break
+                hit += ok
+            if pts and hit / len(pts) >= share and ln.get("allow"):
+                patch.setdefault(eid, []).append((i, ("allow", ln["allow"] + " bicycle")))
+    return patch
+
+
+def _net_lefthand(net_path):
+    with open(net_path, encoding="utf-8", errors="replace") as f:
+        head = f.read(4000)
+    return 'lefthand="true"' in head
+
+
+def open_bus_lanes(out, netconvert, extra_args=(), log=print, bbox=None, ways=None):
+    """Lets bikes into map.net.xml's bus lanes where OSM says they share them (cycleway[:side]=share_busway: the
+    French 'couloir bus-velo', British bus lanes): the OpenDRIVE's restricted lanes lost it (Lyon: the net from OSM
+    let bikes into 79 of 79 bus lanes, the one from the OpenDRIVE into none, so SUMO's cyclists rode the car lane
+    beside the empty bus lane). Returns the number of lanes opened."""
+    import sumolib
+    out = Path(out)
+    net_path = out / "map.net.xml"
+    ways = bus_ways_for(out, bbox) if ways is None else ways
+    if not ways:
+        return 0
+    net = sumolib.net.readNet(str(net_path), withInternal=False, withPedestrianConnections=False)
+    xy = [(w["sides"], w["oneway"], [net.convertLonLat2XY(lon, lat) for lat, lon in w["geom"]]) for w in ways]
+    lanes, _, _ = read_lanes(net_path)
+    patch = plan_bus_from_lines(lanes, xy, lefthand=_net_lefthand(net_path))
+    if not patch:
+        return 0
+    edg = out / "busbike.edg.xml"
+    write_patch(patch, edg)
+    tmp = out / "map.net.busbike.xml"
+    netconvert("--sumo-net-file", str(net_path), "--edge-files", str(edg), "--offset.disable-normalization", "true",
+               *extra_args, "-o", str(tmp))
+    edg.unlink(missing_ok=True)
+    tmp.replace(net_path)
+    n = sum(len(v) for v in patch.values())
+    log(f"bus lanes: bikes let into {n} bus lanes on {len(patch)} edges where OSM says they share them "
+        f"(cycleway=share_busway, {len(ways)} ways)")
+    return n
+
+
 def join(out, netconvert, extra_args=(), log=print):
     """Adds junction_connections() to out/map.net.xml (in place), kept when the bike network does not shrink.
     Returns the number added."""
@@ -422,26 +576,39 @@ def apply(out, netconvert, extra_args=(), log=print, ways=None, bbox=None):
     the summary (written to the net stamp)."""
     out = Path(out)
     net_path = out / "map.net.xml"
+    try:
+        bus = open_bus_lanes(out, netconvert, extra_args, log, bbox)
+    except Exception as err:  # noqa: BLE001 - the bus lanes stay closed to bikes
+        log(f"bus lanes: not opened to bikes ({type(err).__name__}: {err})")
+        bus = 0
     joined = join(out, netconvert, extra_args, log)
     if ways is None:
         ways = ways_for(out, bbox)
-    if not ways:
-        log("side paths: no OSM road here asks cyclists to use a side path")
-        return {"version": VERSION, "connections_added": joined, "osm_ways": 0, "edges_closed": 0}
-    patch, summary = plan(net_path, ways)
-    summary["connections_added"] = joined
-    if not patch:
-        log(f"side paths: {len(ways)} OSM roads ask cyclists to use a side path; no car lane of the net matches")
+    if ways:
+        patch, summary = plan(net_path, ways)
+    else:
+        patch, summary = {}, {"version": VERSION, "osm_ways": 0, "edges_closed": 0}
+    beside = {e: rows for e, rows in plan_beside_bus_lanes(read_car_edges(net_path)).items() if e not in patch}
+    summary.update(connections_added=joined, bus_lanes_opened=bus)
+    if not patch and not beside:
+        log("side paths: " + (f"{len(ways)} OSM roads ask cyclists to use a side path; no car lane of the net matches"
+                              if ways else "no OSM road here asks cyclists to use a side path"))
         return summary
+    patch.update(beside)
     lanes, conns, _ = read_lanes(net_path)
     before = largest_scc(*graph_of(lanes, conns))
     lengths = {e: v["length"] for e, v in read_car_edges(net_path).items()}
     patch, kept_open = keep_routes(patch, lanes, conns, lengths)
+    kept_open = [e for e in kept_open if e not in beside]
     if kept_open:
         log(f"side paths: {len(kept_open)} edges kept open to bikes (closing them would cut a bike route: the cycle "
             f"path beside them does not go through in the net)")
+    beside_kept = [e for e in beside if e in patch]
+    patch = {e: v for e, v in patch.items() if e not in beside}
     summary.update(edges_closed=len(patch), lanes_closed=sum(len(v) for v in patch.values()), kept_open=len(kept_open),
-                   km_closed=round(sum(lengths.get(e, 0.0) for e in patch) / 1000.0, 2))
+                   km_closed=round(sum(lengths.get(e, 0.0) for e in patch) / 1000.0, 2),
+                   beside_bus_lanes_closed=len(beside_kept))
+    patch.update({e: beside[e] for e in beside_kept})
     if not patch:
         summary["kept"] = False
         return summary
@@ -459,7 +626,11 @@ def apply(out, netconvert, extra_args=(), log=print, ways=None, bbox=None):
         return summary
     tmp.replace(net_path)
     summary.update(kept=True, bike_routes_before=len(before), bike_routes_after=len(before & n_after))
-    log(f"side paths: {summary['lanes_closed']} car lanes on {summary['edges_closed']} edges "
-        f"({summary['km_closed']} km) closed to bikes where OSM asks cyclists to use the cycle path beside the road "
-        f"(bicycle=use_sidepath|no, {len(ways)} ways); every other bike edge still reachable")
+    if summary["edges_closed"]:
+        log(f"side paths: {summary['lanes_closed']} car lanes on {summary['edges_closed']} edges "
+            f"({summary['km_closed']} km) closed to bikes where OSM asks cyclists to use the cycle path beside the "
+            f"road (bicycle=use_sidepath|no, {len(ways)} ways); every other bike edge still reachable")
+    if beside_kept:
+        log(f"bus lanes: the car lanes beside the shared bus lane closed to bikes on {len(beside_kept)} edges "
+            f"({len(beside) - len(beside_kept)} kept open: the bus lane does not go through)")
     return summary

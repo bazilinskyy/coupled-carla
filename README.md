@@ -3643,6 +3643,12 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   through, the road stays open), checked once more on the patched net. Eindhoven centre: 235 car lanes on 146 edges
   (7.4 km: Fellenoord, John F. Kennedylaan, Boschdijk, Mathildelaan) closed, 24 edges kept open; the Eindhoven twin:
   bike network 568 -> 1,270 edges, 263 car lanes on 149 edges closed. A net built before is rebuilt once.
+  Bus lanes that OSM says bikes share (`cycleway[:side]=share_busway`, the French couloir bus-velo) are opened to
+  bikes first, matched by side and direction (the OpenDRIVE's restricted lanes had lost that: Lyon's net from OSM
+  let bikes into 79 bus lanes, the one from the OpenDRIVE into none, so SUMO's cyclists rode the car lane beside
+  the empty bus lane), then the car lanes beside such a bus lane are closed to bikes, with the same route check
+  (Lyon: 64 bus lanes opened, car lanes closed on 49 edges; bikes on car lanes near `lyon_night_rain` 65 % ->
+  3 % over five seeds, Münster 93 % -> 34 %, the rest on one-lane streets with no bike lane).
   `tools/traffic_mix_check.py` reports the share of bikes on car lanes near a clip (`bikes_on_car_lanes`).
 - **Speed limits and driving style** (`coupledcarla/urbanspeeds.py`, `coupledcarla/speeds.py`). Where OSM gives a
   road no `maxspeed`, netconvert would use its rural defaults (100 km/h on trunk, primary and secondary roads, 80 on
