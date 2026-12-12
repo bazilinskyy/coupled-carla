@@ -162,7 +162,7 @@ def test_buildings_without_open_towers(tmp_path):
 
 
 def test_cloudiness_from_the_sunlight_that_got_through():
-    """clouds "light": CARLA 1.0 dims its sun linearly with cloudiness, so cloudiness = 100 x (1 - beam share); an
+    """clouds "light": CARLA 1.0 dims its sun linearly with cloudiness, so cloudiness falls with the beam share; an
     Eindhoven June noon at 99 % ERA5 cover with 683 W/m2 direct sunlight is nearly clear (light77, 2026-12-12)."""
     assert rw.clear_sky_direct(0.0) == 0.0 and 700 < rw.clear_sky_direct(62.0) < 900
     sunny = {"cloud_cover": 99, "direct_radiation": 683}
@@ -174,6 +174,18 @@ def test_cloudiness_from_the_sunlight_that_got_through():
     assert rw.carla_weather_fields({"cloud_cover": 50}, 30.0, 0.0, clouds="light")["cloudiness"] == 30.0
     assert rw.carla_weather_fields({"cloud_cover": 50, "direct_radiation": 0}, 2.0, 0.0, clouds="light")[
         "cloudiness"] == 30.0
+
+
+def test_light_cloudiness_closes_the_deck_only_in_real_overcast():
+    """The overcast deck (cloudiness 80+) only below DECK_BEAM of the clear-sky beam: at 0.15, where photos are as
+    often blue as grey, the sky stays open; continuous and falling with the beam (light77b, 2026-12-12)."""
+    assert rw.light_cloudiness(0.0) == 100.0 and rw.light_cloudiness(1.0) == 0.0
+    assert rw.light_cloudiness(rw.DECK_BEAM) == 80.0 and rw.light_cloudiness(0.15) < 80.0
+    assert rw.light_cloudiness(0.05) == 90.0 and rw.light_cloudiness(-1) == 100.0 and rw.light_cloudiness(2) == 0.0
+    vals = [rw.light_cloudiness(b / 100) for b in range(101)]
+    assert all(a >= b for a, b in zip(vals, vals[1:]))
+    hazy = {"cloud_cover": 100, "direct_radiation": 0.15 * rw.clear_sky_direct(40.0)}
+    assert rw.carla_weather_fields(hazy, 40.0, 180.0, clouds="light")["cloudiness"] < 80.0
 
 
 def test_weather_record_takes_the_radiation_of_the_hour_holding_the_instant(tmp_path):
