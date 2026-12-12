@@ -148,8 +148,8 @@ def audit(mdir):
                 continue
             sub = (X[i0:i1, j0:j1] - x) ** 2 + (Y[i0:i1, j0:j1] - y) ** 2 <= r * r
             cov[i0:i1, j0:j1] |= sub
-        refn, covn = (ref & free).sum(), (cov & free).sum()
-        both = (ref & cov & free).sum()
+        refn, covn = int((ref & free).sum()), int((cov & free).sum())
+        both = int((ref & cov & free).sum())
         out["crown_cover"] = {"canopy_px": int(refn), "crown_px": int(covn),
                               "canopy_covered": round(both / refn, 3) if refn else None,
                               "crowns_over_canopy": round(both / covn, 3) if covn else None,
