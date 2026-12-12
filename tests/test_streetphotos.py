@@ -291,6 +291,34 @@ def test_differences_in_words():
     assert any("trees or greenery on the right" in t for _, t in SP.differences(render, trees, 90.0, R.GROUPS))
 
 
+def test_differences_say_where_the_road_comes_from():
+    """With CARLA's tags under the render, an excess of road on ground beside the lanes is not 'road too wide'."""
+    h, w = 90, 120
+    real, render = _scene(road=0.3), _scene(road=0.9)
+    tags = np.full((h, w), 11, np.uint8)                       # sky
+    tags[h // 2:] = 10                                         # the twin's ground slab ...
+    tags[int(h * (1 - 0.3 / 2)):] = 1                          # ... and lanes as wide as the photo's road
+    texts = [t for _, t in SP.differences(real, render, 90.0, R.GROUPS, render_tags=tags)]
+    assert any(t.startswith("open ground reads as road") for t in texts)
+    assert not any(t.startswith("road too wide") for t in texts)
+    tags[h // 2:][tags[h // 2:] == 10] = 2                     # CARLA sidewalks there instead
+    texts = [t for _, t in SP.differences(real, render, 90.0, R.GROUPS, render_tags=tags)]
+    assert any(t.startswith("pavement reads as road") for t in texts)
+    tags[h // 2:] = 1                                          # the lanes themselves are wider than the photo's road
+    texts = [t for _, t in SP.differences(real, render, 90.0, R.GROUPS, render_tags=tags)]
+    assert any(t.startswith("road too wide") and "lanes 100%" in t for t in texts)
+    # a missing pavement whose place the render fills with road-looking ground beside the lanes
+    real2 = _scene(road=0.3)
+    tags[h // 2:] = 10
+    tags[int(h * (1 - 0.3 / 2)):] = 1
+    texts = [t for _, t in SP.differences(real2, render, 90.0, R.GROUPS, render_tags=tags)]
+    assert any(t.startswith("pavement missing: the ground there reads as road") for t in texts)
+    m = SP.map_score([{"spot_score": 0.5, "differences": "; ".join(texts)}])
+    assert "open ground reads as road" in m["differences"]
+    assert SP.differences(real, render, 90.0, R.GROUPS, render_tags=tags[:10]) == \
+        SP.differences(real, render, 90.0, R.GROUPS)           # tags of another size: as without them
+
+
 def test_spot_and_map_scores():
     assert SP.spot_score({"al_miou_coarse": 0.4, "boundary_f": 0.6, "dino_patch": float("nan")}) == pytest.approx(0.5)
     assert math.isnan(SP.spot_score({}))

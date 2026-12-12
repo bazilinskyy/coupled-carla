@@ -5,6 +5,7 @@
     python tools/realism_whatif.py ground A B [--amp 1.0] [--tags 10] [--places a,b]
     python tools/realism_whatif.py facade A B [--amp 1.0] [--tags 3] [--places a,b]
     python tools/realism_whatif.py shadows A B [--lift 12|fit] [--shape lift|gain] [--knee 64] [--places a,b]
+    python tools/realism_whatif.py lawn A B --grass Grass004_2K_Color.jpg [--places a,b]
     # then scored with A's alignment and compared view by view (bootstrap interval), as any A/B pair
     python tools/realism_score.py score B --align-from A --places a,b
     python tools/realism_score.py compare A B --places a,b
@@ -32,6 +33,14 @@ goes to the fix that moves the score (round 72, pilot/tuner/round-72.md). Three 
   --lift for every place, or --lift fit, per place the smallest lift that brings its renders' near-black share (luma
   < 20) to its photos' (0 where the renders are not darker than the photos). Street and top-down renders alike. The
   canyon shadows of Shibuya (5.7 % near-black against 3.1 % in its photos, round 72).
+- lawn: the twin ground (tag 10) where a register maps planted ground (the map's real/bgt.json: BGT
+  begroeidterreindeel and planted verges; Dutch places only, others are copied unchanged) drawn as grass: the
+  twins' own lawn texture (--grass, ambientCG Grass004, CC0; carla-digitaltwins tools/fetch_lawn_textures.py) laid
+  on a flat ground under the camera at the lawn material's 1.6 m tiling, mip-mapped by the pixel's footprint, in the
+  render's own light (its luma, blurred over the paving detail) at LAWN_ALBEDO of the ground's brightness. What
+  carla-digitaltwins' ground_green (round 77) would change in the levels, before they are re-textured: the aerial
+  photo misses most lawns under crowns and in leaf-off photos, and the paved-looking ground there reads as road.
+  Main and street sets.
 
 Nothing here is a camera or a material: these are counterfactual images, scored by the unchanged scorer.
 """
@@ -290,6 +299,150 @@ def add_facade(rgb, sem, hfov, pitch, cam_h, tags=(3,), amp=1.0, ss=2):
 
 # ---------------------------------------------------------------- rounds
 
+LAWN_TILE_M = 1.6        # m: the twins' lawn material tiles the grass texture this often (lawn_material.tile_m)
+LAWN_ALBEDO = 0.7        # a lawn's brightness relative to the paved ground it replaces (same light)
+GREEN_RES = 0.25         # m: the measured-green raster
+
+
+def measured_green(mdir):
+    """(raster bool, x0, y0, res) of the BGT's planted ground in CARLA x, y (a map folder's real/bgt.json; None when
+    the map has none: outside the Netherlands)."""
+    from PIL import Image, ImageDraw
+    from coupledcarla.streetset import LonLat
+    f = Path(mdir) / "real" / "bgt.json"
+    if not f.exists() or not (Path(mdir) / "geo.net.xml").exists():
+        return None
+    to_xy = LonLat(Path(mdir) / "geo.net.xml")
+    planted = ("groen", "gras", "struik", "bos", "heide", "riet")
+    rings = []
+    for srf in json.loads(f.read_text()).get("surfaces", []):
+        c, v = srf.get("c"), str(srf.get("v") or "").lower()
+        if c == "begroeidterreindeel" or (c == "ondersteunendwegdeel" and any(k in v for k in planted)):
+            rings.append([[to_xy(lat, lon) for lon, lat in r] for r in srf["r"]])
+    if not rings:
+        return None
+    pts = np.array([p for rr in rings for p in rr[0]])
+    x0, y0 = pts.min(axis=0) - 1
+    w, h = (np.ceil((pts.max(axis=0) + 1 - (x0, y0)) / GREEN_RES)).astype(int)
+    im = Image.new("1", (int(w), int(h)), 0)
+    d = ImageDraw.Draw(im)
+    for rr in rings:
+        d.polygon([((x - x0) / GREEN_RES, (y - y0) / GREEN_RES) for x, y in rr[0]], fill=1)
+        for hole in rr[1:]:
+            d.polygon([((x - x0) / GREEN_RES, (y - y0) / GREEN_RES) for x, y in hole], fill=0)
+    return np.asarray(im, bool), float(x0), float(y0), GREEN_RES
+
+
+def _pyramid(tex):
+    """Box-filtered mip levels of a texture (float32 RGB), level 0 first."""
+    out = [np.asarray(tex, np.float32)]
+    while min(out[-1].shape[:2]) > 4:
+        a = out[-1]
+        h, w = a.shape[0] // 2 * 2, a.shape[1] // 2 * 2
+        out.append(a[:h, :w].reshape(h // 2, 2, w // 2, 2, 3).mean(axis=(1, 3)))
+    return out
+
+
+def _box(a, r):
+    """Mean over a (2r+1) square around each pixel (edges clamped), numpy only."""
+    a = np.asarray(a, np.float64)
+    for ax in (0, 1):
+        p = np.pad(a, [(r + 1, r) if k == ax else (0, 0) for k in (0, 1)], mode="edge")
+        c = np.cumsum(p, axis=ax)
+        a = (np.take(c, range(2 * r + 1, c.shape[ax]), axis=ax) - np.take(c, range(0, c.shape[ax] - 2 * r - 1), axis=ax)) / (2 * r + 1)
+    return a
+
+
+def add_lawn(rgb, sem, hfov, pitch, cam_h, x, y, yaw, green, pyr, tags=(10,), far=80.0):
+    """rgb with grass where sem has one of tags and the flat-ground point under the pixel is measured green.
+    (x, y, yaw): the camera in CARLA's frame; green: measured_green(); pyr: _pyramid(grass texture)."""
+    h, w = sem.shape
+    gx, gy, foot = ground_xy(w, h, hfov, pitch, cam_h)
+    a = math.radians(yaw)
+    wx = x + gx * math.cos(a) - gy * math.sin(a)
+    wy = y + gx * math.sin(a) + gy * math.cos(a)
+    ras, x0, y0, res = green
+    ok = np.isfinite(wx) & (np.hypot(gx, gy) <= far) & np.isin(sem, list(tags))
+    ci = np.clip(np.nan_to_num((wx - x0) / res, nan=-1).astype(int), -1, ras.shape[1])
+    ri = np.clip(np.nan_to_num((wy - y0) / res, nan=-1).astype(int), -1, ras.shape[0])
+    inside = (ci >= 0) & (ci < ras.shape[1]) & (ri >= 0) & (ri < ras.shape[0])
+    mask = ok & inside
+    mask[mask] = ras[ri[mask], ci[mask]]
+    if not mask.any():
+        return rgb, 0.0
+    texel = LAWN_TILE_M / pyr[0].shape[1]
+    lev = np.clip(np.log2(np.maximum(np.nan_to_num(foot, nan=1.0) / texel, 1.0)), 0, len(pyr) - 1).astype(int)
+    grass = np.zeros((h, w, 3), np.float32)
+    for k in np.unique(lev[mask]):
+        sel = mask & (lev == k)
+        t = pyr[k]
+        u = ((wx[sel] / LAWN_TILE_M) % 1.0) * t.shape[1]
+        v = ((wy[sel] / LAWN_TILE_M) % 1.0) * t.shape[0]
+        grass[sel] = t[np.clip(v.astype(int), 0, t.shape[0] - 1), np.clip(u.astype(int), 0, t.shape[1] - 1)]
+    src = np.asarray(rgb, np.float32)
+    lum = src.mean(axis=-1)
+    light = _box(np.where(mask, lum, 0.0), 9) / np.maximum(_box(mask.astype(np.float32), 9), 1e-3)  # light, not pavers
+    glum = np.maximum(grass.mean(axis=-1), 1.0)
+    gain = LAWN_ALBEDO * light / float(np.mean(glum[mask]))
+    out = src.copy()
+    out[mask] = np.clip(grass[mask] * gain[mask][:, None], 0, 255)
+    return out.astype(np.uint8), float(mask.mean())
+
+
+def cmd_lawn(args):
+    from PIL import Image
+    import realism_check as RC
+    import realism_score as RS
+    from coupledcarla import realism as R
+    root = Path(args.root) / "rounds"
+    pyr = _pyramid(np.asarray(Image.open(args.grass).convert("RGB")))
+    cfg = RS.load(args.pilot)
+    report = {}
+    for p in RS.places(cfg, args.places):
+        n = p["name"]
+        if not (root / args.a / n / "renders.csv").exists():
+            continue
+        green = None
+        if p.get("twin"):
+            green = measured_green(RC._map(str(ROOT / p["twin"]))[1])
+        rep = {}
+        for sub in ("", "street"):
+            a, b = root / args.a / n / sub, root / args.b / n / sub
+            if not (a / "renders.csv").exists():
+                continue
+            _copy_meta(root / args.a / n, root / args.b / n, sub)
+            views = {v["id"]: v for v in R.read_views(a / "views.csv")}
+            shares = []
+            for r in _rows(a / "renders.csv"):
+                rp, sp = a / "renders" / f"{r['id']}.png", a / "renders" / f"{r['id']}_sem.png"
+                v = views.get(r["id"])
+                if not rp.exists() or not sp.exists() or v is None:
+                    continue
+                if green is None:
+                    shutil.copy(rp, b / "renders" / rp.name)
+                else:
+                    rgb = np.asarray(Image.open(rp).convert("RGB"))
+                    sem = np.asarray(Image.open(sp))
+                    out, share = add_lawn(rgb, sem, float(r["wide_hfov"]), float(v.get("pitch") or 0.0),
+                                          float(r["cam_z"]) - float(r["ground_z"]), float(r["x"]), float(r["y"]),
+                                          float(r["yaw"]), green, pyr)
+                    Image.fromarray(out).save(b / "renders" / rp.name)
+                    shares.append(share)
+                shutil.copy(sp, b / "renders" / sp.name)
+            if not sub:
+                for t in ("top", "top150"):        # unchanged from above
+                    if (a / t).exists():
+                        shutil.copytree(a / t, b / t, dirs_exist_ok=True,
+                                        ignore=shutil.ignore_patterns("seg", "topdown.csv"))
+            rep[sub or "photo"] = {"renders": len(shares), "lawn_share_mean": round(float(np.mean(shares)), 4)
+                                   if shares else 0.0}
+        report[n] = {"measured_green": green is not None, **rep}
+        print(f"{n}: {json.dumps(report[n])}", flush=True)
+    (root / args.b).mkdir(parents=True, exist_ok=True)
+    (root / args.b / "whatif.json").write_text(json.dumps({"from": args.a, "edit": "lawn", "grass": str(args.grass),
+                                                           "places": report}, indent=1))
+
+
 def _rows(path):
     with Path(path).open(newline="") as f:
         return list(csv.DictReader(f))
@@ -515,8 +668,15 @@ def main():
                     help="lift: black raised by --lift levels (flatter darks); gain: the darks multiplied by up to "
                          "1 + --lift (black stays black, the darks open up)")
     sh.add_argument("--places", default=None)
+    lw = sub.add_parser("lawn")
+    lw.add_argument("a")
+    lw.add_argument("b")
+    lw.add_argument("--grass", default=str(Path.home() / ".cache" / "twinmodel" / "lawn" / "Grass004_2K_Color.jpg"),
+                    help="the grass texture (the twins' lawn albedo)")
+    lw.add_argument("--places", default=None)
     args = ap.parse_args()
-    {"grade": cmd_grade, "ground": cmd_ground, "facade": cmd_ground, "shadows": cmd_shadows}[args.cmd](args)
+    {"grade": cmd_grade, "ground": cmd_ground, "facade": cmd_ground, "shadows": cmd_shadows,
+     "lawn": cmd_lawn}[args.cmd](args)
 
 
 if __name__ == "__main__":

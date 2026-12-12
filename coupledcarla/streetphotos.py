@@ -598,10 +598,35 @@ def _share(g, i, valid, rows=slice(None), cols=slice(None)):
     return float(((g[rows, cols] == i) & m).sum()) / n if n else 0.0
 
 
-def differences(real, render, hfov, groups, top=4, ignore=255):
+CARLA_LANES = (1, 24, 27)     # CARLA semantic tags of the carriageway: road, road line, rail track
+
+
+def _ground_attribution(real, render, tags, gi, valid, low):
+    """Where the render's lower-half road and pavement come from, by CARLA's own tags under them (the render cut
+    at the same alignment): (photo road, lanes, render road on tags other than the lanes, render road on CARLA
+    sidewalk) as shares of the lower half's labelled pixels."""
+    v = valid[low] & (tags[low] != 255)
+    n = int(v.sum())
+    if not n:
+        return None
+    t, r = tags[low], render[low]
+    lanes = np.isin(t, CARLA_LANES) & v
+    off = (r == gi["road"]) & v & ~lanes
+    return (float(((real[low] == gi["road"]) & v).sum()) / n, float(lanes.sum()) / n, float(off.sum()) / n,
+            float((off & (t == 2)).sum()) / n)
+
+
+def differences(real, render, hfov, groups, top=4, ignore=255, render_tags=None):
     """The main differences between a photo's and a render's group maps (realism.GROUPS), in words, largest first:
     [(size, text)]. Shares are of the labelled pixels of a third of the image (left, middle, right) or of its lower
-    half (the street); the skyline is the elevation of the highest non-sky pixel per column."""
+    half (the street); the skyline is the elevation of the highest non-sky pixel per column.
+
+    render_tags: CARLA's semantic tags of the render cut like `render` (255 where none). With them an excess of road
+    is put where it comes from (realism round 77: in 132 of r76b's 164 "road too wide" spots the lanes were not
+    wider than the photo's road; the ground beside them was read as road): "road too wide" only when CARLA's lanes
+    alone are wider than the photo's road, else "open ground reads as road" (the twins' aerial-photo ground, lawns,
+    squares) or "pavement reads as road" (CARLA's own sidewalks); a missing pavement whose place the render fills with
+    road-looking ground says "pavement missing: the ground there reads as road"."""
     from .realism import skyline
     gi = {name: i for i, name in enumerate(groups)}
     h, w = real.shape
@@ -620,13 +645,27 @@ def differences(real, render, hfov, groups, top=4, ignore=255):
             elif a - b > lim:
                 out.append((a - b, less.format(w=where) + f" (photo {a:.0%}, render {b:.0%})"))
     low = slice(h // 2, h)
+    att = None
+    if render_tags is not None and render_tags.shape == render.shape:
+        att = _ground_attribution(real, render, render_tags, gi, valid, low)
     a, b = _share(real, gi["road"], valid, rows=low), _share(render, gi["road"], valid, rows=low)
     if b - a > 0.12:
-        out.append((b - a, f"road too wide (render {b:.0%} of the lower half, photo {a:.0%})"))
+        if att is None:
+            out.append((b - a, f"road too wide (render {b:.0%} of the lower half, photo {a:.0%})"))
+        elif att[1] - att[0] > 0.12 or att[2] < 0.5 * (b - a):
+            out.append((b - a, f"road too wide (render {b:.0%} of the lower half, photo {a:.0%}; "
+                               f"lanes {att[1]:.0%})"))
+        else:
+            what = "pavement" if att[3] > 0.5 * att[2] else "open ground"
+            out.append((b - a, f"{what} reads as road (render road {b:.0%} of the lower half, photo {a:.0%}; "
+                               f"lanes {att[1]:.0%}, beside them {att[2]:.0%})"))
     elif a - b > 0.12:
         out.append((a - b, f"road too narrow (render {b:.0%} of the lower half, photo {a:.0%})"))
     a, b = _share(real, gi["sidewalk"], valid, rows=low), _share(render, gi["sidewalk"], valid, rows=low)
-    if a - b > 0.08:
+    if a - b > 0.08 and att is not None and att[2] - att[3] >= 0.5 * (a - b):
+        out.append((a - b, f"pavement missing: the ground there reads as road (photo {a:.0%} of the lower half, "
+                           f"render {b:.0%}; road-looking ground beside the lanes {att[2] - att[3]:.0%})"))
+    elif a - b > 0.08:
         out.append((a - b, f"pavement missing or too narrow (photo {a:.0%} of the lower half, render {b:.0%})"))
     elif b - a > 0.08:
         out.append((b - a, f"more pavement than the photo (render {b:.0%} of the lower half, photo {a:.0%})"))
