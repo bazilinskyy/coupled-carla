@@ -197,3 +197,14 @@ def test_layers_merged_after_the_snap_are_snapped_again_once(tmp_path):
     del got["snapped"]["layers_added"]
     (tmp_path / "scenery.json").write_text(json.dumps(got))
     assert ss.resnap_layers(tmp_path, lvl, log=lambda *_: None, cat=_Cat()) is None       # nothing merged
+
+
+def test_flat_things_find_their_layer_whatever_the_float_rounding():
+    """The layer of the hit nearest to the planned height is found by the hit, not by planned + (hit - planned),
+    which in floating point is not always the hit (6.93 + (0.316 - 6.93) != 0.316): DelftCentre's snap stopped with
+    StopIteration on one puddle, and no item of the map was snapped."""
+    assert 6.93 + (0.316 - 6.93) != 0.316
+    hits = [0.316, 0.35, 6.2]                        # the ground (two hits within LAYER_GAP) and a deck above
+    assert ss.top_layer_of(hits, 6.93) == [6.2]
+    assert ss.top_layer_of(hits, 0.5) == [0.316, 0.35]
+    assert ss.top_layer_of([0.316], 6.93) == [0.316]
