@@ -92,6 +92,12 @@ KINDS = [("highway", "street_lamp"), ("natural", "tree"), ("barrier", "bollard")
          ("information", "board"), ("playground", "swing"), ("playground", "slide")]
 REPLACE_M = {"highway=street_lamp": 5.0, "amenity=bicycle_parking": 8.0}    # else 3 m
 SPACING_M = {"amenity=bicycle_parking": 4.0, "natural=tree": 1.5}            # else 0.8 m (BGT duplicates)
+# A BGT fietsenrek is one bike stand ("nietje"): Eindhoven registers them one by one, in rows 0.65-1.0 m apart
+# (median distance to the next 0.85 m, 1,800 in the EhvCentre box). Each becomes a one-hoop stand at its own spot,
+# its hoop across the row its neighbours make (RACK_ROW_M), instead of one three-hoop stand per 4 m turned to the
+# road; a stand with no neighbour keeps the road's direction. Points closer than RACK_DUP_M are one stand.
+RACK_ROW_M = 2.6
+RACK_DUP_M = 0.3
 
 
 def tags_of(coll, plus_type):
@@ -269,6 +275,28 @@ class Surfaces:
         return kind, ground[kind] / total
 
 
+def row_yaws(xy, reach=RACK_ROW_M, min_ratio=3.0):
+    """For each (x, y) the direction (CARLA degrees, 0-180) of the row it stands in: the principal axis of the
+    points within reach of it, if they line up (eigenvalue ratio at least min_ratio), else None (alone, or a
+    cluster with no clear row)."""
+    import numpy as np
+    pts = np.asarray(xy, dtype=float).reshape(-1, 2)
+    out = []
+    for p in pts:
+        near = pts[np.hypot(*(pts - p).T) <= reach]
+        if len(near) < 2:
+            out.append(None)
+            continue
+        c = near - near.mean(axis=0)
+        w, v = np.linalg.eigh(c.T @ c / len(near))
+        if w[1] <= 1e-9 or (w[0] > 0 and w[1] / w[0] < min_ratio):
+            out.append(None)
+            continue
+        ax = v[:, 1]
+        out.append(round(math.degrees(math.atan2(ax[1], ax[0])) % 180.0, 1))
+    return out
+
+
 def merge(els, data, geo, skip_lamps=False, skip_trees=False, skip_kinds=()):
     """OSM (and municipal) nodes plus the BGT's plus objects: a BGT object replaces the OSM nodes of its kind within
     a few metres (REPLACE_M); BGT duplicates closer than SPACING_M are skipped. Lamps and trees (and skip_kinds,
@@ -279,6 +307,8 @@ def merge(els, data, geo, skip_lamps=False, skip_trees=False, skip_kinds=()):
     xy = _xy_many(geo, [(o["lon"], o["lat"]) for o in objs]) if objs else []
     by_kind, grids, new = {}, {}, []
     stats = {"bgt_objects": len(objs), "added": {}, "replaced": {}, "skipped_register": 0, "too_close": 0}
+    racks = [i for i, o in enumerate(objs) if (o["c"], o.get("y")) == ("straatmeubilair", "fietsenrek")]
+    rack_yaw = dict(zip(racks, row_yaws([xy[i] for i in racks]))) if racks else {}
     for i, (o, (x, y)) in enumerate(zip(objs, xy)):
         tags = tags_of(o["c"], o.get("y"))
         if tags is None:
@@ -289,7 +319,11 @@ def merge(els, data, geo, skip_lamps=False, skip_trees=False, skip_kinds=()):
         if (skip_lamps and k == "highway=street_lamp") or (skip_trees and k == "natural=tree") or k in skip_kinds:
             stats["skipped_register"] += 1
             continue
-        gap = SPACING_M.get(k, 0.8)
+        gap = RACK_DUP_M if i in rack_yaw else SPACING_M.get(k, 0.8)
+        if i in rack_yaw:       # one stand (two bikes) at its own spot, across its row
+            tags.update({"bicycle_parking": "stands", "capacity": "2"})
+            if rack_yaw[i] is not None:
+                tags["cc:row_yaw"] = str(rack_yaw[i])
         grid = grids.setdefault(k, {})
         gx, gy = int(x // gap), int(y // gap)
         if any((px - x) ** 2 + (py - y) ** 2 < gap * gap
@@ -298,7 +332,7 @@ def merge(els, data, geo, skip_lamps=False, skip_trees=False, skip_kinds=()):
             continue
         grid.setdefault((gx, gy), []).append((x, y))
         by_kind.setdefault(k, []).append((x, y))
-        tags["source"] = f"bgt-{o['c']}"
+        tags["source"] = "bgt-fietsenrek" if i in rack_yaw else f"bgt-{o['c']}"
         new.append({"type": "node", "id": -4_000_000 - i, "lat": o["lat"], "lon": o["lon"], "tags": tags})
         stats["added"][k] = stats["added"].get(k, 0) + 1
     trees = {k: (STRtree([Point(p) for p in pts]), pts) for k, pts in by_kind.items() if pts}

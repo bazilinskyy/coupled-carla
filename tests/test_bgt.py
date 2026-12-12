@@ -67,7 +67,8 @@ def test_merge_replaces_nearby_osm():
         {"c": "straatmeubilair", "y": "bank", "lon": 0.0, "lat": 0.0},
         {"c": "straatmeubilair", "y": "bank", "lon": 0.3, "lat": 0.0},        # a duplicate 0.3 m away
         {"c": "straatmeubilair", "y": "fietsenrek", "lon": 50.0, "lat": 0.0},
-        {"c": "straatmeubilair", "y": "fietsenrek", "lon": 52.0, "lat": 0.0},  # within 4 m of the last rack
+        {"c": "straatmeubilair", "y": "fietsenrek", "lon": 51.0, "lat": 0.0},  # the next stand of its row
+        {"c": "straatmeubilair", "y": "fietsenrek", "lon": 51.1, "lat": 0.0},  # the same stand twice
         {"c": "straatmeubilair", "y": "fietsenrek", "lon": 57.0, "lat": 0.0},
         {"c": "paal", "y": "lichtmast", "lon": 100.0, "lat": 0.0},
         {"c": "vegetatieobject_punt", "y": "boom", "lon": 150.0, "lat": 0.0},
@@ -86,9 +87,15 @@ def test_merge_replaces_nearby_osm():
     assert ids >= {2, 3, 4, 5} and 1 not in ids
     added = [e for e in els if e["id"] < 0]
     kinds = sorted(bgt.kind_of(e["tags"]) for e in added)
-    assert kinds == ["amenity=bench", "amenity=bicycle_parking", "amenity=bicycle_parking", "natural=tree"]
+    assert kinds == ["amenity=bench", "amenity=bicycle_parking", "amenity=bicycle_parking",
+                     "amenity=bicycle_parking", "natural=tree"]
     assert st["replaced"] == {"amenity=bench": 1} and st["skipped_register"] == 1 and st["too_close"] == 2
     assert all(e["tags"]["source"].startswith("bgt-") for e in added)
+    # every BGT bike stand is a one-hoop stand of its own (source bgt-fietsenrek); in a row it is turned along it
+    racks = sorted((e for e in added if e["tags"].get("amenity") == "bicycle_parking"), key=lambda e: e["lon"])
+    assert [e["tags"]["capacity"] for e in racks] == ["2", "2", "2"]
+    assert {e["tags"]["source"] for e in racks} == {"bgt-fietsenrek"}
+    assert [e["tags"].get("cc:row_yaw") for e in racks] == ["0.0", "0.0", None]
 
 
 def _page(features, nxt=None):

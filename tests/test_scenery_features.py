@@ -40,7 +40,7 @@ def test_stamp_and_what_an_unstamped_file_has():
     assert sf.have({"features": {"signage": 1}}) == {"signage": 1}
     old = _old()
     assert sf.have(old) == {"signage": 0, "parked_bikes": 0, "tree_climate": 2, "furniture_off_lanes": 1,
-                            "on_map": 0}
+                            "on_map": 0, "shark_teeth": 2, "bike_stands": 1}     # no markings or BGT stands
     assert sf.have(dict(old, tree_climate={"coldest_month_c": 4.1}))["tree_climate"] == 1   # before 29 Nov
     assert sf.have(_new())["signage"] == 1
     assert sf.have({"items": [], "counts": {"signage_fascia": 3}})["signage"] == 1     # built after d24c15d
@@ -61,7 +61,7 @@ def test_status_only_where_the_feature_applies(tmp_path):
     assert sf.status(old, off, tmp_path) == []
     assert sf.status(dict(old, features=sf.stamp()), TWIN["map"], tmp_path) == []
     older = dict(old, features={"signage": 0, "parked_bikes": sf.FEATURES["parked_bikes"]["version"], "tree_climate": 2,
-                                "furniture_off_lanes": 1})
+                                "furniture_off_lanes": 1, "shark_teeth": 2, "bike_stands": 1})
     assert sf.status(older, TWIN["map"], tmp_path) == [("signage", 0, 1)]
     msg = sf.describe(sf.status(old, TWIN["map"], tmp_path), old)
     assert "lacks signage" in msg and "2026-11-28" in msg
@@ -217,7 +217,7 @@ def test_furniture_reaching_into_a_driving_lane_is_taken_out():
 def test_ensure_takes_furniture_off_the_lanes_of_an_older_file(tmp_path, monkeypatch):
     pytest.importorskip("shapely")
     data = dict(_furniture(), features={"signage": 1, "parked_bikes": sf.FEATURES["parked_bikes"]["version"],
-                                        "tree_climate": 2})
+                                        "tree_climate": 2, "shark_teeth": 2, "bike_stands": 1})
     m = _map(tmp_path, data)
     seen = []
     monkeypatch.setattr(sf, "drive_lanes", lambda mdir, name=None: seen.append(mdir) or _lanes())
