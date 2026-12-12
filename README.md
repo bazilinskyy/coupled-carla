@@ -2002,6 +2002,32 @@ The host (`python -m coupledcarla.run ...`) may stay in WSL on the same PC: with
 target, the passenger's eHMI schedule, the driver on autopilot), with `--headless --frames-every 0.5` to save
 its view; `run ... --local` runs every station role as a bot on the host, for a quick test without stations.
 
+**A pedestrian bot that waits for the car.** A fixed `start_s` makes a bot pedestrian step out at a set time,
+whatever the car is doing. With `bot: {start: ...}` it waits at the kerb and steps off only once a watched car
+says and shows that it yields, plus a human reaction time:
+
+```yaml
+bot: {path: [[lat, lon]], speed: 1.4, look: av1,
+      start: {of: av1,                     # an agent id, or a participant's role
+              ehmi: [yielding, go],        # eHMI states that count as "I yield" (any eHMI design or state names)
+              decelerating: true,          # and the car slows (>= 0.4 m/s2 over 0.5 s) or stands
+              reaction_s: [1.5, 0.3],      # reaction time after both cues: mean, sd (drawn, 0.8-2.5 s), or a number
+              max_wait_s: 40}}             # crosses anyway after this long (logged)
+```
+
+A cue lost before the reaction time is over starts the wait again. The gate logs `crossing_cue`,
+`crossing_cue_lost` and `crossing_start` (with the reason) to `events.csv`; it works for host bots (`--local`) and
+station bots alike. The reaction time is the order of the crossing-initiation times measured for pedestrians
+facing a yielding car with an eHMI in VR, test-track and Wizard-of-Oz studies (roughly 1-2 s after the car's
+signal), not one study's value. A car with `yield_to_pedestrians` yields to such a waiting pedestrian too
+(`yield_to_waiting`, default on): a pedestrian at the kerb within 5.5 m beside its route, within its braking reach
+along the route (so a zebra just round a corner is seen), makes it brake gently (about 2 m/s²) to stop 2.5 m short
+of the crossing point; `ehmi_when_stopped: go` shows GO AHEAD while it stands. A bot AV passenger with
+`bot: {ehmi: auto}` leaves the car's eHMI to the automation (yielding while it yields) instead of a schedule.
+`experiments/eindhoven_crowd.yaml` and `eindhoven_station_ux.yaml` use it at the real zebra across Nachtegaallaan
+at Parklaan, Eindhoven (OSM `crossing:markings=zebra`, a separate red cycle path beside it); the AV turns right off
+Parklaan onto the one-way street and meets the zebra 13 m after the turn.
+
 **Test run** (13 Nov 2026): host and CARLA on lin4080 (RTX 4080 SUPER, shared with another job); driver and AV
 passenger stations on lin4080; the pedestrian station on a different PC (wsl5090, wired LAN), all as bots;
 both trials:
@@ -3821,7 +3847,9 @@ compares the crowd's crossings with CROWD's. Demo clips are checked before encod
 `make_videos.py`, `--force` to override): overlapping bodies, vehicles in buildings, swerves, jumps and pop-ins in
 view, SUMO teleports and collisions, camera shake, and camera frames that never came (each repeats the one before
 and is logged; over 1 % of the clip or three in a row stop the encode). It leaves out bodies more than 3 m apart in
-height (an expressway over the street) and walkers passing a standing vehicle (only touching it counts). Follow cameras steady their target's position and view direction
+height (an expressway over the street) and walkers passing a standing vehicle (only touching it counts). The **lens** check blocks a clip in which another road
+user comes within 0.5 m of the camera, or within 1 m in front of it where its body fills the picture (a crowd walker
+stepping across a pedestrian's eye camera; the rider's own vehicle does not count). Follow cameras steady their target's position and view direction
 (`pos_smooth_s`, `turn_smooth_s`). A SUMO vehicle held back by something in CARLA (a kerb, a pole, another body) is placed with physics off for a
 while and slides back onto its SUMO pose (at most 0.2 m and 4° per tick) instead of jumping. Cars and bikes whose trip
 starts within `simulation.depart_hide_m` (60 m) of a participant or free camera are left out, so nothing appears out
