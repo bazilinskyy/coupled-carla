@@ -12,6 +12,7 @@
 # ==================================================================================================
 
 import logging
+import math
 import time
 
 import carla  # pylint: disable=import-error
@@ -59,6 +60,7 @@ class CarlaSimulation(object):
         self.check_level = False   # coupled-carla: SUMO's heights match CARLA's roads: keep cars on their level (levels.py)
         self.level_teleports = 0   # coupled-carla: put back for being off their level or tipped (levels.py)
         self._road_z = {}          # coupled-carla: vehicle -> (frame, CARLA road height under its SUMO pose)
+        self._placed = {}          # coupled-carla: vehicle -> (x, y, z) it was last placed at (place_vehicle)
 
         # Set traffic lights.
         self._tls = {}  # {landmark_id: traffic_ligth_actor}
@@ -209,7 +211,7 @@ class CarlaSimulation(object):
         height: levels are >= 5 m apart, netconvert's heights are off by up to ~3 m at junctions), refreshed every
         levels.CHECK_TICKS ticks per vehicle; None without the height check or off every lane."""
         from coupledcarla import levels  # pylint: disable=import-outside-toplevel
-        if not self.check_level:
+        if not getattr(self, 'check_level', False):
             return None
         got = self._road_z.get(vehicle_id)
         if got is not None and frame - got[0] < levels.CHECK_TICKS:
@@ -287,10 +289,23 @@ class CarlaSimulation(object):
             self._physics.add(vehicle_id)
             self._pending.append(cmd.SetSimulatePhysics(vehicle_id, True))
             # pulling away after standing placed, or placed on its pose until now (on the road already): no drop
-            # from the usual lift, which is for a vehicle CARLA has not shown on its pose yet
+            # from the usual lift, which is for a vehicle CARLA has not shown on its pose yet. It starts from the
+            # pose CARLA shows (a glide or a height still on its way to the target): from the target it moved
+            # 0.11 m and rose 0.10 m in one tick (a bus at 15 km/h, eindhoven_rush_hour 2026-12-12); follow pulls
+            # it onto the target with physics
+            start = transform
+            if (resumed or shown) and snap is not None:
+                t0 = snap.get_transform()
+                off = math.hypot(t0.location.x - transform.location.x, t0.location.y - transform.location.y)
+                if off < animate.HANDOVER_SHOWN_M and \
+                        abs(t0.location.z - transform.location.z) <= animate.GLIDE_DZ_FAR_M:
+                    start = carla.Transform(t0.location, carla.Rotation(transform.rotation.pitch, t0.rotation.yaw,
+                                                                          transform.rotation.roll))
             self._pending.append(cmd.ApplyTransform(vehicle_id, _lifted(
-                transform, animate.SETTLE_LIFT_M if (resumed or shown) else animate.FIRST_LIFT_M)))
+                start, animate.SETTLE_LIFT_M if (resumed or shown) else animate.FIRST_LIFT_M)))
             self._snapped_still.discard(vehicle_id)
+            self._glide.pop(vehicle_id, None)
+            self.__dict__.setdefault('_placed', {}).pop(vehicle_id, None)
             vx, vy = animate.velocity(speed, transform.rotation.yaw)
             self._pending.append(cmd.ApplyTargetVelocity(vehicle_id, carla.Vector3D(vx, vy, 0.0)))
         else:
@@ -332,6 +347,12 @@ class CarlaSimulation(object):
         whose shown pose is off its target (it followed with physics and fell behind) slides onto it at most
         animate.GLIDE_M per tick and animate.GLIDE_DEG of heading (_glide), instead of jumping."""
         from .. import animate  # pylint: disable=import-outside-toplevel
+        # on CARLA's road, as a followed vehicle is (follow_vehicle), not at netconvert's height: switching between
+        # the two showed as a 6 cm hop of a car standing at a light (eindhoven_rush_hour 2026-12-12)
+        road_z = self.road_z(vehicle_id, transform, getattr(self, 'tick_frame', 0) or 0)
+        if road_z is not None:
+            transform = carla.Transform(carla.Location(transform.location.x, transform.location.y, road_z),
+                                        transform.rotation)
         if vehicle_id in self._physics:
             self._physics.discard(vehicle_id)
             self._pending.append(carla.command.SetSimulatePhysics(vehicle_id, False))
@@ -339,6 +360,11 @@ class CarlaSimulation(object):
             if snap is not None:
                 t = snap.get_transform()
                 self._glide[vehicle_id] = (t.location.x, t.location.y, t.location.z, t.rotation.yaw)
+        elif vehicle_id not in self._glide:
+            loc = transform.location
+            z = animate.placed_z(self.__dict__.setdefault('_placed', {}).get(vehicle_id), (loc.x, loc.y, loc.z))
+            if z != loc.z:
+                transform = carla.Transform(carla.Location(loc.x, loc.y, z), transform.rotation)
         g = self._glide.get(vehicle_id)
         if g is not None:
             loc, rot = transform.location, transform.rotation
@@ -349,6 +375,8 @@ class CarlaSimulation(object):
                 self._glide[vehicle_id] = pose
                 transform = carla.Transform(carla.Location(pose[0], pose[1], pose[2]),
                                             carla.Rotation(rot.pitch, pose[3], rot.roll))
+        self.__dict__.setdefault('_placed', {})[vehicle_id] = (transform.location.x, transform.location.y,
+                                                             transform.location.z)
         return self.synchronize_vehicle(vehicle_id, transform, lights)
 
     def synchronize_traffic_light(self, landmark_id, state):
@@ -407,6 +435,7 @@ class CarlaSimulation(object):
             self._still.pop(gone, None)
             self._snapped_still.discard(gone)
             getattr(self, '_shown', {}).pop(gone, None)
+            self.__dict__.setdefault('_placed', {}).pop(gone, None)
         current_actors = {i for i in ids if self._kinds.get(i)}
         self.spawned_actors = current_actors.difference(self._active_actors)
         self.destroyed_actors = self._active_actors.difference(current_actors)
