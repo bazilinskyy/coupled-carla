@@ -609,8 +609,11 @@ def steer_many(reqs, others, keep_left=False, a=0.9, b=0.3, obstacles=()):
             O6[j, 4] = o[4]
         if len(o) > 5:
             O6[j, 5] = o[5]
+    held = []
     res = avoid([(P[i, 0], P[i, 1], E[i, 0], E[i, 1], v0[i], gids[i], 0.25, max(0.1, sp[i] - 0.5))
-                 for i in range(len(P))], O6.tolist(), keep_left=keep_left, progress=AVOID_PROGRESS)
+                 for i in range(len(P))], O6.tolist(), keep_left=keep_left, progress=AVOID_PROGRESS,
+                blocked_out=held)
+    held = np.array(held, bool).reshape(-1)
     F = np.array([[d[0] * v, d[1] * v] for d, v in res], float).reshape(-1, 2)
     slow = np.array([v for _d, v in res], float)
     slow = np.where(still, 0.0, np.maximum(slow, 0.0))
@@ -672,7 +675,7 @@ def steer_many(reqs, others, keep_left=False, a=0.9, b=0.3, obstacles=()):
                 aside[kf, 0] = -hy[front] * side + fwd * hx[front]
                 aside[kf, 1] = hx[front] * side + fwd * hy[front]
     fwd = F[:, 0] * E[:, 0] + F[:, 1] * E[:, 1]
-    F += E * np.maximum(0.0, AVOID_PROGRESS * v0 - fwd)[:, None] * (slow > 0)[:, None]
+    F += E * np.maximum(0.0, AVOID_PROGRESS * v0 - fwd)[:, None] * ((slow > 0) & ~held)[:, None]
     n = np.hypot(F[:, 0], F[:, 1])
     ok = (n > 1e-6) & ~still
     dirs = np.where(ok[:, None], F / np.where(ok, n, 1.0)[:, None], E)

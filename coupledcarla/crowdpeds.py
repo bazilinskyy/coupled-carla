@@ -1863,7 +1863,8 @@ class CrowdSim:
         """The direction walker st walks in place of (ex, ey): its own, unless it is blocked (told to walk, CARLA
         moves it less than 0.25 m/s for BLOCKED_S: a facade's corner, a bench, an A-board, a parked bike: none of them
         in the avoidance), then it feels its way round: DETOUR_S at the next angle of DETOUR_DEG off its way, and the
-        same angle again when it is blocked soon after one that worked (along a wall). 2026-12-12, twin_salamanca:
+        same angle again when it is blocked soon after one that worked (along a wall); when every angle failed it
+        stands and leaves once nobody sees it (_steer: crowd_blocked). 2026-12-12, twin_salamanca:
         walkers walked into a bench, an A-board and a building's corner and stood there pushing for 20 s in view."""
         det = st.get("detour")
         if det is not None:
@@ -1875,18 +1876,25 @@ class CrowdSim:
         if sp < 0.3 or st["cmd"] < 0.4 or math.hypot(*st["vel"]) > 0.25:
             st["slow_t"] = None
             if math.hypot(*st["vel"]) > 0.4 and t - (st.get("detour_end") or -1e9) > 4.0:
-                st["detour_i"], st["detour_ok"] = 0, None
+                st["detour_i"], st["detour_ok"], st["detour_n"] = 0, None, 0
             return ex, ey
         if st.get("slow_t") is None:
             st["slow_t"] = t
         if t - st["slow_t"] < self.BLOCKED_S:
             return ex, ey
         ok = st.get("detour_ok")
+        st["detour_n"] = st.get("detour_n", 0) + 1
+        if st["detour_n"] > 2 * len(self.DETOUR_DEG):    # round and round, never free: no way on
+            st["hopeless"] = True
+            return ex, ey
         if ok is not None and t - (st.get("detour_end") or -1e9) < 3.0:
             ang = ok
         else:
             i = st.get("detour_i", 0)
-            ang = self.DETOUR_DEG[i % len(self.DETOUR_DEG)] * (-1.0 if self.keep_left else 1.0)
+            if i >= len(self.DETOUR_DEG):       # every way tried: it stands (no pushing on), leaves once unseen
+                st["hopeless"] = True
+                return ex, ey
+            ang = self.DETOUR_DEG[i] * (-1.0 if self.keep_left else 1.0)
             st["detour_i"] = i + 1
         st["detour"], st["detour_ok"], st["slow_t"] = (t + self.DETOUR_S, ang), None, None
         self.detours += 1
@@ -1959,6 +1967,14 @@ class CrowdSim:
         self._leaders = {st["follow"][0] for st in self.state if st["alive"] and st["follow"] is not None}
         wants, self._wants = self._wants, []
         wants = [(k, a, *self._feel(self.state[k], ex, ey, sp, t), sp) for k, a, ex, ey, sp in wants]
+        for k, a, *_ in wants:
+            if self.state[k].get("hopeless") and self.state[k]["alive"] and self.state[k].get("leaving") is None:
+                self.events.append(("crowd_blocked", f"{a.id} {self.state[k]['tag']} found no way on at "
+                                                     f"{self.state[k]['pos'][0]:.1f}, {self.state[k]['pos'][1]:.1f}: "
+                                                     f"stands, leaves once unseen"))
+                self._stand(k, a, self.state[k], "blocked", send)
+                self.remove(k, "blocked")
+        wants = [w for w in wants if not self.state[w[0]].get("hopeless")]
         if wants:
             others = self._others()
             reqs = [(self.state[k]["pos"][0], self.state[k]["pos"][1], ex, ey, sp, self._gid(k, self.state[k]),
