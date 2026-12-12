@@ -54,15 +54,18 @@ def test_palm_like_broadleaves_are_left_out_and_swapped_everywhere():
     # brown PlatanusBase01_A/B read as palms from a drone, in every climate
     for clim in (EHV, BCN, None):
         assert treeclimate.meshes("beech", ["SM_Beech01_A"], clim) == []
+        # and PlatanusBase01_C's sparse yellow-brown crown read as autumn in summer street views (r77t, trees77)
         assert treeclimate.meshes("plane", ["SM_PlatanusBase01_A", "SM_PlatanusBase01_B", "SM_PlatanusBase01_C"],
-                                  clim) == ["SM_PlatanusBase01_C"]
+                                  clim) == []
     cat = scenery.Catalog("1.0")
     keep = scenery._CLIMATE[0]
     try:
         scenery._CLIMATE[0] = EHV
         for k in range(20):
-            mesh, _ = scenery._tree(cat, "beech", 12.0, f"t{k}")
-            assert not treeclimate.is_palm_like(mesh)
+            for fam in ("beech", "plane"):
+                mesh, _ = scenery._tree(cat, fam, 12.0, f"t{k}")
+                broad = [m for f in treeclimate.BROADLEAF for m in cat.m.TREES.get(f, ())]
+                assert not treeclimate.is_palm_like(mesh) and mesh in broad
     finally:
         scenery._CLIMATE[0] = keep
     L = "/Game/Carla/Static/Vegetation/00_LegacyAssets/Trees/"

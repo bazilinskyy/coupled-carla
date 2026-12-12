@@ -33,6 +33,7 @@ DEFAULTS = {
         "scenery": {                 # CARLA meshes placed from real-world data (coupledcarla/scenery.py)
             "enabled": True, "buildings": True, "trees": True, "furniture": True, "guess_lamps": True, "signs": True,
             "municipal": True,       # city tree and street-light registers (realworld.MUNICIPAL) where they exist
+            "tree_registers": False,  # true: re-plant from the full tree registers (treeregisters.py; README)
             "ground": True,
             "catalog": "auto",       # mesh catalogue (data/meshes_<v>.json): "auto" = the CARLA version in use
                                      # (0.9.16 or 1.0; at run time a scenery built for the other one is rebuilt)

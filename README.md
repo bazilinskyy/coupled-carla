@@ -534,7 +534,7 @@ sun of a real place and time. Everything is fetched once at map build time and c
 | Road signs (NL) | [NDW Verkeersborden](https://docs.ndw.nu/en/data-uitwisseling/interface-beschrijvingen/verkeersborden-api/), the national traffic sign register (CC0); sign faces: the RVV drawings on [Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:Diagrams_of_road_signs_of_the_Netherlands) (public domain / CC0, 13 CC BY-SA 4.0) | every official sign at its position, facing the traffic it governs, plates stacked on posts: CARLA's own stop, give-way and no-entry meshes; on CARLA 1.0 every other sign with its Dutch face on a plate of its shape (248 designs; Eindhoven: 779 of 955 plates), else a blank plate; OSM signs of the same kind within 8 m are dropped |
 | Shared bikes and scooters | [GBFS](https://gbfs.org) feeds from [MobilityData's systems catalogue](https://github.com/MobilityData/gbfs/blob/master/systems.csv) (CC BY 3.0), TfL BikePoint, Taipei's YouBike | the bikes at each dock and free-floating bikes, scooters and mopeds where they stand (CARLA's road bike and Vespa meshes); a trial at `time: now` takes a fresh snapshot (9 maps have a system) |
 | Tree heights | [Meta/WRI 1 m canopy height map](https://registry.opendata.aws/dataforgood-fb-forests/) (Tolan et al. 2024) | the size of trees without a mapped height (OSM nodes and rows, park planting), corrected against Eindhoven's register |
-| City registers | Eindhoven's open data ([bomen](https://data.eindhoven.nl/explore/dataset/bomen/): 127,911 trees with species and height class; [openbare verlichting](https://data.eindhoven.nl/explore/dataset/data-openbare-verlichting/): 58,507 lights with mast, arm, lamp, wattage and lumens); NYC's [2015 Street Tree Census](https://data.cityofnewyork.us/d/uvpi-gqnh) | every public tree and street light where the city lists them (OSM trees within 3 m of one are dropped; register lamps replace OSM and guessed ones; lights on walls, under canopies, on span wires or in the paving get no pole; [night lights](#night-and-rain)) |
+| City registers | Eindhoven's open data ([bomen](https://data.eindhoven.nl/explore/dataset/bomen/): 127,911 trees with species and height class; [openbare verlichting](https://data.eindhoven.nl/explore/dataset/data-openbare-verlichting/): 58,507 lights with mast, arm, lamp, wattage and lumens); NYC's [2015 Street Tree Census](https://data.cityofnewyork.us/d/uvpi-gqnh); opt-in ([tree registers](#scenery)): Amsterdam ([Bomenbestand](https://api.data.amsterdam.nl/v1/bomen/), data.amsterdam.nl terms), New York ([Forestry Tree Points](https://data.cityofnewyork.us/d/hn5i-inap), NYC Open Data terms), Helsinki ([Puurekisteri](https://hri.fi/data/en_GB/dataset/helsingin-kaupungin-puurekisteri), CC BY 4.0), Lyon ([arbres d'alignement](https://data.grandlyon.com/), Licence Ouverte 2.0), Tokyo ([街路樹](https://www.opendata.metro.tokyo.lg.jp/), CC BY 4.0) | every public tree and street light where the city lists them (OSM trees within 3 m of one are dropped; register lamps replace OSM and guessed ones; lights on walls, under canopies, on span wires or in the paving get no pole; [night lights](#night-and-rain)) |
 | Weather | [Open-Meteo](https://open-meteo.com) forecast and ERA5 archive (back to 1940) | clouds, rain, wet roads, wind and fog of that hour |
 | Sun | computed (NOAA solar position) | the sun's altitude and direction for the place and local time; headlights on after dark ([night and rain](#night-and-rain)) |
 
@@ -572,11 +572,49 @@ How it is placed (`coupledcarla/scenery.py`, `coupledcarla/realworld.py`):
   tiles. In central Eindhoven 582 of 2,538 tiles changed kind, and 1,654 pieces of BGT street furniture joined
   OSM's 480, replacing 237 OSM objects. The first build fetches the BGT in about 25 s and caches it in
   `real/bgt.json`; later scenery builds take 4.4 s instead of 3.4 s. `map.scenery.bgt: false` turns it off.
+- **Ground tiles meet.** Each ground tile is tilted to the heights at its corners, which its neighbours share:
+  the terrain at the corners of the 40 m grid (20 m on hilly maps), sunk 15 cm under any road within a tile's
+  width (rising back at 10 % beyond), and bilinear between them for smaller tiles. Tiles tilted from their own
+  centre and lowered whole under the lowest road on them met with steps and wedge-shaped gaps, through which the
+  slab under the map showed as dark or grey holes in the lawn (eindhoven_rush_hour, 2026-12-12). Steps between
+  land tiles outside the roads, over 10 / 30 / 50 cm, km before -> after: central Eindhoven 124 / 56 / 32 ->
+  22 / 4.4 / 1.1 (tiles lowered whole 1,464 -> 82, split 477 -> 10; 3,310 land tiles instead of 4,711), Hoek van
+  Holland 48 / 24 / 14 -> 14 / 4.5 / 2.1, Münster 49 / 6.3 / 1.8 -> 20 / 2.5 / 0.6, Chernihiv 148 / 75 / 33 ->
+  70 / 18 / 4.5, Salamanca 127 / 60 / 29 -> 67 / 24 / 9.8, Lyon 120 / 53 / 35 -> 70 / 24 / 14, Tokyo Shibuya
+  267 / 126 / 69 -> 149 / 50 / 20, Kigali 193 / 66 / 31 -> 129 / 39 / 17 (on hills what is left is the
+  tiles' twist). A road in a cutting or on a tunnel ramp now lies in a slope of ground tiles instead of a pit of 10 m
+  tiles with open walls up to 3 m high (beside Eindhoven station).
 - **Tree sizes.** Where OSM gives no height, a tree takes its size from Meta and WRI's 1 m canopy height map at
   its spot, read from AWS open data (only the needed rows, by HTTP range requests; cached in `real/canopy.npz`).
   The map reads urban trees about 6.5 m low and misses most under 8 m, so its values are corrected with a line
   fitted to Eindhoven's tree register (6 m + 1.1 x canopy, r = 0.34: a rough guide, unproven outside Europe).
   Where it sees no tree, the size stays a guess. `map.scenery.canopy: false` turns it off.
+- **Tree registers (opt-in, off by default).** `map.scenery.tree_registers: true` re-plants a map's trees from
+  the city's full tree register: Eindhoven, Amsterdam, New York (Forestry Tree Points), Helsinki, Lyon and Tokyo's
+  metropolitan street trees, one entry each in `coupledcarla/treeregisters.py` (`REGISTERS`: box, protocol, field
+  names, licence; a new city is one more entry; `python -m tools.tree_registers list` prints the table). A register
+  tree's height is the measured one, else its height class, else one from its trunk diameter (per-genus fit on Lyon's
+  103,124 measured trees), else from its planting year; its crown width is measured or from the genus's crown/height
+  ratio. OSM trees within 3 m of a register tree (5 m with the same or no genus) are dropped, tree rows skip points
+  within 5 m of one, and green areas whose register trees already give half the fill's planting get no fill.
+  `python -m tools.tree_registers fetch maps/X` caches the registers in `real/tree_registers.json`; with the option
+  set, the `trees` scenery feature re-plants the map at its next trial (backup `scenery.json.before-trees`).
+  `python -m tools.tree_registers audit maps/X` counts trees per source and checks them against the canopy map.
+  Without the option a map is planted as before (`realworld.MUNICIPAL`'s trees replace OSM's within 3 m).
+  Why it is off (rounds r77t-r77w against r76b, trees77, December 2026): the register positions are right (93-94 %
+  of trunks under AHN vegetation; register trees within 1 m of their record: Eindhoven centre 81.6 % -> 82.0 %,
+  TU/e 76.1 % -> 79.5 %), but the renders scored lower against the street photos: the final variant (r77w) was
+  level on Eindhoven's tuning photos (-0.0020 [-0.0049, +0.0009]) and lower on the TU/e set (-0.0055 [-0.0102,
+  -0.0010]) and on Eindhoven's held-out photos (-0.0072 [-0.0145, -0.0011]; held-out street -0.0072), with the
+  SigLIP measure neutral. Choosing the mesh by the register's crown width (`scenery.CROWN_WEIGHT`, off) chose
+  narrower meshes and cost vegetation (0.141 -> 0.130 of the image, photos 0.176). Shibuya gains 83 street trees from
+  Tokyo's register (level score). Salamanca has no open register. What moved in the re-plant
+  (offline, TU/e): the register trees themselves moved little (median 0.4-0.6 m), but each got a new mesh variant
+  and turn (its node id changed, and the id seeds both: 55 % other meshes, all turns), the park and wood fill drew its
+  jitter from one random stream, so a park left to the register moved every later park's trees (median 2.6 m, 64 %
+  more than 2 m), and the canopy-map trees then filled other gaps (17 % moved more than 2 m). The TU/e views whose
+  change was mostly canopy or fill trees carry about 80 % of its drop; Eindhoven's held-out drop sits in views of
+  re-rolled register trees. A next try should keep the old ids' look and give each park its own seed.
 - **Trees nobody maps.** Registers and OSM list public trees; gardens, courtyards and private ground hold many more.
   In central Eindhoven only 44.7 % of the canopy map's cover over 3 m outside buildings had a placed tree within 5 m
   (street-photo comparisons found "missing trees" at 221-307 of 350 spots). The canopy map's crowns (the tallest
@@ -1067,7 +1105,15 @@ a tall pine. `python tools/tree_check.py maps/*` lists each map's palms and umbr
 trees), its twin (69), the TU/e twin (24-26), the Salamanca twin (13: Salamanca's coldest month is 4.0 C), the
 EhvCity twin (719-788 of 300,007) and Chernihiv (1); one tropical tree each in Auckland and Stellenbosch; no palm
 outside a warm climate. All were swapped in place (the old file stays as `scenery.json.before-treeclimate`); a map
-built from now on gets the rule from the scenery build itself.
+built from now on gets the rule from the scenery build itself. CARLA 1.0's plane trees (`SM_PlatanusBase01_A/B/C`) and its beech
+`SM_Beech01_A` are left out everywhere: their sparse, brown crowns read as palms from a drone and as autumn or bare
+trees in summer street views (once a re-plant from the tree register made every Eindhoven plane a
+`PlatanusBase01_C`, the summer views whose vegetation is more red than green went from 4 % to 23 %, round r77t); a
+plane or beech is another broadleaf (oak, maple, ash, sassafras) of its height.
+The scenery feature `tree_climate` (version 3) swaps them in older maps at their next trial. Rendered alone (round
+r77y, December 2026: 146 trees swapped in the Eindhoven twin, 50 in the TU/e twin) it is level with before on the
+street photos, the held-out photos and the SigLIP measure (Eindhoven -0.0001 [-0.0005, +0.0003], held-out -0.0002
+[-0.0006, +0.0001]; TU/e -0.0007 [-0.0024, +0.0004], held-out -0.0003 [-0.0007, +0.0001]).
 
 **Scenery built with older code is brought up to date before each trial** (`coupledcarla/sceneryfeatures.py`,
 `map.stale_scenery`). `scenery.json` is written once, when the map is built, and travels with the map folder; on
@@ -4256,7 +4302,7 @@ runs in real time. Map building takes 2-4 s per city plus the Overpass downloads
   heights match CARLA's). On the Shibuya twin the time off the road fell from 19 % to 2 % in a 150 s trial; that
   level's terrain still rises above some roads.
 - **Looks:** the scenery uses CARLA 0.9.16's own meshes: real positions, footprints and heights, but CARLA's
-  facades, tree models and props, and flat or tilted ground tiles (steps between tiles on steep maps). No road
+  facades, tree models and props, and flat or tilted ground tiles (small steps between tiles on steep maps). No road
   markings or crossings on OSM maps, and lamps give no light on 0.9.16 (on CARLA 1.0 they do). Exact buildings, aerial-photo ground and markings
   need the UE 5.8 digital twin (phase 3).
 - **Walker looks** ([who the pedestrians are](#who-the-pedestrians-are)): with CARLA's stock walkers Tokyo's crowd is

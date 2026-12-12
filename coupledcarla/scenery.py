@@ -38,7 +38,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from . import nightlights, provenance, treeclimate
+from . import nightlights, provenance, treeclimate, treeregisters
 from .compat import left_lane, right_lane
 from .geo import nearest_waypoint
 
@@ -185,6 +185,8 @@ WATER_NEAR_M = 80.0      # a water tile outside the water bodies takes the level
 WATER_REACH_M = 1500.0   # water reaching the map's edge goes on this far beyond it (the sea OSM has no area for)
 WATER_FAR_TILE_M = 320.0 # ... in squares this big
 LOWER_MAX, TILE_MIN = 0.3, 10.0    # a ground square sinks at most this under the terrain for a road, else it splits
+ROAD_CLEAR_M = 0.15   # the ground tiles' top lies this far under the road surface
+CORNER_GRADE = 0.1    # past the corners of the squares a road crosses, the ground under it rises back at this grade
 SPLIT_SHARE = 0.6     # a BGT tile whose main kind covers less than this of its ground is split in four
 GREEN_LANDUSE = {"grass", "forest", "meadow", "village_green", "recreation_ground", "cemetery", "allotments",
                  "farmland", "orchard", "flowerbed"}
@@ -433,16 +435,88 @@ def _tree_family_raw(tags, lat, genera=None):
     return ["maple", "oak", "ash", "beech", "sassafras"]
 
 
-def _tree(cat, fam, height, key):
-    """(mesh, scale) of a family nearest to the height (m), or a usual street-tree size when not given."""
+TREE_SCALE = (0.5, 1.6)
+# How much a misfit of the crown width counts against one of the height in the mesh choice (_tree). Off (0): at 0.6
+# the registers' crowns (measured, or the genus's ratio fitted on Lyon's pruned street trees) chose narrower meshes,
+# the register trees seen from the Eindhoven photo spots shrank 18 % and the renders' vegetation share fell from
+# 0.141 to 0.130 against the photos' 0.176 (rounds r77u/r77v, trees77); CARLA's crowns are sparser than real ones.
+CROWN_WEIGHT = 0.0
+
+
+def _tree(cat, fam, height, key, crown=None):
+    """(mesh, scale) of a family nearest to the height (m), or a usual street-tree size when not given. With a crown
+    diameter (m, measured or from the genus's form: treeregisters.size) the mesh is the one whose width at the
+    height's scale fits the crown best (a pollarded plane 8 m tall and 4 m wide is not a round maple of 8 m); the
+    height stays the register's (a compromise scale cost the Eindhoven twin's register trees 2.4 m of height)."""
     if isinstance(fam, list):
         fam = fam[_h(key, "fam") % len(fam)]
     trees = _ms(cat).TREES
-    meshes = [m for m in treeclimate.meshes(fam, trees.get(fam, ()), _CLIMATE[0]) if m in cat] or \
-        [m for m in trees["maple"] if m in cat]
+    meshes = [m for m in treeclimate.meshes(fam, trees.get(fam, ()), _CLIMATE[0]) if m in cat]
+    if not meshes and fam in treeclimate.BROADLEAF + ("beech",):    # a family with no mesh left (1.0's plane, beech):
+        meshes = [m for f in treeclimate.BROADLEAF                    # another broadleaf of its height, as
+                  for m in treeclimate.meshes(f, trees.get(f, ()), _CLIMATE[0]) if m in cat]   # tree_climate swaps
+    meshes = meshes or [m for m in trees["maple"] if m in cat]
     target = height or (7.0 + (_h(key, "h") % 70) / 10.0)       # 7 to 14 m
-    mesh = min(meshes, key=lambda m: abs(math.log(cat.size(m)[2] / target)) + (_h(key, m) % 10) / 100.0)
-    return mesh, max(0.5, min(1.6, target / cat.size(mesh)[2]))
+    lo, hi = TREE_SCALE
+    if not crown or not height or not CROWN_WEIGHT:      # CROWN_WEIGHT 0: by height alone, as before
+        mesh = min(meshes, key=lambda m: abs(math.log(cat.size(m)[2] / target)) + (_h(key, m) % 10) / 100.0)
+        return mesh, max(lo, min(hi, target / cat.size(mesh)[2]))
+    w = CROWN_WEIGHT
+
+    def fit(m):
+        L, W, H = cat.size(m)
+        width = max(0.5, (L + W) / 2)
+        s = max(lo, min(hi, target / H))
+        return abs(math.log(s * H / target)) + w * abs(math.log(s * width / crown)) + (_h(key, m) % 10) / 100.0, s
+    mesh = min(meshes, key=lambda m: fit(m)[0])
+    return mesh, fit(mesh)[1]
+
+
+REGISTER_SAME_M = 3.0   # m: an OSM tree this close to a register tree is that tree, whatever its genus
+REGISTER_NEAR_M = 5.0   # m: and this close when the genus agrees or one of them gives none
+ROW_GAP_M = 5.0         # m: a point of an OSM tree row this close to a register tree is that tree
+REGISTER_PLANTS = 0.5   # a park or wood with register trees at this share of its fill density gets no fill trees
+
+
+class RegisterTrees:
+    """The register's trees [((x, y), genus)], for "is this OSM tree one of them", "is a register tree near" and
+    "does the register plant this park"."""
+
+    def __init__(self, trees, cell=REGISTER_NEAR_M):
+        self.cell, self.cells = float(cell), defaultdict(list)
+        for (x, y), g in trees:
+            self.cells[(int(x // self.cell), int(y // self.cell))].append((x, y, (g or "").split(" ")[0].lower()))
+
+    def _around(self, x, y):
+        cx, cy = int(x // self.cell), int(y // self.cell)
+        for i in (-1, 0, 1):
+            for j in (-1, 0, 1):
+                yield from self.cells.get((cx + i, cy + j), ())
+
+    def near(self, x, y, r):
+        return any(math.hypot(px - x, py - y) < r for px, py, _ in self._around(x, y))
+
+    def same(self, xy, genus=None):
+        x, y = xy
+        g = (genus or "").split(" ")[0].lower()
+        for px, py, pg in self._around(x, y):
+            d = math.hypot(px - x, py - y)
+            if d < REGISTER_SAME_M or (d < REGISTER_NEAR_M and (not g or not pg or g == pg)):
+                return True
+        return False
+
+    def inside(self, poly):
+        from shapely.geometry import Point
+        from shapely.prepared import prep
+        x0, y0, x1, y1 = poly.bounds
+        g = prep(poly)
+        return sum(1 for (cx, cy), pts in self.cells.items()
+                   if x0 - self.cell <= cx * self.cell <= x1 and y0 - self.cell <= cy * self.cell <= y1
+                   for px, py, _ in pts if g.contains(Point(px, py)))
+
+    def plants(self, poly, spacing, share=REGISTER_PLANTS):
+        """True when the register lists at least share of the trees the fill would plant in poly."""
+        return self.inside(poly) >= share * poly.area / (spacing * spacing)
 
 
 CANOPY_GAP_M = 6.0      # a crown of the canopy map gets a tree when no tree stands within this (canopy_trees)
@@ -1173,6 +1247,26 @@ def dem_fits_level(dem, base, geo, cmap, log=print, step=25.0, tol=DEM_LEVEL_TOL
     return ok
 
 
+def corner_plane(h, x, y, T):
+    """(top at the centre, dz/dx, dz/dy) of a ground square of side T at (x, y) from the heights h(x, y) at its four
+    corners: their mean and mean slopes (the least-squares plane). Squares that share corners then meet along their
+    edges up to the corners' twist; a plane from each square's own centre and edge midpoints (before 2026-12-12) met
+    its neighbours with steps and wedge-shaped gaps through which the slab under the map showed ("holes in the
+    ground with another layer under", eindhoven_rush_hour)."""
+    h2 = T / 2
+    a, b, c, d = h(x - h2, y - h2), h(x + h2, y - h2), h(x - h2, y + h2), h(x + h2, y + h2)
+    return (a + b + c + d) / 4.0, ((b + d) - (a + c)) / (2.0 * T), ((c + d) - (a + b)) / (2.0 * T)
+
+
+def road_floor(px, py, pts, reach, clear=ROAD_CLEAR_M, grade=CORNER_GRADE):
+    """The highest the ground may lie at (px, py) for the road points pts (n, 3) near it: ``clear`` under each
+    within ``reach`` m (a corner of any square the point lies in), rising at ``grade`` beyond; inf when none."""
+    if pts is None or not len(pts):
+        return math.inf
+    d = np.hypot(pts[:, 0] - px, pts[:, 1] - py)
+    return float(np.min(pts[:, 2] - clear + grade * np.maximum(d - reach, 0.0)))
+
+
 def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major=None):
     """Write scenery.json (placements) and buildings.json (footprints for the viewer) for a built map."""
     import carla
@@ -1278,9 +1372,20 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
         el.setdefault("_src", "osm")
     for el in m_els:
         el.setdefault("_src", "municipal")
+    # opt-in (map.scenery.tree_registers): the cities' full tree registers (treeregisters.py) instead of
+    # MUNICIPAL's trees, with the register rules below (README, "Tree registers": off by default since r77t-r77w)
+    registers = sc.get("tree_registers") is True
+    if registers:
+        reg = treeregisters.cached(mc["bbox"], rdir / "tree_registers.json", log=log)
+        r_els = [dict(e, _src=e.get("_src") or "municipal") for e in reg.get("elements", [])
+                 if e["tags"].get("natural") == "tree"]
+        if r_els:
+            m_els = [e for e in m_els if e["tags"].get("natural") != "tree"] + r_els
+            sources.update(reg["sources"])
     m_trees = [e for e in m_els if e["tags"].get("natural") == "tree"]
     m_lamps = any(e["tags"].get("highway") == "street_lamp" for e in m_els)
-    if m_trees:
+    reg_trees = None        # the register's trees (RegisterTrees), for the rows and fill below (opt-in)
+    if m_trees and not registers:
         tpts = [Point(geo.to_carla(e["lat"], e["lon"])) for e in m_trees]
         ttree = STRtree(tpts)
 
@@ -1289,6 +1394,17 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
             return any(tpts[i].distance(p) < 3.0 for i in ttree.query(p.buffer(3.0)))
         els = [el for el in els if not (el["type"] == "node" and el.get("tags", {}).get("natural") == "tree"
                                         and dup(el))]
+    elif m_trees:
+        # an OSM tree is the register's tree when one stands within REGISTER_SAME_M, or within REGISTER_NEAR_M with
+        # the same genus or a genus either does not give (treeregisters.py; the twin of Eindhoven: 59 OSM trees 3-6
+        # m from a register tree, all but one without a genus)
+        reg_trees = RegisterTrees([(geo.to_carla(e["lat"], e["lon"]), e["tags"].get("genus")) for e in m_trees])
+        n0 = len(els)
+        els = [el for el in els if not (el["type"] == "node" and el.get("tags", {}).get("natural") == "tree"
+                                        and reg_trees.same(geo.to_carla(el["lat"], el["lon"]),
+                                                           el.get("tags", {}).get("genus")
+                                                           or el.get("tags", {}).get("species")))]
+        pl.counts["tree_osm_in_register"] = n0 - len(els)
     if m_lamps:
         els = [el for el in els if el.get("tags", {}).get("highway") != "street_lamp"]
     # the register's benches and bins (Eindhoven) replace OSM's within 4 m (streetlook.py dresses them by model)
@@ -1424,9 +1540,17 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
                     pl.counts["tree_dropped"] += 1
                     continue
                 x, y = spot
-                h = _number(t.get("height")) or canopy_h(x, y)
+                # measured height and crown where the register or OSM gives them, else from the genus's form
+                # (height from trunk or age, crown from height: treeregisters.size), else the canopy map's height
+                if registers:
+                    h, crown, _how = treeregisters.size(t)
+                    h = h or canopy_h(x, y)
+                    if crown is None and h and el.get("_src", "osm") != "osm":
+                        crown = treeregisters.crown_from_height(t.get("genus"), h)
+                else:
+                    h, crown = _number(t.get("height")) or canopy_h(x, y), None
                 fam = _tree_family(t, el["lat"], ms.GENUS)
-                mesh, s = _tree(cat, fam, h, el["id"])
+                mesh, s = _tree(cat, fam, h, el["id"], crown)
                 pl.add("tree", mesh, x, y, _h(el["id"]) % 360, s, sink=0.1, prov=provenance.element(el))
                 season.record(pl, cat, t, fam, mesh, s, el["id"], x, y)
                 tree_pts.append((x, y))
@@ -1437,6 +1561,9 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
                 for i, d in enumerate(np.arange(2.0, line.length, 8.0)):
                     p = line.interpolate(d)
                     if not free(p.x, p.y, 0.4):
+                        continue
+                    if reg_trees is not None and reg_trees.near(p.x, p.y, ROW_GAP_M):
+                        pl.counts["tree_row_in_register"] += 1      # the row's tree is in the register
                         continue
                     mesh, s = _tree(cat, fam, _number(t.get("height")) or canopy_h(p.x, p.y),
                                     (el["id"], 0))   # one size per row, unless the canopy map says otherwise
@@ -1451,6 +1578,9 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
         for poly, kind in green:
             spacing = PLANT_SPACING.get(kind)
             if not spacing or poly.area < 200:
+                continue
+            if reg_trees is not None and reg_trees.plants(poly, spacing):
+                pl.counts["fill_left_to_register"] += 1     # the register lists this park's trees: no guessed ones
                 continue
             x0, y0, x1, y1 = poly.bounds
             fam = _tree_family({}, lat0, ms.GENUS)
@@ -1807,18 +1937,53 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
             return min(ground(x + a, y + b) for a, b in ((0, 0), (-h, -h), (-h, h), (h, -h), (h, h)))
 
         land_sq = []        # [(x, y, T)] every ground square but water laid by lay()
+        road_np, corner_z = {}, {}
+
+        def road_near(cx_, cy_):
+            k = (int(cx_ // TILE), int(cy_ // TILE))
+            if k not in road_np:
+                q = [p for i in (-1, 0, 1) for j in (-1, 0, 1) for p in road.get((k[0] + i, k[1] + j), [])]
+                road_np[k] = np.array(q, float).reshape(-1, 3)
+            return road_np[k]
+
+        def lattice_z(i, j):
+            if (i, j) not in corner_z:
+                cx_, cy_ = gx0 + i * TILE, gy0 + j * TILE
+                # a road in a cutting or on a ramp then lies in a slope of ground squares, not in a pit of 10 m
+                # squares with 3 m open walls (beside Eindhoven station)
+                corner_z[(i, j)] = min(ground(cx_, cy_) - 0.05, road_floor(cx_, cy_, road_near(cx_, cy_), TILE))
+            return corner_z[(i, j)]
+
+        def sunk(cx_, cy_):
+            """The ground at a square's corner: the terrain, under the roads near it, at the corners of the tile
+            grid, and bilinear between them (a smaller square's corners lie on its bigger neighbour's edges), so
+            every square shares its corners' heights with its neighbours whatever their sizes."""
+            u, v = (cx_ - gx0) / TILE, (cy_ - gy0) / TILE
+            i, j = math.floor(u + 1e-6), math.floor(v + 1e-6)
+            fu, fv = u - i, v - j
+            fu, fv = (0.0 if fu < 1e-6 else fu), (0.0 if fv < 1e-6 else fv)
+            z00 = lattice_z(i, j)
+            if fu == 0.0 and fv == 0.0:
+                return z00
+            z10 = lattice_z(i + 1, j) if fu else z00
+            z01 = lattice_z(i, j + 1) if fv else z00
+            z11 = lattice_z(i + 1, j + 1) if fu and fv else (z10 if fu else z01)
+            return (z00 * (1 - fu) + z10 * fu) * (1 - fv) + (z01 * (1 - fu) + z11 * fu) * fv
 
         def lay(kind, x, y, T, level=None, top=None, keep=False, slope=None):
             """One square of ground: tilted to the terrain, under the road surface, covered by its mesh. A square
             that would have to sink more than LOWER_MAX under the terrain for a road crossing it is split in four
             (down to TILE_MIN): a whole 40 m tile lowered for one low road left pits beside the other roads on it,
-            up to 1.4 m deep in Eindhoven, and everything standing in them."""
+            up to 1.4 m deep in Eindhoven, and everything standing in them. Its tilt comes from the heights at its
+            corners (sunk: the terrain, under the roads near them), which its neighbours share, so squares meet
+            without steps or wedge-shaped gaps (corner_plane)."""
             nonlocal lowered, deep
             if kind != "water":
                 land_sq.append((x, y, T))       # the rubble flanks' rocks stay off these (place_port_structures)
-            z = ground(x, y) - 0.05
-            zx = (ground(x + T / 2, y) - ground(x - T / 2, y)) / T if dem is not None else 0.0
-            zy = (ground(x, y + T / 2) - ground(x, y - T / 2)) / T if dem is not None else 0.0
+            if kind == "water":     # flat (its level below when it has one)
+                z, zx, zy = ground(x, y) - 0.05, 0.0, 0.0
+            else:                   # the plane through its corners' heights (under the roads near them)
+                z, zx, zy = corner_plane(sunk, x, y, T)
             if kind == "water" and level is not None:    # beyond the map's edge: given, a little under the map's own
                 z, zx, zy = level - 0.03 + 0.5, 0.0, 0.0
             elif top is not None:       # land beyond the map's edge: the port tile's land plane (porttile.py)
@@ -1833,14 +1998,14 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
                     if abs(q[0] - x) <= T / 2 + 1 and abs(q[1] - y) <= T / 2 + 1]
             if near:
                 gap = min(q[2] - (z + zx * (q[0] - x) + zy * (q[1] - y)) for q in near)
-                if gap < 0.15:
-                    if 0.15 - gap > LOWER_MAX and T / 2 >= TILE_MIN:
+                if gap < ROAD_CLEAR_M:
+                    if ROAD_CLEAR_M - gap > LOWER_MAX and T / 2 >= TILE_MIN:
                         deep += 1
                         for a in (-T / 4, T / 4):
                             for b in (-T / 4, T / 4):
                                 lay(kind, x + a, y + b, T / 2)
                         return
-                    z += gap - 0.15
+                    z += gap - ROAD_CLEAR_M
                     lowered += 1
             tilt = (math.degrees(math.atan(zx)), -math.degrees(math.atan(zy)))
             mesh = (ground_over.get(kind) if ground_over.get(kind) in cat else None) or \
@@ -2034,13 +2199,16 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
     # what this build had: a trial brings an older file up to date (sceneryfeatures.ensure, map.stale_scenery)
     from . import sceneryfeatures
     out["features"], out["place"] = sceneryfeatures.stamp(), {"iso3": iso3}
+    if not registers:       # the opt-in tree re-plant was not done: a map that opts in later gets it
+        out["features"]["trees"] = 0
     out["built"] = time.strftime("%Y-%m-%d %H:%M")
     specs = nightlights.spec_rows([it for it, _ in pl.lamp_specs], [sp for _, sp in pl.lamp_specs])
     if specs:           # register lamps' colour temperature and lumens (nightlights.py), by position
         out["lamp_specs"] = specs
     if pl.surface is not None and len(pl.surface):      # the ground's top, for signals.py's poles
         out["ground_planes"] = pl.surface.to_list()
-    out["tree_climate"] = dict(_CLIMATE[0].as_dict(), palm_like="none") if _CLIMATE[0] is not None else None
+    out["tree_climate"] = (dict(_CLIMATE[0].as_dict(), palm_like="none", sparse_plane="none")
+                           if _CLIMATE[0] is not None else None)
     if water_out:       # the water bodies (CARLA x, y; level = the water tiles' top): ships.py, placement.carla_xodr
         out["water"] = water_out
     from .ndwsigns import fallbacks

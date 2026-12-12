@@ -25,6 +25,7 @@ import numpy as np
 import requests
 
 from . import __version__
+from . import treeregisters as _treeregisters
 
 UA = {"User-Agent": f"coupled-carla/{__version__} (+https://github.com/bazilinskyy/coupled-carla)"}
 OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.openstreetmap.fr/api/interpreter",
@@ -66,6 +67,9 @@ SOURCES = {
     "gbfs": ("GBFS feeds of the shared bike and scooter systems (MobilityData systems catalogue, CC BY 3.0; "
              "TfL BikePoint, YouBike)", "per system (see real/gbfs.json)"),
 }
+# the tree registers a map opts in to (map.scenery.tree_registers; treeregisters.REGISTERS, cached in
+# real/tree_registers.json); Eindhoven's and Amsterdam's are the ones above
+SOURCES.update({r["name"]: (r["what"], r["licence"]) for r in _treeregisters.REGISTERS if r["name"] not in SOURCES})
 
 
 def log(msg, t0=[time.time()]):
