@@ -13,7 +13,7 @@ def test_sources_keep_nyc_buildings_and_name_trees_and_gbfs():
     assert "Building Footprints" in rw.SOURCES["nyc"][0]
     assert "Tree Census" in rw.SOURCES["nyc_trees"][0]
     assert "gbfs" in rw.SOURCES
-    assert [m[0] for m in rw.MUNICIPAL] == ["eindhoven", "nyc_trees", "amsterdam"]
+    assert [m[0] for m in rw.MUNICIPAL] == ["eindhoven", "amsterdam", "nyc_trees", "helsinki", "lyon", "tokyo"]
 
 
 def test_municipal_cache_with_the_old_nyc_name(tmp_path):
