@@ -185,6 +185,8 @@ WATER_NEAR_M = 80.0      # a water tile outside the water bodies takes the level
 WATER_REACH_M = 1500.0   # water reaching the map's edge goes on this far beyond it (the sea OSM has no area for)
 WATER_FAR_TILE_M = 320.0 # ... in squares this big
 LOWER_MAX, TILE_MIN = 0.3, 10.0    # a ground square sinks at most this under the terrain for a road, else it splits
+ROAD_CLEAR_M = 0.15   # the ground tiles' top lies this far under the road surface
+CORNER_GRADE = 0.1    # past the corners of the squares a road crosses, the ground under it rises back at this grade
 SPLIT_SHARE = 0.6     # a BGT tile whose main kind covers less than this of its ground is split in four
 GREEN_LANDUSE = {"grass", "forest", "meadow", "village_green", "recreation_ground", "cemetery", "allotments",
                  "farmland", "orchard", "flowerbed"}
@@ -1245,6 +1247,26 @@ def dem_fits_level(dem, base, geo, cmap, log=print, step=25.0, tol=DEM_LEVEL_TOL
     return ok
 
 
+def corner_plane(h, x, y, T):
+    """(top at the centre, dz/dx, dz/dy) of a ground square of side T at (x, y) from the heights h(x, y) at its four
+    corners: their mean and mean slopes (the least-squares plane). Squares that share corners then meet along their
+    edges up to the corners' twist; a plane from each square's own centre and edge midpoints (before 2026-12-12) met
+    its neighbours with steps and wedge-shaped gaps through which the slab under the map showed ("holes in the
+    ground with another layer under", eindhoven_rush_hour)."""
+    h2 = T / 2
+    a, b, c, d = h(x - h2, y - h2), h(x + h2, y - h2), h(x - h2, y + h2), h(x + h2, y + h2)
+    return (a + b + c + d) / 4.0, ((b + d) - (a + c)) / (2.0 * T), ((c + d) - (a + b)) / (2.0 * T)
+
+
+def road_floor(px, py, pts, reach, clear=ROAD_CLEAR_M, grade=CORNER_GRADE):
+    """The highest the ground may lie at (px, py) for the road points pts (n, 3) near it: ``clear`` under each
+    within ``reach`` m (a corner of any square the point lies in), rising at ``grade`` beyond; inf when none."""
+    if pts is None or not len(pts):
+        return math.inf
+    d = np.hypot(pts[:, 0] - px, pts[:, 1] - py)
+    return float(np.min(pts[:, 2] - clear + grade * np.maximum(d - reach, 0.0)))
+
+
 def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major=None):
     """Write scenery.json (placements) and buildings.json (footprints for the viewer) for a built map."""
     import carla
@@ -1915,18 +1937,53 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
             return min(ground(x + a, y + b) for a, b in ((0, 0), (-h, -h), (-h, h), (h, -h), (h, h)))
 
         land_sq = []        # [(x, y, T)] every ground square but water laid by lay()
+        road_np, corner_z = {}, {}
+
+        def road_near(cx_, cy_):
+            k = (int(cx_ // TILE), int(cy_ // TILE))
+            if k not in road_np:
+                q = [p for i in (-1, 0, 1) for j in (-1, 0, 1) for p in road.get((k[0] + i, k[1] + j), [])]
+                road_np[k] = np.array(q, float).reshape(-1, 3)
+            return road_np[k]
+
+        def lattice_z(i, j):
+            if (i, j) not in corner_z:
+                cx_, cy_ = gx0 + i * TILE, gy0 + j * TILE
+                # a road in a cutting or on a ramp then lies in a slope of ground squares, not in a pit of 10 m
+                # squares with 3 m open walls (beside Eindhoven station)
+                corner_z[(i, j)] = min(ground(cx_, cy_) - 0.05, road_floor(cx_, cy_, road_near(cx_, cy_), TILE))
+            return corner_z[(i, j)]
+
+        def sunk(cx_, cy_):
+            """The ground at a square's corner: the terrain, under the roads near it, at the corners of the tile
+            grid, and bilinear between them (a smaller square's corners lie on its bigger neighbour's edges), so
+            every square shares its corners' heights with its neighbours whatever their sizes."""
+            u, v = (cx_ - gx0) / TILE, (cy_ - gy0) / TILE
+            i, j = math.floor(u + 1e-6), math.floor(v + 1e-6)
+            fu, fv = u - i, v - j
+            fu, fv = (0.0 if fu < 1e-6 else fu), (0.0 if fv < 1e-6 else fv)
+            z00 = lattice_z(i, j)
+            if fu == 0.0 and fv == 0.0:
+                return z00
+            z10 = lattice_z(i + 1, j) if fu else z00
+            z01 = lattice_z(i, j + 1) if fv else z00
+            z11 = lattice_z(i + 1, j + 1) if fu and fv else (z10 if fu else z01)
+            return (z00 * (1 - fu) + z10 * fu) * (1 - fv) + (z01 * (1 - fu) + z11 * fu) * fv
 
         def lay(kind, x, y, T, level=None, top=None, keep=False, slope=None):
             """One square of ground: tilted to the terrain, under the road surface, covered by its mesh. A square
             that would have to sink more than LOWER_MAX under the terrain for a road crossing it is split in four
             (down to TILE_MIN): a whole 40 m tile lowered for one low road left pits beside the other roads on it,
-            up to 1.4 m deep in Eindhoven, and everything standing in them."""
+            up to 1.4 m deep in Eindhoven, and everything standing in them. Its tilt comes from the heights at its
+            corners (sunk: the terrain, under the roads near them), which its neighbours share, so squares meet
+            without steps or wedge-shaped gaps (corner_plane)."""
             nonlocal lowered, deep
             if kind != "water":
                 land_sq.append((x, y, T))       # the rubble flanks' rocks stay off these (place_port_structures)
-            z = ground(x, y) - 0.05
-            zx = (ground(x + T / 2, y) - ground(x - T / 2, y)) / T if dem is not None else 0.0
-            zy = (ground(x, y + T / 2) - ground(x, y - T / 2)) / T if dem is not None else 0.0
+            if kind == "water":     # flat (its level below when it has one)
+                z, zx, zy = ground(x, y) - 0.05, 0.0, 0.0
+            else:                   # the plane through its corners' heights (under the roads near them)
+                z, zx, zy = corner_plane(sunk, x, y, T)
             if kind == "water" and level is not None:    # beyond the map's edge: given, a little under the map's own
                 z, zx, zy = level - 0.03 + 0.5, 0.0, 0.0
             elif top is not None:       # land beyond the map's edge: the port tile's land plane (porttile.py)
@@ -1941,14 +1998,14 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
                     if abs(q[0] - x) <= T / 2 + 1 and abs(q[1] - y) <= T / 2 + 1]
             if near:
                 gap = min(q[2] - (z + zx * (q[0] - x) + zy * (q[1] - y)) for q in near)
-                if gap < 0.15:
-                    if 0.15 - gap > LOWER_MAX and T / 2 >= TILE_MIN:
+                if gap < ROAD_CLEAR_M:
+                    if ROAD_CLEAR_M - gap > LOWER_MAX and T / 2 >= TILE_MIN:
                         deep += 1
                         for a in (-T / 4, T / 4):
                             for b in (-T / 4, T / 4):
                                 lay(kind, x + a, y + b, T / 2)
                         return
-                    z += gap - 0.15
+                    z += gap - ROAD_CLEAR_M
                     lowered += 1
             tilt = (math.degrees(math.atan(zx)), -math.degrees(math.atan(zy)))
             mesh = (ground_over.get(kind) if ground_over.get(kind) in cat else None) or \

@@ -572,6 +572,18 @@ How it is placed (`coupledcarla/scenery.py`, `coupledcarla/realworld.py`):
   tiles. In central Eindhoven 582 of 2,538 tiles changed kind, and 1,654 pieces of BGT street furniture joined
   OSM's 480, replacing 237 OSM objects. The first build fetches the BGT in about 25 s and caches it in
   `real/bgt.json`; later scenery builds take 4.4 s instead of 3.4 s. `map.scenery.bgt: false` turns it off.
+- **Ground tiles meet.** Each ground tile is tilted to the heights at its corners, which its neighbours share:
+  the terrain at the corners of the 40 m grid (20 m on hilly maps), sunk 15 cm under any road within a tile's
+  width (rising back at 10 % beyond), and bilinear between them for smaller tiles. Tiles tilted from their own
+  centre and lowered whole under the lowest road on them met with steps and wedge-shaped gaps, through which the
+  slab under the map showed as dark or grey holes in the lawn (eindhoven_rush_hour, 2026-12-12). Steps between
+  land tiles outside the roads, over 10 / 30 / 50 cm, km before -> after: central Eindhoven 124 / 56 / 32 ->
+  22 / 4.4 / 1.1 (tiles lowered whole 1,464 -> 82, split 477 -> 10; 3,310 land tiles instead of 4,711), Hoek van
+  Holland 48 / 24 / 14 -> 14 / 4.5 / 2.1, Münster 49 / 6.3 / 1.8 -> 20 / 2.5 / 0.6, Chernihiv 148 / 75 / 33 ->
+  70 / 18 / 4.5, Salamanca 127 / 60 / 29 -> 67 / 24 / 9.8, Lyon 120 / 53 / 35 -> 70 / 24 / 14, Tokyo Shibuya
+  267 / 126 / 69 -> 149 / 50 / 20, Kigali 193 / 66 / 31 -> 129 / 39 / 17 (on hills what is left is the
+  tiles' twist). A road in a cutting or on a tunnel ramp now lies in a slope of ground tiles instead of a pit of 10 m
+  tiles with open walls up to 3 m high (beside Eindhoven station).
 - **Tree sizes.** Where OSM gives no height, a tree takes its size from Meta and WRI's 1 m canopy height map at
   its spot, read from AWS open data (only the needed rows, by HTTP range requests; cached in `real/canopy.npz`).
   The map reads urban trees about 6.5 m low and misses most under 8 m, so its values are corrected with a line
@@ -4192,7 +4204,7 @@ runs in real time. Map building takes 2-4 s per city plus the Overpass downloads
   heights match CARLA's). On the Shibuya twin the time off the road fell from 19 % to 2 % in a 150 s trial; that
   level's terrain still rises above some roads.
 - **Looks:** the scenery uses CARLA 0.9.16's own meshes: real positions, footprints and heights, but CARLA's
-  facades, tree models and props, and flat or tilted ground tiles (steps between tiles on steep maps). No road
+  facades, tree models and props, and flat or tilted ground tiles (small steps between tiles on steep maps). No road
   markings or crossings on OSM maps, and lamps give no light on 0.9.16 (on CARLA 1.0 they do). Exact buildings, aerial-photo ground and markings
   need the UE 5.8 digital twin (phase 3).
 - **Walker looks** ([who the pedestrians are](#who-the-pedestrians-are)): with CARLA's stock walkers Tokyo's crowd is
