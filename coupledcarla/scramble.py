@@ -97,6 +97,7 @@ UNMARKED_DIAGONAL_W = 0.45   # ... an unpainted diagonal where the other is pain
 WRONG_SIDE_SHARE = 0.12      # walkers who start on the other half of the leg (not the keep side)
 WEIDMANN_RHO_MAX, WEIDMANN_GAMMA = 5.4, 1.913      # Weidmann (1993): jam density (1/m2), the curve's shape
 DENSITY_R_M = 1.5            # local density: walkers within this radius (a disc of 7.1 m2)
+ARRIVE_NEAR_M = 3.0          # a crosser this close to its leg's end, no closer for TOSLOT_STALL_S, has arrived
 TOSLOT_STALL_S = 4.0         # a walker no closer to its waiting spot for this long waits where it is
 PACE_N = 8                   # with this many crossers on the road, a walker judges whether it can make it ...
 PACE_MIN = 0.4               # ... at their median share of their own pace (at least this)
@@ -1286,12 +1287,13 @@ class CrossingModel:
             return False
         return d < STALL_NEAR_M and t - p.prog[1] > STALL_S
 
-    def _blocked_on_the_way(self, p, t):
-        """On its way to a waiting spot, no closer to it for TOSLOT_STALL_S however far it is (2026-12-12
-        twin_shibuya: a walker pushed 31 s at a corner's dense waiting crowd towards a spot inside it)."""
-        if not p.path:
+    def _blocked_on_the_way(self, p, t, target=None):
+        """On its way to a waiting spot (target, else its path's point), no closer to it for TOSLOT_STALL_S however
+        far it is (2026-12-12 twin_shibuya: a walker pushed 31 s at a corner's dense waiting crowd towards a spot
+        inside it)."""
+        if target is None and not p.path:
             return False
-        tx, ty = p.path[min(p.path_i, len(p.path) - 1)]
+        tx, ty = target if target is not None else p.path[min(p.path_i, len(p.path) - 1)]
         d = math.hypot(tx - p.pos[0], ty - p.pos[1])
         best = p.slot_prog
         if best is None or best[0] != (tx, ty) or d < best[1] - 0.3:
@@ -1368,6 +1370,8 @@ class CrossingModel:
             p.kerb_t = t
         if s >= L - 0.6 or math.hypot(b[0] - p.pos[0], b[1] - p.pos[1]) < 0.8:
             return self._arrive(p, t)
+        if s >= L - ARRIVE_NEAR_M and self._blocked_on_the_way(p, t, b):
+            return self._arrive(p, t)                # the far kerb's crowd stands on its end point: across anyway
         if p.kerb_t is not None and t - p.kerb_t > 3.0 * L / max(0.5, p.v0) + 15.0:
             self.events.append(("crossing_stuck", f"walker {p.i} on a {p.leg.kind} leg for {t - p.kerb_t:.0f} s at "
                                                   f"{p.pos[0]:.1f}, {p.pos[1]:.1f}"))
@@ -1470,8 +1474,9 @@ class CrossingModel:
         if L.state in ("queue", "toslot"):          # waits beside its leader: its own spot, else next to it
             p.state = "queue"
             tgt = self._slot_xy(p) if p.slot is not None else self._offset_xy(p, L)
-            if math.hypot(tgt[0] - p.pos[0], tgt[1] - p.pos[1]) < 0.5:
-                return ("stand", L.face)
+            if math.hypot(tgt[0] - p.pos[0], tgt[1] - p.pos[1]) < 0.5 or \
+                    (p.slot is not None and self._blocked_on_the_way(p, self.t, tgt)):
+                return ("stand", L.face)              # there, or kept from its spot by the crowd: waits here
             return self._go(p, tgt, p.v0 * 0.8, grid)
         if L.state == "photo":
             p.state = "cross"

@@ -1266,3 +1266,22 @@ def test_crossers_judge_and_hurry_by_the_crowds_real_pace():
     assert not model._can_make(p, remaining)
     p.vel = ((b[0] - a[0]) / L * 0.65, (b[1] - a[1]) / L * 0.65)
     assert model._progress(p) == pytest.approx(0.5, abs=1e-6)
+
+
+def test_a_crosser_held_off_its_end_point_by_the_kerb_crowd_has_arrived():
+    site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
+    units = [[{"kind": "commuter", "speed": 1.3, "run": 2.6, "react": 0.7, "leader": True}] for _ in range(4)]
+    model = S.CrossingModel([site], [units], {**S.settings({}), **TIMING}, {}, seed=1)
+    p = model.peds[0]
+    model._choose_leg(p, 0)
+    a, b = model._leg_ends(p)
+    L = math.hypot(b[0] - a[0], b[1] - a[1])
+    u = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+    p.state, p.kerb_t = "cross", 0.0
+    p.pos = (b[0] - 2.0 * u[0], b[1] - 2.0 * u[1])                # 2 m short of its end, standing in a crowd
+    n = len(model.crossings)
+    for t in (10.0, 12.0, 14.0):
+        model._cross(p, t, ("walk", 30.0), None)
+        assert len(model.crossings) == n                          # not yet
+    model._cross(p, 14.5, ("walk", 30.0), None)
+    assert len(model.crossings) == n + 1                          # no closer for over 4 s: across
