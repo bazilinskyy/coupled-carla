@@ -42,6 +42,18 @@ def sumo_xy(offset, x, y):
     return x + offset[0], offset[1] - y
 
 
+BIKE_WORDS = ("bicycle", "bike", "gazelle", "omafiets", "diamondback", "century")
+
+
+def vehicle_class(type_id):
+    """SUMO's vehicle class for a participant's blueprint: "bicycle" for a bike (CARLA's bicycles: vehicle.gazelle.
+    omafiets, vehicle.bh.crossbike, vehicle.diamondback.century; any id naming a bike), else "passenger". A bike on
+    `input: autopilot` rides as a SUMO cyclist: on the lanes bikes may use (cycle tracks, contraflow bike lanes, not
+    the motorway), routed for bicycles, at a cyclist's speed; a demo clip can follow a cyclist on a planned route."""
+    t = (type_id or "").lower()
+    return "bicycle" if any(w in t for w in BIKE_WORDS) or t.startswith("vehicle.bh.") else "passenger"
+
+
 def lane_heading(lane, pos):
     """SUMO heading (deg, CARLA convention: 0 = +x, clockwise positive as y points south) of a lane at pos."""
     shape = lane.getShape()
@@ -158,6 +170,7 @@ class SumoDriver:
         self.events = []        # (name, detail) for the trial log
         self._planned = None
         self._pending_since, self._escalated = None, set()
+        self.vclass = "passenger"     # "bicycle" for a bike (vehicle_class): its lanes, routes and SUMO type
 
     @property
     def ready(self):
@@ -196,7 +209,10 @@ class SumoDriver:
         tf = self.vehicle.get_transform()
         x, y = sumo_xy(offset, tf.location.x, tf.location.y)
         z = tf.location.z         # SUMO's heights are CARLA's (same OpenDRIVE); a net without heights ranks as before
-        got = pick_lane(net, x, y, tf.rotation.yaw, z=z) or pick_lane(net, x, y, tf.rotation.yaw, radius=60.0, z=z)
+        self.vclass = vehicle_class(self.vehicle.type_id)
+        vc = self.vclass
+        got = (pick_lane(net, x, y, tf.rotation.yaw, vclass=vc, z=z)
+               or pick_lane(net, x, y, tf.rotation.yaw, vclass=vc, radius=60.0, z=z))
         if got is None:
             raise RuntimeError(f"{p['role']}: no SUMO lane near the spawn for the SUMO driver")
         self.lane, self.pos = got
@@ -206,7 +222,7 @@ class SumoDriver:
             cx, cy = geo.to_carla(lat, lon)
             # a via point has no height: it keeps the level of the route so far (on a stacked road, the street
             # under the expressway stays the street), and the next point goes on from this lane's height
-            near = pick_lane(net, *sumo_xy(offset, cx, cy), radius=40.0, z=z)
+            near = pick_lane(net, *sumo_xy(offset, cx, cy), vclass=vc, radius=40.0, z=z)
             if near is None:
                 log(f"{p['role']}: route point {lat:.5f},{lon:.5f} has no lane within 40 m; skipped")
                 continue
@@ -214,13 +230,13 @@ class SumoDriver:
             legs.append((cx, cy))
             z = levels.lane_z(near[0], near[1])
         start = self.lane.getEdge()
-        route = plan_route(net, start, vias) if vias else None
+        route = plan_route(net, start, vias, vc) if vias else None
         if vias and route is None:
             log(f"{p['role']}: no SUMO route through the given points; a random destination instead")
         self._planned = bool(route)
-        route = route or random_destination(net, start, self.rng)
+        route = route or random_destination(net, start, self.rng, vc)
         if not route:           # a dead end: start from the nearest lane that leads somewhere
-            alt = drivable_lane(net, x, y, self.rng, tf.rotation.yaw, z=z)
+            alt = drivable_lane(net, x, y, self.rng, tf.rotation.yaw, vclass=vc, z=z)
             if alt is not None:
                 lane, pos, route = alt
                 log(f"{p['role']}: no way on from lane {self.lane.getID()}; starting on {lane.getID()} instead")
@@ -265,9 +281,15 @@ class SumoDriver:
         vid = "ego:" + self.vehicle.type_id
         if vid in traci.vehicletype.getIDList():
             return vid
-        cars = [t for t in traci.vehicletype.getIDList()
-                if t.startswith("vehicle.") and traci.vehicletype.getVehicleClass(t) == "passenger"]
-        traci.vehicletype.copy(cars[0] if cars else "DEFAULT_VEHTYPE", vid)
+        types = traci.vehicletype.getIDList()
+        same = [t for t in types if t.startswith("vehicle.") and traci.vehicletype.getVehicleClass(t) == self.vclass]
+        # a bike rides as the traffic's cyclists of its own blueprint (their speed, acceleration, red-light rules)
+        base = self.vehicle.type_id if self.vehicle.type_id in same else (same[0] if same else
+                                                                           ("DEFAULT_BIKETYPE" if self.vclass == "bicycle"
+                                                                            else "DEFAULT_VEHTYPE"))
+        traci.vehicletype.copy(base, vid)
+        if traci.vehicletype.getVehicleClass(vid) != self.vclass:
+            traci.vehicletype.setVehicleClass(vid, self.vclass)
         ext = self.vehicle.bounding_box.extent
         traci.vehicletype.setLength(vid, 2.0 * ext.x)
         traci.vehicletype.setWidth(vid, min(2.1, 2.0 * ext.y))
@@ -353,11 +375,11 @@ class SumoDriver:
             lane = self.net.getLane(lane_id)
         except KeyError:
             return
-        reach = [c.getTo() for c in lane.getOutgoing() if c.getTo().allows("passenger")]
+        reach = [c.getTo() for c in lane.getOutgoing() if c.getTo().allows(self.vclass)]
         if not reach or route[idx + 1] in {e.getID() for e in reach}:
             return
         nxt = self.rng.choice(reach)
-        tail = random_destination(self.net, nxt, self.rng) or [nxt.getID()]
+        tail = random_destination(self.net, nxt, self.rng, self.vclass) or [nxt.getID()]
         try:
             traci.vehicle.setRoute(self.sid, [route[idx]] + tail)
             self.events.append(("sumo_driver", f"{self.sid} rerouted via {nxt.getID()}: could not change lanes "
@@ -383,10 +405,11 @@ class SumoDriver:
         if self.sid in self.sync.arrived_adopted:          # arrived anyway (or was removed): again from here
             tf = vehicle.get_transform()
             got = pick_lane(self.net, *sumo_xy(self.offset, tf.location.x, tf.location.y), tf.rotation.yaw,
-                            z=tf.location.z)
+                            vclass=self.vclass, z=tf.location.z)
             if got:
                 self.lane, self.pos = got
-                self.route = random_destination(self.net, self.lane.getEdge(), self.rng) or [self.lane.getEdge().getID()]
+                self.route = (random_destination(self.net, self.lane.getEdge(), self.rng, self.vclass)
+                              or [self.lane.getEdge().getID()])
                 self._insert()
             return None
         try:
@@ -407,7 +430,7 @@ class SumoDriver:
         self._live = (tuple(route), idx)                   # route_xy: the crowd's window follows it
         self._unblock(route, idx, now)
         if idx >= 0 and len(route) - idx <= 3:                # near the end: drive on to a new destination
-            nxt = random_destination(self.net, self.net.getEdge(route[-1]), self.rng)
+            nxt = random_destination(self.net, self.net.getEdge(route[-1]), self.rng, self.vclass)
             if nxt:
                 try:
                     traci.vehicle.setRoute(self.sid, list(route[idx:]) + nxt[1:])
