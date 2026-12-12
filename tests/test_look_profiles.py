@@ -137,6 +137,8 @@ def test_photo_tone_pair_differs_from_its_base_only_in_tone():
         assert s["colorContrast"]["x"] > 1.0 and s["filmToe"] == 0.5 and s["whiteTemp"] == 6500
         assert s["colorSaturation"]["x"] == 0.85
         assert s["bloomIntensity"] <= 0.4
+        # light77b: 15 % of the sky light into what Lumen leaves unlit (Shibuya's shade: 21 % of pixels black -> 1 %)
+        assert s["lumenSkylightLeaking"] == 0.15 and s["bOverride_LumenSkylightLeaking"]
     photo = json.loads((look.PROFILES / "CoupledPhoto.json").read_text())["settings"]
     assert {k for k in photo if photo[k] != clean[k]} <= tone
     dash = json.loads((look.PROFILES / "DashcamPhoto.json").read_text())["settings"]
