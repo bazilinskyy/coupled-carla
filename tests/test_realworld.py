@@ -159,3 +159,31 @@ def test_buildings_without_open_towers(tmp_path):
     recs = [{"ring": ring, "h": 156.0}, {"ring": other, "h": 12.0}]
     keep = scenery._without_open_towers(recs, (51.48, 31.27, 51.50, 31.31), tmp_path, log=lambda m: None)
     assert [r["h"] for r in keep] == [12.0]
+
+
+def test_cloudiness_from_the_sunlight_that_got_through():
+    """clouds "light": CARLA 1.0 dims its sun linearly with cloudiness, so cloudiness = 100 x (1 - beam share); an
+    Eindhoven June noon at 99 % ERA5 cover with 683 W/m2 direct sunlight is nearly clear (light77, 2026-12-12)."""
+    assert rw.clear_sky_direct(0.0) == 0.0 and 700 < rw.clear_sky_direct(62.0) < 900
+    sunny = {"cloud_cover": 99, "direct_radiation": 683}
+    assert rw.carla_weather_fields(sunny, 62.0, 180.0)["cloudiness"] == pytest.approx(59.4)     # old mapping
+    assert rw.carla_weather_fields(sunny, 62.0, 180.0, clouds="light")["cloudiness"] < 20
+    grey = {"cloud_cover": 100, "direct_radiation": 0}
+    assert rw.carla_weather_fields(grey, 30.0, 180.0, clouds="light")["cloudiness"] == 100.0
+    # no radiation in the record, or the sun too low to tell: the cover mapping
+    assert rw.carla_weather_fields({"cloud_cover": 50}, 30.0, 0.0, clouds="light")["cloudiness"] == 30.0
+    assert rw.carla_weather_fields({"cloud_cover": 50, "direct_radiation": 0}, 2.0, 0.0, clouds="light")[
+        "cloudiness"] == 30.0
+
+
+def test_weather_record_takes_the_radiation_of_the_hour_holding_the_instant(tmp_path):
+    """Open-Meteo's radiation is the mean over the hour before its stamp: 14:20 takes the 15:00 value."""
+    from datetime import datetime
+    import json
+    hours = [f"2026-06-19T{h:02d}:00" for h in range(24)]
+    data = {"hourly": {"time": hours, "precipitation": [0.0] * 24, "cloud_cover": [50] * 24,
+                       "direct_radiation": list(range(24)), "diffuse_radiation": [1] * 24,
+                       "sunshine_duration": [3600] * 24}, "utc_offset_seconds": 7200, "timezone": "Europe/Amsterdam"}
+    (tmp_path / "weather_51.440_5.480_2026-06-19.json").write_text(json.dumps(data))
+    rec, _, _ = rw.weather_at(51.44, 5.48, datetime(2026, 6, 19, 14, 20), tmp_path, radiation=True)
+    assert rec["direct_radiation"] == 15 and rec["cloud_cover"] == 50

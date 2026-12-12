@@ -337,8 +337,27 @@ def fetch(mdir, bbox, sources=("panoramax", "kartaview", "commons"), refresh=Fal
 
 # ---------------------------------------------------------------- choosing the views
 
-def utc_time(text, lon):
-    """ISO time (with zone, or naive = local solar-ish time) -> aware UTC datetime, or None."""
+# photo sources whose capture time comes without a zone (KartaView's shotDate, Commons' EXIF DateTimeOriginal): the
+# camera's local clock. Their views.csv local_time is that clock; Mapillary's and Panoramax's utc is the instant.
+NAIVE_TIME_SOURCES = ("kartaview", "commons")
+
+
+def _zone(lat, lon):
+    if lat is None:
+        return None
+    from .realworld import zone_of
+    try:
+        from zoneinfo import ZoneInfo
+        z = zone_of(float(lat), float(lon))
+        return ZoneInfo(z) if z else None
+    except Exception:  # noqa: BLE001 - no tz database
+        return None
+
+
+def utc_time(text, lon, lat=None):
+    """ISO time (with zone, or naive = the local clock) -> aware UTC datetime, or None. A naive time is read in the
+    place's zone (realworld.ZONES, given lat), else CET/CEST around the Netherlands, else solar time (until round 77
+    every naive time outside the Netherlands was read as solar time: Salamanca's KartaView photos 2.4 h off)."""
     if not text:
         return None
     try:
@@ -346,9 +365,22 @@ def utc_time(text, lon):
     except ValueError:
         return None
     if t.tzinfo is None:       # KartaView and EXIF times are local: Europe/Amsterdam is UTC+1/+2
+        z = _zone(lat, lon)
+        if z is not None:
+            return t.replace(tzinfo=z).astimezone(timezone.utc)
         return (t - timedelta(hours=_nl_offset(t))).replace(tzinfo=timezone.utc) if 3 <= lon <= 8 else \
             (t - timedelta(hours=lon / 15.0)).replace(tzinfo=timezone.utc)
     return t.astimezone(timezone.utc)
+
+
+def view_utc(v):
+    """A view's capture instant as an ISO UTC string for the render's sun, or "" when its local_time column is the
+    better record: a naive-time source (NAIVE_TIME_SOURCES) in a view set frozen before round 77 has its local clock
+    in local_time and a utc read as solar time outside the Netherlands. Every other view's utc is the instant (its
+    local_time is solar time outside the Netherlands)."""
+    if v.get("source") in NAIVE_TIME_SOURCES and v.get("local_time"):
+        return ""
+    return v.get("utc") or ""
 
 
 def _nl_offset(t):
@@ -362,8 +394,12 @@ def _nl_offset(t):
     return 2 if start <= t < end else 1
 
 
-def local_time(utc, lon):
-    """UTC -> the place's local clock (CET/CEST in the Netherlands and its neighbours, solar time elsewhere)."""
+def local_time(utc, lon, lat=None):
+    """UTC -> the place's local clock: its zone (realworld.ZONES, given lat), else CET/CEST around the Netherlands,
+    else solar time."""
+    z = _zone(lat, lon)
+    if z is not None:
+        return utc.astimezone(z).replace(tzinfo=None)
     if 3 <= lon <= 8:
         guess = utc.replace(tzinfo=None) + timedelta(hours=1)
         return utc.replace(tzinfo=None) + timedelta(hours=_nl_offset(guess))
@@ -385,7 +421,7 @@ def select(records, bbox, spacing_m=20.0, pano_offsets=(0.0,), max_views=0, incl
         if r["kind"] == "action" and not include_action:     # handlebar GoPros: strong roll, fisheye
             dropped["action_cam"] += 1
             continue
-        utc = utc_time(r.get("time"), r["lon"])
+        utc = utc_time(r.get("time"), r["lon"], r.get("lat"))
         if utc is None:
             dropped["no_time"] += 1
             sun = None
@@ -416,7 +452,7 @@ def select(records, bbox, spacing_m=20.0, pano_offsets=(0.0,), max_views=0, incl
                 "hfov": round(hfov, 2), "width": wpx, "height": hpx, "height_m": HEIGHTS.get(r["kind"], 1.6),
                 "projection": r["projection"], "src_heading": round(r["heading"], 2),
                 "utc": utc.strftime("%Y-%m-%dT%H:%M:%SZ") if utc else "",
-                "local_time": local_time(utc, r["lon"]).strftime("%Y-%m-%d %H:%M") if utc else "",
+                "local_time": local_time(utc, r["lon"], r["lat"]).strftime("%Y-%m-%d %H:%M") if utc else "",
                 "sun_alt": round(sun, 1) if sun is not None else "", "url": r.get("url") or "",
                 "url_sd": r.get("url_sd") or "", "page": r.get("page") or "", "licence": r.get("licence") or "",
                 "author": r.get("author") or "", "camera": r.get("camera") or "", "sequence": r.get("sequence") or "",
@@ -435,7 +471,7 @@ def daytime(records, min_sun=MIN_SUN):
     from .realworld import sun_position
     out = []
     for r in records:
-        utc = utc_time(r.get("time"), r["lon"])
+        utc = utc_time(r.get("time"), r["lon"], r.get("lat"))
         if utc is not None and sun_position(r["lat"], r["lon"], utc)[0] >= min_sun:
             out.append(r)
     return out

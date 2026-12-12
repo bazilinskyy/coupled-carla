@@ -596,7 +596,12 @@ How it is placed (`coupledcarla/scenery.py`, `coupledcarla/realworld.py`):
   buildings taller than 40 m stay loaded as the skyline. About 2,000-2,700 meshes are loaded at a time. With
   the spectator parked and the optimised building meshes they cost little: Stellenbosch ran at 0.97 of real
   time with them and 0.99 without ([Performance](#performance)).
-- **Weather.** Cloud cover 0 to 100 % maps to CARLA cloudiness 0 to 60 (higher values turn the sky of an
+- **Weather.** On CARLA 1.0 the cloudiness follows the sunlight that got through that hour (`simulation.clouds:
+  auto`, "light"): 100 x (1 - Open-Meteo's direct radiation / the clear-sky direct sunlight at that sun height),
+  as CARLA 1.0 dims its sun linearly with cloudiness and closes a white overcast deck from 80. Cloud cover says
+  little about the light: ERA5's cover counts thin high cloud (an Eindhoven June noon at 80-99 % cover had full
+  sunshine and 683 W/m2 direct). On CARLA 0.9.x, or for an hour without radiation, cloud cover 0 to 100 % maps
+  to CARLA cloudiness 0 to 60 (`simulation.clouds: cover`; higher values turn the sky of an
   OpenDRIVE world dark grey to black: sky brightness 66, 18 and 1 of 255 at 60, 80 and 90); rain 1 mm/h to
   precipitation 20; rain over the last three hours to puddles and wet roads; wind 1 km/h to intensity 2;
   visibility under 10 km to fog. CARLA's sun azimuth is the direction the light travels (compass + 90°,
@@ -2402,6 +2407,30 @@ profiles remove the blue cast and the extra saturation but not the missing highl
 fitted to, the colour loss falls 15-20 % (Eindhoven, Salamanca) and 64 % (Shibuya). TUeCampus uses the Eindhoven
 fit (its own ended on the fit's bounds). They are confirmed or replaced by `tools/colour_sweep.sh` (renders of the
 frozen views with each profile, scored and compared with a baseline round on the same views and alignment).
+
+**Photo tone for the realism renders (round 77).** `tools/realism_check.py render` uses `--profile DashcamPhoto` by
+default (rounds up to 76: `Dashcam`). On round 76b's 220 street views the Dashcam renders were flat against the photos
+at every place: luminance spread 37 against 60, 5th percentile 61 against 26, 95th 189 against 227, the sky 165 against
+229 and three times as saturated, bluer overall (blue/green +0.10). The causes are in the profile: local exposure
+(highlight contrast 0.5) holds the sky and bright facades down, colour contrast 0.9 with film toe 0.4 and bloom 1.2 lift
+the blacks, and its 6000 K white balance turns daylight blue. `DashcamPhoto` keeps Dashcam's lens (fringe, grain,
+vignette) and changes the tone: highlight contrast 0.75 (brighter sky and sunlit facades), shadow contrast 0.7 (a
+phone's local tone mapping; without it the shaded canyons of ShibuyaCrossing went black), colour contrast 1.1, toe 0.5,
+saturation 0.85, bloom 0.3 and 6500 K; its auto exposure adapts at 10 EV/s (Dashcam 2), as each still jumps to a new
+view with 30 ticks to settle. `CoupledPhoto` is the same tone on `CoupledClean` (no lens effects, auto exposure at 2
+EV/s so video does not pump), and film cameras get it when `simulation.camera_profile` is `DashcamPhoto`. Install both
+with `tools/install_profiles.py`. Weather: on CARLA 1.0 the cloudiness now follows the measured sunlight
+([weather](#real-world-scenery-terrain-and-weather)), so an overcast hour gets CARLA's grey overcast deck instead of a
+flat, blue, skylight-lit scene. The renders also take the sun of the photo's own instant (Mapillary and Panoramax carry
+it; KartaView and Commons only a local clock, now read in the place's time zone): until round 77 a time outside the
+Netherlands went through solar time, which put the sun of Salamanca's KartaView photos 2.4 h off. Round r77l (all three
+changes, the 220 r76b views of four twins): the median luminance spread went from 37 to 52 (photos 60), the 5th
+percentile from 61 to 32 (26), the 95th from 189 to 207 (227), the sky from 168 to 191 (231) with its saturation halved,
+and the colour-histogram similarity to the photo rose on every place (+0.05 to +0.11, intervals above 0). The spot score
+stayed within noise except TU/e's photo set (-0.0037 [-0.0072, -0.0005]): the segmenter and DINO read the darker, more
+contrasted frames slightly differently. Not solved: the highlights stay 20 levels short, nothing clips white the way
+phones do, and the shade of ShibuyaCrossing's narrow streets now goes black on about a third of its views (photos: no
+black areas).
 
 **Street photos: Mapillary, a score per spot and street objects ([docs/street_photos.md](docs/street_photos.md)).**
 The check takes Mapillary as a fourth source when the `mapillary_token` key is set: its photos, and its map

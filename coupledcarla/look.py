@@ -378,7 +378,18 @@ def place_profile(level=None, country=None, table=None):
 # edge away from the centre (twin_salamanca.mp4's bench, trunk and facades, 2026-11-28) and Dashcam's 6000 K white
 # balance turns the picture blue.
 LENS_FX = {"Dashcam": "CoupledClean", "LegacyCCD": "CoupledClean", "WideHDR8MP": "CoupledClean",
-           "GoPro": "CoupledClean"}
+           "GoPro": "CoupledClean", "DashcamPhoto": "CoupledPhoto"}
+# Photo tone (light77, round 77; data/postprocess/DashcamPhoto.json, CoupledPhoto.json). Measured on round 76b's 220
+# street views, CARLA's Dashcam renders were flat against the photos: luminance spread 37 against 60, 5th percentile 61
+# against 26, 95th 189 against 227, the sky 165 against 229 and three times as saturated, blue/green +0.10. Dashcam
+# holds the highlights down hard with local exposure (highlight contrast 0.5), lifts the blacks (colour contrast 0.9,
+# film toe 0.4, bloom 1.2) and sets 6000 K. The photo tone: highlight contrast 0.75 (the sky and sunlit facades
+# brighter), shadow contrast 0.7 (a phone's local tone mapping: without it the shaded canyons of ShibuyaCrossing went
+# black), colour contrast 1.1, toe 0.5, saturation 0.85 (more contrast had raised it by 0.1), bloom 0.3, 6500 K, bias
+# 0.3. DashcamPhoto keeps Dashcam's lens (fringe, grain, vignette) and adapts its exposure at 10 EV/s (2 in Dashcam):
+# each realism still is a jump to a new view with 30 ticks to settle. CoupledPhoto keeps CoupledClean's lens (none)
+# and its 2 EV/s, for film and participant cameras that want the photo tone without exposure pumping.
+PHOTO_PROFILES = ("DashcamPhoto", "CoupledPhoto")
 
 
 def film_profile(tc):

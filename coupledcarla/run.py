@@ -150,9 +150,57 @@ def _local_time(text):
     return datetime.now().replace(hour=hh, minute=mm, second=0, microsecond=0)
 
 
+def _parse_utc(text):
+    """An ISO UTC instant ('2026-08-31T13:35:33Z', '+00:00' or naive = UTC) -> naive UTC datetime, or None."""
+    from datetime import datetime, timezone
+    if not text:
+        return None
+    try:
+        t = datetime.fromisoformat(str(text).strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return t.astimezone(timezone.utc).replace(tzinfo=None) if t.tzinfo else t
+
+
+def local_from_utc(lat, lon, utc, cache_dir=None):
+    """The local clock time (naive) at (lat, lon) of a naive UTC instant: the place's zone (realworld.ZONES), else
+    Open-Meteo's zone for that day, else solar time from the longitude."""
+    from datetime import timedelta
+    guess = utc + timedelta(hours=lon / 15.0)
+    off = realworld.local_offset(lat, lon, guess)
+    if off is None:
+        try:
+            rec, _, _ = realworld.weather_at(lat, lon, guess, cache_dir)
+            off = realworld._zone_offset(rec.get("timezone"), guess, None)
+        except Exception:  # noqa: BLE001 - offline: solar time
+            off = None
+    if off is None:
+        return guess
+    local = utc + timedelta(seconds=off)
+    off2 = realworld.local_offset(lat, lon, local, off)     # a summer-time change between guess and local
+    return utc + timedelta(seconds=off2 if off2 is not None else off)
+
+
+def cloud_mode(world, sc):
+    """simulation.clouds: "cover" or "light" as given; "auto" (default) is "light" on CARLA 1.0, whose weather dims the
+    sun linearly by cloudiness and closes a white overcast deck from 80, else "cover" (CARLA 0.9.x draws the sky
+    of an OpenDRIVE world black above cloudiness ~60, hence cloud_scale 0.6 there)."""
+    mode = sc.get("clouds") or "auto"
+    if mode != "auto":
+        return mode
+    try:
+        return "light" if world.get_blueprint_library().find("sensor.camera.rgb").has_attribute(
+            "post_process_profile") else "cover"
+    except Exception:  # noqa: BLE001 - no blueprint library (a test's stand-in world)
+        return "cover"
+
+
 def set_weather(world, sc, latlon=None, cache_dir=None, log=print):
     """Apply the weather; with simulation.time the sun at that place and time, with weather "real" also
-    Open-Meteo's weather of that hour. Returns what was applied (written to weather.json)."""
+    Open-Meteo's weather of that hour. sc["utc"] (an ISO instant, e.g. a street photo's capture time) overrides
+    simulation.time: the sun of that exact instant and the weather of its local hour (realism renders: a frozen
+    view's local_time outside the Netherlands is solar time, read as clock time it put Salamanca's sun 1.4-2.4 h
+    off and Shibuya's 0.3 h, up to 27 degrees of sun altitude; round 77). Returns what was applied."""
     from datetime import timedelta
     w = sc["weather"]
     info = {"weather": w}
@@ -164,11 +212,16 @@ def set_weather(world, sc, latlon=None, cache_dir=None, log=print):
         weather = world.get_weather()
         for k, v in ({} if real else w).items():
             setattr(weather, k, v)
-    if (real or sc.get("time")) and latlon:
+    if (real or sc.get("time") or sc.get("utc")) and latlon:
         when = _local_time(sc.get("time") or "now")
         lat, lon = latlon
+        exact_utc = _parse_utc(sc.get("utc"))
+        clouds = cloud_mode(world, sc) if real else "cover"
+        if exact_utc is not None:     # a photo's own instant: its local clock at the place, the sun from the instant
+            when = local_from_utc(lat, lon, exact_utc, cache_dir)
         try:
-            rec, local, off = realworld.weather_at(lat, lon, when, cache_dir)
+            rec, local, off = realworld.weather_at(lat, lon, when, cache_dir,
+                                                   radiation=clouds == "light")
         except Exception as err:  # noqa: BLE001 - offline: the sun from the clock alone
             log(f"Open-Meteo failed ({err}); sun position only")
             rec, local, off = None, (when if when != "now" else None), None
@@ -181,13 +234,16 @@ def set_weather(world, sc, latlon=None, cache_dir=None, log=print):
             utc = (local - timedelta(hours=lon / 15.0)) if local is not None else \
                 datetime.now(timezone.utc).replace(tzinfo=None)
             local = local or utc + timedelta(hours=lon / 15.0)
+        if exact_utc is not None:
+            utc = exact_utc
         alt, az = realworld.sun_position(lat, lon, utc.replace(tzinfo=timezone.utc))
-        fields = realworld.carla_weather_fields(rec or {}, alt, az, float(sc.get("cloud_scale") or 0.6))
+        fields = realworld.carla_weather_fields(rec or {}, alt, az, float(sc.get("cloud_scale") or 0.6), clouds)
         if not real or rec is None:
             fields = {k: fields[k] for k in ("sun_altitude_angle", "sun_azimuth_angle")}
         for k, v in fields.items():
             setattr(weather, k, v)
-        info.update(local_time=local.strftime("%Y-%m-%d %H:%M"), sun_altitude=round(alt, 2),
+        info.update(local_time=local.strftime("%Y-%m-%d %H:%M"), sun_altitude=round(alt, 2), clouds=clouds,
+                    sun_beam=realworld.sun_beam(rec or {}, alt),
                     sun_azimuth_compass=round(az, 2), open_meteo=rec, carla=fields)
         log(f"{'real weather' if real and rec else 'sun'} for {local:%Y-%m-%d %H:%M} local: sun {alt:.1f} deg up "
             f"at {az:.0f} deg" + (f", clouds {rec['cloud_cover']}%, rain {rec.get('rain')} mm/h, wind "

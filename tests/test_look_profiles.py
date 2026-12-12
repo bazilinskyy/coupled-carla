@@ -120,3 +120,26 @@ def test_dashcam_shadow_variants_change_only_the_shadows():
     assert a["sceneFringeIntensity"] == 0.8 and a["whiteTemp"] == 6000 and a["autoExposureMethod"] == "AEM_Histogram"
     table = json.loads(look.PLACES.read_text())
     assert not any(e["profile"].startswith("DashcamShadows") for e in table.get("levels", {}).values())
+
+
+def test_photo_tone_pair_differs_from_its_base_only_in_tone():
+    # light77 (round 77): the same tone change on Dashcam (realism renders, lens kept) and CoupledClean (film)
+    import json
+    tone = {"localExposureHighlightContrastScale", "localExposureShadowContrastScale", "colorContrast", "filmToe", "bloomIntensity", "autoExposureBias",
+            "autoExposureSpeedUp", "autoExposureSpeedDown", "whiteTemp", "colorSaturation",
+            "lumenSceneLightingUpdateSpeed", "lumenFinalGatherLightingUpdateSpeed"}
+    clean = json.loads((look.PROFILES / "CoupledClean.json").read_text())["settings"]
+    for name in look.PHOTO_PROFILES:
+        s = json.loads((look.PROFILES / f"{name}.json").read_text())["settings"]
+        assert look.ours(name)
+        assert s["localExposureHighlightContrastScale"] == 0.75 and s["bOverride_LocalExposureHighlightContrastScale"]
+        assert s["localExposureShadowContrastScale"] == 0.7 and s["bOverride_LocalExposureShadowContrastScale"]
+        assert s["colorContrast"]["x"] > 1.0 and s["filmToe"] == 0.5 and s["whiteTemp"] == 6500
+        assert s["colorSaturation"]["x"] == 0.85
+        assert s["bloomIntensity"] <= 0.4
+    photo = json.loads((look.PROFILES / "CoupledPhoto.json").read_text())["settings"]
+    assert {k for k in photo if photo[k] != clean[k]} <= tone
+    dash = json.loads((look.PROFILES / "DashcamPhoto.json").read_text())["settings"]
+    assert dash["autoExposureSpeedUp"] == 10.0 and photo["autoExposureSpeedUp"] == clean["autoExposureSpeedUp"]
+    assert dash["sceneFringeIntensity"] == 0.8 and dash["vignetteIntensity"] == 0.7     # Dashcam's lens, kept
+    assert look.film_profile({"simulation": {"camera_profile": "DashcamPhoto"}})[0] == "CoupledPhoto"
