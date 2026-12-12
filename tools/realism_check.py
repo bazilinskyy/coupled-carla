@@ -962,7 +962,8 @@ def cmd_compare(args):
         m, rg, ag, arg, real_rgb = view_metrics(v, real, wide_rgb, labels(f"render_{vid}", wide_rgb),
                                                 float(rr["wide_hfov"]), gt, args.yaw_margin, args.pitch_margin,
                                                 args.pano_yaw, fixed=fixed.get(vid))
-        extra_metrics(m, rg, ag, real_rgb, arg, v["hfov"], perc, L.edge_tol(v))
+        extra_metrics(m, rg, ag, real_rgb, arg, v["hfov"], perc, L.edge_tol(v),
+                      aligned_tags(v, real, gt, float(rr["wide_hfov"]), m))
         if pair is not None and vid in pair_renders and (pair / "renders" / f"{vid}.png").exists():
             pa_rgb = _load(pair / "renders" / f"{vid}.png")
             pa_sem = pair / "renders" / f"{vid}_sem.png"
@@ -1116,13 +1117,26 @@ def pair_metrics_of(v, real, a_side, b_side, turn, perc, tol, yaw_margin=12.0, p
     return out
 
 
-def extra_metrics(m, real_g, ren_g, real_rgb, ren_rgb, hfov, perc=None, tol=None):
+def aligned_tags(v, real, gt_wide, wide_hfov, m):
+    """CARLA's semantic tags of the render cut as view_metrics compared it (the photo's alignment; a panorama
+    leaves the render at the stated pose), 255 outside the wide frame; None without the _sem picture."""
+    if gt_wide is None or np.asarray(gt_wide).ndim != 2:
+        return None
+    yaw, pitch = (0.0, 0.0) if real[0] == "pano" else (m["heading_error"], m["pitch_error"])
+    return R.reproject(np.asarray(gt_wide), "pinhole", v["width"], v["height"], v["hfov"], yaw=yaw, pitch=pitch,
+                       src_hfov=wide_hfov, nearest=True, fill=255)
+
+
+def extra_metrics(m, real_g, ren_g, real_rgb, ren_rgb, hfov, perc=None, tol=None, ren_tags=None):
     """Adds the boundary F-score (tol: its tolerance in px, default 1 % of the width), the differences in words, the
-    DINOv2 similarity, the spot score and each image's share of people and cyclists (unlabelled) to m."""
+    DINOv2 similarity, the spot score and each image's share of people and cyclists (unlabelled) to m. ren_tags:
+    aligned_tags() of the render: the differences then say where an excess of road comes from (lanes or the
+    ground beside them)."""
     from coupledcarla import streetphotos as SP
     m["real_people_share"], m["render_people_share"] = SP.people_share(real_g), SP.people_share(ren_g)
     m["boundary_f"] = SP.boundary_f(R.COARSE[real_g], R.COARSE[ren_g], tol)
-    m["differences"] = "; ".join(t for _, t in SP.differences(real_g, ren_g, float(hfov), R.GROUPS))
+    m["differences"] = "; ".join(t for _, t in SP.differences(real_g, ren_g, float(hfov), R.GROUPS,
+                                                              render_tags=ren_tags))
     if perc is not None:
         m.update(perc(real_rgb, ren_rgb))
     m["spot_score"] = SP.spot_score(m)

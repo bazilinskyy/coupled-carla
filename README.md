@@ -1138,6 +1138,9 @@ round B from round A's renders, changed in one respect and with nothing rendered
 - `grade`: the light and colour graded onto the real photos, per view (an upper bound), per place or for all
   places; tone or colour alone with `--parts`.
 - `ground`: street-scale clinker paving projected onto the twin's photo ground.
+- `lawn`: the twins' grass texture on the twin's photo ground wherever the BGT maps planted ground (the map's
+  `real/bgt.json`; Dutch places only), in the render's own light: what carla-digitaltwins' measured-green lawns
+  (`tools/ground_green.py`, round 77) would change before the levels get their new lawn masks.
 - `facade`: a generic window grid on the buildings.
 - `shadows`: only the darkest part of the luma brightened below a knee, colour kept: a toe lift (black raised) or
   with `--shape gain` a shadow gain (the darks multiplied, black kept). One setting per place, as a camera profile
@@ -2324,6 +2327,11 @@ features (lamps, signs, poles, bins, benches) placed from many photos. It scores
 - a perceptual similarity (DINOv2, the whole view and patch by patch);
 - a spot score from those and the layout IoU;
 - the main differences in words, such as "missing building on the left", "road too wide" or "skyline 6° too low".
+  With the render's CARLA labels an excess of road says where it comes from (round 77): "road too wide" only when
+  CARLA's lanes alone are wider than the photo's road, else "open ground reads as road" (the twin's aerial-photo
+  ground, lawns, squares) or "pavement reads as road" (CARLA's sidewalks); a missing pavement whose place the
+  render fills with road-looking ground says "pavement missing: the ground there reads as road". On r76b's 341
+  spots 132 of the 164 "road too wide" were ground beside lanes no wider than the photo's road.
 
 Each spot gets a side-by-side image in `spots/`. Each map gets a score (median spot score × 100: about 50 is as
 alike as two photos of the same street, about 30 as a photo of somewhere else). `realism_check.py objects`

@@ -198,3 +198,16 @@ def test_shared_miou_coarse_counts_the_same_classes_for_both_renders():
     mask[40:43] = True                  # masked: vegetation is no class for either
     sh = RC.shared_miou_coarse(real, {"a": a, "b": bb}, mask)
     assert sh["a"] == pytest.approx(1.0) and sh["b"] == pytest.approx(1.0)
+
+
+def test_aligned_tags_cut_the_render_as_compared():
+    import realism_check as RC
+    gt = np.zeros((90, 160), np.uint8)
+    gt[:, 80:] = 1                                       # right half road
+    v = {"width": 80, "height": 45, "hfov": 60.0}
+    nom = RC.aligned_tags(v, ("pano",), gt, 90.0, {"heading_error": 10.0, "pitch_error": 0.0})
+    turned = RC.aligned_tags(v, ("photo",), gt, 90.0, {"heading_error": 10.0, "pitch_error": 0.0})
+    assert nom.shape == (45, 80) and set(np.unique(nom)) <= {0, 1}
+    assert (turned == 1).mean() != (nom == 1).mean()     # the photo's turn is applied, a panorama's is not
+    assert RC.aligned_tags(v, ("photo",), None, 90.0, {}) is None
+    assert RC.aligned_tags(v, ("photo",), np.zeros((9, 9, 3), np.uint8), 90.0, {}) is None
