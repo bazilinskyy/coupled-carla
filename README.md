@@ -596,7 +596,13 @@ How it is placed (`coupledcarla/scenery.py`, `coupledcarla/realworld.py`):
   -0.0010]) and on Eindhoven's held-out photos (-0.0072 [-0.0145, -0.0011]; held-out street -0.0072), with the
   SigLIP measure neutral. Choosing the mesh by the register's crown width (`scenery.CROWN_WEIGHT`, off) chose
   narrower meshes and cost vegetation (0.141 -> 0.130 of the image, photos 0.176). Shibuya gains 83 street trees from
-  Tokyo's register (level score). Salamanca has no open register.
+  Tokyo's register (level score). Salamanca has no open register. What moved in the re-plant
+  (offline, TU/e): the register trees themselves moved little (median 0.4-0.6 m), but each got a new mesh variant
+  and turn (its node id changed, and the id seeds both: 55 % other meshes, all turns), the park and wood fill drew its
+  jitter from one random stream, so a park left to the register moved every later park's trees (median 2.6 m, 64 %
+  more than 2 m), and the canopy-map trees then filled other gaps (17 % moved more than 2 m). The TU/e views whose
+  change was mostly canopy or fill trees carry about 80 % of its drop; Eindhoven's held-out drop sits in views of
+  re-rolled register trees. A next try should keep the old ids' look and give each park its own seed.
 - **Trees nobody maps.** Registers and OSM list public trees; gardens, courtyards and private ground hold many more.
   In central Eindhoven only 44.7 % of the canopy map's cover over 3 m outside buildings had a placed tree within 5 m
   (street-photo comparisons found "missing trees" at 221-307 of 350 spots). The canopy map's crowns (the tallest
@@ -1076,7 +1082,10 @@ built from now on gets the rule from the scenery build itself. CARLA 1.0's plane
 trees in summer street views (once a re-plant from Eindhoven's tree register made every plane a
 `PlatanusBase01_C`, the summer views whose vegetation is more red than green went from 4 % to 23 %, round r77t); a
 plane or beech is another broadleaf (oak, maple, ash or sassafras) of its height.
-The scenery feature `tree_climate` (version 3) swaps them in older maps at their next trial.
+The scenery feature `tree_climate` (version 3) swaps them in older maps at their next trial. Rendered alone (round
+r77y, December 2026: 146 trees swapped in the Eindhoven twin, 50 in the TU/e twin) it is level with before on the
+street photos, the held-out photos and the SigLIP measure (Eindhoven -0.0001 [-0.0005, +0.0003], held-out -0.0002
+[-0.0006, +0.0001]; TU/e -0.0007 [-0.0024, +0.0004], held-out -0.0003 [-0.0007, +0.0001]).
 
 **Scenery built with older code is brought up to date before each trial** (`coupledcarla/sceneryfeatures.py`,
 `map.stale_scenery`). `scenery.json` is written once, when the map is built, and travels with the map folder; on
