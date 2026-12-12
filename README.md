@@ -2336,7 +2336,14 @@ with `tools/install_profiles.py`. Weather: on CARLA 1.0 the cloudiness now follo
 ([weather](#real-world-scenery-terrain-and-weather)), so an overcast hour gets CARLA's grey overcast deck instead of a
 flat, blue, skylight-lit scene. The renders also take the sun of the photo's own instant (Mapillary and Panoramax carry
 it; KartaView and Commons only a local clock, now read in the place's time zone): until round 77 a time outside the
-Netherlands went through solar time, which put the sun of Salamanca's KartaView photos 2.4 h off.
+Netherlands went through solar time, which put the sun of Salamanca's KartaView photos 2.4 h off. Round r77l (all three
+changes, the 220 r76b views of four twins): the median luminance spread went from 37 to 52 (photos 60), the 5th
+percentile from 61 to 32 (26), the 95th from 189 to 207 (227), the sky from 168 to 191 (231) with its saturation halved,
+and the colour-histogram similarity to the photo rose on every place (+0.05 to +0.11, intervals above 0). The spot score
+stayed within noise except TU/e's photo set (-0.0037 [-0.0072, -0.0005]): the segmenter and DINO read the darker, more
+contrasted frames slightly differently. Not solved: the highlights stay 20 levels short, nothing clips white the way
+phones do, and the shade of ShibuyaCrossing's narrow streets now goes black on about a third of its views (photos: no
+black areas).
 
 **Street photos: Mapillary, a score per spot and street objects ([docs/street_photos.md](docs/street_photos.md)).**
 The check takes Mapillary as a fourth source when the `mapillary_token` key is set: its photos, and its map
