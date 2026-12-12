@@ -1368,7 +1368,20 @@ report beside the spot score:
    enough (about 0.1 s an image; the model is downloaded once, about 1.5 GB).
 
 Each round from now on: `score-heldout B --align-from A` and `embed B` (plus `--set street`, `--set heldout`) after
-`score` and `objects`, and `compare A B`, `compare A B --set heldout`.
+`score` and `objects`, and `compare A B`, `compare A B --set heldout`. Keep a change when the spot score does not
+drop on the held-out photos either, and read the second measure beside it. The second measure sees what the paired
+spot score leaves out (people) and how far the rendered look is from a photo.
+
+What the check found when it re-scored rounds 73-76 (report `pilot/tuner/round-77-logs/scorecheck77`):
+- **The kept changes hold up.** None of them turns round on the held-out photos. The spot score's A/B changes were
+  all under 0.003, and nearly all were inside noise on both photo sets.
+- **The renders score lower on the held-out photos, but not because of tuning.** They score 0.02-0.035 lower there
+  at Salamanca and TU/e, and r73a, before those rounds, had the same gap. So the gap is a difference between the
+  photo sets.
+- **The second measure sees people and parking.** People lower KID at all four places (4-5 % of its distance), and
+  kerb parking raises the cosine.
+- **The renders are still far from the photos.** On SigLIP the renders stay only 0.09-0.23 of the way from a
+  random render to a second photo of the spot. The four places' renders are nearer each other than to the photos.
 
 ## Public transport
 
