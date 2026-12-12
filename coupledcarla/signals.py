@@ -222,10 +222,15 @@ def group_links(lanes, phases):
     return sorted(groups.values())
 
 
+HEAD_BEYOND_KERB_M = 0.6   # a head's pole this far past the carriageway's edge: in the kerb strip (CROW, MUTCD 2 ft)
+HEAD_OUTS = (0.0, 0.5, 1.0, 1.5, 2.0)   # a kerb head's pole: this much further out to leave
+                                                          # a cycle track or parking strip beside the lane
+
+
 def head_candidates(kerb, max_back=5.0):
     """(metres back from the stop line, metres further out) to try for a head's pole, nearest first: at the stop
-    line, then out (kerb side only) and back."""
-    outs = (0.0, 0.5, 1.0, 1.5, 2.0) if kerb else (0.0,)
+    line, then out (kerb side only: past a cycle track or parking strip, up to 4 m) and back."""
+    outs = HEAD_OUTS if kerb else (0.0,)
     backs = [b for b in (0.0, 1.0, 2.0, 3.5, 5.0) if b <= max(0.0, max_back)]
     return [(b, o) for b in backs for o in outs]
 
@@ -257,6 +262,155 @@ def head_spot(k, groups, by_index, place, on_road):
     return loc, yaw
 
 
+def carriageway_types(carla_mod=None):
+    """The CARLA lane types no pole may stand on: the carriageway's lanes (driving, cycling, both ways), its parking
+    strips, shoulders and restricted (bus) lanes, as one get_waypoint mask."""
+    lt = (carla_mod or carla).LaneType
+    return lt.Driving | lt.Biking | lt.Bidirectional | lt.Parking | lt.Shoulder | lt.Restricted
+
+
+def plan_heads(cmap, net, offset, controlled, programmes, stop_offsets=None, lefthand=False, style="head"):
+    """Where the vehicle (and cyclist, bus) heads stand: {"heads": [(tls, [link indices], carla.Location of the
+    pole's foot, travel yaw)], "head_links", "head_modes", "lanes"} (Signals' attributes of the same names).
+
+    controlled: {tls: [[(incoming lane id, outgoing lane id)] per link index]} (traci getControlledLinks, or
+    sumolib's connections offline); programmes: {tls: [state string per phase]}. Each approach's head stands at its
+    stop line (the lane's stopOffset before a crosswalk, stoplines.py), on the kerb side of the traffic (left on
+    left-hand maps), HEAD_BEYOND_KERB_M past the carriageway: past the lane and any cycle track, parking strip or
+    shoulder beside it (carriageway_types), never on one. The kerb (near-side) head is the primary signal in every
+    country we model (Vienna Convention art. 23 / CROW, Japan's 信号機設置の指針, MUTCD 4D.13 lets the near-side head
+    supplement the far-side ones). Offline use (no SUMO, no server): tools/signal_placement_audit.py."""
+    stop_offsets = dict(stop_offsets or {})
+    off_lane = carla.LaneType.Driving | carla.LaneType.Biking | carla.LaneType.Bidirectional
+    lanes_out = {}
+    approaches = {}   # edge id -> {lane index: (lane, [(tls, link index)])}
+    for tls, links_of in controlled.items():
+        by_lane, out_edge = {}, {}
+        for idx, links in enumerate(links_of):
+            for in_lane, out_lane in links:
+                by_lane.setdefault(in_lane, []).append(idx)
+                out_edge[idx] = out_lane.rsplit("_", 1)[0]
+        for lane_id, idxs in by_lane.items():
+            try:
+                lane = net.getLane(lane_id)
+            except KeyError:
+                continue
+            stop_at = lane.getLength() - stop_offsets.get(lane_id, 0.0)     # the stop line (stoplines.py)
+            lanes_out.setdefault(lane_id, []).append((tls, idxs, stop_at, {out_edge.get(i) for i in idxs}))
+            entry = approaches.setdefault(lane.getEdge().getID(), {}).setdefault(lane.getIndex(), (lane, []))
+            entry[1].extend((tls, i) for i in idxs)
+
+    def on_road(loc):
+        return cmap.get_waypoint(loc, project_to_road=False, lane_type=off_lane) is not None
+
+    def place(lane, kerb, out=0.0):
+        """The stop line's end on the lane's kerb side (kerb True) or its other side, HEAD_BEYOND_KERB_M (+ out)
+        beyond the lane; where that is on a carriageway lane of CARLA's map (a cycle track or parking strip beyond,
+        or a junction's turning lanes, which flare out past the stop line), further out (kerb side, HEAD_OUTS) and
+        up to 5 m back from the stop line. The stop line is the lane's end, or its stop offset before it
+        (stoplines.py: before the crosswalk; on the lane before when the offset is longer than the lane)."""
+        off = stop_offsets.get(lane.getID(), 0.0)
+        chain, cur, total = [lane.getShape()], lane, lane.getLength()
+        while total < off + 6.0 and len(chain) < 6:
+            try:
+                inc = cur.getIncoming()
+            except AttributeError:
+                break
+            if not inc:
+                break
+            cur = inc[0]
+            chain.append(cur.getShape())
+            total += cur.getLength()
+        sign = 1 if kerb != lefthand else -1
+        first = None
+        for back, extra in head_candidates(kerb, min(5.0, total - off - 1.0)):
+            x1, y1, ux, uy = stoplines.point_back(chain, off + back)
+            rx, ry = uy, -ux                            # unit vector to the right of travel (SUMO)
+            side = (lane.getWidth() / 2 + HEAD_BEYOND_KERB_M + out + extra) * sign
+            sx, sy = x1 + rx * side, y1 + ry * side
+            loc = carla.Location(x=sx - offset[0], y=-(sy - offset[1]))
+            if first is None:
+                first = (loc, ux, uy)
+            if not on_road(loc):
+                break
+        else:
+            loc, ux, uy = first
+        wp = cmap.get_waypoint(loc, project_to_road=True, lane_type=carla.LaneType.Any)
+        loc.z = wp.transform.location.z if wp is not None else 0.0      # the road's height (elevation)
+        yaw = math.degrees(math.atan2(-uy, ux))                       # CARLA yaw of travel (y flipped)
+        return loc, yaw
+
+    heads, head_links, head_modes = [], [], []
+
+    def add(links, loc, yaw, mode="car"):
+        by = {}
+        for tls, i in links:
+            by.setdefault(tls, []).append(i)
+        pairs = [(tls, sorted(set(idxs))) for tls, idxs in sorted(by.items())]
+        heads.append((pairs[0][0], pairs[0][1], loc, yaw))
+        head_links.append(pairs)
+        head_modes.append(mode)
+
+    for _edge, lanes in approaches.items():
+        if style == "marker":          # one marker per signalled lane, as before
+            for _index, (lane, links) in sorted(lanes.items()):
+                add(links, *place(lane, True), lane_mode(lane))
+            continue
+        phases = {t: programmes[t] for t in sorted({t for _lane, links in lanes.values() for t, _ in links})
+                  if programmes.get(t)}
+        by_index = {index: ([], lane) for index, (lane, _links) in lanes.items()}
+        groups = group_links([(index, links) for index, (_lane, links) in lanes.items()], phases)
+        for k, group in enumerate(groups):
+            links = [lk for index in group for lk in lanes[index][1]]
+            modes = {lane_mode(lanes[index][0]) for index in group}
+            mode = modes.pop() if len(modes) == 1 else "car"
+            add(links, *head_spot(k, groups, by_index, place, on_road), mode)
+    return {"heads": heads, "head_links": head_links, "head_modes": head_modes, "lanes": lanes_out}
+
+
+def plan_ped_heads(cmap, net, offset, crossings, heads=()):
+    """pedsignals.crossing_heads on this map: [(carla.Location of the pole's foot, travel yaw, [(tls, link index)])],
+    the lane lookups at the road's own height (geo.nearest_waypoint); a head that would share a vehicle head's spot
+    (heads: plan_heads' "heads") steps 0.7 m aside."""
+    from . import pedsignals
+    from .geo import nearest_waypoint
+    paved = carriageway_types()
+
+    def height(x, y):
+        wp = nearest_waypoint(cmap, x, y, lane_type=carla.LaneType.Any, carla=carla)
+        return wp.transform.location.z if wp is not None else 0.0
+
+    def on_road(x, y):          # no pole on a lane, a parking lane or a shoulder
+        return cmap.get_waypoint(carla.Location(x=x, y=y, z=height(x, y)), project_to_road=False,
+                                 lane_type=paved) is not None
+    out = []
+    for x, y, yaw, ctl in pedsignals.crossing_heads(crossings, pedsignals.net_links(net, offset), on_road):
+        loc = carla.Location(x=x, y=y, z=height(x, y))
+        for _tls, _idxs, hl, _yaw in heads:      # not in a vehicle head's pole
+            if math.hypot(hl.x - loc.x, hl.y - loc.y) < 0.6:
+                r = math.radians(yaw)
+                loc = carla.Location(x=loc.x - math.sin(r) * 0.7, y=loc.y + math.cos(r) * 0.7, z=loc.z)
+                break
+        out.append((loc, yaw, ctl))
+    return out
+
+
+def sumo_controlled(net):
+    """plan_heads' controlled and programmes from a sumolib net (offline: the net's own programmes)."""
+    controlled, programmes = {}, {}
+    for tls in net.getTrafficLights():
+        links = {}
+        for in_lane, out_lane, idx in tls.getConnections():
+            links.setdefault(idx, []).append((in_lane.getID(), out_lane.getID()))
+        n = max(links) + 1 if links else 0
+        controlled[tls.getID()] = [links.get(i, []) for i in range(n)]
+        progs = tls.getPrograms()
+        if progs:
+            prog = progs[sorted(progs)[0]]
+            programmes[tls.getID()] = [ph.state for ph in prog.getPhases()]
+    return controlled, programmes
+
+
 class Signals:
     def __init__(self, world, net, offset, radius=120.0, every=5, step=0.02, debug=None, style="head",
                  lefthand=False, log=print, surface=None, region=None, stop_offsets=None, crossings=None):
@@ -281,100 +435,25 @@ class Signals:
         # "none": nothing drawn or spawned, the level's own traffic-light actors show SUMO's states (a CARLA town,
         # towns.py); the heads are still placed (the dashboard's live map shows them)
         self.style = style if style in ("head", "marker", "none") else "head"
-        self.heads = []   # (tls_id, [link indices], carla Location at the stop line, travel yaw): the first light
-        self.head_links = []    # per head every (tls_id, [link indices]) it shows (several lights per approach)
-        self.head_modes = []    # per head "car" or "bike" (its lanes are cyclists' only)
         self.region = region
         self.styles = []        # per head its regional_style once spawned, else None (CARLA's head)
         self.stop_offsets = dict(stop_offsets or {})
-        self.lanes = {}   # SUMO lane id -> [(tls_id, [link indices], stop line's position, {edges the links lead to})]
         self.actors = []
-        approaches = {}   # edge id -> {lane index: (lane, [(tls, link index)])}
+        controlled, programmes = {}, {}
         for tls in traci.trafficlight.getIDList():
-            by_lane, out_edge = {}, {}
-            for idx, links in enumerate(traci.trafficlight.getControlledLinks(tls)):
-                for in_lane, out_lane, _via in links:
-                    by_lane.setdefault(in_lane, []).append(idx)
-                    out_edge[idx] = out_lane.rsplit("_", 1)[0]
-            for lane_id, idxs in by_lane.items():
-                try:
-                    lane = net.getLane(lane_id)
-                except KeyError:
-                    continue
-                stop_at = lane.getLength() - self.stop_offsets.get(lane_id, 0.0)     # the stop line (stoplines.py)
-                self.lanes.setdefault(lane_id, []).append((tls, idxs, stop_at, {out_edge.get(i) for i in idxs}))
-                entry = approaches.setdefault(lane.getEdge().getID(), {}).setdefault(lane.getIndex(), (lane, []))
-                entry[1].extend((tls, i) for i in idxs)
-
-        road = carla.LaneType.Driving | carla.LaneType.Biking | carla.LaneType.Bidirectional
-
-        def on_road(loc):
-            return cmap.get_waypoint(loc, project_to_road=False, lane_type=road) is not None
-
-        def place(lane, kerb, out=0.0):
-            """The stop line's end on the lane's kerb side (kerb True) or its other side, 0.6 m (+ out) beyond the
-            lane; where that is on a lane of CARLA's map (a cycle lane beyond, or a junction's turning lanes,
-            which flare out past the stop line), further out and up to 5 m back from the stop line. The stop line
-            is the lane's end, or its stop offset before it (stoplines.py: before the crosswalk; on the lane
-            before when the offset is longer than the lane)."""
-            off = self.stop_offsets.get(lane.getID(), 0.0)
-            chain, cur, total = [lane.getShape()], lane, lane.getLength()
-            while total < off + 6.0 and len(chain) < 6:
-                try:
-                    inc = cur.getIncoming()
-                except AttributeError:
-                    break
-                if not inc:
-                    break
-                cur = inc[0]
-                chain.append(cur.getShape())
-                total += cur.getLength()
-            sign = 1 if kerb != lefthand else -1
-            first = None
-            for back, extra in head_candidates(kerb, min(5.0, total - off - 1.0)):
-                x1, y1, ux, uy = stoplines.point_back(chain, off + back)
-                rx, ry = uy, -ux                            # unit vector to the right of travel (SUMO)
-                side = (lane.getWidth() / 2 + 0.6 + out + extra) * sign
-                sx, sy = x1 + rx * side, y1 + ry * side
-                loc = carla.Location(x=sx - offset[0], y=-(sy - offset[1]))
-                if first is None:
-                    first = (loc, ux, uy)
-                if not on_road(loc):
-                    break
-            else:
-                loc, ux, uy = first
-            wp = cmap.get_waypoint(loc, project_to_road=True, lane_type=carla.LaneType.Any)
-            loc.z = wp.transform.location.z if wp is not None else 0.0      # the road's height (elevation)
-            yaw = math.degrees(math.atan2(-uy, ux))                       # CARLA yaw of travel (y flipped)
-            return loc, yaw
-
-        def add(links, loc, yaw, mode="car"):
-            by = {}
-            for tls, i in links:
-                by.setdefault(tls, []).append(i)
-            pairs = [(tls, sorted(set(idxs))) for tls, idxs in sorted(by.items())]
-            self.heads.append((pairs[0][0], pairs[0][1], loc, yaw))
-            self.head_links.append(pairs)
-            self.head_modes.append(mode)
-
-        for _edge, lanes in approaches.items():
-            if self.style == "marker":          # one marker per signalled lane, as before
-                for _index, (lane, links) in sorted(lanes.items()):
-                    add(links, *place(lane, True), lane_mode(lane))
-                continue
-            phases = {}
-            for tls in sorted({t for _lane, links in lanes.values() for t, _ in links}):
-                try:
-                    phases[tls] = [p.state for p in traci.trafficlight.getAllProgramLogics(tls)[0].phases]
-                except (traci.TraCIException, IndexError):
-                    pass
-            by_index = {index: ([], lane) for index, (lane, _links) in lanes.items()}
-            groups = group_links([(index, links) for index, (_lane, links) in lanes.items()], phases)
-            for k, group in enumerate(groups):
-                links = [lk for index in group for lk in lanes[index][1]]
-                modes = {lane_mode(lanes[index][0]) for index in group}
-                mode = modes.pop() if len(modes) == 1 else "car"
-                add(links, *head_spot(k, groups, by_index, place, on_road), mode)
+            controlled[tls] = [[(i, o) for i, o, _via in links]
+                               for links in traci.trafficlight.getControlledLinks(tls)]
+            try:
+                programmes[tls] = [p.state for p in traci.trafficlight.getAllProgramLogics(tls)[0].phases]
+            except (traci.TraCIException, IndexError):
+                pass
+        plan = plan_heads(cmap, net, offset, controlled, programmes, self.stop_offsets, lefthand, self.style)
+        self.heads = plan["heads"]              # (tls_id, [link indices], Location at the stop line, travel yaw)
+        self.head_links = plan["head_links"]    # per head every (tls_id, [link indices]) it shows
+        self.head_modes = plan["head_modes"]    # per head "car", "bike" (its lanes are cyclists' only) or "bus"
+        # SUMO lane id -> [(tls_id, [link indices], stop line's position, {edges the links lead to})]
+        self.lanes = plan["lanes"]
+        road = None
         self.ped_heads = []     # (carla Location of the pole's foot, travel yaw, [(tls, link index)]) per pedestrian head
         if self.style == "head" and crossings:
             self.ped_heads = self._place_ped_heads(cmap, net, offset, crossings, road)
@@ -471,30 +550,8 @@ class Signals:
         getattr(self, "_have", set()).add(st["head"])
         return True
 
-    def _place_ped_heads(self, cmap, net, offset, crossings, road):
-        """pedsignals.crossing_heads on this map: the lane lookups at the road's own height (geo.nearest_waypoint)."""
-        from . import pedsignals
-        from .geo import nearest_waypoint
-
-        def height(x, y):
-            wp = nearest_waypoint(cmap, x, y, lane_type=carla.LaneType.Any, carla=carla)
-            return wp.transform.location.z if wp is not None else 0.0
-
-        paved = road | carla.LaneType.Parking | carla.LaneType.Shoulder | carla.LaneType.Restricted
-
-        def on_road(x, y):          # no pole on a lane, a parking lane or a shoulder
-            return cmap.get_waypoint(carla.Location(x=x, y=y, z=height(x, y)), project_to_road=False,
-                                     lane_type=paved) is not None
-        out = []
-        for x, y, yaw, ctl in pedsignals.crossing_heads(crossings, pedsignals.net_links(net, offset), on_road):
-            loc = carla.Location(x=x, y=y, z=height(x, y))
-            for _tls, _idxs, hl, _yaw in self.heads:      # not in a vehicle head's pole
-                if math.hypot(hl.x - loc.x, hl.y - loc.y) < 0.6:
-                    r = math.radians(yaw)
-                    loc = carla.Location(x=loc.x - math.sin(r) * 0.7, y=loc.y + math.cos(r) * 0.7, z=loc.z)
-                    break
-            out.append((loc, yaw, ctl))
-        return out
+    def _place_ped_heads(self, cmap, net, offset, crossings, road=None):
+        return plan_ped_heads(cmap, net, offset, crossings, self.heads)
 
     def _spawn_ped_heads(self, world, log):
         """The region's (or the region-free) pedestrian head and pole at every pedestrian head: how many spawned;
