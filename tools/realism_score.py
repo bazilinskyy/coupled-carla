@@ -1446,13 +1446,13 @@ def cmd_compare(args):
         print(f"\n{args.a} -> {args.b}: second measure (coupledcarla/embedscore.py, SigLIP 2, stated pose): change of the "
               "photo-render cosine and of KID against the photos on the same views [95 % bootstrap]; cosine up and "
               "KID down: B nearer the photos\n")
-        print("| place | views | cosine change | index points | KID change |")
+        print("| place | views | cosine change | index points | KID change x 1000 |")
         print("|---|---|---|---|---|")
         for k, e in embs.items():
-            ip = e.get("index_points")
+            ip, kd = e.get("index_points"), e["kid"]
             print(f"| {k} | {e['n']} | {e['cos']['mean']:+.4f} [{e['cos']['ci95'][0]:+.4f}, {e['cos']['ci95'][1]:+.4f}] | "
-                  + (f"{ip['mean']:+.3f}" if ip else "") + f" | {e['kid']['change']:+.4f} [{e['kid']['ci95'][0]:+.4f}, "
-                  f"{e['kid']['ci95'][1]:+.4f}] |")
+                  + (f"{ip['mean']:+.3f}" if ip else "") + f" | {1e3 * kd['change']:+.3f} [{1e3 * kd['ci95'][0]:+.3f}, "
+                  f"{1e3 * kd['ci95'][1]:+.3f}] |")
     dest = Path(args.out) if args.out else _round_dir(args, args.b, "") / (
         f"compare_{args.a}" + (f"_{st}" if st else "") + ".json")
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -1819,6 +1819,10 @@ def cmd_embed(args):
                 wr.writerow([i, round(cos[i], 5), round(flo.get(i, float("nan")), 5),
                              round(float(np.dot(ph[i], held[i])), 5) if i in held else ""])
         E.write_json(d / "embed_summary.json", s)
+        if not s["n"]:
+            print(f"{args.round} {p['name']} {st or 'photo'}: no view has both a photo and a render "
+                  "(e.g. street views sampled from the twin, without photos)", flush=True)
+            continue
         print(f"{args.round} {p['name']} {st or 'photo'}: cos {s['cos_mean']:.4f} (floor {s['floor']:.4f}, ceiling "
               f"{s['ceiling'] if s['ceiling'] is None else round(s['ceiling'], 4)} [{s['ceiling_from']}, "
               f"{s['ceiling_n']} own]) index {s['index'] if s['index'] is None else round(s['index'], 3)}; KID "
@@ -1843,7 +1847,8 @@ def compare_embed(args, place):
     d = _cluster_means(ids, [float(np.dot(ph[i], eb[i]) - np.dot(ph[i], ea[i])) for i in ids], held_clusters(db))
     m, lo, hi = _boot(d)
     k, klo, khi = E.kid_change([ea[i] for i in ids], [eb[i] for i in ids], [ph[i] for i in ids])
-    out = {"n": len(ids), "cos": {"mean": m, "ci95": [lo, hi]}, "kid": {"change": k, "ci95": [klo, khi]}}
+    out = {"n": len(d), "photos": len(ids), "cos": {"mean": m, "ci95": [lo, hi]},
+           "kid": {"change": k, "ci95": [klo, khi]}}
     sb = db / "embed_summary.json"
     if sb.exists():
         s = json.loads(sb.read_text())
