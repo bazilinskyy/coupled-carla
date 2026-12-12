@@ -158,6 +158,22 @@ def test_a_parked_bike_stands_on_the_paving_not_the_ground_plane_under_it():
     ss.snap_items(d, _Cat(), lvl)
     assert [it[3] for it in d["items"][:2]] == [16.0, 16.0]
     assert ss.sunk_items(d, _Cat(), lvl) == []
+    # at the foot of a 0.5 m step the centre ray meets the step's riser (an edge hit at the platform's height): the
+    # rays around the object find the paving it stands on, so it stays there (cycle77 re-film: a bike 0.5 m up)
+    flat = _level([(-10, 100, 16.0, "sidewalks"), (-10, 100, 15.5, "ground"), (0.95, 100, 16.5, "sidewalks")])
+
+    def riser(x, y, z0, z1):
+        hits = flat(x, y, z0, z1)
+        return sorted(hits + [(16.5, "sidewalks")], reverse=True) if abs(x - 0.9) < 0.01 else hits
+    d = _data([[0, 0.9, 0.0, 16.0, 0, 1.0, "furniture"]] + [[0, -5.0 - i, 0.0, 16.0, 0, 1.0, "furniture"]
+                                                             for i in range(5)])
+    ss.snap_items(d, _Cat(), riser)
+    assert d["items"][0][3] == 16.0 and ss.sunk_items(d, _Cat(), riser) == []
+    # one on the platform stays on it
+    d = _data([[0, 3.0, 0.0, 16.5, 0, 1.0, "furniture"]] + [[0, -5.0 - i, 0.0, 16.0, 0, 1.0, "furniture"]
+                                                             for i in range(5)])
+    ss.snap_items(d, _Cat(), riser)
+    assert d["items"][0][3] == 16.5
     # a deck 3 m over the road is another layer: an object under it stays on the road
     lvl = _level([(-10, 100, 0.0, "roads"), (-10, 100, 3.0, "roads")])
     d = _data([[0, 0.0, 0.0, 0.0, 0, 1.0, "furniture"]])
