@@ -9,20 +9,21 @@ and the walker and nothing hangs over it. Every camera has a semantic twin, so t
 (tag 12, pedestrian, as the realism scoring sees them).
 
 Head test (cheap, per view, from the walker's pixels and the empty spot rendered just before its spawn):
-  head_width_m   widest row of the walker within 0.20 m of its top (a head with hair: about 0.15-0.30 m)
+  head_width_m   widest row of the walker within 0.20 m of its top (a head with hair: about 0.16-0.26 m);
+                 head_width_ratio: the same over the walker's bounding box height
   height_ratio   the walker's height in the image over its bounding box height (hair or a groom floating over the
                  head makes it taller)
-  head_dark      share of very dark pixels (luma < 30) of the walker's top 0.25 m (black hair is dark too: judged
-                 against the reference walkers, --ref)
+  head_dark      share of very dark pixels (luma < 30) of the walker's top 0.25 m (reported only: black hair is dark
+                 too; --ref names stock walkers whose largest value is reported beside it)
   loose_dark_cm2 dark pixels round the head that are NOT tagged pedestrian but went dark when the walker came (a groom
                  or card the segmentation misses; the walker's own shadow on a wall behind could count too)
   walker_tag     the commonest semantic tag of the walker's pixels (12 expected; CARLA tags a skeletal mesh by the
                  folder of its physics asset, so a walker without one is 0, unlabelled, in every semantic image)
 Without pedestrian-tagged pixels the walker's pixels are what changed against the empty spot (its shadow included:
-then no height_ratio and no loose_dark_cm2). A view is flagged when head_width_m > 0.36, height_ratio > 1.08,
-loose_dark_cm2 > 150, under half of its pixels are tagged pedestrian, or head_dark exceeds the reference walkers'
-largest by more than 0.35. The first render of the imported walkers on the pkg45 content had dark
-fuzzy blobs above every head (2026-11-28); a flag means: look at the sheet.
+then no height_ratio and no loose_dark_cm2). A view is flagged when head_width_ratio > 0.155, height_ratio > 1.08,
+loose_dark_cm2 > 100 or under half of its pixels are tagged pedestrian (LIMITS: calibrated on the pkg45 package, whose
+imported walkers carry the donor's dark afro puffs above every head, against the fixed content). A flag means: look
+at the sheet.
 
 Writes OUT/<id>_front.jpg, OUT/<id>_back.jpg (+ _sem.png: the semantic tags), OUT/empty_front.png, OUT/empty_back.png,
 OUT/lineup.json (spot, cameras, per walker metrics and flags) and OUT/lineup_sheet.jpg (one row per walker: front,
@@ -45,7 +46,10 @@ AIM_Z = 1.0              # the camera looks at this height on the walker
 BACK_DEG = 135.0         # the second camera, round the walker from the front one
 FOV = 45.0
 SIZE = (1200, 1600)      # w, h (portrait)
-LIMITS = {"head_width_m": 0.36, "height_ratio": 1.08, "loose_dark_cm2": 150.0, "head_dark_over_ref": 0.35}
+# calibrated 2026-12-12 on win5090 (Town10HD_Opt): fixed walkers (12 imported + 0015/0030/0048, editor and pkg49)
+# head_width_ratio <= 0.142, loose_dark_cm2 <= 0.5; the pkg45 package's blob walkers (afro puffs of the donor's groom)
+# head_width_ratio >= 0.173 (0107 the girl, 0105) in their worse view, 0101's untagged groom 148-226 cm2
+LIMITS = {"head_width_ratio": 0.155, "height_ratio": 1.08, "loose_dark_cm2": 100.0, "tagged_share": 0.5}
 DARK = 30                # luma of a "very dark" pixel
 TOP_M = 0.25             # head region: the walker's top 0.25 m
 WIDTH_TOP_M = 0.20
@@ -141,6 +145,8 @@ def head_metrics(mask, rgb, empty_rgb=None, mpp=0.005, bbox_h_m=None):
         cols = np.where(mask[r])[0]
         widths.append(int(cols[-1] - cols[0] + 1) if len(cols) else 0)
     out["head_width_m"] = round(max(widths) * mpp, 3)
+    if bbox_h_m:
+        out["head_width_ratio"] = round(out["head_width_m"] / float(bbox_h_m), 3)
     head = mask[top:top + n_top]
     cols = np.where(head.any(axis=0))[0]
     cx = int(round((cols[0] + cols[-1]) / 2.0))
@@ -163,7 +169,9 @@ def measure(tags, rgb, empty_rgb, mpp, bbox_h_m, empty_tags=None, box=None):
     """head_metrics on walker_mask's pixels, with the mask's source and the walker's semantic tag. A "diff" mask holds
     the walker's shadow too: no height ratio, no loose dark pixels then."""
     mask, src, tag, share = walker_mask(tags, rgb, empty_rgb, empty_tags, box)
-    m = head_metrics(mask, rgb, empty_rgb if src == "semantic" else None, mpp, bbox_h_m if src == "semantic" else None)
+    m = head_metrics(mask, rgb, empty_rgb if src == "semantic" else None, mpp, bbox_h_m)
+    if m and src != "semantic":
+        m.pop("height_ratio", None)           # the change holds the shadow at the feet
     if m:
         m.update(mpp=mpp, mask=src, walker_tag=tag, tagged_share=share)
     return m
@@ -221,21 +229,20 @@ def rescore(out, ref_ids):
 
 
 def flags_of(m, ref_head_dark=None):
-    """The reasons a view's metrics are flagged (empty: looks fine to the test)."""
+    """The reasons a view's metrics are flagged (empty: looks fine to the test). head_dark is reported, not flagged
+    (black hair from behind is as dark as a blob: 0103 77 %); ref_head_dark only labels it."""
     out = []
     if not m:
         return ["walker not in the picture"]
-    if m.get("tagged_share") is not None and m["tagged_share"] < 0.5:
+    if m.get("tagged_share") is not None and m["tagged_share"] < LIMITS["tagged_share"]:
         out.append(f"semantic tag {m.get('walker_tag')}, not pedestrian ({PEDESTRIAN}): "
                    f"{m['tagged_share']:.0%} of its pixels")
-    if m.get("head_width_m", 0) > LIMITS["head_width_m"]:
-        out.append(f"head {m['head_width_m']:.2f} m wide")
+    if m.get("head_width_ratio", 0) > LIMITS["head_width_ratio"]:
+        out.append(f"head {m['head_width_m']:.2f} m wide ({m['head_width_ratio']:.3f} of its height)")
     if m.get("height_ratio", 0) > LIMITS["height_ratio"]:
         out.append(f"{m['height_ratio']:.2f} x its box high")
     if m.get("loose_dark_cm2", 0) > LIMITS["loose_dark_cm2"]:
         out.append(f"{m['loose_dark_cm2']:.0f} cm2 dark round the head, not tagged pedestrian")
-    if ref_head_dark is not None and m.get("head_dark", 0) > ref_head_dark + LIMITS["head_dark_over_ref"]:
-        out.append(f"head {m['head_dark']:.0%} very dark (references up to {ref_head_dark:.0%})")
     return out
 
 

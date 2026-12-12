@@ -200,6 +200,18 @@ def do_register(item):
         raise RuntimeError("no mesh component or mesh " + item["mesh"])
     mesh.set_editor_property("skeletal_mesh", sm)
     rec = {"blueprint": new, "mesh": item["mesh"]}
+    # CARLA tags a walker by the folder of its mesh's physics asset (ATagger::TagActor): a mesh imported without one is
+    # tag 0 (unlabelled) in every semantic image; it gets the donor's (same Skel_Pedestrian_G3 bones, in
+    # /Game/Carla/Static/Pedestrian) - tools/ue_walker_hair.py does the same for walkers imported before
+    if sm.get_editor_property("physics_asset") is None:
+        _, dcdo = _cdo(item["donor"])
+        _, dmesh = _comp(dcdo, ("mesh", "Mesh", "skeletal_mesh_component"))
+        dsk = dmesh.get_editor_property("skeletal_mesh") if dmesh is not None else None
+        pa = dsk.get_editor_property("physics_asset") if dsk is not None else None
+        if pa is not None:
+            sm.set_editor_property("physics_asset", pa)
+            unreal.EditorAssetLibrary.save_asset(item["mesh"], only_if_is_dirty=False)
+            rec["physics_asset"] = pa.get_path_name()
     if item.get("capsule_from"):
         _, src = _cdo(item["capsule_from"])
         _, scap = _comp(src, ("capsule_component", "CapsuleComponent"))

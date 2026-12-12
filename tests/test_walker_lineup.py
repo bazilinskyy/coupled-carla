@@ -37,7 +37,7 @@ def test_a_plain_walker_passes():
     m = wl.head_metrics(mask, rgb, empty, MPP, 1.8)
     assert abs(m["height_m"] - 1.8) < 0.01 and abs(m["height_ratio"] - 1.0) < 0.01
     assert 0.2 < m["head_width_m"] < 0.25 and m["head_dark"] == 0 and m["loose_dark_cm2"] == 0
-    assert wl.flags_of(m, ref_head_dark=0.0) == []
+    assert m["head_width_ratio"] < wl.LIMITS["head_width_ratio"] and wl.flags_of(m, ref_head_dark=0.0) == []
 
 
 def test_a_blob_over_the_head_is_flagged_tagged_or_not():
@@ -49,12 +49,12 @@ def test_a_blob_over_the_head_is_flagged_tagged_or_not():
     assert m["loose_dark_cm2"] > 150 and any("not tagged" in x for x in wl.flags_of(m))
 
 
-def test_black_hair_is_judged_against_the_references():
+def test_black_hair_is_reported_not_flagged():
+    """0103's short black hair from behind is 77 % very dark, as dark as a blob: head_dark is no flag."""
     mask, rgb, empty = _view(dark_head=True)
     m = wl.head_metrics(mask, rgb, empty, MPP, 1.8)
     assert m["head_dark"] > 0.5                                  # 30 of the top 50 rows are black hair
-    assert wl.flags_of(m) == [] and wl.flags_of(m, ref_head_dark=0.4) == []   # references with black hair: fine
-    assert any("very dark" in x for x in wl.flags_of(m, ref_head_dark=0.0))
+    assert wl.flags_of(m) == [] and wl.flags_of(m, ref_head_dark=0.0) == []
 
 
 def test_no_walker_pixels():
@@ -86,6 +86,7 @@ def test_an_untagged_walker_is_found_by_the_change_and_flagged():
     m = wl.measure(tags, rgb, empty, MPP, 1.8, empty_tags, box=(30, 70, 270, 480))
     assert m["mask"] == "diff" and m["walker_tag"] == 0 and m["tagged_share"] == 0
     assert m["top_px"] == 100 and 0.2 < m["head_width_m"] < 0.25 and "height_ratio" not in m
+    assert m["head_width_ratio"] < wl.LIMITS["head_width_ratio"]
     assert any("not pedestrian" in x for x in wl.flags_of(m))
     tags[mask] = wl.PEDESTRIAN                          # tagged: the semantic mask, nothing flagged
     m = wl.measure(tags, rgb, empty, MPP, 1.8, empty_tags, box=(30, 70, 270, 480))

@@ -18,7 +18,15 @@ The 12 walkers of 2026-11-28 rendered dark fuzzy blobs above the head (pkg45 fir
                         instance of M_CC_WalkerCards (masked, two-sided, base colour = the texture's RGB, opacity mask =
                         its alpha, clip 0.33, used with skeletal meshes), in /Game/Carla/Static/Pedestrian/CC_RB_Shared.
 
-Writes the result JSON after every step: per blueprint the components found and removed, per mesh the slots changed.
+  3. semantic tag     CARLA's tagger labels a skeletal mesh component by the folder of its PHYSICS ASSET
+                        (ATagger::TagActor: GetLabelByPath(Component->GetPhysicsAsset())); the Rocketbox meshes were
+                        imported without one, so all 11 rendered as tag 0 (unlabelled) in every semantic camera, not
+                        12 (pedestrian) (tools/walker_lineup.py, 2026-12-12). A mesh without a physics asset gets the
+                        donor walker's ("physics_from", default the donor_check blueprint's body mesh's; the same
+                        Skel_Pedestrian_G3 bones), which lives in /Game/Carla/Static/Pedestrian.
+
+Writes the result JSON after every step: per blueprint the components found and removed, per mesh the slots changed
+and the physics asset set.
 """
 import json
 import os
@@ -183,9 +191,46 @@ def fix_mesh(path, inspect_only):
         rec["slots"].append(slot)
     if changed:
         sk.set_editor_property("materials", mats)
+    pa = sk.get_editor_property("physics_asset")
+    rec["physics_asset"] = pa.get_path_name() if pa else None
+    donor = donor_physics()
+    if pa is None and donor is not None:
+        rec["physics_asset_from"] = donor.get_path_name()
+        if not inspect_only:
+            sk.set_editor_property("physics_asset", donor)
+            rec["physics_asset"] = donor.get_path_name()
+            changed = True
+    if changed:
         EAL.save_asset(path, only_if_is_dirty=False)
     state["meshes"][path] = rec
     mark("mesh", path=path, changed=changed)
+
+
+_DONOR_PA = []
+
+
+def donor_physics():
+    """The physics asset a walker mesh without one gets: JOB["physics_from"] (a PhysicsAsset or a walker blueprint),
+    default the donor_check blueprint's body mesh's. None when not found."""
+    if _DONOR_PA:
+        return _DONOR_PA[0]
+    pa = None
+    src = JOB.get("physics_from") or JOB.get("donor_check") or "/Game/Carla/Blueprints/Walkers/BP_AfroG01_A_G3"
+    try:
+        a = unreal.load_asset(src)
+        if isinstance(a, unreal.PhysicsAsset):
+            pa = a
+        elif a is not None:
+            cdo = unreal.get_default_object(a.generated_class())
+            comp = cdo.get_editor_property("mesh")         # ACharacter's body (CharacterMesh0)
+            mesh = comp.get_editor_property("skeletal_mesh") if comp else None
+            pa = (comp.get_editor_property("physics_asset_override") if comp else None) or \
+                (mesh.get_editor_property("physics_asset") if mesh else None)
+    except Exception:
+        mark("physics_from_error", source=src, error=traceback.format_exc())
+    _DONOR_PA.append(pa)
+    mark("physics_from", source=src, asset=pa.get_path_name() if pa else None)
+    return pa
 
 
 try:
