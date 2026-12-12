@@ -75,3 +75,26 @@ def test_a_lane_closed_to_all_is_neither_a_car_nor_a_bike_lane():
     assert S._allows({"allow": "all"}, "bicycle") and S._allows({}, "passenger")
     assert S.plan_from_lines({"e": {"lanes": [{"id": "e_0", "index": "0", "disallow": "all", "shape": "0,0 100,0"}],
                                     "length": 100}}, [[(0, 0), (100, 0)]]) == {}
+
+
+def test_shared_bus_lanes_open_to_bikes_on_their_side_only():
+    assert S.bus_sides({"cycleway:right": "share_busway"}) == {"right"}
+    assert S.bus_sides({"cycleway": "share_busway"}) == {"right", "left"}
+    assert S._directions({"right"}, False) == {"fwd"} and S._directions({"left"}, False) == {"bwd"}
+    assert S._directions({"left"}, True) == {"fwd"} and S._directions({"right"}, False, lefthand=True) == {"bwd"}
+    bus = "emergency authority taxi bus coach"
+    lanes = {"E": {0: {"id": "E_0", "index": "0", "allow": bus, "shape": "0,-5 100,-5"},
+                   1: {"id": "E_1", "index": "1", "shape": "0,-2 100,-2"}},
+             "-E": {0: {"id": "-E_0", "index": "0", "allow": bus, "shape": "100,5 0,5"}}}
+    way = [(0.0, 0.0), (100.0, 0.0)]
+    patch = S.plan_bus_from_lines(lanes, [(["right"], False, way)])
+    assert patch == {"E": [(0, ("allow", bus + " bicycle"))]}        # the way's right side only, not -E
+    assert set(S.plan_bus_from_lines(lanes, [(["right", "left"], False, way)])) == {"E", "-E"}
+
+
+def test_car_lanes_beside_a_shared_bus_lane_close_to_bikes():
+    edges = {"E": {"lanes": [{"id": "E_0", "index": "0", "allow": "bus taxi bicycle"},
+                             {"id": "E_1", "index": "1", "disallow": "pedestrian tram"}], "length": 50.0},
+             "F": {"lanes": [{"id": "F_0", "index": "0", "allow": "bus taxi"},
+                             {"id": "F_1", "index": "1", "disallow": "pedestrian"}], "length": 50.0}}
+    assert S.plan_beside_bus_lanes(edges) == {"E": [(1, ("disallow", "pedestrian tram bicycle"))]}
