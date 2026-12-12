@@ -434,14 +434,14 @@ def _tree_family_raw(tags, lat, genera=None):
 
 
 TREE_SCALE = (0.5, 1.6)
-CROWN_WEIGHT = 0.6      # the crown's width counts this much against the height when both are known (_tree)
+CROWN_WEIGHT = 0.6      # how much a misfit of the crown width counts against one of the height in the mesh choice (_tree)
 
 
 def _tree(cat, fam, height, key, crown=None):
     """(mesh, scale) of a family nearest to the height (m), or a usual street-tree size when not given. With a crown
-    diameter (m, measured or from the genus's form: treeregisters.size) the mesh and scale fit both: the scale is the
-    weighted geometric mean of height and crown fit, the mesh the one left with the least misfit (a pollarded
-    plane 8 m tall and 4 m wide is not a round maple of 8 m)."""
+    diameter (m, measured or from the genus's form: treeregisters.size) the mesh is the one whose width at the
+    height's scale fits the crown best (a pollarded plane 8 m tall and 4 m wide is not a round maple of 8 m); the
+    height stays the register's (a compromise scale cost the Eindhoven twin's register trees 2.4 m of height)."""
     if isinstance(fam, list):
         fam = fam[_h(key, "fam") % len(fam)]
     trees = _ms(cat).TREES
@@ -457,7 +457,7 @@ def _tree(cat, fam, height, key, crown=None):
     def fit(m):
         L, W, H = cat.size(m)
         width = max(0.5, (L + W) / 2)
-        s = max(lo, min(hi, math.exp((math.log(target / H) + w * math.log(crown / width)) / (1 + w))))
+        s = max(lo, min(hi, target / H))
         return abs(math.log(s * H / target)) + w * abs(math.log(s * width / crown)) + (_h(key, m) % 10) / 100.0, s
     mesh = min(meshes, key=lambda m: fit(m)[0])
     return mesh, fit(mesh)[1]
