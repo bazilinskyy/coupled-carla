@@ -378,13 +378,43 @@ def plan_walkers(sites, mask, n_people, rng, speed=(1.35, 0.2), density=1.0, cam
         else:
             v = max(0.6, min(2.2, rng.gauss(*speed))) * group_speed_factor(k, density)
         fx, fy = math.cos(math.radians(head)), math.sin(math.radians(head))
-        for m in range(k):
-            a, b = (0.0, 0.0) if m == 0 else MEMBER_OFFSETS[(m - 1) % len(MEMBER_OFFSETS)]
-            px, py = x + ax * a - fx * b, y + ay * a - fy * b
+        for m, (px, py, yaw) in enumerate(member_spots(x, y, (ax, ay), (fx, fy), head, k, standing, rng)):
             if cam_xy is not None and math.hypot(px - cam_xy[0], py - cam_xy[1]) < near:
                 continue
-            yaw = head + (rng.uniform(-40.0, 40.0) if standing and m else rng.uniform(-6.0, 6.0))
+            if any(math.hypot(px - o["x"], py - o["y"]) < PERSON_GAP_M for o in out if o["unit"] != u):
+                continue       # on another group's person: left out (bodies never overlap in a still)
             out.append({"x": px, "y": py, "yaw": (yaw + 180.0) % 360.0 - 180.0, "speed": round(v, 2), "unit": u})
+    return out
+
+
+PERSON_GAP_M = 0.7      # people of different groups at least this far apart, centre to centre (walkerspace.BODY)
+CIRCLE_M = {2: 0.42, 3: 0.5, 4: 0.58, 5: 0.65}   # a standing group's circle radius (Kendon's F-formation o-space)
+
+
+def member_spots(x, y, away, fwd, head, k, standing, rng):
+    """[(x, y, yaw)] of a group of k: walking, in walkerspace.FORMATION's abreast/V/line offsets (the lateral one away
+    from the road, ~0.75 m apart: Moussaid et al. 2010), facing its way; standing, on a small circle facing its
+    centre (an F-formation, Kendon 1990: people talking face each other) that starts at the leader's spot."""
+    from .walkerspace import formation_offset
+    ax, ay = away
+    fx, fy = fwd
+    if standing and k > 1:
+        r = CIRCLE_M.get(k, 0.65)
+        cx, cy = x + ax * r, y + ay * r                       # the circle's centre, away from the road
+        a0 = math.atan2(y - cy, x - cx)
+        out = []
+        for m in range(k):
+            a = a0 + 2.0 * math.pi * m / k + rng.uniform(-0.15, 0.15)
+            px, py = cx + r * math.cos(a), cy + r * math.sin(a)
+            out.append((px, py, math.degrees(math.atan2(cy - py, cx - px)) + rng.uniform(-12.0, 12.0)))
+        return out
+    squeeze = 0.0 if k <= 3 else 0.5
+    offs = [(0.0, 0.0)] + [formation_offset(k, m, squeeze) for m in range(1, k)]
+    low = min(o[0] for o in offs)      # the leader keeps the kerb side: the others spread onto the pavement
+    out = []
+    for right, back in offs:
+        lat = right - low
+        out.append((x + ax * lat - fx * back, y + ay * lat - fy * back, head + rng.uniform(-6.0, 6.0)))
     return out
 
 

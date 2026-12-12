@@ -226,12 +226,12 @@ def smooth(prev_dir, prev_speed, new_dir, new_speed, dt, turn_deg_s=TURN_DEG_S, 
 
 # formations of a walking group (offsets right, back of the leader, m): abreast at low density (Moussaid et al.
 # 2010: dyads and triads walk side by side, ~0.75 m apart), a V and then a line (river-like) when it gets dense or
-# narrow; FORMATION[k] = (abreast offsets, file offsets) for the k - 1 members
+# narrow (groups of 4-5: two by two); FORMATION[k] = (abreast offsets, file offsets) for the k - 1 members
 FORMATION = {
     2: ([(0.75, 0.0)], [(0.15, 1.0)]),
     3: ([(0.75, 0.0), (-0.75, 0.0)], [(0.15, 1.0), (-0.1, 2.0)]),
-    4: ([(0.75, 0.0), (-0.75, 0.0), (0.0, 1.1)], [(0.15, 1.0), (0.6, 1.1), (0.0, 2.1)]),
-    5: ([(0.75, 0.0), (-0.75, 0.0), (0.4, 1.1), (-0.4, 1.1)], [(0.15, 1.0), (0.6, 1.1), (0.0, 2.1), (0.6, 2.2)]),
+    4: ([(0.75, 0.0), (-0.75, 0.0), (0.0, 1.1)], [(0.65, 0.0), (0.0, 1.1), (0.65, 1.1)]),
+    5: ([(0.75, 0.0), (-0.75, 0.0), (0.4, 1.1), (-0.4, 1.1)], [(0.65, 0.0), (0.0, 1.1), (0.65, 1.1), (0.3, 2.2)]),
 }
 SQUEEZE_S = 1.5             # a group changes formation over about this long
 

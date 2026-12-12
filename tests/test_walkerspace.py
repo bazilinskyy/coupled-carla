@@ -130,3 +130,33 @@ def test_a_walker_goes_round_the_corner_instead_of_turning_back():
     kinds = [leg[0] for leg in w["legs"]]
     assert "to" in kinds and w["legs"][kinds.index("to") + 1][1] == 1
     assert cp.plan_stats(segs, [w], 120)["km_walked"] > 0
+
+
+def test_corners_go_on_along_the_road_and_never_through_a_building():
+    # a road whose next piece is another edge (no junction between them): the walker walks on along it
+    a = cp.Segment("a", [(x, 5.0) for x in np.arange(0, 40.1, 2.5)], [(x, -5.0) for x in np.arange(0, 40.1, 2.5)],
+                   2.5, (), (False, False))
+    b = cp.Segment("b", [(x, 5.0) for x in np.arange(44, 90.1, 2.5)], [(x, -5.0) for x in np.arange(44, 90.1, 2.5)],
+                   2.5, (), (False, False))
+    nxt = cp.corner_next([a, b], 0, 0, a.n - 1)
+    assert nxt is not None and nxt[:3] == (1, 0, 0)
+    w = cp.plan_from([a, b], {"crossings_per_km": 0.0, "jaywalk_share": 0.0, "speed_median": 1.3, "speed_sd": 0.0},
+                     0, 0, a.n - 3, 60, random.Random(2))
+    legs = w["legs"]
+    j = next(j for j, leg in enumerate(legs) if leg[0] == "walk" and leg[1] == 0 and leg[4] == a.n - 1)
+    assert legs[j + 1][0] == "to" and legs[j + 2][:2] == ("walk", 1)    # at a's east end: on along b, no turn back
+    # a building on the block corner: the walk round it would cut through, so it does not go that way
+    segs = _block()
+    inside = lambda x, y: 44.0 <= x <= 46.0 and 6.0 <= y <= 9.0           # noqa: E731 - net x, y
+    cp.link_corners(segs, None, inside)
+    assert cp.corner_next(segs, 0, 0, segs[0].n - 1) is None
+    segs = _block()
+    cp.link_corners(segs, None, lambda x, y: x > 200)                     # nothing in the way: the corner as before
+    assert cp.corner_next(segs, 0, 0, segs[0].n - 1)[:3] == (1, 1, 0)
+
+
+def test_a_walker_crosses_ahead_rather_than_turning_back():
+    assert cp._ahead([2, 9], 5, 1, 2.5) == 9          # ahead 10 m, behind 7.5 m: on ahead
+    assert cp._ahead([2, 9], 5, -1, 2.5) == 2
+    assert cp._ahead([4, 60], 5, 1, 2.5) == 4         # ahead 137 m, behind 2.5 m: back to the one behind
+    assert cp._ahead([2], 5, 1, 2.5) == 2             # nothing ahead

@@ -1967,6 +1967,38 @@ standing walker turns to face its leg with a short creep in that direction. Clip
 grid, so a busy crossing only makes them slower to film; for a study in real time lower `site_max` and
 `max_walkers` (120 crossing walkers: about +20 ms per tick).
 
+**Walkers that bumped into each other or got stuck (fixed 2026-12-12).** In twin_salamanca a group's bodies
+overlapped and another walker walked into it; in twin_shibuya three or four walkers stood pressed against a shop wall
+for the whole clip. The kerb crowd steered nobody round anybody (CARLA's capsules pushed each other apart, so bodies
+touched and slid), the crossing crowds and the kerb crowd ignored each other, group members stood on their leader's
+kerb point, a walker turned back on the spot at the end of every kerb, and two groups sent to the same kerb point at a
+facade pushed against it for the rest of the trial. Now, for every crowd on every map (`coupledcarla/walkerspace.py`):
+
+- *Personal space and anticipation.* Each walker has a body ellipse (an adult about 0.46 x 0.28 m, a child smaller)
+  and keeps a personal space round it (Helbing's social force, stronger ahead than behind); walkers it would meet
+  within 3 s (time to contact, Karamouzas 2014) are passed with a sidestep to the keep side of the map (left in
+  left-hand maps), not a brake. A slower walker going the same way is followed or overtaken; a standing one is walked
+  round. The same steering serves the kerb crowd, the crossing crowds (dense two-way and diagonal flows of a scramble)
+  and both of them against each other.
+- *Smooth.* Turning at most 120 deg/s, speeding up at 1.2 and slowing at 2.0 m/s^2, slower in a sharp turn: no
+  sudden turns or sliding.
+- *Groups.* Two walk abreast 0.75 m apart, three abreast or in a V, four and five two by two; in a crowd (or when a
+  member is held up) they close into a line within 1.5 s and spread again after. Members spawn at their places.
+  Still people's groups (`stillpeople`) use the same formations when walking and stand face to face in a circle
+  (F-formation) when standing; nobody stands within 0.7 m of another group's person.
+- *Participants.* A participant on foot (and their camera) is an obstacle of 0.9 m radius for the crowd, and no crowd
+  walker appears within 2.5 m of one.
+- *Corners and stuck walkers.* At a kerb's end in a junction a walker carries on round the corner to the next kerb
+  (`crowdpeds.corner_next`) instead of turning back on the spot; at a dead end it stops for 1-3 s first. A route point
+  that brings no progress for 3 s (within 4 m) or that is passed is given up; a walker stuck anyway is replaced once
+  nobody sees it. Crossing walkers no longer start on top of each other at a short arm's end.
+- *Logs and checks.* `walker_intents.csv` (every 0.5 s: what each crowd walker was told). Clip QA (`clip_check`)
+  blocks a clip with 3 or more walkers in view that are told to walk but cover under 0.8 m in 4 s for 6 s or more
+  (`walker_stuck`), or with 2 or more episodes of bodies overlapping in view (`walker_overlap`).
+  `python -m tools.walker_spacing <trials> --film-only` measures a trial: overlaps, walkers passing through each
+  other or through parked bikes and furniture, nearest-neighbour distances, group spacing, sliding, sudden turns,
+  U-turns and stuck walkers.
+
 ### Running the Eindhoven crossing
 
 [`experiments/eindhoven_crossing.yaml`](experiments/eindhoven_crossing.yaml): a straight two-way street east of

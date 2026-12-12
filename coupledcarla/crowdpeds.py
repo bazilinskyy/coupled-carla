@@ -357,7 +357,9 @@ def kerb_segments(net, step=2.5, kerb_m=1.5, min_len=25.0, check_lanes=True, wal
               len(e.getToNode().getIncoming()) + len(e.getToNode().getOutgoing()) > 2 + (opp is not None) * 2)
         out.append(Segment(eid.lstrip("-"), a, b, step, junction=jn, name=e.getName() or ""))
     if check_lanes or walls is not None or water is not None:
-        out = clean_kerbs(out, LaneIndex(net) if check_lanes else None, walls, water=water, stats=stats)
+        lanes = LaneIndex(net) if check_lanes else None
+        out = clean_kerbs(out, lanes, walls, water=water, stats=stats)
+        link_corners(out, lanes, walls)
     return out
 
 
@@ -431,10 +433,10 @@ class LaneIndex:
             x, y = x + nx * (over + 1e-3), y + ny * (over + 1e-3)
         return x, y
 
-    def on_lane(self, x, y, margin=0.25):
-        """Whether (x, y) is on a road lane or in a junction area, or within margin of their edges."""
+    def on_lane(self, x, y, margin=0.25, junctions=True):
+        """Whether (x, y) is on a road lane or (junctions) in a junction area, or within margin of their edges."""
         from .inbuildings import dist_to_ring, point_in_ring
-        for k in self.jgrid.get((int(x // self.cell), int(y // self.cell)), ()):
+        for k in (self.jgrid.get((int(x // self.cell), int(y // self.cell)), ()) if junctions else ()):
             ring = self.junctions[k]
             if point_in_ring(x, y, ring) or dist_to_ring(x, y, ring) < margin:
                 return True
@@ -998,16 +1000,18 @@ def plan(segments, att, params, count, duration_s, rng):
     return walkers
 
 
-CORNER_M = 20.0         # a kerb end continues round its block corner onto another road's kerb end this close
+CORNER_M = 30.0         # a kerb end continues round its block corner (or along its road) onto another kerb end this close
 TURN_BACK_S = (1.0, 3.0)    # where no kerb continues, a walker stands a moment before it walks back
 
 
-def corner_next(segments, k, side, end):
-    """Where a walker at kerb end (k, side, end) goes on round its block's corner: (k2, side2, end2, via) with via
-    the CARLA points to walk (the corner where the two kerb lines meet, then the other kerb's end), or None (a dead
-    end, or no kerb of another road on the same block within CORNER_M). The other kerb end must lie on the same side
-    of road k as this one, and this one on the same side of road k2 as that one: the walk round the corner crosses
-    no road. Cached on the segment."""
+def corner_next(segments, k, side, end, clear=None):
+    """Where a walker at kerb end (k, side, end) goes on round its block's corner, or along its road onto the next
+    stretch's kerb (a road whose next piece is a new edge): (k2, side2, end2, via) with via the CARLA points to walk
+    (the corner where the two kerb lines meet, then the other kerb's end), or None (a dead end, or no kerb of another
+    road on the same block within CORNER_M). The other kerb end must lie on the same side of road k as this one, and
+    this one on the same side of road k2 as that one: the walk round the corner crosses no road. clear(x, y) (net
+    x, y) -> bool: the walk's points every metre must be clear (no building, no lane; link_corners). Cached on the
+    segment (link_corners fills the cache with clear when the kerbs are made)."""
     s = segments[k]
     cache = s.__dict__.setdefault("_corners", {})
     key = (side, end)
@@ -1050,11 +1054,53 @@ def corner_next(segments, k, side, end):
                 if abs(cr) > 0.2:                 # the two kerb lines meet at the block corner: walk round it there
                     a = ((qx - px) * uy - (qy - py) * ux) / cr
                     b = ((qx - px) * ty - (qy - py) * tx) / cr
-                    if 0.0 < a < 12.0 and 0.0 < b < 12.0:
+                    if 0.0 < a < CORNER_M and 0.0 < b < CORNER_M:
                         via.append((px + tx * a, -(py + ty * a)))
+                if clear is not None:            # round the corner, else cutting it (a building on the corner)
+                    via = next((v for v in ([via, []] if via else [[]])
+                                if _path_clear([(px, -py)] + v + [(qx, -qy)], clear)), None)
+                    if via is None:
+                        continue
                 best = (d, k2, side2, end2, via + [(qx, -qy)])
     cache[key] = None if best is None else best[1:]
     return cache[key]
+
+
+def _path_clear(pts, clear, step=1.0, skip=0.6):
+    """Whether the CARLA polyline pts is clear(x, y) (net x, y) every step metres, skip metres at its ends left out."""
+    total = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(pts, pts[1:]))
+    run = 0.0
+    for a, b in zip(pts, pts[1:]):
+        L = math.hypot(b[0] - a[0], b[1] - a[1])
+        n = max(1, int(L / step))
+        for j in range(n + 1):
+            u = j / n
+            at = run + u * L
+            if skip <= at <= total - skip and not clear(a[0] + (b[0] - a[0]) * u, -(a[1] + (b[1] - a[1]) * u)):
+                return False
+        run += L
+    return True
+
+
+def link_corners(segments, lanes=None, walls=None):
+    """Fills every walkable kerb end's corner_next cache with walks that stay off the road lanes and out of the
+    buildings: a walker going on round a corner never cuts across a road or through a block. (Junction areas do not
+    count: a node's shape covers its pavements and cycle lanes too, and the walk round a block corner touches it.)"""
+    if lanes is None and walls is None:
+        return
+
+    def clear(x, y):
+        return not (walls is not None and walls(x, y)) and not (
+            lanes is not None and lanes.on_lane(x, y, 0.0, junctions=False))
+    for k, s in enumerate(segments):
+        s.__dict__["_corners"] = {}
+    for k, s in enumerate(segments):
+        if s.n < 2:
+            continue
+        for side in (0, 1):
+            if getattr(s, "walkable", (True, True))[side]:
+                for end in (0, s.n - 1):
+                    corner_next(segments, k, side, end, clear)
 
 
 def plan_from(segments, params, k, side, i, duration_s, rng):
@@ -1087,7 +1133,7 @@ def plan_from(segments, params, k, side, i, duration_s, rng):
         if wish > stretch:
             walk(end)
             wish -= stretch
-            nxt = corner_next(segments, k, side, end) if s.junction[0 if end == 0 else 1] else None
+            nxt = corner_next(segments, k, side, end)
             if nxt is not None:
                 ex, ey = s.sides[side][end]
                 k, side, i, via = nxt
@@ -1108,18 +1154,31 @@ def plan_from(segments, params, k, side, i, duration_s, rng):
         if rng.random() < jay and 4 <= i <= s.n - 5 and all(abs(i - c) > 4 for c in s.crossings):
             kind = "midblock"
         elif s.crossings:
-            walk(min(s.crossings, key=lambda c: abs(c - i)))
+            walk(_ahead(s.crossings, i, d, s.step))
             kind = "crosswalk"
         else:
             ends = [e for e, jn in ((0, s.junction[0]), (s.n - 1, s.junction[1])) if jn]
             if ends:
-                walk(min(ends, key=lambda e: abs(e - i)))
+                walk(_ahead(ends, i, d, s.step))
                 kind = "junction"
         if kind:
             legs.append(("cross", k, side, i, kind))
             side = 1 - side
             d = rng.choice((-1, 1))
     return {"seg": start[0], "side": start[1], "i": start[2], "speed": round(speed, 3), "legs": legs}
+
+
+def _ahead(spots, i, d, step, far_m=60.0):
+    """The sample of spots a walker at i heading d goes to for a crossing: the nearest ahead unless it is over far_m
+    off and more than twice as far as the nearest behind (people seldom turn back for a crossing just behind them)."""
+    near = min(spots, key=lambda c: abs(c - i))
+    ahead = [c for c in spots if (c - i) * d >= 0]
+    if not ahead:
+        return near
+    a = min(ahead, key=lambda c: abs(c - i))
+    if abs(a - i) * step > far_m and abs(a - i) > 2 * abs(near - i):
+        return near
+    return a
 
 
 def _leg_s(leg, speed):
