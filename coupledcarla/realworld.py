@@ -976,11 +976,27 @@ def sun_beam(rec, alt):
     return max(0.0, min(1.0, float(d) / max(clear_sky_direct(alt), 1e-6)))
 
 
+# clouds "light": CARLA 1.0 closes its overcast deck from cloudiness 80, so the hour's beam share must be this low
+# before a render commits to a grey sky. Under it the street photos were overcast (17 of 17 white or pale skies on
+# the round-77 views); between 0.1 and 0.2, where 100 x (1 - beam) put the deck before, 9 of 20 had a blue sky
+# (hourly modelled radiation is too coarse to tell a sunny spell from a grey one there) (light77b, 2026-12-12).
+DECK_BEAM = 0.1
+
+
+def light_cloudiness(beam):
+    """CARLA cloudiness from the share of the clear-sky direct sunlight that got through (0 .. 1): falls linearly
+    from 80 at DECK_BEAM to 0 in full sun, and closes the deck (80 -> 100) only below DECK_BEAM."""
+    beam = max(0.0, min(1.0, float(beam)))
+    if beam >= DECK_BEAM:
+        return round(80.0 * (1.0 - beam) / (1.0 - DECK_BEAM), 1)
+    return round(80.0 + 20.0 * (DECK_BEAM - beam) / DECK_BEAM, 1)
+
+
 def carla_weather_fields(rec, alt, az, cloud_scale=0.6, clouds="cover"):
     """Open-Meteo hour + sun position -> carla.WeatherParameters fields (see README for the mapping); cloud_scale:
     CARLA cloudiness per % of cloud cover (simulation.cloud_scale). clouds "light": cloudiness from how much of the
-    clear-sky sunlight got through (sun_beam: 100 x (1 - beam)), as CARLA 1.0 dims its sun by cloudiness linearly
-    (to 1.2 % at 100) and closes an overcast deck from 80; cloud cover x cloud_scale where the hour has no radiation."""
+    clear-sky sunlight got through (light_cloudiness(sun_beam)), as CARLA 1.0 dims its sun by cloudiness and closes
+    an overcast deck from 80; cloud cover x cloud_scale where the hour has no radiation."""
     rain = (rec.get("rain") or 0) + (rec.get("snowfall") or 0) * 0.7          # mm/h
     vis = rec.get("visibility")
     fog = 0.0 if vis is None or vis >= 10000 else min(100.0, 100.0 * (1 - vis / 10000.0) ** 1.5)
@@ -988,7 +1004,7 @@ def carla_weather_fields(rec, alt, az, cloud_scale=0.6, clouds="cover"):
         # 100 % cover -> 60: above about 60 CARLA 0.9.16 renders an OpenDRIVE world's sky dark grey to black
         # (sky brightness 66, 18 and 1 of 255 at 60, 80 and 90, measured)
         "cloudiness": min(100.0, float(cloud_scale) * float(rec.get("cloud_cover") or 0))
-        if clouds != "light" or sun_beam(rec, alt) is None else round(100.0 * (1.0 - sun_beam(rec, alt)), 1),
+        if clouds != "light" or sun_beam(rec, alt) is None else light_cloudiness(sun_beam(rec, alt)),
         "precipitation": min(100.0, rain * 20.0),
         "precipitation_deposits": min(100.0, (rec.get("precipitation_3h") or 0) * 15.0),
         "wetness": min(100.0, (rec.get("precipitation_3h") or 0) * 25.0),

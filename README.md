@@ -597,8 +597,11 @@ How it is placed (`coupledcarla/scenery.py`, `coupledcarla/realworld.py`):
   the spectator parked and the optimised building meshes they cost little: Stellenbosch ran at 0.97 of real
   time with them and 0.99 without ([Performance](#performance)).
 - **Weather.** On CARLA 1.0 the cloudiness follows the sunlight that got through that hour (`simulation.clouds:
-  auto`, "light"): 100 x (1 - Open-Meteo's direct radiation / the clear-sky direct sunlight at that sun height),
-  as CARLA 1.0 dims its sun linearly with cloudiness and closes a white overcast deck from 80. Cloud cover says
+  auto`, "light"), from the beam share b = Open-Meteo's direct radiation / the clear-sky direct sunlight at that
+  sun height: cloudiness falls from 80 at b = 0.1 to 0 in full sun, as CARLA 1.0 dims its sun with cloudiness, and
+  CARLA's white overcast deck (80 to 100) closes only below b = 0.1. Under 0.1 the street photos were overcast; between
+  0.1 and 0.2 almost half had a blue sky, as an hourly modelled value cannot tell a sunny spell from a grey one
+  (round r77l2). Cloud cover says
   little about the light: ERA5's cover counts thin high cloud (an Eindhoven June noon at 80-99 % cover had full
   sunshine and 683 W/m2 direct). On CARLA 0.9.x, or for an hour without radiation, cloud cover 0 to 100 % maps
   to CARLA cloudiness 0 to 60 (`simulation.clouds: cover`; higher values turn the sky of an
