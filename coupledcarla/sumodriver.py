@@ -56,6 +56,16 @@ def vehicle_class(type_id):
     return "bicycle" if any(w in t for w in BIKE_WORDS) or t.startswith("vehicle.bh.") else "passenger"
 
 
+def ego_width(vclass, body_w):
+    """The SUMO width of a participant's vehicle: its CARLA body (at most a car's 2.1 m), and a bike's with
+    drivers.BIKE_SIDE_M on each side like the traffic's cyclists, so cars pass it at the Dutch distance (the Delft
+    canal take, 2026-12-12: the ego bike had its bare 0.6 m body in SUMO and a car passed it at 0.18 m)."""
+    from .drivers import BIKE_SIDE_M, MAX_WIDTH
+    if vclass == "bicycle":
+        return min(MAX_WIDTH["bicycle"], body_w) + 2.0 * BIKE_SIDE_M
+    return min(MAX_WIDTH["passenger"], body_w)
+
+
 def lane_heading(lane, pos):
     """SUMO heading (deg, CARLA convention: 0 = +x, clockwise positive as y points south) of a lane at pos."""
     shape = lane.getShape()
@@ -295,7 +305,7 @@ class SumoDriver:
             traci.vehicletype.setVehicleClass(vid, self.vclass)
         ext = self.vehicle.bounding_box.extent
         traci.vehicletype.setLength(vid, 2.0 * ext.x)
-        traci.vehicletype.setWidth(vid, min(2.1, 2.0 * ext.y))
+        traci.vehicletype.setWidth(vid, ego_width(self.vclass, 2.0 * ext.y))
         traci.vehicletype.setSpeedFactor(vid, 1.0)
         traci.vehicletype.setSpeedDeviation(vid, 0.0)
         kmh = (getattr(self, "cfg", None) or {}).get("speed_kmh")

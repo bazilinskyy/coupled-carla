@@ -217,3 +217,11 @@ def test_far_bikes_also_come_towards_the_driver_and_end_behind_it():
                        log=lambda m: None, seed=1, traci=tr2)
     w2.step(0.0)
     assert w2.added_oncoming == 0
+
+
+def test_oncoming_bikes_prefer_the_drivers_own_street():
+    an = _anchor_on_route()
+    own = ("o_0", "o", 0, 60.0, 150.0, -3.0, True, 180.0)              # a contraflow lane on the route's street
+    across = ("c_0", "c", 0, 60.0, 150.0, -22.0, True, 180.0)          # the far quay, across the canal
+    assert bw.on_own_street([own, across], an) == [own]
+    assert bw.on_own_street([across], an) == [across]                  # none on it: the others

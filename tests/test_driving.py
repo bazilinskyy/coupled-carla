@@ -512,3 +512,10 @@ def test_a_standing_vehicle_on_a_junction_lane_keeps_sumos_heading():
     assert A.standing_lane_yaw(-61.0, "e_1", -38.0, chord=-60.0) is None
     assert A.standing_lane_yaw(-30.0, "e_1", -38.0, chord=-60.0) == pytest.approx(-60.0)
     assert A.standing_lane_yaw(5.0, None, 0.0) is None
+
+
+def test_a_bike_participant_keeps_the_cyclists_side_space_in_sumo():
+    from coupledcarla import sumodriver as sd
+    from coupledcarla.drivers import BIKE_SIDE_M
+    assert abs(sd.ego_width("bicycle", 0.62) - (0.62 + 2 * BIKE_SIDE_M)) < 1e-9     # cars pass it at a distance
+    assert abs(sd.ego_width("passenger", 1.9) - 1.9) < 1e-9 and sd.ego_width("passenger", 2.6) == 2.1

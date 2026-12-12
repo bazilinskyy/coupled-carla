@@ -164,9 +164,9 @@ clips:
       driver: 20
     start_s: 23
     duration_s: 20
-    # behind the cyclist and out towards the canal (2.2 m left), so the water, the quay wall and the far bank fill the
+    # behind the cyclist and out towards the canal (2.8 m left), so the water, the quay wall and the far bank fill the
     # left half and the near facades less of the right
-    camera: {kind: follow, target: driver, offset: [-5.0, -2.2, 2.6], look_ahead_m: 8, look_up_m: 1.0, smooth_s: 0.6}
+    camera: {kind: follow, target: driver, offset: [-5.0, -2.8, 2.8], look_ahead_m: 8, look_up_m: 1.0, smooth_s: 0.6}
     carla: '1.0'
 
   - name: tokyo_shibuya
