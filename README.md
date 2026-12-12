@@ -4301,6 +4301,10 @@ What cost time while building phases 1 and 2, so it does not again:
   `COUPLED_SUMO_TRACE=1` records a trial's (or `tools/traffic_check.py`'s) TraCI calls, which replay without CARLA, for such hunts.
 - netconvert writes OSM bus-only lanes as OpenDRIVE `restricted`, and SUMO's OpenDRIVE import closes those to
   everything, buses included; the vendored type map opens them to buses.
+- SUMO's OpenDRIVE type map opened parking lanes to every vehicle (at 5 km/h): on a one-way street the left parking
+  lane became a lane in the other direction that SUMO's cars could drive (2026-12-12 audit: NYC twin 71 of 254
+  one-ways, DelftCentre 25 parking-only contraflow edges). The vendored type map closes them (`disallow="all"`, the
+  lanes kept so no lane shape moves); nets built before get it when rebuilt (`mapbuild --sumo-net`).
 - Overpass `out geom(bbox)` returns `null` for the points of a way outside the box: split the way there.
 - GTFS line names need Unicode folding to match OSM (Tokyo writes `都０１（Ｔ０１）`, OSM `都01(T01)`), and the
   Mobility Database files some feeds under a wrong country or box (OVapi's gtfs-nl as AT; Sydney's box covers
