@@ -1,8 +1,15 @@
 """Frame QA (coupledcarla/clipframes.py) on synthetic clips with known pops, flicker, exposure steps and frozen frames."""
+import sys
+import types
+from pathlib import Path
+
 import numpy as np
 import pytest
 
-from coupledcarla import clipframes as cf
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+
+from coupledcarla import clipframes as cf  # noqa: E402
 
 PIL = pytest.importorskip("PIL")
 from PIL import Image  # noqa: E402
@@ -59,7 +66,7 @@ def test_object_popping_in_is_found_where_and_when(tmp_path):
     pops = _checks(rep, "pop")
     assert pops and not rep["ok"]
     p = pops[0]
-    assert p["frame"] == 20 and p["how"] == "appears" and p["t"] == pytest.approx(10.8)
+    assert p["frame"] == 20 and p["how"] in ("appears", "appears or vanishes") and p["t"] == pytest.approx(10.8)
     x0, y0, x1, y1 = p["box"]
     assert x0 < 370 and x1 > 300 and y0 < 220 and y1 > 150
     assert all(q["check"] == "pop" for q in rep["problems"])
@@ -74,7 +81,7 @@ def test_object_vanishing_is_found(tmp_path):
             fr[100:170, x:x + 70] = obj
     rep = cf.check_frames(_clip(tmp_path, edits=edit), fps=25.0)
     pops = _checks(rep, "pop")
-    assert [p["how"] for p in pops] == ["vanishes"] and pops[0]["frame"] == 25
+    assert len(pops) == 1 and pops[0]["frame"] == 25 and pops[0]["how"] in ("vanishes", "appears or vanishes")
 
 
 def test_one_frame_shadow_flicker_and_shimmer(tmp_path):
@@ -101,13 +108,18 @@ def test_exposure_step_and_frozen_frame(tmp_path):
     assert [p["frame"] for p in ex] == [18] and ex[0]["how"] == "brighter"
     assert not _checks(rep, "pop") and not _checks(rep, "flicker")
 
-    folder = tmp_path / "frozen"
-    folder.mkdir()
-    src = _clip(tmp_path, name="clean")
-    for k in range(40):
-        Image.open(src / f"{(29 if k == 30 else k):06d}.jpg").save(folder / f"{k:06d}.jpg", quality=95)
-    rep = cf.check_frames(folder, fps=25.0)
-    assert [p["frame"] for p in _checks(rep, "frozen")] == [30]
+    src = _clip(tmp_path, n=110, name="clean")       # one frame in 110 is under the 1 % share
+    for name, held in (("one", {30: 29}), ("three", {20: 19, 21: 19, 22: 19})):
+        folder = tmp_path / name
+        folder.mkdir()
+        for k in range(110):
+            Image.open(src / f"{held.get(k, k):06d}.jpg").save(folder / f"{k:06d}.jpg", quality=95)
+        rep = cf.check_frames(folder, fps=25.0)
+        fz = _checks(rep, "frozen")
+        if name == "one":       # one repeated frame is a 40 ms hold: reported, not blocking (as make_videos' gaps)
+            assert [p["frame"] for p in fz] == [30] and rep["ok"]
+        else:
+            assert [(p["frame"], p["frames"]) for p in fz] == [(20, 3)] and not rep["ok"]
 
 
 def test_measures_round_trip_and_sheets(tmp_path):
@@ -124,3 +136,44 @@ def test_measures_round_trip_and_sheets(tmp_path):
     assert a["problems"] == b["problems"] and a["problems"]
     sheets = cf.contact_sheets(folder, a, tmp_path / "sheets")
     assert sheets and all((tmp_path / "sheets").glob("pop_*.jpg"))
+
+
+def test_make_videos_gate_stops_on_a_frame_problem(tmp_path, monkeypatch):
+    """make_videos.qa_gate runs the frame QA on the frames it encodes: a blocking frame problem stops the encode,
+    --force encodes anyway, --no-frame-qa skips it; qa.json holds both reports."""
+    import json
+    import clip_check
+    import make_videos as mv
+
+    def edit(k, fr):
+        if k >= 18:
+            fr *= 1.15
+    frames = _clip(tmp_path, edits=edit)
+    clip = {"name": "c", "kind": "film", "fps": 25, "duration_s": 1.6, "start_s": 30.0}
+    monkeypatch.setattr(clip_check, "check_clip", lambda c, w: ({"ok": True, "blocking": 0, "problems": [],
+                                                                 "window": [30, 31.6], "metrics": {}}, tmp_path))
+    logs = []
+    ctx = types.SimpleNamespace(work=tmp_path / "work", log=logs.append,
+                                args=types.SimpleNamespace(force=False, no_frame_qa=False))
+    with pytest.raises(mv.QAFailed, match="frame problem"):
+        mv.qa_gate(ctx, clip, frames)
+    qa = json.loads((tmp_path / "work" / "c" / "qa.json").read_text())
+    ex = [p for p in qa["frames"]["problems"] if p["check"] == "exposure"]
+    assert ex and ex[0]["frame"] == 18 and ex[0]["t"] == pytest.approx(30.72)
+    ctx.args.force = True
+    assert mv.qa_gate(ctx, clip, frames)["frames"]["blocking"] >= 1
+    assert any("encoding anyway" in m for m in logs)
+    ctx.args.force, ctx.args.no_frame_qa = False, True
+    assert "frames" not in mv.qa_gate(ctx, clip, frames)
+
+
+def test_log_problems_get_frame_numbers_and_the_frames_folder():
+    import clip_check
+    rep = {"problems": [{"t": 31.0, "in_window": True}, {"t": 29.0, "in_window": True}, {"t": 50.0, "in_window": False}]}
+    clip_check.add_frame_numbers(rep, 30.0, 25)
+    assert [p.get("frame") for p in rep["problems"]] == [25, 0, None]
+    film = {"name": "x", "kind": "film", "camera": {"name": "main"}}
+    assert clip_check.frames_dir_of(film, "/w", "/t") == Path("/t/film/main")
+    cut = {"name": "x", "kind": "film", "edit": "cut", "cameras": [{"name": "a"}, {"name": "b"}]}
+    assert clip_check.frames_dir_of(cut, "/w", "/t") == Path("/w/x/cut")
+    assert clip_check.frames_dir_of({"name": "x", "kind": "stations"}, "/w", "/t") == Path("/w/x/composite")

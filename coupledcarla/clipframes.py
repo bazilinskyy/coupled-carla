@@ -55,17 +55,22 @@ POP_QUIET = 8.0         # grey levels: the block's median residual in the frames
 QUIET_HALF = 8          # frames either side for that median
 POP_MIN_BLOCKS = 2      # a pop covers at least this many touching blocks (or one block at POP_SINGLE)
 POP_SINGLE = 30.0       # one block alone counts from this residual
-POP_BLOCK_SCORE = 60.0  # summed residual over the region's blocks above this blocks the clip
+POP_BLOCK_SCORE = 50.0  # summed residual over the region's blocks from this blocks the clip: on the 2026-12-05 takes
+#                         the largest pop not after frozen frames was 44 (a lamp post passing a sign); an object of
+#                         140 px in a 1080p frame scores 47-220, one of 80 px 28-72 (injected into those takes)
 FLICKER_RES = 10.0      # grey levels: frame k differs from k-1 and k+1 by more than this ...
 FLICKER_AGREE = 0.4     # ... while k-1 and k+1 agree at under this share of it
 FLICKER_DMEAN = 4.0     # ... and the block's mean brightness moves this much (both ways the same sign)
 FLICKER_MIN_BLOCKS = 2
+FLICKER_BLOCK_SCORE = 30.0  # summed brightness step over the region's blocks from this blocks the clip (2026-12-05
+#                         takes: at most 21, reflections on a car passing under a building; a region of 240 x 160 px
+#                         10 % darker for one frame scores 49-128)
 FLICKER_STANDOUT = 3.0  # the spike's brightness change is this many times the block's usual change around it
-FLICKER_EDGE_PX = 2.0   # judged only where the motion around the block is smooth both ways (a pole or branches close
+FLICKER_EDGE_PX = 3.0   # judged only where the motion around the block is smooth both ways (a pole or branches close
 #                         to the camera move against the background behind them: not found either side, no flicker)
-SHIMMER_N = 4           # spikes in the same block within SHIMMER_S seconds make a shimmer
+SHIMMER_N = 4           # sign changes of one-frame spikes frame after frame in one block within SHIMMER_S make a shimmer
 SHIMMER_S = 1.0
-EXPOSURE_JUMP = 0.06    # log brightness ratio of the whole picture in one frame (about 6 %)
+EXPOSURE_JUMP = 0.035   # log brightness ratio of the whole picture in one frame (a 5-6 % step reads 0.04-0.05)
 EXPOSURE_CALM = 0.02    # ... while the frames around it change less than this per frame (median)
 FROZEN_DIFF = 0.25      # grey levels: mean abs difference to the frame before under this is a repeated frame ...
 FROZEN_MOVING = 1.5     # ... when the frames around it differ by more than this
@@ -413,8 +418,11 @@ def find_problems(meas, fps=25.0, t0=0.0, frame_w=None):
                           "how": "appears or vanishes" if a and v else ("appears" if a else "vanishes"),
                           "blocks": len(reg), "box": _box(reg, gshape, scale), "score": round(score, 1),
                           "blocking": score >= POP_BLOCK_SCORE})
-    # flicker: a one-frame spike (k differs from both neighbours, the neighbours agree)
-    spikes = np.zeros((n, gshape[0] * gshape[1]), bool)
+    # flicker: a one-frame spike (k's brightness differs from both neighbours the same way, the neighbours agree),
+    # where the motion is smooth; one alone counts where the block is otherwise calm (FLICKER_STANDOUT, POP_QUIET);
+    # spikes of alternating sign frame after frame in one place are a shimmer (on, off, on: each frame a spike)
+    nbk = gshape[0] * gshape[1]
+    sign = np.zeros((n, nbk), np.int8)
     n_tex = 0
     q_dm = quiet(np.abs(meas["dm"][-1]), n)
     q_r = quiet(res[-1], n)
@@ -422,32 +430,38 @@ def find_problems(meas, fps=25.0, t0=0.0, frame_w=None):
         a, b = res[-1][k], res[1][k]
         lo = np.minimum(a, b)
         dm_p, dm_n = meas["dm"][-1][k], meas["dm"][1][k]
-        same = (np.sign(dm_p) == np.sign(dm_n)) & (np.minimum(np.abs(dm_p), np.abs(dm_n)) > FLICKER_DMEAN)
-        tex = (lo > FLICKER_RES) & (pn[k] < FLICKER_AGREE * lo)
-        lum = same & (np.abs(meas["pn_dm"][k]) < 0.5 * np.minimum(np.abs(dm_p), np.abs(dm_n))) \
-            & (np.minimum(np.abs(dm_p), np.abs(dm_n)) > FLICKER_STANDOUT * np.nan_to_num(q_dm[k], nan=99.0)) \
-            & (np.nan_to_num(q_r[k], nan=99.0) < POP_QUIET)
+        small = np.minimum(np.abs(dm_p), np.abs(dm_n))
         smooth = (np.nan_to_num(meas["edge_p"][k], nan=99.0) <= FLICKER_EDGE_PX) & \
             (np.nan_to_num(meas["edge_n"][k], nan=99.0) <= FLICKER_EDGE_PX)
-        n_tex += int(np.nansum(inner & smooth & tex & ~lum))
-        hit = np.nan_to_num(inner & smooth & lum, nan=False).astype(bool)
-        for reg in _regions(hit, gshape):
+        raw = inner & smooth & (np.sign(dm_p) == np.sign(dm_n)) & (small > FLICKER_DMEAN) \
+            & (np.abs(meas["pn_dm"][k]) < 0.5 * small)
+        raw = np.nan_to_num(raw, nan=False).astype(bool)
+        strict = raw & (small > FLICKER_STANDOUT * np.nan_to_num(q_dm[k], nan=99.0)) \
+            & (np.nan_to_num(q_r[k], nan=99.0) < POP_QUIET)
+        tex = (lo > FLICKER_RES) & (pn[k] < FLICKER_AGREE * lo)
+        n_tex += int(np.nansum(inner & smooth & tex & ~raw))
+        for reg in _regions(raw, gshape):
+            if len(reg) >= FLICKER_MIN_BLOCKS:
+                sign[k, reg] = np.sign(dm_p[reg]).astype(np.int8)
+        for reg in _regions(strict, gshape):
             if len(reg) < FLICKER_MIN_BLOCKS:
                 continue
-            spikes[k, reg] = True
             probs.append({"check": "flicker", "frame": k, "t": t_of(k), "how": "one-frame spike",
                           "blocks": len(reg), "box": _box(reg, gshape, scale),
-                          "score": round(float(np.nansum(lo[reg])), 1),
-                          "dmean": round(float(np.nanmean(dm_p[reg])), 1), "blocking": True})
-    win = max(2, int(round(SHIMMER_S * fps)))
-    cum = np.cumsum(np.vstack([np.zeros((1, spikes.shape[1]), int), spikes.astype(int)]), axis=0)
-    shim = np.zeros(spikes.shape[1], bool)
+                          "score": round(float(np.nansum(small[reg])), 1),
+                          "dmean": round(float(np.nanmean(dm_p[reg])), 1),
+                          "blocking": float(np.nansum(small[reg])) >= FLICKER_BLOCK_SCORE})
+    alt = np.zeros((n, nbk), int)
+    alt[1:] = (sign[1:].astype(int) * sign[:-1].astype(int)) < 0
+    win = min(n, max(2, int(round(SHIMMER_S * fps))))
+    cum = np.cumsum(np.vstack([np.zeros((1, nbk), int), alt]), axis=0)
+    shim = np.zeros(nbk, bool)
     first = {}
     for k in range(win, n + 1):
         cnt = cum[k] - cum[k - win]
         new = (cnt >= SHIMMER_N) & ~shim
         for i in np.nonzero(new)[0]:
-            first[i] = k - win
+            first[i] = int(np.nonzero(alt[k - win:k, i])[0][0]) + k - win - 1
         shim |= cnt >= SHIMMER_N
     if shim.any():
         for reg in _regions(shim, gshape):
@@ -489,6 +503,9 @@ def find_problems(meas, fps=25.0, t0=0.0, frame_w=None):
                       "how": "repeats the frame before" if j == k else f"{j - k + 1} frames repeat the one before",
                       "frames": j - k + 1, "score": round(float(np.nanmax(d[k:j + 1])), 2),
                       "blocking": bool(many or j - k + 1 >= FROZEN_RUN)})
+    for p in probs:         # what moved during frozen frames jumps in the frame after them: the freeze's, not a pop
+        if p["check"] == "pop" and any(k <= p["frame"] <= j + 1 for k, j in runs):
+            p.update(blocking=False, after_frozen=True)
     probs.sort(key=lambda p: (p["frame"], p["check"]))
     return probs
 
