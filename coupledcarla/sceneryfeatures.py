@@ -111,7 +111,48 @@ def _on_map_infer(data, sources):
     return FEATURES["on_map"]["version"]
 
 
+def _nl_applies(key):
+    """A Dutch street detail (option key of map.scenery): on maps in the Netherlands unless that option is off."""
+    return lambda mc, sc, place: (place or {}).get("iso3") == "NLD" and _on(sc, key)
+
+
+def _shark_infer(data, sources):
+    """1 when a file built before stamps has shark teeth (the first version: OSM give-way nodes only), else up to
+    date (nothing of the kind to replace: a map outside the Netherlands, or a catalogue without the meshes)."""
+    if "marking_shark_teeth" in (data.get("counts") or {}) or "lanes" in sources:
+        return 1
+    return FEATURES["shark_teeth"]["version"]
+
+
+def _stands_infer(data, sources):
+    """0 when a file built before stamps has BGT bike stands of the old kind (three hoops per 4 m), else up to
+    date."""
+    if "bgt-straatmeubilair" in sources and any("SM_CC_NL_Nietje_x" in m for m in data.get("meshes") or ()):
+        return 0
+    return FEATURES["bike_stands"]["version"]
+
+
 FEATURES = {
+    "shark_teeth": {
+        "version": 2, "since": "2026-12-12", "kind": "layer",
+        # 1: OSM give-way nodes only (the NDW register's B6 signs were never read: their code is in "c")
+        "what": "shark teeth at every give-way point: the NDW register's B6 signs on the lane of their traffic's "
+                "direction (cycle paths too) and OSM's give-way nodes (streetlook.shark_teeth)",
+        "sources": ("ndw_b6", "osm_give_way"), "replaces": ("lanes",),
+        "counts": ("marking_shark",),
+        "needs": ("real/osm_scenery.json",),
+        "applies": _nl_applies("shark_teeth"), "infer": _shark_infer,
+    },
+    "bike_stands": {
+        "version": 1, "since": "2026-12-12", "kind": "layer",
+        "what": "the BGT's bike stands in rows one by one where the municipality registered them, turned along the row "
+                "(bgt.row_yaws), not one three-hoop stand per 4 m turned to the road",
+        "sources": ("bgt-fietsenrek",), "replaces": (),
+        "replaces_items": (("bgt-straatmeubilair", "SM_CC_NL_Nietje_x"),),
+        "counts": (),
+        "needs": ("real/bgt.json",),
+        "applies": _nl_applies("furniture"), "infer": _stands_infer,
+    },
     "signage": {
         "version": 1, "since": "2026-11-28", "kind": "layer",
         "what": "generated shop signage and advertising (signage.py), screens and vertical signs (screens.py)",
@@ -121,11 +162,12 @@ FEATURES = {
         "applies": _signage_applies, "infer": _signage_infer,
     },
     "parked_bikes": {
-        "version": 5, "since": "2026-12-07", "kind": "layer",   # 3: a bike park's share of the bikes capped
+        "version": 6, "since": "2026-12-12", "kind": "layer",   # 3: a bike park's share of the bikes capped
         # 4: country profiles (Japan: in the station bike parks, not loose near stations), CARLA's e-bike and road
         # bike, no indoor bike parks, none in crosswalks, doors or cycle tracks, a walkway left free, angled rows
         # 5: no two bikes clip (racks a bike every 0.5 m, every other one staggered, rows nose to nose with aisles;
         # BikeSpace), none off the map's ground (outside its box or away from its other scenery: ground_cover)
+        # 6: in the BGT's bike stands where they stand (bike_stands)
         "what": "parked bikes: OSM bike parks filled to their capacity, campus buildings' racks, every place by its "
                 "country's profile and cycling, out of crosswalks, doors and cycle tracks, never clipping each other "
                 "or off the map's ground (streetlife.parked_bikes; "
@@ -379,7 +421,10 @@ def merge_layer(old, new, feature):
     otags = provenance.of_items(old)
     if not isinstance(old.get("prov"), dict) or len(old["prov"].get("items", [])) != len(old["items"]):
         old["prov"] = provenance.encode(old["items"], {id(it): tuple(t) for it, t in zip(old["items"], otags)})
-    drop = [i for i, t in enumerate(otags) if len(t) > 1 and t[1] in gone]
+    by_mesh = tuple(f.get("replaces_items", ()))     # (source, mesh name part): older items of a shared source
+    drop = [i for i, t in enumerate(otags) if len(t) > 1 and (t[1] in gone or any(
+        t[1] == src and old["items"][i] is not None and part in old["meshes"][old["items"][i][0]]
+        for src, part in by_mesh))]
     removed_kinds = {}
     for i in drop:
         it = old["items"][i]

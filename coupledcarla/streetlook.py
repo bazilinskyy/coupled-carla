@@ -304,27 +304,110 @@ def _lane_end(wp, step=1.0, max_m=60.0):
     return None
 
 
+GIVE_WAY_DEDUP_M = 8.0     # an OSM give-way node this close to a register B6 is the same give-way (ndwsigns.DEDUP_M)
+GIVE_WAY_REACH_M = 25.0    # a give-way point farther than this from its lane governs a road the map leaves out
+CYCLE_REACH_M = 6.0        # a register B6 with no driving lane of its direction, but a cycle path this close: the
+                           # cycle path gives way (the small B6 at a fietspad's end), teeth across the cycle path
+
+
+def give_way_points(els, ndw, to_xy):
+    """[(x, y, traffic yaw or None, source)] of the map's give-way points: the national register's B6 signs (NDW,
+    with the bearing of the traffic that reads them: compass -> CARLA yaw) and OSM's highway=give_way nodes and
+    nodes with a B6 traffic_sign, an OSM point within GIVE_WAY_DEDUP_M of a register B6 left out (the same one).
+    Register signs carry their code in "c" (ndwsigns.fetch); "rvv_code"/"code" are read too."""
+    from .ndwsigns import parse
+    out = []
+    for s_ in ndw or []:
+        if parse(s_.get("c") or s_.get("rvv_code") or s_.get("code")) != ("B", 6, ""):
+            continue
+        x, y = to_xy(s_["lat"], s_["lon"])
+        b = s_.get("b")
+        out.append((x, y, (float(b) - 90.0) % 360.0 if b is not None else None, "ndw"))
+    reg = [(x, y) for x, y, _, _ in out]
+    for e in els or []:
+        t = e.get("tags", {})
+        if e.get("type") != "node" or not (t.get("highway") == "give_way"
+                                           or re.search(r"(^|[:;])B6\b", t.get("traffic_sign", ""))):
+            continue
+        x, y = to_xy(e["lat"], e["lon"])
+        if any(math.hypot(x - rx, y - ry) < GIVE_WAY_DEDUP_M for rx, ry in reg):
+            continue
+        out.append((x, y, None, "osm"))
+    return out
+
+
+def _yaw_diff(a, b):
+    return abs((a - b + 180.0) % 360.0 - 180.0)
+
+
+def _give_way_lane(cmap, carla, x, y, yaw, lane_type, lefthand=False, reach=GIVE_WAY_REACH_M):
+    """The lane (waypoint) a give-way point at (x, y) governs: with the traffic's yaw (a register sign's bearing),
+    the nearest lane of lane_type on the traffic's side whose direction is within 60 degrees of it (probes from the
+    sign towards its lane, as ndwsigns.Roads.governed finds a sign's lane), else None; without a yaw the nearest
+    lane of lane_type. Lanes through a junction count as the lane leading in. None: none within reach."""
+    from .placement import approach
+    if yaw is None:
+        wp = nearest_waypoint(cmap, x, y, lane_type, carla=carla)
+        if wp is None or math.hypot(wp.transform.location.x - x, wp.transform.location.y - y) > reach:
+            return None
+        return approach(wp)
+    r = math.radians(yaw + (90.0 if lefthand else -90.0))      # from the sign towards its traffic's lane
+    for d in (2.5, 5.0, 0.0, 8.0, 12.0):
+        wp = nearest_waypoint(cmap, x + d * math.cos(r), y + d * math.sin(r), lane_type, carla=carla)
+        if wp is None:
+            continue
+        wp = approach(wp)
+        loc = wp.transform.location
+        if math.hypot(loc.x - x, loc.y - y) > reach:
+            continue
+        if _yaw_diff(wp.transform.rotation.yaw, yaw) <= 60.0:
+            return wp
+    return None
+
+
 def shark_teeth(pl, cat, cmap, carla, points, lefthand=False, log=print):
-    """Give-way triangles across every lane of the approach at each point (x, y) (an NDW B6 sign, OSM's
-    highway=give_way): at the lane's end before the junction, the tips towards the driver. Returns how many rows."""
+    """Give-way triangles (haaientanden, RVV 1990 art. 80 / BABW) across every lane of the approach at each give-way
+    point: at the lane's end before the junction, the tips towards the driver. points: give_way_points' tuples
+    (x, y, traffic yaw or None, source), or plain (x, y). A register B6 is matched to the lane of its traffic's
+    direction (a sign on a corner then marks its own street, not the crossing one); where a cycle path of its
+    direction lies within CYCLE_REACH_M and nearer than that car lane, the cycle path's end gets them (CARLA lane
+    type Biking: the small B6 where a fietspad meets a road). Each lane
+    gets one row whatever the number of points on it. Provenance: register (NDW B6) or inferred (OSM node).
+    Returns how many rows; pl.counts gets marking_shark_teeth_cycle and _unmatched."""
     from . import placement
     names = {n: f"SM_CC_NL_SharkTeeth_{n}" for n in (3, 4, 5)}
     names = {n: m for n, m in names.items() if m in cat}
     if not names:
         return 0
-    done, rows = set(), 0
-    for x, y in points:
-        wp = nearest_waypoint(cmap, x, y, carla.LaneType.Driving, carla=carla)
-        if wp is None or math.hypot(wp.transform.location.x - x, wp.transform.location.y - y) > 25:
+    done, rows, cycle, unmatched = set(), 0, 0, 0
+    biking = getattr(carla.LaneType, "Biking", None)
+    for pt in points:
+        pt = tuple(pt)
+        x, y = pt[0], pt[1]
+        yaw = pt[2] if len(pt) > 2 else None
+        src = pt[3] if len(pt) > 3 else "osm"
+        cands = []
+        for lt, reach in ((carla.LaneType.Driving, GIVE_WAY_REACH_M), (biking, CYCLE_REACH_M)):
+            if lt is None or (lt is biking and yaw is None):
+                continue        # an OSM node without a direction: the carriageway (as before)
+            wp = _give_way_lane(cmap, carla, x, y, yaw, lt, lefthand, reach)
+            if wp is not None:
+                loc = wp.transform.location
+                cands.append((math.hypot(loc.x - x, loc.y - y), lt, wp))
+        lanes = []
+        for _, lt, wp in sorted(cands, key=lambda c: c[0]):     # the nearer of the car lane and the cycle path
+            end = _lane_end(placement.approach(wp))
+            if end is None:
+                continue
+            lane = end
+            while lane is not None and lane.lane_type == lt and lane.lane_id * end.lane_id > 0:
+                lanes.append(lane)      # this direction's lanes, from the kerb lane inwards
+                lane = left_lane(lane) if not lefthand else right_lane(lane)
+            break
+        if not lanes:
+            unmatched += 1
             continue
-        wp = placement.approach(wp)
-        end = _lane_end(wp)
-        if end is None:
-            continue
-        lanes, lane = [], end
-        while lane is not None and lane.lane_type == carla.LaneType.Driving and lane.lane_id * end.lane_id > 0:
-            lanes.append(lane)      # this direction's lanes, from the kerb lane inwards
-            lane = left_lane(lane) if not lefthand else right_lane(lane)
+        prov = ("register", "ndw_b6") if src == "ndw" else ("inferred", "osm_give_way")
         for ln in lanes:
             key = (ln.road_id, ln.section_id, ln.lane_id)
             if key in done:
@@ -334,8 +417,11 @@ def shark_teeth(pl, cat, cmap, carla, points, lefthand=False, log=print):
             tf = ln.transform
             fw = tf.get_forward_vector()
             cx, cy = tf.location.x - fw.x * 0.4, tf.location.y - fw.y * 0.4
-            pl.add("marking", names[n], cx, cy, tf.rotation.yaw + 180.0, 1.0, z=tf.location.z)
+            pl.add("marking", names[n], cx, cy, tf.rotation.yaw + 180.0, 1.0, z=tf.location.z, prov=prov)
             rows += 1
+            cycle += ln.lane_type != carla.LaneType.Driving
+    pl.counts["marking_shark_teeth_cycle"] = cycle
+    pl.counts["marking_shark_teeth_unmatched"] = unmatched
     return rows
 
 
@@ -694,11 +780,7 @@ def add_to_scenery(pl, cat, cmap, carla, geo, mc, sc, mdir, els, blds, look, log
     lefthand = bool(mc.get("lefthand"))
     said = []
     if look.region == "NL" and _on(sc, "shark_teeth"):
-        pts = [geo.to_carla(e["lat"], e["lon"]) for e in els if e.get("type") == "node"
-               and (e.get("tags", {}).get("highway") == "give_way"
-                    or re.search(r"(^|[:;])B6\b", e.get("tags", {}).get("traffic_sign", "")))]
-        pts += [geo.to_carla(s_["lat"], s_["lon"]) for s_ in (ndw or [])
-                if str(s_.get("rvv_code") or s_.get("code") or "").upper() == "B6"]
+        pts = give_way_points(els, ndw, geo.to_carla)
         n = shark_teeth(pl, cat, cmap, carla, pts, lefthand, log)
         pl.counts["marking_shark_teeth"] = n
         said.append(f"{n} shark-teeth rows at {len(pts)} give-way points")

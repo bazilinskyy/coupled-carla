@@ -691,8 +691,10 @@ Netherlands, lamp posts follow the street-light register's mast type and height 
 top-LED masts, 9 and 12 m arms, double arms, cast-iron lanterns). The scenery also places "Model Eindhoven" benches
 and bins in the register's colours (places with their own furniture use theirs, `coupledcarla/data/furniture_areas.json`:
 the TU/e campus's anthracite post bins), flagpoles where OSM maps them, steel bollards (Amsterdammertjes in
-Amsterdam), rows of bike stands by capacity,
-shark-teeth give-way lines at NDW B6 signs, red asphalt on BGT cycle paths and cycle lanes, and grey concrete pavers
+Amsterdam), rows of bike stands by capacity (the BGT's bike stands where the municipality registered them: a stand
+in a row of them, as Eindhoven's centre registers each hoop, is one hoop at its own spot turned along its row;
+`bgt.row_yaws`), shark-teeth give-way lines at the NDW register's B6 signs (on the lane of the traffic the sign
+faces, a cycle path's too, provenance `register`/`ndw_b6`) and at OSM's `highway=give_way` nodes (`inferred`), red asphalt on BGT cycle paths and cycle lanes, and grey concrete pavers
 on BGT open paving. **Red cycle paths are part of the road surface wherever the level can have them there**
 (2026-11-29; the overlay strips lay as big flat slabs at wrong angles across the carriageway of the Eindhoven twin
 and, from a drone, as a jagged staircase): a twin baked with carla-digitaltwins `tools/cycle_paths.py` has its BGT

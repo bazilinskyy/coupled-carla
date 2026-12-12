@@ -1589,6 +1589,8 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
             x, y = spot
             ryaw, towards = road_yaw(x, y)
             yaw = ryaw if towards is None else towards + 90.0     # backs to the buildings, parallel to the road
+            if t.get("cc:row_yaw"):         # a BGT bike stand in a row: along its row (bgt.row_yaws)
+                yaw = float(t["cc:row_yaw"])
             pl.add("furniture", meshes[_h(el["id"]) % len(meshes)], x, y, yaw, 1.0, prov=provenance.element(el))
         # lamps along the roads where OSM maps few
         lane_km = sum(1 for w in cmap.generate_waypoints(10.0) if w.lane_type == carla.LaneType.Driving) / 100.0
