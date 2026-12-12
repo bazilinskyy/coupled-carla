@@ -1,11 +1,15 @@
-# The Eindhoven crossing with a pedestrian crowd: the scene of eindhoven_crossing.yaml plus 30 pedestrians
-# walking up and down beside the roads near the participants.
-# Coupled experiment in Eindhoven (phase 2): a pedestrian crosses a straight two-way street east of the
-# station while an automated vehicle (AV) approaches; a passenger in the AV sets its eHMI; a manual driver
-# follows the AV. Three humans at three stations, plus AI: the AV, an oncoming AI car, two AI walkers, and
-# SUMO traffic around. The street is OSM way 7157413 (392 m, one lane each way, no traffic lights).
+# A pedestrian crosses in front of an automated vehicle (AV) at a real zebra in Eindhoven, with a pedestrian crowd
+# walking near the participants. The zebra across Nachtegaallaan at Parklaan (OSM node 12518699791), east of the
+# station by the Stadswandelpark: Nachtegaallaan is a one-way street (southbound, 30 km/h) with a separate two-way
+# red cycle path beside it (OSM way 88520575) and Parklaan's cycle path crossing its mouth, as on the PDOK aerial
+# photo. The AV comes along Parklaan, turns right into Nachtegaallaan and yields at the zebra to the pedestrian
+# waiting at the kerb; the pedestrian steps off only after the AV's eHMI says it is stopping and the car visibly
+# slows, plus a reaction time (bot start, coupledcarla/crossgate.py). A passenger rides in the AV (with the bot
+# passenger its eHMI follows the automation: ehmi auto); a manual driver follows the AV; SUMO traffic and cyclists
+# around. Until 2026-12-12 the scene was on Fuutlaan (OSM way 7157413): a brick 30 km/h street with parking on
+# both sides and neither a cycle path nor a zebra (eindhoven_crossing.yaml keeps it).
 #
-#   host:      python -m coupledcarla.run experiments/eindhoven_crossing.yaml
+#   host:      python -m coupledcarla.run experiments/eindhoven_crowd.yaml
 #   stations:  python -m coupledcarla.station --host <host> --role pedestrian
 #              python -m coupledcarla.station --host <host> --role av_passenger
 #              python -m coupledcarla.station --host <host> --role driver --input wheel
@@ -45,48 +49,49 @@ participants:
   - role: pedestrian
     kind: pedestrian
     station: true
-    spawn: {lat: 51.4428727, lon: 5.4889750, heading: 165}     # kerb on the north side, facing the street
-    bot: {path: [[51.4427501, 5.4890203]], start_s: 12, speed: 1.4, look: av1}   # across, watching the AV
+    spawn: {lat: 51.441506, lon: 5.4873401, heading: 270}      # east kerb of the zebra, facing across Nachtegaallaan
+    # over the zebra to the strip between the street and the cycle path, watching the AV; steps off once the AV
+    # shows I'M STOPPING (or GO AHEAD) and slows, after a reaction time (crossgate.py)
+    bot: {path: [[51.441506, 5.4872134]], speed: 1.4, look: av1,
+          start: {of: av1, ehmi: [yielding, go], decelerating: true, reaction_s: [1.5, 0.3], max_wait_s: 40}}
   - role: av_passenger
     kind: av_passenger
     station: true
     agent: av1
-    bot: {ehmi: [[13, yielding], [16, go], [21, driving]]}
+    bot: {ehmi: auto}              # the bot passenger leaves the eHMI to the automation (yielding while it yields)
   - role: driver
     kind: driver
     station: true
     vehicle: vehicle.lincoln.mkz_2020
-    spawn: {lat: 51.4431683, lon: 5.4913458, heading: 255}     # 38 m behind the AV, same lane
+    spawn: {lat: 51.44164, lon: 5.48570, heading: 100}         # on Parklaan behind the AV
 
 agents:
   - id: av1                          # the AV the passenger rides in
     kind: car
     vehicle: vehicle.tesla.model3
     color: "20,60,140"
-    route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]]
+    # Parklaan eastwards, right into Nachtegaallaan (one way, southbound), over the zebra and on
+    route: [[51.441565, 5.48600], [51.441575, 5.48640], [51.441600, 5.48712], [51.44100, 5.48725], [51.44040, 5.48724]]
     speed_kmh: 30
     accel: 2.0
-    yield_to_pedestrians: true
-    ehmi: manual                     # set by the av_passenger station
+    yield_to_pedestrians: true       # also to the pedestrian waiting at the zebra (yield_to_waiting, default on)
+    ehmi: manual                     # a human passenger sets it; the bot passenger (ehmi: auto) leaves it to the car
+    ehmi_when_stopped: go            # standing for the pedestrian: GO AHEAD
     ehmi_slots: [front, roof, road, eyes]
     triggers:
-      - {at_m: 230, speed_kmh: 20, blinker: right}
-  - id: car2                         # oncoming AI car with an automatic eHMI
+      - {at: [51.441585, 5.48690], speed_kmh: 18, blinker: right}     # slows and signals for the right turn
+  - id: car2                         # an AI car on Parklaan westwards, past the junction
     kind: car
     vehicle: vehicle.audi.a2
-    route: [[51.4424729, 5.4867262], [51.4431396, 5.4913512]]
-    speed_kmh: 25
+    route: [[51.44182, 5.48990], [51.441615, 5.48610]]
+    speed_kmh: 30
     yield_to_pedestrians: true
     ehmi: auto
-  - id: walker1                      # crosses further down the street, in front of car2
+  - id: walker1                      # walks north on the footway west of the cycle path, away from the zebra
     kind: walker
-    path: [[51.4425625, 5.4876872], [51.4426808, 5.4876436], [51.4427057, 5.4875606]]
+    path: [[51.44080, 5.48705], [51.44135, 5.48704], [51.44148, 5.48690]]
     speed: 1.3
-    start_s: 4
-  - id: walker2                      # walks along the north kerb
-    kind: walker
-    path: [[51.4430273, 5.4900988], [51.4427445, 5.4881367]]
-    speed: 1.2
+    start_s: 2
 
 logging:
   radius_m: 150

@@ -137,6 +137,7 @@ class Station:
         self.input = None
         self.ehmi_states = []
         self.ehmi = "off"
+        self.ehmi_seen = {}          # car actor id -> its eHMI state (the host's ehmi_state messages)
         self.bot = None
         self.drone_hud = []         # the drone pilot's HUD lines, from the host
         self.ux = None          # sound, in-car displays, haptics, station-drawn eHMIs (stationux.py), when asked for
@@ -227,8 +228,14 @@ class Station:
                         return EXIT_HOST_CLOSED
                 elif kind == "flash":
                     self.flash_until = time.time() + 1.0
-                elif kind in ("ehmi_state", "drones", "sound_event") and self.ux is not None:
-                    self.ux.on_message(msg)
+                elif kind in ("ehmi_state", "drones", "sound_event"):
+                    if kind == "ehmi_state":     # every car's eHMI state (a gated pedestrian bot reads it)
+                        if msg.get("all"):
+                            self.ehmi_seen.update({int(k): v for k, v in msg["all"].items()})
+                        elif msg.get("actor_id") is not None:
+                            self.ehmi_seen[int(msg["actor_id"])] = msg.get("state")
+                    if self.ux is not None:
+                        self.ux.on_message(msg)
                 elif kind == "drone_hud":
                     self.drone_hud = msg.get("lines") or []
                     if self.ux is not None:
@@ -389,14 +396,32 @@ class Station:
         elif kind == "pedestrian" and args.input == "bot":
             from .ai import PathWalker
             pts = [carla.Location(x=x, y=y) for x, y in bot.get("path", [])]
-            self.bot = PathWalker(self.actor, pts, float(bot.get("speed", 1.4)), float(bot.get("start_s", 0)))
+            from . import crossgate
+            spec = crossgate.spec_of(bot)
+            gate = watch = None
+            if spec is not None:     # waits at the kerb until the watched car yields (its eHMI and motion)
+                gate = crossgate.CrossingGate(spec, seed=spec.get("seed", self.trial))
+                found = [a for a in self.world.get_actors() if a.attributes.get("role_name") == spec.get("of")]
+                car = found[0] if found else None
+
+                def watch(car=car):
+                    if car is None:
+                        return None, None
+                    return self.ehmi_seen.get(car.id), crossgate.vehicle_speed(car)
+                self.control.send({"type": "intent", "waiting": True})
+            self.bot = PathWalker(self.actor, pts, float(bot.get("speed", 1.4)),
+                                  float(bot.get("start_s", 0)) if gate is None else 1e9, gate=gate, watch=watch)
             self.bot.apply = lambda c, i=self.actor.id: self.pending.append(carla.command.ApplyWalkerControl(i, c))
             self.look_at = None
             if bot.get("look"):      # the bot keeps its eyes on this actor (role name), as a pedestrian would
                 found = [a for a in self.world.get_actors() if a.attributes.get("role_name") == bot["look"]]
                 self.look_at = found[0] if found else None
         elif kind == "av_passenger" and args.input == "bot":
-            self.bot = sorted(bot.get("ehmi", []))
+            if bot.get("ehmi") == "auto":       # the car's automation sets its eHMI (crossgate.py)
+                self.control.send({"type": "ehmi", "state": "auto"})
+                self.bot = []
+            else:
+                self.bot = sorted(bot.get("ehmi", []))
         elif kind == "drone":
             self.control.send({"type": "drone_camera", "camera_id": self.camera.id})
             if args.input == "bot":
@@ -515,7 +540,15 @@ class Station:
                     self._reset_to_lane()
             elif kind == "pedestrian":
                 if self.bot is not None:
+                    was = self.bot.waiting
                     self.bot.step(t)
+                    gate = self.bot.gate
+                    for name, detail in (gate.events if gate is not None else ()):
+                        self.control.send({"type": "crossing", "event": name, "detail": detail})
+                    if gate is not None:
+                        gate.events.clear()
+                    if was and not self.bot.waiting:
+                        self.control.send({"type": "intent", "waiting": False})
                     if getattr(self, "look_at", None) is not None:
                         a, b = self.actor.get_location(), self.look_at.get_location()
                         want = math.degrees(math.atan2(b.y - a.y, b.x - a.x))

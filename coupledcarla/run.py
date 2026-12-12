@@ -632,7 +632,10 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                 if not part.station and (p.get("input") == "bot" or p.get("bot")):
                     bot = p.get("bot") or {}
                     pts = [ground(world.get_map(), x, y) for x, y in to_carla_path(geo, bot.get("path", []))]
-                    part.bot = PathWalker(part.actor, pts, float(bot.get("speed", 1.4)), float(bot.get("start_s", 0)))
+                    gate, watch = crossing_gate(bot, agents, parts, trial_idx, log)
+                    part.bot = PathWalker(part.actor, pts, float(bot.get("speed", 1.4)),
+                                          float(bot.get("start_s", 0)) if gate is None else 1e9,
+                                          gate=gate, watch=watch)
             elif part.kind == "drone":
                 part.actor = drone_world.add_pilot(part)
             elif part.kind == "av_passenger":
@@ -641,7 +644,11 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                 if part.agent.ehmi_mode == "off":
                     part.agent.ehmi_mode = "manual"
                 if not part.station:
-                    part.ehmi_schedule = sorted((p.get("bot") or {}).get("ehmi", []))
+                    sched = (p.get("bot") or {}).get("ehmi", [])
+                    if sched == "auto":          # the car's automation sets the eHMI (yielding while it yields)
+                        part.agent.ehmi_mode = "auto"
+                        sched = []
+                    part.ehmi_schedule = sorted(sched)
             else:
                 raise ValueError(f"unknown participant kind {part.kind}")
             focus_actors.append(part.actor)
@@ -971,6 +978,11 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                             part.brake_light.update(ctl, carla)
                 elif part.bot is not None:
                     part.bot.step(t)
+                    gate = getattr(part.bot, "gate", None)
+                    for name, detail in (gate.events if gate is not None else ()):
+                        logger.event(t, snap.frame, name, part.actor.id, f"{part.role} {detail}")
+                    if gate is not None:
+                        gate.events.clear()
                 while part.ehmi_schedule and part.ehmi_schedule[0][0] <= t:
                     part.agent.set_ehmi(part.ehmi_schedule.pop(0)[1], part.role)
             laps("inputs")
@@ -978,7 +990,12 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                 navw.step(t, cmap)
             walkers_now = walkers_all + (crowd.on_road() if crowd is not None else []) + \
                 (navw.on_road() if navw is not None else [])
+            # pedestrians waiting at the kerb to cross (gated bots here, station bots by their "intent" message)
+            waiting = [part.actor for part in parts if part.kind == "pedestrian" and
+                       (getattr(part.bot, "waiting", False) or getattr(part, "intent_waiting", False))]
             for ag in agents:
+                if isinstance(ag, ScriptedCar):
+                    ag.waiting = waiting
                 ag.step(t, step, walkers_now)
             tools.step(t, step, walkers_now, snap.frame)      # automated drivers' cars, dashboard commands
             if crowd is not None and hasattr(crowd, "tick"):       # bicycles pushed by crossing walkers
@@ -1101,7 +1118,15 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                     if tools.on_message(msg, t, snap.frame):     # responses, take-over, engage
                         continue
                     if kind == "ehmi" and role in by_role and by_role[role].agent:
-                        by_role[role].agent.set_ehmi(msg.get("state", "off"), role)
+                        if msg.get("state") == "auto":      # a passenger bot with ehmi: auto (crossgate.py)
+                            by_role[role].agent.ehmi_mode = "auto"
+                        else:
+                            by_role[role].agent.set_ehmi(msg.get("state", "off"), role)
+                    elif kind == "intent" and role in by_role:     # a station's pedestrian bot waits to cross
+                        by_role[role].intent_waiting = bool(msg.get("waiting"))
+                    elif kind == "crossing" and role in by_role:   # its crossing cue / start, for the log
+                        logger.event(t, snap.frame, msg.get("event", "crossing_start"), by_role[role].actor.id,
+                                     f"{role} {msg.get('detail', '')}")
                     elif kind == "gaze":
                         station_gaze[role] = msg.get("yaw")
                     elif kind == "sync":
@@ -1396,6 +1421,32 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             except Exception as err:  # noqa: BLE001 - the trial's logs are written; analysis can be re-run
                 log(f"analysis failed ({err}); run python -m coupledcarla.analysis {out}")
     return summary
+
+
+def crossing_gate(bot, agents, parts, seed, log=print):
+    """(CrossingGate, watch) for a pedestrian bot with `start` (crossgate.py), else (None, None). watch() gives the
+    watched vehicle's eHMI state and speed: an agent's (ScriptedCar) by id, or a participant's vehicle by role."""
+    from . import crossgate
+    spec = crossgate.spec_of(bot)
+    if spec is None:
+        return None, None
+    of = spec.get("of")
+    car = next((a for a in agents if isinstance(a, ScriptedCar) and a.id == of), None)
+    part = next((p for p in parts if p.role == of and p.actor is not None), None) if car is None else None
+    if car is None and part is None:
+        log(f"bot start: no vehicle {of!r} to watch; the bot starts after max_wait_s or start_s")
+        spec.setdefault("max_wait_s", bot.get("start_s", 0))
+    gate = crossgate.CrossingGate(spec, seed=spec.get("seed", seed))
+
+    def watch():
+        if car is not None:
+            return car.ehmi, crossgate.vehicle_speed(car.vehicle)
+        if part is not None:
+            return (part.agent.ehmi if part.agent else ""), crossgate.vehicle_speed(part.actor)
+        return None, None
+    log(f"bot start: waits for {of} (eHMI {sorted(gate.states) or 'any'}, slowing {gate.need_decel}), "
+        f"reaction {gate.reaction:.2f} s")
+    return gate, watch
 
 
 def _make_local(participants):

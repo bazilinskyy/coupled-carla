@@ -40,7 +40,14 @@ participant for station clips):
               (lane_probe; not checked without the carla package). The followed car blocks, others in view are
               reported. 2026-12-05: twin_shibuya's taxi cut a sharp left turn 1.2-1.5 m over the corner pavement
               and passed QA
-Metrics: the participants' max lateral acceleration and yaw rate in the window, the minimum clearance between a bus
+  lens        another road user at the camera: a walker's body (a vertical capsule of WALKER_R around its
+              axis, from its feet to above its head) or a vehicle's box within LENS_M of the film camera (or of a
+              walking viewer's eyes in a station clip), or in view in front of it closer than FILL_M (its body then
+              fills a large part of the frame). Always blocks in the window. The camera's own walker and the car
+              it rides in are left out. 2026-12-12: in eindhoven_pedestrian_ehmi a crowd walker walked through the
+              participant's eye camera at 4 s and its clothes filled the whole picture
+Metrics: the participants' max lateral acceleration and yaw rate in the window, the closest road user to the camera
+(lens: metres from the lens to the nearest body, when and who), the minimum clearance between a bus
 and another vehicle body, the camera jitter (RMS and max residual), counts per check.
 
 What the renderer did between frames (pops, flicker, exposure jumps, frozen frames) is judged from the frames
@@ -95,6 +102,12 @@ CONFLICT_SAMPLE_S = 0.04
 # velocities from the positions VEL_BASE_S apart: a walker's animation moves its root in steps (a walker shifting its
 # feet beside a standing Mini at Shibuya jumped 0.12 m in one 0.02 s tick, "21 km/h", logged speed 2.3 km/h)
 VEL_BASE_S = 0.2
+LENS_M = 0.5            # another road user's body this close to the camera's lens: it is in the lens
+FILL_M = 1.0            # ... or in view in front of it this close: its body fills much of the frame
+WALKER_R = 0.3          # a walker's body (clothed, Fruin's ellipse ~0.6 m wide) as a capsule radius
+WALKER_FEET_DZ = -1.0   # a CARLA walker's feet and the top of its head relative to its actor origin (m)
+WALKER_HEAD_DZ = 0.95
+EYE_DZ = 0.72           # a walking viewer's eyes above its actor origin (station clips; film eye cameras log theirs)
 LEVEL_DZ_M = 3.0         # road users further apart in height are on different levels
 UNDER_M = 5.0           # the ego this far below what is around it is underground
 STILL_MIN_M = 5.0       # the ego covering less than this in the window never moves
@@ -689,6 +702,15 @@ def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=()
         rep.add("building", t, t_e, what, visible=visible(t, r["x"], r["y"]) and near)
     rep.metrics["large_vehicle_min_clearance"] = clear
 
+    # the lens: another road user at the camera (or filling the frame right in front of it)
+    lens_hits, nearest = lens_intrusions(frames, times, cam_at, fov, eye_role, every, viewers if camera is None
+                                         else (), sizes, t0, t1, targets=_rides_in(film, camera))
+    for t, t_e, aid, (d, front, what) in _episodes(lens_hits, 0.3, lambda q: -q[0]):
+        how = (f"{d:.2f} m from the lens" if not front or d < LENS_M else f"{d:.2f} m in front of the lens, "
+               "filling the frame")
+        rep.add("lens", t, t_e, f"{what} {how}", visible=True, blocking=True)
+    rep.metrics["lens"] = nearest
+
     # motion: swerves, heading and position jumps, pop-ins
     series = {}
     for t in times:
@@ -919,6 +941,75 @@ def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=()
     return rep.as_dict()
 
 
+def _rides_in(film, camera):
+    """Roles whose vehicle the camera rides in or on (attach cameras, and follow cameras within 1.5 m of their
+    target): their own box is not an intrusion."""
+    out = set()
+    for c in ([film["camera"]] if film.get("camera") else []) + list(film.get("cameras") or []):
+        off = c.get("offset") or [0, 0, 0]
+        if c.get("name", "main") == camera and c.get("target") and (
+                c.get("kind") == "attach" or sum(float(v) ** 2 for v in off) ** 0.5 <= 1.5):
+            out.add(c["target"])
+    return out
+
+
+def point_box_distance(px, py, box):
+    """Horizontal distance from (px, py) to an oriented box (x, y, yaw, half length, half width); 0 inside."""
+    x, y, yaw, hx, hy = box
+    c, s_ = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+    dx, dy = px - x, py - y
+    u, v = dx * c + dy * s_, -dx * s_ + dy * c
+    return math.hypot(max(0.0, abs(u) - hx), max(0.0, abs(v) - hy))
+
+
+def lens_intrusions(frames, times, cam_at, fov, eye_role=None, every=1, viewers=(), sizes=None, t0=None, t1=None,
+                    targets=()):
+    """[(t, actor id, (distance m, in front, what))] for road users at a camera (see the `lens` check) and the
+    nearest approach in the window {"min_m", "t", "actor", "type"}. Cameras: the film camera's pose (cam_at(t) ->
+    (t, x, y, z, yaw, pitch)), else the eyes of the walking viewers (station clips)."""
+    sizes = sizes or {}
+    from . import drivers
+    hits, nearest = [], {"min_m": None}
+    for i, t in enumerate(times):
+        if every > 1 and i % every:
+            continue
+        rows = frames[t]
+        cams = []
+        c = cam_at(t)
+        if c is not None:
+            cams.append((c[1], c[2], c[3], c[4], None))
+        else:
+            for aid, r in rows.items():
+                if r["kind"] == "participant" and r["role"] in viewers and r["type"].startswith("walker."):
+                    cams.append((r["x"], r["y"], r["z"] + EYE_DZ, r["yaw"], aid))
+        for cx, cy, cz, cyaw, own in cams:
+            for aid, r in rows.items():
+                if aid == own or r["role"] and (r["role"] == eye_role or r["role"] in targets) or r["z"] < -10.0:
+                    continue
+                if abs(r["x"] - cx) > 6 or abs(r["y"] - cy) > 6:
+                    continue
+                if r["type"].startswith("walker."):
+                    if not r["z"] + WALKER_FEET_DZ - WALKER_R <= cz <= r["z"] + WALKER_HEAD_DZ + WALKER_R:
+                        continue
+                    d = max(0.0, math.hypot(r["x"] - cx, r["y"] - cy) - WALKER_R)
+                elif r["type"].startswith("vehicle."):
+                    b = box_of(r, sizes, drivers.MAX_WIDTH)
+                    if b is None or not r["z"] - 0.5 <= cz <= r["z"] + 2.5:
+                        continue
+                    d = point_box_distance(cx, cy, b)
+                else:
+                    continue
+                dx, dy = r["x"] - cx, r["y"] - cy
+                off = abs((math.degrees(math.atan2(dy, dx)) - cyaw + 180.0) % 360.0 - 180.0)
+                reach = math.degrees(math.atan2(WALKER_R, max(0.05, math.hypot(dx, dy))))   # its body's half width
+                front = off <= fov / 2.0 + reach
+                if (t0 is None or t0 <= t <= t1) and (nearest["min_m"] is None or d < nearest["min_m"]):
+                    nearest = {"min_m": round(d, 2), "t": t, "actor": aid, "type": r["type"]}
+                if d < LENS_M or (front and d < FILL_M):
+                    hits.append((t, aid, (d, front, f"{r['role'] or r['kind']} {aid} ({r['type']})")))
+    return hits, nearest
+
+
 def _xy_at(s, t):
     for tt, r in s:
         if tt >= t:
@@ -978,6 +1069,9 @@ def summary_lines(name, rep):
         f_, a_ = k.get("followed_max_m"), k.get("max_m")
         lines.append("  kerb: followed car up to " + ("-" if f_ is None else f"{f_:.2f} m") + " outside the driving "
                      "lanes, any car in view " + ("-" if a_ is None else f"{a_:.2f} m"))
+    ln = m.get("lens") or {}
+    if ln.get("min_m") is not None:
+        lines.append(f"  lens: nearest road user {ln['min_m']:.2f} m from the camera at {ln['t']:.1f} s ({ln['type']})")
     s = m.get("sumo") or {}
     lines.append(f"  SUMO: {s.get('teleports_total', 0)} teleports ({s.get('teleports_near_window', 0)} near the window), "
                  f"collisions {s.get('collisions_total')}")

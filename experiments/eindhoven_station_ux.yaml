@@ -1,6 +1,7 @@
-# The Eindhoven crossing (eindhoven_crossing.yaml) with what the stations add: sound, in-car displays and
-# messages, haptic cues and a designed eHMI with auditory cues. A pedestrian crosses in front of an automated
-# vehicle (AV) whose passenger sets its eHMI; a manual driver follows the AV.
+# The Eindhoven zebra scene (eindhoven_crowd.yaml: Nachtegaallaan at Parklaan) with what the stations add: sound,
+# in-car displays and messages, haptic cues and a designed eHMI with auditory cues. A pedestrian crosses in front of
+# an automated vehicle (AV) whose passenger sets its eHMI (a bot passenger leaves it to the automation); a manual
+# driver follows the AV.
 #
 #   host:      python -m coupledcarla.run experiments/eindhoven_station_ux.yaml
 #   stations:  python -m coupledcarla.station --host <host> --role pedestrian     (hears the AV's AVAS and cues)
@@ -66,29 +67,30 @@ participants:
   - role: pedestrian
     kind: pedestrian
     station: true
-    spawn: {lat: 51.4428727, lon: 5.4889750, heading: 165}
-    bot: {path: [[51.4427501, 5.4890203]], start_s: 12, speed: 1.4, look: av1}
+    spawn: {lat: 51.441506, lon: 5.4873401, heading: 270}      # east kerb of the Nachtegaallaan zebra
+    bot: {path: [[51.441506, 5.4872134]], speed: 1.4, look: av1,
+          start: {of: av1, ehmi: [yielding, go], decelerating: true, reaction_s: [1.5, 0.3], max_wait_s: 40}}
   - role: av_passenger
     kind: av_passenger
     station: true
     agent: av1
-    bot: {ehmi: [[13, yielding], [16, go], [21, driving]]}
+    bot: {ehmi: auto}              # the bot passenger leaves the eHMI to the automation (yielding while it yields)
     displays:                      # a participant's own displays (its messages replace the experiment's)
       centre: centre_screen
       hud: hud_speed
       messages:
-        - {at: 10, seconds: 4, display: centre, text: "Pedestrian crossing ahead", color: "#FFD60A", sound: ding}
+        - {at: 4, seconds: 4, display: centre, text: "Pedestrian crossing ahead", color: "#FFD60A", sound: ding}
   - role: driver
     kind: driver
     station: true
     vehicle: vehicle.lincoln.mkz_2020
-    spawn: {lat: 51.4431683, lon: 5.4913458, heading: 255}
+    spawn: {lat: 51.44164, lon: 5.48570, heading: 100}         # on Parklaan behind the AV
     displays:
       cluster: true
       hud: hud_speed
       messages:
         - {at: 3, seconds: 4, display: hud, text: "Follow the blue car"}
-        - {at_m: 120, seconds: 4, display: cluster, text: "Pedestrian ahead", color: "#FFD60A"}
+        - {at_m: 100, seconds: 4, display: cluster, text: "Pedestrian ahead", color: "#FFD60A"}
         - {at: 25, seconds: 5, takeover: true, display: all, text: "TAKE OVER"}   # alarm, wheel vibration, reaction time
 
 agents:
@@ -96,26 +98,28 @@ agents:
     kind: car
     vehicle: vehicle.tesla.model3
     color: "20,60,140"
-    route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]]
+    # Parklaan eastwards, right into Nachtegaallaan (one way, southbound), over the zebra and on
+    route: [[51.441565, 5.48600], [51.441575, 5.48640], [51.441600, 5.48712], [51.44100, 5.48725], [51.44040, 5.48724]]
     speed_kmh: 30
     accel: 2.0
-    yield_to_pedestrians: true
-    ehmi: manual
+    yield_to_pedestrians: true       # also to the pedestrian waiting at the zebra (yield_to_waiting, default on)
+    ehmi: manual                     # a human passenger sets it; the bot passenger (ehmi: auto) leaves it to the car
+    ehmi_when_stopped: go
     triggers:
-      - {at_m: 230, speed_kmh: 20, blinker: right}
-  - id: car2                       # oncoming combustion car (engine sound), automatic eHMI
+      - {at: [51.441585, 5.48690], speed_kmh: 18, blinker: right}
+  - id: car2                       # an AI car on Parklaan westwards (combustion: engine sound), automatic eHMI
     kind: car
     vehicle: vehicle.audi.a2
-    route: [[51.4424729, 5.4867262], [51.4431396, 5.4913512]]
-    speed_kmh: 25
+    route: [[51.44182, 5.48990], [51.441615, 5.48610]]
+    speed_kmh: 30
     yield_to_pedestrians: true
     ehmi: auto
     ehmi_design: light_bar_cyan    # coupled-sim's design (WALK while yielding, STOP when driving)
   - id: walker1
     kind: walker
-    path: [[51.4425625, 5.4876872], [51.4426808, 5.4876436], [51.4427057, 5.4875606]]
+    path: [[51.44080, 5.48705], [51.44135, 5.48704], [51.44148, 5.48690]]
     speed: 1.3
-    start_s: 4
+    start_s: 2
 
 logging:
   radius_m: 150
