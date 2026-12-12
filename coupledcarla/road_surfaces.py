@@ -18,6 +18,15 @@ So an asphalt main road keeps its surface through a junction and a brick side st
 street (carla-digitaltwins tools/road_paving.py does the same for baked twins).
 
     python -m coupledcarla.road_surfaces maps/<map>          # annotate maps/<map>/map.xodr in place
+
+Asphalt with a texture (realism round 77, look77; Pavlo on eindhoven_pedestrian_ehmi: the road "has no real
+texture"): every other car road is asphalt of a kind (asphalt_style: by road class, country and OSM smoothness):
+``asphalt`` (dense, most roads), ``asphalt_porous`` (porous asphalt: Dutch ZOAB on secondary and bigger roads) or
+``asphalt_worn`` (service roads, living streets, tracks, and any road OSM calls bad or worse). A server with
+tools/ue_asphalt.py's MI_Surface_asphalt* (world-space scanned asphalt with macro variation, repair patches, wheel
+tracks, rain) draws those lanes in it; without them the lanes keep the server's RoadMaterial. Maps built before
+need no rebuild: run.py adds the asphalt materials to the OpenDRIVE text it sends the server (carla_text), from a
+per-map cache road_styles.json (map.xodr's size and time; ``map.asphalt_surfaces: false`` turns it off).
 """
 from __future__ import annotations
 
@@ -37,6 +46,15 @@ SETT = {"sett", "cobblestone", "unhewn_cobblestone", "cobblestone:flattened"}
 LANE_TYPES = ("driving", "parking", "bidirectional")
 FRICTION = {"clinker": 0.75, "pavers": 0.75, "sett": 0.65, "red_asphalt": 0.8}
 RED_CYCLE_REGIONS = {"NL"}      # countries whose cycle paths are red asphalt (streetlook's red_cycle: NL)
+ASPHALT = ("asphalt", "asphalt_porous", "asphalt_worn")      # tools/ue_asphalt.py VARIANTS
+POROUS_REGIONS = {"NL"}         # porous asphalt (ZOAB) on main roads: the Dutch motorways and most urban main roads
+POROUS_RANK = 6                 # secondary and bigger
+WORN_RANK = 3                   # living streets, service roads, tracks and below
+WORN_SMOOTHNESS = {"bad", "very_bad", "horrible", "very_horrible", "impassable"}
+STYLE_CACHE = "road_styles.json"
+STYLE_VERSION = 2               # 2: asphalt variants (round 77)
+for _k in ASPHALT:
+    FRICTION[_k] = 0.9
 
 
 def _num(v, default=0.0):
@@ -61,6 +79,18 @@ def style_of(tags: dict, region: str):
     return None
 
 
+def asphalt_style(highway: str, tags: dict, region: str) -> str:
+    """The kind of asphalt of an OSM car road that is not paved with bricks or setts (module docstring)."""
+    if (tags.get("smoothness") or "").strip() in WORN_SMOOTHNESS:
+        return "asphalt_worn"
+    rank = CAR_ROADS.get(highway, (4, 0))[0]
+    if rank >= POROUS_RANK and region in POROUS_REGIONS:
+        return "asphalt_porous"
+    if rank <= WORN_RANK:
+        return "asphalt_worn"
+    return "asphalt"
+
+
 def osm_roads(map_osm: Path, geo, region: str) -> list:
     """[{line, style, rank, half, layer}] of the car roads in an OSM XML extract (CARLA x, y)."""
     from shapely.geometry import LineString
@@ -79,7 +109,8 @@ def osm_roads(map_osm: Path, geo, region: str) -> list:
         width = _num(tags.get("width"))
         lanes = _num(tags.get("lanes"))
         half = width / 2 if width > 0 else (max(dh, lanes * 1.6) if lanes else dh)
-        out.append({"line": LineString(pts), "style": style_of(tags, region), "rank": rank, "half": half,
+        out.append({"line": LineString(pts), "style": style_of(tags, region) or asphalt_style(hw, tags, region),
+                    "rank": rank, "half": half,
                     "layer": int(_num(tags.get("layer")))})
     return out
 
@@ -173,11 +204,7 @@ def annotate(mdir, region=None, log=print, red_cycle=False) -> dict:
     geo = Geo(mdir / "geo.net.xml")
     cmap = carla.Map(mdir.name, xodr.read_text(encoding="utf-8"))
     if region is None:      # the country at the map's middle (paving_stones are red klinkers in NL only)
-        from .provenance import country_at
-        tops = cmap.get_topology()
-        mx = sum(a.transform.location.x for a, _ in tops) / max(1, len(tops))
-        my = sum(a.transform.location.y for a, _ in tops) / max(1, len(tops))
-        region = country_at(*geo.to_latlon(mx, my)) or ""
+        region = map_region(cmap, geo)
     roads = osm_roads(osm, geo, region)
     styles = road_styles(xodr, cmap, Classifier(roads))
     # red cycle lanes in the surface only when asked (map.red_cycle_surface): a server whose content lacks
@@ -195,10 +222,98 @@ def annotate(mdir, region=None, log=print, red_cycle=False) -> dict:
     return got
 
 
-def server_paints_surfaces(world) -> bool:
-    """The server built paved lanes in their own material (RoadSurface_* road actors of a generated map)."""
+def map_region(cmap, geo) -> str:
+    """The country at the middle of a map's roads (paving_stones are red klinkers in NL only)."""
+    from .provenance import country_at
+    tops = cmap.get_topology()
+    mx = sum(a.transform.location.x for a, _ in tops) / max(1, len(tops))
+    my = sum(a.transform.location.y for a, _ in tops) / max(1, len(tops))
+    return country_at(*geo.to_latlon(mx, my)) or ""
+
+
+def lane_styles(mdir, log=print):
+    """{road id: style} of a generated map (paved and asphalt kinds), cached in maps/<map>/road_styles.json against
+    map.xodr's size and time; None for a map without map.osm or geo.net.xml (a twin)."""
+    import json
+    mdir = Path(mdir)
+    xodr, osm, gnet = mdir / "map.xodr", mdir / "map.osm", mdir / "geo.net.xml"
+    if not (xodr.exists() and osm.exists() and gnet.exists()):
+        return None
+    st = xodr.stat()
+    key = {"version": STYLE_VERSION, "size": st.st_size, "mtime": int(st.st_mtime)}
+    cache = mdir / STYLE_CACHE
     try:
-        return any(n.startswith("RoadSurface_") for n in world.get_names_of_all_objects())
+        c = json.loads(cache.read_text())
+        if all(c.get(k) == v for k, v in key.items()):
+            return {int(k): v for k, v in c["styles"].items()}
+    except (OSError, ValueError, KeyError):
+        pass
+    import carla
+    from .geo import Geo
+    geo = Geo(gnet)
+    cmap = carla.Map(mdir.name, xodr.read_text(encoding="utf-8"))
+    region = map_region(cmap, geo)
+    styles = road_styles(xodr, cmap, Classifier(osm_roads(osm, geo, region)))
+    try:
+        cache.write_text(json.dumps({**key, "region": region, "styles": {str(k): v for k, v in styles.items()}}))
+    except OSError:
+        pass
+    got = {}
+    for v in styles.values():
+        got[v] = got.get(v, 0) + 1
+    log(f"road surfaces: {len(styles)} roads classified in {mdir.name} ({region or 'no country'}): {got}")
+    return styles
+
+
+def add_asphalt(text: str, styles: dict) -> tuple:
+    """OpenDRIVE text with <material surface="asphalt*"> on the car lanes of the asphalt roads in styles that carry no
+    material yet (paved lanes and red cycle lanes keep theirs); returns (text, lanes)."""
+    root = ET.fromstring(text)
+    n = 0
+    for road in root.iter("road"):
+        try:
+            st = styles.get(int(road.get("id")))
+        except (TypeError, ValueError):
+            continue
+        if st not in ASPHALT:
+            continue
+        for lane in road.iter("lane"):
+            if lane.get("type") not in LANE_TYPES or lane.find("material") is not None:
+                continue
+            mat = ET.Element("material", {"sOffset": "0", "surface": st, "friction": str(FRICTION[st]),
+                                          "roughness": "0.01"})
+            kids = list(lane)
+            pos = next((i for i, c in enumerate(kids) if c.tag in ("visibility", "speed", "access", "height",
+                                                                   "rule")), len(kids))
+            lane.insert(pos, mat)
+            n += 1
+    if not n:
+        return text, 0
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode"), n
+
+
+def carla_text(text: str, mdir, log=print) -> str:
+    """The OpenDRIVE text for generate_opendrive_world with the asphalt kinds added (module docstring); the text as
+    it was when the map has no OSM (a twin) or anything fails."""
+    try:
+        styles = lane_styles(mdir, log=log)
+        if not styles:
+            return text
+        out, n = add_asphalt(text, styles)
+        if n:
+            log(f"road surfaces: asphalt kinds on {n} lanes for the server (MI_Surface_asphalt*)")
+        return out
+    except Exception as err:  # noqa: BLE001 - plain lanes still drive
+        log(f"road surfaces: asphalt kinds not added ({type(err).__name__}: {err})")
+        return text
+
+
+def server_paints_surfaces(world) -> bool:
+    """The server built paved lanes in their own material (RoadSurface_* road actors of a generated map; the asphalt
+    kinds do not count: they replace no overlay)."""
+    try:
+        return any(n.startswith("RoadSurface_") and not n.startswith("RoadSurface_asphalt")
+                   for n in world.get_names_of_all_objects())
     except Exception:  # noqa: BLE001 - an older server without the call
         return False
 

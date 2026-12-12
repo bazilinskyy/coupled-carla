@@ -69,6 +69,9 @@ DEFAULTS = {
             "roof_clutter": "auto",      # AC units, bulkheads, vents on flat measured roofs: "auto" on baked
                                          # twins (map.carla_level) only; true: also over CARLA's building meshes
         },
+        "asphalt_surfaces": True,    # generated maps on CARLA 1.0: car lanes in a textured asphalt by road class
+                                     # and country (road_surfaces.py, tools/ue_asphalt.py; false: the server's
+                                     # flat RoadMaterial)
         "opendrive": None,           # build the map from this OpenDRIVE file instead of OSM (a baked level's own,
                                      # e.g. a carla-digitaltwins twin); SUMO's net is made from it too
         "standin": False,            # {radius_m: 800}: a quick stand-in world, the OpenDRIVE's roads within that
