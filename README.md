@@ -583,7 +583,9 @@ How it is placed (`coupledcarla/scenery.py`, `coupledcarla/realworld.py`):
   names, licence; a new city is one more entry; `python -m tools.tree_registers list` prints the table). A register
   tree's height is the measured one, else its height class, else one from its trunk diameter (per-genus fit on Lyon's
   103,124 measured trees), else from its planting year; its crown width is measured or from the genus's crown/height
-  ratio. The height sets the scale and the crown width picks the mesh of the family (a slim ash gets a narrow mesh).
+  ratio. The height sets the scale and picks the mesh of the family; the crown width can pick it instead
+  (`scenery.CROWN_WEIGHT`), but that is off: it chose narrower meshes, and the Eindhoven renders lost vegetation
+  against the street photos (0.141 -> 0.130 of the image, photos 0.176).
   Where the register covers a place it wins: OSM trees within 3 m of a register tree (5 m with the same or no
   genus) are dropped, tree rows skip points within 5 m of one, and green areas whose register trees already give
   half the fill's planting get no fill; canopy-map and fill trees stay where the register has none. The `trees`
@@ -1068,7 +1070,8 @@ outside a warm climate. All were swapped in place (the old file stays as `scener
 built from now on gets the rule from the scenery build itself. CARLA 1.0's plane trees (`SM_PlatanusBase01_A/B/C`) and its beech
 `SM_Beech01_A` are left out everywhere: their sparse, brown crowns read as palms from a drone and as autumn or bare
 trees in summer street views (once the tree registers made every Eindhoven plane a `PlatanusBase01_C`, the summer
-views whose vegetation is more red than green went from 4 % to 23 %); a plane or beech is a maple of its height.
+views whose vegetation is more red than green went from 4 % to 23 %); a plane or beech is another broadleaf (oak,
+maple, ash or sassafras) of its height.
 The scenery feature `tree_climate` (version 3) swaps them in older maps at their next trial.
 
 **Scenery built with older code is brought up to date before each trial** (`coupledcarla/sceneryfeatures.py`,
