@@ -1978,7 +1978,7 @@ facade pushed against it for the rest of the trial. Now, for every crowd on ever
   and keeps a personal space round it (Helbing's social force, stronger ahead than behind); walkers it would meet
   within 3 s (time to contact, Karamouzas 2014) are passed with a sidestep to the keep side of the map (left in
   left-hand maps), not a brake. A slower walker going the same way is followed or overtaken; a standing one is walked
-  round. The same steering serves the kerb crowd, the crossing crowds (dense two-way and diagonal flows of a scramble)
+  round, and nobody pushes on into a body right in front of it (not even in a dense crossing crowd). The same steering serves the kerb crowd, the crossing crowds (dense two-way and diagonal flows of a scramble)
   and both of them against each other.
 - *Smooth.* Turning at most 120 deg/s, speeding up at 1.2 and slowing at 2.0 m/s^2, slower in a sharp turn: no
   sudden turns or sliding.
@@ -1989,9 +1989,13 @@ facade pushed against it for the rest of the trial. Now, for every crowd on ever
 - *Participants.* A participant on foot (and their camera) is an obstacle of 0.9 m radius for the crowd, and no crowd
   walker appears within 2.5 m of one.
 - *Corners and stuck walkers.* At a kerb's end in a junction a walker carries on round the corner to the next kerb
-  (`crowdpeds.corner_next`) instead of turning back on the spot; at a dead end it stops for 1-3 s first. A route point
-  that brings no progress for 3 s (within 4 m) or that is passed is given up; a walker stuck anyway is replaced once
-  nobody sees it. Crossing walkers no longer start on top of each other at a short arm's end.
+  or walks on along its road onto the next stretch (`crowdpeds.corner_next`, `link_corners`: walks checked clear of
+  road lanes and buildings) instead of turning back on the spot; at a dead end it stops for 1-3 s first, and it
+  crosses at the crossing ahead rather than turning back to one just behind. A route point that brings no progress for
+  3 s (within 4 m; 6 s further off) or that is passed is given up. A walker that CARLA holds while it is told to walk
+  (a bench, an A-board, a building's corner: things the crowd does not see) feels its way round (`crowdpeds._feel`:
+  70, 110, 160 deg off its way for 1.2 s each); when no way works it stands and leaves once nobody sees it. Crossing
+  walkers no longer start on top of each other at a short arm's end.
 - *Logs and checks.* `walker_intents.csv` (every 0.5 s: what each crowd walker was told). Clip QA (`clip_check`)
   blocks a clip with 3 or more walkers in view that are told to walk but cover under 0.8 m in 4 s for 6 s or more
   (`walker_stuck`), or with 2 or more episodes of bodies overlapping in view (`walker_overlap`).
