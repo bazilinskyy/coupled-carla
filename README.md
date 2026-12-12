@@ -1047,7 +1047,9 @@ they go onto the level's road, 1 cm over it (TU/e 413 of 608 strips and Eindhove
 0.1 m above or in the road; after: none). Flat things, strips and every other object go on the top of what is under
 them, not on the ground plane hidden 0.4-0.6 m under a road or a paved area: the nearest ground hit had often been
 that plane, so parked bikes beside the TU/e Atlas stood sunk to their saddles in the paving (Pavlo's review of
-twin_tue_campus, 2026-12-12). `--check` counts the objects standing below the visible top of their ground and changes
+twin_tue_campus, 2026-12-12). A top more than 0.2 m over that hit must also be met by four rays 0.15 m around the
+object, and the lowest counts: at the foot of a step a vertical ray can meet the riser, and a bike there stood 0.5 m
+in the air in the next take (on the TUeCampus export 22 trees and benches by kerbs and planters). `--check` counts the objects standing below the visible top of their ground and changes
 nothing; on the bake46 exports EhvCentre 2,215 (676 parked bikes, 1,144 trees, 214 lamps), TUeCampus 2,046 (788 bikes),
 Salamanca 131 and Shibuya 258, median 0.5 m down; after a snap with this rule none. `python tools/scenery_check.py <experiment>` checks scenery
 heights on a headless (`-nullrhi`) server: meshes the server refuses, and how far each mesh stands from the ground.

@@ -63,10 +63,34 @@ SURFACE_LIFT = 0.01         # m: they lie this far over the level's road (not in
 SURFACE_ON = 0.01           # m: closer than this to that height they stay
 ON_GROUND = 0.2             # m: an object this close to the ground under it counts as standing on it
 UNDER = 0.5                 # m: a building surface more than this above an object's ground and below its top cuts it
+PROBE = 0.15                # m: rays this far around an object confirm a top higher than the hit it stood on
 
 
 def label(hit):
     return str(hit.label).split(".")[-1].lower()
+
+
+def visible_top(ray, x, y, g, hits=None, probe=PROBE):
+    """The visible top of the ground layer at (x, y) that height g (a ground hit there) belongs to: the paving, not
+    the hidden plane 0.4-0.6 m under it. A top more than ON_GROUND over g must also be found by the rays `probe`
+    around (x, y), and the lowest of them counts: a vertical ray at the foot of a step can meet its riser or the
+    platform's edge (TU/e Atlas, cycle77 re-film 2026-12-12: a bike at the foot of a step stood 0.5 m up in the
+    air), while the paving over the hidden plane is there all around."""
+    def top_at(px, py, lo, hi):
+        hs = [z for z, lb in ray(px, py, hi, lo) if lb in GROUND]
+        if not hs:
+            return None
+        near = min(hs, key=lambda z: abs(z - g))
+        return max(next(lay for lay in layers(hs) if near in lay))
+    if hits is None:
+        top = top_at(x, y, g - 1.0, g + LAYER_GAP + 1.0)
+    else:
+        top = max(next(lay for lay in layers(hits) if g in lay))
+    if top is None or top - g <= ON_GROUND:
+        return g if top is None else top
+    tops = [top_at(x + dx, y + dy, g - 1.0, top + 0.5)
+            for dx, dy in ((probe, 0.0), (-probe, 0.0), (0.0, probe), (0.0, -probe))]
+    return min([top] + [t for t in tops if t is not None])
 
 
 def layers(zs, gap=LAYER_GAP):
@@ -205,8 +229,12 @@ def snap_items(data, cat, ray, stream=lambda cx, cy: None, max_shift=4.0):
         # layer, and a strip or a puddle on the hidden plane would be under the road. Objects too (cycle77,
         # 2026-12-12): the hit nearest the planned height was often the hidden plane, so a row of parked bikes beside
         # the TU/e Atlas stood 0.4 m low, sunk to the saddles in the paving (Pavlo's review of twin_tue_campus), and
-        # the next snap kept them there (the planned height was the plane's then)
-        g = max(next(lay for lay in layers(hits) if g in lay))
+        # the next snap kept them there (the planned height was the plane's then). Objects check the top with rays
+        # around them (visible_top): at the foot of a step the ray can meet the riser
+        if flat_kind or surf_kind:
+            g = max(next(lay for lay in layers(hits) if g in lay))
+        else:
+            g = visible_top(ray, it[1], it[2], g, hits)
         if not (flat_kind or surf_kind) and any(g + UNDER < z < g + height for z in bldg):
             under.add(i)                        # would reach into the building above it
             continue
@@ -330,7 +358,7 @@ def sunk_items(data, cat, ray, tol=0.1, kinds=KINDS, stream=lambda cx, cy: None)
         if not hits:
             continue
         g = min(hits, key=lambda z: abs(z - bottom))
-        top = max(next(lay for lay in layers(hits) if g in lay))
+        top = visible_top(ray, it[1], it[2], g, hits)
         if top - bottom > tol:
             out.append((i, round(top - bottom, 3)))
     return out
