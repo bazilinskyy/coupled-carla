@@ -507,6 +507,8 @@ def cmd_render(args):
                 sc = dict(cfg["simulation"], weather=args.weather, time=v["local_time"], utc=utc or None)
                 if args.cloud_scale is not None:
                     sc["cloud_scale"] = args.cloud_scale
+                if getattr(args, "clouds", None):
+                    sc["clouds"] = args.clouds
                 set_weather(world, sc, (v["lat"], v["lon"]), mdir / "real", log=lambda m: None)
                 weather_key = hour
                 if weather_set:
@@ -1562,6 +1564,9 @@ def main():
                    help="ticks at most for the level's ground under a view to stream in before the camera is placed")
     p.add_argument("--profile", default="Dashcam", help="CARLA 1.0 post-process profile")
     p.add_argument("--weather", default="real", help="'real' (Open-Meteo at the photo's hour), a preset or 'fixed'")
+    p.add_argument("--clouds", default=None, choices=["cover", "light"],
+                   help="CARLA cloudiness from the cloud cover (x --cloud-scale) or from the sunlight that got "
+                        "through (Open-Meteo direct radiation; default simulation.clouds)")
     p.add_argument("--sun-from", default="utc", choices=["utc", "local"],
                    help="the sun of the photo's utc (default) or of its local_time column (rounds before 77: solar "
                         "time outside the Netherlands, read as clock time)")
