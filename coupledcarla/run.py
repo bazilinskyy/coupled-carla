@@ -205,7 +205,8 @@ def set_weather(world, sc, latlon=None, cache_dir=None, log=print):
         if exact_utc is not None:     # a photo's own instant: its local clock at the place, the sun from the instant
             when = local_from_utc(lat, lon, exact_utc, cache_dir)
         try:
-            rec, local, off = realworld.weather_at(lat, lon, when, cache_dir)
+            rec, local, off = realworld.weather_at(lat, lon, when, cache_dir,
+                                                   radiation=sc.get("clouds", "cover") == "light")
         except Exception as err:  # noqa: BLE001 - offline: the sun from the clock alone
             log(f"Open-Meteo failed ({err}); sun position only")
             rec, local, off = None, (when if when != "now" else None), None
@@ -221,7 +222,8 @@ def set_weather(world, sc, latlon=None, cache_dir=None, log=print):
         if exact_utc is not None:
             utc = exact_utc
         alt, az = realworld.sun_position(lat, lon, utc.replace(tzinfo=timezone.utc))
-        fields = realworld.carla_weather_fields(rec or {}, alt, az, float(sc.get("cloud_scale") or 0.6))
+        fields = realworld.carla_weather_fields(rec or {}, alt, az, float(sc.get("cloud_scale") or 0.6),
+                                                sc.get("clouds", "cover"))
         if not real or rec is None:
             fields = {k: fields[k] for k in ("sun_altitude_angle", "sun_azimuth_angle")}
         for k, v in fields.items():

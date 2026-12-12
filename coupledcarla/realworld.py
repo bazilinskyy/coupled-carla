@@ -800,10 +800,16 @@ def dem(bbox, path, source="auto"):
 
 HOURLY = ["temperature_2m", "relative_humidity_2m", "precipitation", "rain", "snowfall", "cloud_cover",
           "wind_speed_10m", "wind_direction_10m", "is_day", "snow_depth"]   # snow_depth (m): logged only (no snow in CARLA)
+# the sun's direct and the sky's diffuse light (W/m2, mean over the hour BEFORE the stamp) and the sunshine seconds of
+# that hour: whether the sun was out, which cloud_cover does not say (ERA5's cover counts thin high cloud: an Eindhoven
+# June day at 80-99 % cover had full sunshine and 683 W/m2 direct, light77 2026-12-12). Asked for with the others;
+# a cached day without them is fetched again when a caller needs them (weather_at(radiation=True))
+RADIATION = ["direct_radiation", "diffuse_radiation", "sunshine_duration"]
 
 
-def weather_at(lat, lon, when, cache_dir=None):
-    """Open-Meteo's hourly weather around `when` (a local naive datetime at the place, or 'now').
+def weather_at(lat, lon, when, cache_dir=None, radiation=False):
+    """Open-Meteo's hourly weather around `when` (a local naive datetime at the place, or 'now'). radiation: the
+    record must hold RADIATION (a cached day from before they were asked for is fetched again).
 
     Returns (record, local datetime, utc offset seconds). The record holds the hour's values plus
     precipitation over the 3 hours before (for wet roads) and visibility (forecast API only).
@@ -812,26 +818,43 @@ def weather_at(lat, lon, when, cache_dir=None):
     day = datetime.now(timezone.utc).date() if now else when.date()
     key = f"weather_{lat:.3f}_{lon:.3f}_{day.isoformat()}.json"
     cached = Path(cache_dir) / key if cache_dir else None
+    data = None
     if cached and cached.exists() and not now:
         data = json.loads(cached.read_text())
+        if radiation and any(k not in data.get("hourly", {}) for k in RADIATION):     # cached before they were asked for
+            try:
+                data = _fetch_day(lat, lon, day, now, cached)
+            except Exception:  # noqa: BLE001 - offline: the cached day without radiation
+                pass
     else:
-        start = (day - timedelta(days=1)).isoformat()
-        params = {"latitude": lat, "longitude": lon, "hourly": ",".join(HOURLY), "timezone": "auto",
-                  "start_date": start, "end_date": day.isoformat()}
-        recent = (datetime.now(timezone.utc).date() - day).days < 80
-        if now:     # the hours come in local time: east of UTC the local date can be a day ahead of UTC's
-            params["end_date"] = (day + timedelta(days=1)).isoformat()
-        if recent:
-            params["hourly"] += ",visibility"
-            url = METEO
-        else:
-            url = METEO_ARCHIVE
-        r = requests.get(url, params=params, headers=UA, timeout=60)
-        r.raise_for_status()
-        data = r.json()
-        if cached:
-            cached.parent.mkdir(parents=True, exist_ok=True)
-            cached.write_text(json.dumps(data))
+        data = _fetch_day(lat, lon, day, now, cached)
+    return _hour_record(data, when, now)
+
+
+def _fetch_day(lat, lon, day, now, cached):
+    """Open-Meteo's hourly weather of `day` and the day before (written to the cache file `cached` when given)."""
+    start = (day - timedelta(days=1)).isoformat()
+    params = {"latitude": lat, "longitude": lon, "hourly": ",".join(HOURLY + RADIATION), "timezone": "auto",
+              "start_date": start, "end_date": day.isoformat()}
+    recent = (datetime.now(timezone.utc).date() - day).days < 80
+    if now:     # the hours come in local time: east of UTC the local date can be a day ahead of UTC's
+        params["end_date"] = (day + timedelta(days=1)).isoformat()
+    if recent:
+        params["hourly"] += ",visibility"
+        url = METEO
+    else:
+        url = METEO_ARCHIVE
+    r = requests.get(url, params=params, headers=UA, timeout=60)
+    r.raise_for_status()
+    data = r.json()
+    if cached:
+        cached.parent.mkdir(parents=True, exist_ok=True)
+        cached.write_text(json.dumps(data))
+    return data
+
+
+def _hour_record(data, when, now):
+    """The hour of `when` (local naive, or 'now') from an Open-Meteo response: (record, local, utc offset s)."""
     # Open-Meteo gives one utc_offset_seconds per response: the zone's offset when it was asked (in November:
     # Amsterdam's +1 h), and its hourly times keep that one offset all year. The sun and the hour of a summer date
     # must use that date's own offset (+2 h): the zone's rules (zoneinfo) give it; Open-Meteo's offset is only the
@@ -850,6 +873,10 @@ def weather_at(lat, lon, when, cache_dir=None):
     stamp = om_local.replace(minute=0, second=0, microsecond=0).strftime("%Y-%m-%dT%H:%M")
     i = times.index(stamp) if stamp in times else len(times) - 1
     rec = {k: v[i] for k, v in data["hourly"].items() if k != "time"}
+    for k in RADIATION:     # a mean over the hour before its stamp: the hour that holds the instant is the next one
+        vals = data["hourly"].get(k)
+        if vals and i + 1 < len(vals) and vals[i + 1] is not None:
+            rec[k] = vals[i + 1]
     rec["precipitation_3h"] = sum(x or 0 for x in data["hourly"]["precipitation"][max(0, i - 2):i + 1])   # 3 h
     rec["precipitation_before_3h"] = sum(x or 0 for x in data["hourly"]["precipitation"][max(0, i - 3):i])
     rec["time"] = times[i]
@@ -930,16 +957,38 @@ def sun_position(lat, lon, utc):
     return alt, (az + 180) % 360
 
 
-def carla_weather_fields(rec, alt, az, cloud_scale=0.6):
+def clear_sky_direct(alt):
+    """Direct (beam) sunlight on a horizontal surface under a clear sky (W/m2) at sun altitude alt (deg): Meinel's
+    beam attenuation with Kasten and Young's air mass."""
+    if alt <= 0.5:
+        return 0.0
+    s = math.sin(math.radians(alt))
+    am = 1.0 / (s + 0.50572 * (alt + 6.07995) ** -1.6364)
+    return 1353.0 * 0.7 ** (am ** 0.678) * s
+
+
+def sun_beam(rec, alt):
+    """The share of the clear-sky direct sunlight that reached the ground that hour (0 overcast .. 1 clear), from
+    Open-Meteo's direct_radiation; None without it or with the sun under 3 degrees."""
+    d = rec.get("direct_radiation")
+    if d is None or alt < 3.0:
+        return None
+    return max(0.0, min(1.0, float(d) / max(clear_sky_direct(alt), 1e-6)))
+
+
+def carla_weather_fields(rec, alt, az, cloud_scale=0.6, clouds="cover"):
     """Open-Meteo hour + sun position -> carla.WeatherParameters fields (see README for the mapping); cloud_scale:
-    CARLA cloudiness per % of cloud cover (simulation.cloud_scale)."""
+    CARLA cloudiness per % of cloud cover (simulation.cloud_scale). clouds "light": cloudiness from how much of the
+    clear-sky sunlight got through (sun_beam: 100 x (1 - beam)), as CARLA 1.0 dims its sun by cloudiness linearly
+    (to 1.2 % at 100) and closes an overcast deck from 80; cloud cover x cloud_scale where the hour has no radiation."""
     rain = (rec.get("rain") or 0) + (rec.get("snowfall") or 0) * 0.7          # mm/h
     vis = rec.get("visibility")
     fog = 0.0 if vis is None or vis >= 10000 else min(100.0, 100.0 * (1 - vis / 10000.0) ** 1.5)
     return {
         # 100 % cover -> 60: above about 60 CARLA 0.9.16 renders an OpenDRIVE world's sky dark grey to black
         # (sky brightness 66, 18 and 1 of 255 at 60, 80 and 90, measured)
-        "cloudiness": min(100.0, float(cloud_scale) * float(rec.get("cloud_cover") or 0)),
+        "cloudiness": min(100.0, float(cloud_scale) * float(rec.get("cloud_cover") or 0))
+        if clouds != "light" or sun_beam(rec, alt) is None else round(100.0 * (1.0 - sun_beam(rec, alt)), 1),
         "precipitation": min(100.0, rain * 20.0),
         "precipitation_deposits": min(100.0, (rec.get("precipitation_3h") or 0) * 15.0),
         "wetness": min(100.0, (rec.get("precipitation_3h") or 0) * 25.0),
