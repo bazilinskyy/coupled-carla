@@ -268,7 +268,8 @@ def carriageway_types(carla_mod=None):
     return carriageway(carla_mod or carla)
 
 
-def plan_heads(cmap, net, offset, controlled, programmes, stop_offsets=None, lefthand=False, style="head"):
+def plan_heads(cmap, net, offset, controlled, programmes, stop_offsets=None, lefthand=False, style="head",
+               on_cycle=None):
     """Where the vehicle (and cyclist, bus) heads stand: {"heads": [(tls, [link indices], carla.Location of the
     pole's foot, travel yaw)], "head_links", "head_modes", "lanes"} (Signals' attributes of the same names).
 
@@ -278,7 +279,9 @@ def plan_heads(cmap, net, offset, controlled, programmes, stop_offsets=None, lef
     left-hand maps), HEAD_BEYOND_KERB_M past the carriageway: past the lane and any cycle track, parking strip or
     shoulder beside it (carriageway_types), never on one. The kerb (near-side) head is the primary signal in every
     country we model (Vienna Convention art. 23 / CROW, Japan's 信号機設置の指針, MUTCD 4D.13 lets the near-side head
-    supplement the far-side ones). Offline use (no SUMO, no server): tools/signal_placement_audit.py."""
+    supplement the far-side ones). on_cycle(x, y) (optional, CARLA x, y): a cycle path the OpenDRIVE lacks is there
+    (signkerb.cycle_lookup: the Dutch BGT fietspad, the net's bike-only lanes); no head stands on one either.
+    Offline use (no SUMO, no server): tools/signal_placement_audit.py."""
     stop_offsets = dict(stop_offsets or {})
     off_lane = carriageway_types()
     lanes_out = {}
@@ -300,7 +303,8 @@ def plan_heads(cmap, net, offset, controlled, programmes, stop_offsets=None, lef
             entry[1].extend((tls, i) for i in idxs)
 
     def on_road(loc):
-        return cmap.get_waypoint(loc, project_to_road=False, lane_type=off_lane) is not None
+        return (cmap.get_waypoint(loc, project_to_road=False, lane_type=off_lane) is not None or
+                (on_cycle is not None and on_cycle(loc.x, loc.y)))
 
     def place(lane, kerb, out=0.0):
         """The stop line's end on the lane's kerb side (kerb True) or its other side, HEAD_BEYOND_KERB_M (+ out)
@@ -367,7 +371,7 @@ def plan_heads(cmap, net, offset, controlled, programmes, stop_offsets=None, lef
     return {"heads": heads, "head_links": head_links, "head_modes": head_modes, "lanes": lanes_out}
 
 
-def plan_ped_heads(cmap, net, offset, crossings, heads=()):
+def plan_ped_heads(cmap, net, offset, crossings, heads=(), on_cycle=None):
     """pedsignals.crossing_heads on this map: [(carla.Location of the pole's foot, travel yaw, [(tls, link index)])],
     the lane lookups at the road's own height (geo.nearest_waypoint); a head that would share a vehicle head's spot
     (heads: plan_heads' "heads") steps 0.7 m aside."""
@@ -383,7 +387,8 @@ def plan_ped_heads(cmap, net, offset, crossings, heads=()):
         return cmap.get_waypoint(carla.Location(x=x, y=y, z=height(x, y)), project_to_road=False,
                                  lane_type=paved) is not None
     out = []
-    for x, y, yaw, ctl in pedsignals.crossing_heads(crossings, pedsignals.net_links(net, offset), on_road):
+    for x, y, yaw, ctl in pedsignals.crossing_heads(crossings, pedsignals.net_links(net, offset), on_road,
+                                                    on_cycle=on_cycle):
         loc = carla.Location(x=x, y=y, z=height(x, y))
         for _tls, _idxs, hl, _yaw in heads:      # not in a vehicle head's pole
             if math.hypot(hl.x - loc.x, hl.y - loc.y) < 0.6:
@@ -412,7 +417,8 @@ def sumo_controlled(net):
 
 class Signals:
     def __init__(self, world, net, offset, radius=120.0, every=5, step=0.02, debug=None, style="head",
-                 lefthand=False, log=print, surface=None, region=None, stop_offsets=None, crossings=None):
+                 lefthand=False, log=print, surface=None, region=None, stop_offsets=None, crossings=None,
+                 on_cycle=None):
         """net: the sumolib net SUMO runs (map.net.xml); offset: the bridge's SUMO->CARLA shift; debug: where to
         draw (the runner passes the side connection's, see side.py), else world.debug; style: "head" or
         "marker" (or "none": no drawing, next_light only); lefthand: the kerb is on the left of the lanes; surface:
@@ -421,7 +427,8 @@ class Signals:
         stop_offsets: {lane id: m} the net's stop lines before the lanes' ends (stoplines.read_offsets of the net
         SUMO runs): the heads stand there and next_light() measures to them; crossings: the map's crosswalk polygons
         in CARLA coordinates (stoplines.crossings, y flipped): the signalised ones get pedestrian heads at both ends
-        (style "head")."""
+        (style "head"); on_cycle(x, y): a cycle path the OpenDRIVE lacks is there (signkerb.cycle_lookup): no
+        head stands on one."""
         self.debug = world.debug if debug is None else debug
         cmap = world.get_map()
         self.surface = surface
@@ -446,7 +453,9 @@ class Signals:
                 programmes[tls] = [p.state for p in traci.trafficlight.getAllProgramLogics(tls)[0].phases]
             except (traci.TraCIException, IndexError):
                 pass
-        plan = plan_heads(cmap, net, offset, controlled, programmes, self.stop_offsets, lefthand, self.style)
+        self.on_cycle = on_cycle
+        plan = plan_heads(cmap, net, offset, controlled, programmes, self.stop_offsets, lefthand, self.style,
+                          on_cycle=on_cycle)
         self.heads = plan["heads"]              # (tls_id, [link indices], Location at the stop line, travel yaw)
         self.head_links = plan["head_links"]    # per head every (tls_id, [link indices]) it shows
         self.head_modes = plan["head_modes"]    # per head "car", "bike" (its lanes are cyclists' only) or "bus"
@@ -550,7 +559,7 @@ class Signals:
         return True
 
     def _place_ped_heads(self, cmap, net, offset, crossings, road=None):
-        return plan_ped_heads(cmap, net, offset, crossings, self.heads)
+        return plan_ped_heads(cmap, net, offset, crossings, self.heads, on_cycle=getattr(self, "on_cycle", None))
 
     def _spawn_ped_heads(self, world, log):
         """The region's (or the region-free) pedestrian head and pole at every pedestrian head: how many spawned;

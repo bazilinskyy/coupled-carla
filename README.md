@@ -3959,7 +3959,8 @@ in a world built from OpenDRIVE: they have no OpenDRIVE id, so they cannot be li
   across it (Pavlo, 2026-12-12; 18 of 206 heads, 432 of 3,235 on 16 maps; now 2 and 64, the rest kerbs the map
   lacks). Vehicle heads stand on the kerb side of the stop line, off every lane CARLA drives or parks on (parking,
   shoulder and restricted lanes included: until 2026-12-12 they stood on Shibuya's and New York's parking strips,
-  905 of 3,182 heads, now 216); the walking figure is lit while every stream crossing
+  905 of 3,182 heads, now 216), and no head stands on a cycle path the OpenDRIVE lacks (the Dutch BGT fietspad, the
+  net's bike-only lanes: `signkerb.cycle_lookup`): it moves past it; the walking figure is lit while every stream crossing
   it shows red (the rule by which the crowd's walkers cross), flashing at 1 Hz in a declared programme's
   flashing-walk stage ([declared signal programmes](#declared-signal-programmes)), else the standing one. The region's head (NL, UK, JP),
   else a region-free one; drawn where the server has no mesh for it;

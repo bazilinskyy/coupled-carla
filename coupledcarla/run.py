@@ -558,14 +558,15 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
         # stacked roads: where SUMO's lane heights are CARLA's, a car off its lane's height is put back (levels.py)
         carla_sim._cmap = world.get_map()
         carla_sim.check_level = levels.check_heights(carla_sim._cmap, sumo.net, BridgeHelper.offset, log=log)
-        from . import stoplines     # the stop lines before crosswalks in the net SUMO runs (traffic.prepare)
+        from . import signkerb, stoplines     # stop lines before crosswalks in the net SUMO runs (traffic.prepare)
         signals = Signals(world, sumo.net, BridgeHelper.offset, step=step, debug=side.debug,
                           style=(tc["simulation"].get("traffic_lights") or {}).get("style", "head"),
                           lefthand=bool(tc["map"].get("lefthand")), log=log,
                           surface=placement.ground_surface(mdir / "scenery.json") if has_scenery else None,
                           region=signal_region(tc, mdir, compat.server_major(client)),
                           stop_offsets=stoplines.read_offsets(getattr(sumo, "net_file", None)),
-                          crossings=[[(x, -y) for x, y in poly] for poly in stoplines.crossings(mdir, log=log)])
+                          crossings=[[(x, -y) for x, y in poly] for poly in stoplines.crossings(mdir, log=log)],
+                          on_cycle=signkerb.cycle_lookup(mdir, log, getattr(geo, "net", None)))
         try:       # the pedestrian heads show what the crowd's walkers obey (traffic.walkers.crossings' timing)
             from . import scramble as _scr
             signals.ped_timing = {k: v for k, v in _scr.settings(tc).items() if k.endswith("_s")}

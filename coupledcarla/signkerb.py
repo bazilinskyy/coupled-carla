@@ -181,17 +181,20 @@ def carla_lookups(cmap, carla):
     return nearest_lane, on_lane
 
 
-def cycle_lookup(mdir, log=None):
-    """on_cycle(x, y) in CARLA x, y for fix_items: the map's cycle paths (cyclepaths.of_mapdir: BGT fietspad, the
-    net's bike-only lanes; on the surface itself, no margin), or None when the map has none or they cannot be read."""
+def cycle_lookup(mdir, log=None, geo_net=None):
+    """on_cycle(x, y) in CARLA x, y for fix_items and the signal heads: the map's cycle paths (cyclepaths.of_mapdir:
+    BGT fietspad, the net's bike-only lanes; on the surface itself, no margin), or None when the map has none or
+    they cannot be read. geo_net: the map's geo.net.xml as a sumolib net, when the caller has it already."""
     from pathlib import Path
     mdir = Path(mdir)
-    if not (mdir / "geo.net.xml").exists():
+    if geo_net is None and not (mdir / "geo.net.xml").exists():
         return None
     try:
-        import sumolib
         from . import cyclepaths
-        surf = cyclepaths.of_mapdir(mdir, sumolib.net.readNet(str(mdir / "geo.net.xml")), log=log)
+        if geo_net is None:
+            import sumolib
+            geo_net = sumolib.net.readNet(str(mdir / "geo.net.xml"))
+        surf = cyclepaths.of_mapdir(mdir, geo_net, log=log)
     except Exception as err:  # noqa: BLE001 - without cycle paths the OpenDRIVE's lanes still count
         if log:
             log(f"signs at the kerb: cycle paths not read ({type(err).__name__}: {err})")
