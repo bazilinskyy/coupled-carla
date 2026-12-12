@@ -350,6 +350,28 @@ def test_clip_check_is_quiet_on_smooth_traffic(tmp_path):
     assert rep["ok"], rep["problems"]
 
 
+def test_clip_check_sees_a_bus_appear_farther_than_a_car(tmp_path):
+    """A vehicle appearing in view counts out to POP_M for a car and proportionally farther for a longer one: a
+    minibus spawned 61 m from an orbiting camera above the scramble (main51) was plain on screen and missed."""
+    rows, cam = [], []
+    for i in range(0, 300):
+        t = i * 0.02
+        cam.append((round(t, 2), 0.0, 0.0, 30.0, 0.0, -20.0))
+        if t >= 3.0:
+            rows.append(row(t, "21", "bus", "vehicle.fuso.mitsubishi", 60.0, 2.0, 90.0))
+            rows.append(row(t, "22", "car", "vehicle.kia.niro", 55.0, -4.0, 90.0))
+        rows.append(row(t, "23", "car", "vehicle.kia.niro", 30.0, 5.0, 90.0) if t < 6.0 else
+                    row(t, "24", "walker", "walker.pedestrian.0001", 50.0, 0.0, 0.0))
+    write_trial(tmp_path, rows, cam)
+    rep = clipcheck.check_trial(tmp_path, 1.0, 5.0, camera="main", fov=90.0, every=1)
+    pops = {p["what"].split()[1] for p in rep["problems"] if p["check"] == "jump"}
+    assert "21" in pops and "22" not in pops and "24" not in pops
+    sizes = {"vehicle.fuso.mitsubishi": {"length": 8.185}, "vehicle.kia.niro": {"length": 4.45}}
+    assert clipcheck.pop_distance({"kind": "bus", "type": "vehicle.fuso.mitsubishi"}, sizes) == pytest.approx(72.8, abs=0.1)
+    assert clipcheck.pop_distance({"kind": "car", "type": "vehicle.kia.niro"}, sizes) == clipcheck.POP_M
+    assert clipcheck.pop_distance({"kind": "walker", "type": "walker.pedestrian.0001"}, sizes) == clipcheck.POP_M
+
+
 def test_geometry_helpers():
     a = (0.0, 0.0, 0.0, 2.0, 1.0)
     assert clipcheck.box_clearance(a, (0.0, 3.0, 0.0, 2.0, 1.0)) == 1.0

@@ -65,7 +65,9 @@ BUILDING_VIEW_M = 50.0  # a vehicle inside a building blocks a clip when in view
 HEADING_JUMP = 45.0     # deg within 0.1 s
 SWERVE_MIN_SPEED = 2.0  # m/s: slower than this, turning on the spot is normal
 JUMP_MARGIN = 0.3       # m beyond speed * dt in one tick
-POP_M = 40.0            # appearing / vanishing closer than this in view
+POP_M = 40.0            # appearing / vanishing closer than this in view (a car's length; longer vehicles from
+POP_REF_LEN = 4.5       # proportionally farther, as they look as big there: a minibus spawning 61 m from the camera
+#                         in main51's twin_shibuya_scramble was plain on screen and missed; up to VIEW_M)
 VIEW_M = 80.0           # what lies farther than this is not counted as seen
 OVERLAP_SHRINK = 0.15
 BODY_WIDTH = {"vehicle.mitsubishi.fusorosa": 2.55}     # boxes with mirrors -> body width (m); others: drivers.MAX_WIDTH
@@ -244,6 +246,14 @@ def side_by_side(a, b):
     ux, uy = math.cos(math.radians(a[2])), math.sin(math.radians(a[2]))
     proj = [(px - a[0]) * ux + (py - a[1]) * uy for px, py in drivecheck.obb_corners(*b)]
     return min(proj) < a[3] and max(proj) > -a[3]
+
+
+def pop_distance(row, sizes):
+    """How close to the camera an actor appearing or vanishing shows: POP_M for a car or smaller, proportionally
+    farther for a longer vehicle (up to VIEW_M)."""
+    s = sizes.get(row["type"]) if row["kind"] not in ("walker", "participant") else None
+    length = float(s["length"]) if s and s.get("length") else POP_REF_LEN
+    return min(VIEW_M, POP_M * max(1.0, length / POP_REF_LEN))
 
 
 def in_view(cam, x, y, fov_deg, view_m=VIEW_M, margin_deg=10.0):
@@ -735,12 +745,13 @@ def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=()
         if r0["kind"] in ("participant",):
             continue
         first, last = s[0], s[-1]
+        pop_m = pop_distance(r0, sizes)
         if first[0] > lo + step and math.hypot(first[1]["x"] - _cam_xy(cam_at(first[0]), frames, first[0])[0],
-                                                first[1]["y"] - _cam_xy(cam_at(first[0]), frames, first[0])[1]) < POP_M:
-            pops.append((first[0], aid, ("appears", first[1])))
+                                                first[1]["y"] - _cam_xy(cam_at(first[0]), frames, first[0])[1]) < pop_m:
+            pops.append((first[0], aid, ("appears", first[1], pop_m)))
         if last[0] < times[-1] - step and math.hypot(last[1]["x"] - _cam_xy(cam_at(last[0]), frames, last[0])[0],
-                                                      last[1]["y"] - _cam_xy(cam_at(last[0]), frames, last[0])[1]) < POP_M:
-            pops.append((last[0], aid, ("vanishes", last[1])))
+                                                      last[1]["y"] - _cam_xy(cam_at(last[0]), frames, last[0])[1]) < pop_m:
+            pops.append((last[0], aid, ("vanishes", last[1], pop_m)))
     for t, t_e, aid, (is_part, x, y, lat, extra) in _episodes(swerves, 0.5, lambda d: 99.0 if d[3] is None else d[3]):
         r = series[aid][0][1]
         what = (f"{r['role'] or r['kind']} {aid} ({r['type']}): lateral acceleration {lat:.1f} m/s^2 at "
@@ -752,8 +763,8 @@ def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=()
     for t, t_e, aid, (x, y, d, sp, kind, typ) in _episodes(jumps, 0.3, lambda d: d[2]):
         rep.add("jump", t, t_e, f"{kind} {aid} ({typ}) moved {d:.2f} m in one tick (speed allows {sp:.2f} m)",
                 visible=visible(t, x, y))
-    for t, aid, (how, r) in pops:
-        rep.add("jump", t, t, f"{r['kind']} {aid} ({r['type']}) {how} {POP_M:.0f} m or closer to the camera",
+    for t, aid, (how, r, pop_m) in pops:
+        rep.add("jump", t, t, f"{r['kind']} {aid} ({r['type']}) {how} {pop_m:.0f} m or closer to the camera",
                 visible=visible(t, r["x"], r["y"]))
     rep.metrics["participants"] = parts
 
