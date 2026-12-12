@@ -28,3 +28,8 @@ places:
      sources: "panoramax,kartaview,commons,mapillary"}
   - {name: muenster, role: held_out, experiment: experiments/places/muenster.yaml, country: DE-NW,
      sources: "panoramax,kartaview,commons,mapillary"}
+  # newplace77 (2026-12-12): a town never used before, made end to end by the map maker (--twin): Delft's historic
+  # canal centre (Markt, Oude Delft, Wijnhaven). Tests whether the rules tuned on the four places hold elsewhere.
+  - {name: delft, role: held_out, experiment: experiments/places/delft_centre_twin.yaml, country: NL,
+     twin: experiments/places/delft_centre_twin.yaml,
+     sources: "panoramax,kartaview,commons,mapillary"}
