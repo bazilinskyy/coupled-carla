@@ -1232,3 +1232,37 @@ def test_model_counterflow_walks_in_lanes():
     # other side of the leg's middle line: the two directions mostly in different halves
     for k, ps in by_leg.items():
         assert sum(p.lane > 0 for p in ps) >= 0.75 * len(ps), k
+
+
+def test_a_walker_blocked_on_the_way_to_its_spot_waits_where_it_is():
+    # twin_shibuya 2026-12-12: a walker pushed for 31 s at a corner's dense waiting crowd towards a spot inside it
+    site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
+    units = [[{"kind": "commuter", "speed": 1.3, "run": 2.6, "react": 0.7, "leader": True}] for _ in range(4)]
+    model = S.CrossingModel([site], [units], {**S.settings({}), **TIMING}, {}, seed=1)
+    p = model.peds[0]
+    p.state, p.path, p.path_i, p.pos = "toslot", [(20.0, 20.0)], 0, (12.0, 7.0)
+    assert not model._blocked_on_the_way(p, 10.0)
+    assert not model._blocked_on_the_way(p, 12.0)                # no closer for 2 s: still on its way
+    p.pos = (13.0, 8.5)                                          # it got closer: the clock starts again
+    assert not model._blocked_on_the_way(p, 13.0)
+    assert not model._blocked_on_the_way(p, 16.5)
+    assert model._blocked_on_the_way(p, 17.5)                    # no closer for over 4 s
+    cmd = model._leader(p, 17.6, ("dont", 60.0), None, None, None)
+    assert p.state == "queue" and cmd[0] == "stand"
+
+
+def test_crossers_judge_and_hurry_by_the_crowds_real_pace():
+    site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
+    units = [[{"kind": "commuter", "speed": 1.3, "run": 2.6, "react": 0.7, "leader": True}] for _ in range(4)]
+    model = S.CrossingModel([site], [units], {**S.settings({}), **TIMING}, {}, seed=1)
+    p = model.peds[0]
+    model._choose_leg(p, 0)
+    a, b = model._leg_ends(p)
+    p.pos = a
+    L = math.hypot(b[0] - a[0], b[1] - a[1])
+    remaining = L / (1.2 * 1.3) + 1.5 + 1.0                  # time enough at a brisk pace on an empty crossing
+    assert model._can_make(p, remaining)
+    model.pace[p.site] = 0.5                                  # the crowd on the road gets on at half its pace
+    assert not model._can_make(p, remaining)
+    p.vel = ((b[0] - a[0]) / L * 0.65, (b[1] - a[1]) / L * 0.65)
+    assert model._progress(p) == pytest.approx(0.5, abs=1e-6)

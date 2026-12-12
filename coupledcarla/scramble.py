@@ -97,6 +97,7 @@ UNMARKED_DIAGONAL_W = 0.45   # ... an unpainted diagonal where the other is pain
 WRONG_SIDE_SHARE = 0.12      # walkers who start on the other half of the leg (not the keep side)
 WEIDMANN_RHO_MAX, WEIDMANN_GAMMA = 5.4, 1.913      # Weidmann (1993): jam density (1/m2), the curve's shape
 DENSITY_R_M = 1.5            # local density: walkers within this radius (a disc of 7.1 m2)
+TOSLOT_STALL_S = 4.0         # a walker no closer to its waiting spot for this long waits where it is
 PACE_N = 8                   # with this many crossers on the road, a walker judges whether it can make it ...
 PACE_MIN = 0.4               # ... at their median share of their own pace (at least this)
 LANE_AIM_M = 3.0             # a crosser aims this far ahead along its lane line ...
@@ -873,7 +874,7 @@ class Ped:
     __slots__ = ("i", "site", "unit", "lead", "off", "kind", "v0", "vmax", "react", "photo", "umbrella", "child",
                  "bike", "pos", "vel", "state", "end", "slot", "leg", "from_a", "lane", "start_at", "kerb_t",
                  "path", "path_i", "photo_until", "photo_done", "red", "red_at", "arrived_t", "face", "ran",
-                 "started_in", "hidden_tries", "queued_t", "tag", "loiter", "wait_new", "retry_t", "prog")
+                 "started_in", "hidden_tries", "queued_t", "tag", "loiter", "wait_new", "retry_t", "prog", "slot_prog")
 
     def __init__(self, i, site, unit, m):
         self.i, self.site, self.unit = i, site, unit
@@ -889,6 +890,7 @@ class Ped:
         self.photo_done, self.red, self.red_at, self.arrived_t = False, False, None, None
         self.face, self.ran, self.started_in, self.hidden_tries, self.queued_t = None, False, None, 0, None
         self.tag, self.loiter, self.wait_new, self.retry_t = "", False, False, 0.0
+        self.slot_prog = None
         self.prog = None             # (best distance to its next path point, since when, which point): _stalled
 
 
@@ -1235,6 +1237,9 @@ class CrossingModel:
 
     def _leader(self, p, t, st, grid, vehicles, hidden):
         stg, remaining = st
+        if p.state == "toslot" and self._blocked_on_the_way(p, t):
+            p.state, p.queued_t = "queue", t        # the waiting crowd stands between it and its spot: waits here
+            return ("stand", p.face)
         if p.state in ("approach", "leave", "toslot"):
             while p.path_i < len(p.path) and (math.hypot(p.path[p.path_i][0] - p.pos[0],
                                                          p.path[p.path_i][1] - p.pos[1]) < 0.8 or self._stalled(p, t)):
@@ -1280,6 +1285,19 @@ class CrossingModel:
             p.prog = (d, t, p.path_i)
             return False
         return d < STALL_NEAR_M and t - p.prog[1] > STALL_S
+
+    def _blocked_on_the_way(self, p, t):
+        """On its way to a waiting spot, no closer to it for TOSLOT_STALL_S however far it is (2026-12-12
+        twin_shibuya: a walker pushed 31 s at a corner's dense waiting crowd towards a spot inside it)."""
+        if not p.path:
+            return False
+        tx, ty = p.path[min(p.path_i, len(p.path) - 1)]
+        d = math.hypot(tx - p.pos[0], ty - p.pos[1])
+        best = p.slot_prog
+        if best is None or best[0] != (tx, ty) or d < best[1] - 0.3:
+            p.slot_prog = ((tx, ty), d, t)
+            return False
+        return t - best[2] > TOSLOT_STALL_S
 
     def _free_start(self, xy, me):
         """Whether no other walker stands within START_GAP_M of xy (a start, a re-plan: never on top of another)."""
