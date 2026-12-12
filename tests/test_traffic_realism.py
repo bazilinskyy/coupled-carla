@@ -350,6 +350,26 @@ def test_clip_check_is_quiet_on_smooth_traffic(tmp_path):
     assert rep["ok"], rep["problems"]
 
 
+def test_clip_check_sees_a_vehicle_set_up_and_dropped_but_not_a_ramp(tmp_path):
+    """2026-12-12, eindhoven_rush_hour: buses standing at the stops got physics as the filmed car came near, were set
+    0.15 m up and bounced on their suspension in view; the position check saw nothing (they did not move sideways)."""
+    rows, cam = [], []
+    for i in range(0, 300):
+        t = i * 0.02
+        cam.append((round(t, 2), 0.0, 0.0, 3.0, 0.0, -5.0))
+        z = 1.0 if t < 3.0 else 1.0 + max(0.0, 0.15 - 0.5 * (t - 3.0))          # lifted at 3 s, settles
+        r = row(t, "31", "bus", "vehicle.mitsubishi.fusorosa", 30.0, 2.0, 90.0)
+        r[8] = z
+        rows.append(r)
+        r = row(t, "32", "car", "vehicle.kia.niro", 10.0 + 10.0 * t, -3.0, 0.0, 10.0, 0.0)  # up a 12 % ramp at 36 km/h
+        r[8] = 1.0 + 0.12 * 10.0 * t
+        rows.append(r)
+    write_trial(tmp_path, rows, cam)
+    rep = clipcheck.check_trial(tmp_path, 1.0, 5.0, camera="main", fov=90.0, every=1)
+    jumps = [p for p in rep["problems"] if p["check"] == "jump"]
+    assert [p["what"].split()[1] for p in jumps] == ["31"] and jumps[0]["blocking"] and "rose 0.15 m" in jumps[0]["what"]
+
+
 def test_clip_check_sees_a_bus_appear_farther_than_a_car(tmp_path):
     """A vehicle appearing in view counts out to POP_M for a car and proportionally farther for a longer one: a
     minibus spawned 61 m from an orbiting camera above the scramble (main51) was plain on screen and missed."""
@@ -466,6 +486,14 @@ def test_glide_slides_onto_the_target():
         pose, arrived = animate.glide(pose, (1.2, 0.0, 0.0, 30.0))
         n += 1
     assert arrived and n >= 6 and pose == (1.2, 0.0, 0.0, 30.0)
+    # a body that settled 6 cm above its pose with physics comes down over ticks, not in one (it showed as a bounce)
+    pose, zs = (0.0, 0.0, 0.06, 0.0), []
+    for _ in range(20):
+        pose, arrived = animate.glide(pose, (0.0, 0.0, 0.0, 0.0))
+        zs.append(pose[2])
+    assert arrived and max(a - b for a, b in zip([0.06] + zs, zs)) <= animate.GLIDE_DZ_M + 1e-9
+    pose, _ = animate.glide((0.0, 0.0, 1.0, 0.0), (0.0, 0.0, 0.0, 0.0))      # a metre off: back fast, as before
+    assert pose[2] == pytest.approx(1.0 - animate.GLIDE_M)
 
 
 def test_placed_only_drops_footprints_without_a_building_mesh(tmp_path):

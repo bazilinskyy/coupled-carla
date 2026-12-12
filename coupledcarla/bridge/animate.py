@@ -27,6 +27,9 @@ UNSTABLE_TICKS = 150
 UNSTABLE_PAUSE_TICKS = 500    # ... for this many ticks (10 s at 50 Hz)
 STILL_MPS = 0.05             # a followed vehicle slower than this ...
 STILL_TICKS = 25             # ... for this many ticks stands placed, with physics off (no crowd pushes it)
+FIRST_LIFT_M = 0.15           # a vehicle getting physics where CARLA has not shown it on its pose: set this high ...
+SETTLE_LIFT_M = 0.02          # ... one placed on its pose until now (on the road already): this high (no visible drop)
+SHOWN_TICKS = 3               # placed within this many ticks: on its pose
 FLIP_DEG = 60.0               # a SUMO heading that jumps more than this in one tick is a flip, not a turn
 
 
@@ -809,15 +812,20 @@ def standing_lane_yaw(yaw, lane, tangent, chord=None):
 
 GLIDE_M = 0.2       # a vehicle off its pose slides back at most this far per tick (10 m/s at 50 Hz) ...
 GLIDE_DEG = 4.0     # ... and turns at most this much per tick
+GLIDE_DZ_FAR_M = 0.3   # (more than this off in height: step_m a tick, as before)
+GLIDE_DZ_M = 0.01   # ... and rises or sinks at most this much per tick (0.5 m/s): a car that settled on its wheels with
+#                     physics stood 5-7 cm off SUMO's height and dropped onto it in one tick, in view (twin_tue_campus)
 
 
-def glide(shown, target, step_m=GLIDE_M, step_deg=GLIDE_DEG):
-    """One tick of sliding a shown pose (x, y, z, yaw) onto a target pose: (new pose, arrived)."""
+def glide(shown, target, step_m=GLIDE_M, step_deg=GLIDE_DEG, step_dz=GLIDE_DZ_M):
+    """One tick of sliding a shown pose (x, y, z, yaw) onto a target pose: (new pose, arrived). The height moves at
+    most step_dz a tick (a vertical snap shows as a bounce), the ground position at most step_m."""
     dx, dy, dz = target[0] - shown[0], target[1] - shown[1], target[2] - shown[2]
-    d = math.sqrt(dx * dx + dy * dy + dz * dz)
+    d = math.hypot(dx, dy)
     dyaw = wrap_deg(target[3] - shown[3])
-    if d <= step_m and abs(dyaw) <= step_deg:
+    if d <= step_m and abs(dyaw) <= step_deg and abs(dz) <= step_dz:
         return tuple(target), True
     k = min(1.0, step_m / d) if d > 0 else 1.0
     yaw = shown[3] + max(-step_deg, min(step_deg, dyaw))
-    return (shown[0] + dx * k, shown[1] + dy * k, shown[2] + dz * k, yaw), False
+    vz = step_dz if abs(dz) <= GLIDE_DZ_FAR_M else step_m       # far off in height (knocked up, another level):
+    return (shown[0] + dx * k, shown[1] + dy * k, shown[2] + max(-vz, min(vz, dz)), yaw), False    # back as before
