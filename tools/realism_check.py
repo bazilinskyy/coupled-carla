@@ -706,9 +706,12 @@ def view_metrics(v, real, wide_rgb, wide_lab, wide_hfov, gt_wide=None, yaw_range
     real: ("photo", rgb, labels) for a pinhole photo (the render is cut at offsets from its wider frame), or
     ("pano", pano_rgb, pano_labels, src_yaw) for a panorama (the photo is cut at offsets, the render stays)."""
     w, h, hfov = v["width"], v["height"], v["hfov"]
+    # a photo of the same spot that looks off the render's heading (a held-out photo, coupledcarla.heldout): the
+    # render is cut, and its alignment searched, around that turn
+    off = float(v.get("yaw_offset") or 0.0) if real[0] != "pano" else 0.0
     wg = R.groups_of(wide_lab)
-    nominal_g = R.reproject(wg, "pinhole", w, h, hfov, src_hfov=wide_hfov, nearest=True, fill=R.IGNORE)
-    nominal_rgb = R.reproject(wide_rgb, "pinhole", w, h, hfov, src_hfov=wide_hfov)
+    nominal_g = R.reproject(wg, "pinhole", w, h, hfov, yaw=off, src_hfov=wide_hfov, nearest=True, fill=R.IGNORE)
+    nominal_rgb = R.reproject(wide_rgb, "pinhole", w, h, hfov, yaw=off, src_hfov=wide_hfov)
     if real[0] == "pano":
         _, pano_rgb, pano_lab, src_yaw = real
         pg = R.groups_of(pano_lab)
@@ -731,7 +734,7 @@ def view_metrics(v, real, wide_rgb, wide_lab, wide_hfov, gt_wide=None, yaw_range
             real_rgb = np.asarray(Image.fromarray(real_rgb).resize((w, h), Image.BILINEAR))
         m = {f"nom_{k}": val for k, val in R.compare_labels(rg, nominal_g, hfov).items()}
         if fixed is None:
-            err, perr, ren_g, am = R.align(rg, wg, hfov, w, h, wide_hfov, yaw_range, pitch_range)
+            err, perr, ren_g, am = R.align(rg, wg, hfov, w, h, wide_hfov, yaw_range, pitch_range, center=(off, 0.0))
         else:
             err, perr, ren_g, am = R.align(rg, wg, hfov, w, h, wide_hfov, 0.0, 0.0, center=fixed)
         ren_rgb = R.reproject(wide_rgb, "pinhole", w, h, hfov, yaw=err, pitch=perr, src_hfov=wide_hfov)

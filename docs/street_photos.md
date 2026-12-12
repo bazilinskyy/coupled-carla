@@ -172,6 +172,21 @@ The four largest are kept per spot, largest first. They describe the view, not t
 front of a building reads as "missing trees"; it can also come from the photo's position (the GPS is off by 2-5 m).
 Use them to find the spots worth a look, then look at the spot image.
 
+## Held-out photos and a second measure (round 77)
+
+The spot score above is what the realism pilot's rounds were tuned on, with one photo per view. Two checks guard
+against tuning to that photo or to the score's models rather than to the street (`tools/realism_score.py`; README,
+"Held-out photos and a second measure"):
+
+- **Held-out photos** (`coupledcarla/heldout.py`, `realism_score.py freeze-heldout`, `score-heldout`): up to three more
+  photos per rendered view, within 8 m, from other rides and days, never in a frozen set; scored against the same
+  renders with the same compare (a framed photo that looks off the render's heading carries `yaw_offset`, and the
+  alignment is searched around it).
+- **SigLIP 2 embeddings** (`coupledcarla/embedscore.py`, `realism_score.py embed`): photo-render cosine at the stated
+  pose, on a scale per place from a random render of the place (0) to a second photo of the same spot (1), and KID
+  between the place's renders and photos. It shares no model with the spot score (SegFormer, DINOv2) or the object
+  score (OWLv2).
+
 ## Vision-model critique (optional)
 
 `realism_check.py critique --out <run>` shows a vision-language model each spot's photo and its aligned render. The

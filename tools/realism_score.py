@@ -52,6 +52,17 @@ were counted:
 
     python tools/realism_score.py objects r1 [--places a,b]      # GPU (about 2 GB), or slowly on the CPU
 
+Held-out photos and a second measure (round 77). `freeze-heldout` gives each rendered view up to three more photos of
+the same spot from other rides (coupledcarla/heldout.py; frozen/<place>/heldout/ and heldout_street/), which no tuning
+step uses; `score-heldout ROUND [--align-from A]` scores a round's renders against them and `compare A B --set heldout`
+reports the A/B. `embed ROUND [--set ...]` is a measure on another model family (SigLIP 2, coupledcarla/embedscore.py:
+photo-render cosine on a floor..ceiling scale, KID against the photos); compare adds its change when both rounds have it:
+
+    python tools/realism_score.py freeze-heldout --base r76b          # once
+    python tools/realism_score.py score-heldout r1 --align-from r0     # each round, after score
+    python tools/realism_score.py embed r1 [--set heldout]             # CPU is fine
+    python tools/realism_score.py compare r0 r1 --set heldout
+
 Broken renders (coupledcarla/renderdefects.py: the camera under or inside a mesh, a black ground under a lit sky,
 one flat colour, a label image that is a picture) are listed by `score` (and by `defects ROUND`) in
 <round>/<place>/defects.csv; pick pages leave them out:
@@ -1102,11 +1113,23 @@ def _boot(d, n=4000, seed=0):
     return sum(d) / len(d), means[int(0.025 * n)], means[int(0.975 * n) - 1]
 
 
-def compare_rounds(a_rows, b_rows, listed=None, scale=None, same_scene=False):
+def _cluster_means(ids, d, clusters):
+    """Per-view changes d (in ids' order) averaged per cluster (clusters: id -> key, e.g. the held-out photos of
+    one rendered view), so the bootstrap draws rendered views, not photos; no clusters: d unchanged."""
+    if not clusters:
+        return d
+    g = {}
+    for i, x in zip(ids, d):
+        g.setdefault(clusters.get(i, i), []).append(x)
+    return [sum(v) / len(v) for _, v in sorted(g.items())]
+
+
+def compare_rounds(a_rows, b_rows, listed=None, scale=None, same_scene=False, clusters=None):
     """A/B on the views both rounds share, minus the reference photos that are not street views. scale: the place's
     real-vs-real spread of spot_score (neighbour - random), to give the change in index points too. same_scene: also
     minus the views whose photo and render show different scenes in round A (posefit.mismatched: the pick page's
-    rule; a change of the twin cannot show there)."""
+    rule; a change of the twin cannot show there). clusters: id -> rendered view (held-out photos: several photos
+    of one render count as one view in the interval; n is then the number of rendered views)."""
     import realism_check as RC
     from coupledcarla.posefit import mismatched
     ids = sorted(set(a_rows) & set(b_rows))
@@ -1126,9 +1149,11 @@ def compare_rounds(a_rows, b_rows, listed=None, scale=None, same_scene=False):
         return None not in (ha, hb, pa, pb) and abs(ha - hb) < SAME_ALIGN_DEG and abs(pa - pb) < SAME_ALIGN_DEG
 
     def block(sel):
-        d = [_f(b_rows[i]["spot_score"]) - _f(a_rows[i]["spot_score"]) for i in sel]
+        d = _cluster_means(sel, [_f(b_rows[i]["spot_score"]) - _f(a_rows[i]["spot_score"]) for i in sel], clusters)
         m, lo, hi = _boot(d)
-        res = {"n": len(sel), "mean": m, "ci95": [lo, hi]}
+        res = {"n": len(d), "mean": m, "ci95": [lo, hi]}
+        if clusters:
+            res["photos"] = len(sel)
         if scale and m is not None:
             res["index_points"] = {"mean": m / scale, "ci95": [lo / scale, hi / scale]}
         return res
@@ -1145,9 +1170,10 @@ def compare_rounds(a_rows, b_rows, listed=None, scale=None, same_scene=False):
     crowded = [i for i in pids if (_f(b_rows[i].get("pair_masked")) or 0.0) > PAIR_MAX_MASKED]
     pids = [i for i in pids if i not in crowded]
     if pids:        # B scored with --pair-with A: both rounds over the pixels where neither shows people
-        d = [_f(b_rows[i]["pair_spot_score"]) - _f(b_rows[i]["pair_a_spot_score"]) for i in pids]
+        d = _cluster_means(pids, [_f(b_rows[i]["pair_spot_score"]) - _f(b_rows[i]["pair_a_spot_score"]) for i in pids],
+                           clusters)
         m, lo, hi = _boot(d)
-        paired = {"n": len(pids), "mean": m, "ci95": [lo, hi], "components": {}, "crowded": crowded}
+        paired = {"n": len(d), "mean": m, "ci95": [lo, hi], "components": {}, "crowded": crowded}
         if scale and m is not None:
             paired["index_points"] = {"mean": m / scale, "ci95": [lo / scale, hi / scale]}
         for k in PAIRED_PARTS:
@@ -1159,6 +1185,18 @@ def compare_rounds(a_rows, b_rows, listed=None, scale=None, same_scene=False):
             "biggest_drops": [[i, round(_f(b_rows[i]["spot_score"]) - _f(a_rows[i]["spot_score"]), 4)] for i in moved[:5]],
             "biggest_gains": [[i, round(_f(b_rows[i]["spot_score"]) - _f(a_rows[i]["spot_score"]), 4)]
                               for i in moved[::-1][:5]]}
+
+
+def held_clusters(d):
+    """id -> rendered view of a held-out set's folder (views.csv for_view), or None for any other set."""
+    f = Path(d) / "views.csv"
+    if not f.exists():
+        return None
+    with f.open(newline="") as fh:
+        rows = list(csv.DictReader(fh))
+    if not rows or "for_view" not in rows[0]:
+        return None
+    return {r["id"]: r["for_view"] for r in rows}
 
 
 def _scale(out):
@@ -1374,11 +1412,14 @@ def cmd_compare(args):
                   f"{RC.L.rule_text(lb)}: the views lens.compare_view changes are not comparable (score {args.b} "
                   f"--align-from {args.a}, or both with the same --lens)", flush=True)
         r = compare_rounds(a, b, listed, _scale(_set_dir(args, args.b, p["name"])),
-                           getattr(args, "same_scene", False))
+                           getattr(args, "same_scene", False), held_clusters(_set_dir(args, args.b, p["name"])))
         res[p["name"]] = r
         obj = compare_objects(args, p["name"], listed)      # both rounds counted (realism_score.py objects)
         if obj is not None:
             r["objects"] = obj
+        emb = compare_embed(args, p["name"])        # both rounds embedded (realism_score.py embed)
+        if emb is not None:
+            r["embed"] = emb
         v, s = r["views"], r["same_alignment"]
 
         def ci(x):
@@ -1400,6 +1441,18 @@ def cmd_compare(args):
               "index points > 0: B closer to the photos (per view: over random photo pairs of the place; density: "
               "over renders with none of the objects)\n")
         print(objects_table(objs))
+    embs = {k: v["embed"] for k, v in res.items() if v.get("embed")}
+    if embs:
+        print(f"\n{args.a} -> {args.b}: second measure (coupledcarla/embedscore.py, SigLIP 2, stated pose): change of the "
+              "photo-render cosine and of KID against the photos on the same views [95 % bootstrap]; cosine up and "
+              "KID down: B nearer the photos\n")
+        print("| place | views | cosine change | index points | KID change |")
+        print("|---|---|---|---|---|")
+        for k, e in embs.items():
+            ip = e.get("index_points")
+            print(f"| {k} | {e['n']} | {e['cos']['mean']:+.4f} [{e['cos']['ci95'][0]:+.4f}, {e['cos']['ci95'][1]:+.4f}] | "
+                  + (f"{ip['mean']:+.3f}" if ip else "") + f" | {e['kid']['change']:+.4f} [{e['kid']['ci95'][0]:+.4f}, "
+                  f"{e['kid']['ci95'][1]:+.4f}] |")
     dest = Path(args.out) if args.out else _round_dir(args, args.b, "") / (
         f"compare_{args.a}" + (f"_{st}" if st else "") + ".json")
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -1507,6 +1560,299 @@ def cmd_defects(args):
             _defects_place(out, p["name"])
 
 
+# ---------------------------------------------------------------- held-out photos and the second measure (round 77)
+
+HELD_SETS = {"heldout": "", "heldout_street": "street"}     # held-out set -> the set whose views it serves
+
+
+def heldout_records(p, mdir):
+    """Every photo record of a place's map the caches have: realism.fetch's per source (Mapillary thinned to one per
+    8 m of a sequence) plus Mapillary's image search unthinned (its 30-day cache; the token only when it expired)."""
+    from coupledcarla import streetphotos as SP
+    bbox = json.loads((mdir / "meta.json").read_text())["bbox"]
+    srcs = p.get("sources", "panoramax,kartaview,commons").split(",")
+    recs = R.fetch(mdir, bbox, sources=srcs)
+    if "mapillary" in srcs:
+        try:
+            recs += SP.Mapillary(mdir / "real" / "streetphotos").images(bbox, spacing_m=0.0)
+        except Exception as err:  # noqa: BLE001 - no token or offline: the thinned records only
+            print(f"{p['name']}: Mapillary search not read ({err}); thinned records only", flush=True)
+    seen, out = set(), []
+    for r in recs:
+        k = (r["source"], str(r["src_id"]))
+        if r and k not in seen:
+            seen.add(k)
+            out.append(r)
+    return out
+
+
+def cmd_freeze_heldout(args):
+    """frozen/<place>/heldout[_street]/: one more photo per rendered view from another ride (coupledcarla.heldout),
+    with its own photo folder. Drawn once; --again draws it anew (changes the held-out evaluation)."""
+    import realism_check as RC
+    from coupledcarla import heldout as H
+    cfg = load(args.pilot)
+    root = Path(args.root)
+    used, seqs = H.used_ids(root / "frozen")
+    for p in places(cfg, args.places):
+        fz = root / "frozen" / p["name"]
+        base = _round_dir(args, args.base, p["name"]) if args.base else fz
+        if not (base / "views.csv").exists():
+            continue
+        run = json.loads((fz / "run.json").read_text()) if (fz / "run.json").exists() else {}
+        mdir = Path(run["map"]) if run.get("map") and Path(run["map"]).exists() else _map(p)[1]     # its photo caches
+        recs = None
+        for name, sub in HELD_SETS.items():
+            if sub not in args.sets.split(",") and not (sub == "" and "photo" in args.sets.split(",")):
+                continue
+            out = fz / name
+            src = base / sub if sub else base
+            if not (src / "views.csv").exists():
+                continue
+            if (out / "views.csv").exists() and not args.again:
+                print(f"{p['name']} {name}: frozen already ({out / 'views.csv'}); --again to draw it anew", flush=True)
+                continue
+            recs = recs if recs is not None else heldout_records(p, mdir)
+            views = R.read_views(src / "views.csv")
+            wide = {}
+            if (src / "renders.csv").exists():
+                with (src / "renders.csv").open(newline="") as f:
+                    wide = {r["id"]: float(r["wide_hfov"]) for r in csv.DictReader(f) if r.get("wide_hfov")}
+            cands = H.candidates(views, recs, wide or None, used, seqs if args.strict_sequences else (), args.max_m,
+                                 args.max_dhead,
+                                 lens_rule=RC.L.rule(RC.DEFAULT_LENS))
+            held = H.pick(cands, args.per_view)
+            for v in held:      # own photos: no other set's tools fetch or label them
+                used.add(str(v["src_id"]))
+            out.mkdir(parents=True, exist_ok=True)
+            (out / "run.json").write_text(json.dumps({"photos": str(out.resolve()), "map": str(mdir.resolve())},
+                                                     indent=1))
+            H.write_views(out / "views.csv", held)
+            for v in held:      # a panorama the map's cache has already: copied, not fetched again
+                if v["projection"] == "equirect":
+                    a = mdir / "real" / "streetphotos" / "panos" / f"{v['src_id']}.jpg"
+                    b = out / "panos" / f"{v['src_id']}.jpg"
+                    if a.exists() and not b.exists():
+                        b.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy(a, b)
+            RC.fetch_images(held, out, 4, False)
+            ok = [v for v in held if (out / "real" / f"{v['id']}.jpg").exists()]
+            if len(ok) < len(held):
+                print(f"{p['name']} {name}: {len(held) - len(ok)} photos not fetched: left out", flush=True)
+                H.write_views(out / "views.csv", ok)
+            RC.write_attribution(ok, out / "ATTRIBUTION.csv")
+            dist = sorted(v["dist_m"] for v in ok)
+            sel = {"base": args.base or "frozen", "views": len(views), "with_candidate": len(cands), "held": len(ok),
+                   "max_m": args.max_m, "max_dhead": args.max_dhead, "per_view": args.per_view,
+                   "median_dist_m": dist[len(dist) // 2] if dist else None,
+                   "sources": {s: sum(1 for v in ok if v["source"] == s) for s in sorted({v["source"] for v in ok})},
+                   "panoramas": sum(1 for v in ok if v["projection"] == "equirect")}
+            (out / "selection.json").write_text(json.dumps(sel, indent=1))
+            print(f"{p['name']} {name}: {len(ok)} held-out photos for {len(views)} views ({json.dumps(sel)})",
+                  flush=True)
+
+
+def cmd_score_heldout(args):
+    """Scores a round on the held-out photos: rounds/<round>/<place>/heldout[_street]/ links the round's renders
+    of each photo's view, then realism_check compare (with --align-from: A's held-out alignment and the paired
+    columns, as score does). compare A B --set heldout then gives the A/B."""
+    import realism_check as RC
+    from coupledcarla import heldout as H
+    cfg = load(args.pilot)
+    for p in places(cfg, args.places):
+        fz = Path(args.root) / "frozen" / p["name"]
+        for name, sub in HELD_SETS.items():
+            held = fz / name
+            place_dir = _round_dir(args, args.round, p["name"])
+            place_dir = place_dir / sub if sub else place_dir
+            if not (held / "views.csv").exists() or not (place_dir / "renders.csv").exists():
+                continue
+            out = _round_dir(args, args.round, p["name"]) / name
+            n = H.link_round(held, place_dir, out)
+            if not n:
+                continue
+            cmd = CHECK + ["compare", "--out", str(out), "--exclude", str(EXCLUDE), "--lens", RC.DEFAULT_LENS]
+            if args.align_from:
+                al = _round_dir(args, args.align_from, p["name"]) / name / "compare.csv"
+                if al.exists():
+                    cmd += ["--align-from", str(al)]
+                    if args.pair:
+                        cmd += ["--pair-with", str(al.parent)]
+                else:
+                    print(f"{p['name']} {name}: no {al}: alignment searched as usual", flush=True)
+            if not args.perceptual:
+                cmd.append("--no-perceptual")
+            if args.device:
+                cmd += ["--device", args.device]
+            print(f"== {p['name']} {name}: {n} held-out photos", flush=True)
+            subprocess.run(cmd, check=False)
+
+
+def embed_pair(v, photo_out, wide_path, wide_hfov, lens_rule):
+    """embedscore's images of a view: the photo as compared (lens rule, a panorama cut at the view's heading) and
+    the render cut at the view's stated pose (yaw_offset for a held-out photo), no alignment. Either may be None."""
+    import realism_check as RC
+    from PIL import Image
+    cv = RC.L.compare_view(v, lens_rule)
+    w, h, hfov = int(cv["width"]), int(cv["height"]), float(cv["hfov"])
+    photo = render = None
+    if v.get("source") not in ("twin", "aerial") and photo_out is not None:
+        try:
+            if v["projection"] == "equirect":
+                pano = RC._load(RC.pano_image(v, photo_out))
+                photo = R.reproject(pano, "equirect", w, h, hfov, pitch=float(v.get("pitch") or 0.0),
+                                    src_yaw=float(v["src_heading"]) - float(v["heading"]))
+            elif "photo_width" in cv:
+                photo = RC.L.rectify(RC._load(RC.real_image(RC.photo_view(cv), photo_out)), cv)
+            else:
+                photo = RC._load(RC.real_image(v, photo_out))
+            if photo.shape[:2] != (h, w):
+                photo = np.asarray(Image.fromarray(photo).resize((w, h), Image.BILINEAR))
+        except Exception as err:  # noqa: BLE001
+            print(f"{v['id']}: no photo ({err})", flush=True)
+    if wide_path is not None and Path(wide_path).exists():
+        off = float(v.get("yaw_offset") or 0.0) if v["projection"] != "equirect" else 0.0
+        render = R.reproject(RC._load(wide_path), "pinhole", w, h, hfov, yaw=off, src_hfov=float(wide_hfov))
+    return photo, render
+
+
+def _slug_model(m):
+    return m.split("/")[-1].replace(".", "_")
+
+
+def _embed_photos(emb, views, photo_out, path, lens_rule, model):
+    """{id: embedding} of a set's photos, cached in path (new views added)."""
+    from coupledcarla import embedscore as E
+    have = E.load(path, model)
+    todo = [v for v in views if v["id"] not in have and v.get("source") not in ("twin", "aerial")]
+    if todo:
+        ids, imgs = [], []
+        for v in todo:
+            ph, _ = embed_pair(v, photo_out, None, None, lens_rule)
+            if ph is not None:
+                ids.append(v["id"])
+                imgs.append(ph)
+        if imgs:
+            e = emb()(imgs)
+            have.update(dict(zip(ids, e)))
+            E.save(path, list(have), np.stack(list(have.values())), model)
+    return have
+
+
+def cmd_embed(args):
+    """The second measure (coupledcarla/embedscore.py) of a round: SigLIP 2 embeddings of each view's photo and
+    render at the stated pose; embed.csv (per view: cosine, floor) and embed_summary.json (index on the place's
+    floor..ceiling scale, KID and its reference points) in the round's place folder (or --set's)."""
+    from coupledcarla import embedscore as E
+    from coupledcarla import heldout as H
+    import realism_check as RC
+    cfg = load(args.pilot)
+    rule = RC.L.rule(RC.DEFAULT_LENS)
+    slug = _slug_model(args.model)
+    box = {}
+
+    def emb():
+        if "e" not in box:
+            box["e"] = E.Embedder(args.model, args.device)
+        return box["e"]
+    st = args.set or ""
+    held_name = "heldout" if st in ("", "heldout") else ("heldout_street" if st in ("street", "heldout_street") else None)
+    # every place's photos of the set (the KID floor uses the other places')
+    photos_all = {}
+    for p in cfg["places"]:
+        fz = Path(args.root) / "frozen" / p["name"]
+        fset = fz / st if st else fz
+        if (fset / "views.csv").exists():
+            vs = H.read_views(fset / "views.csv") if st.startswith("heldout") else R.read_views(fset / "views.csv")
+            photos_all[p["name"]] = _embed_photos(emb, vs, fset, fset / f"embed_photos_{slug}.npz", rule, args.model)
+    held_all = {}
+    for p in cfg["places"]:
+        hd = Path(args.root) / "frozen" / p["name"] / held_name if held_name else None
+        if hd is not None and (hd / "views.csv").exists():
+            hv = H.read_views(hd / "views.csv")
+            e = _embed_photos(emb, hv, hd, hd / f"embed_photos_{slug}.npz", rule, args.model)
+            held_all[p["name"]] = {v["for_view"]: e[v["id"]] for v in hv if v["id"] in e}
+    pooled = []
+    for name, ph in photos_all.items():
+        hs = held_all.get(name, {})
+        if st.startswith("heldout"):        # the held-out set's own photos: their ceiling is the frozen photos'
+            continue
+        pooled += [float(np.dot(ph[i], hs[i])) for i in set(ph) & set(hs)]
+    pooled_ceiling = float(np.mean(pooled)) if len(pooled) >= E.MIN_CEILING else None
+    for p in places(cfg, args.places):
+        d = _set_dir(args, args.round, p["name"])
+        if not (d / "renders.csv").exists() or p["name"] not in photos_all:
+            continue
+        fz = Path(args.root) / "frozen" / p["name"]
+        fset = fz / st if st else fz
+        vs = H.read_views(d / "views.csv") if st.startswith("heldout") else R.read_views(d / "views.csv")
+        with (d / "renders.csv").open(newline="") as f:
+            rr = {r["id"]: r for r in csv.DictReader(f)}
+        rpath = d / f"embed_renders_{slug}.npz"
+        rem = E.load(rpath, args.model) if not args.again else {}
+        todo = [v for v in vs if v["id"] in rr and v["id"] not in rem]
+        ids, imgs = [], []
+        for v in todo:
+            _, ren = embed_pair(v, None, d / "renders" / f"{v['id']}.png", rr[v["id"]]["wide_hfov"], rule)
+            if ren is not None:
+                ids.append(v["id"])
+                imgs.append(ren)
+        if imgs:
+            rem.update(dict(zip(ids, emb()(imgs))))
+            E.save(rpath, list(rem), np.stack(list(rem.values())), args.model)
+        ph = photos_all[p["name"]]
+        if st.startswith("heldout"):        # ceiling of a held-out photo: its view's frozen photo
+            base = Path(args.root) / "frozen" / p["name"] / HELD_SETS[st]
+            fe = _embed_photos(emb, R.read_views(base / "views.csv"), base,
+                               base / f"embed_photos_{slug}.npz", rule, args.model)
+            held = {v["id"]: fe[v["for_view"]] for v in vs if v["for_view"] in fe}
+        else:
+            held = held_all.get(p["name"], {})
+        others = [e for n, x in photos_all.items() if n != p["name"] for e in x.values()]
+        s = E.summary(ph, rem, held, others, pooled_ceiling)
+        s.update(model=args.model, set=st or "photo", round=args.round, place=p["name"])
+        cos, flo = E.cosines(ph, rem), E.floor_cosines(ph, rem)
+        with (d / "embed.csv").open("w", newline="") as f:
+            wr = csv.writer(f)
+            wr.writerow(["id", "cos", "floor", "ceiling"])
+            for i in sorted(cos):
+                wr.writerow([i, round(cos[i], 5), round(flo.get(i, float("nan")), 5),
+                             round(float(np.dot(ph[i], held[i])), 5) if i in held else ""])
+        E.write_json(d / "embed_summary.json", s)
+        print(f"{args.round} {p['name']} {st or 'photo'}: cos {s['cos_mean']:.4f} (floor {s['floor']:.4f}, ceiling "
+              f"{s['ceiling'] if s['ceiling'] is None else round(s['ceiling'], 4)} [{s['ceiling_from']}, "
+              f"{s['ceiling_n']} own]) index {s['index'] if s['index'] is None else round(s['index'], 3)}; KID "
+              f"{s.get('kid', float('nan')):.4f} (photos vs held-out {s.get('kid_ceiling', float('nan')):.4f}, vs "
+              f"other places {s.get('kid_floor', float('nan')):.4f})", flush=True)
+
+
+def compare_embed(args, place):
+    """The second measure's A/B on one place: mean change of the photo-render cosine on the same views and the
+    change of KID against the photos, with 95 % bootstrap intervals; None unless both rounds were embedded."""
+    from coupledcarla import embedscore as E
+    slug = _slug_model(getattr(args, "embed_model", E.MODEL))
+    da, db = _set_dir(args, args.a, place), _set_dir(args, args.b, place)
+    fz = Path(args.root) / "frozen" / place
+    st = getattr(args, "set", None) or ""
+    fset = fz / st if st else fz
+    ea, eb = E.load(da / f"embed_renders_{slug}.npz"), E.load(db / f"embed_renders_{slug}.npz")
+    ph = E.load(fset / f"embed_photos_{slug}.npz")
+    ids = sorted(set(ea) & set(eb) & set(ph))
+    if len(ids) < 4:
+        return None
+    d = _cluster_means(ids, [float(np.dot(ph[i], eb[i]) - np.dot(ph[i], ea[i])) for i in ids], held_clusters(db))
+    m, lo, hi = _boot(d)
+    k, klo, khi = E.kid_change([ea[i] for i in ids], [eb[i] for i in ids], [ph[i] for i in ids])
+    out = {"n": len(ids), "cos": {"mean": m, "ci95": [lo, hi]}, "kid": {"change": k, "ci95": [klo, khi]}}
+    sb = db / "embed_summary.json"
+    if sb.exists():
+        s = json.loads(sb.read_text())
+        if s.get("ceiling") is not None and s.get("floor") is not None and s["ceiling"] > s["floor"]:
+            span = s["ceiling"] - s["floor"]
+            out["index_points"] = {"mean": m / span, "ci95": [lo / span, hi / span]}
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--pilot", default=str(PILOT))
@@ -1593,6 +1939,34 @@ def main():
                                                "street views")
     p.add_argument("--same-scene", action="store_true",
                    help="only views whose photo and render show the same scene in round A (posefit.mismatched)")
+    p = sub.add_parser("freeze-heldout", help="held-out photos: one more photo per rendered view from another ride, "
+                                              "never used by a tuning round (coupledcarla/heldout.py)")
+    p.add_argument("--places", default=None)
+    p.add_argument("--base", default=None, help="the round whose views (positions) and renders (wide hfov) the set "
+                                                "serves (default: the frozen views)")
+    p.add_argument("--sets", default="photo,street", help="photo (the street views) and/or street (the street-level set)")
+    p.add_argument("--max-m", type=float, default=8.0)
+    p.add_argument("--max-dhead", type=float, default=20.0)
+    p.add_argument("--per-view", type=int, default=3)
+    p.add_argument("--strict-sequences", action="store_true",
+                   help="also leave out every photo of a ride that has a photo in any frozen set")
+    p.add_argument("--again", action="store_true", help="draw the set anew (changes the held-out evaluation!)")
+    p = sub.add_parser("score-heldout", help="a round on the held-out photos: rounds/<round>/<place>/heldout[_street]/")
+    p.add_argument("round")
+    p.add_argument("--places", default=None)
+    p.add_argument("--align-from", default=None, help="an A round scored on the held-out photos: its alignment, and "
+                                                      "the paired columns")
+    p.add_argument("--no-pair", dest="pair", action="store_false")
+    p.add_argument("--no-perceptual", dest="perceptual", action="store_false")
+    p.add_argument("--device", default=None)
+    p = sub.add_parser("embed", help="the second measure: SigLIP 2 photo-render similarity and KID per place "
+                                     "(coupledcarla/embedscore.py)")
+    p.add_argument("round")
+    p.add_argument("--places", default=None)
+    p.add_argument("--set", default=None, help="street, heldout or heldout_street instead of the street views")
+    p.add_argument("--model", default="google/siglip2-base-patch16-256")
+    p.add_argument("--device", default=None)
+    p.add_argument("--again", action="store_true", help="embed the renders again")
     p = sub.add_parser("defects", help="broken renders (camera under or inside a mesh, black ground, a grey label "
                                        "image): <round>/<place>/defects.csv (coupledcarla/renderdefects.py)")
     p.add_argument("round")
@@ -1625,7 +1999,8 @@ def main():
     args.extra = getattr(args, "render_args", "").split()
     {"freeze": cmd_freeze, "freeze-top": cmd_freeze_top, "freeze-street": cmd_freeze_street, "render": cmd_render,
      "score": cmd_score, "random-pairs": cmd_random_pairs, "compare": cmd_compare, "table": cmd_table,
-     "objects": cmd_objects, "defects": cmd_defects, "lens": cmd_lens}[args.cmd](args)
+     "objects": cmd_objects, "defects": cmd_defects, "lens": cmd_lens, "freeze-heldout": cmd_freeze_heldout,
+     "score-heldout": cmd_score_heldout, "embed": cmd_embed}[args.cmd](args)
 
 
 if __name__ == "__main__":
