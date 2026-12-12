@@ -296,7 +296,8 @@ def off_water(views, mdir, log=None):
     """The views without those whose camera stands over the map's water off its lanes (streetset.Scene.where
     "water"): a photo taken on a quay whose GPS fell a few metres into the canal is rendered from the canal bed,
     looking at the quay wall from below (Delft, round r77x: 6 of 80 frozen views and 5 of 50 street views, spot
-    score 0.20 and 0.19 against 0.34 and 0.38 for the rest). A map without water, or without geo.net.xml for the photos' positions, keeps every view."""
+    score 0.20 and 0.19 against 0.34 and 0.38 for the rest). A map without water, or without geo.net.xml for the
+    photos' positions, keeps every view."""
     from coupledcarla import streetset as S
     log = log or (lambda m: print(m, flush=True))
     mdir = Path(mdir)
