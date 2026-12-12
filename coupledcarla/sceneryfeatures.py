@@ -71,7 +71,9 @@ def _tree_infer(data, sources):
     to get wrong are up to date."""
     rec = data.get("tree_climate")
     if rec is not None:
-        return 2 if isinstance(rec, dict) and rec.get("palm_like") == "none" else 1
+        if isinstance(rec, dict) and rec.get("palm_like") == "none":
+            return 3 if rec.get("sparse_plane") == "none" else 2
+        return 1
     if any(isinstance(it, list) and len(it) > 6 and it[6] == "tree" for it in data.get("items") or ()):
         return 0
     return FEATURES["tree_climate"]["version"]
@@ -178,7 +180,8 @@ FEATURES = {
         "applies": _bikes_applies, "infer": _bikes_infer,
     },
     "tree_climate": {
-        "version": 2, "since": "2026-11-28", "kind": "in_place",      # 2 (2026-11-29): no palm-like broadleaves
+        "version": 3, "since": "2026-11-28", "kind": "in_place",      # 2 (2026-11-29): no palm-like broadleaves;
+        # 3 (2026-12-12): nor the sparse, yellow-brown SM_PlatanusBase01_C (treeclimate.PALM_LIKE)
         "what": "trees that fit the climate: no palms or umbrella pines where winters are cold, and no broadleaves "
                 "that read as palms from a drone (treeclimate.py)",
         "applies": lambda mc, sc, place: True, "infer": _tree_infer,
@@ -607,7 +610,7 @@ def fix_in_place(feature, data, mc, mdir, log=print):
         lat, lon = (bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2
         clim = treeclimate.for_place(lat, lon, Path(mdir) / "real" / "climate.json", fetch=False)
         n = treeclimate.fix_items(data, scenery.Catalog(data["catalog"]), clim)
-        data["tree_climate"] = dict(clim.as_dict(), palm_like="none")
+        data["tree_climate"] = dict(clim.as_dict(), palm_like="none", sparse_plane="none")
         return f"tree climate ({clim.coldest_c} C, {clim.source}): {n} trees swapped"
     if feature == "furniture_off_lanes":
         from . import scenery
