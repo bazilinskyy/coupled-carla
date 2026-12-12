@@ -84,8 +84,9 @@ def test_variants_autumn_and_bare(version):
     assert cat.size(alt["bare"])[2] * alt["bare_scale"] == pytest.approx(h, rel=0.2)
     beech, bs = scenery._tree(cat, "beech", 18.0, "k3")    # no leafless beech: the half-size stand-in
     alt = season.variants(cat, cat.m, {"genus": "Fagus"}, "beech", beech, bs, "k3")
-    # 1.0's only beech reads as a palm from a drone (treeclimate.PALM_LIKE): the family falls back to the maples
-    stand_in = [m for m in cat.m.TREES["beech"] if not treeclimate.is_palm_like(m)] or cat.m.TREES["maple"]
+    # 1.0's only beech reads as a palm from a drone (treeclimate.PALM_LIKE): the family falls back to the broadleaves
+    stand_in = [m for m in cat.m.TREES["beech"] if not treeclimate.is_palm_like(m)] or \
+        [m for f in treeclimate.BROADLEAF for m in cat.m.TREES.get(f, ())]
     assert alt["bare"] in stand_in
     assert cat.size(alt["bare"])[2] * alt["bare_scale"] == pytest.approx(
         cat.size(beech)[2] * bs * season.BARE_SCALE, rel=0.35)
