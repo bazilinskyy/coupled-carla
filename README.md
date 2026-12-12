@@ -2431,9 +2431,22 @@ changes, the 220 r76b views of four twins): the median luminance spread went fro
 percentile from 61 to 32 (26), the 95th from 189 to 207 (227), the sky from 168 to 191 (231) with its saturation halved,
 and the colour-histogram similarity to the photo rose on every place (+0.05 to +0.11, intervals above 0). The spot score
 stayed within noise except TU/e's photo set (-0.0037 [-0.0072, -0.0005]): the segmenter and DINO read the darker, more
-contrasted frames slightly differently. Not solved: the highlights stay 20 levels short, nothing clips white the way
-phones do, and the shade of ShibuyaCrossing's narrow streets now goes black on about a third of its views (photos: no
-black areas).
+contrasted frames slightly differently. Not solved: the highlights stay 20 levels short and nothing clips white the way
+phones do. Round r77l2 (r77l plus two changes): the shade of ShibuyaCrossing's narrow streets had gone black on a third
+of its views (median 5.3 % of the pixels under level 16, photos 1.5 %; 61 % of those pixels were the twin's
+aerial-photo ground in shade, which Lumen left unlit). Both photo profiles now leak 15 % of the sky light into what
+Lumen leaves unlit (as `CoupledClean` already did): black 1.2 %, no view over 15 % (r77l: 10 of 32), its 5th percentile
+from 16 to 30 (photos 30), colour-histogram similarity +0.030 [+0.004, +0.056]. The cost is elsewhere: auto exposure
+answers the lifted shade by darkening the frame, so the already too dark skies of the other three places lost another
+8-15 levels (sky error +8 to +10, intervals above 0), their blacks rose 2-8 levels where they were already too high,
+and TU/e's colour similarity fell -0.014 [-0.027, -0.003]; SigLIP put Shibuya slightly further from its photos (KID x1000
++0.045 [+0.017, +0.073], cosine unchanged) while its photo-set spot score rose +0.0024 [-0.0000, +0.0056] and its
+street set fell -0.0029 [-0.0060, -0.0008]. And CARLA's overcast deck now needs a beam share under 0.1
+([weather](#real-world-scenery-terrain-and-weather)): TU/e's held-out photos had lost most where a deck was rendered;
+in r77l2 their KID x1000 fell -0.012 [-0.020, -0.004] (r77l had raised it +0.065), the other spot scores stayed within
+noise (Salamanca's street set +0.0021 [+0.0006, +0.0038]). Under the deck TU/e's renders stay warmer than its grey
+March photos (red/green +0.15): the pinkish bare trees, red cycle paths and beige facades, not the light (5500 K white
+balance moved it -0.05, cancelling the sun's tint under the deck in CARLA -0.01).
 
 **Street photos: Mapillary, a score per spot and street objects ([docs/street_photos.md](docs/street_photos.md)).**
 The check takes Mapillary as a fourth source when the `mapillary_token` key is set: its photos, and its map
