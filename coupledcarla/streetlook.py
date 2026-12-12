@@ -784,6 +784,21 @@ def add_to_scenery(pl, cat, cmap, carla, geo, mc, sc, mdir, els, blds, look, log
         n = shark_teeth(pl, cat, cmap, carla, pts, lefthand, log)
         pl.counts["marking_shark_teeth"] = n
         said.append(f"{n} shark-teeth rows at {len(pts)} give-way points")
+    if _on(sc, "road_markings"):
+        # stop lines, lane arrows, block crossings from the map's own traffic data (roadmarks.py)
+        from . import roadmarks
+        try:
+            roadmarks.fetch_osm_lanes(mdir, mc["bbox"], log)
+        except Exception as err:  # noqa: BLE001 - offline or Overpass down: arrows from the SUMO net
+            log(f"scenery: OSM turn:lanes not fetched ({type(err).__name__}: {err})")
+        try:
+            got = roadmarks.add_to_scenery(pl, cat, cmap, carla, geo, mc, mdir, getattr(look, "iso3", None), log,
+                                           baked_crossings=bool(mc.get("carla_level")))
+            pl.counts.update(got)
+            if any(got.values()):
+                said.append(f"{got['marking_stop_line']} stop lines, {got['marking_arrow']} lane arrows")
+        except Exception as err:  # noqa: BLE001 - a map whose net cannot be read keeps its other scenery
+            log(f"scenery: road markings skipped ({type(err).__name__}: {err})")
     built_in = set()
     if xodr.exists():
         from .streetlife import level_paving

@@ -109,6 +109,11 @@ def load_world(client, xodr, mc, slab=False, keep_lights=False):
               flush=True)
     if n:
         print(f"[run] OpenDRIVE for CARLA: {n} traffic-light signals left out (SUMO's are drawn)", flush=True)
+    try:        # the map's OSM zebra crossings as OpenDRIVE crosswalks: CARLA's generator paints them (roadmarks.py)
+        from . import roadmarks
+        text, _ = roadmarks.crosswalks_for(Path(xodr).parent, text, mc, log=lambda m: print(m, flush=True))
+    except Exception as err:  # noqa: BLE001 - the roads without painted crossings, as before
+        print(f"[run] crosswalks not added ({type(err).__name__}: {err})", flush=True)
     world = client.generate_opendrive_world(text, params)
     client.set_timeout(60.0)
     if p["ground"]:

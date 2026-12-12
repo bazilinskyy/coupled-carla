@@ -132,7 +132,31 @@ def _stands_infer(data, sources):
     return FEATURES["bike_stands"]["version"]
 
 
+ROAD_MARKING_SOURCES = ("sumo_signals", "osm_turn_lanes", "lane_connections", "osm_crossing")
+
+
+def _marks_applies(mc, sc, place):
+    """Stop lines, lane arrows, block crossings (roadmarks.py): every built map with a SUMO net, unless the scenery's
+    road_markings option is off (props only where the catalogue has the meshes: CARLA 1.0)."""
+    return _on(sc, "road_markings") and (Path(mc.get("_mdir") or ".") / "map.net.xml").exists()
+
+
+def _marks_infer(data, sources):
+    """Up to date when a file built before stamps has any road-marking item, else 0 (missing)."""
+    return FEATURES["road_markings"]["version"] if set(ROAD_MARKING_SOURCES) & set(sources) else 0
+
+
 FEATURES = {
+    "road_markings": {
+        "version": 1, "since": "2026-12-12", "kind": "layer",
+        "what": "stop lines at signals and stop signs, lane arrows from OSM turn:lanes (else the lane's SUMO "
+                "connections, at signals) and block/dash crossings on maps without baked ones, in the country's "
+                "marking style (roadmarks.py)",
+        "sources": ROAD_MARKING_SOURCES, "replaces": (),
+        "counts": ("marking_stop_line", "marking_arrow", "marking_crossing_blocks"),
+        "needs": (),
+        "applies": _marks_applies, "infer": _marks_infer,
+    },
     "shark_teeth": {
         "version": 2, "since": "2026-12-12", "kind": "layer",
         # 1: OSM give-way nodes only (the NDW register's B6 signs were never read: their code is in "c")

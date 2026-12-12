@@ -711,8 +711,24 @@ server's content has `MI_Surface_red_asphalt`, `tools/ue_paving.py`). Elsewhere 
 turned with each piece of a path, at most 3 m wide and only where they lie within it. The UK and Japan get their own lamp columns, and the UK cast litter bins. Everywhere there are
 cracks, repair patches, potholes (more where OSM tags a bad smoothness), oil spots in parking, autumn leaves under
 deciduous trees, and AC units and bulkheads on flat measured roofs of baked twins. OSM give-way and speed signs in
-Vienna-convention countries show the Dutch faces (the same design). Options in `map.scenery`: `street_props`,
-`shark_teeth`, `red_cycle`, `road_wear`, `leaf_litter`, `roof_clutter` (all on). A server without the content spawns
+Vienna-convention countries show the Dutch faces (the same design). **Road markings from the map's own traffic data**
+(2026-12-12, `coupledcarla/roadmarks.py`; Pavlo on eindhoven_rush_hour: "no road marking make things look not
+realistic"): a **stop line** across every lane that waits at a signal or a stop sign in SUMO's net, at the lane's own
+stop position (`stoplines.py`'s, so the paint is where SUMO's cars stop), and **lane arrows** on approaches of two lanes
+or more, from OSM's `turn:lanes` where the way has them (`none` = no arrow; cached in `real/osm_lanes.json` for twins,
+`map.osm` for generated maps), else at signals from the lanes' SUMO connections; one arrow before the stop line and a
+second further back where the lane is long enough. Depth and lengths follow each country's rules (`roadmarks.STYLES`:
+RVV/CROW in the Netherlands 0.30 m stop lines, Germany's RMS 0.50 m, Japan 0.45 m, MUTCD's 0.6 m stop lines and 2.5 m
+arrows in the US, approximate). **Maps generated from OSM also get their painted crossings**: OSM zebras become
+OpenDRIVE crosswalk objects in the text CARLA generates the world from (CARLA 1.0's generator paints their bars, one
+object across every carriageway of the street), signalised Dutch, German and British crossings two rows of blocks or
+dashes as OSM's `crossing:markings` or the country's default says. Provenance `inferred`: `sumo_signals`,
+`osm_turn_lanes`, `lane_connections`, `osm_crossing`. Built maps get them before their next trial (scenery feature
+`road_markings`). Measured (2026-12-12): eindhoven_centre 74 stop lines, 145 arrows (143 from OSM turn:lanes), 20
+crosswalk objects; EhvCentre twin 118 / 174 (156 OSM); TUeCampus 82 / 139; SalamancaPlaza 123 / 98; ShibuyaCrossing
+144 / 113. The meshes (`SM_CC_Any_StopLine30..60`, `SM_CC_Any_Arrow_*`) need the CARLA 1.0 content; CARLA 0.9.16 cannot
+load them. Options in `map.scenery`: `street_props`, `shark_teeth`, `red_cycle`, `road_wear`, `leaf_litter`,
+`roof_clutter`, `road_markings` (all on). A server without the content spawns
 CARLA's props in their place; CARLA 0.9.16 keeps CARLA's props. At night the regional lamps light as themselves:
 `tools/ue_lamp_lights.py` makes a street-light blueprint per lamp (`/Game/CoupledCarla/Street/Lights/BP_CC_<...>`,
 CARLA's lit lamp BP_StreetLight06_A with our mesh, its spot light moved to our luminaire, a second one on the double
