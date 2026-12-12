@@ -99,7 +99,7 @@
 		"bOverride_LocalExposureHighlightThresholdStrength": false,
 		"bOverride_LocalExposureShadowThresholdStrength": false,
 		"bOverride_LocalExposureMiddleGreyBias": false,
-		"bOverride_LensFlareIntensity": false,
+		"bOverride_LensFlareIntensity": true,
 		"bOverride_LensFlareTint": false,
 		"bOverride_LensFlareTints": false,
 		"bOverride_LensFlareBokehSize": false,
@@ -171,7 +171,7 @@
 		"bOverride_DepthOfFieldOcclusion": false,
 		"bOverride_DepthOfFieldSkyFocusDistance": false,
 		"bOverride_DepthOfFieldVignetteSize": false,
-		"bOverride_MotionBlurAmount": false,
+		"bOverride_MotionBlurAmount": true,
 		"bOverride_MotionBlurMax": false,
 		"bOverride_MotionBlurTargetFPS": false,
 		"bOverride_MotionBlurPerObjectSize": false,
@@ -384,7 +384,7 @@
 			"b": 1,
 			"a": 1
 		},
-		"sceneFringeIntensity": 0.8,
+		"sceneFringeIntensity": 0.0,
 		"chromaticAberrationStartOffset": 0,
 		"bloomIntensity": 0.3,
 		"bloomGaussianIntensity": 1,
@@ -471,7 +471,7 @@
 		"lumenMaxTraceDistance": 50000,
 		"lumenDiffuseColorBoost": 1,
 		"lumenAmbientOcclusionIntensity": 1,
-		"lumenSkylightLeaking": 0.0,
+		"lumenSkylightLeaking": 0.15,
 		"lumenSkylightLeakingTint": {
 			"r": 1,
 			"g": 1,
@@ -532,7 +532,7 @@
 		"localExposureHighlightThresholdStrength": 1,
 		"localExposureShadowThresholdStrength": 1,
 		"localExposureMiddleGreyBias": 0,
-		"lensFlareIntensity": 1,
+		"lensFlareIntensity": 0.0,
 		"lensFlareTint": {
 			"r": 1,
 			"g": 1,
@@ -592,7 +592,7 @@
 				"a": 0.15000000596046448
 			}
 		],
-		"vignetteIntensity": 0.7,
+		"vignetteIntensity": 0.0,
 		"vignetteType": "CosineFourthLaw",
 		"vignetteCenter": {
 			"x": 0.5,
@@ -610,8 +610,8 @@
 		},
 		"vignetteSoftness": 5,
 		"vignetteTexture": "None",
-		"sharpen": 0.4,
-		"filmGrainIntensity": 0.1,
+		"sharpen": 0.2,
+		"filmGrainIntensity": 0.0,
 		"filmGrainIntensityShadows": 1,
 		"filmGrainIntensityMidtones": 1,
 		"filmGrainIntensityHighlights": 1,
@@ -685,7 +685,7 @@
 		"depthOfFieldOcclusion": 0.4000000059604645,
 		"depthOfFieldSkyFocusDistance": 0,
 		"depthOfFieldVignetteSize": 200,
-		"motionBlurAmount": 0.5,
+		"motionBlurAmount": 0.0,
 		"motionBlurMax": 5,
 		"motionBlurTargetFPS": 30,
 		"motionBlurPerObjectSize": 0,

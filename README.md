@@ -596,7 +596,12 @@ How it is placed (`coupledcarla/scenery.py`, `coupledcarla/realworld.py`):
   buildings taller than 40 m stay loaded as the skyline. About 2,000-2,700 meshes are loaded at a time. With
   the spectator parked and the optimised building meshes they cost little: Stellenbosch ran at 0.97 of real
   time with them and 0.99 without ([Performance](#performance)).
-- **Weather.** Cloud cover 0 to 100 % maps to CARLA cloudiness 0 to 60 (higher values turn the sky of an
+- **Weather.** On CARLA 1.0 the cloudiness follows the sunlight that got through that hour (`simulation.clouds:
+  auto`, "light"): 100 x (1 - Open-Meteo's direct radiation / the clear-sky direct sunlight at that sun height),
+  as CARLA 1.0 dims its sun linearly with cloudiness and closes a white overcast deck from 80. Cloud cover says
+  little about the light: ERA5's cover counts thin high cloud (an Eindhoven June noon at 80-99 % cover had full
+  sunshine and 683 W/m2 direct). On CARLA 0.9.x, or for an hour without radiation, cloud cover 0 to 100 % maps
+  to CARLA cloudiness 0 to 60 (`simulation.clouds: cover`; higher values turn the sky of an
   OpenDRIVE world dark grey to black: sky brightness 66, 18 and 1 of 255 at 60, 80 and 90); rain 1 mm/h to
   precipitation 20; rain over the last three hours to puddles and wet roads; wind 1 km/h to intensity 2;
   visibility under 10 km to fog. CARLA's sun azimuth is the direction the light travels (compass + 90°,

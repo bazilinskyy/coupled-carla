@@ -1565,8 +1565,8 @@ def main():
     p.add_argument("--first-settle", type=int, default=150)
     p.add_argument("--ground-ticks", type=int, default=GROUND_TICKS,
                    help="ticks at most for the level's ground under a view to stream in before the camera is placed")
-    p.add_argument("--profile", default="CoupledPhoto",
-                   help="CARLA 1.0 post-process profile (default CoupledPhoto: Dashcam's lens with a photo's tone, "
+    p.add_argument("--profile", default="DashcamPhoto",
+                   help="CARLA 1.0 post-process profile (default DashcamPhoto: Dashcam's lens with a photo's tone, "
                         "coupledcarla/data/postprocess; install it with tools/install_profiles.py; rounds before 77 "
                         "used Dashcam)")
     p.add_argument("--weather", default="real", help="'real' (Open-Meteo at the photo's hour), a preset or 'fixed'")
