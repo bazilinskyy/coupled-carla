@@ -64,6 +64,8 @@ SOURCES = {
     "gbfs": ("GBFS feeds of the shared bike and scooter systems (MobilityData systems catalogue, CC BY 3.0; "
              "TfL BikePoint, YouBike)", "per system (see real/gbfs.json)"),
 }
+# the tree registers (treeregisters.REGISTERS: amsterdam, nyc_trees, helsinki, lyon, tokyo; Eindhoven's above)
+SOURCES.update({r["name"]: (r["what"], r["licence"]) for r in _treeregisters.REGISTERS if r["name"] not in SOURCES})
 
 
 def log(msg, t0=[time.time()]):
