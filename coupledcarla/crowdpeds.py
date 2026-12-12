@@ -433,10 +433,10 @@ class LaneIndex:
             x, y = x + nx * (over + 1e-3), y + ny * (over + 1e-3)
         return x, y
 
-    def on_lane(self, x, y, margin=0.25):
-        """Whether (x, y) is on a road lane or in a junction area, or within margin of their edges."""
+    def on_lane(self, x, y, margin=0.25, junctions=True):
+        """Whether (x, y) is on a road lane or (junctions) in a junction area, or within margin of their edges."""
         from .inbuildings import dist_to_ring, point_in_ring
-        for k in self.jgrid.get((int(x // self.cell), int(y // self.cell)), ()):
+        for k in (self.jgrid.get((int(x // self.cell), int(y // self.cell)), ()) if junctions else ()):
             ring = self.junctions[k]
             if point_in_ring(x, y, ring) or dist_to_ring(x, y, ring) < margin:
                 return True
@@ -1056,9 +1056,11 @@ def corner_next(segments, k, side, end, clear=None):
                     b = ((qx - px) * ty - (qy - py) * tx) / cr
                     if 0.0 < a < CORNER_M and 0.0 < b < CORNER_M:
                         via.append((px + tx * a, -(py + ty * a)))
-                pts = [(px, -py)] + via + [(qx, -qy)]
-                if clear is not None and not _path_clear(pts, clear):
-                    continue
+                if clear is not None:            # round the corner, else cutting it (a building on the corner)
+                    via = next((v for v in ([via, []] if via else [[]])
+                                if _path_clear([(px, -py)] + v + [(qx, -qy)], clear)), None)
+                    if via is None:
+                        continue
                 best = (d, k2, side2, end2, via + [(qx, -qy)])
     cache[key] = None if best is None else best[1:]
     return cache[key]
@@ -1081,13 +1083,15 @@ def _path_clear(pts, clear, step=1.0, skip=0.6):
 
 
 def link_corners(segments, lanes=None, walls=None):
-    """Fills every walkable kerb end's corner_next cache with walks that stay off the lanes (and junction areas) and
-    out of the buildings: a walker going on round a corner never cuts across a road or through a block."""
+    """Fills every walkable kerb end's corner_next cache with walks that stay off the road lanes and out of the
+    buildings: a walker going on round a corner never cuts across a road or through a block. (Junction areas do not
+    count: a node's shape covers its pavements and cycle lanes too, and the walk round a block corner touches it.)"""
     if lanes is None and walls is None:
         return
 
     def clear(x, y):
-        return not (walls is not None and walls(x, y)) and not (lanes is not None and lanes.on_lane(x, y, 0.0))
+        return not (walls is not None and walls(x, y)) and not (
+            lanes is not None and lanes.on_lane(x, y, 0.0, junctions=False))
     for k, s in enumerate(segments):
         s.__dict__["_corners"] = {}
     for k, s in enumerate(segments):
