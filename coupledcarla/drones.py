@@ -153,6 +153,15 @@ def load_obstacles(mdir, tc, ground_z, log=print, geo=None):
 
 # -- looks ---------------------------------------------------------------------------------------------------------
 
+def fpv_lens_ahead(af):
+    """How far ahead of the drone's centre its FPV gimbal lens sits (m): in front of the front rotor discs (rotors on
+    the diagonals at `arm`, discs of `rotor_radius`, 15 % for the mesh, plus what a tilt adds). The lens stays level
+    while the body tilts, so a lens between the front rotors (0.13 m ahead on the consumer drone, 2026-12-12) saw the
+    discs and blades flash into the top corners whenever the drone pitched forward: one frame every few, the frame
+    QA's recurring flicker in twin_drones' top corners."""
+    return (af.arm * math.sqrt(0.5) + af.rotor_radius) * 1.15 + 0.02 * af.size
+
+
 class Visual:
     """The actors that show one drone and their per-tick transforms (into the tick's batch)."""
 
@@ -1147,7 +1156,8 @@ class DroneWorld:
             pitch = math.degrees(math.atan2(look[2] - q[2], math.hypot(look[0] - q[0], look[1] - q[1])))
             return carla.Transform(carla.Location(*q), carla.Rotation(
                 pitch=pitch, yaw=math.degrees(math.atan2(look[1] - q[1], look[0] - q[0]))))
-        g = (pos[0] + cy * 0.13 * s, pos[1] + sy * 0.13 * s, pos[2] + 0.02 * s)     # the gimbal camera's lens
+        ahead = fpv_lens_ahead(p.af)       # the gimbal camera's lens, under the nose ahead of the front rotors
+        g = (pos[0] + cy * ahead, pos[1] + sy * ahead, pos[2] - 0.04 * s)
         q = to_carla(g)
         return carla.Transform(carla.Location(*q), carla.Rotation(pitch=p.gimbal, yaw=heading))
 

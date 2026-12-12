@@ -2848,7 +2848,7 @@ participants:
     input: gamepad            # keyboard | gamepad | rc (a transmitter as a joystick) | bot
     airframe: consumer        # consumer | industrial
     mode: position            # position (sticks set the velocity, release holds) | attitude (sticks tilt it)
-    view: fpv                 # fpv (level gimbal camera) | los (from the pilot's eyes) | chase
+    view: fpv                 # fpv (level gimbal camera under the nose, ahead of the front rotors) | los (from the pilot's eyes) | chase
     spawn: {lat: 51.43898, lon: 5.47870, heading: 0}
     geofence: {radius_m: 600, max_altitude_m: 120}
     bot: {path: [[lat, lon, height_m], ...], speed: 7, land: true}   # headless runs fly this
