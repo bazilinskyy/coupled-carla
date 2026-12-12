@@ -1056,7 +1056,10 @@ built from now on gets the rule from the scenery build itself. CARLA 1.0's plane
 trees in summer street views (once a re-plant from the tree register made every Eindhoven plane a
 `PlatanusBase01_C`, the summer views whose vegetation is more red than green went from 4 % to 23 %, round r77t); a
 plane or beech is another broadleaf (oak, maple, ash, sassafras) of its height.
-The scenery feature `tree_climate` (version 3) swaps them in older maps at their next trial.
+The scenery feature `tree_climate` (version 3) swaps them in older maps at their next trial. Rendered alone (round
+r77y, December 2026: 146 trees swapped in the Eindhoven twin, 50 in the TU/e twin) it is level with before on the
+street photos, the held-out photos and the SigLIP measure (Eindhoven -0.0001 [-0.0005, +0.0003], held-out -0.0002
+[-0.0006, +0.0001]; TU/e -0.0007 [-0.0024, +0.0004], held-out -0.0003 [-0.0007, +0.0001]).
 
 **Scenery built with older code is brought up to date before each trial** (`coupledcarla/sceneryfeatures.py`,
 `map.stale_scenery`). `scenery.json` is written once, when the map is built, and travels with the map folder; on
