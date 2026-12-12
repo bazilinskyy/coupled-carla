@@ -130,7 +130,7 @@ def car_on_route(route, at):
     from coupledcarla.ai import ScriptedCar
     car = ScriptedCar.__new__(ScriptedCar)
     car.plan = [(WP(x, y), None) for x, y in route]
-    car.progress = 0
+    car.progress = min(range(len(route)), key=lambda i: math.hypot(route[i][0] - at[0], route[i][1] - at[1]))
     car.vehicle = types.SimpleNamespace(get_location=lambda: Loc(*at))
     return car
 
@@ -141,14 +141,25 @@ def test_waiting_pedestrian_round_the_corner_is_seen_along_the_route():
     # east along y = 0 to x = 40, then turn south (+y in CARLA) down to y = 40: a zebra at y = 13 round the corner
     route = [(x, 0.0) for x in range(0, 41, 2)] + [(40.0, y) for y in range(2, 41, 2)]
     walker = Walker(44.5, 13.0)          # on the kerb east of the street, 4.5 m from the lane centre
-    car = car_on_route(route, (10.0, 0.0))
+    car = car_on_route(route, (20.0, 0.0))          # reach at 8 m/s: 10 + 8 + 16 = 34 m along the route
     car.waiting = [walker]
     hit = car._waiting_ahead(speed=8.0)
     assert hit is not None and hit[0] is walker
-    assert abs(hit[1] - (30.0 + 13.0)) < 2.1        # metres along the route to the point abreast of it
+    assert abs(hit[1] - (20.0 + 13.0)) < 2.1        # metres along the route to the point abreast of it
     far = Walker(80.0, 13.0)                        # not beside the route
     car.waiting = [far]
     assert car._waiting_ahead(speed=8.0) is None
+
+
+def test_yielding_car_keeps_the_waiting_pedestrian_while_it_slows():
+    """The reach shrinks with speed: without the hold a car that slowed for a pedestrian lost it and drove on."""
+    pytest.importorskip("carla")
+    pytest.importorskip("traci")
+    route = [(x, 0.0) for x in range(0, 201, 2)]
+    car = car_on_route(route, (100.0, 0.0))
+    car.waiting = [Walker(118.0, 4.0)]                 # 18 m ahead: beyond the 10 m reach of a standing car
+    assert car._waiting_ahead(speed=0.5) is None
+    assert car._waiting_ahead(speed=0.5, hold=True) is not None
 
 
 def test_waiting_pedestrian_beyond_reach_is_not_yielded_to_yet():
@@ -161,3 +172,33 @@ def test_waiting_pedestrian_beyond_reach_is_not_yielded_to_yet():
     car.vehicle = types.SimpleNamespace(get_location=lambda: Loc(120.0, 0.0))
     car.progress = 60
     assert car._waiting_ahead(speed=8.3) is not None
+
+
+def test_approach_control_slows_steadily_to_the_line():
+    """A car yielding to a waiting pedestrian (ai.approach_control) comes to rest at its line, braking all the way
+    (a decelerating cue), not coasting and stopping metres short."""
+    ai = pytest.importorskip("coupledcarla.ai")
+    dt, x, v, line = 0.02, 0.0, 8.0, 30.0
+    decels, t = [], 0.0
+    while t < 30.0:
+        th, br = ai.approach_control(v, line - x)
+        a = 3.0 * th - 8.0 * br - 0.15      # a rough car: throttle, brakes, rolling resistance
+        nv = max(0.0, v + a * dt)
+        if v > 0.5:
+            decels.append(-a)
+        x += (v + nv) / 2 * dt
+        v, t = nv, t + dt
+        if v == 0.0 and line - x < 0.3:
+            break
+    assert abs(line - x) < 0.6, f"stopped {line - x:.2f} m from the line"
+    assert x <= line + 0.3
+    slow = [d for d in decels if d >= 0.4]
+    assert len(slow) / len(decels) > 0.8           # visibly slowing for most of the approach
+    assert max(decels) < 4.0                       # never an emergency stop
+
+
+def test_approach_control_creeps_up_when_short():
+    ai = pytest.importorskip("coupledcarla.ai")
+    th, br = ai.approach_control(0.0, 4.0)
+    assert th > 0 and br == 0
+    assert ai.approach_control(0.0, 0.2) == (0.0, 1.0)
