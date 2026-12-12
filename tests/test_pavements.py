@@ -1,0 +1,139 @@
+"""Raised pavements on generated maps (coupledcarla/pavements.py): sidewalk lanes where OSM / the BGT have them."""
+
+import pytest
+
+pytest.importorskip("shapely")
+from shapely.geometry import Polygon, box  # noqa: E402
+
+from coupledcarla import pavements as P  # noqa: E402
+from coupledcarla.odroutline import parse, _eval_records  # noqa: E402
+
+
+def _road(rid, x0, y0, hdg, length, right=("driving",), left=("driving",), width=3.2):
+    lanes_r = "".join(f'<lane id="-{i + 1}" type="{t}"><width sOffset="0" a="{width}" b="0" c="0" d="0"/></lane>'
+                      for i, t in enumerate(right))
+    lanes_l = "".join(f'<lane id="{i + 1}" type="{t}"><width sOffset="0" a="{width}" b="0" c="0" d="0"/></lane>'
+                      for i, t in enumerate(left))
+    return (f'<road name="" length="{length}" id="{rid}" junction="-1"><planView><geometry s="0" x="{x0}" y="{y0}" '
+            f'hdg="{hdg}" length="{length}"><line/></geometry></planView><lanes><laneSection s="0">'
+            f'<left>{lanes_l}</left><center><lane id="0" type="none"/></center><right>{lanes_r}</right>'
+            f'</laneSection></lanes><objects/><signals/></road>')
+
+
+def _xodr(*roads):
+    return '<?xml version="1.0"?><OpenDRIVE><header/>' + "".join(roads) + "</OpenDRIVE>"
+
+
+BOTH = {"left": True, "right": True, "separate": set()}
+NONE = {"left": False, "right": False, "separate": set()}
+
+
+def _widths(text, rid="1"):
+    """{sign: mid-road width} of the road's sidewalk lanes."""
+    r = next(r for r in parse(text)[0] if r.id == rid)
+    out = {}
+    for s0, s1, sides in r.sections:
+        for sign, lanes in sides.items():
+            for _, typ, w in lanes:
+                if typ == "sidewalk":
+                    out[sign] = round(_eval_records(w, (s1 - s0) / 2), 2)
+    return out
+
+
+def test_side_tags():
+    assert P._side_tags({"sidewalk": "both"}) == {"left": True, "right": True, "separate": set()}
+    assert P._side_tags({"sidewalk": "right"})["left"] is False
+    assert P._side_tags({"sidewalk:left": "yes"})["left"] is True
+    assert P._side_tags({"sidewalk": "separate"})["separate"] == {"left", "right"}
+    assert P._side_tags({"sidewalk": "no"}) == {"left": False, "right": False, "separate": set()}
+
+
+def test_tagged_street_gets_pavements_both_sides():
+    text = _xodr(_road("1", 0, 0, 0.0, 100))
+    plan, rings = P.plan(text, [(0, 0, 100, 0, BOTH)], [])
+    new, n = P.apply(text, plan)
+    assert n == 2
+    assert _widths(new) == {1: P.DEFAULT_M, -1: P.DEFAULT_M}
+    assert len(rings) == 2 and all(abs(Polygon(r).area - 2.0 * 100) < 30 for r, _ in rings)
+
+
+def test_osm_side_follows_the_way_direction():
+    text = _xodr(_road("1", 0, 0, 0.0, 100))
+    right_only = {"left": False, "right": True, "separate": set()}
+    # the OSM way drawn against the road: its right is the road's left
+    plan, _ = P.plan(text, [(100, 0, 0, 0, right_only)], [])
+    assert _widths(P.apply(text, plan)[0]) == {1: P.DEFAULT_M}
+
+
+def test_untagged_street_gets_none():
+    text = _xodr(_road("1", 0, 0, 0.0, 100))
+    plan, _ = P.plan(text, [(0, 0, 100, 0, NONE)], [])
+    assert plan == {} and P.apply(text, plan) == (text, 0)
+
+
+def test_separate_footway_sets_the_width():
+    text = _xodr(_road("1", 0, 0, 0.0, 100))     # kerbs at y = +-3.2
+    foot = [(0, -3.2 - 2.5, 100, -3.2 - 2.5)]   # a footway 2.5 m out from the right kerb
+    plan, _ = P.plan(text, [(0, 0, 100, 0, NONE)], foot)
+    assert _widths(P.apply(text, plan)[0]) == {-1: 3.5}
+
+
+def test_voetpad_sets_the_width():
+    text = _xodr(_road("1", 0, 0, 0.0, 100))
+    vp = [box(-5, 3.4, 105, 3.2 + 2.8)]          # starts 0.2 m from the left kerb, 2.8 m wide
+    stats = {}
+    plan, _ = P.plan(text, [(0, 0, 100, 0, BOTH)], [], vp, stats=stats)
+    w = _widths(P.apply(text, plan)[0])
+    assert abs(w[1] - 2.8) < 0.05 and w[-1] == P.DEFAULT_M
+    assert set(stats) == {"bgt_voetpad", "osm_sidewalk_tag"} and 250 < stats["bgt_voetpad"] < 300
+
+
+def test_pavement_stops_before_a_building_and_leaves_out_a_strip():
+    text = _xodr(_road("1", 0, 0, 0.0, 100))
+    near = [box(-5, 3.2 + 1.6, 105, 20)]         # a wall 1.6 m from the left kerb: 1.45 m of pavement
+    far = [box(-5, -20, 105, -3.2 - 0.9)]        # 0.9 m on the right: too narrow, none
+    plan, _ = P.plan(text, [(0, 0, 100, 0, BOTH)], [], walls=near + far)
+    assert _widths(P.apply(text, plan)[0]) == {1: round(1.6 - P.GAP_M, 2)}
+
+
+def test_pavement_stops_before_another_road():
+    cycle = _road("2", 0, 3.2 + 1.5 + 2.0, 0.0, 100, right=("biking",), left=(), width=2.0)   # 1.5 m out
+    text = _xodr(_road("1", 0, 0, 0.0, 100), cycle)
+    plan, _ = P.plan(text, [(0, 0, 100, 0, BOTH)], [])
+    w = _widths(P.apply(text, plan)[0])
+    assert w[1] == round(1.5 - P.GAP_M, 2) and w[-1] == P.DEFAULT_M
+    assert "2" not in plan                       # a cycle path gets none of its own
+
+
+def test_road_with_sidewalk_lanes_left_alone():
+    text = _xodr(_road("1", 0, 0, 0.0, 100, right=("driving", "sidewalk")))
+    plan, _ = P.plan(text, [(0, 0, 100, 0, BOTH)], [])
+    assert set(plan["1"]) == {(0, 1)}
+
+
+def test_short_runs_dropped_and_holes_closed():
+    rows = [(s, 0.0, 3.0) for s in range(0, 9, 3)] + [(9, 2.0, 3.0)] + [(s, 0.0, 3.0) for s in range(12, 30, 3)]
+    assert all(w == 0 for _, w in P._clean(rows))                       # one sample: dropped
+    rows = [(0, 2.0, 3), (3, 2.0, 3), (6, 0.0, 3), (9, 2.0, 3), (12, 2.0, 3)]
+    assert [w for _, w in P._clean(rows)] == [2.0] * 5                  # one-sample hole closed
+
+
+def test_lift_moves_props_onto_the_pavement(tmp_path):
+    P._SLABS[str(tmp_path)] = [(box(0, 0, 10, 2), 0.15)]
+    lift = P.lift_for(tmp_path)
+    items = [[0, 5, 1, 0.0, 0, 1.0, "lamp"], [0, 5, 5, 0.0, 0, 1.0, "lamp"], [0, 5, 1, 0.0, 0, 1.0, "building"],
+             [0, 5, 1, 3.0, 0, 1.0, "sign"]]
+    assert lift(items) == 1
+    assert [it[3] for it in items] == [0.15, 0.0, 0.0, 3.0]
+    P._SLABS.pop(str(tmp_path))
+    assert P.lift_for(tmp_path) is None
+
+
+def test_pavements_for_skips_maps_without_osm(tmp_path):
+    text = _xodr(_road("1", 0, 0, 0.0, 100))
+    assert P.pavements_for(tmp_path, text, {}, log=lambda m: None) == (text, 0)
+    (tmp_path / "map.osm").write_text("<osm/>")
+    (tmp_path / "geo.net.xml").write_text("<net/>")
+    assert P.pavements_for(tmp_path, text, {"scenery": {"pavements": False}}, log=lambda m: None) == (text, 0)
+    assert P.pavements_for(tmp_path, text, {}, log=lambda m: None, server_major=0) == (text, 0)   # CARLA 0.9.16
+    assert P.pavements_for(tmp_path, text, {"sidewalks": True}, log=lambda m: None) == (text, 0)

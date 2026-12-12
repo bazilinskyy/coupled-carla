@@ -2359,6 +2359,16 @@ class Scenery:
                                 1.0] + it[6:]
                     swapped += 1
                 log(f"scenery: regional lamps tonight: {own} lit as themselves, {swapped} as CARLA's lit lamps")
+        try:        # pavements laid on a generated map at load (pavements.py): what stood on the ground there stands on them
+            from . import pavements
+            lift = pavements.lift_for(mdir)
+            if lift is not None:
+                items = [list(it) if it is not None else None for it in items]
+                n_up = lift([it for it in items if it is not None])
+                if n_up:
+                    log(f"scenery: {n_up} items lifted onto the pavements laid on this map (pavements.py)")
+        except Exception as err:  # noqa: BLE001 - they stay at the ground's height
+            log(f"scenery: items not lifted onto the pavements ({type(err).__name__}: {err})")
         for it in items:
             if it is None:
                 continue

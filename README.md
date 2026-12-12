@@ -768,8 +768,22 @@ dashes as OSM's `crossing:markings` or the country's default says. Provenance `i
 `road_markings`). Measured (2026-12-12): eindhoven_centre 74 stop lines, 145 arrows (143 from OSM turn:lanes), 20
 crosswalk objects; EhvCentre twin 118 / 174 (156 OSM); TUeCampus 82 / 139; SalamancaPlaza 123 / 98; ShibuyaCrossing
 144 / 113. The meshes (`SM_CC_Any_StopLine30..60`, `SM_CC_Any_Arrow_*`) need the CARLA 1.0 content; CARLA 0.9.16 cannot
-load them. Options in `map.scenery`: `street_props`, `shark_teeth`, `red_cycle`, `road_wear`, `leaf_litter`,
-`roof_clutter`, `road_markings` (all on). A server without the content spawns
+load them. **Raised pavements on maps generated from OSM** (2026-12-12, `coupledcarla/pavements.py`; ehmi77: walkers
+at the kerb looked sunk, the ground beside a generated road lying 0.15-0.5 m under it): each kerb of a road gets a
+CARLA sidewalk lane (drawn 0.1524 m above the road, walkers stand on it in CARLA 1.0) where the map's data say a
+pavement runs: the street's OSM `sidewalk=both|left|right` (2.0 m), a footway OSM maps beside the street (the pavement
+reaches to its far edge), and in the Netherlands the BGT voetpad that starts at the kerb (its width). It stops 0.15 m
+before another road (a cycle track, the other carriageway), a building or water, is left out where narrower than
+1.2 m, wider than 4.5 m is cut to that, and its edge is smoothed over 15 m. It goes into the text CARLA generates
+the world from, not into map.xodr or SUMO's net; scenery standing where a pavement now lies (lamps, trees, signs,
+furniture) is lifted onto it at spawn. Provenance `inferred`; the trial's provenance.json lists its m2 per source
+(`pavements`: `osm_sidewalk_tag`, `osm_footway`, `bgt_voetpad`). eindhoven_centre: 292 sidewalk lanes, about
+35,000 m2 of pavement (54 % sized by the BGT voetpad, 31 % OSM sidewalk tags, 15 % OSM footways), 762 props
+lifted (6 s at load). `map.scenery.pavements`: `auto` (default: CARLA 1.0 only, as walkers fall through CARLA
+0.9.16's generated sidewalks), `true`, `false`; a map with `map.sidewalks: true` keeps netconvert's, and a kerb that
+already has a sidewalk lane keeps it. Also measured: tokyo_shibuya 420 lanes (74,500 m2), lyon 402, kigali 123. Junctions get none
+(the corners stay at road level, where people cross). Options in `map.scenery`: `street_props`, `shark_teeth`,
+`red_cycle`, `road_wear`, `leaf_litter`, `roof_clutter`, `road_markings` (all on), `pavements` (auto). A server without the content spawns
 CARLA's props in their place; CARLA 0.9.16 keeps CARLA's props. At night the regional lamps light as themselves:
 `tools/ue_lamp_lights.py` makes a street-light blueprint per lamp (`/Game/CoupledCarla/Street/Lights/BP_CC_<...>`,
 CARLA's lit lamp BP_StreetLight06_A with our mesh, its spot light moved to our luminaire, a second one on the double
@@ -4397,9 +4411,10 @@ runs in real time. Map building takes 2-4 s per city plus the Overpass downloads
   and they have not been seen in a CARLA render yet.
 - **Pedestrians:** human pedestrians, scripted AI walkers and the crowd walk by direct control (no navigation
   mesh). Crowd walkers keep to one street, cross at OSM crossings, junctions or mid-block, and ignore pedestrian lights. Walkers off the road walk on the ground plane,
-  0.3 m below the road surface. `map.sidewalks: true` puts sidewalk lanes into the OpenDRIVE (not into SUMO's
-  net, where they crash SUMO), but walkers fall through CARLA 0.9.16's generated sidewalk meshes, so it stays
-  off. SUMO persons are not mirrored: SUMO needs sidewalks for them.
+  0.3 m below the road surface, except on the raised pavements CARLA 1.0 gets on generated maps
+  (`map.scenery.pavements`, from OSM / BGT). `map.sidewalks: true` puts a guessed 2 m sidewalk lane on every edge
+  into the OpenDRIVE (not into SUMO's net, where they crash SUMO), but walkers fall through CARLA 0.9.16's generated
+  sidewalk meshes, so it stays off. SUMO persons are not mirrored: SUMO needs sidewalks for them.
 - **eHMI:** drawn with debug lines, so it glows (bloom) and the passenger sees it mirrored through the
   windshield.
 - **CARLA 1.0** needs a recent NVIDIA driver: on lin4080 (driver 560) the UE 5.8 package stops at start-up with
