@@ -1006,7 +1006,11 @@ a tall pine. `python tools/tree_check.py maps/*` lists each map's palms and umbr
 trees), its twin (69), the TU/e twin (24-26), the Salamanca twin (13: Salamanca's coldest month is 4.0 C), the
 EhvCity twin (719-788 of 300,007) and Chernihiv (1); one tropical tree each in Auckland and Stellenbosch; no palm
 outside a warm climate. All were swapped in place (the old file stays as `scenery.json.before-treeclimate`); a map
-built from now on gets the rule from the scenery build itself.
+built from now on gets the rule from the scenery build itself. CARLA 1.0's plane trees (`SM_PlatanusBase01_A/B/C`) and its beech
+`SM_Beech01_A` are left out everywhere: their sparse, brown crowns read as palms from a drone and as autumn or bare
+trees in summer street views (once the tree registers made every Eindhoven plane a `PlatanusBase01_C`, the summer
+views whose vegetation is more red than green went from 4 % to 23 %); a plane or beech is a maple of its height.
+The scenery feature `tree_climate` (version 3) swaps them in older maps at their next trial.
 
 **Scenery built with older code is brought up to date before each trial** (`coupledcarla/sceneryfeatures.py`,
 `map.stale_scenery`). `scenery.json` is written once, when the map is built, and travels with the map folder; on

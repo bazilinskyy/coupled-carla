@@ -2117,7 +2117,8 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
         out["lamp_specs"] = specs
     if pl.surface is not None and len(pl.surface):      # the ground's top, for signals.py's poles
         out["ground_planes"] = pl.surface.to_list()
-    out["tree_climate"] = dict(_CLIMATE[0].as_dict(), palm_like="none") if _CLIMATE[0] is not None else None
+    out["tree_climate"] = (dict(_CLIMATE[0].as_dict(), palm_like="none", sparse_plane="none")
+                           if _CLIMATE[0] is not None else None)
     if water_out:       # the water bodies (CARLA x, y; level = the water tiles' top): ships.py, placement.carla_xodr
         out["water"] = water_out
     from .ndwsigns import fallbacks
