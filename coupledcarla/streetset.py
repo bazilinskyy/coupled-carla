@@ -305,7 +305,7 @@ def sequence_speeds(records, min_steps=3):
     by = {}
     for r in records:
         if r.get("sequence") and r.get("time"):
-            t = utc_time(r["time"], r["lon"])
+            t = utc_time(r["time"], r["lon"], r.get("lat"))
             if t is not None:
                 by.setdefault((r["source"], r["sequence"]), []).append((t, r["lat"], r["lon"]))
     out = {}

@@ -492,7 +492,7 @@ def cmd_render(args):
             # the sun of the photo's own instant (its utc), not of local_time: outside the Netherlands a view's
             # local_time is solar time, which set_weather read as clock time (Salamanca's sun 1.4-2.4 h off, up to
             # 27 degrees, in every round before 77); to the minute, as the sun moves ~0.2 degrees a minute
-            utc = (v.get("utc") or "") if getattr(args, "sun_from", "utc") == "utc" else ""
+            utc = R.view_utc(v) if getattr(args, "sun_from", "utc") == "utc" else ""
             hour = utc[:16] or v["local_time"][:16]
             if hour and hour != weather_key and args.weather != "fixed":
                 from coupledcarla.run import set_weather
