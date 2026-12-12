@@ -93,6 +93,8 @@ START_WAVE_S = 0.04          # and per metre along it
 CROSSERS_PER_LEG = 6.0       # crossers per cycle and leg at the world's CROWD density and a typical junction
 LEG_WIDTH = {"side": 5.0, "diagonal": 7.0, "busy": 4.0}
 MARK_NEAR_M, MARK_DEG = 6.0, 25.0     # an OSM crossing way this near a leg's line and this parallel paints it
+SNAP_END_M = 22.0            # a painted way this parallel whose ends lie this near the leg's two kerb ends is its band
+SNAP_LENGTH = (0.6, 1.6)     # ... and whose length is within these shares of the leg's
 DIAGONAL_W = 0.8             # walkers pick a diagonal this often against a side crossing
 UNMARKED_DIAGONAL_W = 0.45   # ... an unpainted diagonal where the other is painted
 WRONG_SIDE_SHARE = 0.12      # walkers who start on the other half of the leg (not the keep side)
@@ -217,47 +219,68 @@ class KerbEnd:
 
 
 class Leg:
-    __slots__ = ("a", "b", "kind", "width", "length", "k", "marked", "shift")
+    __slots__ = ("a", "b", "kind", "width", "length", "k", "marked", "line")
 
     def __init__(self, a, b, kind, width):
         self.a, self.b, self.kind, self.width = a, b, kind, width
         self.length = math.hypot(b.p[0] - a.p[0], b.p[1] - a.p[1])
         self.k = None
         self.marked = None           # painted (OSM crossing way along it), False: not, None: unknown (mark_legs)
-        self.shift = 0.0             # m to the left of a -> b (CARLA x, y) from its kerb ends' line to the painted
-                                     # band's middle (the OSM way along it; mark_legs)
+        self.line = None             # (start at a's corner, end at b's corner) of its painted band (the OSM way's
+                                     # ends, mark_legs), else None: from a's kerb end to b's
+
+    def ends(self):
+        """The walked line: the painted band's (line) or the kerb ends'."""
+        return self.line if self.line is not None else (self.a.p, self.b.p)
 
 
-def mark_legs(legs, ways, near_m=MARK_NEAR_M, max_deg=MARK_DEG):
+def mark_legs(legs, ways, near_m=MARK_NEAR_M, max_deg=MARK_DEG, snap_m=SNAP_END_M):
     """Marks each leg painted when an OSM crossing way (ways [([(x, y)], painted)], CARLA x, y) runs along it: its
     middle within near_m of the leg's line and its direction within max_deg; unpainted when only unpainted ways do,
-    else unknown (None). A painted leg's walkers walk on the way's band: shift, the way's middle's distance from the
-    line between the leg's two kerb ends (that line runs corner tip to corner tip, the zebras lie further out: the
-    Shibuya crowd crossed 2-5 m beside its bands, 2026-12-12). Returns how many legs got a painted way."""
-    n = 0
-    for lg in legs:
-        lg.shift = 0.0
+    else unknown (None). A painted way within max_deg, of about the leg's length (SNAP_LENGTH), whose ends lie within
+    snap_m of the leg's two kerb ends is the leg's band (each way one leg's, the nearest pairs first): its walkers
+    walk from the way's end at one corner to its end at the other (Leg.line). The line between the closest kerb ends
+    of two corners is not where the zebra is: Shibuya's crowd crossed 2-5 m beside its side bands and 16 m beside its
+    painted diagonal (2026-12-12). Returns how many legs got a painted way."""
+    cands = []
+    for li, lg in enumerate(legs):
+        lg.line = None
+        lg.length = math.hypot(lg.b.p[0] - lg.a.p[0], lg.b.p[1] - lg.a.p[1])
         ax, ay = lg.a.p
         bx, by = lg.b.p
         L = lg.length or 1.0
         ux, uy = (bx - ax) / L, (by - ay) / L
         best = None
-        for pts, painted in ways:
+        for wi, (pts, painted) in enumerate(ways):
             (x0, y0), (x1, y1) = pts[0], pts[-1]
             wl = math.hypot(x1 - x0, y1 - y0)
             if wl < 2.0:
                 continue
             ang = math.degrees(math.acos(min(1.0, abs((x1 - x0) * ux + (y1 - y0) * uy) / wl)))
+            if ang > max_deg:
+                continue
             mx, my = (x0 + x1) / 2.0, (y0 + y1) / 2.0
             s_ = (mx - ax) * ux + (my - ay) * uy
             off = abs(-(mx - ax) * uy + (my - ay) * ux)
-            if ang <= max_deg and off <= near_m and -near_m <= s_ <= L + near_m:
-                if painted and (best is not True or off < abs(lg.shift)):
-                    lg.shift = (mx - ax) * uy - (my - ay) * ux      # along _leg_ends' left normal (uy, -ux)
+            if off <= near_m and -near_m <= s_ <= L + near_m:
                 best = True if painted else (best or False)
+            if painted and SNAP_LENGTH[0] <= wl / L <= SNAP_LENGTH[1]:
+                da = (math.hypot(x0 - ax, y0 - ay), math.hypot(x1 - bx, y1 - by))
+                db = (math.hypot(x1 - ax, y1 - ay), math.hypot(x0 - bx, y0 - by))
+                line, d = (((x0, y0), (x1, y1)), da) if sum(da) <= sum(db) else (((x1, y1), (x0, y0)), db)
+                if max(d) <= snap_m:
+                    cands.append((sum(d), li, wi, line))
         lg.marked = best
-        n += bool(best)
-    return n
+    used_l, used_w = set(), set()
+    for _d, li, wi, line in sorted(cands):
+        if li in used_l or wi in used_w:
+            continue
+        used_l.add(li)
+        used_w.add(wi)
+        lg = legs[li]
+        lg.line, lg.marked = line, True
+        lg.length = math.hypot(line[1][0] - line[0][0], line[1][1] - line[0][1])
+    return sum(bool(lg.marked) for lg in legs)
 
 
 def leg_weight(lg, legs):
@@ -326,16 +349,23 @@ class Site:
         self.legs_from = {}        # corner -> legs starting there (both directions: (leg, from_a))
 
     def order_slots(self):
-        """Each kerb end's waiting spots of its corner, best first: nearest its anchor (_anchor: in front of the
-        painted band), kerb-side rows first."""
+        """Each kerb end's waiting spots of its corner, best first: nearest it, kerb-side rows first; for a leg on
+        its painted band (Leg.line), keyed (end, leg), nearest the band's end there: its walkers wait in front of
+        the zebra."""
         by_corner = {}
         for i, sl in enumerate(self.slots):
             by_corner.setdefault(self.ends[sl[2]].corner, []).append(i)
+
+        def near(idx, x, y):
+            return sorted(idx, key=lambda i: math.hypot(self.slots[i][0] - x, self.slots[i][1] - y) +
+                          0.6 * self.slots[i][3])
+        self.order = {}
         for e in self.ends:
-            idx = by_corner.get(e.corner, [])
-            ax, ay = _anchor(self, e)
-            self.order[e.k] = sorted(idx, key=lambda i: math.hypot(self.slots[i][0] - ax, self.slots[i][1] - ay) +
-                                     0.6 * self.slots[i][3])
+            self.order[e.k] = near(by_corner.get(e.corner, []), *e.p)
+        for lg in self.legs:
+            if lg.line is not None:
+                for e, (x, y) in ((lg.a, lg.line[0]), (lg.b, lg.line[1])):
+                    self.order[(e.k, lg.k)] = near(by_corner.get(e.corner, []), x, y)
 
     def build_slots(self, rows, spacing=SPACING_M, arm_m=ARM_M, ok=None):
         """Waiting spots along each kerb end's arm, rows deep behind the kerb, kerb-side rows first: only where
@@ -366,16 +396,6 @@ class Site:
         for lg in self.legs:
             self.legs_from.setdefault(lg.a.corner, []).append((lg, True))
             self.legs_from.setdefault(lg.b.corner, []).append((lg, False))
-
-
-def _anchor(site, e):
-    """Where walkers crossing from kerb end e wait closest: e, moved onto the painted band of the side crossing that
-    starts there (Leg.shift), so the waiting crowd stands in front of the zebra."""
-    for lg in site.legs:
-        if lg.kind == "side" and lg.shift and (lg.a is e or lg.b is e):
-            ux, uy = (lg.b.p[0] - lg.a.p[0]) / (lg.length or 1.0), (lg.b.p[1] - lg.a.p[1]) / (lg.length or 1.0)
-            return e.p[0] + uy * lg.shift, e.p[1] - ux * lg.shift
-    return e.p
 
 
 def along_polyline(pts, step, max_m):
@@ -986,14 +1006,14 @@ class CrossingModel:
         return [p] + self.members.get(p.i, [])
 
     def _leg_ends(self, p):
-        """(start, end) of p's crossing line with its lane offset, on its painted band (Leg.shift)."""
-        lg = p.leg
-        a, b = (lg.a.p, lg.b.p) if p.from_a else (lg.b.p, lg.a.p)
+        """(start, end) of p's crossing line with its lane offset, on its painted band (Leg.ends)."""
+        a, b = p.leg.ends()
+        if not p.from_a:
+            a, b = b, a
         ux, uy = b[0] - a[0], b[1] - a[1]
         L = math.hypot(ux, uy) or 1.0
         nx, ny = uy / L, -ux / L                          # left of the direction of walking (CARLA x, y)
-        off = p.lane + (lg.shift if p.from_a else -lg.shift)
-        return (a[0] + nx * off, a[1] + ny * off), (b[0] + nx * off, b[1] + ny * off)
+        return (a[0] + nx * p.lane, a[1] + ny * p.lane), (b[0] + nx * p.lane, b[1] + ny * p.lane)
 
     def _leg_yaw(self, p):
         a, b = self._leg_ends(p)
@@ -1013,7 +1033,8 @@ class CrossingModel:
         site = self.sites[p.site]
         own = self.owner[p.site]
         self._free_slot(p)
-        order = site.order.get(p.end.k, ())
+        order = site.order.get((p.end.k, p.leg.k)) if p.leg is not None else None
+        order = order if order is not None else site.order.get(p.end.k, ())
         if near is None:
             for i in order:
                 if i not in own:
@@ -2373,6 +2394,12 @@ def make(sim, tc, mdir, geo, signals, centres_xy, log=_log):
             f"{sum(bool(lg.marked) for lg in s.legs)} painted in OSM), {len(s.slots)} waiting "
             f"spots, {s.per_cycle:.0f} crossers per cycle ({s.per_cycle_from}) -> {s.target} walkers"
             + (f", lights {', '.join(s.tls)}" if s.kind == "scramble" else ""))
+        if s.kind == "scramble":                     # where its legs run (CARLA x, y), to check them against the paint
+            for lg in s.legs:
+                (x0, y0), (x1, y1) = lg.ends()
+                log(f"crossings:   leg {lg.k} {lg.kind} kerbs {lg.a.p[0]:.1f},{lg.a.p[1]:.1f} -> {lg.b.p[0]:.1f},"
+                    f"{lg.b.p[1]:.1f}, walked {x0:.1f},{y0:.1f} -> {x1:.1f},{y1:.1f} ({lg.length:.1f} m, "
+                    f"{lg.width:.1f} m wide), painted {lg.marked}{', on its band' if lg.line else ''}")
     log(f"crossings: kinds {_kind_counts(model)}; photo stops from CROWD's stopped mid-crossing "
         f"{move['stopped_pct']:.2f} % ({move['from']}); red-light share {model.jay:.4f}; rain {rain:.1f} mm/h")
     return CrossingCrowd(sim.world, model, signals, log, int(sc["seed"]))

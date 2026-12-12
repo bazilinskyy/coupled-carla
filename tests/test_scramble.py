@@ -1336,30 +1336,36 @@ def test_a_famous_crossings_measured_bands_widen_its_painted_legs_only():
 
 
 def test_a_painted_leg_is_walked_on_its_band_and_waited_for_in_front_of_it():
-    # 2026-12-12 twin_shibuya_scramble: the crowd crossed 2-5 m beside the zebras (its legs ran corner tip to corner
-    # tip); a painted leg's walkers walk on the OSM way's band and wait in front of it
+    # 2026-12-12 twin_shibuya_scramble: the crowd crossed 2-5 m beside the side zebras and 16 m beside the painted
+    # diagonal (its legs ran between the closest kerb ends of two corners); a painted leg's walkers walk the OSM way's
+    # line from corner to corner and wait in front of it
     from types import SimpleNamespace
     site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
     side = next(lg for lg in site.legs if lg.kind == "side")
+    diag = next(lg for lg in site.legs if lg.kind == "diagonal")
     (ax, ay), (bx, by) = side.a.p, side.b.p
     L = math.hypot(bx - ax, by - ay)
     nx, ny = (by - ay) / L, -(bx - ax) / L
-    way = [(ax + nx * 3.0, ay + ny * 3.0), (bx + nx * 3.0, by + ny * 3.0)]    # the band 3 m out from the tips
+    way = [(bx + nx * 3.0, by + ny * 3.0), (ax + nx * 3.0, ay + ny * 3.0)]    # 3 m out, drawn b -> a
+    (dx0, dy0), (dx1, dy1) = diag.a.p, diag.b.p
+    D = math.hypot(dx1 - dx0, dy1 - dy0)
+    mx, my = (dy1 - dy0) / D * 12.0, -(dx1 - dx0) / D * 12.0
+    dway = [(dx0 + mx, dy0 + my), (dx1 + mx, dy1 + my)]                     # 12 m beside the kerb ends' line
     before = list(site.order[side.a.k])
-    S.mark_legs(site.legs, [(way, True)])
-    assert side.marked is True and abs(side.shift - 3.0) < 1e-6
+    assert S.mark_legs(site.legs, [(way, True), (dway, True)]) >= 2
+    assert side.marked is True and side.line == (way[1], way[0])            # from a's corner to b's
+    assert diag.marked is True and diag.line == (dway[0], dway[1])
     for from_a in (True, False):
         a, b = S.CrossingModel._leg_ends(None, SimpleNamespace(leg=side, from_a=from_a, lane=0.0))
-        for q in (a, b):                                                       # on the way's line
-            assert abs((q[0] - way[0][0]) * nx + (q[1] - way[0][1]) * ny) < 1e-6
+        assert {a, b} == set(way)
     site.order_slots()
-    first = site.slots[site.order[side.a.k][0]]
+    first = site.slots[site.order[(side.a.k, side.k)][0]]
     tip = site.slots[before[0]]
-    anchor = (ax + nx * 3.0, ay + ny * 3.0)
-    assert math.hypot(first[0] - anchor[0], first[1] - anchor[1]) <= math.hypot(tip[0] - anchor[0], tip[1] - anchor[1])
-    S.mark_legs(site.legs, [])
-    assert side.shift == 0.0                                                  # no OSM: the kerb ends' line
-
+    assert math.hypot(first[0] - way[1][0], first[1] - way[1][1]) <= math.hypot(tip[0] - way[1][0],
+                                                                                tip[1] - way[1][1])
+    far = [(dx0 + mx * 3, dy0 + my * 3), (dx1 + mx * 3, dy1 + my * 3)]      # 36 m off: another crossing's
+    S.mark_legs(site.legs, [(far, True)])
+    assert diag.line is None and side.line is None                         # no OSM band: the kerb ends' line
 
 def test_a_walker_whose_waiting_spot_is_taken_waits_short_of_it():
     # 2026-12-12 twin_shibuya: a follower walked into a stranger standing on its spot and stood 0.33 m from them
@@ -1392,3 +1398,19 @@ def test_a_crosser_held_by_a_corner_crowd_tries_another_line_through_it():
     assert p.lane == 0.4
     model._cross(p, 10.0 + S.TOSLOT_STALL_S + 0.5, ("walk", 25.0), None)    # no closer since: another line
     assert p.lane != 0.4 and abs(p.lane) <= p.leg.width / 2.0
+
+
+def test_one_band_per_leg_and_of_about_its_length():
+    # 2026-12-12 Shibuya: a 6 m side leg parallel to the 32 m painted diagonal took the diagonal's way as its band
+    site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
+    side = next(lg for lg in site.legs if lg.kind == "side")
+    (ax, ay), (bx, by) = side.a.p, side.b.p
+    ux, uy = (bx - ax) / side.length, (by - ay) / side.length
+    long_way = [(ax - 13 * ux, ay - 13 * uy), (bx + 13 * ux, by + 13 * uy)]   # same line, 26 m longer
+    S.mark_legs(site.legs, [(long_way, True)])
+    assert side.line is None
+    w1 = [(ax + 0.5, ay), (bx + 0.5, by)]
+    w2 = [(ax + 2.0, ay), (bx + 2.0, by)]
+    S.mark_legs(site.legs, [(w2, True), (w1, True)])
+    assert side.line == ((ax + 0.5, ay), (bx + 0.5, by))                    # the nearer of two
+    assert sum(lg.line is not None for lg in site.legs) <= 2                # each way one leg's
