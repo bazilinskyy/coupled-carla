@@ -1382,7 +1382,12 @@ Buses follow the real lines (`coupledcarla/transit.py`), built with the map:
 In a trial each line runs at its timetable's frequency for the local hour of `simulation.time` (08:00 on a
 weekday when unset), at the OSM `interval` tag where there is no timetable, else every
 `default_headway_min`; a line the timetable does not run at that hour has no buses. Buses are already spread
-along their line at t = 0 and stop `dwell_s` at each stop; SUMO's `sumo_stops.xml` logs every stop. On maps
+along their line at t = 0 and stop `dwell_s` at each stop; SUMO's `sumo_stops.xml` logs every stop. A line
+that starts or ends inside the map (a terminus in the box, such as Shibuya station's bus terminal) gets up to 300 m
+of road before and after it, straight on along lanes that lead on, or to the map's edge: its buses drive in to the
+first stop (leaving earlier by that distance at 6 m/s) and out of sight after the last, instead of appearing and
+vanishing there (a minibus popped up 61 m in front of the scramble's camera; on the twins 48 of 87 Shibuya, 45 of 74
+Eindhoven, 29 of 42 TU/e and 13 of 34 Salamanca lines start inside the map). On maps
 without OSM bus lines the old random bus trips run instead. At 08:00 on a weekday a two-minute Eindhoven trial has
 106 of its 107 line sections running and 33 buses; a one-minute Taipei trial (150 line numbers, no free
 timetable, so every 10 min each) has 186.

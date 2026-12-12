@@ -187,3 +187,86 @@ def test_traffic_prepare_checks_the_net(tmp_path, monkeypatch):
     with pytest.raises(Checked):
         traffic.prepare({"traffic": {}, "simulation": {}, "map": {}}, m, tmp_path / "w", 60, log=lambda s: None)
     assert calls == [m]
+
+
+# -- buses of a line that starts or ends inside the net drive in and out of sight ----------------------------------------
+
+class _Ln:
+    def __init__(self, i, bus=True):
+        self.i, self.bus = i, bus
+
+    def getIndex(self):
+        return self.i
+
+    def allows(self, vc):
+        return self.bus
+
+
+class _Cn:
+    def __init__(self, a, b):
+        self.a, self.b = _Ln(a), _Ln(b)
+
+    def getFromLane(self):
+        return self.a
+
+    def getToLane(self):
+        return self.b
+
+
+class _E:
+    """A straight edge between two nodes (node names; coordinates in net.nodes)."""
+    def __init__(self, net, eid, n0, n1, bus=True):
+        self.net, self.eid, self.n0, self.n1, self.bus = net, eid, n0, n1, bus
+
+    def getID(self):
+        return self.eid
+
+    def getShape(self):
+        return [self.net.nodes[self.n0], self.net.nodes[self.n1]]
+
+    def getLength(self):
+        (x0, y0), (x1, y1) = self.getShape()
+        return ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5
+
+    def getFromNode(self):
+        return self.n0
+
+    def getToNode(self):
+        return self.n1
+
+    def allows(self, vc):
+        return self.bus
+
+    def getIncoming(self):
+        return {e: None for e in self.net.e.values() if e.n1 == self.n0}
+
+    def getOutgoing(self):
+        return {e: None for e in self.net.e.values() if e.n0 == self.n1}
+
+    def getConnections(self, to):
+        return [_Cn(0, 0)] if to.n0 == self.n1 else []
+
+
+class _LeadNet:
+    def __init__(self):
+        # a street west to east through A-B-C-D with a side street into B from the south, and a dead end at W
+        self.nodes = {"W": (-400, 0), "A": (0, 0), "B": (200, 0), "C": (400, 0), "D": (600, 0), "S": (200, -300),
+                      "F": (900, 0)}
+        self.e = {}
+        for eid, a, b in (("wa", "W", "A"), ("ab", "A", "B"), ("bc", "B", "C"), ("cd", "C", "D"), ("sb", "S", "B"),
+                          ("ba", "B", "A"), ("df", "D", "F")):
+            self.e[eid] = _E(self, eid, a, b)
+
+    def getEdge(self, e):
+        return self.e[e]
+
+
+def test_a_line_starting_inside_the_net_gets_a_lead_in_and_out():
+    net = _LeadNet()
+    # the line runs bc, cd: its buses come straight on along ab and wa (not the side street, not a U-turn) ...
+    assert transit.lead(net, "bc", -1, need=300.0, beyond="cd") == ["wa", "ab"]
+    assert transit.lead(net, "bc", -1, need=100.0) == ["ab"]           # ... as far as needed
+    assert transit.lead(net, "cd", 1, need=300.0, beyond="bc") == ["df"]   # and leave to the net's edge
+    assert transit.lead(net, "wa", -1) == []                             # a line from the net's edge needs none
+    assert transit.lead(net, "bc", -1, avoid={"ab"}) == ["sb"]           # the line's own edges are not used
+    assert transit.lead(object(), "bc", -1) == []                         # a net that cannot say
