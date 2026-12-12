@@ -1454,3 +1454,21 @@ def test_a_crosser_does_not_start_on_a_line_through_a_standing_car():
         assert math.hypot(o[0] - a2[0] - ux * s_, o[1] - a2[1] - uy * s_) >= o[2] + S.CAR_KEEP_M
     assert abs(p.lane) <= p.leg.width / 2.0
     assert not model._lane_through_vehicle(p)                 # clear now: stays
+
+
+def test_a_friend_kept_from_its_spot_beside_a_standing_leader_stands_where_it_is():
+    # 2026-12-13 twin_shibuya: a friend of a leader held at a corner pushed 20 s into the walker standing on its spot
+    site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
+    sc = S.settings({})
+    units = [[{"kind": "commuter", "speed": 1.3, "run": 2.6, "react": 0.5, "leader": True},
+              {"kind": "commuter", "speed": 1.3, "run": 2.6, "react": 0.5, "leader": False}]]
+    model = S.CrossingModel([site], [units], {**sc, **TIMING}, {}, seed=1)
+    L = next(q for q in model.peds if q.lead is None)
+    p = next(q for q in model.peds if q.lead is L)
+    L.state, L.pos, L.vel, L.face = "leave", (0.0, 0.0), (0.0, 0.0), 0.0
+    tx, ty = model._offset_xy(p, L)
+    p.pos = (tx - 1.0, ty)                                   # 1 m short of its spot, which it cannot reach
+    model.t = 0.0
+    assert model._follower(p, None)[0] != "stand"
+    model.t = S.TOSLOT_STALL_S + 0.5
+    assert model._follower(p, None)[0] == "stand"

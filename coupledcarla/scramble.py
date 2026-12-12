@@ -1648,7 +1648,10 @@ class CrossingModel:
             tx, ty = L.pos[0] - hx, L.pos[1] - hy
             d = math.hypot(tx - p.pos[0], ty - p.pos[1])
         lv = math.hypot(*L.vel)
-        if d < 0.3 and lv < 0.2:
+        if lv < 0.2 and (d < 0.3 or self._blocked_on_the_way(p, self.t, (tx, ty))):
+            # beside its standing leader, or kept from that spot (someone stands there, a post) for TOSLOT_STALL_S:
+            # it stands where it is (2026-12-13 twin_shibuya: a friend of a leader held at a corner pushed 20 s at
+            # 0.6 m/s into the walker standing on its spot)
             return ("stand", None)
         return self._go(p, (tx, ty), min(max(L.vmax, p.vmax), lv + 0.8 * d), grid)
 
