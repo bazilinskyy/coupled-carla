@@ -32,7 +32,7 @@ import math
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-VERSION = 3
+VERSION = 4
 SAMPLE_M = 5.0        # along each car edge
 MATCH_M = 7.0         # a lane's sample is on the way when the way's centre line is this near (half a wide road)
 MATCH_DEG = 30.0      # ... and runs this close to the lane's direction (either way)
@@ -46,8 +46,10 @@ QUERY = ('[out:json][timeout:{t}];way["highway"~"^(' + CAR_ROADS + ')(_link)?$"]
 
 
 def _allows(lane, vclass):
-    allow, disallow = lane.get("allow"), lane.get("disallow") or ""
-    return (vclass in allow.split()) if allow else (vclass not in disallow.split())
+    allow, disallow = lane.get("allow"), (lane.get("disallow") or "").split()
+    if allow:
+        return vclass in allow.split() or "all" in allow.split()
+    return vclass not in disallow and "all" not in disallow      # disallow="all": a lane nothing may use
 
 
 def _car_road(hw):
@@ -199,7 +201,7 @@ def plan_from_lines(edges, banned_lines, share=SHARE):
         rows = []
         for ln in cars:
             i = int(ln.get("index", ln["id"].rsplit("_", 1)[-1]))
-            if ln.get("allow"):
+            if ln.get("allow") and "all" not in ln["allow"].split():
                 rows.append((i, ("allow", " ".join(v for v in ln["allow"].split() if v != "bicycle"))))
             else:
                 rows.append((i, ("disallow", " ".join((ln.get("disallow") or "").split() + ["bicycle"]))))
