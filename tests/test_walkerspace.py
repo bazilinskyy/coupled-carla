@@ -192,3 +192,4 @@ def test_a_blocked_walker_feels_its_way_round(monkeypatch):
     assert abs(math.degrees(math.atan2(d[1], d[0])) - 70.0) < 1e-6
     st2 = {"vel": (1.2, 0.0), "cmd": 1.3}
     assert feel(st2, 0.0) == (1.0, 0.0) and feel(st2, 5.0) == (1.0, 0.0)    # walking freely: untouched
+

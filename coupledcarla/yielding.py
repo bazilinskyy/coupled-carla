@@ -11,7 +11,8 @@ clip). Now:
   vehicle's arc is a straight line: a bus halfway along a curved path through Shibuya's junction "saw" the crowd
   waiting on the kerb 15 m straight ahead and stood there for 200 s, 2026-12-01); a walker conflicts when it stands in the path's corridor
   (half the vehicle's width + CORRIDOR_M) within the look-ahead, or will be there when the vehicle arrives (walker
-  moving at its velocity, up to PREDICT_S ahead);
+  moving at its velocity, up to PREDICT_S ahead; the velocity smoothed over VELOCITY_S, so that walkers stepping
+  aside for each other on the pavement are not taken for walkers stepping out: walker_velocity);
 - the vehicle brakes to stop STOP_GAP_M before the walker: at the deceleration that needs, at least COMFORT and,
   if that is more than the vehicle's planned deceleration, as hard as needed up to its emergency deceleration
   (SUMO's speed mode then lets it brake harder than decel; logged as sumo_emergency_stop);
@@ -37,6 +38,18 @@ CREEP_MPS = 1.5        # a vehicle held for walkers further ahead than STOP_GAP_
 CREEP_ROOM_M = 1.5     # ... (drivers roll forward through the last walkers of a crossing; a dead stop 10 m short
                        # left the walkers and the vehicle waiting for each other, 2026-12-03)
 MOVING_WALKER = 0.5    # m/s: a walker slower than this is where it is (no extrapolation: a waiting crowd shuffles)
+VELOCITY_S = 1.0       # a walker's velocity is extrapolated smoothed over this long (walker_velocity; 2026-12-12
+                       # twin_shibuya: two pairs passing on the pavement sidestepped at 1.3 m/s towards the road, the
+                       # taxi beside them predicted them in its lane 4 s on and stood 8 s for them)
+
+
+def walker_velocity(prev, v, dt, tau=VELOCITY_S):
+    """A walker's velocity smoothed (exponentially over tau s) from prev (or None) and this step's v, both (vx, vy):
+    a sidestep of half a second towards the road moves it a third of the way; a walker heading out keeps it."""
+    if prev is None:
+        return v
+    k = min(1.0, dt / tau)
+    return prev[0] + (v[0] - prev[0]) * k, prev[1] + (v[1] - prev[1]) * k
 
 
 def look_ahead(speed, decel=COMFORT):
@@ -163,13 +176,14 @@ class SumoYield:
         self._paths = {}           # sumo id -> ((lane, position), path along its lanes): a standing vehicle's stays
         self._block = {}           # sumo id -> (since, path points, half width): standing for walkers in its path
         self._block_cid = {}       # sumo id -> its CARLA id (waiting())
+        self._wvel = {}            # walker id -> its smoothed velocity (walker_velocity)
 
     def step(self, sync, world, walkers, dt=0.02):
         self._tick += 1
         self.t += dt
         if self._tick % self.every:
             return
-        wl = []
+        wl, wvel = [], {}
         for w in walkers:
             try:
                 loc, vel = w.get_location(), w.get_velocity()
@@ -177,7 +191,12 @@ class SumoYield:
                 continue
             if unplaced(loc):
                 continue
-            wl.append((loc.x, loc.y, vel.x, vel.y))
+            key = getattr(w, "id", None)
+            vx, vy = vel.x, vel.y
+            if key is not None:
+                vx, vy = wvel[key] = walker_velocity(self._wvel.get(key), (vx, vy), dt * self.every)
+            wl.append((loc.x, loc.y, vx, vy))
+        self._wvel = wvel
         poses = getattr(sync, "poses", {})
         grid = {}                  # walkers by 20 m cell: a crowd of hundreds (scramble.py) checked only near a car
         for w in wl:

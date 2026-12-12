@@ -524,3 +524,28 @@ def test_stop_hold_keeps_a_car_still_at_its_red():
     assert sd.stop_hold("r", 12.0, 0.0, False) is None         # stopped further back: car-following
     assert sd.stop_hold("r", 0.5, 4.0, False) is None          # still braking towards the line
     assert sd.stop_hold(None, None, 0.0, True) == "release"    # past the light (or none ahead)
+
+
+def test_walkers_sidestepping_on_the_pavement_do_not_stop_a_car(yielding):
+    # 2026-12-12 twin_shibuya: two pairs passing on the pavement sidestepped at 1.3 m/s towards the road; the taxi
+    # beside them predicted them 4 s on in its lane and stood 8 s. Their velocity is smoothed over VELOCITY_S
+    sync = types.SimpleNamespace(sumo2carla_ids={"taxi": 70}, poses={70: (0.0, 0.0, 0.0, 6.0, 2.3, 0.9)})
+
+    def walker(i, x, y, vx, vy):
+        w = _walker(x, y, vx, vy)
+        w.id = i
+        return w
+    y = yielding.SumoYield(every=1)
+    t = 0.0
+    while t < 4.0:                     # 3.6 m beside its lane, walking along it, then sidestepping 0.4 s each way
+        vy = 0.0 if t < 1.0 else (-1.3 if int(t / 0.4) % 2 == 0 else 1.3)
+        y.step(sync, None, [walker(5, 14.0, 3.6, 1.0, vy)])
+        assert "taxi" not in y.held, t
+        t += 0.02
+    y2 = yielding.SumoYield(every=1)
+    t = 0.0
+    while t < 1.5 and "taxi" not in y2.held:    # one heading for the road at the same place: held within 1.5 s
+        y2.step(sync, None, [walker(6, 14.0, 3.6, 0.0, -1.3)])
+        t += 0.02
+    assert "taxi" in y2.held
+    assert yielding.walker_velocity(None, (1.0, 0.0), 0.04) == (1.0, 0.0)

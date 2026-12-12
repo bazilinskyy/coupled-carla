@@ -1359,3 +1359,18 @@ def test_a_painted_leg_is_walked_on_its_band_and_waited_for_in_front_of_it():
     assert math.hypot(first[0] - anchor[0], first[1] - anchor[1]) <= math.hypot(tip[0] - anchor[0], tip[1] - anchor[1])
     S.mark_legs(site.legs, [])
     assert side.shift == 0.0                                                  # no OSM: the kerb ends' line
+
+
+def test_a_walker_whose_waiting_spot_is_taken_waits_short_of_it():
+    # 2026-12-12 twin_shibuya: a follower walked into a stranger standing on its spot and stood 0.33 m from them
+    site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
+    sc = S.settings({})
+    units = [[{"kind": "commuter", "speed": 1.3, "run": 2.6, "react": 0.5, "leader": True}] for _ in range(2)]
+    model = S.CrossingModel([site], [units], {**sc, **TIMING}, {}, seed=1)
+    p, q = model.peds[0], model.peds[1]
+    p.pos, q.pos = (0.0, 0.0), (1.05, 0.1)
+    model._dgrid = S.Grid([(p.pos[0], p.pos[1], -1, p.i), (q.pos[0], q.pos[1], -1, q.i)], cell=S.DENSITY_R_M)
+    assert model._taken(p, (1.0, 0.0))                 # q stands on it, p 1 m short: waits
+    assert not model._taken(p, (1.0, -0.8))            # free
+    assert not model._taken(p, (3.0, 0.0))             # far yet: walks on (the crowd may still move)
+    assert not model._taken(q, (1.0, 0.0))             # its own spot

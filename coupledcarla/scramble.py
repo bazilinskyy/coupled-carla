@@ -99,6 +99,8 @@ WRONG_SIDE_SHARE = 0.12      # walkers who start on the other half of the leg (n
 WEIDMANN_RHO_MAX, WEIDMANN_GAMMA = 5.4, 1.913      # Weidmann (1993): jam density (1/m2), the curve's shape
 DENSITY_R_M = 1.5            # local density: walkers within this radius (a disc of 7.1 m2)
 ARRIVE_NEAR_M = 3.0          # a crosser this close to its leg's end, no closer for TOSLOT_STALL_S, has arrived
+TAKEN_M, TAKEN_NEAR_M = 0.55, 1.3   # a waiting spot with someone else within TAKEN_M is taken: who is within
+                             # TAKEN_NEAR_M of it waits there instead of pressing into them (_taken)
 TOSLOT_STALL_S = 4.0         # a walker no closer to its waiting spot for this long waits where it is
 PACE_N = 8                   # with this many crossers on the road, a walker judges whether it can make it ...
 PACE_MIN = 0.4               # ... at their median share of their own pace (at least this)
@@ -1286,7 +1288,8 @@ class CrossingModel:
 
     def _leader(self, p, t, st, grid, vehicles, hidden):
         stg, remaining = st
-        if p.state == "toslot" and self._blocked_on_the_way(p, t):
+        if p.state == "toslot" and (self._blocked_on_the_way(p, t) or
+                                    (p.slot is not None and self._taken(p, self._slot_xy(p)))):
             p.state, p.queued_t = "queue", t        # the waiting crowd stands between it and its spot: waits here
             return ("stand", p.face)
         if p.state in ("approach", "leave", "toslot"):
@@ -1334,6 +1337,18 @@ class CrossingModel:
             p.prog = (d, t, p.path_i)
             return False
         return d < STALL_NEAR_M and t - p.prog[1] > STALL_S
+
+    def _taken(self, p, tgt):
+        """Someone else stands on p's waiting spot tgt and p is within TAKEN_NEAR_M of it: p waits where it is
+        (2026-12-12 twin_shibuya: a follower walked into a stranger on its spot at 0.3 m/s and stood 0.33 m from
+        them, centre to centre, for 7 s)."""
+        if math.hypot(tgt[0] - p.pos[0], tgt[1] - p.pos[1]) > TAKEN_NEAR_M:
+            return False
+        g = getattr(self, "_dgrid", None)
+        if g is None:
+            return False
+        r2 = TAKEN_M * TAKEN_M
+        return any(q[3] != p.i and (q[0] - tgt[0]) ** 2 + (q[1] - tgt[1]) ** 2 <= r2 for q in g.near(*tgt))
 
     def _blocked_on_the_way(self, p, t, target=None):
         """On its way to a waiting spot (target, else its path's point), no closer to it for TOSLOT_STALL_S however
@@ -1522,7 +1537,7 @@ class CrossingModel:
         if L.state in ("queue", "toslot"):          # waits beside its leader: its own spot, else next to it
             p.state = "queue"
             tgt = self._slot_xy(p) if p.slot is not None else self._offset_xy(p, L)
-            if math.hypot(tgt[0] - p.pos[0], tgt[1] - p.pos[1]) < 0.5 or \
+            if math.hypot(tgt[0] - p.pos[0], tgt[1] - p.pos[1]) < 0.5 or self._taken(p, tgt) or \
                     (p.slot is not None and self._blocked_on_the_way(p, self.t, tgt)):
                 return ("stand", L.face)              # there, or kept from its spot by the crowd: waits here
             return self._go(p, tgt, p.v0 * 0.8, grid)
@@ -1654,7 +1669,7 @@ class CrossingCrowd:
         self.vehicles = None             # () -> [(x, y, vx, vy)]
         self.poses = None                # the bridge's SUMO vehicle poses {id: (x, y, yaw, speed, hl, hw)}
         self.events = []
-        self._last_t, self._csv, self._ph = None, None, None
+        self._last_t, self._csv, self._ph, self._st = None, None, None, None
         self._face = {}
         self._turn = {}                  # walker -> (facing it turns to, time it began)
         self._blocked = {}               # walker -> time it began to be blocked (step_out_of_the_way)
@@ -2111,6 +2126,10 @@ class CrossingCrowd:
             "red": 0})))
         self._pw.writeheader()
         self._nc = self._np = 0
+        # what each walker is doing, once a second (clip QA's walker_stuck says who; this says why)
+        self._st = open(Path(out) / "walker_states.csv", "w", encoding="utf-8")
+        self._st.write("t;actor_id;state;leg;lead;to_end_m;cmd\n")
+        self._st_t = -1e9
 
     def _write(self):
         if self._csv is None:
@@ -2123,12 +2142,23 @@ class CrossingCrowd:
         self._np = len(self.model.phases)
         self._csv.flush()
         self._ph.flush()
+        t = getattr(self.model, "t", None)
+        if self._st is not None and t is not None and t - self._st_t >= 1.0:
+            self._st_t = t
+            for p, a in zip(self.model.peds, self.actors):
+                if a is None or p.state == "gone":
+                    continue
+                e = (p.leg.b.p if p.from_a else p.leg.a.p) if p.leg is not None else None     # its far kerb
+                d = math.hypot(e[0] - p.pos[0], e[1] - p.pos[1]) if e is not None else -1.0
+                self._st.write(f"{t:.1f};{a.id};{p.state};{p.leg.kind if p.leg is not None else ''};"
+                               f"{int(p.lead is not None)};{d:.1f};{self.last_cmds.get(a.id, 0.0):.2f}\n")
+            self._st.flush()
 
     def close(self):
-        for f in (self._csv, self._ph):
+        for f in (self._csv, self._ph, self._st):
             if f is not None:
                 f.close()
-        self._csv = self._ph = None
+        self._csv = self._ph = self._st = None
 
 
 # --- set-up for a trial ----------------------------------------------------------------------------------------------
