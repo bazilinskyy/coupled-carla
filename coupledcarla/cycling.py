@@ -14,8 +14,8 @@ streets still have their cyclists.
 
 Counts (`traffic.cycling.counts`). Open bicycle counters that need no key, in the box or within NEAR_M of it:
 Métropole de Lyon (Eco-Counter and video sensors, ODbL), NYC DOT (Bicycle and Pedestrian Counts), TfL's Active
-Travel Counts Programme (London), the Flemish roads agency's counters (AWV, Flanders) and the City of Sydney's
-twice-yearly counts. Each counter's typical hourly count for the trial's day type and hour (transit.trial_time) is
+Travel Counts Programme (London), the Flemish roads agency's counters (AWV, Flanders), the City of Sydney's
+twice-yearly counts and the City of Münster's permanent counters (23 sites, every 15 minutes). Each counter's typical hourly count for the trial's day type and hour (transit.trial_time) is
 compared with the share of simulated trips that pass it (a calibration draw of the same demand), and
 bikes_per_hour becomes the median over the counters of count / share. Elsewhere bikes_per_hour stays as configured
 (the Netherlands publishes its bike counts, NDW's Fietsdata, only with an account).
@@ -54,6 +54,8 @@ SOURCES = {
     "flanders": ("Agentschap Wegen en Verkeer, fietstellingen (opendata.apps.mow.vlaanderen.be)",
                  "Modellicentie Gratis Hergebruik v1.0"),
     "sydney": ("City of Sydney, twice-yearly bicycle counts (data.cityofsydney.nsw.gov.au)", "CC BY 4.0"),
+    "muenster": ("Stadt Münster, Amt für Mobilität und Tiefbau, Radverkehr-Zählstellen (opendata.stadt-muenster.de, "
+                 "github.com/od-ms/radverkehr-zaehlstellen)", "Datenlizenz Deutschland - Namensnennung - Version 2.0"),
 }
 
 ROUTE_ROLES = {"", "forward", "backward", "main"}
@@ -445,6 +447,48 @@ def _sydney(bbox, now, surveys=4):
     return out
 
 
+MUENSTER_SITES = "https://opendata.stadt-muenster.de/sites/default/files/fahrradzaehl-standorte_0.geojson"
+MUENSTER_DATA = "https://raw.githubusercontent.com/od-ms/radverkehr-zaehlstellen/main/"
+
+
+def _muenster(bbox, now, months=3):
+    """Münster's permanent bike counters (Eco-Counter, every 15 minutes, both directions in the site's own column),
+    the last `months` months up to now."""
+    near = {}
+    for f in _get(MUENSTER_SITES).json().get("features", []):
+        lon, lat = f["geometry"]["coordinates"][:2]
+        p = f.get("properties") or {}
+        if p.get("id") and _near(bbox, lat, lon):
+            near[str(p["id"])] = (p.get("name") or str(p["id"]), lat, lon)
+    if not near:
+        return []
+    first = now.date().replace(day=1)
+    ms = [first]
+    for _ in range(months - 1):
+        ms.append((ms[-1] - timedelta(days=1)).replace(day=1))
+    hourly = defaultdict(lambda: defaultdict(float))
+    for sid in near:
+        for m in ms:
+            try:
+                text = _get(MUENSTER_DATA + f"{sid}/{m:%Y-%m}.csv").text
+            except requests.HTTPError:
+                continue
+            rows = csv.reader(io.StringIO(text))
+            head = next(rows, [])
+            col = next((i for i, h in enumerate(head) if h.split(" ")[0] == sid), None)
+            st = next((i for i, h in enumerate(head) if h == f"{sid}-status"), None)
+            if col is None:
+                continue
+            for r in rows:
+                if len(r) <= col or not r[col] or (st is not None and len(r) > st and r[st] not in ("", "0")):
+                    continue
+                try:
+                    hourly[sid][(date.fromisoformat(r[0][:10]), int(r[0][11:13]))] += float(r[col])
+                except ValueError:
+                    continue
+    return [_site("muenster", sid, near[sid][0], near[sid][1], near[sid][2], h) for sid, h in hourly.items() if h]
+
+
 # (source, box around its coverage [s, w, n, e], fetcher)
 FETCHERS = [
     ("lyon", (45.55, 4.65, 45.95, 5.15), _lyon),
@@ -452,6 +496,7 @@ FETCHERS = [
     ("tfl", (51.28, -0.52, 51.70, 0.34), _tfl),
     ("flanders", (50.68, 2.54, 51.51, 5.92), _flanders),
     ("sydney", (-33.93, 151.17, -33.85, 151.24), _sydney),
+    ("muenster", (51.84, 7.47, 52.06, 7.77), _muenster),
 ]
 
 

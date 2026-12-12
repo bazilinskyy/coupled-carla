@@ -313,3 +313,30 @@ def test_demand_off_or_failing_falls_back(tmp_path):
     lines = []
     assert C.demand(cfg, tmp_path / "nomap", tmp_path, tmp_path / "t.xml", 360, log=lines.append) is None
     assert len(lines) == 1 and "random bike trips" in lines[0]
+
+
+def test_muenster_reads_the_site_column_of_near_counters(monkeypatch):
+    sites = {"features": [{"geometry": {"coordinates": [7.6155, 51.967]}, "properties": {"id": 100035541,
+                                                                                      "name": "Neutor"}},
+                          {"geometry": {"coordinates": [7.65, 51.89]}, "properties": {"id": 1, "name": "far"}}]}
+    csv_text = ("Datetime,100035541 (Neutor),101035541 (Neutor stadteinwärts),100035541-status,101035541-status\n"
+                "2026-11-10 17:00,100,40,0,0\n2026-11-10 17:15,120,50,0,0\n2026-11-10 17:30,90,30,1,0\n")
+    asked = []
+
+    class R:
+        def __init__(self, url):
+            self.text = csv_text
+            self.url = url
+
+        def json(self):
+            return sites
+
+    def get(url, *a, **k):
+        asked.append(url)
+        if url.endswith("2026-10.csv") or url.endswith("2026-09.csv"):
+            raise C.requests.HTTPError("404")
+        return R(url)
+    monkeypatch.setattr(C, "_get", get)
+    (site,) = C._muenster([51.96, 7.61, 51.97, 7.62], datetime(2026, 11, 14))
+    assert site["name"] == "Neutor" and site["profile"]["weekday"][17] == 220        # the flagged row left out
+    assert not any("/1/" in u for u in asked)                                         # a far site is not fetched

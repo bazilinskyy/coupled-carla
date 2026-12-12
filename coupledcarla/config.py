@@ -254,7 +254,8 @@ DEFAULTS = {
             "density": True,         # cars_per_hour "auto" x (place's motor vehicles per minute / median CROWD
             "density_power": 0.5,    # locality's) ** density_power, clipped to density_range
             "density_range": [0.7, 1.4],
-            "prior_min": 120.0,      # a locality's rates lean on its country's as if this many minutes of footage
+            "prior_min": "auto",     # a locality's rates lean on its country's as if this many minutes of footage;
+                                     # auto: per class, cross-validated on CROWD (crowdtraffic.DEFAULTS)
             "van_share": 0.7,        # of CROWD's trucks (COCO's class also takes vans and pickups): vans
             "service_share": 0.004,  # ambulances, police cars, fire engines in the car stream (not in CROWD)
             "bike_flow": 1.0,        # bikes_per_hour auto = car stream x bicycles per motor vehicle x this
