@@ -231,6 +231,7 @@ HEAD_REACH_M = 25.0     # a crossing's end is looked for at most this far from i
 HEAD_APART_M = 1.5      # two heads facing the same way closer than this are one
 END_SLACK_M = 3.0       # ... and at most this far past the crosswalk's own end: a head stands at the kerb where its
                         # crosswalk lands, never across a junction or down the street
+CYCLE_PAST_M = 6.0      # a head on a cycle path moves past it along the walking line, at most this far
 ASIDE_M = 0.3           # the pole stands this far beside the crosswalk's edge, not in the walkers' landing
 ISLAND_M = 1.5          # a strip off the road narrower than this (a gap between carriageways, a painted median) is
                         # passed over: a head stands on a kerb or a refuge island at least this wide
@@ -267,7 +268,7 @@ def _extent(poly, cx, cy, ux, uy):
     return max(0.0, max((x - cx) * ux + (y - cy) * uy for x, y in poly))
 
 
-def crossing_heads(polygons, links, on_road, near=NEAR_M, step=0.25):
+def crossing_heads(polygons, links, on_road, near=NEAR_M, step=0.25, on_cycle=None):
     """Where the pedestrian heads of the signalised crossings stand: [(x, y, travel yaw (deg), [(tls, index)])] in
     CARLA coordinates, two per crossing, one at each end of the crosswalk: on the kerb (HEAD_BEYOND_M past where the
     walking line leaves the road for a strip at least ISLAND_M wide: a narrow median or gap is passed over), beside
@@ -279,7 +280,9 @@ def crossing_heads(polygons, links, on_road, near=NEAR_M, step=0.25):
     is narrowest from the crosswalk's middle, both ends within END_SLACK_M of the crosswalk's own ends; an end that
     does not reach a kerb there gets no head. A crossing (a polygon [(x, y)] in CARLA coordinates: the map's
     crosswalks, stoplines.crossings with y flipped) is signalised when a signalised link (net_links) controls it
-    (crossing_links). on_road(x, y): a carriageway lane of the map is there."""
+    (crossing_links). on_road(x, y): a carriageway lane of the map is there; on_cycle(x, y) (optional): a cycle
+    path the map's lanes lack is there (cyclepaths.Surfaces): a head that would stand on one moves on along the
+    walking line past it (Dutch heads stand on the island between, or beyond the cycle path, never on it)."""
     out = []
     for poly in polygons:
         if len(poly) < 3:
@@ -337,6 +340,11 @@ def crossing_heads(polygons, links, on_road, near=NEAR_M, step=0.25):
                 if not on_road(px, py) and on_road(px - sgn * nx * back, py - sgn * ny * back):
                     hx, hy = px, py
                     break
+            if on_cycle is not None and on_cycle(hx, hy):           # not on a cycle path: past it
+                t = 0.0
+                while on_cycle(hx + sgn * nx * t, hy + sgn * ny * t) and t < CYCLE_PAST_M:
+                    t += step
+                hx, hy = hx + sgn * nx * (t + ASIDE_M), hy + sgn * ny * (t + ASIDE_M)
             yaw = math.degrees(math.atan2(sgn * ny, sgn * nx))      # lenses face back across (-sgn * axis)
             if any(math.hypot(hx - x, hy - y) < HEAD_APART_M and abs((yaw - w_ + 180) % 360 - 180) < 45
                    for x, y, w_, _ in out):

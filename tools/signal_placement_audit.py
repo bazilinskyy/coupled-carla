@@ -194,7 +194,11 @@ def audit_map(mdir, lefthand=None):
     _lanes, aps, polys0 = stoplines.plan(mdir, cache=False, log=lambda *a: None)
     stop_offsets = stoplines.offsets(aps) if aps else {}
     controlled, programmes = signals.sumo_controlled(net)
-    plan = signals.plan_heads(g.cmap, net, offset, controlled, programmes, stop_offsets, lefthand)
+    oc = g.on_cycle if g._cycle else None
+    try:        # what a trial places (run.py passes the map's cycle paths)
+        plan = signals.plan_heads(g.cmap, net, offset, controlled, programmes, stop_offsets, lefthand, on_cycle=oc)
+    except TypeError:       # code before cycle paths
+        plan = signals.plan_heads(g.cmap, net, offset, controlled, programmes, stop_offsets, lefthand)
     out = {"map": mdir.name, "lefthand": lefthand, "flagged": {}}
 
     # vehicle heads
@@ -229,7 +233,10 @@ def audit_map(mdir, lefthand=None):
     for k, poly in enumerate(polys):
         if len(poly) < 3:
             continue
-        heads = signals.plan_ped_heads(g.cmap, net, offset, [poly], plan["heads"])
+        try:
+            heads = signals.plan_ped_heads(g.cmap, net, offset, [poly], plan["heads"], on_cycle=oc)
+        except TypeError:
+            heads = signals.plan_ped_heads(g.cmap, net, offset, [poly], plan["heads"])
         if not heads:
             continue
         cx = sum(p[0] for p in poly) / len(poly)

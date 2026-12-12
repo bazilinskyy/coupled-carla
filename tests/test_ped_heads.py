@@ -33,6 +33,21 @@ def test_heads_at_both_ends_facing_across():
         assert ctl == [("tl1", 0), ("tl1", 1)]
 
 
+def test_a_head_on_a_cycle_path_moves_past_it():
+    """A cycle path the OpenDRIVE lacks (the BGT fietspad) right beyond the south kerb: the head there stands past
+    it, on the footway, not on the red asphalt; the north head stays at its kerb."""
+    links = [("tl1", 0, (47.0, -1.75), (1.0, 0.0)), ("tl1", 1, (53.0, 1.75), (-1.0, 0.0))]
+
+    def on_cycle(x, y):
+        return 3.5 < y <= 6.0
+    heads = pedsignals.crossing_heads([CROSSING], links, _road, on_cycle=on_cycle)
+    assert len(heads) == 2
+    south = [h for h in heads if h[1] > 0][0]
+    north = [h for h in heads if h[1] < 0][0]
+    assert not on_cycle(south[0], south[1]) and 6.0 < south[1] < 6.0 + 2 * pedsignals.ASIDE_M + 0.3
+    assert -3.5 - 0.25 - pedsignals.HEAD_BEYOND_M - 1e-6 <= north[1] < -3.5
+
+
 def _junction(x, y):
     """A main road along x (|y| <= 3.5) and a one-lane side street running south from it (y > 0, 0 <= x <= 3.5)."""
     return (abs(y) <= 3.5 and -100 <= x <= 100) or (0.0 <= x <= 3.5 and 0 <= y <= 60)
