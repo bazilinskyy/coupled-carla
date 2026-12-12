@@ -173,6 +173,7 @@ def cmd_freeze(args):
             recs = R.fetch(mdir, json.loads((mdir / "meta.json").read_text())["bbox"],
                            sources=p.get("sources", "panoramax,kartaview,commons").split(","))
             allv = R.select(recs, box, spacing_m=20.0, size=768)
+            allv = off_water(allv, mdir)
             views = R.route_order(spread(allv, int(cfg["views"]), cfg["seed"]))
             R.write_views(out / "views.csv", views)
             print(f"{len(views)} of {len(allv)} views frozen", flush=True)
@@ -289,6 +290,27 @@ def street_photo_groups(v, out, labels, dead_hosts=None):
             dead.add(host)
         raise
     return R.groups_of(labels(name, rgb, rgb.shape[1]))
+
+
+def off_water(views, mdir, log=None):
+    """The views without those whose camera stands over the map's water off its lanes (streetset.Scene.where
+    "water"): a photo taken on a quay whose GPS fell a few metres into the canal is rendered from the canal bed,
+    looking at the quay wall from below (Delft, round r77x: 6 of 80 frozen views and 5 of 50 street views, spot
+    score 0.20 and 0.19 against 0.34 and 0.38 for the rest). A map without water, or without geo.net.xml for the photos' positions, keeps every view."""
+    from coupledcarla import streetset as S
+    log = log or (lambda m: print(m, flush=True))
+    mdir = Path(mdir)
+    if not (mdir / "geo.net.xml").exists():
+        return views
+    scene = S.Scene.from_map(mdir, log=lambda m: None)
+    if scene.water is None:
+        return views
+    to_xy = S.LonLat(mdir / "geo.net.xml")
+    kept = [v for v in views if scene.where(*to_xy(float(v["lat"]), float(v["lon"]))) != "water"]
+    if len(kept) < len(views):
+        log(f"{mdir.name}: {len(views) - len(kept)} of {len(views)} candidate views stand over the water "
+            f"(the photo's position off the quay): left out")
+    return kept
 
 
 def street_geometry(cands, scene, to_xy):

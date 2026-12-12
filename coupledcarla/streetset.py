@@ -11,7 +11,7 @@ Commons), the photos and panorama cuts whose camera stands where a pedestrian do
    each panorama gives eight cuts (every 45 deg), so a panorama on the road also gives the side views at its kerb;
 2. geometry, from the map the views are rendered in (a baked twin's own OpenDRIVE lanes, footprints, parked.json
    slots and scenery.json props; generated maps the same): where the camera stands (pavement, open square, road
-   near the kerb, road; inside a footprint is dropped), how far the kerb and the nearest facade are, the share of the
+   near the kerb, road; inside a footprint or over the map's water off the lanes is dropped), how far the kerb and the nearest facade are, the share of the
    view's rays that meet a facade within NEAR_M, the parked cars and props inside the view within NEAR_M, and the
    building share the frame should have (rays against the footprints' heights): a frame that would be mostly wall
    (wall_mid over MAX_WALL_MID) is dropped, as the score cannot align it (realism_check's pose_suspect);
@@ -123,8 +123,9 @@ class Scene:
     """A map's street geometry in CARLA x, y: footprints (with heights), carriageway and pavement lanes, parked-car
     slots and props. Queries: where a camera stands, kerb and facade distances, what a view sees close by."""
 
-    def __init__(self, footprints, roads=(), walks=(), parked=(), props=()):
-        """footprints: [(ring [(x, y)], height m)]; roads, walks: [ring]; parked: [(x, y)]; props: [(x, y, kind)]."""
+    def __init__(self, footprints, roads=(), walks=(), parked=(), props=(), water=None):
+        """footprints: [(ring [(x, y)], height m)]; roads, walks: [ring]; parked: [(x, y)]; props: [(x, y, kind)];
+        water: the map's water bodies (waterguard.Water, or a [{level, rings}] list; None: no water)."""
         from shapely import STRtree
         from shapely.geometry import Polygon
         self.fp, self.fh = [], []
@@ -156,13 +157,18 @@ class Scene:
         self.parked = np.asarray([(x, y) for x, y in parked], float).reshape(-1, 2)
         self.props = np.asarray([(x, y) for x, y, _ in props], float).reshape(-1, 2)
         self.prop_kinds = [k for _, _, k in props]
+        if water is not None and not hasattr(water, "level_at"):
+            from .waterguard import Water
+            water = Water(water)
+        self.water = water if water is not None and len(water) else None
 
     # ------------------------------------------------------------ loading a map folder
 
     @classmethod
     def from_map(cls, mdir, log=print):
         """The scene of a map folder: twin_buildings.json (a twin's footprints after its road clearance cut) or
-        buildings.json, map.xodr's carriageway and sidewalk lanes, parked.json's car slots, scenery.json's props."""
+        buildings.json, map.xodr's carriageway and sidewalk lanes, parked.json's car slots, scenery.json's props,
+        the water bodies (scenery.json "water", else map.xodr's twinWater: waterguard.of_mapdir)."""
         from . import odroutline as od
         mdir = Path(mdir)
         fpf = next((mdir / n for n in ("twin_buildings.json", "buildings.json") if (mdir / n).exists()), None)
@@ -184,9 +190,12 @@ class Scene:
         if (mdir / "scenery.json").exists():
             props = [(it[1], it[2], it[6]) for it in json.loads((mdir / "scenery.json").read_text()).get("items", [])
                      if len(it) > 6 and it[6] in PROP_KINDS]
+        from . import waterguard
+        water = waterguard.of_mapdir(mdir)
         log(f"{mdir.name}: {len(fps)} footprints ({fpf.name if fpf else 'none'}), {len(roads)} carriageway and "
-            f"{len(walks)} pavement lane runs, {len(parked)} parked-car slots, {len(props)} props")
-        return cls(fps, roads, walks, parked, props)
+            f"{len(walks)} pavement lane runs, {len(parked)} parked-car slots, {len(props)} props, "
+            f"{len(water) if water is not None else 0} water bodies")
+        return cls(fps, roads, walks, parked, props, water)
 
     # ------------------------------------------------------------ point queries
 
@@ -194,8 +203,10 @@ class Scene:
         return any(geoms[i].contains(pt) for i in tree.query(pt))
 
     def where(self, x, y):
-        """'building', 'pavement' (a sidewalk lane), 'kerb' (the carriageway within KERB_M of its edge), 'road' or
-        'open' (none of them: a square, a pedestrian street, a park)."""
+        """'building', 'pavement' (a sidewalk lane), 'kerb' (the carriageway within KERB_M of its edge), 'road',
+        'water' (in a water body's outline off the lanes: a photo whose GPS fell into the canal beside a quay; a lane
+        on a bridge or along the quay edge stays a lane) or 'open' (none of them: a square, a pedestrian street, a
+        park)."""
         from shapely.geometry import Point
         pt = Point(x, y)
         if self._inside(self.fp_tree, self.fp, pt):
@@ -204,6 +215,8 @@ class Scene:
             return "pavement"
         if self._inside(self.road_tree, self.roads, pt):
             return "kerb" if self.kerb_m(x, y) <= KERB_M else "road"
+        if self.water is not None and self.water.level_at(x, y) is not None:
+            return "water"
         return "open"
 
     def kerb_m(self, x, y, reach=30.0):
@@ -254,7 +267,7 @@ class Scene:
         (wall_mid, realism_check's wall_share), parked cars and props in view within NEAR_M."""
         w = self.where(x, y)
         out = {"where": w, "kerb_m": self.kerb_m(x, y), "facade_m": self.facade_m(x, y)}
-        if w == "building":
+        if w in ("building", "water"):
             return out
         vfov = vfov_of(hfov, width, height)
         yaws = view_rays(yaw, hfov)
@@ -276,6 +289,8 @@ def geometry_ok(f):
     """Why a candidate's geometry rules it out of the street set ("" = kept)."""
     if f.get("where") == "building":
         return "camera inside a footprint"
+    if f.get("where") == "water":
+        return "camera over water"
     if f.get("facade_m", math.inf) < MIN_FACADE_M:
         return "camera against a wall"
     if f.get("wall_mid", 0.0) > MAX_WALL_MID:

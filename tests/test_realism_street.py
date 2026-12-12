@@ -427,3 +427,57 @@ def test_render_exits_1_when_a_set_failed(tmp_path, monkeypatch):
     calls.clear()
     monkeypatch.setattr(RS.subprocess, "run", lambda cmd, check=False: RS.subprocess.CompletedProcess(cmd, 0))
     RS.cmd_render(args)                                       # all went well: no exit
+
+
+def canal_street():
+    """street() with a canal along its -y side: water at y -40..-31 (beyond the -y buildings) and over the -y
+    pavement's last metre at x 100..120 (a quay lane at the water's edge), level -1."""
+    sc = street()
+    water = [{"level": -1.0, "rings": [[list(p) for p in box(-10, -40, 120, -31)],
+                                      [list(p) for p in box(100, -7, 120, -5)]]}]
+    return S.Scene([(list(p.exterior.coords), h) for p, h in zip(sc.fp, sc.fh)],
+                   [list(p.exterior.coords) for p in sc.roads], [list(p.exterior.coords) for p in sc.walks],
+                   [], [], water)
+
+
+def test_a_camera_over_the_water_is_dropped_but_a_quay_lane_over_it_is_not():
+    sc = canal_street()
+    assert sc.where(50, -35) == "water"
+    assert sc.where(110, -5.5) == "pavement"         # the lane wins over the water polygon (a quay edge, a bridge)
+    assert sc.where(150, -35) == "open" and sc.where(20, 4.5) == "pavement"
+    f = sc.features(50, -35, 90.0, 70.0, 768, 576)
+    assert S.geometry_ok(f) == "camera over water" and "near_share" not in f
+    assert street().water is None and street().where(50, -35) == "open"
+    import realism_score as RS
+    cands = [view("p_canal", "1", 50, -35, 90.0), view("p_along", "2", 20, 4.5, 90.0)]
+    kept, dropped = RS.street_geometry(cands, sc, lambda lat, lon: (lat, lon))
+    assert [v["id"] for v, _, _ in kept] == ["p_along"] and dropped == {"camera over water": 1}
+
+
+def test_scene_from_a_map_folder_reads_its_water(tmp_path):
+    ring = [list(p) for p in box(0, -20, 50, -10)]
+    (tmp_path / "scenery.json").write_text(json.dumps({"items": [], "water": [{"level": -1.0, "rings": [ring]}]}))
+    sc = S.Scene.from_map(tmp_path, log=lambda m: None)
+    assert sc.where(10, -15) == "water" and sc.where(10, 0) == "open"
+
+
+def test_the_frozen_views_leave_out_photos_over_the_water(tmp_path, monkeypatch):
+    import realism_score as RS
+    (tmp_path / "geo.net.xml").write_text("<net/>")
+    vs = [view("dry", "1", 0, 0, 90.0), view("wet", "2", 1, 1, 90.0)]
+    assert RS.off_water(vs, tmp_path, log=lambda m: None) == vs          # no water: every view kept
+    ring = [list(p) for p in box(0.5, 0.5, 2, 2)]
+    (tmp_path / "scenery.json").write_text(json.dumps({"items": [], "water": [{"level": -1.0, "rings": [ring]}]}))
+
+    class Ident:
+        def __init__(self, net):
+            pass
+
+        def __call__(self, lat, lon):
+            return lat, lon
+    monkeypatch.setattr(S, "LonLat", Ident)
+    said = []
+    assert [v["id"] for v in RS.off_water(vs, tmp_path, log=said.append)] == ["dry"]
+    assert "1 of 2 candidate views stand over the water" in said[0]
+    (tmp_path / "geo.net.xml").unlink()
+    assert RS.off_water(vs, tmp_path, log=said.append) == vs              # no positions: kept
