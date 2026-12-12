@@ -337,6 +337,9 @@ DEFAULTS = {
             "crossings_per_km": 2.0, # crossings per km walked where CROWD's crossing share is the median city's
             "speed_mps": "auto",     # median walking speed, or "auto": the place's CROWD crossing speed
             "jaywalk_share": "auto", # share of crossings mid-block, or "auto": the country's in CROWD
+            "off_cycle_paths": True, # the crowd's kerbs keep off the cycle paths (coupledcarla/cyclepaths.py: the
+                                     # net's bike-only lanes, the Dutch BGT's fietspaden; walkers cross them only to
+                                     # cross the street); false: the kerb 1.5 m past the outer car lane as before
             "looks": {               # who the walkers are (coupledcarla/walkerlooks.py: the place's street mix);
                                      # false: any walker blueprint
                 "enabled": True, "place": "auto", "mix": None, "family_same_group": 0.9, "also_weight": 0.25,

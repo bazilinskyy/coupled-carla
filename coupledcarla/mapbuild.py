@@ -615,6 +615,13 @@ def sumo_net(out, guess_tls=True, internal_junctions=False, smooth=True, drop_ut
         except Exception as err:  # noqa: BLE001 - the net without them: bikes on the roads' lanes
             log(f"cycle tracks not added ({type(err).__name__}: {err})")
             tracks = None
+        if tracks is not None:     # bikes keep to their bike lanes where that cuts no route (cycle77)
+            try:
+                from . import cycletracks
+                tracks["bike_lanes"] = {k: v for k, v in cycletracks.keep_bikes_on_bike_lanes(
+                    out, netconvert, extra, log).items() if k != "patch"}
+            except Exception as err:  # noqa: BLE001 - bikes may use the car lanes beside their bike lanes
+                log(f"bike lanes: car lanes left open to bikes ({type(err).__name__}: {err})")
     if smooth:      # no sideways jumps or kinks in SUMO's paths, slower sharp turns and bends (netsmooth.py)
         rules = None
         try:        # speeds of roads the OpenDRIVE leaves without one (junctionrules.py)

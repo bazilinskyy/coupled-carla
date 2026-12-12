@@ -25,7 +25,8 @@ import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-VERSION = 1           # of the patch (net_source.json "cycle_tracks"): a net built before gets them on its next check
+VERSION = 2           # of the patch (net_source.json "cycle_tracks"): a net built before gets them on its next check
+                      # (2: + keep_bikes_on_bike_lanes, cycle77 2026-12-12)
 SPEED = 6.0           # m/s on the tracks (cyclists ride at their own pace below it, drivermix.py)
 WIDTH = 2.0           # m per direction
 JOIN_M = 14.0         # an end of a track this near a junction is joined to it
@@ -255,3 +256,250 @@ def add(out, bbox, netconvert, extra_args=(), log=print):
     log(f"cycle tracks: {s['edges']} OSM cycle tracks ({s['length_km']} km) added to SUMO's net for bikes only, "
         f"{s['joined']} junctions where they meet the roads")
     return s
+
+
+# --- bikes keep to their bike lane (cycle77, 2026-12-12) ------------------------------------------------------------
+
+def _lane_allows(lane, vclass):
+    allow, disallow = lane.get("allow"), lane.get("disallow") or ""
+    return (vclass in allow.split()) if allow else (vclass not in disallow.split())
+
+
+def bike_lane_plan(net_path, stats_only=False):
+    """The car lanes of map.net.xml that bikes need not use: on an edge with a lane for bikes only (an OpenDRIVE
+    biking lane), its car lanes that let bikes in, when the bike lane reaches every next edge the car lanes lead
+    bikes to and every edge that sends bikes onto the car lanes also sends them onto the bike lane. Closing them to
+    bikes then cuts no route, and SUMO's cyclists ride the bike lane instead of the carriageway beside it (Pavlo's
+    review of twin_eindhoven, 2026-12-12: a cyclist on the Parklaan's car lane next to its cycle lane). A bike lane
+    that stops without a successor (a dead end in the OpenDRIVE) keeps the car lanes open: the bikes must use them.
+    -> {"edges_with_bike_lane", "open_car_lanes", "edges_open", "edges_closed", "lanes_closed", "patch": {edge:
+    [(lane index, new disallow)]}} (no patch with stats_only)."""
+    edges, conns = {}, []
+    for _, el in ET.iterparse(str(net_path)):
+        if el.tag == "edge" and el.get("function") != "internal":
+            edges[el.get("id")] = [dict(ln.attrib) for ln in el.findall("lane")]
+            el.clear()
+        elif el.tag == "connection":
+            if not el.get("from", "").startswith(":"):
+                conns.append((el.get("from"), int(el.get("fromLane")), el.get("to"), int(el.get("toLane"))))
+            el.clear()
+
+    def idx(lane):
+        return int(lane["id"].rsplit("_", 1)[1])
+    out = {"edges_with_bike_lane": 0, "open_car_lanes": 0, "edges_open": 0, "edges_closed": 0, "lanes_closed": 0}
+    patch = {}
+    succ, pred = {}, {}
+    for f, fl, t, tl in conns:
+        if f in edges and t in edges:
+            succ.setdefault((f, fl), set()).add((t, tl))
+            pred.setdefault(t, []).append((f, fl, tl))
+    for eid, lanes in edges.items():
+        bike = {idx(l) for l in lanes if _lane_allows(l, "bicycle") and not _lane_allows(l, "passenger")}
+        cars = {idx(l) for l in lanes if _lane_allows(l, "bicycle") and _lane_allows(l, "passenger")}
+        if not bike:
+            continue
+        out["edges_with_bike_lane"] += 1
+        if not cars:
+            continue
+        out["edges_open"] += 1
+        out["open_car_lanes"] += len(cars)
+
+        def bike_ok(t, tl):
+            ls = edges.get(t) or []
+            return any(idx(l) == tl and _lane_allows(l, "bicycle") for l in ls)
+        to_b = {t for i in bike for t, tl in succ.get((eid, i), ()) if bike_ok(t, tl)}
+        to_c = {t for i in cars for t, tl in succ.get((eid, i), ()) if bike_ok(t, tl)}
+        if to_c and not to_b:
+            continue                         # the bike lane ends: the bikes go on along the car lanes
+        if not to_c <= to_b:
+            continue
+        ok = True
+        for p in {f for f, fl, tl in pred.get(eid, ())}:
+            pl = edges.get(p) or []
+            p_bike = {idx(l) for l in pl if _lane_allows(l, "bicycle")}
+            into = {tl for f, fl, tl in pred[eid] if f == p and fl in p_bike}
+            if into & cars and not into & bike:
+                ok = False                   # bikes from p reach this edge on its car lanes only
+                break
+        if not ok:
+            continue
+        out["edges_closed"] += 1
+        out["lanes_closed"] += len(cars)
+        if not stats_only:
+            patch[eid] = []
+            for l in lanes:
+                if idx(l) in cars:
+                    if l.get("allow"):
+                        new = ("allow", " ".join(v for v in l["allow"].split() if v != "bicycle"))
+                    else:
+                        new = ("disallow", " ".join((l.get("disallow") or "").split() + ["bicycle"]))
+                    patch[eid].append((idx(l), new))
+    if not stats_only:
+        out["patch"] = patch
+    return out
+
+
+def _bike_scc(net_path):
+    """Edges in the largest strongly connected set of the net's bike graph (lane-level connections)."""
+    edges, conns = {}, []
+    for _, el in ET.iterparse(str(net_path)):
+        if el.tag == "edge" and el.get("function") != "internal":
+            edges[el.get("id")] = {int(ln.get("index")): _lane_allows(ln.attrib, "bicycle") for ln in el.findall("lane")}
+            el.clear()
+        elif el.tag == "connection" and not el.get("from", "").startswith(":"):
+            conns.append((el.get("from"), int(el.get("fromLane")), el.get("to"), int(el.get("toLane"))))
+            el.clear()
+    g = {}
+    for f, fl, t, tl in conns:
+        if edges.get(f, {}).get(fl) and edges.get(t, {}).get(tl):
+            g.setdefault(f, set()).add(t)
+    nodes = [e for e, ls in edges.items() if any(ls.values())]
+    # Tarjan, iterative
+    index, low, on, stack, best, k = {}, {}, set(), [], 0, 0
+    for v0 in nodes:
+        if v0 in index:
+            continue
+        work = [(v0, iter(sorted(g.get(v0, ()))))]
+        index[v0] = low[v0] = k
+        k += 1
+        stack.append(v0)
+        on.add(v0)
+        while work:
+            v, it = work[-1]
+            nxt = next(it, None)
+            if nxt is not None:
+                if nxt not in index:
+                    index[nxt] = low[nxt] = k
+                    k += 1
+                    stack.append(nxt)
+                    on.add(nxt)
+                    work.append((nxt, iter(sorted(g.get(nxt, ())))))
+                elif nxt in on:
+                    low[v] = min(low[v], index[nxt])
+                continue
+            work.pop()
+            if work:
+                low[work[-1][0]] = min(low[work[-1][0]], low[v])
+            if low[v] == index[v]:
+                n = 0
+                while True:
+                    w = stack.pop()
+                    on.discard(w)
+                    n += 1
+                    if w == v:
+                        break
+                best = max(best, n)
+    return best
+
+
+def _read_net(net_path):
+    edges, conns = {}, set()
+    for _, el in ET.iterparse(str(net_path)):
+        if el.tag == "edge" and el.get("function") != "internal":
+            edges[el.get("id")] = {int(ln.get("index")): dict(ln.attrib) for ln in el.findall("lane")}
+            el.clear()
+        elif el.tag == "connection" and not el.get("from", "").startswith(":"):
+            conns.add((el.get("from"), int(el.get("fromLane")), el.get("to"), int(el.get("toLane"))))
+            el.clear()
+    return edges, conns
+
+
+def bike_lane_connections(net_path):
+    """Connections that let bikes into and out of the bike-only lanes of a net built from OpenDRIVE: its junctions
+    connect the driving lanes only (OpenDRIVE junctions have no biking lanes), so a bike lane was an island that
+    bikes reached only by changing lanes within the edge, and left before its end: SUMO's cyclists rode the car
+    lanes (twin_eindhoven, 2026-12-12). For each edge with a bike lane: from the bike lane to every next edge its
+    car lanes take bikes to (onto that edge's bike lane, else its rightmost lane for bikes), and from every edge
+    that sends bikes onto its car lanes onto the bike lane (from that edge's bike lane, else its rightmost lane for
+    bikes). -> [(from, from lane, to, to lane)] not in the net yet."""
+    edges, conns = _read_net(net_path)
+
+    def bike_only(e):
+        return sorted(i for i, l in edges.get(e, {}).items()
+                      if _lane_allows(l, "bicycle") and not _lane_allows(l, "passenger"))
+
+    def bike_any(e):
+        return sorted(i for i, l in edges.get(e, {}).items() if _lane_allows(l, "bicycle"))
+    by_from, by_to = {}, {}
+    for c in conns:
+        by_from.setdefault(c[0], []).append(c)
+        by_to.setdefault(c[2], []).append(c)
+    new = set()
+    for eid in edges:
+        bl = bike_only(eid)
+        if not bl:
+            continue
+        b = bl[0]
+        cars = set(bike_any(eid)) - set(bl)
+        have_to = {t for f, fl, t, tl in by_from.get(eid, ()) if fl == b}
+        for f, fl, t, tl in by_from.get(eid, ()):
+            if fl in cars and tl in bike_any(t) and t not in have_to and not t.startswith(":"):
+                tgt = (bike_only(t) or bike_any(t))[0]
+                new.add((eid, b, t, tgt))
+                have_to.add(t)
+        have_from = {f for f, fl, t, tl in by_to.get(eid, ()) if tl == b}
+        for f, fl, t, tl in by_to.get(eid, ()):
+            if tl in cars and fl in bike_any(f) and f not in have_from:
+                src = (bike_only(f) or bike_any(f))[0]
+                new.add((f, src, eid, b))
+                have_from.add(f)
+    return sorted(new - conns)
+
+
+def keep_bikes_on_bike_lanes(out, netconvert, extra_args=(), log=print):
+    """Connects the bike lanes (bike_lane_connections), then closes the car lanes bike_lane_plan finds to bikes, in
+    out/map.net.xml (netconvert patches; in place). Each step is kept only when the largest strongly connected part
+    of the bike graph stays as large. Returns the summary."""
+    out = Path(out)
+    net_path = out / "map.net.xml"
+    summary = {}
+    add_c = bike_lane_connections(net_path)
+    if add_c:
+        before = _bike_scc(net_path)
+        (out / "bikelanes.con.xml").write_text(
+            "<connections>\n" + "".join(f'  <connection from="{f}" to="{t}" fromLane="{fl}" toLane="{tl}"/>\n'
+                                         for f, fl, t, tl in add_c) + "</connections>\n")
+        tmp = out / "map.net.bikelanes.xml"
+        netconvert("--sumo-net-file", str(net_path), "--connection-files", str(out / "bikelanes.con.xml"),
+                   "--offset.disable-normalization", "true", *extra_args, "-o", str(tmp))
+        after = _bike_scc(tmp)
+        if after >= before:
+            tmp.replace(net_path)
+            summary["connections_added"] = len(add_c)
+            log(f"bike lanes: {len(add_c)} connections into and out of the bike lanes added (bike routes "
+                f"{before} -> {after} edges)")
+        else:
+            tmp.unlink()
+            log(f"bike lanes: connections not added (bike routes {before} -> {after} edges)")
+    plan = bike_lane_plan(net_path)
+    plan.update(summary)
+    patch = plan.pop("patch")
+    if not patch:
+        log(f"bike lanes: {plan['edges_with_bike_lane']} edges with a bike lane, none whose car lanes bikes can "
+            f"leave to it")
+        return plan
+    before = _bike_scc(net_path)
+    lines = ["<edges>"]
+    for eid, lanes in sorted(patch.items()):
+        lines.append(f'  <edge id="{eid}">')
+        for i, (attr, val) in lanes:
+            lines.append(f'    <lane index="{i}" {attr}="{val}"/>')
+        lines.append("  </edge>")
+    lines.append("</edges>")
+    (out / "bikelanes.edg.xml").write_text("\n".join(lines) + "\n")
+    tmp = out / "map.net.bikelanes.xml"
+    netconvert("--sumo-net-file", str(net_path), "--edge-files", str(out / "bikelanes.edg.xml"),
+               "--offset.disable-normalization", "true", *extra_args, "-o", str(tmp))
+    after = _bike_scc(tmp)
+    plan.update(scc_before=before, scc_after=after)
+    if after < before:
+        tmp.unlink()
+        log(f"bike lanes: closing {plan['lanes_closed']} car lanes to bikes would cut bike routes (largest connected "
+            f"part {before} -> {after} edges): not done")
+        plan["kept"] = False
+        return plan
+    tmp.replace(net_path)
+    plan["kept"] = True
+    log(f"bike lanes: {plan['lanes_closed']} car lanes on {plan['edges_closed']} of {plan['edges_with_bike_lane']} "
+        f"edges with a bike lane closed to bikes (they ride the bike lane; bike routes kept, {after} edges)")
+    return plan

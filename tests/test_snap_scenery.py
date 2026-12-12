@@ -145,3 +145,21 @@ def test_a_puddle_goes_on_the_road_not_the_ground_plane_under_it():
               + [[0, 20.0 + i, 0.0, 10.0, 0, 1.0, "puddle"] for i in range(5)])
     ss.snap_items(d, _Cat(), lvl)
     assert [it[3] for it in d["items"][:2]] == [10.0, 10.0]      # also one lying on the hidden plane already
+
+
+def test_a_parked_bike_stands_on_the_paving_not_the_ground_plane_under_it():
+    """Paving 0.5 m over the ground plane (one layer): the hit nearest the planned height was the hidden plane, so
+    parked bikes beside the TU/e Atlas stood sunk to their saddles (Pavlo's review of twin_tue_campus, 2026-12-12).
+    An object goes on the layer's visible top, also when it was snapped onto the plane before; sunk_items finds it."""
+    lvl = _level([(-10, 100, 16.0, "sidewalks"), (-10, 100, 15.5, "ground")])
+    d = _data([[0, 0.0, 0.0, 15.5, 0, 1.0, "furniture"], [0, 1.0, 0.0, 15.6, 0, 1.0, "furniture"]]
+              + [[0, 20.0 + i, 0.0, 16.0, 0, 1.0, "furniture"] for i in range(5)])
+    assert [i for i, _d in ss.sunk_items(d, _Cat(), lvl)] == [0, 1]
+    ss.snap_items(d, _Cat(), lvl)
+    assert [it[3] for it in d["items"][:2]] == [16.0, 16.0]
+    assert ss.sunk_items(d, _Cat(), lvl) == []
+    # a deck 3 m over the road is another layer: an object under it stays on the road
+    lvl = _level([(-10, 100, 0.0, "roads"), (-10, 100, 3.0, "roads")])
+    d = _data([[0, 0.0, 0.0, 0.0, 0, 1.0, "furniture"]])
+    ss.snap_items(d, _Cat(), lvl)
+    assert d["items"][0][3] == 0.0 and ss.sunk_items(d, _Cat(), lvl) == []
