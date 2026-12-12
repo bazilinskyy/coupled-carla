@@ -68,3 +68,10 @@ def test_a_banned_edge_keeps_its_car_lanes_open_while_its_bike_lane_leads_nowher
     lanes, cn, _ = S.read_lanes(_net(tmp_path, edges, conns))
     done, kept = S.keep_routes({"X": [(1, ("disallow", "bicycle"))]}, lanes, cn)
     assert done == {} and kept == ["X"]
+
+
+def test_a_lane_closed_to_all_is_neither_a_car_nor_a_bike_lane():
+    assert not S._allows({"disallow": "all"}, "bicycle") and not S._allows({"disallow": "all"}, "passenger")
+    assert S._allows({"allow": "all"}, "bicycle") and S._allows({}, "passenger")
+    assert S.plan_from_lines({"e": {"lanes": [{"id": "e_0", "index": "0", "disallow": "all", "shape": "0,0 100,0"}],
+                                    "length": 100}}, [[(0, 0), (100, 0)]]) == {}
