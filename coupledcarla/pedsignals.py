@@ -231,7 +231,7 @@ HEAD_REACH_M = 25.0     # a crossing's end is looked for at most this far from i
 HEAD_APART_M = 1.5      # two heads facing the same way closer than this are one
 END_SLACK_M = 3.0       # ... and at most this far past the crosswalk's own end: a head stands at the kerb where its
                         # crosswalk lands, never across a junction or down the street
-CYCLE_PAST_M = 6.0      # a head on a cycle path moves past it along the walking line, at most this far
+CYCLE_PAST_M = 4.0      # a head on a cycle path moves past it along the walking line, at most this far
 ASIDE_M = 0.3           # the pole stands this far beside the crosswalk's edge, not in the walkers' landing
 ISLAND_M = 1.5          # a strip off the road narrower than this (a gap between carriageways, a painted median) is
                         # passed over: a head stands on a kerb or a refuge island at least this wide
@@ -340,11 +340,22 @@ def crossing_heads(polygons, links, on_road, near=NEAR_M, step=0.25, on_cycle=No
                 if not on_road(px, py) and on_road(px - sgn * nx * back, py - sgn * ny * back):
                     hx, hy = px, py
                     break
-            if on_cycle is not None and on_cycle(hx, hy):           # not on a cycle path: past it
-                t = 0.0
-                while on_cycle(hx + sgn * nx * t, hy + sgn * ny * t) and t < CYCLE_PAST_M:
+            if on_cycle is not None and on_cycle(hx, hy):           # not on a cycle path: past it, else before it
+                def free(t):
+                    px, py = hx + sgn * nx * t, hy + sgn * ny * t
+                    return not on_cycle(px, py) and not on_road(px, py)
+                t = step
+                while t <= CYCLE_PAST_M and not (free(t) and free(t + ASIDE_M)):
                     t += step
-                hx, hy = hx + sgn * nx * (t + ASIDE_M), hy + sgn * ny * (t + ASIDE_M)
+                if t > CYCLE_PAST_M:            # a cycle path along the walking line or a wide one: the strip
+                    t = -step                   # between it and the kerb, when there is one
+                    while t >= -HEAD_BEYOND_M and not free(t):
+                        t -= step
+                    t = t if t >= -HEAD_BEYOND_M else None
+                else:
+                    t += ASIDE_M
+                if t is not None:
+                    hx, hy = hx + sgn * nx * t, hy + sgn * ny * t
             yaw = math.degrees(math.atan2(sgn * ny, sgn * nx))      # lenses face back across (-sgn * axis)
             if any(math.hypot(hx - x, hy - y) < HEAD_APART_M and abs((yaw - w_ + 180) % 360 - 180) < 45
                    for x, y, w_, _ in out):
