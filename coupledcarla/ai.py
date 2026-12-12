@@ -310,7 +310,10 @@ class ScriptedCar:
                 if 0.5 < fwd < reach and abs(side) < width and (seen_fwd is None or fwd < seen_fwd):
                     seen, seen_fwd = w, fwd
             if seen is None and self.waiting and self.cfg.get("yield_to_waiting", True):
-                wait = self._waiting_ahead(speed)
+                # once yielding to a waiting pedestrian, keep to it while it waits beside the route ahead: the reach
+                # shrinks with speed, and the car lost the pedestrian as it slowed and drove on (stop-go every
+                # second, eindhoven_pedestrian_ehmi 2026-12-12)
+                wait = self._waiting_ahead(speed, hold=(self.braking_for or "").startswith("pedestrian waiting"))
                 if wait is not None:
                     seen, seen_fwd = wait
                     self.clear_since = None
@@ -330,13 +333,19 @@ class ScriptedCar:
             if self.light[1] < 4.0 + speed * 1.0 + speed ** 2 / (2 * 3.5):
                 stop, reason = True, f"light {self.light[0]} {self.light[2]}"
         if stop:
-            if stop_gap is not None and speed > 0.3:
+            if stop_gap is not None and (reason or "").startswith("pedestrian waiting"):
+                # a steady, visible slow-down to rest at the line (a pedestrian reads yielding from it too)
+                th, br = approach_control(speed, stop_gap)
+                ctl = carla.VehicleControl(throttle=th, brake=br, steer=ctl.steer)   # it may be in its turn
+            elif stop_gap is not None and speed > 0.3:
                 # brake just enough to stop at the gap (comfortable), harder when it gets short
                 need = speed ** 2 / (2 * max(0.5, stop_gap))
                 brake = 0.0 if need < 0.8 else min(1.0, 0.08 + need / 7.0)
-                ctl = carla.VehicleControl(throttle=0.0, brake=brake)
+                ctl = carla.VehicleControl(throttle=0.0, brake=brake, steer=ctl.steer)
             else:
-                ctl = carla.VehicleControl(throttle=0.0, brake=min(1.0, 0.25 + speed / 12.0) if speed > 0.3 else 1.0)
+                # keep steering: a car braking in a turn went straight on past it (no steer in the control, 2026-12-12)
+                ctl = carla.VehicleControl(throttle=0.0, brake=min(1.0, 0.25 + speed / 12.0) if speed > 0.3 else 1.0,
+                                           steer=ctl.steer if speed > 0.3 else 0.0)
             self.target = min(self.target, speed * 3.6)
         if reason != self.braking_for:
             if reason:
@@ -355,12 +364,12 @@ class ScriptedCar:
         self.apply(ctl)
         return ctl
 
-    def _waiting_ahead(self, speed):
+    def _waiting_ahead(self, speed, hold=False):
         """(walker, metres along the route to it) for the nearest waiting pedestrian beside the route ahead, or None.
         Measured along the planned route, not straight ahead, so that a pedestrian at a zebra just round a corner is
         seen before the car has turned (Nachtegaallaan's zebra lies 13 m into the street from Parklaan). Reach: a
         comfortable stop (WAIT_DECEL) from this speed plus WAIT_REACH_M; beside: within WAIT_SIDE_M of the route."""
-        reach = WAIT_REACH_M + speed * 1.0 + speed ** 2 / (2 * WAIT_DECEL)
+        reach = WAIT_REACH_M + speed * 1.0 + speed ** 2 / (2 * WAIT_DECEL) + (WAIT_HOLD_M if hold else 0.0)
         loc = self.vehicle.get_location()
         best = None
         for w in self.waiting:
@@ -509,9 +518,30 @@ WAIT_REACH_M = 10.0  # ScriptedCar: a waiting pedestrian is yielded to within a 
 WAIT_DECEL = 2.0     # ... at this deceleration (m/s^2) along its route ...
 WAIT_SIDE_M = 5.5    # ... when it stands this close to the route (a kerb beside one or two lanes)
 WAIT_STOP_M = 2.5    # the car's front comes to rest this far short of the line the pedestrian will cross on
-STUCK_S = 0.6        # PathWalker: no headway for this long while walking ...
-STEP_MAX_M = 0.8     # ... and a road surface ahead at most this much above its feet: lifted onto it ...
-CLIMB_S = 0.6        # ... over this long
+WAIT_HOLD_M = 25.0   # while yielding to it, the reach grows by this (it shrinks with speed)
+APPROACH_DECEL = 1.5  # m/s^2: the speed profile a car yielding to a waiting pedestrian follows to its stop line
+APPROACH_CREEP = 2.0  # m/s: a car that came to rest short of its line creeps up to it at most this fast
+
+
+def approach_control(speed, gap, decel=APPROACH_DECEL, creep=APPROACH_CREEP):
+    """(throttle, brake) that bring a car at `speed` (m/s) to rest `gap` metres ahead along a steady slow-down at
+    `decel`: above the reference speed sqrt(2 decel gap) braked by what a stop in the gap needs, on it braked lightly
+    (it follows the profile down), below it rolling on (no throttle, no brake) until the profile meets it, or crept
+    towards the line (at most `creep`) when it came to rest short of it; held still at the line. Coasting whenever
+    the need was under 0.8 m/s^2 (before 2026-12-12) made the car crawl, stop metres short and slow too weakly for a
+    pedestrian to read (crossgate's deceleration cue)."""
+    gap = max(0.0, gap)
+    if speed < 0.3 and gap < 0.5:
+        return 0.0, 1.0
+    ref = math.sqrt(2.0 * decel * gap)
+    if speed > ref + 0.2:
+        need = speed * speed / (2.0 * max(0.1, gap))
+        return 0.0, min(1.0, 0.1 + need / 7.0)
+    if speed >= ref - 0.4:
+        return 0.0, 0.1 + 0.15 * (speed - ref + 0.4) / 0.6
+    if speed < min(creep, ref) - 0.4:
+        return 0.3, 0.0
+    return 0.0, 0.0
 
 
 class ScriptedWalker:
