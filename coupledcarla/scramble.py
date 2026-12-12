@@ -12,7 +12,8 @@ direction at once, both diagonals included.
                 busy site crosses each approach road (its two kerb ends).
   the signal    a leg may be started while every vehicle stream that crosses it is red and stays red longer than
                 the flashing and clearance (pedsignals.PedSignals.red_remaining reads the programme ahead), and at
-                least lead_s after the cars stopped: walk. Flashing: nobody starts (Japan's rule for a flashing
+                least lead_s after the cars stopped: walk (a car still driving across the leg, clearing the box, goes first:
+                _gap). Flashing: nobody starts (Japan's rule for a flashing
                 pedestrian green; a few late arrivals run for it), those on the road hurry. Clearance: everybody off.
                 Timing: a junction with a declared programme (signalprogrammes.py: Shibuya's measured 37 s walk,
                 10 s flashing, 4 s all red, 140 s cycle) runs that and its walkers read it (_declared_timing); an
@@ -125,6 +126,7 @@ STEP_AHEAD_M = 1.0           # a step aside must leave this far clear of every v
 TOWARDS_M = 1.5              # ... and not head towards a vehicle's disc closer than its radius + this
 TOWARDS_COS = 0.3            # (cosine of the angle between the step and the way to the disc)
 STANDING = 0.3               # m/s: a vehicle slower than this stands (its front disc: walkers step aside there)
+MOVING_MPS = 0.5             # a vehicle this fast still drives: a walk's first walkers wait for it (_gap)
 CAR_CLEAR_M = 0.8            # nobody appears (teleport, re-plan) closer than this to a vehicle's box
 CAR_KEEP_M = 0.9             # a walker keeps this far off a vehicle's side: CARLA 1.0 kills a walker (it falls and
                              # stays down) when a vehicle moving 0.5 m/s or more comes within its capsule + 50 cm
@@ -212,21 +214,26 @@ class KerbEnd:
 
 
 class Leg:
-    __slots__ = ("a", "b", "kind", "width", "length", "k", "marked")
+    __slots__ = ("a", "b", "kind", "width", "length", "k", "marked", "shift")
 
     def __init__(self, a, b, kind, width):
         self.a, self.b, self.kind, self.width = a, b, kind, width
         self.length = math.hypot(b.p[0] - a.p[0], b.p[1] - a.p[1])
         self.k = None
         self.marked = None           # painted (OSM crossing way along it), False: not, None: unknown (mark_legs)
+        self.shift = 0.0             # m to the left of a -> b (CARLA x, y) from its kerb ends' line to the painted
+                                     # band's middle (the OSM way along it; mark_legs)
 
 
 def mark_legs(legs, ways, near_m=MARK_NEAR_M, max_deg=MARK_DEG):
     """Marks each leg painted when an OSM crossing way (ways [([(x, y)], painted)], CARLA x, y) runs along it: its
     middle within near_m of the leg's line and its direction within max_deg; unpainted when only unpainted ways do,
-    else unknown (None). Returns how many legs got a painted way."""
+    else unknown (None). A painted leg's walkers walk on the way's band: shift, the way's middle's distance from the
+    line between the leg's two kerb ends (that line runs corner tip to corner tip, the zebras lie further out: the
+    Shibuya crowd crossed 2-5 m beside its bands, 2026-12-12). Returns how many legs got a painted way."""
     n = 0
     for lg in legs:
+        lg.shift = 0.0
         ax, ay = lg.a.p
         bx, by = lg.b.p
         L = lg.length or 1.0
@@ -242,6 +249,8 @@ def mark_legs(legs, ways, near_m=MARK_NEAR_M, max_deg=MARK_DEG):
             s_ = (mx - ax) * ux + (my - ay) * uy
             off = abs(-(mx - ax) * uy + (my - ay) * ux)
             if ang <= max_deg and off <= near_m and -near_m <= s_ <= L + near_m:
+                if painted and (best is not True or off < abs(lg.shift)):
+                    lg.shift = (mx - ax) * uy - (my - ay) * ux      # along _leg_ends' left normal (uy, -ux)
                 best = True if painted else (best or False)
         lg.marked = best
         n += bool(best)
@@ -257,6 +266,22 @@ def leg_weight(lg, legs):
     if lg.marked is False or (lg.marked is None and any(o.kind == "diagonal" and o.marked for o in legs)):
         return UNMARKED_DIAGONAL_W
     return DIAGONAL_W
+
+
+def band_widths(legs, pub):
+    """A famous crossing's measured zebra widths (busy_crossings.json "band_m", e.g. Shibuya's from the GSI aerial
+    photo) on its painted legs: side crossings, and a diagonal that is painted (OSM, mark_legs) or of a junction where
+    no diagonal is known to be unpainted; the crowd spreads over that width (keep_lane). An unpainted diagonal keeps
+    LEG_WIDTH. Returns how many legs changed."""
+    band = (pub or {}).get("band_m") or {}
+    n = 0
+    for lg in legs:
+        w = band.get(lg.kind)
+        if w is None or (lg.kind == "diagonal" and leg_weight(lg, legs) == UNMARKED_DIAGONAL_W):
+            continue
+        lg.width = float(w)
+        n += 1
+    return n
 
 
 def keep_lane(half, keep_left, rng, wrong=WRONG_SIDE_SHARE):
@@ -297,6 +322,18 @@ class Site:
         self.order = {}            # end k -> slot indices of its corner, best first for a walker crossing from it
         self.legs_from = {}        # corner -> legs starting there (both directions: (leg, from_a))
 
+    def order_slots(self):
+        """Each kerb end's waiting spots of its corner, best first: nearest its anchor (_anchor: in front of the
+        painted band), kerb-side rows first."""
+        by_corner = {}
+        for i, sl in enumerate(self.slots):
+            by_corner.setdefault(self.ends[sl[2]].corner, []).append(i)
+        for e in self.ends:
+            idx = by_corner.get(e.corner, [])
+            ax, ay = _anchor(self, e)
+            self.order[e.k] = sorted(idx, key=lambda i: math.hypot(self.slots[i][0] - ax, self.slots[i][1] - ay) +
+                                     0.6 * self.slots[i][3])
+
     def build_slots(self, rows, spacing=SPACING_M, arm_m=ARM_M, ok=None):
         """Waiting spots along each kerb end's arm, rows deep behind the kerb, kerb-side rows first: only where
         ok(x, y) (CARLA x, y: on the pavement, not on a lane nor in or against a building: the rows behind the kerb
@@ -321,17 +358,21 @@ class Site:
                 continue
             cell.setdefault((gx, gy), []).append(c)
             self.slots.append(c)
-        by_corner = {}
-        for i, sl in enumerate(self.slots):
-            by_corner.setdefault(self.ends[sl[2]].corner, []).append(i)
-        for e in self.ends:
-            idx = by_corner.get(e.corner, [])
-            self.order[e.k] = sorted(idx, key=lambda i: math.hypot(self.slots[i][0] - e.p[0], self.slots[i][1] -
-                                                                    e.p[1]) + 0.6 * self.slots[i][3])
+        self.order_slots()
         self.legs_from = {}
         for lg in self.legs:
             self.legs_from.setdefault(lg.a.corner, []).append((lg, True))
             self.legs_from.setdefault(lg.b.corner, []).append((lg, False))
+
+
+def _anchor(site, e):
+    """Where walkers crossing from kerb end e wait closest: e, moved onto the painted band of the side crossing that
+    starts there (Leg.shift), so the waiting crowd stands in front of the zebra."""
+    for lg in site.legs:
+        if lg.kind == "side" and lg.shift and (lg.a is e or lg.b is e):
+            ux, uy = (lg.b.p[0] - lg.a.p[0]) / (lg.length or 1.0), (lg.b.p[1] - lg.a.p[1]) / (lg.length or 1.0)
+            return e.p[0] + uy * lg.shift, e.p[1] - ux * lg.shift
+    return e.p
 
 
 def along_polyline(pts, step, max_m):
@@ -942,13 +983,14 @@ class CrossingModel:
         return [p] + self.members.get(p.i, [])
 
     def _leg_ends(self, p):
-        """(start, end) of p's crossing line with its lane offset."""
+        """(start, end) of p's crossing line with its lane offset, on its painted band (Leg.shift)."""
         lg = p.leg
         a, b = (lg.a.p, lg.b.p) if p.from_a else (lg.b.p, lg.a.p)
         ux, uy = b[0] - a[0], b[1] - a[1]
         L = math.hypot(ux, uy) or 1.0
         nx, ny = uy / L, -ux / L                          # left of the direction of walking (CARLA x, y)
-        return (a[0] + nx * p.lane, a[1] + ny * p.lane), (b[0] + nx * p.lane, b[1] + ny * p.lane)
+        off = p.lane + (lg.shift if p.from_a else -lg.shift)
+        return (a[0] + nx * off, a[1] + ny * off), (b[0] + nx * off, b[1] + ny * off)
 
     def _leg_yaw(self, p):
         a, b = self._leg_ends(p)
@@ -1192,16 +1234,22 @@ class CrossingModel:
             self.phases.append(rec)
             del self.phase[key]
 
-    def _gap(self, p):
+    def _gap(self, p, moving=False):
         """No vehicle reaches p's crossing line within the HCM critical gap (crowdpeds.gap_ok); vehicles read once
-        a step."""
+        a step. moving: only vehicles that move count, for the start of a walk: a walker waits for the last car still
+        crossing its leg (one that cleared the box after its amber) and goes round a standing one, as on its green
+        at crowdpeds' crossings (2026-12-12 twin_shibuya_scramble: the first walkers of the wave stepped out 0.6 s in
+        front of a car leaving the box at 15 km/h)."""
         if self._vehicles is None:
             return True
         if self._vlist is None:
             self._vlist = self._vehicles()
         from .crowdpeds import critical_gap, gap_ok
+        vl = [v for v in self._vlist if math.hypot(v[2], v[3]) >= MOVING_MPS] if moving else self._vlist
+        if not vl:
+            return True
         a, b = self._leg_ends(p)
-        return gap_ok(a, b, self._vlist, critical_gap(p.leg.length, p.v0), marked=True)
+        return gap_ok(a, b, vl, critical_gap(p.leg.length, p.v0), marked=True)
 
     def _progress(self, q):
         """q's speed along its leg as a share of its own pace (0..1)."""
@@ -1253,7 +1301,7 @@ class CrossingModel:
             if stg == "walk" and not p.wait_new:
                 if p.start_at is None:                     # its leg's walk began after it arrived
                     p.start_at = t + _lognormal(self.rng, p.react) * 0.5
-                if t >= p.start_at and self._can_make(p, remaining):
+                if t >= p.start_at and self._can_make(p, remaining) and self._gap(p, moving=True):
                     self._cross_start(p, t)
                     return self._cross(p, t, st, grid)
             elif stg == "gap":
@@ -2132,6 +2180,7 @@ def find_sites(tc, mdir, geo, signals, segments, centres_xy, params, pois=(), lo
                 ways = []
         if ways:
             mark_legs(site.legs, ways)
+            site.order_slots()
         near = sorted(t for t, c in centre_of.items() if math.hypot(c[0] - cx, c[1] - cy) <= 60.0)
         # its lights: those with the all-pedestrian phase (another junction's light nearby never goes all red)
         site.tls = [t for t in near if t in has_scramble] or near
@@ -2174,6 +2223,7 @@ def find_sites(tc, mdir, geo, signals, segments, centres_xy, params, pois=(), lo
         pub = None
         if s.kind == "scramble":      # a famous crossing's counts: only for that crossing, not its neighbours
             pub = published(*s.latlon) if getattr(s, "latlon", None) else published(*_latlon(geo, *s.centre))
+            band_widths(s.legs, pub)
         ratio = (w / med) if med > 0 else 1.0
         s.per_cycle, s.per_cycle_from = per_cycle(s, params, ratio, pub, nf)
         cap = int(sc["site_max"] if s.kind == "scramble" else sc["busy_site_max"])

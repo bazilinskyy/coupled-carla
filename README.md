@@ -1911,6 +1911,13 @@ direction at once, both diagonals included.
   starts, and who hurries on the flashing green, is judged at the pace the crowd on the road gets on now (the median
   progress along the leg of the crossers there, against their own pace): a crosser behind schedule asks for the
   speed it needs divided by that share. A walker kept from its waiting spot by the crowd for 4 s waits where it is.
+  A painted leg is walked on its band, not on the line between the corner tips: the OSM way's offset from that line
+  moves the leg (and the waiting crowd's front) onto the zebra (the Shibuya crowd had crossed 2-5 m beside the
+  bands), and a famous crossing's measured band widths spread the crowd over the paint
+  (`data/busy_crossings.json` `band_m`; Shibuya from the GSI aerial photo: sides about 7 m, the diagonal about 10 m;
+  elsewhere 5 m sides and 7 m diagonals). The first walkers of a walk wait for a car still driving across their leg
+  (one clearing the box after its amber), as at any crossing on its green (`crowdpeds.gap_ok`, moving vehicles
+  only: a standing one is walked round).
   Measured kinematically (a four-way junction with 16 m roads, 360 walkers, two walk phases, seeds 2 and 7; walker
   centres sampled every 0.24 s; before = main of 2026-12-12, peds77 = its shared avoidance):
 

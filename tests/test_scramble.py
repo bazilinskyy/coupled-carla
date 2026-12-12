@@ -1285,3 +1285,77 @@ def test_a_crosser_held_off_its_end_point_by_the_kerb_crowd_has_arrived():
         assert len(model.crossings) == n                          # not yet
     model._cross(p, 14.5, ("walk", 30.0), None)
     assert len(model.crossings) == n + 1                          # no closer for over 4 s: across
+
+
+def test_the_walk_waits_for_the_last_car_still_driving_across():
+    # 2026-12-12 twin_shibuya_scramble: the wave's first walkers stepped out 0.6 s in front of a car that left the box
+    # at 15 km/h after its amber; walkers wait for a car still driving across their leg, not for a standing one
+    def first_start(speed, until):
+        site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
+        cars = []                                   # a car on the middle of every leg, driving across it
+        for lg in site.legs:
+            (ax, ay), (bx, by) = lg.a.p, lg.b.p
+            L = math.hypot(bx - ax, by - ay)
+            cars.append(((ax + bx) / 2, (ay + by) / 2, -(by - ay) / L * speed, (bx - ax) / L * speed))
+        sc = S.settings({})
+        units = [[{"kind": "commuter", "speed": 1.3, "run": 2.6, "react": 0.3, "leader": True}] for _ in range(16)]
+        model = S.CrossingModel([site], [units], {**sc, **TIMING}, {}, seed=3)
+        pos = {p.i: p.pos for p in model.peds}
+        t = 60.0
+        while t < 95.0:
+            cmds = model.step(t, dict(pos), lambda s, lg: scramble_signal(t),
+                              vehicles=lambda: cars if t < until else [], dt=0.1)
+            for i, c in cmds.items():
+                if c[0] == "walk":
+                    pos[i] = (pos[i][0] + c[1][0] * c[2] * 0.1, pos[i][1] + c[1][1] * c[2] * 0.1)
+            if model.on_road():
+                return t
+            t += 0.1
+        return None
+    free = first_start(4.0, 0.0)
+    assert free is not None and free < 79.0                      # the walk from 75 s
+    late = first_start(4.0, 82.0)                                # cars still driving across every leg until 82 s
+    assert late is not None and late >= 82.0
+    standing = first_start(0.0, 1e9)                             # cars standing on them: walkers go round
+    assert standing is not None and standing < 79.0
+
+
+def test_a_famous_crossings_measured_bands_widen_its_painted_legs_only():
+    site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
+    diags = [lg for lg in site.legs if lg.kind == "diagonal"]
+    diags[0].marked, diags[1].marked = True, None              # Shibuya: one painted diagonal (OSM), the other not
+    pub = S.published(35.65947, 139.70056)
+    assert pub and pub["band_m"]["diagonal"] >= 9.0           # the GSI photo: about 10 m
+    S.band_widths(site.legs, pub)
+    assert diags[0].width == pub["band_m"]["diagonal"]
+    assert diags[1].width == S.LEG_WIDTH["diagonal"]          # unpainted: no band to spread over
+    assert all(lg.width == pub["band_m"]["side"] for lg in site.legs if lg.kind == "side")
+    other = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
+    assert S.band_widths(other.legs, None) == 0               # anywhere else: LEG_WIDTH
+    assert all(lg.width == S.LEG_WIDTH[lg.kind] for lg in other.legs)
+
+
+def test_a_painted_leg_is_walked_on_its_band_and_waited_for_in_front_of_it():
+    # 2026-12-12 twin_shibuya_scramble: the crowd crossed 2-5 m beside the zebras (its legs ran corner tip to corner
+    # tip); a painted leg's walkers walk on the OSM way's band and wait in front of it
+    from types import SimpleNamespace
+    site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
+    side = next(lg for lg in site.legs if lg.kind == "side")
+    (ax, ay), (bx, by) = side.a.p, side.b.p
+    L = math.hypot(bx - ax, by - ay)
+    nx, ny = (by - ay) / L, -(bx - ax) / L
+    way = [(ax + nx * 3.0, ay + ny * 3.0), (bx + nx * 3.0, by + ny * 3.0)]    # the band 3 m out from the tips
+    before = list(site.order[side.a.k])
+    S.mark_legs(site.legs, [(way, True)])
+    assert side.marked is True and abs(side.shift - 3.0) < 1e-6
+    for from_a in (True, False):
+        a, b = S.CrossingModel._leg_ends(None, SimpleNamespace(leg=side, from_a=from_a, lane=0.0))
+        for q in (a, b):                                                       # on the way's line
+            assert abs((q[0] - way[0][0]) * nx + (q[1] - way[0][1]) * ny) < 1e-6
+    site.order_slots()
+    first = site.slots[site.order[side.a.k][0]]
+    tip = site.slots[before[0]]
+    anchor = (ax + nx * 3.0, ay + ny * 3.0)
+    assert math.hypot(first[0] - anchor[0], first[1] - anchor[1]) <= math.hypot(tip[0] - anchor[0], tip[1] - anchor[1])
+    S.mark_legs(site.legs, [])
+    assert side.shift == 0.0                                                  # no OSM: the kerb ends' line
