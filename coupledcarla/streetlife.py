@@ -49,7 +49,9 @@ STAND_OCCUPANCY = {"station": 0.95, "campus": 0.85, "shop": 0.75, "home": 0.5}
 # NS station bike parks run 80-95 % on weekdays; elsewhere stands half full), x the place's cycling (bike_share)
 RACK_OCCUPANCY = {"station": 0.9, "campus": 0.8, "shop": 0.6, "cafe": 0.6, "home": 0.45}
 RACK_DEFAULT_CAPACITY = 10
-STANDS_SHARE, PARKS_SHARE = 0.3, 0.35      # of a map's max_bikes at most in the stands and in OSM's bike parks
+STANDS_SHARE, PARKS_SHARE = 0.45, 0.35     # of a map's max_bikes at most in the stands and in OSM's bike parks
+# (stands 0.3 until 2026-12-12: with the BGT's stands one by one, Eindhoven's centre has 2,000 hoops and its stands were
+# thinned to a third full where photos show them nearly full; registered stands come before inferred facade bikes)
 RACK_MAX_BIKES = 150       # per bike park (Utrecht's has 12,500 places; a twin's camera sees a few rows of it, and
                            # a station's park of thousands must not take the whole map's budget)
 NL_BIKES_PER_MOTOR = 0.2   # bike_share 1.0 at this CROWD bicycles-per-motor-vehicle rate (Dutch cities: 0.2-0.6)
