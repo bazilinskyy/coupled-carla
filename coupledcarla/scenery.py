@@ -38,7 +38,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from . import nightlights, provenance, treeclimate
+from . import nightlights, provenance, treeclimate, treeregisters
 from .compat import left_lane, right_lane
 from .geo import nearest_waypoint
 
@@ -433,16 +433,81 @@ def _tree_family_raw(tags, lat, genera=None):
     return ["maple", "oak", "ash", "beech", "sassafras"]
 
 
-def _tree(cat, fam, height, key):
-    """(mesh, scale) of a family nearest to the height (m), or a usual street-tree size when not given."""
+TREE_SCALE = (0.5, 1.6)
+CROWN_WEIGHT = 0.6      # the crown's width counts this much against the height when both are known (_tree)
+
+
+def _tree(cat, fam, height, key, crown=None):
+    """(mesh, scale) of a family nearest to the height (m), or a usual street-tree size when not given. With a crown
+    diameter (m, measured or from the genus's form: treeregisters.size) the mesh and scale fit both: the scale is the
+    weighted geometric mean of height and crown fit, the mesh the one left with the least misfit (a pollarded
+    plane 8 m tall and 4 m wide is not a round maple of 8 m)."""
     if isinstance(fam, list):
         fam = fam[_h(key, "fam") % len(fam)]
     trees = _ms(cat).TREES
     meshes = [m for m in treeclimate.meshes(fam, trees.get(fam, ()), _CLIMATE[0]) if m in cat] or \
         [m for m in trees["maple"] if m in cat]
     target = height or (7.0 + (_h(key, "h") % 70) / 10.0)       # 7 to 14 m
-    mesh = min(meshes, key=lambda m: abs(math.log(cat.size(m)[2] / target)) + (_h(key, m) % 10) / 100.0)
-    return mesh, max(0.5, min(1.6, target / cat.size(mesh)[2]))
+    lo, hi = TREE_SCALE
+    if not crown or not height:
+        mesh = min(meshes, key=lambda m: abs(math.log(cat.size(m)[2] / target)) + (_h(key, m) % 10) / 100.0)
+        return mesh, max(lo, min(hi, target / cat.size(mesh)[2]))
+    w = CROWN_WEIGHT
+
+    def fit(m):
+        L, W, H = cat.size(m)
+        width = max(0.5, (L + W) / 2)
+        s = max(lo, min(hi, math.exp((math.log(target / H) + w * math.log(crown / width)) / (1 + w))))
+        return abs(math.log(s * H / target)) + w * abs(math.log(s * width / crown)) + (_h(key, m) % 10) / 100.0, s
+    mesh = min(meshes, key=lambda m: fit(m)[0])
+    return mesh, fit(mesh)[1]
+
+
+REGISTER_SAME_M = 3.0   # m: an OSM tree this close to a register tree is that tree, whatever its genus
+REGISTER_NEAR_M = 5.0   # m: and this close when the genus agrees or one of them gives none
+ROW_GAP_M = 5.0         # m: a point of an OSM tree row this close to a register tree is that tree
+REGISTER_PLANTS = 0.5   # a park or wood with register trees at this share of its fill density gets no fill trees
+
+
+class RegisterTrees:
+    """The register's trees [((x, y), genus)], for "is this OSM tree one of them", "is a register tree near" and
+    "does the register plant this park"."""
+
+    def __init__(self, trees, cell=REGISTER_NEAR_M):
+        self.cell, self.cells = float(cell), defaultdict(list)
+        for (x, y), g in trees:
+            self.cells[(int(x // self.cell), int(y // self.cell))].append((x, y, (g or "").split(" ")[0].lower()))
+
+    def _around(self, x, y):
+        cx, cy = int(x // self.cell), int(y // self.cell)
+        for i in (-1, 0, 1):
+            for j in (-1, 0, 1):
+                yield from self.cells.get((cx + i, cy + j), ())
+
+    def near(self, x, y, r):
+        return any(math.hypot(px - x, py - y) < r for px, py, _ in self._around(x, y))
+
+    def same(self, xy, genus=None):
+        x, y = xy
+        g = (genus or "").split(" ")[0].lower()
+        for px, py, pg in self._around(x, y):
+            d = math.hypot(px - x, py - y)
+            if d < REGISTER_SAME_M or (d < REGISTER_NEAR_M and (not g or not pg or g == pg)):
+                return True
+        return False
+
+    def inside(self, poly):
+        from shapely.geometry import Point
+        from shapely.prepared import prep
+        x0, y0, x1, y1 = poly.bounds
+        g = prep(poly)
+        return sum(1 for (cx, cy), pts in self.cells.items()
+                   if x0 - self.cell <= cx * self.cell <= x1 and y0 - self.cell <= cy * self.cell <= y1
+                   for px, py, _ in pts if g.contains(Point(px, py)))
+
+    def plants(self, poly, spacing, share=REGISTER_PLANTS):
+        """True when the register lists at least share of the trees the fill would plant in poly."""
+        return self.inside(poly) >= share * poly.area / (spacing * spacing)
 
 
 CANOPY_GAP_M = 6.0      # a crown of the canopy map gets a tree when no tree stands within this (canopy_trees)
@@ -1280,15 +1345,18 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
         el.setdefault("_src", "municipal")
     m_trees = [e for e in m_els if e["tags"].get("natural") == "tree"]
     m_lamps = any(e["tags"].get("highway") == "street_lamp" for e in m_els)
+    reg_trees = None        # the register's trees (_PointHash), for the rows and fill below
     if m_trees:
-        tpts = [Point(geo.to_carla(e["lat"], e["lon"])) for e in m_trees]
-        ttree = STRtree(tpts)
-
-        def dup(el):
-            p = Point(geo.to_carla(el["lat"], el["lon"]))
-            return any(tpts[i].distance(p) < 3.0 for i in ttree.query(p.buffer(3.0)))
+        # an OSM tree is the register's tree when one stands within REGISTER_SAME_M, or within REGISTER_NEAR_M with
+        # the same genus or a genus either does not give (treeregisters.py; the twin of Eindhoven: 59 OSM trees 3-6
+        # m from a register tree, all but one without a genus)
+        reg_trees = RegisterTrees([(geo.to_carla(e["lat"], e["lon"]), e["tags"].get("genus")) for e in m_trees])
+        n0 = len(els)
         els = [el for el in els if not (el["type"] == "node" and el.get("tags", {}).get("natural") == "tree"
-                                        and dup(el))]
+                                        and reg_trees.same(geo.to_carla(el["lat"], el["lon"]),
+                                                           el.get("tags", {}).get("genus")
+                                                           or el.get("tags", {}).get("species")))]
+        pl.counts["tree_osm_in_register"] = n0 - len(els)
     if m_lamps:
         els = [el for el in els if el.get("tags", {}).get("highway") != "street_lamp"]
     # the register's benches and bins (Eindhoven) replace OSM's within 4 m (streetlook.py dresses them by model)
@@ -1424,9 +1492,14 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
                     pl.counts["tree_dropped"] += 1
                     continue
                 x, y = spot
-                h = _number(t.get("height")) or canopy_h(x, y)
+                # measured height and crown where the register or OSM gives them, else from the genus's form
+                # (height from trunk or age, crown from height: treeregisters.size), else the canopy map's height
+                h, crown, _how = treeregisters.size(t)
+                h = h or canopy_h(x, y)
+                if crown is None and h and el.get("_src", "osm") != "osm":
+                    crown = treeregisters.crown_from_height(t.get("genus"), h)
                 fam = _tree_family(t, el["lat"], ms.GENUS)
-                mesh, s = _tree(cat, fam, h, el["id"])
+                mesh, s = _tree(cat, fam, h, el["id"], crown)
                 pl.add("tree", mesh, x, y, _h(el["id"]) % 360, s, sink=0.1, prov=provenance.element(el))
                 season.record(pl, cat, t, fam, mesh, s, el["id"], x, y)
                 tree_pts.append((x, y))
@@ -1437,6 +1510,9 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
                 for i, d in enumerate(np.arange(2.0, line.length, 8.0)):
                     p = line.interpolate(d)
                     if not free(p.x, p.y, 0.4):
+                        continue
+                    if reg_trees is not None and reg_trees.near(p.x, p.y, ROW_GAP_M):
+                        pl.counts["tree_row_in_register"] += 1      # the row's tree is in the register
                         continue
                     mesh, s = _tree(cat, fam, _number(t.get("height")) or canopy_h(p.x, p.y),
                                     (el["id"], 0))   # one size per row, unless the canopy map says otherwise
@@ -1451,6 +1527,9 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
         for poly, kind in green:
             spacing = PLANT_SPACING.get(kind)
             if not spacing or poly.area < 200:
+                continue
+            if reg_trees is not None and reg_trees.plants(poly, spacing):
+                pl.counts["fill_left_to_register"] += 1     # the register lists this park's trees: no guessed ones
                 continue
             x0, y0, x1, y1 = poly.bounds
             fam = _tree_family({}, lat0, ms.GENUS)
