@@ -601,9 +601,13 @@ def contact_sheets(folder, rep, out_dir, n=None, only_blocking=False, width=480,
     out_dir.mkdir(parents=True, exist_ok=True)
     paths = frame_paths(folder, n)
     written = []
+    if not paths:
+        return written
     for p in [q for q in rep["problems"] if q["blocking"] or not only_blocking][:limit]:
         k = p["frame"]
         ks = [j for j in range(k - 2, k + 3) if 0 <= j < len(paths)]
+        if not ks:
+            continue
         ims = [Image.open(paths[j]).convert("RGB") for j in ks]
         fw, fh = ims[0].size
         s = width / fw
