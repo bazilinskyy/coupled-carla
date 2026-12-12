@@ -57,8 +57,8 @@ twin of the port of Rotterdam is being planned (see [Ships](#ships)).
 
 <table>
 <tr>
-<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/hoek_van_holland_station.mp4"><img src="docs/img/videos/hoek_van_holland_station.gif" alt="Cars and cyclists at Hoek van Holland Haven with a ferry and a container feeder passing behind"></a><br><sub><b>Traffic at Hoek van Holland Haven, ships behind</b> (CARLA 1.0): cars and cyclists at the station's roundabout, a ro-pax ferry and a container feeder on the Nieuwe Waterweg. Click for the video.</sub></td>
-<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/hoek_van_holland_fleet.mp4"><img src="docs/img/videos/hoek_van_holland_fleet.gif" alt="Five kinds of ship on the Nieuwe Waterweg seen from the air"></a><br><sub><b>Five kinds of ship pass Hoek van Holland</b> (CARLA 1.0): a ferry, a container feeder, a barge, a tug and a cruise ship, sailed by the ship model in an ebb current. Click for the video.</sub></td>
+<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/hoek_van_holland_station.mp4"><img src="docs/img/videos/hoek_van_holland_station.jpg" alt="Cars and cyclists at Hoek van Holland Haven with a ferry and a container feeder passing behind"></a><br><sub><b>Traffic at Hoek van Holland Haven, ships behind</b> (CARLA 1.0): cars and cyclists at the station's roundabout, a ro-pax ferry and a container feeder on the Nieuwe Waterweg. Click for the video.</sub></td>
+<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/hoek_van_holland_fleet.mp4"><img src="docs/img/videos/hoek_van_holland_fleet.jpg" alt="Five kinds of ship on the Nieuwe Waterweg seen from the air"></a><br><sub><b>Five kinds of ship pass Hoek van Holland</b> (CARLA 1.0): a ferry, a container feeder, a barge, a tug and a cruise ship, sailed by the ship model in an ebb current. Click for the video.</sub></td>
 </tr>
 </table>
 
