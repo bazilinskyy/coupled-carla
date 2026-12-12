@@ -184,3 +184,15 @@ def test_feature_registered():
     f = F.FEATURES["road_markings"]
     assert f["kind"] == "layer" and set(f["sources"]) >= {"sumo_signals", "osm_turn_lanes"}
     assert F._marks_infer({}, {"osm_turn_lanes"}) == f["version"] and F._marks_infer({}, set()) == 0
+
+
+def test_parking_lanes_closed_in_sumo():
+    """netconvert's lane types: an OpenDRIVE parking lane is where cars stand, not a lane to drive (layout77: open to
+    all, a one-way street's left parking lane became a contraflow lane in SUMO)."""
+    import xml.etree.ElementTree as ET
+    from pathlib import Path
+    data = Path(R.__file__).parent / "bridge" / "util" / "data"
+    for f in ("opendrive_netconvert.typ.xml", "opendrive_netconvert_nosidewalks.typ.xml"):
+        t = {e.get("id"): e for e in ET.parse(data / f).getroot().iter("type")}
+        assert t["parking"].get("disallow") == "all" and t["parking"].get("discard") != "true"
+        assert "passenger" not in (t["driving"].get("disallow") or "")
