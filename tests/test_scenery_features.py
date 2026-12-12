@@ -42,7 +42,7 @@ def test_stamp_and_what_an_unstamped_file_has():
     old = _old()
     assert sf.have(old) == {"signage": 0, "parked_bikes": 0, "trees": 0, "tree_climate": 3, "furniture_off_lanes": 1,
                             "on_map": 0, "shark_teeth": 2, "bike_stands": 1,     # no markings or BGT stands
-                            "signs_at_kerb": 1}                                  # no road signs to move
+                            "signs_at_kerb": 1, "road_markings": 0}              # no road signs to move
     assert sf.have(dict(old, tree_climate={"coldest_month_c": 4.1}))["tree_climate"] == 1   # before 29 Nov
     assert sf.have(dict(old, tree_climate={"coldest_month_c": 4.1, "palm_like": "none"}))["tree_climate"] == 2
     assert sf.have(_new())["signage"] == 1
@@ -118,8 +118,9 @@ def test_offsets_local_then_area_then_all():
 
 
 def _but_on_map(features):
-    """The features but on_map (no geo.net.xml in these maps) and trees (opt-in: map.scenery.tree_registers)."""
-    return {k: v for k, v in features.items() if k not in ("on_map", "trees")}
+    """The features but on_map (no geo.net.xml in these maps), trees (opt-in: map.scenery.tree_registers) and
+    road_markings (no map.net.xml in these maps)."""
+    return {k: v for k, v in features.items() if k not in ("on_map", "trees", "road_markings")}
 
 
 def _map(tmp_path, data=None, cached=True):
