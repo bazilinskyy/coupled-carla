@@ -353,6 +353,30 @@ def test_drivable_lane_skips_a_dead_end():
     net.getNeighboringLanes = lambda x, y, r: [(near, 1.0)]
     assert sd.drivable_lane(net, 5.0, 1.0, random.Random(1)) is None
 
+def test_a_bike_participant_rides_as_a_sumo_cyclist():
+    """A participant on a bicycle blueprint gets SUMO's bicycle class: its start lane, via lanes and routes are the
+    ones bikes may use (the contraflow bike lane of a one-way canal street, not the car lane), a car keeps passenger."""
+    sd = pytest.importorskip("coupledcarla.sumodriver")
+    for bp in ("vehicle.gazelle.omafiets", "vehicle.bh.crossbike", "vehicle.diamondback.century"):
+        assert sd.vehicle_class(bp) == "bicycle"
+    for bp in ("vehicle.tesla.model3", "vehicle.yamaha.yzf", "vehicle.vespa.zx125", "vehicle.kawasaki.ninja", ""):
+        assert sd.vehicle_class(bp) == "passenger"
+
+    class Lane(_Lane):
+        def __init__(self, edge, shape, classes):
+            super().__init__(edge, shape)
+            self.classes = classes
+
+        def allows(self, vclass):
+            return vclass in self.classes
+
+    cars = Lane(_Edge("e"), [(0.0, 0.0), (100.0, 0.0)], {"passenger", "bicycle"})
+    contra = Lane(_Edge("-e"), [(100.0, 3.0), (0.0, 3.0)], {"bicycle"})     # bikes only, the other way
+    net = types.SimpleNamespace(getNeighboringLanes=lambda x, y, r: [(contra, 1.0), (cars, 2.0)])
+    assert sd.pick_lane(net, 50.0, 2.0, yaw=180.0) is None                  # a car has no lane that way
+    assert sd.pick_lane(net, 50.0, 2.0, yaw=180.0, vclass="bicycle")[0] is contra
+
+
 # -- pedsignals.py ---------------------------------------------------------------------------------------------------
 
 def test_crossing_links_and_all_red():

@@ -121,6 +121,40 @@ clips:
     camera: {kind: follow, target: bike, near: {lat: 51.4403, lon: 5.4793}, offset: [-4.0, 0.0, 2.0],
              look_ahead_m: 6, look_up_m: 0.9, smooth_s: 0.6}
 
+  - name: delft_canal
+    title: Cycling along a Delft canal
+    place: Delft, Oude Delft (CARLA 1.0 twin)
+    role: cyclist (SUMO, a planned route), chase camera
+    when: weekday 16:30, June
+    agents: cyclists on the canal street and its contraflow lane, a few permit cars, walkers on the quay, parked bikes
+    notice: Delft's oldest canal (Oude Delft) on its clinker quay street towards the Oude Kerk; 3DBAG canal houses with
+      their real gables, the canal's water and brick quay walls from TwinModel's water step, canal-side trees, bridges
+      where they are
+    experiment: experiments/places/delft_centre_twin.yaml
+    time: "2026-06-17 16:30"
+    set:
+      simulation: {camera_profile: CoupledReal}
+      # a car-light centre: on the Koornmarkt (one block east) 300-600 movements an hour on a weekday afternoon (count
+      # of 3 Nov 2022, Gemeente Delft), the Oude Langendijk over 10,000 cyclists a day; cars are permit holders only
+      traffic: {bikes_per_hour: 2400, cars_per_hour: 250, seed: 42}
+    patch:
+      participants:
+        driver:
+          # a cyclist, not a car: a bike on autopilot rides as a SUMO cyclist (sumodriver.vehicle_class). Down the
+          # Oude Delft's west quay (SUMO edges -60, -61, one-way for cars, the bikes' contraflow lane beside it)
+          # towards the Oude Kerk
+          vehicle: vehicle.gazelle.omafiets
+          input: autopilot
+          view: chase
+          spawn: {lat: 52.01470, lon: 4.35347, heading: 152}
+          route: [[52.01470, 4.35347], [52.01290, 4.35487]]
+    hold:
+      driver: 20
+    start_s: 24
+    duration_s: 20
+    camera: {kind: follow, target: driver, offset: [-4.5, -0.6, 2.2], look_ahead_m: 7, look_up_m: 0.9, smooth_s: 0.6}
+    carla: '1.0'
+
   - name: tokyo_shibuya
     title: Shibuya crossing, left-hand traffic
     place: Tokyo (Shibuya), Japan
