@@ -838,8 +838,9 @@ signs are US. make them local, also same for all videos ... make them spanish").
   moved post of the same traffic rather than on it (`coupledcarla/signkerb.py`; scenery feature `signs_at_kerb`, so
   built maps get it in place before their next trial). Eindhoven's NDW register puts a sign where the surveyor stood,
   often at the back of a 4-6 m pavement: on twin_eindhoven a no-parking sign stood in the middle of the walkway
-  (Pavlo, 2026-12-12). On 16 maps 6,340 of 21,026 posts stood in the walking width; 1,029 still do (signs facing a
-  road beyond a building or a square, which the rule leaves alone). `python tools/signal_placement_audit.py maps/*
+  (Pavlo, 2026-12-12; that one is the NDW spot 0.3 m past the BGT fietspad, so it stays). On 16 maps 5,361 of
+  21,026 posts stood in the walking width and 512 on a cycle path; 904 and 127 still do (posts more than 12 m
+  from their road, or turned across it, which the rule leaves alone). `python tools/signal_placement_audit.py maps/*
   --out DIR` measures, without a server, every pedestrian head (at its crossing's end, facing along it), vehicle
   head (at its stop line, off the lanes), the level's own signals and every sign post (facing its traffic, its side,
   walking width, inside a building, facing a wall, stacked), writes per-map JSON, a Markdown table and sketches of
@@ -3956,11 +3957,12 @@ in a world built from OpenDRIVE: they have no OpenDRIVE id, so they cannot be li
   axes (and the nearest SUMO link's), the one with a kerb at both ends within 3 m of the zebra's end; an end with no
   kerb there gets no head. Until 2026-12-12 the line came from the nearest SUMO link alone, which at a side street's
   mouth runs along the street: Shibuya's heads then stood 6-20 m from their zebra on the shop-front pavement, facing
-  across it (Pavlo, 2026-12-12; 18 of 206 heads, 432 of 3,235 on 16 maps; now 2 and 64, the rest kerbs the map
-  lacks). Vehicle heads stand on the kerb side of the stop line, off every lane CARLA drives or parks on (parking,
+  across it (Pavlo, 2026-12-12; 18 of 206 heads, 419 of 3,235 on 16 maps; now 1 and 67, mostly crosswalks whose
+  far end the map gives no kerb). Vehicle heads stand on the kerb side of the stop line, off every lane CARLA drives or parks on (parking,
   shoulder and restricted lanes included: until 2026-12-12 they stood on Shibuya's and New York's parking strips,
-  905 of 3,182 heads, now 216), and no head stands on a cycle path the OpenDRIVE lacks (the Dutch BGT fietspad, the
-  net's bike-only lanes: `signkerb.cycle_lookup`): it moves past it; the walking figure is lit while every stream crossing
+  905 of 3,182 heads, now 213), and no head stands on a cycle path the OpenDRIVE lacks (the Dutch BGT fietspad, the
+  net's bike-only lanes: `signkerb.cycle_lookup`): it moves past it (vehicle heads 154 -> 2, pedestrian heads
+  316 -> 124; the rest have no free ground within 4 m); the walking figure is lit while every stream crossing
   it shows red (the rule by which the crowd's walkers cross), flashing at 1 Hz in a declared programme's
   flashing-walk stage ([declared signal programmes](#declared-signal-programmes)), else the standing one. The region's head (NL, UK, JP),
   else a region-free one; drawn where the server has no mesh for it;
