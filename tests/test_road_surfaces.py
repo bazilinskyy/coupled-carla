@@ -65,3 +65,53 @@ def test_dutch_biking_lanes_get_red_asphalt(tmp_path):
     assert t.count('surface="red_asphalt"') == 1 and "clinker" not in t
     assert rs.write_materials(x, {1: "clinker"}, bike=None) == 1       # outside NL: no red, car lane paved
     assert 'surface="red_asphalt"' not in x.read_text()
+
+
+def test_asphalt_kinds_by_class_country_and_smoothness():
+    assert rs.asphalt_style("primary", {}, "NL") == "asphalt_porous"
+    assert rs.asphalt_style("secondary", {}, "NL") == "asphalt_porous"
+    assert rs.asphalt_style("primary", {}, "ES") == "asphalt"
+    assert rs.asphalt_style("residential", {}, "NL") == "asphalt"
+    assert rs.asphalt_style("service", {}, "JP") == "asphalt_worn"
+    assert rs.asphalt_style("primary", {"smoothness": "bad"}, "NL") == "asphalt_worn"
+    assert set(rs.ASPHALT) <= set(rs.FRICTION)
+
+
+def test_add_asphalt_keeps_paved_lanes_and_sidewalks():
+    text, n = rs.add_asphalt(XODR, {1: "asphalt_worn", 2: "asphalt"})
+    assert n == 1                                    # road 1's driving lane; road 2 is already clinker
+    assert text.count('surface="asphalt_worn"') == 1 and 'surface="clinker"' in text
+    assert 'surface="asphalt"' not in text
+    lane = text[text.index('<lane id="-1" type="driving">'):]
+    lane = lane[:lane.index("</lane>")]
+    assert lane.index("<material") < lane.index("<speed")
+    same, k = rs.add_asphalt(XODR, {1: "clinker"})   # paving styles are written by annotate, not here
+    assert k == 0 and same == XODR
+
+
+def test_carla_text_leaves_twins_and_failures_alone(tmp_path):
+    assert rs.carla_text(XODR, tmp_path) == XODR      # no map.osm: a twin
+    assert rs.lane_styles(tmp_path) is None
+
+
+def test_asphalt_lanes_do_not_count_as_server_paving():
+    assert not rs.server_paints_surfaces(_World(["RoadSurface_asphalt_worn", "RoadSurface_asphalt"]))
+    assert rs.server_paints_surfaces(_World(["RoadSurface_asphalt", "RoadSurface_sett"]))
+
+
+def test_ue_asphalt_variants_match_the_lane_kinds():
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("ue_asphalt", Path(__file__).resolve().parents[1] / "tools" /
+                                                  "ue_asphalt.py")
+    ua = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ua)
+    assert set(ua.VARIANTS) == set(rs.ASPHALT)
+    for v in ua.VARIANTS.values():
+        assert 0.03 < sum(v["Colour"]) / 3 < 0.2 and 0 <= v["Patch Share"] < 0.5
+    assert ua.VARIANTS["asphalt_porous"]["Track Tone"] > 1 > ua.VARIANTS["asphalt_worn"]["Track Tone"]
+    m = ua.macro_noise(px=64, octaves=(4, 8))
+    assert m.shape == (64, 64) and m.min() == 0 and m.max() == 255
+    assert abs(int(m[0].astype(int).mean()) - int(m[-1].astype(int).mean())) < 60      # tiles (no edge seam)
+    import numpy as np
+    assert ua.linear_luma(np.full((2, 2, 3), 255, np.uint8)) == 1.0
