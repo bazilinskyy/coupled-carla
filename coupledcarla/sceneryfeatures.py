@@ -199,8 +199,8 @@ FEATURES = {
     "signs_at_kerb": {
         "version": 1, "since": "2026-12-12", "kind": "in_place",
         "what": "road signs beside the carriageway they face: a post more than signkerb.STRIP_M past its "
-                "carriageway's (or cycle track's) edge, out in the walking width, moves to the kerb strip "
-                "(signkerb.fix_items)",
+                "carriageway's (or cycle path's) edge, out in the walking width, or on a cycle path, moves to the "
+                "kerb strip (signkerb.fix_items)",
         "applies": lambda mc, sc, place: True, "infer": _kerb_infer,
     },
     "on_map": {
@@ -606,11 +606,13 @@ def drive_lanes(mdir, name=None):
 
 
 def kerb_lookups(mdir, name=None):
-    """signkerb.fix_items' nearest_lane and on_lane on the map's OpenDRIVE (carla.Map offline: no server)."""
+    """signkerb.fix_items' nearest_lane, on_lane (the map's OpenDRIVE, carla.Map offline: no server) and on_cycle
+    (its cycle paths the OpenDRIVE lacks, or None)."""
     import carla
     from . import signkerb
     xodr = Path(mdir) / "map.xodr"
-    return signkerb.carla_lookups(carla.Map(name or Path(mdir).name, xodr.read_text(encoding="utf-8")), carla)
+    lanes = signkerb.carla_lookups(carla.Map(name or Path(mdir).name, xodr.read_text(encoding="utf-8")), carla)
+    return (*lanes, signkerb.cycle_lookup(mdir))
 
 
 def map_projection(mdir):
@@ -640,7 +642,9 @@ def fix_in_place(feature, data, mc, mdir, log=print):
         from . import signkerb
         if not any(isinstance(it, list) and len(it) > 6 and it[6] == "sign" for it in data.get("items") or ()):
             return "road signs at the kerb: no road signs"
-        n = signkerb.fix_items(data, *kerb_lookups(mdir, mc.get("name")), iso3=(data.get("place") or {}).get("iso3"))
+        nearest, on_lane, *rest = kerb_lookups(mdir, mc.get("name"))
+        n = signkerb.fix_items(data, nearest, on_lane, iso3=(data.get("place") or {}).get("iso3"),
+                               on_cycle=rest[0] if rest else None)
         return f"road signs at the kerb: {n} posts moved from the walking width to the kerb strip"
     if feature == "on_map":
         bbox = mc.get("bbox")

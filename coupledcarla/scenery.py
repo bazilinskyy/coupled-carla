@@ -2063,7 +2063,8 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
             f"({', '.join(f'{k} {v}' for k, v in off_kinds.items())})")
     # road signs beside the carriageway they face, not out in the walking width (signkerb.py)
     from . import signkerb
-    n_kerb = signkerb.fix_items(out, *signkerb.carla_lookups(cmap, carla), iso3=iso3)
+    n_kerb = signkerb.fix_items(out, *signkerb.carla_lookups(cmap, carla), iso3=iso3,
+                                on_cycle=signkerb.cycle_lookup(mdir, log))
     if n_kerb:
         log(f"scenery: {n_kerb} sign posts moved from the walking width to the kerb strip")
     (mdir / "scenery.json").write_text(json.dumps(out, separators=(",", ":")))

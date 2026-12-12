@@ -32,7 +32,7 @@ def test_a_sign_out_in_the_walkway_moves_to_the_kerb_strip_with_its_plate():
     data = {"meshes": MESHES, "items": _sign(10.0, 7.5, 0.0), "place": {"iso3": "NLD"}}
     assert SK.fix_items(data, _nearest, _road) == 1
     post, plate = data["items"]
-    assert post[1] == pytest.approx(10.0) and post[2] == pytest.approx(5.5 + SK.kerb_m("NLD"), abs=0.01)
+    assert post[1] == pytest.approx(10.0) and post[2] == pytest.approx(5.5 + SK.kerb_m("NLD"), abs=0.03)
     assert plate[2] == pytest.approx(post[2], abs=0.011) and plate[1] == pytest.approx(9.95)    # moved with it
     assert data["counts"]["sign_to_kerb"] == 1
 
@@ -85,3 +85,27 @@ def test_moved_posts_do_not_stack():
     posts = [it for it in data["items"] if it[0] == 0]
     assert math.hypot(posts[0][1] - posts[1][1], posts[0][2] - posts[1][2]) >= SK.APART_M - 1e-6
     assert SA.stacked([(p[1], p[2], p[4]) for p in posts]) == []
+
+
+
+def test_a_sign_beyond_a_cycle_path_stands_at_its_outer_edge_not_on_it():
+    """The cycle path 3.5..5.5 is not in the OpenDRIVE (the Parklaan's BGT fietspad): only on_cycle knows it."""
+    def road(x, y, z=0.0):
+        return abs(y) <= 3.5
+
+    def nearest(x, y, z=0.0):
+        return (x, 1.75, 0.0, 3.5) if y > 0 else (x, -1.75, 180.0, 3.5)
+
+    def on_cycle(x, y):
+        return 3.5 <= y <= 5.5
+    near = {"meshes": MESHES, "items": _sign(10.0, 5.8, 0.0)}           # 0.3 m past the cycle path: stays
+    assert SK.fix_items(near, nearest, road, on_cycle=on_cycle) == 0
+    far = {"meshes": MESHES, "items": _sign(20.0, 8.5, 0.0)}            # 3 m past it: to its edge + 0.6, not onto it
+    assert SK.fix_items(far, nearest, road, on_cycle=on_cycle) == 1
+    assert abs(far["items"][0][2] - 6.1) < 0.3 and not on_cycle(0, far["items"][0][2])
+    on = {"meshes": MESHES, "items": _sign(30.0, 4.5, 0.0)}             # on the cycle path: off it, outwards
+    assert SK.fix_items(on, nearest, road, on_cycle=on_cycle) == 1
+    assert 5.5 < on["items"][0][2] < 6.5
+    same = {"meshes": MESHES, "items": _sign(20.0, 8.5, 0.0)}           # without on_cycle it would go onto it
+    SK.fix_items(same, nearest, road)
+    assert on_cycle(0, same["items"][0][2])

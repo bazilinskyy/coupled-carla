@@ -830,9 +830,10 @@ signs are US. make them local, also same for all videos ... make them spanish").
   shown in another country's design. The US, its territories and Canada keep CARLA's plates, and so do CARLA's own
   towns (North American). The scenery's OSM and NDW signs follow the same rule (`placement.sign_fits`): CARLA's speed
   and no-entry plates no longer stand in Eindhoven. `simulation.stock_signs`: `auto` (default), `keep`, `remove`.
-- **Where they stand.** A sign stands in the strip beside the carriageway (or cycle track) it faces, not out in the
-  walking width: a post more than 1.5 m past that edge moves straight towards it, to the country's kerb clearance
-  past the edge (NL 0.6 m: the Staatscourant 1997/239 guideline, 0.60-3.60 m from the paved edge, 2.50 m headroom over
+- **Where they stand.** A sign stands in the strip beside the carriageway it faces, not out in the walking width
+  and not on a cycle path: a post more than 1.5 m past the traffic's edge (its lanes, and the cycle paths the
+  OpenDRIVE lacks: the Dutch BGT fietspad and the net's bike-only lanes, `cyclepaths.py`) moves straight towards it,
+  to the country's kerb clearance past that edge, beyond the cycle path where there is one (NL 0.6 m: the Staatscourant 1997/239 guideline, 0.60-3.60 m from the paved edge, 2.50 m headroom over
   footways; ES 0.5 m in towns, Norma 8.1-IC; JP 0.5 m; US 2 ft, MUTCD Fig. 2A-2), with its plates, and beside another
   moved post of the same traffic rather than on it (`coupledcarla/signkerb.py`; scenery feature `signs_at_kerb`, so
   built maps get it in place before their next trial). Eindhoven's NDW register puts a sign where the surveyor stood,
