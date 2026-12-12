@@ -103,6 +103,7 @@ DENSITY_R_M = 1.5            # local density: walkers within this radius (a disc
 ARRIVE_NEAR_M = 3.0          # a crosser this close to its leg's end, no closer for TOSLOT_STALL_S, has arrived
 TAKEN_M, TAKEN_NEAR_M = 0.55, 1.3   # a waiting spot with someone else within TAKEN_M is taken: who is within
                              # TAKEN_NEAR_M of it waits there instead of pressing into them (_taken)
+HELD_S = 3.0                 # ... and a walker on its way out of a corner (or in) held up by its crowd waits this long
 APPROACH_JOIN_M = 12.0       # an approaching walker this near its kerb end, kept back by the crowd, joins it there
 TOSLOT_STALL_S = 4.0         # a walker no closer to its waiting spot for this long waits where it is
 PACE_N = 8                   # with this many crossers on the road, a walker judges whether it can make it ...
@@ -939,7 +940,8 @@ class Ped:
     __slots__ = ("i", "site", "unit", "lead", "off", "kind", "v0", "vmax", "react", "photo", "umbrella", "child",
                  "bike", "pos", "vel", "state", "end", "slot", "leg", "from_a", "lane", "start_at", "kerb_t",
                  "path", "path_i", "photo_until", "photo_done", "red", "red_at", "arrived_t", "face", "ran",
-                 "started_in", "hidden_tries", "queued_t", "tag", "loiter", "wait_new", "retry_t", "prog", "slot_prog")
+                 "started_in", "hidden_tries", "queued_t", "tag", "loiter", "wait_new", "retry_t", "prog", "slot_prog",
+                 "held_until")
 
     def __init__(self, i, site, unit, m):
         self.i, self.site, self.unit = i, site, unit
@@ -956,6 +958,7 @@ class Ped:
         self.face, self.ran, self.started_in, self.hidden_tries, self.queued_t = None, False, None, 0, None
         self.tag, self.loiter, self.wait_new, self.retry_t = "", False, False, 0.0
         self.slot_prog = None
+        self.held_until = None       # a walker on its way out or in, held up by a crowd: waits till then (_leader)
         self.prog = None             # (best distance to its next path point, since when, which point): _stalled
 
 
@@ -1319,6 +1322,17 @@ class CrossingModel:
             # pushed 16 s at Shibuya's corner crowd on its way in)
             p.state, p.queued_t = "queue", t        # the waiting crowd stands between it and its spot: waits here
             return ("stand", p.face)
+        if p.state in ("approach", "leave"):
+            if p.held_until is not None:
+                if t < p.held_until:
+                    return ("stand", None)
+                p.held_until, p.slot_prog = None, None             # and tries again
+            elif self._blocked_on_the_way(p, t):
+                # no closer to its next point for TOSLOT_STALL_S (out through a corner's waiting crowd, or in): it
+                # waits HELD_S and tries again, instead of pushing (2026-12-12 Shibuya: walkers leaving a corner
+                # pushed 7-9 s into the crowd waiting there for the walk)
+                p.held_until = t + HELD_S
+                return ("stand", None)
         if p.state in ("approach", "leave", "toslot"):
             while p.path_i < len(p.path) and (math.hypot(p.path[p.path_i][0] - p.pos[0],
                                                          p.path[p.path_i][1] - p.pos[1]) < 0.8 or self._stalled(p, t)):

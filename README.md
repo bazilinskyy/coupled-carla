@@ -1920,7 +1920,8 @@ direction at once, both diagonals included.
   (one clearing the box after its amber), as at any crossing on its green (`crowdpeds.gap_ok`, moving vehicles
   only: a standing one is walked round). A waiting walker whose spot someone else already stands on waits short of
   it (within 1.3 m) instead of pressing into them; one arriving at a corner and kept from it by the crowd for 4 s
-  joins the crowd's back there, and a crosser no closer to its far kerb for 4 s tries another line across the leg's
+  joins the crowd's back there, one leaving a corner (or coming in) held up by its crowd for 4 s waits 3 s and
+  tries again, and a crosser no closer to its far kerb for 4 s tries another line across the leg's
   width (it had pushed into a corner's crowd for 35 s on one line). Each second the trial's `walker_states.csv`
   records every scramble walker's state, leg, distance to its far kerb and command (clip QA's `walker_stuck` says
   who, this says why). Cars extrapolate a walker's motion at its velocity smoothed over 1 s (`yielding.walker_velocity`): two pairs

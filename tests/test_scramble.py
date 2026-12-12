@@ -1414,3 +1414,19 @@ def test_one_band_per_leg_and_of_about_its_length():
     S.mark_legs(site.legs, [(w2, True), (w1, True)])
     assert side.line == ((ax + 0.5, ay), (bx + 0.5, by))                    # the nearer of two
     assert sum(lg.line is not None for lg in site.legs) <= 2                # each way one leg's
+
+
+def test_a_walker_leaving_through_a_corner_crowd_waits_and_tries_again():
+    # 2026-12-12 Shibuya: walkers leaving a corner pushed 7-9 s into the crowd waiting there for the walk
+    site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
+    sc = S.settings({})
+    units = [[{"kind": "commuter", "speed": 1.3, "run": 2.6, "react": 0.5, "leader": True}]]
+    model = S.CrossingModel([site], [units], {**sc, **TIMING}, {}, seed=1)
+    p = model.peds[0]
+    p.state, p.pos, p.path, p.path_i = "leave", (0.0, 0.0), [(10.0, 0.0), (20.0, 0.0)], 0
+    st = ("dont", 0.0)
+    assert model._leader(p, 0.0, st, None, None, None)[0] == "go"
+    assert model._leader(p, S.TOSLOT_STALL_S + 0.5, st, None, None, None)[0] == "stand"     # no closer: waits
+    assert model._leader(p, S.TOSLOT_STALL_S + 1.0, st, None, None, None)[0] == "stand"
+    t = S.TOSLOT_STALL_S + 0.5 + S.HELD_S + 0.1
+    assert model._leader(p, t, st, None, None, None)[0] == "go"                           # and tries again
