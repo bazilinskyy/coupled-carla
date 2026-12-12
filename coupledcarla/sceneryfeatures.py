@@ -111,6 +111,19 @@ def _on_map_infer(data, sources):
     return FEATURES["on_map"]["version"]
 
 
+def _trees_infer(data, sources):
+    """0 when a file built before stamps has trees (planted before the register rules), else up to date."""
+    if any(isinstance(it, list) and len(it) > 6 and it[6] == "tree" for it in data.get("items") or ()):
+        return 0
+    return FEATURES["trees"]["version"]
+
+
+def _tree_layer(kind, tag):
+    """The trees layer: every tree, and the bushes the park and wood fill planted with them."""
+    src = tag[1] if len(tag) > 1 else ""
+    return kind == "tree" or (kind == "bush" and str(src).startswith("fill_"))
+
+
 FEATURES = {
     "signage": {
         "version": 1, "since": "2026-11-28", "kind": "layer",
@@ -134,6 +147,16 @@ FEATURES = {
         "counts": ("bikes_",),
         "needs": ("real/osm_streetlife.json", "real/landuse.json"),
         "applies": _bikes_applies, "infer": _bikes_infer,
+    },
+    "trees": {
+        "version": 1, "since": "2026-12-12", "kind": "layer",
+        "what": "trees from the city's tree register where it has one (treeregisters.py: Eindhoven, Amsterdam, NYC, "
+                "Helsinki, Lyon, Tokyo), sized by its height, crown and trunk or the genus's form; OSM trees, tree rows "
+                "and park fill that are the register's trees left out",
+        "sources": (), "select": _tree_layer, "replaces": (),
+        "counts": ("tree", "canopy_cover", "fill_left_to_register"),
+        "needs": ("real/osm_scenery.json",),
+        "applies": lambda mc, sc, place: sc.get("trees", True) is not False, "infer": _trees_infer,
     },
     "tree_climate": {
         "version": 2, "since": "2026-11-28", "kind": "in_place",      # 2 (2026-11-29): no palm-like broadleaves
@@ -288,12 +311,13 @@ def height_offsets(old, new, skip):
     from . import provenance
     otags, ntags = provenance.of_items(old), provenance.of_items(new)
     z_of = {}
+    skipped = skip if callable(skip) else (lambda it, t: len(t) > 1 and t[1] in skip)
     for it, t in zip(old["items"], otags):
-        if it is not None and (len(t) < 2 or t[1] not in skip):
+        if it is not None and not skipped(it, t):
             z_of.setdefault(_key(old, it), float(it[3]))
     out = []
     for it, t in zip(new["items"], ntags):
-        if it is None or (len(t) > 1 and t[1] in skip) or it[6] not in STANDING + FLAT:
+        if it is None or skipped(it, t) or it[6] not in STANDING + FLAT:
             continue
         z = z_of.get(_key(new, it))
         if z is not None:
@@ -376,33 +400,56 @@ def merge_layer(old, new, feature):
     from . import provenance
     f = FEATURES[feature]
     layer, gone = set(f["sources"]), set(f["sources"]) | set(f.get("replaces", ()))
+    sel = f.get("select")       # a layer told by kind and provenance (the trees), not by its sources alone
+    if sel is not None:
+        def in_layer(it, t):
+            return it is not None and len(it) > 6 and sel(it[6], t)
+        in_gone = in_layer
+    else:
+        def in_layer(it, t):
+            return len(t) > 1 and t[1] in layer
+
+        def in_gone(it, t):
+            return len(t) > 1 and t[1] in gone
     otags = provenance.of_items(old)
     if not isinstance(old.get("prov"), dict) or len(old["prov"].get("items", [])) != len(old["items"]):
         old["prov"] = provenance.encode(old["items"], {id(it): tuple(t) for it, t in zip(old["items"], otags)})
-    drop = [i for i, t in enumerate(otags) if len(t) > 1 and t[1] in gone]
+    drop = [i for i, (it, t) in enumerate(zip(old["items"], otags)) if in_gone(it, t)]
     removed_kinds = {}
     for i in drop:
         it = old["items"][i]
         if it is not None:
             removed_kinds[it[6]] = removed_kinds.get(it[6], 0) + 1
     drop_items(old, drop)
-    offs = Offsets(height_offsets(old, new, gone))
+    offs = Offsets(height_offsets(old, new, in_gone if sel is not None else gone))
     keys = [tuple(k) for k in old["prov"]["keys"]]
     path_index = {p: i for i, p in enumerate(old["meshes"])}
     ntags = provenance.of_items(new)
     added, families, shifts = 0, {}, []
     counts = old.setdefault("counts", {})
-    mine = [(it, t) for it, t in zip(new["items"], ntags) if it is not None and len(t) > 1 and t[1] in layer]
+    mine = [(i, it, t) for i, (it, t) in enumerate(zip(new["items"], ntags)) if it is not None and in_layer(it, t)]
+    new_leaf = {r[0]: r for r in new.get("leaf") or ()}       # the deciduous trees' autumn and bare stand-ins
     ds = row_offsets([(float(it[1]), float(it[2]), offs.at(float(it[1]), float(it[2]), it[6] in FLAT), it[6] in FLAT)
-                      for it, _t in mine])
-    for (it, t), d in zip(mine, ds):
-        path = new["meshes"][it[0]]
+                      for _i, it, _t in mine])
+
+    def mesh_of(path):
         if path not in path_index:
             path_index[path] = len(old["meshes"])
             old["meshes"].append(path)
-        item = [path_index[path]] + list(it[1:])
+        return path_index[path]
+    for (ni, it, t), d in zip(mine, ds):
+        path = new["meshes"][it[0]]
+        item = [mesh_of(path)] + list(it[1:])
         item[3] = round(float(it[3]) + d, 2)
         old["items"].append(item)
+        if ni in new_leaf:      # [item, autumn mesh (-1 none), scale, dx, dy, dz, bare mesh, scale, dx, dy, dz]
+            r = list(new_leaf[ni])
+            r[0] = len(old["items"]) - 1
+            for j in (1, 6):
+                r[j] = -1 if r[j] < 0 else mesh_of(new["meshes"][r[j]])
+            if not isinstance(old.get("leaf"), list):
+                old["leaf"] = []
+            old["leaf"].append(r)
         tag = tuple(t)
         if tag not in keys:
             keys.append(tag)
