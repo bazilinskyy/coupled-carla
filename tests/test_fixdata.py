@@ -11,9 +11,9 @@ def test_sources_keep_nyc_buildings_and_name_trees_and_gbfs():
     # "nyc" was in SOURCES twice: the tree census replaced the building footprints, so a New York map's meta.json
     # credited its building heights to the tree census; GBFS (shared bikes) had no entry and was dropped
     assert "Building Footprints" in rw.SOURCES["nyc"][0]
-    assert "Forestry Tree Points" in rw.SOURCES["nyc_trees"][0]     # the 2015 census until trees77
+    assert "Tree Census" in rw.SOURCES["nyc_trees"][0]
     assert "gbfs" in rw.SOURCES
-    assert [m[0] for m in rw.MUNICIPAL] == ["eindhoven", "amsterdam", "nyc_trees", "helsinki", "lyon", "tokyo"]
+    assert [m[0] for m in rw.MUNICIPAL] == ["eindhoven", "nyc_trees", "amsterdam"]
 
 
 def test_municipal_cache_with_the_old_nyc_name(tmp_path):

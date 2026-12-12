@@ -1350,10 +1350,29 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
         el.setdefault("_src", "osm")
     for el in m_els:
         el.setdefault("_src", "municipal")
+    # opt-in (map.scenery.tree_registers): the cities' full tree registers (treeregisters.py) instead of
+    # MUNICIPAL's trees, with the register rules below (README, "Tree registers": off by default since r77t-r77w)
+    registers = sc.get("tree_registers") is True
+    if registers:
+        reg = treeregisters.cached(mc["bbox"], rdir / "tree_registers.json", log=log)
+        r_els = [dict(e, _src=e.get("_src") or "municipal") for e in reg.get("elements", [])
+                 if e["tags"].get("natural") == "tree"]
+        if r_els:
+            m_els = [e for e in m_els if e["tags"].get("natural") != "tree"] + r_els
+            sources.update(reg["sources"])
     m_trees = [e for e in m_els if e["tags"].get("natural") == "tree"]
     m_lamps = any(e["tags"].get("highway") == "street_lamp" for e in m_els)
-    reg_trees = None        # the register's trees (_PointHash), for the rows and fill below
-    if m_trees:
+    reg_trees = None        # the register's trees (RegisterTrees), for the rows and fill below (opt-in)
+    if m_trees and not registers:
+        tpts = [Point(geo.to_carla(e["lat"], e["lon"])) for e in m_trees]
+        ttree = STRtree(tpts)
+
+        def dup(el):
+            p = Point(geo.to_carla(el["lat"], el["lon"]))
+            return any(tpts[i].distance(p) < 3.0 for i in ttree.query(p.buffer(3.0)))
+        els = [el for el in els if not (el["type"] == "node" and el.get("tags", {}).get("natural") == "tree"
+                                        and dup(el))]
+    elif m_trees:
         # an OSM tree is the register's tree when one stands within REGISTER_SAME_M, or within REGISTER_NEAR_M with
         # the same genus or a genus either does not give (treeregisters.py; the twin of Eindhoven: 59 OSM trees 3-6
         # m from a register tree, all but one without a genus)
@@ -1501,10 +1520,13 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
                 x, y = spot
                 # measured height and crown where the register or OSM gives them, else from the genus's form
                 # (height from trunk or age, crown from height: treeregisters.size), else the canopy map's height
-                h, crown, _how = treeregisters.size(t)
-                h = h or canopy_h(x, y)
-                if crown is None and h and el.get("_src", "osm") != "osm":
-                    crown = treeregisters.crown_from_height(t.get("genus"), h)
+                if registers:
+                    h, crown, _how = treeregisters.size(t)
+                    h = h or canopy_h(x, y)
+                    if crown is None and h and el.get("_src", "osm") != "osm":
+                        crown = treeregisters.crown_from_height(t.get("genus"), h)
+                else:
+                    h, crown = _number(t.get("height")) or canopy_h(x, y), None
                 fam = _tree_family(t, el["lat"], ms.GENUS)
                 mesh, s = _tree(cat, fam, h, el["id"], crown)
                 pl.add("tree", mesh, x, y, _h(el["id"]) % 360, s, sink=0.1, prov=provenance.element(el))
@@ -2120,6 +2142,8 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
     # what this build had: a trial brings an older file up to date (sceneryfeatures.ensure, map.stale_scenery)
     from . import sceneryfeatures
     out["features"], out["place"] = sceneryfeatures.stamp(), {"iso3": iso3}
+    if not registers:       # the opt-in tree re-plant was not done: a map that opts in later gets it
+        out["features"]["trees"] = 0
     out["built"] = time.strftime("%Y-%m-%d %H:%M")
     specs = nightlights.spec_rows([it for it, _ in pl.lamp_specs], [sp for _, sp in pl.lamp_specs])
     if specs:           # register lamps' colour temperature and lumens (nightlights.py), by position

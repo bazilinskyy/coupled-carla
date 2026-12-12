@@ -12,7 +12,12 @@ diameter, fitted on the Lyon register's 103,000 trees with all three measured; t
 
 A new city joins with one entry in REGISTERS: its box, its protocol (ods: Opendatasoft, wfs: OGC WFS with GeoJSON,
 socrata: Socrata SODA, dso: Amsterdam's DSO API, csv: one file), where its fields are and what they hold, and its
-licence. realworld.municipal_scenery fetches the registers whose box holds the map (cached in real/municipal.json).
+licence. cached() fetches the registers whose box holds the map into real/tree_registers.json.
+
+Opt-in (map.scenery.tree_registers: true; off by default): the full re-plant from the registers (rounds r77t-r77w,
+trees77, 2026-12-12) put the register trees where AHN sees vegetation (93-94 %) but lowered the realism score of the
+Eindhoven and TU/e renders on the held-out photos (README, "Tree registers"). A map without the option is planted as
+before: realworld.MUNICIPAL's own trees (Eindhoven, Amsterdam, NYC's 2015 census) within 3 m replace OSM's.
 """
 from __future__ import annotations
 
@@ -43,7 +48,7 @@ REGISTERS = [
                 "planted": "jaarVanAanleg"},
      "what": "Gemeente Amsterdam open data: bomen (stamgegevens: species, height class, year), api.data.amsterdam.nl",
      "licence": "open data (data.amsterdam.nl terms of use)"},
-    {"name": "nyc_trees", "area": (40.49, -74.27, 40.92, -73.68), "protocol": "socrata",
+    {"name": "nyc_forestry", "area": (40.49, -74.27, 40.92, -73.68), "protocol": "socrata",
      "url": "https://data.cityofnewyork.us/resource/hn5i-inap.json", "point": "location",
      "where": "tpstructure='Full'", "source": "nyc-forestry-tree-points",
      "fields": {"species": "genusspecies", "dbh_in": "dbh", "planted": "planteddate"},
@@ -408,6 +413,32 @@ def fetch(reg, bbox):
     return got
 
 
-def municipal_entries():
-    """realworld.MUNICIPAL rows (name, area, fetch, what) for the tree registers."""
-    return [(r["name"], r["area"], (lambda b, r=r: fetch(r, b)), r["what"]) for r in REGISTERS]
+CACHE_VERSION = 1
+
+
+def cached(bbox, path, log=print, refresh=False):
+    """{elements, sources, version}: the trees of the registers covering the box, from path (real/tree_registers.json)
+    or fetched and written there. A register that does not answer is logged and the result is not cached."""
+    import json
+    from pathlib import Path
+    path = Path(path)
+    if path.exists() and not refresh:
+        data = json.loads(path.read_text())
+        if data.get("version") == CACHE_VERSION:
+            return data
+    els, used, failed = [], [], False
+    for reg in covering(bbox):
+        try:
+            got = fetch(reg, bbox)
+        except Exception as err:  # noqa: BLE001 - the register is down: not cached, asked again next time
+            log(f"{reg['name']} tree register failed ({err})")
+            failed = True
+            continue
+        els += [dict(x, _src=reg["name"]) for x in got]       # provenance ("register", name)
+        used.append(reg["name"])
+        log(f"{reg['what']}: {len(got)} trees")
+    data = {"elements": els, "sources": used, "version": CACHE_VERSION}
+    if not failed:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data))
+    return data

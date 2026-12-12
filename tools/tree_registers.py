@@ -1,7 +1,7 @@
 """Municipal tree registers (coupledcarla/treeregisters.py): list them, refresh a map's copy, audit a map's trees.
 
     python tools/tree_registers.py list                          # the registers, their boxes and licences
-    python tools/tree_registers.py fetch maps/eindhoven_twin     # refresh real/municipal.json (network)
+    python tools/tree_registers.py fetch maps/eindhoven_twin     # refresh real/tree_registers.json (network)
     python tools/tree_registers.py audit maps/eindhoven_twin [--json out.json]
     python tools/tree_registers.py allometry lyon.csv            # FORM from a register with height, crown, trunk
 
@@ -10,7 +10,9 @@ how many OSM trees and tree rows stand within 5 m of a register tree (duplicates
 under the canopy map's crowns (Meta/WRI, >= 3 m within 3 m), and the crown cover: the share of the canopy map's
 crown pixels outside buildings that a placed crown (its mesh's width at its scale) covers, and the share of placed
 crown area over canopy (both 1 m pixels; the canopy map sees urban trees low, so read changes, not levels).
-After ``fetch``, ``python tools/scenery_features.py maps/<map> --fix`` re-plants the map's trees (feature "trees").
+The re-plant is opt-in (off by default: README, "Tree registers"): after ``fetch``, set map.scenery.tree_registers:
+true in the experiment and run ``python tools/scenery_features.py <experiment.yaml> --fix`` (or start a trial) to
+re-plant the map's trees (feature "trees").
 """
 from __future__ import annotations
 
@@ -38,19 +40,18 @@ def _meta(mdir):
 
 
 def cmd_fetch(args):
-    from coupledcarla import realworld as rw
     rc = 0
     for m in args.maps:
         mdir = Path(m)
         bbox = _meta(mdir)["bbox"]
-        p = mdir / "real" / "municipal.json"
+        p = mdir / "real" / "tree_registers.json"
         before = json.loads(p.read_text()) if p.exists() else None
-        data = rw.municipal_scenery(bbox, p)
+        data = T.cached(bbox, p, refresh=True)
         trees = [e for e in data["elements"] if e["tags"].get("natural") == "tree"]
         old = sum(1 for e in (before or {}).get("elements", []) if e["tags"].get("natural") == "tree")
-        print(f"{mdir.name}: registers {data.get('sources')}, {len(trees)} register trees (before {old}), "
-              f"version {data.get('version')}")
-        if data.get("version") != rw.MUNICIPAL_VERSION:
+        print(f"{mdir.name}: registers {data.get('sources')}, {len(trees)} register trees (before {old})"
+              + ("" if p.exists() else ", not cached: a register did not answer"))
+        if not p.exists():
             rc = 1
     return rc
 
@@ -83,8 +84,12 @@ def audit(mdir):
     geo = Geo(mdir / "geo.net.xml")
     cat = scenery.Catalog(sc["catalog"])
     crowns = _crowns(sc, cat)
-    mu_p = mdir / "real" / "municipal.json"
-    mu = json.loads(mu_p.read_text()) if mu_p.exists() else {"elements": [], "sources": []}
+    mu = {"elements": [], "sources": []}
+    for name in ("tree_registers.json", "municipal.json"):    # the opted-in registers, else MUNICIPAL's trees
+        mu_p = mdir / "real" / name
+        if mu_p.exists() and any(e["tags"].get("natural") == "tree" for e in json.loads(mu_p.read_text())["elements"]):
+            mu = json.loads(mu_p.read_text())
+            break
     reg = [e for e in mu["elements"] if e["tags"].get("natural") == "tree"]
     reg_xy = [geo.to_carla(e["lat"], e["lon"]) for e in reg]
     rt = scenery.RegisterTrees([(xy, e["tags"].get("genus")) for xy, e in zip(reg_xy, reg)])

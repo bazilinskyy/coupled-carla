@@ -56,15 +56,16 @@ def test_stamp_and_what_an_unstamped_file_has():
 
 def test_status_only_where_the_feature_applies(tmp_path):
     old = dict(_old(), place={"iso3": "NLD"})
-    assert [k for k, _h, _w in sf.status(old, TWIN["map"], tmp_path)] == ["signage", "parked_bikes", "trees"]
+    assert [k for k, _h, _w in sf.status(old, TWIN["map"], tmp_path)] == ["signage", "parked_bikes"]
+    opted = dict(TWIN["map"], scenery={"tree_registers": True})       # the register re-plant is opt-in
+    assert [k for k, _h, _w in sf.status(old, opted, tmp_path)] == ["signage", "parked_bikes", "trees"]
     osm_map = {"name": "lyon", "bbox": [45.7, 4.8, 45.8, 4.9]}        # generated map: signage is for twins
-    assert sf.status(old, osm_map, tmp_path) == [("parked_bikes", 0, sf.FEATURES["parked_bikes"]["version"]),
-                                                 ("trees", 0, sf.FEATURES["trees"]["version"])]     # parked bikes everywhere (thinned)
-    off = dict(TWIN["map"], scenery={"signage": False, "screens": False, "parked_bikes": False, "trees": False})
+    assert sf.status(old, osm_map, tmp_path) == [("parked_bikes", 0, sf.FEATURES["parked_bikes"]["version"])]     # parked bikes everywhere (thinned)
+    off = dict(TWIN["map"], scenery={"signage": False, "screens": False, "parked_bikes": False})
     assert sf.status(old, off, tmp_path) == []
     assert sf.status(dict(old, features=sf.stamp()), TWIN["map"], tmp_path) == []
     older = dict(old, features={"signage": 0, "parked_bikes": sf.FEATURES["parked_bikes"]["version"], "tree_climate": 3,
-                                "furniture_off_lanes": 1, "shark_teeth": 2, "bike_stands": 1, "trees": 1})
+                                "furniture_off_lanes": 1, "shark_teeth": 2, "bike_stands": 1})
     assert sf.status(older, TWIN["map"], tmp_path) == [("signage", 0, 1)]
     msg = sf.describe(sf.status(old, TWIN["map"], tmp_path), old)
     assert "lacks signage" in msg and "2026-11-28" in msg
@@ -112,7 +113,8 @@ def test_offsets_local_then_area_then_all():
 
 
 def _but_on_map(features):
-    return {k: v for k, v in features.items() if k != "on_map"}
+    """The features but on_map (no geo.net.xml in these maps) and trees (opt-in: map.scenery.tree_registers)."""
+    return {k: v for k, v in features.items() if k not in ("on_map", "trees")}
 
 
 def _map(tmp_path, data=None, cached=True):
@@ -171,8 +173,7 @@ def test_ensure_fixes_the_tree_climate_in_place(tmp_path):
             "counts": {"signage_fascia": 1}}
     m = _map(tmp_path, data)
     msgs = []
-    no_bikes = {**TWIN, "map": dict(TWIN["map"], scenery=dict(TWIN["map"].get("scenery") or {}, parked_bikes=False,
-                                                               trees=False))}
+    no_bikes = {**TWIN, "map": dict(TWIN["map"], scenery=dict(TWIN["map"].get("scenery") or {}, parked_bikes=False))}
     assert sf.ensure(no_bikes, m, 1, msgs.append, lambda c, d: pytest.fail("no layer to rebuild")) == "updated"
     got = json.loads((m / "scenery.json").read_text())
     assert "SM_Pine01_" not in got["meshes"][got["items"][0][0]] and got["items"][0][1:5] == [10.0, 20.0, 17.0, 90]
@@ -222,7 +223,7 @@ def test_furniture_reaching_into_a_driving_lane_is_taken_out():
 def test_ensure_takes_furniture_off_the_lanes_of_an_older_file(tmp_path, monkeypatch):
     pytest.importorskip("shapely")
     data = dict(_furniture(), features={"signage": 1, "parked_bikes": sf.FEATURES["parked_bikes"]["version"],
-                                        "tree_climate": 3, "shark_teeth": 2, "bike_stands": 1, "trees": 1})
+                                        "tree_climate": 3, "shark_teeth": 2, "bike_stands": 1})
     m = _map(tmp_path, data)
     seen = []
     monkeypatch.setattr(sf, "drive_lanes", lambda mdir, name=None: seen.append(mdir) or _lanes())

@@ -58,13 +58,17 @@ SOURCES = {
     "open-meteo": ("Open-Meteo.com weather API (national weather services, ERA5)", "CC BY 4.0"),
     "eindhoven": ("Gemeente Eindhoven open data: trees (bomen) and street lights (openbare verlichting)",
                   "public domain"),
+    "nyc_trees": ("NYC Parks 2015 Street Tree Census", "NYC Open Data terms of use"),
+    "amsterdam": ("Gemeente Amsterdam open data: bomen (stamgegevens: species, height class), api.data.amsterdam.nl",
+                  "open data (data.amsterdam.nl terms of use)"),
     "canopy": ("Meta and WRI High Resolution Canopy Height Maps (Tolan et al. 2024), AWS open data", "CC BY 4.0"),
     "gtfs": ("GTFS timetables of the local transit agencies, found via the Mobility Database catalogue",
              "per feed (see transit.json)"),
     "gbfs": ("GBFS feeds of the shared bike and scooter systems (MobilityData systems catalogue, CC BY 3.0; "
              "TfL BikePoint, YouBike)", "per system (see real/gbfs.json)"),
 }
-# the tree registers (treeregisters.REGISTERS: amsterdam, nyc_trees, helsinki, lyon, tokyo; Eindhoven's above)
+# the tree registers a map opts in to (map.scenery.tree_registers; treeregisters.REGISTERS, cached in
+# real/tree_registers.json); Eindhoven's and Amsterdam's are the ones above
 SOURCES.update({r["name"]: (r["what"], r["licence"]) for r in _treeregisters.REGISTERS if r["name"] not in SOURCES})
 
 
@@ -130,13 +134,26 @@ out geom tags;"""
 # --- municipal registers (trees, street lights) ------------------------------------------------------------------
 
 EHV = "https://data.eindhoven.nl/api/explore/v2.1/catalog/datasets/{}/exports/json"
+EHV_HEIGHTS = {"0-6": 4.5, "6-9": 7.5, "9-12": 10.5, "12-15": 13.5, "15-18": 16.5, "18-24": 21.0, ">24": 26.0}
+NYC_TREES = "https://data.cityofnewyork.us/resource/uvpi-gqnh.json"
 
 
 def _ehv(bbox):
     s, w, n, e = bbox
     where = f"in_bbox(geo_point_2d,{s},{w},{n},{e})"
-    from . import treeregisters
-    out = treeregisters.fetch(treeregisters.by_name("eindhoven"), bbox)     # the trees (treeregisters.REGISTERS)
+    out = []
+    trees = requests.get(EHV.format("bomen"), params={"where": where, "select": "boomsoort,hoogte,geo_point_2d"},
+                         headers=UA, timeout=180).json()
+    for i, t in enumerate(trees):
+        g = t.get("geo_point_2d") or {}
+        if "lat" not in g:
+            continue
+        latin = (t.get("boomsoort") or "").strip()
+        tags = {"natural": "tree", "genus": latin.split(" ")[0] if latin else "", "species": latin,
+                "source": "eindhoven-bomen"}
+        if EHV_HEIGHTS.get(t.get("hoogte")):
+            tags["height"] = str(EHV_HEIGHTS[t["hoogte"]])
+        out.append({"type": "node", "id": -1_000_000 - i, "lat": g["lat"], "lon": g["lon"], "tags": tags})
     lights = requests.get(EHV.format("data-openbare-verlichting"),
                           params={"where": where, "select": "geo_point_2d,lph_armatuur,soort_lamp,kleur_lamp,"
                                                              "type_lamp,lumen_lamp,wattage_lamp,type_drager_mast,type_drager_uithouder,"
@@ -197,10 +214,73 @@ def _ehv_furniture(where):
     return out
 
 
+def _nyc_trees(bbox):
+    s, w, n, e = bbox
+    rows = requests.get(NYC_TREES, params={
+        "$select": "spc_latin,tree_dbh,latitude,longitude", "$limit": 50000,
+        "$where": f"latitude between {s} and {n} AND longitude between {w} and {e} AND status='Alive'"},
+        headers=UA, timeout=180).json()
+    out = []
+    for i, t in enumerate(rows):
+        try:
+            lat, lon, dbh = float(t["latitude"]), float(t["longitude"]), float(t.get("tree_dbh") or 0)
+        except (KeyError, ValueError):
+            continue
+        latin = (t.get("spc_latin") or "").strip()
+        # no heights in the census: a street tree's height from its trunk diameter (inches), capped
+        h = min(25.0, 2.0 + 0.55 * dbh) if dbh else None
+        tags = {"natural": "tree", "genus": latin.split(" ")[0] if latin else "", "species": latin,
+                "source": "nyc-street-tree-census-2015"}
+        if h:
+            tags["height"] = f"{h:.1f}"
+        out.append({"type": "node", "id": -3_000_000 - i, "lat": lat, "lon": lon, "tags": tags})
+    return out
+
+
+AMS_TREES = "https://api.data.amsterdam.nl/v1/bomen/stamgegevens/"
+
+
 def _ams_height(cls):
-    """'e. 15 tot 18 m.' -> 16.5; None when the class says nothing (treeregisters.class_value)."""
-    from . import treeregisters
-    return treeregisters.class_value(cls)
+    """'e. 15 tot 18 m.' -> 16.5; None when the class says nothing."""
+    import re
+    nums = [float(v) for v in re.findall(r"\d+(?:[.,]\d+)?", (cls or "").replace(",", "."))]
+    if len(nums) >= 2:
+        return (nums[-2] + nums[-1]) / 2
+    if nums:
+        return nums[-1] + (1.5 if "meer" in (cls or "") or ">" in (cls or "") else -1.5)
+    return None
+
+
+def _ams(bbox):
+    """Gemeente Amsterdam's tree register (stamgegevens: species, height class), via the DSO API in RD New."""
+    from pyproj import Transformer
+    s, w, n, e = bbox
+    to_rd = Transformer.from_crs("EPSG:4326", "EPSG:28992", always_xy=True)
+    to_ll = Transformer.from_crs("EPSG:28992", "EPSG:4326", always_xy=True)
+    xs, ys = to_rd.transform([w, e, e, w], [s, s, n, n])
+    ring = ",".join(f"{x:.1f} {y:.1f}" for x, y in zip(xs + xs[:1], ys + ys[:1]))
+    url, params = AMS_TREES, {"geometrie[intersects]": f"POLYGON(({ring}))", "_pageSize": 5000, "_format": "json",
+                              "_fields": "soortnaam,boomhoogteklasseActueel,geometrie,typeSoortnaam"}
+    hdr = dict(UA, **{"Accept-Crs": "EPSG:28992", "Content-Crs": "EPSG:28992"})
+    out, i = [], 0
+    while url:
+        j = requests.get(url, params=params, headers=hdr, timeout=180).json()
+        for t in (j.get("_embedded") or {}).get("stamgegevens", []):
+            g = t.get("geometrie") or {}
+            if g.get("type") != "Point" or (t.get("typeSoortnaam") or "Bomen") != "Bomen":
+                continue
+            lon, lat = to_ll.transform(*g["coordinates"][:2])
+            latin = (t.get("soortnaam") or "").strip()
+            tags = {"natural": "tree", "genus": latin.split(" ")[0] if latin else "", "species": latin,
+                    "source": "amsterdam-bomen"}
+            h = _ams_height(t.get("boomhoogteklasseActueel"))
+            if h:
+                tags["height"] = f"{h:.1f}"
+            out.append({"type": "node", "id": -4_000_000 - i, "lat": lat, "lon": lon, "tags": tags})
+            i += 1
+        url = ((j.get("_links") or {}).get("next") or {}).get("href")
+        params = None       # the next link carries them
+    return out
 
 
 def _in_box(bbox, s, w, n, e):
@@ -208,14 +288,13 @@ def _in_box(bbox, s, w, n, e):
     return s <= lat <= n and w <= lon <= e
 
 
-MUNICIPAL_VERSION = 5      # 2: Eindhoven's lamps with their lamp model, lumens, watts, mast and arm; 3: its luminaires,
-                           # benches and bins (streetlook.py); 4: Amsterdam's tree register; 5: tree registers from one
-                           # table (treeregisters.py: crown, trunk, planting year; NYC's current Forestry Tree Points,
-                           # Helsinki, Lyon, Tokyo)
+MUNICIPAL_VERSION = 4      # 2: Eindhoven's lamps with their lamp model, lumens, watts, mast and arm; 3: its luminaires,
+                           # benches and bins (streetlook.py); 4: Amsterdam's tree register
 MUNICIPAL = [   # (name, area (s, w, n, e) the register covers, fetch, what it has)
-    ("eindhoven", (51.38, 5.38, 51.50, 5.57), _ehv,
-     "Gemeente Eindhoven open data: bomen, openbare verlichting, zitbanken, afvalbakken"),
-] + [m for m in _treeregisters.municipal_entries() if m[0] != "eindhoven"]
+    ("eindhoven", (51.38, 5.38, 51.50, 5.57), _ehv, "Gemeente Eindhoven open data: bomen, openbare verlichting"),
+    ("nyc_trees", (40.49, -74.27, 40.92, -73.68), _nyc_trees, "NYC Parks 2015 Street Tree Census"),
+    ("amsterdam", (52.27, 4.72, 52.43, 5.08), _ams, "Gemeente Amsterdam open data: bomen (stamgegevens)"),
+]
 
 
 def municipal_scenery(bbox, path):

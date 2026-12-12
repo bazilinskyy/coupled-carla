@@ -1,6 +1,5 @@
 """Municipal tree registers (treeregisters.py): one table, records in OSM's tree tags, sizes from what a register
 measures or the genus's form, and the scenery's rules for register trees (no CARLA, no network)."""
-import json
 import math
 import types
 
@@ -18,7 +17,7 @@ def test_every_register_has_a_box_protocol_licence_and_a_municipal_row():
         s, w, n, e = r["area"]
         assert s < n and w < e and r["protocol"] in T.PROTOCOLS and r["licence"] and r["what"] and r["source"]
         assert r["name"] in rw.SOURCES and rw.SOURCES[r["name"]][1]          # licence recorded per source
-    assert [m[0] for m in rw.MUNICIPAL] == ["eindhoven"] + [n for n in names if n != "eindhoven"]
+    assert [m[0] for m in rw.MUNICIPAL] == ["eindhoven", "nyc_trees", "amsterdam"]     # the default: unchanged
     assert [r["name"] for r in T.covering((35.656, 139.696, 35.663, 139.705))] == ["tokyo"]
     assert [r["name"] for r in T.covering((60.166, 24.945, 60.173, 24.958))] == ["helsinki"]
     assert T.covering((40.96, -5.67, 40.97, -5.66)) == []                   # Salamanca: none published
@@ -40,7 +39,7 @@ def test_records_in_osm_tree_tags():
                    51.44, 5.47)
     assert ehv["tags"] == {"natural": "tree", "genus": "Quercus", "species": "Quercus robur", "height": "21.0",
                            "start_date": "1970", "source": "eindhoven-bomen"} and ehv["_src"] == "eindhoven"
-    nyc = T.record(T.by_name("nyc_trees"), {"genusspecies": "Acer nigrum - black maple", "dbh": "22"}, 40.7, -73.8)
+    nyc = T.record(T.by_name("nyc_forestry"), {"genusspecies": "Acer nigrum - black maple", "dbh": "22"}, 40.7, -73.8)
     assert nyc["tags"]["species"] == "Acer nigrum" and nyc["tags"]["genus"] == "Acer"
     assert float(nyc["tags"]["circumference"]) == pytest.approx(22 * 2.54 * math.pi / 100, abs=0.01)
     hel = T.record(T.by_name("helsinki"), {"suku": "Tilia", "laji": "x europaea", "kokoluokka": "50 - 70 cm"}, 60.17,
@@ -98,23 +97,37 @@ def test_fetch_protocols_page_and_filter(monkeypatch):
     hel = T._wfs(T.by_name("helsinki"), (60.16, 24.94, 60.18, 24.96), page=2)
     assert len(hel) == 3 and [c[1]["startIndex"] for c in calls] == [0, 2]
     assert calls[0][1]["bbox"].endswith("urn:ogc:def:crs:EPSG::4326")
-    nyc = T.fetch(T.by_name("nyc_trees"), (40.75, -73.99, 40.76, -73.97))
+    nyc = T.fetch(T.by_name("nyc_forestry"), (40.75, -73.99, 40.76, -73.97))
     assert len(nyc) == 1 and nyc[0]["tags"]["genus"] == "Ginkgo" and nyc[0]["id"] < -9_000_000
     assert "within_box(location,40.76,-73.99,40.75,-73.97)" in calls[-1][1]["$where"] and "Full" in calls[-1][1]["$where"]
     tok = T.fetch(T.by_name("tokyo"), (35.655, 139.695, 35.664, 139.706))
     assert len(tok) == 1 and tok[0]["tags"]["genus"] == "Zelkova" and tok[0]["tags"]["diameter_crown"] == "7.0"
 
 
-def test_municipal_cache_v5_fetches_the_new_registers(tmp_path, monkeypatch):
-    path = tmp_path / "municipal.json"
-    path.write_text(json.dumps({"elements": [], "sources": [], "version": 4}))   # Lyon before: no register then
+def test_register_cache_fetches_the_covering_registers_once(tmp_path, monkeypatch):
+    path = tmp_path / "real" / "tree_registers.json"
     got = []
-    monkeypatch.setattr(rw, "MUNICIPAL", [("lyon", T.by_name("lyon")["area"],
-                                           lambda b: got.append(b) or [{"type": "node", "id": -1, "lat": 45.75,
-                                                                        "lon": 4.83, "tags": {"natural": "tree"}}],
-                                           "test")])
-    data = rw.municipal_scenery((45.75, 4.82, 45.76, 4.84), path)
-    assert got and data["sources"] == ["lyon"] and data["version"] == rw.MUNICIPAL_VERSION == 5
+
+    def fake(reg, bbox):
+        got.append(reg["name"])
+        return [{"type": "node", "id": -9_000_000, "lat": 45.75, "lon": 4.83, "tags": {"natural": "tree"}}]
+    monkeypatch.setattr(T, "fetch", fake)
+    data = T.cached((45.75, 4.82, 45.76, 4.84), path, log=lambda *a: None)
+    assert got == ["lyon"] and data["sources"] == ["lyon"] and data["elements"][0]["_src"] == "lyon"
+    assert T.cached((45.75, 4.82, 45.76, 4.84), path) == data and got == ["lyon"]        # from the cache
+
+    def down(reg, bbox):
+        raise OSError("down")
+    monkeypatch.setattr(T, "fetch", down)
+    other = tmp_path / "other.json"
+    assert T.cached((45.75, 4.82, 45.76, 4.84), other, log=lambda *a: None)["elements"] == []
+    assert not other.exists()                           # a register that was down is asked again next time
+
+
+def test_trees_feature_is_opt_in():
+    f = sf.FEATURES["trees"]
+    assert not f["applies"]({}, {}, None) and not f["applies"]({}, {"tree_registers": False}, None)
+    assert f["applies"]({}, {"tree_registers": True}, None) and "real/tree_registers.json" in f["needs"]
 
 
 # --- the scenery's rules -------------------------------------------------------------------------------------------

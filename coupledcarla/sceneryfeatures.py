@@ -196,11 +196,13 @@ FEATURES = {
         "version": 1, "since": "2026-12-12", "kind": "layer",
         "what": "trees from the city's tree register where it has one (treeregisters.py: Eindhoven, Amsterdam, NYC, "
                 "Helsinki, Lyon, Tokyo), sized by its height, crown and trunk or the genus's form; OSM trees, tree rows "
-                "and park fill that are the register's trees left out",
+                "and park fill that are the register's trees left out. Opt-in: map.scenery.tree_registers: true "
+                "(after tools/tree_registers.py fetch); off by default since rounds r77t-r77w (README)",
         "sources": (), "select": _tree_layer, "replaces": (),
         "counts": ("tree", "canopy_cover", "fill_left_to_register"),
-        "needs": ("real/osm_scenery.json",),
-        "applies": lambda mc, sc, place: sc.get("trees", True) is not False, "infer": _trees_infer,
+        "needs": ("real/osm_scenery.json", "real/tree_registers.json"),
+        "applies": lambda mc, sc, place: sc.get("tree_registers") is True and sc.get("trees", True) is not False,
+        "infer": _trees_infer,
     },
     "tree_climate": {
         "version": 3, "since": "2026-11-28", "kind": "in_place",      # 2 (2026-11-29): no palm-like broadleaves;
