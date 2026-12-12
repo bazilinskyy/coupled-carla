@@ -179,3 +179,21 @@ def test_a_parked_bike_stands_on_the_paving_not_the_ground_plane_under_it():
     d = _data([[0, 0.0, 0.0, 0.0, 0, 1.0, "furniture"]])
     ss.snap_items(d, _Cat(), lvl)
     assert d["items"][0][3] == 0.0 and ss.sunk_items(d, _Cat(), lvl) == []
+
+
+def test_layers_merged_after_the_snap_are_snapped_again_once(tmp_path):
+    """sceneryfeatures.update merged parked bikes into a snapped scenery.json at a trial's start, with their
+    neighbours' offset: on the TU/e campus at the hidden plane's height, 0.6 m in the paving (cycle77 re-film). The
+    trial snaps the file again on its level, once per merge."""
+    lvl = _level([(-10, 100, 16.0, "sidewalks"), (-10, 100, 15.4, "ground")])
+    d = _data([[0, 0.0, 0.0, 15.4, 0, 1.0, "furniture"]] + [[0, 20.0 + i, 0.0, 16.0, 0, 1.0, "furniture"]
+                                                             for i in range(5)])
+    d["snapped"] = {"level": "T", "layers_added": {"parked_bikes": "2026-12-13 00:31"}}
+    (tmp_path / "scenery.json").write_text(json.dumps(d))
+    assert ss.resnap_layers(tmp_path, lvl, log=lambda *_: None, cat=_Cat()) is not None
+    got = json.loads((tmp_path / "scenery.json").read_text())
+    assert got["items"][0][3] == 16.0 and got["snapped"]["resnapped"] == {"parked_bikes": "2026-12-13 00:31"}
+    assert ss.resnap_layers(tmp_path, lvl, log=lambda *_: None, cat=_Cat()) is None       # once
+    del got["snapped"]["layers_added"]
+    (tmp_path / "scenery.json").write_text(json.dumps(got))
+    assert ss.resnap_layers(tmp_path, lvl, log=lambda *_: None, cat=_Cat()) is None       # nothing merged

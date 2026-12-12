@@ -1049,7 +1049,10 @@ them, not on the ground plane hidden 0.4-0.6 m under a road or a paved area: the
 that plane, so parked bikes beside the TU/e Atlas stood sunk to their saddles in the paving (Pavlo's review of
 twin_tue_campus, 2026-12-12). A top more than 0.2 m over that hit must also be met by four rays 0.15 m around the
 object, and the lowest counts: at the foot of a step a vertical ray can meet the riser, and a bike there stood 0.5 m
-in the air in the next take (on the TUeCampus export 22 trees and benches by kerbs and planters). `--check` counts the objects standing below the visible top of their ground and changes
+in the air in the next take (on the TUeCampus export 22 trees and benches by kerbs and planters). A scenery layer
+merged into a snapped scenery.json just before a trial (sceneryfeatures.py: new parked bikes, bike stands, shark
+teeth) came only with its neighbours' median offset, so the Atlas bikes were still 0.6 m in the paving after the snap;
+the trial now snaps the file again on its own level before spawning it, once per merge (`snapped.resnapped`). `--check` counts the objects standing below the visible top of their ground and changes
 nothing; on the bake46 exports EhvCentre 2,215 (676 parked bikes, 1,144 trees, 214 lamps), TUeCampus 2,046 (788 bikes),
 Salamanca 131 and Shibuya 258, median 0.5 m down; after a snap with this rule none. `python tools/scenery_check.py <experiment>` checks scenery
 heights on a headless (`-nullrhi`) server: meshes the server refuses, and how far each mesh stands from the ground.
