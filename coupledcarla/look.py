@@ -388,7 +388,10 @@ LENS_FX = {"Dashcam": "CoupledClean", "LegacyCCD": "CoupledClean", "WideHDR8MP":
 # black), colour contrast 1.1, toe 0.5, saturation 0.85 (more contrast had raised it by 0.1), bloom 0.3, 6500 K, bias
 # 0.3. DashcamPhoto keeps Dashcam's lens (fringe, grain, vignette) and adapts its exposure at 10 EV/s (2 in Dashcam):
 # each realism still is a jump to a new view with 30 ticks to settle. CoupledPhoto keeps CoupledClean's lens (none)
-# and its 2 EV/s, for film and participant cameras that want the photo tone without exposure pumping.
+# and its 2 EV/s, for film and participant cameras that want the photo tone without exposure pumping. Both leak 15 %
+# of the sky light into what Lumen leaves unlit (light77b, round r77l2; CoupledClean already did): Shibuya's shaded
+# twin ground had stayed black (a fifth of the pixels under level 16 on the worst views, 1 % with the leak) while the
+# Dutch views barely moved.
 PHOTO_PROFILES = ("DashcamPhoto", "CoupledPhoto")
 
 

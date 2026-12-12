@@ -471,7 +471,7 @@
 		"lumenMaxTraceDistance": 50000,
 		"lumenDiffuseColorBoost": 1,
 		"lumenAmbientOcclusionIntensity": 1,
-		"lumenSkylightLeaking": 0.0,
+		"lumenSkylightLeaking": 0.15,
 		"lumenSkylightLeakingTint": {
 			"r": 1,
 			"g": 1,
