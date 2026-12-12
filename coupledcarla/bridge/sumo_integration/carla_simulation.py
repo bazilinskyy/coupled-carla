@@ -348,9 +348,10 @@ class CarlaSimulation(object):
         animate.GLIDE_M per tick and animate.GLIDE_DEG of heading (_glide), instead of jumping."""
         from .. import animate  # pylint: disable=import-outside-toplevel
         # on CARLA's road, as a followed vehicle is (follow_vehicle), not at netconvert's height: switching between
-        # the two showed as a 6 cm hop of a car standing at a light (eindhoven_rush_hour 2026-12-12)
+        # the two showed as a 6 cm hop of a car standing at a light (eindhoven_rush_hour 2026-12-12); only when near
+        # SUMO's height (animate.PLACED_ROAD_DZ_M), else the lane found may be another road's, metres above or below
         road_z = self.road_z(vehicle_id, transform, getattr(self, 'tick_frame', 0) or 0)
-        if road_z is not None:
+        if road_z is not None and abs(road_z - transform.location.z) <= animate.PLACED_ROAD_DZ_M:
             transform = carla.Transform(carla.Location(transform.location.x, transform.location.y, road_z),
                                         transform.rotation)
         if vehicle_id in self._physics:

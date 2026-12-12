@@ -823,6 +823,11 @@ PLACED_GRADE = 0.15  # a placed vehicle's height follows its target at most GLID
 #                     before it), and a placed car switching to CARLA's road height stepped 6 cm, in view (2026-12-12)
 
 
+PLACED_ROAD_DZ_M = GLIDE_DZ_FAR_M   # a placed vehicle takes CARLA's road height only this close to SUMO's (a few cm
+#                     off: the 6 cm hop); further off, the lane found is another road's (a cycle path between two levels
+#                     3.2 m apart: bikes jumped between them every 3 s, eindhoven_rush_hour 2026-12-13) and SUMO's stays
+
+
 def placed_z(prev, target, step_dz=GLIDE_DZ_M, grade=PLACED_GRADE, far=GLIDE_DZ_FAR_M):
     """The height to show a placed vehicle at this tick: target (x, y, z) reached from the last shown prev (x, y, z)
     rising or sinking at most step_dz + grade x the ground distance moved; a jump of more than `far` (another level,
