@@ -3739,6 +3739,29 @@ Holland replay turned round by 150-170° in one tick just onto a junction lane: 
 drifted 0.6 m backwards against its heading and the smoothed body took that for its direction of travel; below 0.5
 m/s it no longer does (2026-12-05).
 
+**What the renderer does between frames** (`coupledcarla/clipframes.py`, run by `make_videos.py` on the frames it
+encodes and by `tools/clip_check.py <clip> --frames [--sheets DIR]`; numpy and Pillow, no CARLA): the logs cannot
+show a level of detail or a prop popping in, a texture streaming in sharp, a shadow or lamp flickering, an
+auto-exposure jump or a frame the server delivered twice, so the frames are checked too. Each frame is cut into
+blocks (40 px of a 1280 px frame) and each block is searched for, coarse to fine, in the two frames before and after
+it. A block found in neither frame before but in both after (or the reverse) where the motion around it is smooth
+and the block is otherwise calm is a **pop** (an object or detail appearing or vanishing, a car or walker
+teleporting, which pops out in one place and in at another); a block whose brightness steps away from both
+neighbours the same way while they agree is a one-frame **flicker**, and spikes of alternating sign frame after frame
+in one place a **shimmer**; the whole picture's brightness changing by more than about 3.5 % in one frame while the
+frames around it change slowly is an **exposure** jump; frames equal to the one before in a moving picture are
+**frozen** (blocking as for camera frames that never came: over 1 % of the clip or three in a row; a pop just after
+frozen frames is the freeze's). Uncovering the background behind a moving car, a lamp post or tree trunk passing in
+front of a facade, near branches and periodic facades find a block on one side only too, so blocks on an occlusion
+edge or in places that keep changing are not judged. The limits come from the CARLA 1.0 clips filmed on 2026-12-05
+(all pass) and from pops, flicker, shimmer, exposure steps and frozen frames injected into windows of them (18
+windows, 9 clips): blocking pops score from 50 (an object of 140 px in a 1080p frame is caught 12-15 times in 18,
+one of 80 px is reported 13 times in 18 and blocks 4-5 times), a 10 % darker region for one frame 18/18, shimmer
+14-18/18, exposure steps of 6 % and more 18/18, frozen frames 18/18, and nothing blocks in the clean windows except
+real repeated frames. `qa.json` holds both reports with frame numbers (log problems too), `work/<clip>/frame_qa/` a
+contact sheet per frame problem (frames k-2 .. k+2 with the region outlined, and a zoom of k-1, k, k+1);
+`--no-frame-qa` skips it. Small pops (a walker 0.3 m up at 40 m) stay for the log checks.
+
 The filmed car itself is checked too (2026-11-29: a clip passed QA with its car 29 m under the road for all 20 s): the
 QA fails a clip whose camera's car is underground, never moves, stands still for more than half the window
 (`qa: {max_still_share}` per clip) or left its road. The SUMO driver's car waits for its `hold` under its spawn and

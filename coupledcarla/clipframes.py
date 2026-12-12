@@ -16,26 +16,35 @@ Checks (each with its frame numbers, the trial time and the place in the picture
   pop       a region not in the frames before k but found in the frames from k on (appears), or found before k and
             not from k on (vanishes), where the motion around it is smooth: an object, a level of detail, a texture
             streaming in, a teleporting car or walker (it vanishes in one place and appears in another). Blocks along
-            the edge of the picture are left out (things enter and leave the frame there), and a block counts only
-            when its neighbours move alike (POP_EDGE_PX): uncovering the background behind a moving car is no pop.
+            the edge of the picture are left out (things enter and leave the frame there); a block counts only when
+            its neighbours move alike on the side it is found on (POP_EDGE_PX: uncovering the background behind a
+            moving car is no pop) and when it is otherwise calm (POP_QUIET: a tree trunk or lamp post passing in
+            front of a facade, a crowd keep changing). An object appearing over the background is also the
+            background vanishing: both at one place and frame are one pop, "appears or vanishes".
   flicker   a region of frame k whose brightness differs from k-1 and from k+1 the same way while k-1 and k+1 agree
             (a one-frame spike: a shadow cascade or a lamp switching for one frame), where the motion around it is
-            smooth; recurring in the same region within a second it is a shimmer. Texture-only spikes (the block's
+            smooth and the block otherwise calm; spikes of alternating sign frame after frame in one place (SHIMMER_N
+            sign changes within SHIMMER_S) are a shimmer. Texture-only spikes (the block's
             pattern differs from both neighbours, its brightness does not) are counted in the metrics but not
             reported: periodic facades, thin poles and near branches give them (twin_drones, twin_eindhoven).
   exposure  the whole picture's brightness changes in one frame (median over the matched blocks of the log ratio of
             their means) by more than EXPOSURE_JUMP while the frames around it change slowly: auto-exposure jumping
             instead of adapting.
-  frozen    a frame equal to the one before (render stall or a repeated frame) while the picture moves around it:
-            on screen everything stops and then jumps.
+  frozen    frames equal to the one before (render stall or a repeated frame) while the picture moves around them:
+            on screen everything stops and then jumps. Blocking as make_videos' missing camera frames (over 1 % of
+            the clip or three in a row); a pop in the frame after frozen frames is the freeze's, not blocking.
+
+Every problem is reported; pops, flickers and frozen frames block above their scores (POP_BLOCK_SCORE,
+FLICKER_BLOCK_SCORE, FROZEN_SHARE/RUN), shimmers and exposure jumps always.
 
 Thresholds are calibrated on the CARLA 1.0 clips filmed on 2026-12-05 (twin_*, main59-main64; all looked at frame by
-frame) and on synthetic cases with known pops, flicker and exposure steps (tests/test_clipframes.py); see the
-constants. Each problem carries `frame`, `t` (trial time), `box` (x0, y0, x1, y1 in the frame's pixels) and a score;
+frame) and on pops, flicker, shimmer, exposure steps and frozen frames injected into 18 windows of them (a pasted
+object moving with the background, a darker region, a brighter picture); see the constants. tests/test_clipframes.py
+has synthetic clips of each case. Each problem carries `frame`, `t` (trial time), `box` (x0, y0, x1, y1 in the frame's pixels) and a score;
 contact_sheets() writes before/at/after strips of each one.
 """
 import json
-import math
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -48,8 +57,8 @@ REFINE = 2              # refine radius at the finer levels
 EDGE_BLOCKS = 1         # blocks this close to the picture's edge are not judged for pops
 POP_EDGE_PX = 2.0       # a block whose neighbours' motion differs by more than this (px at WIDTH) is on an occlusion edge
 POP_RES = 14.0          # grey levels: a block not found (zero-mean mean abs difference) ...
-POP_KEEP = 0.45         # ... while found on the other side at under this share of that residual
-POP_KEEP_ABS = 6.0      # ... and under this many grey levels
+POP_KEEP_ABS = 6.0      # ... while found on the other side at under this many grey levels ...
+POP_KEEP = 0.45         # ... plus this share of how far the first residual is over POP_RES
 POP_QUIET = 8.0         # grey levels: the block's median residual in the frames around (not the 5 at the moment) is
 #                         under this (a near tree trunk's edge or a crowd changes all the time: twin_salamanca frame 10)
 QUIET_HALF = 8          # frames either side for that median
@@ -76,7 +85,6 @@ FROZEN_DIFF = 0.25      # grey levels: mean abs difference to the frame before u
 FROZEN_MOVING = 1.5     # ... when the frames around it differ by more than this
 FROZEN_SHARE = 0.01     # repeated frames block beyond this share of the clip or ...
 FROZEN_RUN = 3          # ... this many in a row (as make_videos.gap_verdict for camera frames that never came)
-BLOCKING = ("pop", "flicker", "exposure", "frozen")
 
 
 # -- frames -----------------------------------------------------------------------------------------------------------
@@ -368,11 +376,9 @@ def quiet(series, n, half=QUIET_HALF, gap=2):
     for k in range(n):
         idx = [j for j in range(max(0, k - half), min(n, k + half + 1)) if abs(j - k) > gap]
         if idx:
-            with np.errstate(all="ignore"):
-                import warnings
-                with warnings.catch_warnings():
-                    warnings.simplefilter("ignore", RuntimeWarning)
-                    out[k] = np.nanmedian(series[idx], axis=0)
+            with warnings.catch_warnings():          # all-NaN columns (the first and last frames)
+                warnings.simplefilter("ignore", RuntimeWarning)
+                out[k] = np.nanmedian(series[idx], axis=0)
     return out
 
 

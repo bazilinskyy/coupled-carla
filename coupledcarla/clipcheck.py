@@ -43,6 +43,9 @@ participant for station clips):
 Metrics: the participants' max lateral acceleration and yaw rate in the window, the minimum clearance between a bus
 and another vehicle body, the camera jitter (RMS and max residual), counts per check.
 
+What the renderer did between frames (pops, flicker, exposure jumps, frozen frames) is judged from the frames
+themselves by clipframes.py (make_videos.py runs both; clip_check.py --frames).
+
 A problem blocks encoding (make_videos.py, unless --force) when it is in the window and, for overlap, building, jump
 and teleport, in view; swerves of a participant, the followed car over the kerb and camera jitter always count;
 SUMO collisions are reported (their visible part is an overlap).
