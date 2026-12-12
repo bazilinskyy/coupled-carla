@@ -1,7 +1,8 @@
 """SUMO-only check of a demo clip's traffic (no CARLA): the clip's experiment as tools/make_videos.py derives it,
 its SUMO demand (traffic.prepare), SUMO run headless to the end of the clip, and the vehicles by class within
 --radius m of the clip's place (its first participant's spawn, route start or drone flight, or --centre) during the
-clip's window, against the place's CROWD mix (crowdtraffic.py).
+clip's window, against the place's CROWD mix (crowdtraffic.py); and how many of the bikes there ride a lane that lets
+cars in rather than a cycle path or bike lane ("bikes_on_car_lanes", per second of the window; sidepaths.py).
 
     python tools/traffic_mix_check.py twin_eindhoven [--radius 200] [--root <another checkout>] [--json out.json]
 
@@ -38,6 +39,12 @@ def clip_centre(tc):
             return float(sp["lat"]), float(sp["lon"])
     bb = tc["map"]["bbox"]
     return (bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2
+
+
+def _net_of(sumocfg):
+    """The net file a .sumocfg runs."""
+    m = re.search(r'<net-file value="([^"]+)"', Path(sumocfg).read_text())
+    return m.group(1)
 
 
 def classify(vtype):
@@ -89,6 +96,16 @@ def main():
     stats = {k: int(v) for k, v in re.findall(r"(Teleports|Jam|Inserted|Running|Waiting|Collisions): (\d+)",
                                                run.stdout + run.stderr)}
     clat, clon = map(float, a.centre.split(",")) if a.centre else clip_centre(tc)
+    car_lanes = set()           # lanes of the trial's net that let cars in (a bike there rides the carriageway)
+    import xml.etree.ElementTree as ET
+    for _, el in ET.iterparse(str(cfg_file.parent / _net_of(cfg_file))):
+        if el.tag == "lane" and not el.get("id", "").startswith(":"):
+            al, dis = el.get("allow"), (el.get("disallow") or "").split()
+            if ("passenger" in al.split()) if al else ("passenger" not in dis):
+                car_lanes.add(el.get("id"))
+        elif el.tag == "edge":
+            el.clear()
+    bike_samples, bike_on_car = 0, 0
     seen, inside, total, steps, t = collections.defaultdict(set), collections.Counter(), collections.Counter(), 0, None
     at_start = 0
     for line in gzip.open(fcd, "rt"):
@@ -99,6 +116,7 @@ def main():
                 steps += 1
             continue
         m = re.search(r'<vehicle id="([^"]+)" x="([-\d.]+)" y="([-\d.]+)".*? type="([^"]+)"', line)
+        ln = re.search(r' lane="([^"]+)"', line)
         if not m or t is None:
             continue
         vid, lon, lat, vtype = m.group(1), float(m.group(2)), float(m.group(3)), m.group(4)
@@ -111,6 +129,9 @@ def main():
         if _km(clat, clon, lat, lon) <= a.radius:
             inside[c] += 1
             seen[c].add(vid)
+            if c == "bicycle" and ln and not ln.group(1).startswith(":"):
+                bike_samples += 1
+                bike_on_car += ln.group(1) in car_lanes
     steps = max(1, steps)
     import importlib.util
     from coupledcarla import crowdpeds
@@ -130,9 +151,11 @@ def main():
            "mean_in_area": {c: round(inside[c] / steps, 2) for c in classes},
            "unique_in_area": uniq, "mean_on_map": {c: round(total[c] / steps, 1) for c in classes},
            "share_unique": {c: round(uniq[c] / tot_u, 3) for c in classes},
+           "bikes_on_car_lanes": {"samples": bike_samples, "on_car_lanes": bike_on_car,
+                                  "share": round(bike_on_car / bike_samples, 3) if bike_samples else None},
            "crowd_seen": {k: round(v, 3) for k, v in target["seen"].items()}, "crowd_levels": target["levels"][:2],
            "log": [ln for ln in lines if re.match(r"(traffic of the place|car stream|cars:|bikes|warm-up|fleet|"
-                                                  r"public transport|counts)", ln)]}
+                                                  r"public transport|counts|place type|side paths|bike junctions)", ln)]}
     print(json.dumps(res, indent=1, ensure_ascii=False))
     if a.json:
         Path(a.json).write_text(json.dumps(res, indent=1, ensure_ascii=False))
