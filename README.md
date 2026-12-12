@@ -1917,7 +1917,11 @@ direction at once, both diagonals included.
   (`data/busy_crossings.json` `band_m`; Shibuya from the GSI aerial photo: sides about 7 m, the diagonal about 10 m;
   elsewhere 5 m sides and 7 m diagonals). The first walkers of a walk wait for a car still driving across their leg
   (one clearing the box after its amber), as at any crossing on its green (`crowdpeds.gap_ok`, moving vehicles
-  only: a standing one is walked round).
+  only: a standing one is walked round). A waiting walker whose spot someone else already stands on waits short of
+  it (within 1.3 m) instead of pressing into them, and each second the trial's `walker_states.csv` records every
+  scramble walker's state, leg, distance to its far kerb and command (clip QA's `walker_stuck` says who, this says
+  why). Cars extrapolate a walker's motion at its velocity smoothed over 1 s (`yielding.walker_velocity`): two pairs
+  passing on Shibuya's pavement sidestepped towards the road at 1.3 m/s and the taxi beside them stood 8 s for them.
   Measured kinematically (a four-way junction with 16 m roads, 360 walkers, two walk phases, seeds 2 and 7; walker
   centres sampled every 0.24 s; before = main of 2026-12-12, peds77 = its shared avoidance):
 
