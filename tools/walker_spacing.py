@@ -36,6 +36,8 @@ def film_window(trial):
     p = Path(trial) / "film" / "film.json"
     try:
         f = json.loads(p.read_text())
+        if f.get("segments"):           # a clip with jump cuts (film.py segments): its first to its last second
+            return float(f["segments"][0][0]), float(f["segments"][-1][1])
         t0 = float(f.get("start_s", 0.0))
         return t0, t0 + float(f.get("frames", 0)) / float(f.get("fps", 25.0))
     except (OSError, ValueError):

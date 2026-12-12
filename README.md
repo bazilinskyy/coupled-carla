@@ -296,6 +296,18 @@ python tools/make_videos.py render tokyo_shibuya            # --no-launch --port
 python tools/make_videos.py remux tokyo_shibuya
 ```
 
+**Cuts, and a car timed to its red** (2026-12-12). A clip can show stretches of one take: `segments: [[90, 99.5],
+[128, 140], [176, 184]]` (trial seconds) films only those and joins them with hard cuts, marked "+N s" in the top
+right corner for 2.5 s after each cut (`skip_label: false` leaves the mark out); the sound is spliced with a 40 ms
+fade, the trial runs once to the last segment's end, and the clip QA and the frame QA judge only the seconds shown.
+A participant's hold can name its next light: `hold: {driver: {arrive: red, after_s: 3, not_before_s: 60}}` puts a
+SUMO-driven car on the road at the moment that brings it to the first light on its route 3 s after that light turns
+red (the programme SUMO runs, read ahead, and the drive from standstill at its vehicle type's acceleration, braking
+and the lanes' speed limit: `egostart.arrival_release`). It stops at the stop line and stands there until its green
+(`egostart.stop_hold`: SUMO's car-following otherwise rolls a stopped car on to the line at walking pace).
+`twin_shibuya` uses both: the taxi drives up to the scramble crossing, stops at its red, waits through the
+all-pedestrian phase and goes on its green; 29.5 s of a 94 s wait and drive.
+
 ## Screenshots
 
 **The trial viewer** (browser, three.js), same trial as above: oblique view around the participant and the
@@ -1822,7 +1834,17 @@ direction at once, both diagonals included.
   pedestrians 37 s walk + 10 s flashing + 4 s all red; east-west (旧大山街道 and 道玄坂) 44 + 3 + 3 s;
   north-south (神宮通り) 33 + 3 + 3 s; 140 s cycle; flashing-green meaning from the Road Traffic Act Enforcement
   Order, art. 2 ([e-Gov](https://laws.e-gov.go.jp/law/335CO0000000270)); other reports give a 40-50 s green and a
-  120 s cycle ([渋谷新聞](https://shibuya-shimbun.com/archives/190)): the programme varies by time of day. The
+  120 s cycle ([渋谷新聞](https://shibuya-shimbun.com/archives/190)): the programme varies by time of day.
+  Checked again against the sources on 2026-12-12 (Pavlo: "time the crossing to be accurate to actual timing of the
+  green light for pedestrians"): the measurement (a Tuesday at about 18:00, two identical cycles timed) also says the
+  cycle is 140 s by day ("日中は140秒") and gives the order pedestrians, east-west, north-south, no right turns by day;
+  it is the only source with each stage timed. The 120 s of local guides ([渋谷新聞](https://shibuya-shimbun.com/archives/190),
+  2021; [しぶてな](https://shibutena.com/local_information/2215/), 2021) and Wikipedia's "about every 2 minutes"
+  ([渋谷スクランブル交差点](https://ja.wikipedia.org/wiki/渋谷スクランブル交差点)) are rounded or another time of day;
+  [LIVE JAPAN](https://livejapan.com/en/in-shibuya/article-a0002128)'s "about 40-50 s" of green fits 37 s walking + 10 s flashing. The programme is unchanged. The painting:
+  one diagonal band, north-west to south-east, not an X ([JAF Mate](https://jafmate.jp/essay/road_trivia_20231225.html), 2023-12-25; OSM way
+  754454449, the only diagonal footway=crossing, zebra), so the crowd walks the painted diagonal more than the
+  other (below). The
   offset (not published) puts the walk at 129-166 s of a trial, the east-west green at 40-84 s and north-south at
   90-123 s. Dogenzaka's right turn (banned by day, allowed at night) may go on the east-west green when clear, as
   SUMO's routes use it. `python tools/programme_check.py maps/<map>` runs the trial's lights in SUMO alone and
@@ -1870,6 +1892,20 @@ direction at once, both diagonals included.
   offset inside the leg's width (5 m, diagonals 7 m), step to the traffic's side (left in left-hand countries) for
   someone coming the other way, keep their distance (social-force steering), slow behind a slower walker and keep
   a third of their pace through a crowd; groups walk side by side.
+- **Bands, densities and the painted diagonal** (2026-12-12, Pavlo on twin_shibuya: "pedestrians are likely to bump
+  into each other during such a crossing; avoid that and make all pedestrians move realistically"). Counter-flows
+  on a wide crosswalk separate into bands at once (Yamori 1998, Psychological Review 105: 530-557; the side
+  preference: Moussaid et al. 2009): 88 % of the crossers take the keep side of their leg's middle (left in
+  left-hand countries) at an offset scattered over that half, the rest the other half (`scramble.keep_lane`), and a
+  walker who starts away from its band line (the far end of the waiting crowd) drifts into it over the crossing,
+  aiming 3 m + 5 m per metre off ahead (at most ~11 deg off the line) instead of cutting across the others at the
+  kerb. Its pace falls with the density of strangers within 1.5 m (its own group left out) by Weidmann (1993)'s
+  speed-density relation, v / v0 = 1 - exp(-1.913 (1 / rho - 1 / 5.4)) (0.97 at 0.5 per m2, 0.79 at 1, 0.40 at 2).
+  The two diagonals cross each other and the side flows in the box with the shared avoidance (`walkerspace.avoid`,
+  "Walkers that bumped into each other or got stuck" below). A leg along an OSM
+  `footway=crossing` way is painted (`pedsignals.osm_crossings` "ways"): a diagonal is picked 0.8 times as often as
+  a side crossing, an unpainted diagonal where the other one is painted 0.45 times (Shibuya paints one band,
+  north-west to south-east; people still cross the other way on the all-pedestrian phase, fewer).
 - **The end of the green.** Nobody starts on the flashing green (Japan's rule; one in five late arrivals runs for
   it if it can make it); who cannot get across before the cars' green at a brisk pace does not start; a walker
   whose distance left will not fit in the red left speeds up, to a run (2.6 m/s; older people 1.4 m/s). Cars

@@ -14,8 +14,10 @@ direction at once, both diagonals included.
                 the flashing and clearance (pedsignals.PedSignals.red_remaining reads the programme ahead), and at
                 least lead_s after the cars stopped: walk. Flashing: nobody starts (Japan's rule for a flashing
                 pedestrian green; a few late arrivals run for it), those on the road hurry. Clearance: everybody off.
-                Scramble timing: walk 35 s + flashing 7 s (the green "averages about 40-50 s", LIVE JAPAN), lead 2 s
-                and clearance 3 s of all-red, a 120 s cycle (Wikipedia: "every 2 minutes").
+                Timing: a junction with a declared programme (signalprogrammes.py: Shibuya's measured 37 s walk,
+                10 s flashing, 4 s all red, 140 s cycle) runs that and its walkers read it (_declared_timing); an
+                undeclared scramble falls back to walk 35 s + flashing 7 s (a green of "about 40-50 s", LIVE JAPAN),
+                lead 2 s and clearance 3 s of all-red, a 120 s cycle (Wikipedia: "every 2 minutes").
   how many      crossers per cycle: a published count where data/busy_crossings.json has the crossing (Shibuya: 1,000
                 to 2,000 per green, up to 3,000), else CROSSERS_PER_LEG x legs x CROWD's density factor of the place
                 x the places around the junction against the map's other junctions (stations count 10, shops 2,
@@ -25,10 +27,12 @@ direction at once, both diagonals included.
                 SPACING_M along the kerb, ROWS deep: the crowd builds from the crossing outward) and face their leg.
   the wave      on walk each starts after a reaction time (lognormal, median by kind) plus ROW_DELAY_S per row
                 behind the kerb and START_WAVE_S per metre along it: the front goes first, the start ripples back.
-  crossing      along its leg with a lane offset inside the leg's width, keeping to the side of the road's traffic
-                (left in left-hand countries) when someone comes the other way; social-force steering keeps
-                SPACING_M from others (Helbing and Molnar 1995; Moussaid 2010 for groups' pace), slows behind a
-                slower walker; groups walk side by side.
+  crossing      along its leg in a band: most on the keep side of the leg's middle (keep_lane; Yamori 1998's bands,
+                Moussaid 2009's side preference), drifting into it gently (LANE_DRIFT); the shared avoidance
+                (walkerspace.avoid over both crowds) keeps personal space, anticipates and passes on the keep side;
+                the pace falls with the density of strangers around (weidmann: Weidmann 1993); a painted diagonal
+                (an OSM crossing way along it: mark_legs) is walked more than an unpainted one; groups walk side by
+                side.
   stragglers    a walker on the road whose distance left will not fit in the red left speeds up to it, up to a run
                 (2.6 m/s; older people 1.4 m/s).
   kinds         commuters, groups of friends (Moussaid 2010's sizes at moderate density), tourists (some stop
