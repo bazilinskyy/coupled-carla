@@ -91,9 +91,9 @@ def test_merge_replaces_nearby_osm():
                      "amenity=bicycle_parking", "natural=tree"]
     assert st["replaced"] == {"amenity=bench": 1} and st["skipped_register"] == 1 and st["too_close"] == 2
     assert all(e["tags"]["source"].startswith("bgt-") for e in added)
-    # every BGT bike stand is a one-hoop stand of its own (source bgt-fietsenrek); in a row it is turned along it
+    # BGT bike stands in a row are one-hoop stands of their own, turned along it; one alone stays a rack
     racks = sorted((e for e in added if e["tags"].get("amenity") == "bicycle_parking"), key=lambda e: e["lon"])
-    assert [e["tags"]["capacity"] for e in racks] == ["2", "2", "2"]
+    assert [e["tags"].get("capacity") for e in racks] == ["2", "2", None]
     assert {e["tags"]["source"] for e in racks} == {"bgt-fietsenrek"}
     assert [e["tags"].get("cc:row_yaw") for e in racks] == ["0.0", "0.0", None]
 

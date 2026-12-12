@@ -145,7 +145,7 @@ FEATURES = {
     },
     "bike_stands": {
         "version": 1, "since": "2026-12-12", "kind": "layer",
-        "what": "the BGT's bike stands one by one where the municipality registered them, each across its row "
+        "what": "the BGT's bike stands in rows one by one where the municipality registered them, turned along the row "
                 "(bgt.row_yaws), not one three-hoop stand per 4 m turned to the road",
         "sources": ("bgt-fietsenrek",), "replaces": (),
         "replaces_items": (("bgt-straatmeubilair", "SM_CC_NL_Nietje_x"),),

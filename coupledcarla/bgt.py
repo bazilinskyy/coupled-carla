@@ -92,10 +92,12 @@ KINDS = [("highway", "street_lamp"), ("natural", "tree"), ("barrier", "bollard")
          ("information", "board"), ("playground", "swing"), ("playground", "slide")]
 REPLACE_M = {"highway=street_lamp": 5.0, "amenity=bicycle_parking": 8.0}    # else 3 m
 SPACING_M = {"amenity=bicycle_parking": 4.0, "natural=tree": 1.5}            # else 0.8 m (BGT duplicates)
-# A BGT fietsenrek is one bike stand ("nietje"): Eindhoven registers them one by one, in rows 0.65-1.0 m apart
-# (median distance to the next 0.85 m, 1,800 in the EhvCentre box). Each becomes a one-hoop stand at its own spot,
-# its hoop across the row its neighbours make (RACK_ROW_M), instead of one three-hoop stand per 4 m turned to the
-# road; a stand with no neighbour keeps the road's direction. Points closer than RACK_DUP_M are one stand.
+# A BGT fietsenrek in a row of them is one bike stand ("nietje"): Eindhoven's centre registers them one by one,
+# 0.65-1.0 m apart (median distance to the next 0.85 m, 1,800 in the EhvCentre box). Such a point (another within
+# RACK_ROW_M) becomes a one-hoop stand at its own spot, turned along the row its neighbours make, instead of one
+# three-hoop stand per 4 m turned to the road; points closer than RACK_DUP_M are one stand. A point alone (TU/e's
+# campus: median 2.1 m, often one point per rack of unknown size) stays a rack as before (SPACING_M, the road's
+# direction, the default capacity).
 RACK_ROW_M = 2.6
 RACK_DUP_M = 0.3
 
@@ -308,7 +310,14 @@ def merge(els, data, geo, skip_lamps=False, skip_trees=False, skip_kinds=()):
     by_kind, grids, new = {}, {}, []
     stats = {"bgt_objects": len(objs), "added": {}, "replaced": {}, "skipped_register": 0, "too_close": 0}
     racks = [i for i, o in enumerate(objs) if (o["c"], o.get("y")) == ("straatmeubilair", "fietsenrek")]
-    rack_yaw = dict(zip(racks, row_yaws([xy[i] for i in racks]))) if racks else {}
+    rack_yaw = {}       # BGT stands in a row: {index: the row's direction or None}
+    if racks:
+        import numpy as np
+        rxy = np.asarray([xy[i] for i in racks], dtype=float)
+        for i, p_, yaw in zip(racks, rxy, row_yaws(rxy)):
+            d = np.hypot(*(rxy - p_).T)
+            if ((d > RACK_DUP_M) & (d <= RACK_ROW_M)).any():
+                rack_yaw[i] = yaw
     for i, (o, (x, y)) in enumerate(zip(objs, xy)):
         tags = tags_of(o["c"], o.get("y"))
         if tags is None:
@@ -320,11 +329,11 @@ def merge(els, data, geo, skip_lamps=False, skip_trees=False, skip_kinds=()):
             stats["skipped_register"] += 1
             continue
         gap = RACK_DUP_M if i in rack_yaw else SPACING_M.get(k, 0.8)
-        if i in rack_yaw:       # one stand (two bikes) at its own spot, across its row
+        if i in rack_yaw:       # one stand (two bikes) at its own spot, along its row
             tags.update({"bicycle_parking": "stands", "capacity": "2"})
             if rack_yaw[i] is not None:
                 tags["cc:row_yaw"] = str(rack_yaw[i])
-        grid = grids.setdefault(k, {})
+        grid = grids.setdefault((k, gap), {})      # row stands and racks: each their own spacing
         gx, gy = int(x // gap), int(y // gap)
         if any((px - x) ** 2 + (py - y) ** 2 < gap * gap
                for i_ in (-1, 0, 1) for j_ in (-1, 0, 1) for px, py in grid.get((gx + i_, gy + j_), ())):
@@ -332,7 +341,7 @@ def merge(els, data, geo, skip_lamps=False, skip_trees=False, skip_kinds=()):
             continue
         grid.setdefault((gx, gy), []).append((x, y))
         by_kind.setdefault(k, []).append((x, y))
-        tags["source"] = "bgt-fietsenrek" if i in rack_yaw else f"bgt-{o['c']}"
+        tags["source"] = "bgt-fietsenrek" if k == "amenity=bicycle_parking" else f"bgt-{o['c']}"
         new.append({"type": "node", "id": -4_000_000 - i, "lat": o["lat"], "lon": o["lon"], "tags": tags})
         stats["added"][k] = stats["added"].get(k, 0) + 1
     trees = {k: (STRtree([Point(p) for p in pts]), pts) for k, pts in by_kind.items() if pts}
