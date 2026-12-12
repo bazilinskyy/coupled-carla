@@ -160,3 +160,25 @@ def test_a_walker_crosses_ahead_rather_than_turning_back():
     assert cp._ahead([2, 9], 5, -1, 2.5) == 2
     assert cp._ahead([4, 60], 5, 1, 2.5) == 4         # ahead 137 m, behind 2.5 m: back to the one behind
     assert cp._ahead([2], 5, 1, 2.5) == 2             # nothing ahead
+
+
+def test_a_blocked_walker_feels_its_way_round(monkeypatch):
+    # twin_salamanca 2026-12-12: walkers pushed into a bench, an A-board, a building's corner for 20 s in view; the
+    # crowd does not see those, CARLA holds the walker: it tries another way until it moves
+    import types
+    sim = types.SimpleNamespace(BLOCKED_S=cp.CrowdSim.BLOCKED_S, DETOUR_S=cp.CrowdSim.DETOUR_S,
+                                DETOUR_DEG=cp.CrowdSim.DETOUR_DEG, keep_left=False, detours=0)
+    feel = lambda st, t: cp.CrowdSim._feel(sim, st, 1.0, 0.0, 1.3, t)      # noqa: E731
+    st = {"vel": (0.0, 0.0), "cmd": 1.3}
+    assert feel(st, 0.0) == (1.0, 0.0) and feel(st, 1.0) == (1.0, 0.0)      # not yet
+    d = feel(st, 1.3)                                                        # blocked: 70 deg off its way
+    assert abs(math.degrees(math.atan2(d[1], d[0])) - 70.0) < 1e-6 and sim.detours == 1
+    st["vel"] = (0.3, 0.8)                                                   # that way it moves
+    feel(st, 2.0)
+    st["vel"] = (0.0, 0.0)
+    assert feel(st, 2.6) == (1.0, 0.0)                                       # detour over: its own way again
+    feel(st, 2.7)
+    d = feel(st, 4.0)                                                        # blocked again soon: the same angle
+    assert abs(math.degrees(math.atan2(d[1], d[0])) - 70.0) < 1e-6
+    st2 = {"vel": (1.2, 0.0), "cmd": 1.3}
+    assert feel(st2, 0.0) == (1.0, 0.0) and feel(st2, 5.0) == (1.0, 0.0)    # walking freely: untouched

@@ -1168,6 +1168,13 @@ def plan_from(segments, params, k, side, i, duration_s, rng):
     return {"seg": start[0], "side": start[1], "i": start[2], "speed": round(speed, 3), "legs": legs}
 
 
+def _turn(ex, ey, deg):
+    """(ex, ey) turned by deg degrees."""
+    a = math.radians(deg)
+    c, s_ = math.cos(a), math.sin(a)
+    return ex * c - ey * s_, ex * s_ + ey * c
+
+
 def _ahead(spots, i, d, step, far_m=60.0):
     """The sample of spots a walker at i heading d goes to for a crossing: the nearest ahead unless it is over far_m
     off and more than twice as far as the nearest behind (people seldom turn back for a crossing just behind them)."""
@@ -1506,6 +1513,7 @@ class CrowdSim:
         self._wants = []
         self._intents, self._intent_t = None, -1e9     # walker_intents.csv (open_log): what each walker is told
         self._step_t = None
+        self.detours = 0                # blocked walkers that felt their way round (_feel)
         index = {}               # plan index -> state index (CARLA can refuse a spot, which shifts the indices)
         for i, w in enumerate(walkers):
             f = w.get("follow")
@@ -1742,6 +1750,8 @@ class CrowdSim:
         if up or dead:
             self.log(f"crowd: walkers stood up again {up} times after tipping over (crowdpeds.upright); {dead} killed "
                      f"by vehicles (removed or replaced)")
+        if self.detours:
+            self.log(f"crowd: blocked walkers felt their way round {self.detours} times (crowdpeds._feel)")
         if self.crossings is not None:
             self.crossings.close()
 
@@ -1845,6 +1855,42 @@ class CrowdSim:
 
     STALL_S = 3.0          # no closer to its next kerb point for this long: that point is passed (walkerspace)
     STALL_NEAR_M = 4.0
+    BLOCKED_S = 1.2        # told to walk but not moving for this long: something it cannot see is in the way
+    DETOUR_S = 1.2         # ... it then tries another way for this long
+    DETOUR_DEG = (70.0, -70.0, 110.0, -110.0, 160.0)
+
+    def _feel(self, st, ex, ey, sp, t):
+        """The direction walker st walks in place of (ex, ey): its own, unless it is blocked (told to walk, CARLA
+        moves it less than 0.25 m/s for BLOCKED_S: a facade's corner, a bench, an A-board, a parked bike: none of them
+        in the avoidance), then it feels its way round: DETOUR_S at the next angle of DETOUR_DEG off its way, and the
+        same angle again when it is blocked soon after one that worked (along a wall). 2026-12-12, twin_salamanca:
+        walkers walked into a bench, an A-board and a building's corner and stood there pushing for 20 s in view."""
+        det = st.get("detour")
+        if det is not None:
+            if math.hypot(*st["vel"]) > 0.25:
+                st["detour_ok"] = det[1]
+            if t < det[0]:
+                return _turn(ex, ey, det[1])
+            st["detour"], st["detour_end"] = None, t
+        if sp < 0.3 or st["cmd"] < 0.4 or math.hypot(*st["vel"]) > 0.25:
+            st["slow_t"] = None
+            if math.hypot(*st["vel"]) > 0.4 and t - (st.get("detour_end") or -1e9) > 4.0:
+                st["detour_i"], st["detour_ok"] = 0, None
+            return ex, ey
+        if st.get("slow_t") is None:
+            st["slow_t"] = t
+        if t - st["slow_t"] < self.BLOCKED_S:
+            return ex, ey
+        ok = st.get("detour_ok")
+        if ok is not None and t - (st.get("detour_end") or -1e9) < 3.0:
+            ang = ok
+        else:
+            i = st.get("detour_i", 0)
+            ang = self.DETOUR_DEG[i % len(self.DETOUR_DEG)] * (-1.0 if self.keep_left else 1.0)
+            st["detour_i"] = i + 1
+        st["detour"], st["detour_ok"], st["slow_t"] = (t + self.DETOUR_S, ang), None, None
+        self.detours += 1
+        return _turn(ex, ey, ang)
 
     def _passed(self, st, kind, pts, loc, d, t):
         """Whether a walker should give up its next route point: it got no closer for STALL_S within STALL_NEAR_M
@@ -1857,7 +1903,7 @@ class CrowdSim:
         if best is None or best[2] != (st["leg"], st["pt"]) or d < best[0] - 0.3:
             st["best"] = (d, t, (st["leg"], st["pt"]))
             best = st["best"]
-        if d < self.STALL_NEAR_M and t - best[1] > self.STALL_S:
+        if (d < self.STALL_NEAR_M and t - best[1] > self.STALL_S) or t - best[1] > 2 * self.STALL_S:
             self.events.append(("crowd_skip", f"{self.actors[self.state.index(st)].id} gave up a route point "
                                               f"{d:.1f} m away after {t - best[1]:.0f} s"))
             return True
@@ -1912,6 +1958,7 @@ class CrowdSim:
         self._step_t = t
         self._leaders = {st["follow"][0] for st in self.state if st["alive"] and st["follow"] is not None}
         wants, self._wants = self._wants, []
+        wants = [(k, a, *self._feel(self.state[k], ex, ey, sp, t), sp) for k, a, ex, ey, sp in wants]
         if wants:
             others = self._others()
             reqs = [(self.state[k]["pos"][0], self.state[k]["pos"][1], ex, ey, sp, self._gid(k, self.state[k]),
