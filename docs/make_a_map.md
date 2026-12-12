@@ -137,6 +137,12 @@ sources and their licences, to credit when you publish.
 (carla-digitaltwins' README, "Shipping the map"). Then `python -m coupledcarla.run experiments/places/<name>_twin.yaml`
 as for any map. Left-hand countries work: the twin's roads say so to CARLA 1.0.
 
+**If it stops before the bake with "Buildings still stand on the lanes"**: the twin tool cuts the buildings clear of
+every lane and then checks CARLA's own lane samples; any sample still blocked stops the twin (`clearance.json` in the
+build folder lists each with its latitude and longitude). One or two left on a pavement (a short wall where a sidewalk
+leaves a cut building) are known; to bake anyway, add `"clearance_max_walk": 2` (or `"clearance_max_road"`) to
+`twin.json` and run the same command again: the steps done before are not redone.
+
 ## Where things are
 
 - `experiments/places/<name>.yaml`: the map's experiment file. It is a plain text file with comments; the top
