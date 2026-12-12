@@ -40,7 +40,8 @@ def test_stamp_and_what_an_unstamped_file_has():
     assert sf.have({"features": {"signage": 1}}) == {"signage": 1}
     old = _old()
     assert sf.have(old) == {"signage": 0, "parked_bikes": 0, "tree_climate": 2, "furniture_off_lanes": 1,
-                            "on_map": 0, "shark_teeth": 2, "bike_stands": 1}     # no markings or BGT stands
+                            "on_map": 0, "shark_teeth": 2, "bike_stands": 1,
+                            "road_markings": 0}     # no markings or BGT stands
     assert sf.have(dict(old, tree_climate={"coldest_month_c": 4.1}))["tree_climate"] == 1   # before 29 Nov
     assert sf.have(_new())["signage"] == 1
     assert sf.have({"items": [], "counts": {"signage_fascia": 3}})["signage"] == 1     # built after d24c15d
@@ -109,7 +110,8 @@ def test_offsets_local_then_area_then_all():
 
 
 def _but_on_map(features):
-    return {k: v for k, v in features.items() if k != "on_map"}
+    """Without the features that need files these test maps lack: on_map (geo.net.xml), road_markings (map.net.xml)."""
+    return {k: v for k, v in features.items() if k not in ("on_map", "road_markings")}
 
 
 def _map(tmp_path, data=None, cached=True):
