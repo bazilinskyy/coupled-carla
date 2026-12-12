@@ -29,6 +29,9 @@ clips:
     start_s: 100
     duration_s: 20
     camera: {kind: follow, target: driver, offset: [-8.5, 0, 3.4], look_ahead_m: 12, look_up_m: 1.5, smooth_s: 0.8}
+    # filmed on CARLA 1.0 since 2026-12-12 (the generated map as an OpenDRIVE world, like the Hoek van Holland
+    # clips): the 0.9.16 host it was filmed on is gone
+    carla: '1.0'
 
   - name: eindhoven_pedestrian_ehmi
     title: Crossing in front of an automated car
