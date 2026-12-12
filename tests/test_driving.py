@@ -519,6 +519,8 @@ def test_stop_hold_keeps_a_car_still_at_its_red():
     assert sd.stop_hold("y", 1.0, 0.0, False) == "hold"
     assert sd.stop_hold("G", 0.2, 0.0, True) == "release"      # its green: drives on
     assert sd.stop_hold("g", 0.2, 0.0, False) is None
-    assert sd.stop_hold("r", 12.0, 0.0, False) is None         # stopped in a queue further back: car-following
+    assert sd.stop_hold("r", 5.8, 0.14, False) == "hold"       # SUMO's stop before the light's position
+    assert sd.stop_hold("r", 5.8, 0.14, False, leader=True) is None   # in a queue: closes up
+    assert sd.stop_hold("r", 12.0, 0.0, False) is None         # stopped further back: car-following
     assert sd.stop_hold("r", 0.5, 4.0, False) is None          # still braking towards the line
     assert sd.stop_hold(None, None, 0.0, True) == "release"    # past the light (or none ahead)

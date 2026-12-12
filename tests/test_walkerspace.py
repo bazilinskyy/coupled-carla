@@ -56,6 +56,16 @@ def test_a_faster_walker_overtakes_a_slower_one():
     assert track[-1][0][0] > track[-1][1][0] + 1.0       # it got past
 
 
+def test_a_follower_closes_up_to_the_walker_ahead_but_never_into_it():
+    # straight behind a slower walker, too close to pass: it walks at that pace once close, and closes a gap first
+    # (a hard pace match from 0.6 m beyond the bodies chained through the scramble's crowd: 0.65 m/s, scramble77)
+    reqs = [(0.0, 0.0, 1.0, 0.0, 1.3, -1, 0.25, None)]
+    far = ws.avoid(reqs, [(0.0, 0.0, 1.3, 0.0, -1, 0.25), (1.2, 0.0, 0.8, 0.0, -1, 0.25)])[0][1]
+    near = ws.avoid(reqs, [(0.0, 0.0, 1.3, 0.0, -1, 0.25), (0.65, 0.0, 0.8, 0.0, -1, 0.25)])[0][1]
+    assert far > 0.95                      # 0.7 m beyond the bodies: closes up faster than the 0.8 ahead
+    assert near <= 0.8 + 1e-6              # 0.15 m: no faster than the walker ahead
+
+
 def test_crossing_flows_keep_their_distance():
     rng = random.Random(3)
     starts, goals = [], []

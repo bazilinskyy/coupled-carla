@@ -97,6 +97,8 @@ UNMARKED_DIAGONAL_W = 0.45   # ... an unpainted diagonal where the other is pain
 WRONG_SIDE_SHARE = 0.12      # walkers who start on the other half of the leg (not the keep side)
 WEIDMANN_RHO_MAX, WEIDMANN_GAMMA = 5.4, 1.913      # Weidmann (1993): jam density (1/m2), the curve's shape
 DENSITY_R_M = 1.5            # local density: walkers within this radius (a disc of 7.1 m2)
+PACE_N = 8                   # with this many crossers on the road, a walker judges whether it can make it ...
+PACE_MIN = 0.4               # ... at their median share of their own pace (at least this)
 LANE_AIM_M = 3.0             # a crosser aims this far ahead along its lane line ...
 LANE_DRIFT = 5.0             # ... plus this much per metre off it (at most ~11 deg off the lane line)
 APPROACH_M = (15.0, 70.0)    # walkers come from this far along a pavement (at most its kerb's length)
@@ -911,6 +913,7 @@ class CrossingModel:
         self._vlist = None
         self._hidden = None
         self.extra_others = ()       # the kerb crowd's walkers [(x, y, vx, vy, group, radius)] (crowdpeds.CrowdSim)
+        self.pace = {}               # site -> the crowd on the road's median share of its own pace (_can_make)
         for k, (site, units) in enumerate(zip(sites, units_by_site)):
             for u, unit in enumerate(units):
                 lead = None
@@ -1121,6 +1124,9 @@ class CrossingModel:
                 else:
                     stages[(k, lg.k)] = st
                 self._phase_edge(self.key(k, lg), st[0] == "walk", t)
+        for k in range(len(self.sites)):                    # how fast the crowd on the road gets on (_can_make)
+            r = sorted(self._progress(q) for q in self.peds if q.site == k and q.state == "cross" and q.lead is None)
+            self.pace[k] = max(PACE_MIN, r[len(r) // 2]) if len(r) >= PACE_N else 1.0
         grid = None                                         # steering: _steer_all
         self._dgrid = Grid([(q.pos[0], q.pos[1], self._gid(q), q.i) for q in self.peds if q.state != "gone"] +
                            [(o[0], o[1], -2, -1) for o in self.extra_others or ()], cell=DENSITY_R_M)
@@ -1194,12 +1200,20 @@ class CrossingModel:
         a, b = self._leg_ends(p)
         return gap_ok(a, b, self._vlist, critical_gap(p.leg.length, p.v0), marked=True)
 
+    def _progress(self, q):
+        """q's speed along its leg as a share of its own pace (0..1)."""
+        a, b = self._leg_ends(q)
+        L = math.hypot(b[0] - a[0], b[1] - a[1]) or 1.0
+        along = (q.vel[0] * (b[0] - a[0]) + q.vel[1] * (b[1] - a[1])) / L
+        return max(0.0, min(1.0, along / max(0.3, q.v0)))
+
     def _can_make(self, p, remaining):
         """Whether p, starting now, gets across before the cars' green at a brisk pace (1.2 x its own, at most its
         run): who cannot does not start (the slowest of a group sets its pace)."""
         a, b = self._leg_ends(p)
         dist = math.hypot(b[0] - p.pos[0], b[1] - p.pos[1])
         v = min(min(q.vmax for q in self.group(p)), 1.2 * min(q.v0 for q in self.group(p)))
+        v *= self.pace.get(p.site, 1.0)     # at the pace the crowd on the road moves now (a dense box is slower)
         return dist / max(0.3, v) <= remaining - 1.5
 
     def _cross_start(self, p, t, why="walk"):
@@ -1359,8 +1373,9 @@ class CrossingModel:
             pass
         elif stg in ("walk", "flash", "clear"):        # the distance left must fit in the red left
             need = left_m / max(0.5, remaining - 0.3)
-            if need > v * 0.95:
-                v = min(p.vmax, max(v, need * 1.1))
+            pace = self.pace.get(p.site, 1.0)          # the crowd gets on at this share of what it is told
+            if need > v * pace * 0.95:
+                v = min(p.vmax, max(v, need * 1.1 / max(PACE_MIN, pace)))
                 p.ran = p.ran or v > 1.25 * p.v0
         elif p.started_in != "red":                   # caught by the cars' green: hurry off
             v = min(p.vmax, 1.4 * p.v0)

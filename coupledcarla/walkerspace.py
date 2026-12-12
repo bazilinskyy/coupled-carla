@@ -97,6 +97,8 @@ ANTICIPATE = 1.4            # m/s at a time to contact of 0, falling to 0 at HOR
 KEEP_SIDE = 0.45            # m/s to the keep side when someone comes the other way within KEEP_SIDE_M
 KEEP_SIDE_M = 4.0
 FOLLOW_M = 0.6              # a walker this close behind another (beyond their bodies) in its lane walks at its pace
+FOLLOW_GAP_M = 0.15         # ... it closes up to this far beyond the bodies (never nearer) ...
+FOLLOW_HEADWAY_S = 0.5      # ... at its pace + the gap left over this (scramble77, 2026-12-12)
 LOOK_M = 7.0                # neighbours farther than this are left out of a walker's step
 TURN_DEG_S = 120.0          # the walking direction turns at most this fast (Hicheur et al. 2005: ~90-120 deg/s)
 ACCEL, DECEL = 1.2, 2.0     # m/s2: speeding up, slowing down (a stop for a car or another walker is quicker)
@@ -188,8 +190,10 @@ def avoid(reqs, others, keep_left=False, progress=0.0, horizon_s=HORIZON_S):
             side_off = np.abs(x * ey - y * ex)
             front = (cosf > 0.0) & (side_off < Rb) & (d * cosf < R + FOLLOW_M) & (along_o > 0.1)
             # (someone standing in the way is walked round: personal space and anticipation, not a stop behind it)
-            if front.any():
-                np.minimum.at(slow, k[front], np.maximum(0.0, along_o[front]))
+            if front.any():          # its pace, closing up to FOLLOW_GAP_M beyond the bodies over FOLLOW_HEADWAY_S
+                # (a hard pace match chained through a dense counter-flow: a scramble's crowd crept at 0.65 m/s)
+                gap_f = d[front] * cosf[front] - Rb[front] - FOLLOW_GAP_M
+                np.minimum.at(slow, k[front], np.maximum(0.0, along_o[front] + gap_f / FOLLOW_HEADWAY_S))
     fwd = F[:, 0] * E[:, 0] + F[:, 1] * E[:, 1]
     if progress > 0:
         F += E * np.maximum(0.0, progress * v0 - fwd)[:, None]

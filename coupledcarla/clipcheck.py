@@ -905,19 +905,27 @@ def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=()
         fps = float(film.get("fps", 25.0))
         grid = [c for c in cam_rows if t0 - 1e-6 <= c[0] <= t1 + 1e-6 and
                 abs((c[0] - t0) * fps - round((c[0] - t0) * fps)) < 0.25]
+        # a clip with jump cuts: each shown stretch is smoothed on its own (a cut is no shake)
+        pieces = ([[g for g in grid if a - 1e-6 <= g[0] <= b + 1e-6] for a, b in spans] if spans else [grid])
+        pieces = [pc for pc in pieces if len(pc) >= 9]
+        grid = [g for pc in pieces for g in pc]
         if len(grid) >= 9:
-            res = {}
-            for i, name in ((1, "x"), (2, "y"), (3, "z"), (4, "yaw"), (5, "pitch")):
-                vals = unwrap([g[i] for g in grid]) if i >= 4 else [g[i] for g in grid]
-                res[name] = savgol_residual(vals)
+            res = {k: [] for k in ("x", "y", "z", "yaw", "pitch")}
+            core_k = []
+            for pc in pieces:
+                core_k += list(range(len(res["x"]) + 3, len(res["x"]) + len(pc) - 3))
+                for i, name in ((1, "x"), (2, "y"), (3, "z"), (4, "yaw"), (5, "pitch")):
+                    vals = unwrap([g[i] for g in pc]) if i >= 4 else [g[i] for g in pc]
+                    res[name] += list(savgol_residual(vals))
             pos_r = [math.sqrt(res["x"][k] ** 2 + res["y"][k] ** 2 + res["z"][k] ** 2) for k in range(len(grid))]
             ang_r = [max(abs(res["yaw"][k]), abs(res["pitch"][k])) for k in range(len(grid))]
-            core = slice(3, len(grid) - 3)
+            core = core_k
             rms = lambda v: math.sqrt(sum(x * x for x in v) / len(v)) if v else 0.0   # noqa: E731
+            pos_c, ang_c = [pos_r[k] for k in core], [ang_r[k] for k in core]
             rep.metrics["camera_jitter"] = {
-                "frames": len(grid), "pos_rms_cm": round(100 * rms(pos_r[core]), 2),
-                "pos_max_cm": round(100 * max(pos_r[core]), 2), "ang_rms_deg": round(rms(ang_r[core]), 3),
-                "ang_max_deg": round(max(ang_r[core]), 3),
+                "frames": len(grid), "pos_rms_cm": round(100 * rms(pos_c), 2),
+                "pos_max_cm": round(100 * max(pos_c, default=0.0), 2), "ang_rms_deg": round(rms(ang_c), 3),
+                "ang_max_deg": round(max(ang_c, default=0.0), 3),
                 "frames_over": sum(1 for p, a in zip(pos_r, ang_r) if p > JITTER_M or a > JITTER_DEG)}  # at 0.15
             kinds = {c.get("name", "main"): c.get("kind") for c in
                      ([film["camera"]] if film.get("camera") else []) + list(film.get("cameras") or [])}

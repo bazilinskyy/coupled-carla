@@ -343,8 +343,11 @@ class SumoDriver:
         try:
             tls = traci.vehicle.getNextTLS(self.sid)
             state, dist = (tls[0][3], tls[0][2]) if tls else (None, None)
-            what = stop_hold(state, dist, traci.vehicle.getSpeed(self.sid), getattr(self, "_red_hold", False))
-            if what == "hold":
+            held = getattr(self, "_red_hold", False)
+            lead = traci.vehicle.getLeader(self.sid, dist) if dist is not None and not held else None
+            what = stop_hold(state, dist, traci.vehicle.getSpeed(self.sid), held,
+                             leader=bool(lead and lead[0] and lead[1] < dist))
+            if what == "hold" or (held and what is None):      # again each step: yielding.py may release it
                 traci.vehicle.setSpeed(self.sid, 0.0)
                 self._red_hold = True
             elif what == "release":
