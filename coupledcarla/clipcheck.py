@@ -971,5 +971,6 @@ def summary_lines(name, rep):
         if p["in_window"]:
             flag = "BLOCK" if p["blocking"] else ("view " if p["in_view"] else "     ")
             span = f"{p['t']:.2f}" + (f"-{p['t_end']:.2f}" if p["t_end"] > p["t"] else "")
-            lines.append(f"  [{flag}] {p['check']:14s} {span:>13s} s  {p['what']}")
+            fr = f" (frame {p['frame']})" if "frame" in p else ""
+            lines.append(f"  [{flag}] {p['check']:14s} {span:>13s} s{fr}  {p['what']}")
     return lines

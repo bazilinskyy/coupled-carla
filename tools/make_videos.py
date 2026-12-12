@@ -10,8 +10,11 @@
     python tools/make_videos.py watchdog --port 2500          # only the memory watchdog (other tools' servers)
 
 Before a clip is encoded, the clip QA (tools/clip_check.py) checks its trial: overlapping bodies, vehicles in
-buildings, swerves, jumps, SUMO teleports and collisions in view, camera jitter. A blocking problem in the camera
-window stops the encode (work/<clip>/qa.json says what and when); --force encodes anyway.
+buildings, swerves, jumps, SUMO teleports and collisions in view, camera jitter; and the frame QA
+(coupledcarla/clipframes.py) checks the frames themselves: objects or levels of detail popping in or out, a car or
+walker teleporting, flickering or shimmering shadows and lights, auto-exposure jumps, frozen frames. A blocking problem
+in the camera window stops the encode (work/<clip>/qa.json says what and when, with frame numbers;
+work/<clip>/frame_qa/ has a contact sheet per frame problem); --force encodes anyway, --no-frame-qa skips the frame QA.
 
 A clip (experiments/videos/clips.yaml) names an experiment and trial, overrides (time, weather, traffic, participants via
 `set` and `patch`), a camera (coupledcarla/film.py: attach, follow, tripod, orbit, path, drone) or `kind: stations`
@@ -805,7 +808,7 @@ def encode_clip(ctx, clip, rec=None, crf=None, out_name=None, frames=None):
     if frames is None:
         frames = collect_frames(ctx, clip, rec)
     if out_name is None:
-        qa_gate(ctx, clip)
+        qa_gate(ctx, clip, frames[0])
     fdir, info = frames
     ctx.out.mkdir(parents=True, exist_ok=True)
     name = out_name or clip["name"]
@@ -861,20 +864,34 @@ class QAFailed(RuntimeError):
     pass
 
 
-def qa_gate(ctx, clip):
-    """The clip QA (tools/clip_check.py, coupledcarla/clipcheck.py) on the trial: written to work/<clip>/qa.json;
-    a blocking problem in the camera window stops the encode unless --force (then it is only logged, loudly)."""
+def qa_gate(ctx, clip, frames_dir=None):
+    """The clip QA (tools/clip_check.py, coupledcarla/clipcheck.py) on the trial and the frame QA
+    (coupledcarla/clipframes.py: pops, flicker, exposure jumps, frozen frames) on the frames the encoder reads:
+    written to work/<clip>/qa.json (+ sheets of the frame problems in work/<clip>/frame_qa/); a blocking problem stops
+    the encode unless --force (then it is only logged, loudly)."""
     import clip_check
     from coupledcarla import clipcheck
     rep, trial = clip_check.check_clip(clip, ctx.work)
     if rep is None:
         ctx.log(f"{clip['name']}: QA skipped ({trial})")
-        return None
+        rep = {"ok": True, "blocking": 0, "problems": [], "skipped": str(trial)}
+    else:
+        for line in clipcheck.summary_lines(clip["name"], rep):
+            ctx.log(line)
+    fr = None
+    if frames_dir is not None and not getattr(ctx.args, "no_frame_qa", False):
+        fr = clip_check.frame_qa(clip, frames_dir, ctx.work / clip["name"] / "frame_qa", log=ctx.log)
+        rep["frames"] = fr
+    (ctx.work / clip["name"]).mkdir(parents=True, exist_ok=True)
     (ctx.work / clip["name"] / "qa.json").write_text(json.dumps(rep, indent=1, default=str))
-    for line in clipcheck.summary_lines(clip["name"], rep):
-        ctx.log(line)
+    bad = []
     if not rep["ok"]:
-        msg = f"{clip['name']}: QA found {rep['blocking']} blocking problem(s) in the camera window"
+        bad.append(f"{rep['blocking']} blocking problem(s) in the camera window")
+    if fr is not None and not fr["ok"]:
+        bad.append(f"{fr['blocking']} blocking frame problem(s) (pops, flicker, exposure, frozen; sheets in "
+                   f"{ctx.work / clip['name'] / 'frame_qa'})")
+    if bad:
+        msg = f"{clip['name']}: QA found {' and '.join(bad)}"
         if getattr(ctx.args, "force", False):
             ctx.log(f"WARNING {msg}; encoding anyway (--force)")
         else:
@@ -933,6 +950,8 @@ def main(argv=None):
     ap.add_argument("--no-encode", action="store_true", help="render: run and keep the frames only")
     ap.add_argument("--force", action="store_true",
                     help="render/encode: encode even when the clip QA (tools/clip_check.py) finds blocking problems")
+    ap.add_argument("--no-frame-qa", action="store_true",
+                    help="render/encode: skip the frame QA (pops, flicker, exposure jumps, frozen frames)")
     args = ap.parse_args(argv)
     ctx = Ctx(args)
     if args.command == "watchdog":         # on its own, for servers started by other tools (scenery_shots.py)
