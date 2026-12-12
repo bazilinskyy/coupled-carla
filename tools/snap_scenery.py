@@ -201,10 +201,12 @@ def snap_items(data, cat, ray, stream=lambda cx, cy: None, max_shift=4.0):
                 continue
             g = max(hits)                       # one surface: its top, what the object stands on
             far += 1
-        if flat_kind or surf_kind:
-            # the visible top of that surface: a road and the ground plane 0.35 m under it are one layer, and a
-            # strip or a puddle on the hidden plane would be under the road
-            g = max(next(lay for lay in layers(hits) if g in lay))
+        # the visible top of that surface: a road or a paved area and the ground plane 0.35-0.45 m under it are one
+        # layer, and a strip or a puddle on the hidden plane would be under the road. Objects too (cycle77,
+        # 2026-12-12): the hit nearest the planned height was often the hidden plane, so a row of parked bikes beside
+        # the TU/e Atlas stood 0.4 m low, sunk to the saddles in the paving (Pavlo's review of twin_tue_campus), and
+        # the next snap kept them there (the planned height was the plane's then)
+        g = max(next(lay for lay in layers(hits) if g in lay))
         if not (flat_kind or surf_kind) and any(g + UNDER < z < g + height for z in bldg):
             under.add(i)                        # would reach into the building above it
             continue
@@ -304,6 +306,36 @@ class ExportGround:
         return sorted(set(out), reverse=True)     # a ray along an edge meets both its triangles: once
 
 
+def sunk_items(data, cat, ray, tol=0.1, kinds=KINDS, stream=lambda cx, cy: None):
+    """[(index, how far its bottom is below the visible top of the ground layer it stands in)] of scenery.json's
+    objects (kinds) more than tol below that top: a parked bike half in the paving, a bench up to its seat in it.
+    Nothing is changed."""
+    out, cell = [], None
+    order = sorted(range(len(data["items"])), key=lambda i: (int(data["items"][i][1] // CELL),
+                                                             int(data["items"][i][2] // CELL)))
+    for i in order:
+        it = data["items"][i]
+        if it[6] not in kinds or len(it) > 7:
+            continue
+        c = (int(it[1] // CELL), int(it[2] // CELL))
+        if c != cell:
+            stream(*c)
+            cell = c
+        name = data["meshes"][it[0]].rsplit(".", 1)[-1]
+        m = cat.by_name[name][1] if name in cat else None
+        if m is None:
+            continue
+        bottom = it[3] + it[5] * (m["off"][2] - m["ext"][2]) + SINK.get(it[6], 0.0)
+        hits = [z for z, lb in ray(it[1], it[2], bottom + 3.0, bottom - 3.0) if lb in GROUND]
+        if not hits:
+            continue
+        g = min(hits, key=lambda z: abs(z - bottom))
+        top = max(next(lay for lay in layers(hits) if g in lay))
+        if top - bottom > tol:
+            out.append((i, round(top - bottom, 3)))
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("experiment")
@@ -314,6 +346,9 @@ def main():
                     help="no server: ray-cast the twin export the level was baked from (its folder with "
                          "manifest.json); parked.json is left as it is")
     ap.add_argument("--map-dir", type=Path, default=None, help="the map folder (default: the experiment's)")
+    ap.add_argument("--check", action="store_true",
+                    help="only count the objects standing below the visible top of their ground (sunk_items); "
+                         "nothing is written")
     args = ap.parse_args()
     cfg = config.load(args.experiment)
     if not cfg["map"].get("carla_level"):
@@ -349,6 +384,16 @@ def main():
         def ray(x, y, z0, z1):
             return [(h.location.z, label(h)) for h in world.cast_ray(carla.Location(x=x, y=y, z=z0),
                                                                       carla.Location(x=x, y=y, z=z1))]
+    if args.check:
+        got = sunk_items(data, cat, ray, stream=stream)
+        by = defaultdict(int)
+        for i, _d in got:
+            it = data["items"][i]
+            name = data["meshes"][it[0]].rsplit(".", 1)[-1]
+            by["bikes" if "Bike" in name and "Parking" not in name else it[6]] += 1
+        print(json.dumps({"sunk": len(got), "by_kind": dict(by),
+                          "median_m": statistics.median([d for _i, d in got]) if got else 0}))
+        return
     if not args.parked_only:
         res = snap_items(data, cat, ray, stream, args.max_shift)
         data["snapped"] = {"level": cfg["map"]["carla_level"], **res,

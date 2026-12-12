@@ -62,7 +62,8 @@ HCM_START_S = 2.0                    # HCM pedestrian start-up and clearance tim
 # (Eindhoven 8.7 vs 15.8 a minute, Salamanca 12.2 vs Spain's 21.6); CROWD records no dashcam speed, so this rests on
 # the 25 km/h (tools/crowd_seen.py measures a trial against CROWD).
 DEFAULTS = {"behaviour": "auto", "places": "auto", "walkers_per_km": 14.0, "max_count": 80,
-            "crossings_per_km": 2.0, "speed_mps": "auto", "jaywalk_share": "auto"}
+            "crossings_per_km": 2.0, "speed_mps": "auto", "jaywalk_share": "auto",
+            "off_cycle_paths": True}    # kerbs moved off the cycle paths (cyclepaths.py, clean_kerbs); False: as before
 # place weights by Overture's top category (taxonomy.hierarchy[0]); stations and stops are found by name
 PLACE_WEIGHT = {"food_and_drink": 3.0, "shopping": 2.0, "arts_and_entertainment": 2.0, "cultural_and_historic": 2.0,
                 "education": 2.0, "community_and_government": 1.5, "lodging": 1.5, "sports_and_recreation": 1.0,
@@ -325,11 +326,12 @@ def _outer_kerb(lane, away_from, kerb_m):
     return right if (rx - mx) * (mx - ax) + (ry - my) * (my - ay) >= 0 else _offset(shape, -d)
 
 
-def kerb_segments(net, step=2.5, kerb_m=1.5, min_len=25.0, check_lanes=True, walls=None, water=None, stats=None):
+def kerb_segments(net, step=2.5, kerb_m=1.5, min_len=25.0, check_lanes=True, walls=None, water=None, stats=None,
+                  cycle=None):
     """Segments (see Segment) of the SUMO net's roads (not cycleways): a two-way road's kerbs are its two edges'
     outer lanes moved out by half a lane and kerb_m; a one-way road's are its outermost lanes'. Then clean_kerbs:
-    no kerb on another road's lanes (check_lanes), in a building (walls, see walls_of) or in the water (water, see
-    water_of)."""
+    no kerb on another road's lanes (check_lanes), in a building (walls, see walls_of), in the water (water, see
+    water_of) or on a cycle path (cycle, see cycle_of)."""
     edges = {e.getID(): e for e in net.getEdges() if _road_edge(e)}
     done, out = set(), []
     for eid, e in sorted(edges.items()):
@@ -356,9 +358,9 @@ def kerb_segments(net, step=2.5, kerb_m=1.5, min_len=25.0, check_lanes=True, wal
         jn = (len(e.getFromNode().getIncoming()) + len(e.getFromNode().getOutgoing()) > 2 + (opp is not None) * 2,
               len(e.getToNode().getIncoming()) + len(e.getToNode().getOutgoing()) > 2 + (opp is not None) * 2)
         out.append(Segment(eid.lstrip("-"), a, b, step, junction=jn, name=e.getName() or ""))
-    if check_lanes or walls is not None or water is not None:
+    if check_lanes or walls is not None or water is not None or cycle:
         lanes = LaneIndex(net) if check_lanes else None
-        out = clean_kerbs(out, lanes, walls, water=water, stats=stats)
+        out = clean_kerbs(out, lanes, walls, water=water, stats=stats, cycle=cycle)
         link_corners(out, lanes, walls)
     return out
 
@@ -460,7 +462,7 @@ WATER_PULL_M = (0.5, 1.0, 1.5)   # a kerb sample in the water (its road beside i
 
 
 def clean_kerbs(segments, lanes=None, walls=None, bad_share=KERB_BAD_SHARE, trim_max=KERB_TRIM_MAX, water=None,
-                stats=None):
+                stats=None, cycle=None):
     """Kerbs where walkers can be (2026-11-29: 15.6 % of the Shibuya twin's kerb samples lay on a lane, and walkers
     walked and waited on the carriageway, where SUMO's cars ran into them): kerb_segments puts a kerb 1.5 m beyond
     an outer lane, which for one carriageway of a dual carriageway (or a road beside another) is the other road.
@@ -477,7 +479,12 @@ def clean_kerbs(segments, lanes=None, walls=None, bad_share=KERB_BAD_SHARE, trim
                 lanes, else it is wet: wet samples count as on a lane above (a side bad_share wet is no kerb, wet
                 ends are trimmed) and a walkable side is cut at the wet samples left in its middle (the segment
                 splits in two)
-      stats     a dict that gets the counts {"wet", "moved", "bridge", "wet_left"} of the water samples
+      cycle     a cyclepaths.Surfaces (cycle_of; 2026-12-12, cycle77: the kerb 1.5 m beyond the outer car lane was
+                the cycle track beside it, and walkers walked along the Parklaan's red fietspad): a sample on a
+                cycle path moves away from its road off it (to the register's footway when one is in reach,
+                cyclepaths.Surfaces.push), clear of buildings, water and lanes; one that cannot counts as on a lane
+      stats     a dict that gets the counts {"wet", "moved", "bridge", "wet_left"} of the water samples and
+                {"cycle", "cycle_moved", "cycle_left"} of the cycle-path samples
     """
     out = []
     for s in segments:
@@ -498,6 +505,9 @@ def clean_kerbs(segments, lanes=None, walls=None, bad_share=KERB_BAD_SHARE, trim
         wet = [[False] * len(sides[0]), [False] * len(sides[1])]
         if water is not None:
             wet = _dry_kerbs(sides, water, lanes, stats)
+        if cycle:
+            cyc = _off_cycle_paths(sides, cycle, lanes, walls, water, stats)
+            wet = [[a or b for a, b in zip(wet[k], cyc[k])] for k in (0, 1)]
         walk = list(s.walkable)
         on = [[False] * len(sides[0]), [False] * len(sides[1])]
         if lanes is not None:
@@ -532,6 +542,46 @@ def clean_kerbs(segments, lanes=None, walls=None, bad_share=KERB_BAD_SHARE, trim
                                [i - a for i in s.crossings if a <= i <= b],
                                (s.junction[0] and a == lo, s.junction[1] and b == hi), s.name, walk))
     return out
+
+
+def cycle_of(mdir, geo_net=None, log=None):
+    """The map's cycle surfaces (cyclepaths.of_mapdir: map.net.xml's bike-only lanes, the BGT's fietspaden) for
+    clean_kerbs, or None."""
+    from . import cyclepaths
+    try:
+        return cyclepaths.of_mapdir(mdir, geo_net, log)
+    except Exception as err:  # noqa: BLE001 - kerbs as before
+        if log:
+            log(f"cycle paths not read ({type(err).__name__}: {err}); kerbs may lie on them")
+        return None
+
+
+def _off_cycle_paths(sides, cycle, lanes=None, walls=None, water=None, stats=None):
+    """clean_kerbs' cycle-path pass: moves the kerb samples (sides, changed in place) that lie on a cycle path away
+    from their road off it; [[left, ...], [left, ...]] of the samples no point within reach would take."""
+    from .cyclepaths import unit_away
+    left = [[False] * len(sides[0]), [False] * len(sides[1])]
+
+    def ok(px, py):
+        return ((walls is None or not walls(px, py)) and (water is None or not water(px, py))
+                and (lanes is None or not lanes.on_lane(px, py, WALL_PULL_KEEP_M)))
+    for k in (0, 1):
+        other = sides[1 - k]
+        for i, (x, y) in enumerate(sides[k]):
+            if not cycle.on_cycle(x, y):
+                continue
+            if stats is not None:
+                stats["cycle"] = stats.get("cycle", 0) + 1
+            got = cycle.push(x, y, *unit_away(x, y, *other[i]), ok=ok)
+            if got is None:
+                left[k][i] = True
+                if stats is not None:
+                    stats["cycle_left"] = stats.get("cycle_left", 0) + 1
+            else:
+                sides[k][i] = got
+                if stats is not None:
+                    stats["cycle_moved"] = stats.get("cycle_moved", 0) + 1
+    return left
 
 
 def _dry_kerbs(sides, water, lanes=None, stats=None):
@@ -1375,7 +1425,11 @@ def prepare(tc, mdir, geo_net, centres_xy, duration_s, night=False, log=_log, fe
     params = behaviour(wc, tc, bbox, night, real / "crowdpeds_country.json")
     t0 = time.time()
     water, wst = water_of(mdir), {}
-    segs = kerb_segments(geo_net, walls=walls_of(mdir), water=water, stats=wst)
+    cycle = cycle_of(mdir, geo_net, log) if wc.get("off_cycle_paths", True) else None
+    segs = kerb_segments(geo_net, walls=walls_of(mdir), water=water, stats=wst, cycle=cycle)
+    if wst.get("cycle"):
+        log(f"crowd: {wst['cycle']} kerb samples on cycle paths ({cycle.sources}): {wst.get('cycle_moved', 0)} "
+            f"moved off them, {wst.get('cycle_left', 0)} left out")
     if wst.get("wet"):
         log(f"crowd: {wst['wet']} kerb samples in the water: {wst.get('bridge', 0)} on bridges, "
             f"{wst.get('moved', 0)} moved to the road, {wst['wet'] - wst.get('bridge', 0) - wst.get('moved', 0)} "

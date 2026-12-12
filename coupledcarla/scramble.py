@@ -2085,9 +2085,11 @@ def make(sim, tc, mdir, geo, signals, centres_xy, log=_log):
     sc = settings(tc)
     if not sc["enabled"]:
         return None
-    from .crowdpeds import LaneIndex, kerb_segments, walls_of, water_of
+    from .crowdpeds import DEFAULTS, LaneIndex, cycle_of, kerb_segments, walls_of, water_of
     walls, water = walls_of(mdir), water_of(mdir)
-    segs = kerb_segments(geo.net, walls=walls, water=water)
+    wc = {**DEFAULTS, **((tc.get("traffic") or {}).get("walkers") or {})}
+    segs = kerb_segments(geo.net, walls=walls, water=water,
+                         cycle=cycle_of(mdir, geo.net, log) if wc.get("off_cycle_paths", True) else None)
     lanes = LaneIndex(geo.net)
     drive = None      # the lanes SUMO's vehicles drive (map.net.xml, junction paths too): a twin's geo.net is OSM's
     try:              # net, not its OpenDRIVE; at Shibuya a bus line's path across the junction ran through a corner's

@@ -113,3 +113,14 @@ def test_sample_lanes_mid_points():
     pts = levels.sample_lanes(net, 10)
     assert pts == [(50.0, 0.0, pytest.approx(15.0)), (50.0, 5.0, pytest.approx(5.0))]
     assert math.isclose(pts[0][2], 15.0)
+
+
+def test_lane_heights_of_sidewalks():
+    """A SUMO bike over a sidewalk lane is lifted by its kerb height (carla_simulation.lane_lift)."""
+    xodr = """<OpenDRIVE><road id="82" length="50"><lanes>
+      <laneSection s="0"><left><lane id="1" type="sidewalk"><height sOffset="0" inner="0.15" outer="0.15"/></lane>
+      </left><right><lane id="-1" type="driving"/><lane id="-2" type="biking"/></right></laneSection>
+      <laneSection s="20"><right><lane id="-1" type="driving"/>
+      <lane id="-2" type="sidewalk"><height sOffset="0" inner="0.12" outer="0.15"/></lane></right></laneSection>
+    </lanes></road><road id="x"/></OpenDRIVE>"""
+    assert levels.lane_heights(xodr) == {(82, 0, 1): 0.15, (82, 1, -2): 0.15}
