@@ -1905,7 +1905,25 @@ direction at once, both diagonals included.
   "Walkers that bumped into each other or got stuck" below). A leg along an OSM
   `footway=crossing` way is painted (`pedsignals.osm_crossings` "ways"): a diagonal is picked 0.8 times as often as
   a side crossing, an unpainted diagonal where the other one is painted 0.45 times (Shibuya paints one band,
-  north-west to south-east; people still cross the other way on the all-pedestrian phase, fewer).
+  north-west to south-east; people still cross the other way on the all-pedestrian phase, fewer). A walker behind
+  a slower one walks at its pace plus the gap beyond 0.15 m over 0.5 s (`walkerspace.FOLLOW_GAP_M`,
+  `FOLLOW_HEADWAY_S`; matching the pace from 0.6 m chained through the box, and the crowd crept at 0.65 m/s). Who
+  starts, and who hurries on the flashing green, is judged at the pace the crowd on the road gets on now (the median
+  progress along the leg of the crossers there, against their own pace): a crosser behind schedule asks for the
+  speed it needs divided by that share. A walker kept from its waiting spot by the crowd for 4 s waits where it is.
+  Measured kinematically (a four-way junction with 16 m roads, 360 walkers, two walk phases, seeds 2 and 7; walker
+  centres sampled every 0.24 s; before = main of 2026-12-12, peds77 = its shared avoidance):
+
+  | | main | peds77 | now |
+  |---|---|---|---|
+  | crossing speed (leg / time), median m/s | 0.61-0.63 | 0.73-0.76 | 0.81-0.89 |
+  | progress along the leg, mean m/s | 0.54-0.56 | 0.66-0.69 | 0.77-0.83 |
+  | walkers on the road when the cars get green | 93-109 | 28-34 | 2-10 |
+  | pairs of walkers closer than 0.3 m (centres) | 21-25 | 60-62 | 17-76 |
+  | share of pairs within 1.5 m closer than 0.5 m | 0.0040-0.0045 | 0.0104-0.0105 | 0.0079-0.0085 |
+
+  Still slower than Weidmann's relation at the same density (about 1.1 m/s at 0.5 per m2): the avoidance's
+  sideways moves cost a fifth of the pace.
 - **The end of the green.** Nobody starts on the flashing green (Japan's rule; one in five late arrivals runs for
   it if it can make it); who cannot get across before the cars' green at a brisk pace does not start; a walker
   whose distance left will not fit in the red left speeds up, to a run (2.6 m/s; older people 1.4 m/s). Cars

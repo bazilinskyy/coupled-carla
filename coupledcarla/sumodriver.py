@@ -350,9 +350,13 @@ class SumoDriver:
             if what == "hold" or (held and what is None):      # again each step: yielding.py may release it
                 traci.vehicle.setSpeed(self.sid, 0.0)
                 self._red_hold = True
+                if what == "hold":
+                    self.events.append(("sumo_driver", f"{self.sid} stopped at {tls[0][0]}'s red, {dist:.1f} m "
+                                                       f"before it: held until it changes"))
             elif what == "release":
                 traci.vehicle.setSpeed(self.sid, -1.0)
                 self._red_hold = False
+                self.events.append(("sumo_driver", f"{self.sid} released: its light shows {state!r}"))
         except traci.TraCIException:
             pass
 
