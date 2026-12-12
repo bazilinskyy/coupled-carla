@@ -3911,7 +3911,10 @@ the land use of the street the route runs on. Please cite CROWD when you use the
    beyond the picture. The bike window adds its bikes the same way, wherever nobody sees them, from 20 m, on cycle
    tracks first, and fills its own near field first (`traffic.cycling.window.field_m`): bikes on lanes that run along
    the route, placed out of sight beside or behind the camera and routed 250-450 m on along it, so they ride past the
-   camera into its picture, as cyclists overtake a car. Before 2026-11-29 the TU/e clip had its campus crowd 180 m and more ahead of the car.
+   camera into its picture, as cyclists overtake a car. Half of its other bikes (`oncoming_share`) start ahead on a
+   lane running against the route and are routed back to a bike lane 150 m behind the driver (`back_m`), so cyclists
+   also come towards the camera and pass it; before 2026-12-12 they all rode random trips, and the Delft canal take
+   had 12 bikes in its window and none on its own street in 20 s. Before 2026-11-29 the TU/e clip had its campus crowd 180 m and more ahead of the car.
 
    Checked without rendering on lin5080 (CARLA 1.0, `-nullrhi`; 40 s of each clip's drive, its chase camera's
    frustum up to 50 m, unique road users per minute; `tools/traffic_seen.py --max-m 50`), against CROWD's persons and

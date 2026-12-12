@@ -187,3 +187,33 @@ def test_the_near_field_gets_bikes_riding_along_the_route_from_where_nobody_sees
     assert near and all(v["route"][0] == "a" for v in near)          # behind the camera, along the route
     assert all(v["route"][-1] == "f" for v in near)                  # routed on along it, 250-450 m ahead
     assert w.added_near == len(near) and w.summary()["added_near"] == len(near)
+
+
+def test_far_bikes_also_come_towards_the_driver_and_end_behind_it():
+    """The Delft canal take (2026-12-12): every far bike rode a random trip, none came down the street towards the
+    camera. Now oncoming_share of them start on a lane against the route, routed to a lane back_m behind the driver."""
+    an = _anchor_on_route()
+    with_ = ("w_0", "w", 0, 60.0, 150.0, 2.0, True, 0.0)
+    against = ("a_0", "a", 0, 60.0, 150.0, -2.0, True, 180.0)
+    behind = ("b_0", "b", 0, 60.0, -150.0, -2.0, True, 178.0)
+    assert bw.against_route(against, an) and not bw.against_route(with_, an)
+    x, y = bw.point_behind(an, 150.0)                    # before the route's start: on along its first leg
+    assert abs(x + 150.0) < 1e-6 and abs(y) < 1e-6
+    assert bw.point_behind({**an, "s": 300.0, "x": 300.0}, 150.0) == (150.0, 0.0)
+    tr = FakeTraci()
+    cfg = bw.settings({"traffic": {"_bikes_per_motor": 0.2, "_bikes_per_route_km": 30.0, "bikes_per_hour": 900},
+                       "participants": [{}]})
+    cfg["oncoming_share"] = 1.0
+    w = bw.BikeWindow([{"actor": Actor(0.0, 0.0), "route": lambda: [(0.0, 0.0), (400.0, 0.0)]}],
+                      [with_, against, behind], cfg, {"vehicle.gazelle.omafiets": 1}, lambda: [], {}, lambda: {},
+                      log=lambda m: None, seed=1, traci=tr)
+    w.step(0.0)
+    assert tr.vehicles and all(v["route"][0] == "a" and v["route"][-1] == "b" for v in tr.vehicles.values())
+    assert w.summary()["added_oncoming"] == len(tr.vehicles)
+    cfg["oncoming_share"] = 0.0                          # off: random trips from any lane, as before
+    tr2 = FakeTraci()
+    w2 = bw.BikeWindow([{"actor": Actor(0.0, 0.0), "route": lambda: [(0.0, 0.0), (400.0, 0.0)]}],
+                       [with_, against, behind], cfg, {"vehicle.gazelle.omafiets": 1}, lambda: [], {}, lambda: {},
+                       log=lambda m: None, seed=1, traci=tr2)
+    w2.step(0.0)
+    assert w2.added_oncoming == 0

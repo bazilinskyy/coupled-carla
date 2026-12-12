@@ -287,7 +287,8 @@ DEFAULTS = {
                 "radius_m": 150.0, "spawn_min_m": 70.0, "check_s": 2.0,   # (CROWD) x the motor vehicles there; "auto":
                 "max_bikes": 40, "drop_m": 320.0, "track_weight": 3.0,   # on when a participant drives
                 "near_m": 20.0, "field_m": 120.0, "per_km": "auto",      # the near field filled first, unseen
-                "ratio": "auto",
+                "oncoming_share": 0.5, "back_m": 150.0,   # half the far bikes ride against the route, back to a
+                "ratio": "auto",                          # lane 150 m behind the driver: they come towards it
             },
             "weather": "auto",       # "auto": fewer cyclists in rain (the hour's and the 3 hours before, from the
                                      # weather or Open-Meteo; Wessel 2020, nightlights.bike_rain_factor); false: off

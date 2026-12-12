@@ -151,14 +151,15 @@ clips:
         driver:
           # a cyclist, not a car: a bike on autopilot rides as a SUMO cyclist (sumodriver.vehicle_class), at the
           # Dutch urban cycling speed (15 km/h). North up the Oude Delft's east quay (SUMO edge -70, 286 m without a
-          # junction), from just north of the Bagijnhofbrug: a stepped footbridge whose deck the level lacks (a
-          # footway, not an OpenDRIVE road), so it stays behind the camera
+          # junction) and on along it (-106: 250 m of route for the bike window's far part), from just north of
+          # the Bagijnhofbrug: a stepped footbridge whose deck the level lacks until a re-bake with
+          # carla-digitaltwins' footbridge decks, so it stays behind the camera
           vehicle: vehicle.gazelle.omafiets
           input: autopilot
           view: chase
           speed_kmh: 15
           spawn: {lat: 52.01410, lon: 4.35426, heading: 334}
-          route: [[52.01410, 4.35426], [52.01500, 4.35354]]
+          route: [[52.01410, 4.35426], [52.01500, 4.35354], [52.01610, 4.35273]]
     hold:
       driver: 20
     start_s: 23
