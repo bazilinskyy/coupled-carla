@@ -3581,7 +3581,10 @@ wheelchair attribute values in the docs. So:
 **Held walkers.** `coupledcarla/data/walker_holds.json` lists walkers no trial spawns for now, with or without
 looks (`traffic.walkers.hold: auto`, the default): the twelve imported walkers below, whose first render on the pkg45
 content (2026-11-28) showed dark fuzzy blobs above every head. Set `traffic.walkers.hold: none` on a server whose
-content has the fixed walkers (or list ids to hold instead), and remove the entries once every server in use has it. The blobs were the donor blueprint's own groom (`BP_AfroG01_A_G3`'s
+content has the fixed walkers (or list ids to hold instead), and remove the entries once every server in use has it.
+A participant's walker that the server lacks (0.9.16's `walker.pedestrian.0001` on CARLA 1.0) gets a stand-in that is
+never a held one either (the TU/e eHMI clip's pedestrian had become 0110, whose dark hair cards swept across its own
+eye camera when it started walking; 2026-12-12); a walker named in the experiment is kept. The blobs were the donor blueprint's own groom (`BP_AfroG01_A_G3`'s
 afro puffs, kept by the duplicate in every `BP_CC_*`) plus opaque Rocketbox hair cards: `tools/ue_walker_hair.py`
 (an Unreal commandlet) removes such donor components and gives the cards a masked, two-sided material; the import
 (`ue_walker_export.py` register) now drops donor components itself.
