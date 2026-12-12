@@ -3365,6 +3365,11 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   yields to vehicles in the junction, red lights and walkers.
 - **Animation**: within `simulation.animate_radius_m` (60 m) of a participant, SUMO vehicles move with physics on,
   following their SUMO pose by velocity, so wheels roll and steer and cyclists pedal (+0.1 ms per tick).
+  A vehicle that gets physics where CARLA already showed it on its SUMO pose (placed until then, as every vehicle
+  farther out is) is set 2 cm above it, no longer 0.15 m: the 0.15 m drop onto the wheels made every bus and car
+  bounce as the driver came within 60 m (eindhoven_rush_hour: five standing buses in a row, 2026-12-12), and a vehicle
+  placed back onto its pose glides there by at most 1 cm of height per tick. The clip QA reports such drops as `jump`
+  (a vehicle rising or sinking over 6 cm in one tick beyond what a 15 % grade explains).
 - **Pedestrians**: SUMO vehicles brake for every walker in or entering their path, using SUMO's own speeds (CARLA
   reads 0 m/s for a vehicle placed with physics off), comfortably when possible and as an emergency stop otherwise
   (`yielding.py`). Crowd walkers cross at signals only when the cars crossing them have red; OSM scramble crossings get
@@ -3526,6 +3531,22 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   `net_source.json`). The Dutch BGT's cycle paths are surfaces (red asphalt in the scenery), not centre lines, so
   they are not added; OSM maps the Dutch separate cycle paths as their own ways. The bike window and the cycling
   demand (cycling.py's cycle infrastructure) use them like any lane for bikes only.
+- **Cyclists on their cycle paths** (`coupledcarla/sidepaths.py`, each SUMO net build, right after the cycle
+  tracks). A net made from OpenDRIVE connects driving lanes only, so a separate cycle path stopped at every junction,
+  a bike lane inside a road ended where its car lanes went on, and no road led into an OSM cycle track: on Eindhoven
+  centre all 621 cycle track edges and 157 OpenDRIVE cycle roads were outside the bike network, and SUMO's cyclists
+  rode the carriageway. Each junction now gets the missing bike connections (from a bike-only lane, else the
+  rightmost lane bikes may use, into the other edge's; no U-turns, no hairpins between road and path): Eindhoven
+  centre's bike network 661 -> 1,289 edges. Then the car lanes of roads OSM tags `bicycle=use_sidepath` or
+  `bicycle=no` (the compulsory cycle path beside the road, the Dutch round blue sign) are closed to bikes; the
+  OpenDRIVE had lost that (the net from OSM banned bikes on 182 car edges, the net from the OpenDRIVE on none). OSM's
+  ways come from the map's `map.osm`, or Overpass for a twin (`real/osm_sidepaths.json`); a car edge matches when its
+  middle lane runs along a banned way (within 7 m and 30 degrees) for 60 % of it. An edge is closed only when no bike
+  edge drops out of the bike network's largest strongly connected part (where the path beside it does not go
+  through, the road stays open), checked once more on the patched net. Eindhoven centre: 235 car lanes on 146 edges
+  (7.4 km: Fellenoord, John F. Kennedylaan, Boschdijk, Mathildelaan) closed, 24 edges kept open; the Eindhoven twin:
+  bike network 568 -> 1,270 edges, 263 car lanes on 149 edges closed. A net built before is rebuilt once.
+  `tools/traffic_mix_check.py` reports the share of bikes on car lanes near a clip (`bikes_on_car_lanes`).
 - **Speed limits and driving style** (`coupledcarla/urbanspeeds.py`, `coupledcarla/speeds.py`). Where OSM gives a
   road no `maxspeed`, netconvert would use its rural defaults (100 km/h on trunk, primary and secondary roads, 80 on
   tertiary: 61 edges of Midtown Manhattan, 218 around Taipei Main Station, 189 in Cairo). The map build gives these
