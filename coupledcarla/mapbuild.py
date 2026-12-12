@@ -485,6 +485,9 @@ def net_status(out, cycle_tracks=False, smooth=False):
             from . import cycletracks
             if (stamp.get("cycle_tracks") or {}).get("version") != cycletracks.VERSION:
                 return False, "map.net.xml has no OSM cycle tracks yet (cycletracks.py)"
+            from . import sidepaths
+            if ((stamp.get("cycle_tracks") or {}).get("sidepaths") or {}).get("version") != sidepaths.VERSION:
+                return False, "map.net.xml lets bikes on car lanes where OSM sends them to the side path (sidepaths.py)"
         if smooth:
             from . import netsmooth
             if stamp.get("smooth") != netsmooth.VERSION:
@@ -615,6 +618,13 @@ def sumo_net(out, guess_tls=True, internal_junctions=False, smooth=True, drop_ut
         except Exception as err:  # noqa: BLE001 - the net without them: bikes on the roads' lanes
             log(f"cycle tracks not added ({type(err).__name__}: {err})")
             tracks = None
+        if tracks is not None:     # cycle paths joined at junctions; bikes off the car lanes where OSM sends them to
+            try:                   # the cycle path beside the road (bicycle=use_sidepath|no; lost in the OpenDRIVE)
+                from . import sidepaths
+                tracks["sidepaths"] = sidepaths.apply(out, netconvert, extra, log, bbox=bbox)
+            except Exception as err:  # noqa: BLE001 - bikes may use those car lanes as before
+                log(f"side paths: car lanes left open to bikes ({type(err).__name__}: {err})")
+                tracks["sidepaths"] = {"version": sidepaths.VERSION, "error": type(err).__name__}   # not every run
     if smooth:      # no sideways jumps or kinks in SUMO's paths, slower sharp turns and bends (netsmooth.py)
         rules = None
         try:        # speeds of roads the OpenDRIVE leaves without one (junctionrules.py)

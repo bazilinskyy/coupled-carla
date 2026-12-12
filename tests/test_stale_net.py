@@ -138,10 +138,16 @@ def test_a_net_without_the_cycle_tracks_is_rebuilt_once(tmp_path):
     m = _map(tmp_path)
     mapbuild.stamp_net(m)                                            # built before cycle tracks
     assert mapbuild.net_status(m)[0] and not mapbuild.net_status(m, cycle_tracks=True)[0]
+    from coupledcarla import sidepaths
+    sp = {"sidepaths": {"version": sidepaths.VERSION, "edges_closed": 0}}
+    mapbuild.stamp_net(m, {"edges": 3, "joined": 1, "length_km": 0.4, **sp})
+    assert mapbuild.net_status(m, cycle_tracks=True)[0]
+    mapbuild.stamp_net(m, dict(sp))                                  # none in OSM here: not asked again
+    assert mapbuild.net_status(m, cycle_tracks=True)[0]
+    # 2026-12-12: a net with the cycle tracks but built before sidepaths.py (bikes on Fellenoord's carriageway)
     mapbuild.stamp_net(m, {"edges": 3, "joined": 1, "length_km": 0.4})
-    assert mapbuild.net_status(m, cycle_tracks=True)[0]
-    mapbuild.stamp_net(m, {})                                        # none in OSM here: not asked again
-    assert mapbuild.net_status(m, cycle_tracks=True)[0]
+    ok, why = mapbuild.net_status(m, cycle_tracks=True)
+    assert not ok and "side path" in why
     assert json.loads((m / mapbuild.NET_STAMP).read_text())["cycle_tracks"]["version"] == cycletracks.VERSION
 
 
