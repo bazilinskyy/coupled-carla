@@ -3499,8 +3499,11 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   `coupledcarla/data/crowd_traffic.json` built by `tools/crowd_traffic.py`). The CROWD dashcam dataset counts the
   unique cars, trucks, buses, motorcycles, bicycles and persons that YOLO tracks in each minute of over 33,000 hours
   of driving footage in about 3,500 localities, by day and by night. Every trial takes from the nearest CROWD
-  locality (within 25 km), shrunk towards its country, continent and the world (a locality's tracks plus 120 minutes
-  at the next level's rate, so Salamanca's single hour leans on Spain's 230):
+  locality (within 25 km), shrunk towards its country, continent and the world (a locality's tracks plus a few
+  minutes at the next level's rate: 5 for bicycles, 10 for persons and buses, 20 for cars and motorcycles, 60 for
+  trucks, from leave-one-video-out cross-validation over 76,557 CROWD videos, `tools/crowd_prior_cv.py`; it was 120
+  minutes for every class, which predicted held-out footage worse for every class and took Münster's 50 minutes of
+  footage, 0.54 bicycles per motor vehicle, down to Germany's level, 0.16; now 0.46):
   - **the mix of the car stream** (`cars_per_hour`: every motor vehicle but the buses): cars, vans and lorries
     (CROWD's "truck" class, 70% vans), motorcycles and scooters in the place's shares, plus 0.4% ambulances,
     police cars and fire engines (`service_share`; COCO has no such class, so this one is not measured);
@@ -3579,6 +3582,7 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   | New York | 14 | 49% -> 70% | 1 (NYC DOT, 8th Ave) | 300, 107 of them entering on 8th Ave |
   | Sydney | 8 | 13% -> 45% | 13 (City of Sydney) | 1503 |
   | Leuven | 9 (5 knooppunten) | 22% -> 27% | 2 nearby (AWV), outside the net | 1200 (as set) |
+  | Münster | | 8% planned on cycle routes, 44% on all cycle infrastructure | 10 (Stadt Münster: Promenade 1517/h, Neutor 1081/h, ...) | 3000 at 17:00 (counted 6120, capped; CROWD alone 924) |
 
 - **Cyclists where the driver sees them** (`coupledcarla/bikewindow.py`, `traffic.cycling.window`, on when a
   participant drives). Over the map the bikes are the place's share, but they ride the cycle network everywhere, so
@@ -4578,7 +4582,9 @@ just as much; how to report bugs, propose features and run the tests: [CONTRIBUT
 - Bicycle counts: [Métropole de Lyon](https://data.grandlyon.com) comptages (ODbL), [NYC DOT Bicycle and
   Pedestrian Counts](https://data.cityofnewyork.us/d/ct66-47at) (NYC Open Data), [TfL Active Travel Counts
   Programme](https://cycling.data.tfl.gov.uk) (TfL Open Data), [AWV fietstellingen](https://opendata.apps.mow.vlaanderen.be/fietstellingen/)
-  (Modellicentie Gratis Hergebruik v1.0), [City of Sydney cycling counts](https://data.cityofsydney.nsw.gov.au) (CC BY 4.0).
+  (Modellicentie Gratis Hergebruik v1.0), [City of Sydney cycling counts](https://data.cityofsydney.nsw.gov.au) (CC BY 4.0),
+  [Stadt Münster Radverkehr-Zählstellen](https://opendata.stadt-muenster.de/dataset/verkehrsz%C3%A4hlung-fahrradverkehr-tagesaktuelle-daten)
+  (Amt für Mobilität und Tiefbau; Datenlizenz Deutschland - Namensnennung - Version 2.0).
 - Pedestrian behaviour and the road-user mix: CROWD (Alam, Bazilinska & Bazilinskyy 2026, arXiv:2604.01044,
   https://github.com/crowd-dataset/crowd; CC BY 4.0), with crowd-city
   crossing speeds and crowd-jaywalking crossing checks; [Overture Maps](https://overturemaps.org) places (CDLA

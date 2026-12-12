@@ -155,7 +155,7 @@ def main():
                                   "share": round(bike_on_car / bike_samples, 3) if bike_samples else None},
            "crowd_seen": {k: round(v, 3) for k, v in target["seen"].items()}, "crowd_levels": target["levels"][:2],
            "log": [ln for ln in lines if re.match(r"(traffic of the place|car stream|cars:|bikes|warm-up|fleet|"
-                                                  r"public transport|counts|place type|side paths|bike junctions)", ln)]}
+                                                  r"public transport|counts|place type|side paths|bike junctions|bike counters|bus lanes)", ln)]}
     print(json.dumps(res, indent=1, ensure_ascii=False))
     if a.json:
         Path(a.json).write_text(json.dumps(res, indent=1, ensure_ascii=False))
