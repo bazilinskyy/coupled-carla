@@ -1140,7 +1140,10 @@ round B from round A's renders, changed in one respect and with nothing rendered
 - `ground`: street-scale clinker paving projected onto the twin's photo ground.
 - `lawn`: the twins' grass texture on the twin's photo ground wherever the BGT maps planted ground (the map's
   `real/bgt.json`; Dutch places only), in the render's own light: what carla-digitaltwins' measured-green lawns
-  (`tools/ground_green.py`, round 77) would change before the levels get their new lawn masks.
+  (`tools/ground_green.py`, round 77) would change before the levels get their new lawn masks. Round 77 (r76b,
+  grass on 19 % of TU/e's frames, 3 % of EhvCentre's): spot score TU/e -0.0010 [-0.0059, +0.0036], EhvCentre
+  +0.0007 [-0.0013, +0.0026]; "road too wide" 43 -> 43 and 36 -> 35. The segmenter still calls 48-68 % of that
+  grass road (before: road, or sidewalk 21-25 %): flat ground under a street camera reads as road even when green.
 - `facade`: a generic window grid on the buildings.
 - `shadows`: only the darkest part of the luma brightened below a knee, colour kept: a toe lift (black raised) or
   with `--shape gain` a shadow gain (the darks multiplied, black kept). One setting per place, as a camera profile
