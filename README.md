@@ -1918,20 +1918,22 @@ direction at once, both diagonals included.
   elsewhere 5 m sides and 7 m diagonals). The first walkers of a walk wait for a car still driving across their leg
   (one clearing the box after its amber), as at any crossing on its green (`crowdpeds.gap_ok`, moving vehicles
   only: a standing one is walked round). A waiting walker whose spot someone else already stands on waits short of
-  it (within 1.3 m) instead of pressing into them, and each second the trial's `walker_states.csv` records every
-  scramble walker's state, leg, distance to its far kerb and command (clip QA's `walker_stuck` says who, this says
-  why). Cars extrapolate a walker's motion at its velocity smoothed over 1 s (`yielding.walker_velocity`): two pairs
+  it (within 1.3 m) instead of pressing into them; one arriving at a corner and kept from it by the crowd for 4 s
+  joins the crowd's back there, and a crosser no closer to its far kerb for 4 s tries another line across the leg's
+  width (it had pushed into a corner's crowd for 35 s on one line). Each second the trial's `walker_states.csv`
+  records every scramble walker's state, leg, distance to its far kerb and command (clip QA's `walker_stuck` says
+  who, this says why). Cars extrapolate a walker's motion at its velocity smoothed over 1 s (`yielding.walker_velocity`): two pairs
   passing on Shibuya's pavement sidestepped towards the road at 1.3 m/s and the taxi beside them stood 8 s for them.
   Measured kinematically (a four-way junction with 16 m roads, 360 walkers, two walk phases, seeds 2 and 7; walker
   centres sampled every 0.24 s; before = main of 2026-12-12, peds77 = its shared avoidance):
 
   | | main | peds77 | now |
   |---|---|---|---|
-  | crossing speed (leg / time), median m/s | 0.61-0.63 | 0.73-0.76 | 0.81-0.89 |
-  | progress along the leg, mean m/s | 0.54-0.56 | 0.66-0.69 | 0.77-0.83 |
+  | crossing speed (leg / time), median m/s | 0.61-0.63 | 0.73-0.76 | 0.82-0.88 |
+  | progress along the leg, mean m/s | 0.54-0.56 | 0.66-0.69 | 0.77-0.82 |
   | walkers on the road when the cars get green | 93-109 | 28-34 | 2-10 |
-  | pairs of walkers closer than 0.3 m (centres) | 21-25 | 60-62 | 17-76 |
-  | share of pairs within 1.5 m closer than 0.5 m | 0.0040-0.0045 | 0.0104-0.0105 | 0.0079-0.0085 |
+  | pairs of walkers closer than 0.3 m (centres) | 21-25 | 60-62 | 22-73 |
+  | share of pairs within 1.5 m closer than 0.5 m | 0.0040-0.0045 | 0.0104-0.0105 | 0.0084-0.0093 |
 
   Still slower than Weidmann's relation at the same density (about 1.1 m/s at 0.5 per m2): the avoidance's
   sideways moves cost a fifth of the pace.

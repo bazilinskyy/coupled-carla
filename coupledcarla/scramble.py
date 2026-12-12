@@ -101,6 +101,7 @@ DENSITY_R_M = 1.5            # local density: walkers within this radius (a disc
 ARRIVE_NEAR_M = 3.0          # a crosser this close to its leg's end, no closer for TOSLOT_STALL_S, has arrived
 TAKEN_M, TAKEN_NEAR_M = 0.55, 1.3   # a waiting spot with someone else within TAKEN_M is taken: who is within
                              # TAKEN_NEAR_M of it waits there instead of pressing into them (_taken)
+APPROACH_JOIN_M = 12.0       # an approaching walker this near its kerb end, kept back by the crowd, joins it there
 TOSLOT_STALL_S = 4.0         # a walker no closer to its waiting spot for this long waits where it is
 PACE_N = 8                   # with this many crossers on the road, a walker judges whether it can make it ...
 PACE_MIN = 0.4               # ... at their median share of their own pace (at least this)
@@ -1289,7 +1290,12 @@ class CrossingModel:
     def _leader(self, p, t, st, grid, vehicles, hidden):
         stg, remaining = st
         if p.state == "toslot" and (self._blocked_on_the_way(p, t) or
-                                    (p.slot is not None and self._taken(p, self._slot_xy(p)))):
+                                    (p.slot is not None and self._taken(p, self._slot_xy(p)))) or \
+                p.state == "approach" and p.end is not None and p.leg is not None and \
+                math.hypot(p.end.p[0] - p.pos[0], p.end.p[1] - p.pos[1]) < APPROACH_JOIN_M and \
+                self._blocked_on_the_way(p, t):
+            # (approach: kept from the corner by its waiting crowd, it joins the crowd's back; 2026-12-12: a walker
+            # pushed 16 s at Shibuya's corner crowd on its way in)
             p.state, p.queued_t = "queue", t        # the waiting crowd stands between it and its spot: waits here
             return ("stand", p.face)
         if p.state in ("approach", "leave", "toslot"):
@@ -1435,6 +1441,14 @@ class CrossingModel:
             return self._arrive(p, t)
         if s >= L - ARRIVE_NEAR_M and self._blocked_on_the_way(p, t, b):
             return self._arrive(p, t)                # the far kerb's crowd stands on its end point: across anyway
+        if p.lead is None and self._blocked_on_the_way(p, t, b):
+            # no closer to its far kerb for TOSLOT_STALL_S (a corner's crowd in the way): it tries another line
+            # through it (keep_lane: on its band's side, mostly) (2026-12-12 twin_shibuya: a diagonal crosser pushed 35 s
+            # into the crowd at its corner on one line)
+            p.lane = keep_lane(p.leg.width / 2.0, self.keep_left, self.rng)
+            for q in self.members.get(p.i, []):
+                q.lane = p.lane
+            a, b = self._leg_ends(p)
         if p.kerb_t is not None and t - p.kerb_t > 3.0 * L / max(0.5, p.v0) + 15.0:
             self.events.append(("crossing_stuck", f"walker {p.i} on a {p.leg.kind} leg for {t - p.kerb_t:.0f} s at "
                                                   f"{p.pos[0]:.1f}, {p.pos[1]:.1f}"))
@@ -1538,7 +1552,7 @@ class CrossingModel:
             p.state = "queue"
             tgt = self._slot_xy(p) if p.slot is not None else self._offset_xy(p, L)
             if math.hypot(tgt[0] - p.pos[0], tgt[1] - p.pos[1]) < 0.5 or self._taken(p, tgt) or \
-                    (p.slot is not None and self._blocked_on_the_way(p, self.t, tgt)):
+                    self._blocked_on_the_way(p, self.t, tgt):
                 return ("stand", L.face)              # there, or kept from its spot by the crowd: waits here
             return self._go(p, tgt, p.v0 * 0.8, grid)
         if L.state == "photo":

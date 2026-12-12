@@ -1374,3 +1374,21 @@ def test_a_walker_whose_waiting_spot_is_taken_waits_short_of_it():
     assert not model._taken(p, (1.0, -0.8))            # free
     assert not model._taken(p, (3.0, 0.0))             # far yet: walks on (the crowd may still move)
     assert not model._taken(q, (1.0, 0.0))             # its own spot
+
+
+def test_a_crosser_held_by_a_corner_crowd_tries_another_line_through_it():
+    # 2026-12-12 twin_shibuya: a diagonal crosser pushed 35 s into its corner's crowd on one line
+    site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
+    sc = S.settings({})
+    units = [[{"kind": "commuter", "speed": 1.3, "run": 2.6, "react": 0.5, "leader": True}]]
+    model = S.CrossingModel([site], [units], {**sc, **TIMING}, {}, seed=1)
+    p = model.peds[0]
+    p.leg = next(lg for lg in site.legs if lg.kind == "diagonal")
+    p.from_a, p.lane, p.state, p.kerb_t = True, 0.4, "cross", 10.0
+    a, b = model._leg_ends(p)
+    p.pos = (a[0], a[1])
+    model._dgrid = S.Grid([(p.pos[0], p.pos[1], -1, p.i)], cell=S.DENSITY_R_M)
+    model._cross(p, 10.0, ("walk", 30.0), None)              # first look at its way
+    assert p.lane == 0.4
+    model._cross(p, 10.0 + S.TOSLOT_STALL_S + 0.5, ("walk", 25.0), None)    # no closer since: another line
+    assert p.lane != 0.4 and abs(p.lane) <= p.leg.width / 2.0
