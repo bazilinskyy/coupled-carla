@@ -532,12 +532,33 @@ def default_workers():
     return max(1, min(8, (os.cpu_count() or 2) // 2))
 
 
-def check_frames(folder, n=None, fps=25.0, t0=0.0, log=None, keep=None, workers=None):
+def check_frames(folder, n=None, fps=25.0, t0=0.0, log=None, keep=None, workers=None, segments=None):
     """The frame QA of one clip's frames: {"ok", "blocking", "counts", "metrics", "problems"} (problems as
     find_problems). keep: a path to save the measures (npz) for re-judging without decoding the frames again;
-    workers: processes (default half the cores, at most 8)."""
-    from PIL import Image
+    workers: processes (default half the cores, at most 8). segments: [(first frame, frames, trial time of its first
+    frame)] of a clip with jump cuts (film.segment_frames): each segment is judged on its own (a cut is no pop,
+    exposure jump or teleport) and the problems keep the clip's frame numbers."""
+    if segments and len(segments) > 1:
+        parts, paths = [], frame_paths(folder, n)
+        for k0, m, ts in segments:
+            sub = _check_paths(paths[k0:k0 + m], fps, ts, log, workers)
+            for q in sub["problems"]:
+                q["frame"] += k0
+            parts.append(sub)
+        probs = sorted([q for sub in parts for q in sub["problems"]], key=lambda q: (q["frame"], q["check"]))
+        counts = {}
+        for sub in parts:
+            for k, v in sub["counts"].items():
+                counts[k] = counts.get(k, 0) + v
+        blocking = sum(sub["blocking"] for sub in parts)
+        return {"ok": not blocking, "blocking": blocking, "counts": counts,
+                "metrics": {"segments": [sub["metrics"] for sub in parts]}, "problems": probs}
     paths = frame_paths(folder, n)
+    return _check_paths(paths, fps, t0, log, workers, keep)
+
+
+def _check_paths(paths, fps, t0, log=None, workers=None, keep=None):
+    from PIL import Image
     if len(paths) < 5:
         return {"ok": True, "blocking": 0, "counts": {}, "metrics": {"frames": len(paths)}, "problems": [],
                 "skipped": "fewer than 5 frames"}

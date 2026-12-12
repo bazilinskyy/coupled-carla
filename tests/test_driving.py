@@ -488,3 +488,24 @@ def test_a_standing_vehicle_on_a_junction_lane_keeps_sumos_heading():
     assert A.standing_lane_yaw(-61.0, "e_1", -38.0, chord=-60.0) is None
     assert A.standing_lane_yaw(-30.0, "e_1", -38.0, chord=-60.0) == pytest.approx(-60.0)
     assert A.standing_lane_yaw(5.0, None, 0.0) is None
+
+
+def test_arrival_release_times_a_car_to_its_red():
+    from coupledcarla import egostart as sd
+    # 105 m from standstill at 2.6 / 3.4 m/s2 up to 13.9 m/s: 5.3 s up, 28.4 m braking 4.1 s, the rest cruising
+    t = sd.drive_time(105.0, 13.9, 2.6, 3.4)
+    assert t == pytest.approx(13.9 / 2.6 + (105 - 13.9 ** 2 / 5.2 - 13.9 ** 2 / 6.8) / 13.9 + 13.9 / 3.4)
+    short = sd.drive_time(10.0, 13.9, 2.6, 3.4)            # never reaches the lanes' speed
+    vp = math.sqrt(2 * 10.0 * 2.6 * 3.4 / 6.0)
+    assert short == pytest.approx(vp / 2.6 + vp / 3.4)
+    assert sd.drive_time(0.0, 13.9, 2.6, 3.4) == 0.0
+    # Shibuya's declared programme (link 0 on the east-west stage): walk 37, flash 10, clear 4, EW 44 + 3 amber + 3,
+    # NS 33 + 3 + 3; at t = 0 the walk has run 11 s (offset 129: it ends at 26 s)
+    phases = [(37, "r"), (10, "r"), (4, "r"), (44, "G"), (3, "y"), (3, "r"), (33, "r"), (3, "r"), (3, "r")]
+    on = sd.red_onsets(phases, 0, 26.0, 0.0, [0], horizon=300)
+    assert on == [87.0, 227.0]                              # after the amber of each east-west green
+    assert sd.red_onsets(phases, 0, 26.0, 0.0, [], horizon=300) == []
+    rel = sd.arrival_release(on, t, 3.0, 0.0)
+    assert rel[1] == 87.0 and rel[0] == pytest.approx(90.0 - t)
+    assert sd.arrival_release(on, t, 3.0, 80.0)[1] == 227.0     # too late for the first: the next red
+    assert sd.arrival_release(on, t, 3.0, 1000.0) is None

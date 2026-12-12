@@ -517,12 +517,15 @@ def interactions(samples, sizes, max_width, pass_gap=None, pass_rel=PASS_REL, tt
     return out
 
 
-def ego_problems(series, t0, t1, around=None, z_road=None, max_still_share=MAX_STILL_SHARE, events=()):
+def ego_problems(series, t0, t1, around=None, z_road=None, max_still_share=MAX_STILL_SHARE, events=(), spans=None):
     """[(check t, t_end, what)] for one filmed participant car: series [(t, row)] (rows with x, y, z); around(t) ->
     the heights of the other vehicles and people within 40 m at t (or []); z_road: its height when on its road in
     the trial (the highest quarter of its logged heights), for when nobody is around; events [(t, name)] of its
-    runner events."""
+    runner events; spans [(t0, t1)]: a clip with jump cuts shows only these (standing and moving are judged there)."""
     s = [(t, r) for t, r in series if t0 - 1e-6 <= t <= t1 + 1e-6]
+    if spans:
+        s = [(t, r) for t, r in s if any(a - 1e-6 <= t <= b + 1e-6 for a, b in spans)]
+        t1 = t0 + sum(b - a for a, b in spans)        # the shown seconds (for the messages)
     out = []
     if not s:
         return out
@@ -543,7 +546,8 @@ def ego_problems(series, t0, t1, around=None, z_road=None, max_still_share=MAX_S
         dt = (s[-1][0] - s[0][0]) / max(1, len(s) - 1) or 0.02
         k = max(1, int(round(0.25 / dt)))
         still = [s[i][0] for i in range(k, len(s) - k)
-                 if math.hypot(s[i + k][1]["x"] - s[i - k][1]["x"], s[i + k][1]["y"] - s[i - k][1]["y"])
+                 if s[i + k][0] - s[i - k][0] < 2 * k * dt + 0.5       # not across a cut
+                 and math.hypot(s[i + k][1]["x"] - s[i - k][1]["x"], s[i + k][1]["y"] - s[i - k][1]["y"])
                  < STILL_SPEED * 2 * k * dt]
         share = len(still) / max(1, len(s) - 2 * k)
         if still and share > max_still_share:
@@ -556,13 +560,14 @@ def ego_problems(series, t0, t1, around=None, z_road=None, max_still_share=MAX_S
 
 
 def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=(), sizes=None, every=2,
-                margin_s=1.0, max_still_share=MAX_STILL_SHARE, lanes=None):
+                margin_s=1.0, max_still_share=MAX_STILL_SHARE, lanes=None, spans=None):
     """The QA report (Report.as_dict()) of one trial's camera window t0..t1 (trial time).
 
     camera: the film camera's name (film/<camera>/camera.csv) or None (stations: viewers are the participants' roles
     whose surroundings are seen); fov: the camera's horizontal fov (default: from config.yaml); map_dir: for
     buildings.json and map.xodr (default: maps/<name> next to the trial's repo); every: check bodies on every n-th
-    tick; lanes: outside(x, y, z) for the kerb check (default: lane_probe() of map_dir's map.xodr)."""
+    tick; lanes: outside(x, y, z) for the kerb check (default: lane_probe() of map_dir's map.xodr); spans: the
+    shown parts of a clip with jump cuts (the participant's standing share is judged on them)."""
     from . import drivers
     trial = Path(trial)
     if sizes is None:       # CARLA 1.0's blueprints too (ue4.bmw.grandtourer, kia.niro ...): before, a 1.0 clip's
@@ -812,7 +817,8 @@ def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=()
                 return []
             return [r["z"] for o, r in frames[t].items() if o != aid and r["kind"] != "participant"
                     and abs(r["x"] - me["x"]) < 40 and abs(r["y"] - me["y"]) < 40 and r["z"] > -1000]
-        for t, t_e, what in ego_problems(s_, t0, t1, around, z_road, max_still_share, ev.get(str(aid), ())):
+        for t, t_e, what in ego_problems(s_, t0, t1, around, z_road, max_still_share, ev.get(str(aid), ()),
+                                         spans):
             rep.add("ego", t, t_e, what, visible=True, blocking=True)
 
     # over the kerb: a moving car's body outside the map's driving lanes (the followed car; others in view)

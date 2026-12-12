@@ -578,9 +578,12 @@ DEFAULTS = {
         "jpeg_quality": 93, "attributes": {},
         "camera": None,              # {kind: attach | follow | tripod | orbit | path | drone, target, ...} (film.py)
         "cameras": [],               # more cameras, each {name, kind, ...}
-        "hold": {},                  # {role: until_s}: a host-local driver waits with the hand brake on until then
+        "hold": {},                  # {role: until_s | {arrive: red, after_s}}: a host-local driver waits with the
+                                     # hand brake on until then (arrive: released to reach its next signal that long
+                                     # after it turns red; egostart.arrival_release)
         "max_wait_s": 30.0,          # a camera on a vehicle waits at most this long for it to be on its road ...
         "start_moving": True,        # ... and driving (false: on its road is enough) (film.py, egostart.py)
+        "segments": None,            # [[t0, t1], ...]: trial-time spans shown one after the other (jump cuts)
     },
     "living_city": {                 # what people and vehicles do besides walking and driving (livingcity.py,
                                      # reactions.py; README "Living city"); every rate has its source there

@@ -11,8 +11,12 @@ any lane of the edge (escalate()).
 A film camera on such a car starts only once the car is on its road (not under it) and has moved (ready()), so
 the hidden spawn is never filmed (twin_tue_campus showed the car underground for the first 0.8 s).
 
+A hold can also be timed to the car's next signal (`{arrive: red, after_s}`): drive_time, red_onsets and
+arrival_release give the release that brings it there that long after its light turns red.
+
 Pure functions, unit-tested without SUMO or CARLA.
 """
+import math
 
 HIDDEN_BELOW_M = 5.0      # a car this far under its lane's surface is hidden (the hold puts it 30 m down)
 OFF_ROAD_M = 4.0          # ... or this far beside the nearest driving lane's centre: off the road
@@ -21,6 +25,7 @@ GAP_AHEAD_M = 8.0         # ... and ahead of its front (SUMO's insertion also wa
 # (seconds pending, what to do): clear the spot again over twice the stretch, then let SUMO choose a free position on
 # the lane, then any free lane of the edge
 ESCALATION = ((1.0, "clear_wide"), (3.0, "free_pos"), (6.0, "free_lane"))
+ARRIVE_LOOKAHEAD_S = 900.0   # red_onsets reads a programme this far ahead
 
 
 def spot_blockers(vehicles, depart_pos, ego_length, behind=GAP_BEHIND_M, ahead=GAP_AHEAD_M, keep=()):
@@ -119,3 +124,49 @@ class Readiness:
             return True
         self.why = f"on the road {on_for:.1f} s, moved {self.moved:.1f} m"
         return False
+
+
+def drive_time(d, vmax, accel, decel):
+    """Seconds to drive d metres from standstill and stop at the end: accelerating at accel up to vmax, then braking
+    at decel (a triangle when d is too short to reach vmax)."""
+    if d <= 0.0:
+        return 0.0
+    d_acc, d_dec = vmax * vmax / (2.0 * accel), vmax * vmax / (2.0 * decel)
+    if d >= d_acc + d_dec:
+        return vmax / accel + (d - d_acc - d_dec) / vmax + vmax / decel
+    vp = math.sqrt(2.0 * d * accel * decel / (accel + decel))
+    return vp / accel + vp / decel
+
+
+def red_onsets(phases, phase, next_switch, now, links, horizon=ARRIVE_LOOKAHEAD_S):
+    """Times (from now to now + horizon) at which every one of `links` (link indices of one signal) turns red, from
+    a fixed-time programme: phases [(duration, state)], the phase running now and the time it ends (next_switch)."""
+    if not phases or not links:
+        return []
+
+    def red(state):
+        return all(i < len(state) and state[i] in "rR" for i in links)
+
+    out = []
+    i, t = phase % len(phases), float(next_switch)
+    was = red(phases[i][1])
+    while t <= now + horizon:
+        i = (i + 1) % len(phases)
+        r = red(phases[i][1])
+        if r and not was:
+            out.append(t)
+        was = r
+        t += max(0.1, float(phases[i][0]))
+        if len(out) > 200:
+            break
+    return out
+
+
+def arrival_release(onsets, travel_s, after_s, earliest):
+    """(release time, red onset) for a car that needs travel_s to its signal and should get there after_s after the
+    light turns red: the first onset whose release is not before `earliest`; None without one."""
+    for t_red in onsets:
+        rel = t_red + after_s - travel_s
+        if rel >= earliest:
+            return rel, t_red
+    return None

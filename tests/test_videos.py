@@ -27,8 +27,12 @@ def test_clip_list_parses():
     assert len(names) == len(set(names))
     for c in clips:
         assert (ROOT / c["experiment"]).exists(), c["experiment"]
-        assert 9 <= c["duration_s"] <= 25, c["name"]      # the pedestrian crossing is told in 9.5 s
-        assert c["frames"] == round(c["duration_s"] * c["fps"])
+        assert 9 <= c["duration_s"] <= 30, c["name"]      # the pedestrian crossing is told in 9.5 s
+        if c.get("segments"):                              # jump cuts: frames per segment
+            assert c["frames"] == sum(round((b - a) * c["fps"]) for a, b in c["segments"])
+            assert c["start_s"] == c["segments"][0][0]
+        else:
+            assert c["frames"] == round(c["duration_s"] * c["fps"])
         assert c["kind"] in ("film", "stations")
 
 
@@ -328,3 +332,72 @@ def test_every_clip_file_loads(path):
     for c in clips:
         if c.get("experiment"):
             assert (ROOT / c["experiment"]).exists(), c["experiment"]
+
+
+# -- jump cuts (segments) -------------------------------------------------------------------------------------------
+
+def test_film_segments_map_frames_across_cuts():
+    fc = film.spec({"camera": {"kind": "orbit"}, "fps": 25, "segments": [[90, 98], [127, 136], [172, 180.5]]})
+    assert fc["start_s"] == 90 and fc["duration_s"] == pytest.approx(25.5)
+    segs = film.segment_frames(fc["segments"], 25.0)
+    assert segs == [(0, 200, 90.0), (200, 225, 127.0), (425, 212, 172.0)]
+    assert fc["frames"] == 637
+    step = 0.02
+    assert film.segment_index(90.0, segs, 25.0, step) == 0
+    assert film.segment_index(97.96, segs, 25.0, step) == 199
+    assert film.segment_index(98.0, segs, 25.0, step) is None          # skipped time
+    assert film.segment_index(110.0, segs, 25.0, step) is None
+    assert film.segment_index(127.0 + 1e-9, segs, 25.0, step) == 200   # the first frame after the cut
+    assert film.segment_index(127.02, segs, 25.0, step) is None        # between grid points
+    assert film.frame_time(425, segs, 25.0) == pytest.approx(172.0)
+    assert film.cut_frames(segs) == [200, 425]
+    kept = {k: (k * 2, film.frame_time(k, segs, 25.0)) for k in range(637)}
+    assert not film.check_frames([(k, *v) for k, v in kept.items()], 25.0, step, 637)["even"]   # the cuts
+    chk = film.check_frames([(k, *v) for k, v in kept.items()], 25.0, step, 637, cuts=film.cut_frames(segs))
+    assert chk["even"] and chk["missing"] == []
+    with pytest.raises(ValueError, match="before segment"):
+        film.check_segments([[10, 20], [15, 30]])
+    with pytest.raises(ValueError, match="shorter than 1 s"):
+        film.check_segments([[10, 10.5]])
+    assert film.spec({"camera": {"kind": "orbit"}, "start_s": 5, "duration_s": 4})["segments"] is None
+
+
+def test_clip_segments_in_spec_trial_sound_and_marks(tmp_path):
+    p = tmp_path / "v.yaml"
+    p.write_text("clips:\n  - {name: a, experiment: experiments/shibuya_twin.yaml, camera: {kind: orbit},\n"
+                 "     segments: [[90, 98], [127, 136]]}\n")
+    c = mv.load_clips(p)[0]
+    assert (c["start_s"], c["duration_s"], c["frames"]) == (90, 17, 425)
+    assert mv.clip_end(c) == 136
+    assert mv.skip_labels(c) == [(8.0, 29.0)]
+    exp = mv.derive_experiment(c, SERVER)
+    assert exp["trials"][0]["duration_s"] == pytest.approx(136 + c["tail_s"])
+    assert exp["film"]["segments"] == [[90, 98], [127, 136]]
+    mv.shift_segments(c, 92.0)          # the camera waited 2 s for its vehicle: everything moves with it
+    assert c["segments"] == [[92.0, 100.0], [129.0, 138.0]] and c["start_s"] == 92.0
+    a, b = np.ones((441, 2), np.float32), np.ones((882, 2), np.float32)
+    x = mv.splice_segments([a, b], rate=44100, fade_s=0.004)
+    assert x.shape == (1323, 2)
+    assert x[0, 0] == pytest.approx(1.0) and x[440, 0] < 0.01 and x[441, 0] < 0.01 and x[-1, 0] == pytest.approx(1.0)
+    f = tmp_path / "s.txt"
+    flt = mv.skip_filter([(8.0, 29.0)], [f], 720, "/x/font.ttf")
+    assert len(flt) == 1 and "between(t,8,10.5)" in flt[0] and "textfile=" in flt[0]
+    p.write_text("clips:\n  - {name: a, experiment: x.yaml, kind: stations, stations: {views: [{role: r}]},\n"
+                 "     segments: [[90, 98], [127, 136]]}\n")
+    with pytest.raises(ValueError, match="segments are for film clips"):
+        mv.load_clips(p)
+
+
+def test_clip_qa_ignores_the_skipped_time():
+    cc = importlib.util.spec_from_file_location("clip_check", ROOT / "tools" / "clip_check.py")
+    clip_check = importlib.util.module_from_spec(cc)
+    cc.loader.exec_module(clip_check)
+    rep = {"ok": False, "blocking": 2, "problems": [
+        {"check": "jump", "t": 110.0, "t_end": 110.0, "in_window": True, "blocking": True, "detail": ""},
+        {"check": "overlap", "t": 130.0, "t_end": 131.0, "in_window": True, "blocking": True, "detail": ""},
+        {"check": "jump", "t": 60.0, "t_end": 60.0, "in_window": False, "blocking": False, "detail": ""}]}
+    clip_check.only_segments(rep, [(90.0, 98.0), (127.0, 136.0)])
+    assert rep["blocking"] == 1 and not rep["ok"] and rep["counts_in_window"] == {"overlap": 1}
+    assert rep["problems"][0]["in_window"] is False
+    clip_check.add_frame_numbers(rep, 90.0, 25.0, film.segment_frames([(90.0, 98.0), (127.0, 136.0)], 25.0))
+    assert rep["problems"][1]["frame"] == 200 + 75

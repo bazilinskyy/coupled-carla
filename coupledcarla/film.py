@@ -36,9 +36,18 @@ hidden spawn is never filmed. The clip then starts later (at most `max_wait_s`, 
 film.json has the start used).
 
 Free cameras (tripod, orbit, path, follow) join the runner's focus actors, so SUMO traffic, scenery and parked cars are
-spawned around them as around a participant. `hold: {role: until_s}` keeps a host-local driver standing with the hand brake on until that trial time (traffic
-fills in around it while the clip's start waits). Frames go to <trial>/film/<camera>/NNNNNN.jpg with frames.csv
-(index, CARLA frame, trial time) and camera.csv (the camera's pose every tick, for an offline soundscape).
+spawned around them as around a participant. `hold: {role: until_s}` keeps a host-local driver standing with the
+hand brake on until that trial time (traffic fills in around it while the clip's start waits); for a SUMO-driven car
+`{role: {arrive: red, after_s: 3}}` ends the hold so that it reaches its next signal 3 s after that turns red
+(egostart.arrival_release). Frames go to <trial>/film/<camera>/NNNNNN.jpg with frames.csv (index, CARLA frame,
+trial time) and camera.csv (the camera's pose every tick, for an offline soundscape).
+
+Jump cuts (`segments: [[t0, t1], ...]`, trial times in order): the clip shows these spans one after the other and skips
+the time between them (a car's wait at a red trimmed to its arrival, the walk and its green). start_s and duration_s
+then follow from the segments (the first start; the shown seconds) and frame indices run on across the cuts; the cameras
+keep rendering through the skipped time (exposure, streaming and smoothing stay settled). A clip that has to wait for
+its vehicle (above) moves every segment by that delay. Orbit and path cameras keep their trial-time clock (u = t - the
+first start), so the orbit jumps on at a cut by the skipped seconds.
 """
 import csv
 import math
@@ -61,10 +70,11 @@ DEFAULTS = {
                               # from the sun; false: CARLA's camera defaults
     "camera": None,           # one camera, or `cameras`: [{name, kind, ...}, ...]
     "cameras": [],
-    "hold": {},               # {role: until_s}: a host-local driver waits with the hand brake on
+    "hold": {},               # {role: until_s | {arrive: red, after_s, not_before_s}}: a host-local driver waits
     "max_wait_s": 30.0,       # a camera on a vehicle starts at most this much later while the vehicle is not on its
                               # road yet (egostart.Readiness); the trial runs as much longer
     "start_moving": True,     # ... and not before it drives (false: on its road is enough, e.g. waiting at a light)
+    "segments": None,         # [[t0, t1], ...]: trial-time spans shown one after the other (jump cuts; see above)
 }
 
 MOUNTS = {   # (x forward, y right, z up, pitch, yaw) in the actor's frame
@@ -95,8 +105,63 @@ def spec(fc):
         c.setdefault("kind", "attach")
         named.append(c)
     out["cameras"] = named
-    out["frames"] = int(round(float(out["duration_s"]) * float(out["fps"])))
+    if out.get("segments"):
+        segs = check_segments(out["segments"])
+        out["segments"] = segs
+        out["start_s"] = segs[0][0]
+        out["duration_s"] = round(sum(b - a for a, b in segs), 4)
+        out["frames"] = sum(n for _k0, n, _t0 in segment_frames(segs, float(out["fps"])))
+    else:
+        out["segments"] = None
+        out["frames"] = int(round(float(out["duration_s"]) * float(out["fps"])))
     return out
+
+
+def check_segments(segments):
+    """[(t0, t1), ...] of a clip's jump-cut segments: each at least a second long, in order, not overlapping."""
+    segs = [(float(a), float(b)) for a, b in segments]
+    for i, (a, b) in enumerate(segs):
+        if b - a < 1.0:
+            raise ValueError(f"film segment {i} ({a:g}-{b:g} s) is shorter than 1 s")
+        if i and a < segs[i - 1][1]:
+            raise ValueError(f"film segment {i} ({a:g}-{b:g} s) starts before segment {i - 1} ends")
+    if not segs:
+        raise ValueError("film segments: none given")
+    return segs
+
+
+def segment_frames(segments, fps):
+    """[(first frame index, frames, trial time of its first frame)] per segment: indices run on across the cuts."""
+    out, k0 = [], 0
+    for a, b in segments:
+        n = int(round((b - a) * fps))
+        out.append((k0, n, a))
+        k0 += n
+    return out
+
+
+def segment_index(t, segs, fps, step):
+    """The clip frame index of an image rendered at trial time t: segs from segment_frames (one segment = no cuts),
+    or None when t is in no segment or not on its grid (more than half a tick off)."""
+    for k0, n, t0 in segs:
+        k = int(round((t - t0) * fps))
+        if 0 <= k < n and abs(t - (t0 + k / fps)) < 0.5 * step:
+            return k0 + k
+    return None
+
+
+def frame_time(k, segs, fps):
+    """The trial time of clip frame k (the inverse of segment_index)."""
+    for k0, n, t0 in segs:
+        if k0 <= k < k0 + n:
+            return t0 + (k - k0) / fps
+    k0, n, t0 = segs[-1]
+    return t0 + (k - k0) / fps
+
+
+def cut_frames(segs):
+    """The clip frames that start a new segment (after a jump cut)."""
+    return [k0 for k0, _n, _t0 in segs[1:]]
 
 
 def grid_index(ts, ts0, fps, step):
@@ -404,15 +469,17 @@ def dolly_step(k, kv, want, now, dt):
     return max(0.0, min(1.0, k)), kv
 
 
-def check_frames(rows, fps, step, n=None):
+def check_frames(rows, fps, step, n=None, cuts=()):
     """Evenness of kept frames: rows of (index, carla_frame, trial_t). Returns a dict with the count, missing and
-    duplicate indices, and the spread of the time steps and frame steps (all equal when the frames are even)."""
+    duplicate indices, and the spread of the time steps and frame steps (all equal when the frames are even). cuts:
+    frame indices that start a new segment (jump cuts): the step into them is not counted."""
     rows = sorted(rows)
     idx = [r[0] for r in rows]
     want = range(n if n is not None else (max(idx) + 1 if idx else 0))
     seen = set(idx)
-    dts = [round(b[2] - a[2], 4) for a, b in zip(rows, rows[1:]) if b[0] == a[0] + 1]
-    dfs = [b[1] - a[1] for a, b in zip(rows, rows[1:]) if b[0] == a[0] + 1]
+    cuts = set(cuts)
+    dts = [round(b[2] - a[2], 4) for a, b in zip(rows, rows[1:]) if b[0] == a[0] + 1 and b[0] not in cuts]
+    dfs = [b[1] - a[1] for a, b in zip(rows, rows[1:]) if b[0] == a[0] + 1 and b[0] not in cuts]
     return {"frames": len(rows), "missing": [i for i in want if i not in seen],
             "duplicates": sorted({i for i in idx if idx.count(i) > 1}),
             "dt_min": min(dts) if dts else None, "dt_max": max(dts) if dts else None,
@@ -543,7 +610,7 @@ class Rig:
         f = self.film
         if f.ts0 is None:
             return
-        k = grid_index(image.timestamp, f.ts0, f.fps, f.step)
+        k = segment_index(image.timestamp - f.sim0, f.segs, f.fps, f.step)
         if k is None or not 0 <= k < f.n or k in self.kept:
             return
         self.kept[k] = (image.frame, image.timestamp - f.sim0)
@@ -795,7 +862,7 @@ class Rig:
             tf = self.transform(t + f.step, snap)
             if tf is not None:
                 f.queue(carla.command.ApplyTransform(self.camera.id, tf))
-        if f.start - 1e-6 <= t <= f.start + f.duration + f.step:
+        if f.shown(t):
             a = snap.find(self.camera.id)
             if a is not None:
                 tf = a.get_transform()
@@ -822,6 +889,7 @@ class Film:
             (focus or (lambda: None))
         self.start, self.duration = float(self.fc["start_s"]), float(self.fc["duration_s"])
         self.fps, self.n = float(self.fc["fps"]), self.fc["frames"]
+        self.segs = segment_frames(self.fc["segments"] or [(self.start, self.start + self.duration)], self.fps)
         self.dir = Path(out) / "film"
         self.dir.mkdir(parents=True, exist_ok=True)
         self.rigs = [Rig(self, c) for c in self.fc["cameras"]]
@@ -837,7 +905,19 @@ class Film:
         self.writers = [threading.Thread(target=self._write, daemon=True) for _ in range(3)]
         for w in self.writers:
             w.start()
-        log(f"film: {len(self.rigs)} camera(s), {self.n} frames at {self.fps:g} fps from t = {self.start:g} s")
+        log(f"film: {len(self.rigs)} camera(s), {self.n} frames at {self.fps:g} fps from t = {self.start:g} s"
+            + (f" in {len(self.segs)} segments ({', '.join(f'{t0:g}-{t0 + n / self.fps:g}' for _k, n, t0 in self.segs)}"
+               " s, jump cuts)" if len(self.segs) > 1 else ""))
+
+    def shown(self, t):
+        """Whether trial time t is in the clip (a segment, with a tick's slack at its end)."""
+        return any(t0 - 1e-6 <= t <= t0 + n / self.fps + self.step for _k, n, t0 in self.segs)
+
+    def _move_start(self, start):
+        """The clip starts at `start` instead (waiting for its vehicle): every segment moves with it."""
+        d = start - self.start
+        self.start = start
+        self.segs = [(k0, n, t0 + d) for k0, n, t0 in self.segs]
 
     def set_trees(self, shapes):
         """The scenery's trees (tree_shapes) that chase cameras keep off their boom."""
@@ -854,8 +934,13 @@ class Film:
                 continue
             if hasattr(p.input, "hold"):     # the SUMO driver: enters SUMO when the hold ends (sumodriver.py)
                 p.input.hold(until)
-                self.log(f"film: {p.role} waits until t = {float(until):g} s")
+                self.log(f"film: {p.role} waits until t = {float(until):g} s" if not isinstance(until, dict) else
+                         f"film: {p.role} waits to arrive at its next signal {until.get('after_s', 3)} s after it "
+                         f"turns {until.get('arrive', 'red')} (egostart.arrival_release)")
                 continue
+            if isinstance(until, dict):      # only the SUMO driver reads signals ahead
+                self.log(f"film: {p.role} is not SUMO-driven: its hold {until} ends at not_before_s")
+                until = float(until.get("not_before_s", 0.0) or 0.0)
             orig = p.input.control
 
             def control(actor, events=(), orig=orig, until=float(until)):
@@ -944,7 +1029,7 @@ class Film:
         if not self.started and t >= self.start - settle - 1e-6:
             if waiting and self.delay < float(self.fc.get("max_wait_s", 30.0)):
                 # the clip waits for its vehicle: the frame grid moves on with the clock
-                self.start = t + self.step + settle
+                self._move_start(t + self.step + settle)
                 self.ts0 = self.sim0 + self.start
                 self.delay = self.start - float(self.fc["start_s"])
                 if t - self._wait_log >= 2.0:
@@ -1032,7 +1117,8 @@ class Film:
                 w = csv.writer(fh, delimiter=";")
                 w.writerow(["t", "x", "y", "z", "yaw", "pitch"])
                 w.writerows(r.poses)
-            chk = check_frames([(k, v[0], v[1]) for k, v in r.kept.items()], self.fps, self.step, self.n)
+            chk = check_frames([(k, v[0], v[1]) for k, v in r.kept.items()], self.fps, self.step, self.n,
+                               cuts=cut_frames(self.segs))
             summary[r.name] = {k: (v[:20] if isinstance(v, list) else v) for k, v in chk.items()}
             summary[r.name]["images"] = r.images is not False
             summary[r.name]["poses"] = len(r.poses)
@@ -1044,6 +1130,8 @@ class Film:
             if summary[r.name]["realism"]:
                 self.log(f"film: {r.name} REJECTED by the realism guard: {'; '.join(summary[r.name]['realism'])}")
         import json
-        (self.dir / "film.json").write_text(json.dumps({"fps": self.fps, "start_s": self.start, "frames": self.n,
-                                                        "step": self.step, "cameras": summary}, indent=2))
+        (self.dir / "film.json").write_text(json.dumps({
+            "fps": self.fps, "start_s": self.start, "frames": self.n, "step": self.step,
+            "segments": [[round(t0, 4), round(t0 + n / self.fps, 4)] for _k, n, t0 in self.segs] if len(self.segs) > 1
+            else None, "cameras": summary}, indent=2))
         return summary

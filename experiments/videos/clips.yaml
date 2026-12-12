@@ -488,44 +488,35 @@ clips:
     place: Tokyo, Japan (CARLA 1.0 twin, left-hand)
     role: driver (autopilot), chase camera
     when: midday
-    agents: SUMO cars on the left, buses and cyclists
-    notice: driving across the scramble crossing in a twin from Japan's open data (PLATEAU buildings with their photo
-      textures, GSI aerial photo and terrain)
+    agents: SUMO cars on the left, buses and cyclists; the scramble's crowd (waiting at the kerbs, crossing in every
+      direction on the all-pedestrian phase)
+    notice: the taxi drives up to the scramble crossing, stops at its red and waits through the all-pedestrian phase
+      of the measured signal programme (walk 37 s, flashing 10 s, 4 s all red, 140 s cycle), then goes on its green;
+      jump cuts trim the wait (marked +N s)
     experiment: experiments/shibuya_twin.yaml
     time: "2026-09-22 12:30"
     # traffic seed 43: with 42 the driver's car jolted sideways at the crossing (2026-11-23 re-render, realism QA)
     set: {simulation: {camera_profile: CoupledReal}, traffic: {seed: 43}}
-    # a Tokyo taxi (Crown sedan in the JPN Taxi's dark blue) among the city's taxis, kei vans and Toei buses.
-    # From the station side west under the tracks (edge 216, then 342) to the scramble's stop line, where it waits at
-    # the head of the queue with the whole crossing and its crowd at the kerbs ahead until its green (eastern
-    # approach 35.8-46.5 s of the 131.5 s cycle since the strict stages, 2026-11-29; before: 46-62 s of 120 s). SUMO-only check of the
-    # trial's demand and the refilm46 take (2026-11-29): under the tracks at 30 s, at the stop line from 36 s, green at
-    # 46 s. Since main >= the walkers fork's crossing fix (2026-11-29: crosswalks wait for the traffic leaving across
-    # them too, and for enough red; waiting spots off the junction) nobody crosses on the car's green, so the clip runs
-    # on through the green until the taxi has crossed the scramble. Waiting at the light is part of the
-    # shot, so up to 60 % of the window may stand (qa). Before: west of the crossing heading 330, the taxi turned
-    # round in a back street and waited there; a start 160 m back (edge 268) missed a green on the way in.
-    # Since the strict stages the light at the west end of the underpass (tls1457, 78 s cycle, its green 46-74 s) is
-    # not in step with the scramble (131.5 s): from edge 216 the taxi met the scramble red at 54 s and waited a whole
-    # cycle (no-render check 2026-11-29). So it starts on edge 342 (past tls1457's 32 m junction, 18 m before the stop
-    # line; a start inside that junction put the SUMO driver back on 216 at the light), rolls up from 20 s and waits at
-    # the head of the queue until 35.8 s (2026-11-30).
+    # 2026-12-12 (scramble77, Pavlo: "make the car drive to intersection, stop at the red light, and then pedestrians
+    # should start crossing ... time the crossing to be accurate to actual timing"): a Tokyo taxi (Crown sedan in the
+    # JPN Taxi's dark blue) from the station side west under the JR tracks (edge 216 just past tls1447, 99 m before the
+    # scramble's stop line on edge 342). Its hold ends so that it reaches the stop line 3 s after its east-west light
+    # turns red (sumodriver/egostart.arrival_release; the declared programme, offset 129 s: east-west green 40-84 s,
+    # amber 84-87 s, so released ~77 s, at the line ~90 s), at the head of the queue (the green before cleared it).
+    # It waits through the north-south green (90-123 s), the walk (129-166 s), flashing (166-176 s) and all red
+    # (176-180 s) and drives on at its green (180 s). The cuts: the drive up and the stop; the last cars stopping and
+    # the wave in every direction (both diagonals); the stragglers on the flashing green, the box empty, the green.
     patch:
       participants:
         driver:
           vehicle: vehicle.ford.crown
           color: "32,42,72"
-          spawn: {lat: 35.659438, lon: 139.700986, heading: 270}
+          spawn: {lat: 35.659482, lon: 139.702220, heading: 266}
           route: [[35.659438, 139.700986], [35.659416, 139.700860], [35.659501, 139.700084]]
     hold:
-      driver: 20
-    # 2026-12-01, SUMO's net with the left-hand lanes where the OpenDRIVE has them (13 links, three stages, 120 s
-    # cycle; the eastern approach's green 40-60 s): at the stop line from 28 s, in the box 44.6-49.9 s (no-render check)
-    # 2026-12-05: Shibuya's declared programme (140 s, offset 129 s): the scramble's walk runs out (flashing 26-36 s,
-    # clearance 36-40 s) while the taxi waits at the head of the queue; the east-west green 40-84 s
-    start_s: 30
-    duration_s: 25
-    qa: {max_still_share: 0.6}
+      driver: {arrive: red, after_s: 3, not_before_s: 60}
+    segments: [[82, 92], [127, 140], [173, 183]]
+    qa: {max_still_share: 0.85}
     camera: {kind: follow, target: driver, offset: [-8.5, 0, 3.4], look_ahead_m: 12, look_up_m: 1.5, smooth_s: 0.8}
     carla: '1.0'
   - name: twin_shibuya_scramble

@@ -59,11 +59,46 @@ def map_dir_of(trial, root=ROOT):
     return None
 
 
-def add_frame_numbers(rep, t0, fps):
-    """Each problem in the window gets the clip frame it starts at (frame 0 = t0)."""
+def add_frame_numbers(rep, t0, fps, segments=None):
+    """Each problem in the window gets the clip frame it starts at (frame 0 = t0; with jump cuts the segments'
+    [(first frame, frames, trial time)])."""
     for p in rep.get("problems") or []:
         if p.get("in_window"):
-            p["frame"] = max(0, int(round((max(p["t"], t0) - t0) * fps)))
+            if segments:
+                for k0, n, ts in segments:
+                    if p["t_end"] >= ts and p["t"] <= ts + n / fps:
+                        p["frame"] = k0 + min(n - 1, max(0, int(round((p["t"] - ts) * fps))))
+                        break
+            else:
+                p["frame"] = max(0, int(round((max(p["t"], t0) - t0) * fps)))
+    return rep
+
+
+def film_segments(trial, clip, t0):
+    """The [(t0, t1)] spans a clip with jump cuts showed (film.json's, else the clip's moved to the film's start),
+    or None."""
+    try:
+        segs = json.loads((Path(trial) / "film" / "film.json").read_text()).get("segments")
+    except (OSError, ValueError):
+        segs = None
+    if not segs and clip.get("segments"):
+        d = float(t0) - float(clip["segments"][0][0])
+        segs = [[a + d, b + d] for a, b in clip["segments"]]
+    return [tuple(map(float, sg)) for sg in segs] if segs else None
+
+
+def only_segments(rep, spans):
+    """A clip with jump cuts: problems in the skipped time between its spans are out of the window (never block)."""
+    counts = {}
+    for p in rep.get("problems") or []:
+        if p.get("in_window") and not any(p.get("t_end", p["t"]) >= a and p["t"] <= b for a, b in spans):
+            p["in_window"], p["blocking"] = False, False
+            p["detail"] = (p.get("detail") or "") + " (in the time skipped between segments)"
+        if p.get("in_window"):
+            counts[p["check"]] = counts.get(p["check"], 0) + 1
+    blocking = [p for p in rep.get("problems") or [] if p.get("blocking")]
+    rep.update(ok=not blocking, blocking=len(blocking), counts_in_window=counts,
+               segments=[list(sg) for sg in spans])
     return rep
 
 
@@ -82,8 +117,11 @@ def frame_qa(clip, frames_dir, sheets=None, log=None):
     """The frame QA (clipframes.check_frames) of a clip's frames, with trial times from the clip's start; contact
     sheets of the problems into `sheets` (blocking ones first)."""
     from coupledcarla import clipframes
-    n = int(round(float(clip["duration_s"]) * float(clip["fps"])))
-    rep = clipframes.check_frames(frames_dir, n=n, fps=float(clip["fps"]), t0=float(clip["start_s"]))
+    from coupledcarla.film import segment_frames
+    fps = float(clip["fps"])
+    segs = segment_frames(clip["segments"], fps) if clip.get("segments") else None
+    n = sum(m for _k, m, _t in segs) if segs else int(round(float(clip["duration_s"]) * fps))
+    rep = clipframes.check_frames(frames_dir, n=n, fps=fps, t0=float(clip["start_s"]), segments=segs)
     for line in clipframes.summary_lines(clip["name"], rep):
         (log or print)(line)
     if sheets and rep["problems"]:
@@ -101,10 +139,17 @@ def check_clip(clip, work, root=ROOT):
     if not (trial / "frames.csv").exists():
         return None, f"no frames.csv in {trial}"
     t0 = film_start(trial, clip["start_s"]) if clip["kind"] == "film" else float(clip["start_s"])
-    rep = clipcheck.check_trial(trial, t0, t0 + float(clip["duration_s"]), map_dir=map_dir_of(trial, root),
-                                **clip_args(clip))
+    spans = film_segments(trial, clip, t0) if clip["kind"] == "film" else None
+    t1 = spans[-1][1] if spans else t0 + float(clip["duration_s"])
+    rep = clipcheck.check_trial(trial, t0, t1, map_dir=map_dir_of(trial, root), spans=spans, **clip_args(clip))
     rep["trial"] = str(trial)
-    add_frame_numbers(rep, t0, float(clip.get("fps", 25)))
+    fps = float(clip.get("fps", 25))
+    if spans:
+        from coupledcarla.film import segment_frames
+        only_segments(rep, spans)
+        add_frame_numbers(rep, t0, fps, segment_frames(spans, fps))
+    else:
+        add_frame_numbers(rep, t0, fps)
     return rep, trial
 
 

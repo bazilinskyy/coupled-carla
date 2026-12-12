@@ -19,7 +19,11 @@ work/<clip>/frame_qa/ has a contact sheet per frame problem); --force encodes an
 A clip (experiments/videos/clips.yaml) names an experiment and trial, overrides (time, weather, traffic, participants via
 `set` and `patch`), a camera (coupledcarla/film.py: attach, follow, tripod, orbit, path, drone) or `kind: stations`
 (the host plus one bot station per view, composed into a grid), the start in trial time and the length. A film
-clip with several cameras shows the first, or with `edit: cut` each in turn for an equal share of the clip. The trial
+clip with several cameras shows the first, or with `edit: cut` each in turn for an equal share of the clip. A film clip
+with `segments: [[t0, t1], ...]` (trial times) shows those spans one after the other with jump cuts between them (a
+wait at a red trimmed within the real signal timing; start_s and duration_s follow from them), a small "+N s" in the
+corner after each cut says how much time was skipped, the sound is spliced at the same cuts and the QA judges only the
+shown spans (the frame QA each segment on its own). The trial
 runs headless with a film section: frames at `fps` on a grid of simulation time (film.py), so they are evenly spaced
 whatever the real-time factor. Sound: the runner's own `--record-audio` (audio.wav from trial time 0) when it has the
 flag, else the station soundscape rendered offline from frames.csv at the camera (filmaudio.py). ffmpeg makes the
@@ -75,7 +79,10 @@ CLIP_DEFAULTS = {
     "set": {}, "patch": {}, "camera": None, "cameras": [], "hold": {}, "attributes": {},
     "edit": "first",           # film with several cameras: first (only the first is shown) | cut (each in turn)
     "stations": {"views": [], "layout": [2, 2], "control_port": 2510},
+    "segments": None,          # film: [[t0, t1], ...] trial-time spans shown one after the other (jump cuts)
+    "skip_label": True,        # with segments: "+N s" in the top corner for SKIP_LABEL_S after each cut
 }
+SKIP_LABEL_S = 2.5
 
 
 # -- clip specs -----------------------------------------------------------------------------------------------------
@@ -96,13 +103,67 @@ def load_clips(path=CLIPS):
             raise ValueError(f"clip {c['name']}: a film clip needs a camera")
         if c["kind"] == "stations" and not c["stations"].get("views"):
             raise ValueError(f"clip {c['name']}: a stations clip needs stations.views")
-        c["frames"] = int(round(float(c["duration_s"]) * float(c["fps"])))
+        set_segments(c, c.get("segments"))
+        c["frames"] = clip_frames(c)
         clips.append(c)
     names = [c["name"] for c in clips]
     dup = {n for n in names if names.count(n) > 1}
     if dup:
         raise ValueError(f"clip names used twice: {sorted(dup)}")
     return clips
+
+
+def set_segments(clip, segments):
+    """A film clip's jump-cut segments (film.check_segments) with start_s and duration_s from them; None: no cuts."""
+    if not segments:
+        clip["segments"] = None
+        return
+    if clip["kind"] != "film":
+        raise ValueError(f"clip {clip['name']}: segments are for film clips")
+    from coupledcarla.film import check_segments
+    try:
+        segs = check_segments(segments)
+    except ValueError as err:
+        raise ValueError(f"clip {clip['name']}: {err}") from None
+    clip["segments"] = [list(sg) for sg in segs]
+    clip["start_s"] = segs[0][0]
+    clip["duration_s"] = round(sum(b - a for a, b in segs), 4)
+
+
+def clip_segments(clip):
+    """[(first frame, frames, trial time of its first frame)] of a clip (one segment without cuts)."""
+    from coupledcarla.film import segment_frames
+    segs = clip.get("segments") or [(float(clip["start_s"]), float(clip["start_s"]) + float(clip["duration_s"]))]
+    return segment_frames(segs, float(clip["fps"]))
+
+
+def clip_frames(clip):
+    return sum(n for _k, n, _t in clip_segments(clip)) if clip.get("segments") else \
+        int(round(float(clip["duration_s"]) * float(clip["fps"])))
+
+
+def clip_end(clip):
+    """The trial time the clip's last shown frame is taken at (start + duration without cuts)."""
+    return float(clip["segments"][-1][1]) if clip.get("segments") else \
+        float(clip["start_s"]) + float(clip["duration_s"])
+
+
+def shift_segments(clip, start):
+    """The clip starts at `start` instead (its camera waited for its vehicle): the segments move with it."""
+    d = float(start) - float(clip["start_s"])
+    clip["start_s"] = float(start)
+    if clip.get("segments"):
+        clip["segments"] = [[a + d, b + d] for a, b in clip["segments"]]
+
+
+def skip_labels(clip):
+    """[(clip time of a cut, seconds skipped there)] of a clip with segments."""
+    segs = clip.get("segments") or []
+    out, shown = [], 0.0
+    for (a0, b0), (a1, _b1) in zip(segs, segs[1:]):
+        shown += b0 - a0
+        out.append((round(shown, 3), round(a1 - b0, 1)))
+    return out
 
 
 CLIP_DATE = "2026-09-22"      # the date of a clip whose `time` is only a clock time or comes from `when`
@@ -149,6 +210,8 @@ def film_section(clip):
     out = {"start_s": float(clip["start_s"]), "duration_s": float(clip["duration_s"]), "fps": float(clip["fps"]),
            "size": list(clip["size"]), "fov": float(clip["fov"]), "hold": dict(clip.get("hold") or {}),
            "attributes": dict(clip.get("attributes") or {})}
+    if clip.get("segments"):
+        out["segments"] = [list(sg) for sg in clip["segments"]]
     for k in ("start_moving", "max_wait_s"):        # film.py: when a camera on a vehicle may start
         if clip.get(k) is not None:
             out[k] = clip[k]
@@ -197,7 +260,7 @@ def derive_experiment(clip, server, root=ROOT):
         exp.setdefault("coupling", {})["port"] = int(clip["stations"]["control_port"])
         exp["coupling"]["wait_for_stations_s"] = 300
         exp["coupling"]["visual_sync_at_s"] = []
-    t = {"duration_s": round(float(clip["start_s"]) + float(clip["duration_s"]) + float(clip["tail_s"]), 2)}
+    t = {"duration_s": round(clip_end(clip) + float(clip["tail_s"]), 2)}
     if clip.get("patch"):
         t["patch"] = copy.deepcopy(clip["patch"])
     exp["trials"] = [t]
@@ -250,6 +313,20 @@ def caption_filter(title_file, line_file, out_h, font, font_bold, fade_s=7.0, po
     if line_file:
         out.append(f"drawtext=fontfile='{_esc_path(font)}':textfile='{_esc_path(line_file)}':"
                    f"fontsize={small}:x={x}:y={y2}:{common}")
+    return out
+
+
+def skip_filter(cuts, files, out_h, font, show_s=SKIP_LABEL_S):
+    """drawtext filters for the "+N s" marks after jump cuts: cuts [(clip time, seconds skipped)], files the text
+    file of each (top right, fading out over its last 0.5 s)."""
+    s = out_h / 720.0
+    size, pad, m = max(10, round(20 * s)), round(8 * s), round(24 * s)
+    out = []
+    for (t, _skipped), f in zip(cuts, files):
+        a = f"'if(lt(t,{t + show_s - 0.5:g}),1,max(0,({t + show_s:g}-t)/0.5))'"
+        out.append(f"drawtext=fontfile='{_esc_path(font)}':textfile='{_esc_path(f)}':fontsize={size}:x=w-text_w-{m}:"
+                   f"y={m}:expansion=none:fontcolor=white:box=1:boxcolor=black@0.45:boxborderw={pad}:alpha={a}:"
+                   f"enable='between(t,{t:g},{t + show_s:g})'")
     return out
 
 
@@ -337,6 +414,40 @@ def splice_cut(tracks, n):
         a, b = round(k0 / n * length), round(k1 / n * length)
         out[a:b] = np.asarray(tracks[i])[a:b]
     return out
+
+
+def splice_segments(parts, rate=44100, fade_s=0.04):
+    """One track from the segments' tracks in order (jump cuts): each part fades out and the next fades in over
+    fade_s at a cut (no click), the length the sum of the parts'."""
+    import numpy as np
+    if len(parts) == 1:
+        return np.asarray(parts[0])
+    n = int(round(fade_s * rate))
+    out = []
+    for i, x in enumerate(parts):
+        x = np.array(x, dtype=np.float32, copy=True)
+        m = min(n, len(x) // 2)
+        if m:
+            ramp = np.linspace(0.0, 1.0, m, dtype=np.float32)
+            shape = (m,) + (1,) * (x.ndim - 1)
+            if i:
+                x[:m] *= ramp.reshape(shape)
+            if i < len(parts) - 1:
+                x[-m:] *= ramp[::-1].reshape(shape)
+        out.append(x)
+    return np.concatenate(out)
+
+
+def read_wav(path):
+    """(float32 samples (n, channels) in -1..1, rate) of a 16-bit PCM wav."""
+    import wave
+    import numpy as np
+    with wave.open(str(path), "rb") as w:
+        rate, ch, width = w.getframerate(), w.getnchannels(), w.getsampwidth()
+        raw = w.readframes(w.getnframes())
+    if width != 2:
+        raise ValueError(f"{path}: {8 * width}-bit samples, only 16-bit read")
+    return np.frombuffer(raw, dtype="<i2").reshape(-1, ch).astype(np.float32) / 32768.0, rate
 
 
 def fill_gaps(folder, n, pattern="{:06d}.jpg"):
@@ -664,7 +775,7 @@ def _run_clip(ctx, clip):
                                               start_new_session=True), lf))
     # (+ the film's wait for its vehicle to get onto its road, film.max_wait_s); the busy Shibuya twin films at
     # RTF 0.03-0.06 (420 walkers, the whole level and its far ring): x12 cut the scramble clip off after 40 min
-    timeout = ctx.args.timeout or (float(clip["start_s"]) + float(clip["duration_s"]) + 30.0) * 30 + 900
+    timeout = ctx.args.timeout or (clip_end(clip) + 30.0) * 30 + 900
     try:
         host.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -711,7 +822,7 @@ def collect_frames(ctx, clip, rec):
             # frames
             ctx.log(f"{clip['name']}: the film started at t = {float(film['start_s']):.2f} s, not "
                     f"{float(clip['start_s']):g} s (its vehicle was not on its road yet)")
-            clip["start_s"] = float(film["start_s"])
+            shift_segments(clip, float(film["start_s"]))
         names = [c.get("name", "main") for c in ([clip["camera"]] if clip.get("camera") else clip["cameras"])]
         if clip.get("edit") != "cut" or len(names) < 2:
             names = names[:1]
@@ -764,7 +875,14 @@ def make_audio(ctx, clip, rec, frames_info):
         return None, 0.0
     trial = Path(rec["trial_dir"])
     if rec.get("audio_recorded") and (trial / "audio.wav").exists():
-        return trial / "audio.wav", float(clip["start_s"])
+        if not clip.get("segments"):
+            return trial / "audio.wav", float(clip["start_s"])
+        from coupledcarla import filmaudio
+        x, rate = read_wav(trial / "audio.wav")
+        parts = [x[int(round(a * rate)):int(round(b * rate))] for a, b in clip["segments"]]
+        path = ctx.work / clip["name"] / "audio.wav"
+        filmaudio.write(path, splice_segments(parts, rate), rate)
+        return path, 0.0
     from coupledcarla import filmaudio
     cfgd = yaml.safe_load((trial / "config.yaml").read_text())
     sound = {k: v for k, v in (cfgd.get("sound") or {}).items() if k not in ("record", "enabled")}
@@ -792,8 +910,9 @@ def make_audio(ctx, clip, rec, frames_info):
         v0 = clip["stations"]["views"][0]
         own = own or v0.get("own")
         listener_role = own or v0["role"]       # an AV passenger has no rows of its own: its car's
-    x = filmaudio.render(trial / "frames.csv", t0, t1, listener=listener, listener_role=listener_role,
-                         own_role=own, sound=sound, log=lambda m: None)
+    spans = [tuple(sg) for sg in clip["segments"]] if clip.get("segments") else [(t0, t1)]
+    x = splice_segments([filmaudio.render(trial / "frames.csv", a, b, listener=listener, listener_role=listener_role,
+                                          own_role=own, sound=sound, log=lambda m: None) for a, b in spans])
     x = filmaudio.highpass(x, audio_highpass(clip))
     x = filmaudio.normalise(x, float(clip["loudness_db"]))
     path = ctx.work / clip["name"] / "audio.wav"
@@ -824,12 +943,19 @@ def encode_clip(ctx, clip, rec=None, crf=None, out_name=None, frames=None):
                                  ctx.font, ctx.font_bold, float(clip["caption_s"]),
                                  "bottom-centre" if clip["kind"] == "stations" and
                                  cell_size(clip) != tuple(clip["size"]) else "bottom-left")
+    cuts = skip_labels(clip) if clip.get("skip_label", True) else []
+    if cuts and ctx.font:
+        files = []
+        for i, (_t, skipped) in enumerate(cuts):
+            files.append(wd / f"skip{i}.txt")
+            files[-1].write_text(f"+{skipped:.0f} s")
+        filters = filters + skip_filter(cuts, files, (clip.get("scale") or clip["size"])[1], ctx.font)
     mp4 = ctx.out / f"{name}.mp4"
     cmd = encode_cmd(fdir / "%06d.jpg", mp4, float(clip["fps"]), crf, clip["preset"], audio, ss,
                      float(clip["duration_s"]), clip.get("scale"), filters, clip["audio_kbps"], ffmpeg=ctx.ffmpeg)
     subprocess.run(cmd, check=True)
     res = {"clip": clip["name"], "file": mp4.name, "bytes": mp4.stat().st_size, "crf": crf,
-           "duration_s": float(clip["duration_s"]), "fps": clip["fps"],
+           "duration_s": float(clip["duration_s"]), "fps": clip["fps"], "segments": clip.get("segments"),
            "size": list(clip.get("scale") or clip["size"]), "audio": ("recorded" if rec.get("audio_recorded") else
                                                                         "offline soundscape" if audio else "none"),
            "frames": info, "run": rec, **{k: clip.get(k) for k in ("title", "place", "role", "agents", "notice",
@@ -962,13 +1088,16 @@ def main(argv=None):
     clips = load_clips(args.file)
     chosen = clips if args.all else [find_clip(clips, n) for n in args.clips]
     for c in chosen:
+        if (args.start is not None or args.duration is not None) and c.get("segments"):
+            c["segments"] = None             # --start/--duration: one plain window instead of the cuts
         for key, v in (("fps", args.fps), ("start_s", args.start), ("duration_s", args.duration)):
             if v is not None:
                 c[key] = v
-        c["frames"] = int(round(float(c["duration_s"]) * float(c["fps"])))
+        c["frames"] = clip_frames(c)
     if args.command == "list":
         for c in clips:
-            print(f"{c['name']:28s} {c['kind']:8s} {c['experiment']:42s} t {c['start_s']:g}+{c['duration_s']:g} s  "
+            print(f"{c['name']:28s} {c['kind']:8s} {c['experiment']:42s} t {c['start_s']:g}+{c['duration_s']:g} s"
+                  f"{' (' + str(len(c['segments'])) + ' segments)' if c.get('segments') else ''}  "
                   f"{(c.get('camera') or {}).get('kind', '') if c['kind'] == 'film' else 'stations'}")
         return 0
     if args.command == "experiment":
