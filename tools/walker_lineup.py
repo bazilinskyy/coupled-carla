@@ -8,7 +8,7 @@ cards and grooms show best from behind). The spot is picked with World.cast_ray 
 and the walker and nothing hangs over it. Every camera has a semantic twin, so the walker's own pixels are known
 (tag 12, pedestrian, as the realism scoring sees them).
 
-Head test (cheap, per view, from the walker's pixels and the empty spot rendered before any walker):
+Head test (cheap, per view, from the walker's pixels and the empty spot rendered just before its spawn):
   head_width_m   widest row of the walker within 0.20 m of its top (a head with hair: about 0.15-0.30 m)
   height_ratio   the walker's height in the image over its bounding box height (hair or a groom floating over the
                  head makes it taller)
@@ -16,12 +16,17 @@ Head test (cheap, per view, from the walker's pixels and the empty spot rendered
                  against the reference walkers, --ref)
   loose_dark_cm2 dark pixels round the head that are NOT tagged pedestrian but went dark when the walker came (a groom
                  or card the segmentation misses; the walker's own shadow on a wall behind could count too)
-A view is flagged when head_width_m > 0.36, height_ratio > 1.08, loose_dark_cm2 > 150, or head_dark exceeds the
-reference walkers' largest by more than 0.35. The first render of the imported walkers on the pkg45 content had dark
+  walker_tag     the commonest semantic tag of the walker's pixels (12 expected; CARLA tags a skeletal mesh by the
+                 folder of its physics asset, so a walker without one is 0, unlabelled, in every semantic image)
+Without pedestrian-tagged pixels the walker's pixels are what changed against the empty spot (its shadow included:
+then no height_ratio and no loose_dark_cm2). A view is flagged when head_width_m > 0.36, height_ratio > 1.08,
+loose_dark_cm2 > 150, under half of its pixels are tagged pedestrian, or head_dark exceeds the reference walkers'
+largest by more than 0.35. The first render of the imported walkers on the pkg45 content had dark
 fuzzy blobs above every head (2026-11-28); a flag means: look at the sheet.
 
-Writes OUT/<id>_front.jpg, OUT/<id>_back.jpg, OUT/empty_front.jpg, OUT/empty_back.jpg, OUT/lineup.json (spot, cameras,
-per walker metrics and flags) and OUT/lineup_sheet.jpg (one row per walker: front, back, both heads enlarged).
+Writes OUT/<id>_front.jpg, OUT/<id>_back.jpg (+ _sem.png: the semantic tags), OUT/empty_front.png, OUT/empty_back.png,
+OUT/lineup.json (spot, cameras, per walker metrics and flags) and OUT/lineup_sheet.jpg (one row per walker: front,
+back, both heads enlarged). --rescore runs the head test again on OUT's saved frames without a server.
 Restores the world's settings and weather afterwards. Exit 0: all spawned, none flagged; 3: flags; 2: spawn failures.
 """
 import argparse
@@ -32,7 +37,8 @@ import sys
 import time
 from pathlib import Path
 
-PEDESTRIAN = 12          # CARLA 0.9.14+ / 1.0 semantic tag
+PEDESTRIAN = 12          # CARLA 0.9.14+ / 1.0 semantic tags
+SKY = 11
 DIST_M = 3.5             # camera to walker
 CAM_Z = 1.5              # camera height over the walker's ground
 AIM_Z = 1.0              # the camera looks at this height on the walker
@@ -55,6 +61,65 @@ def m_per_px(width_px, fov_deg, dist_m):
     """Metres per pixel at dist_m along the view axis of a pinhole camera of horizontal fov fov_deg."""
     f = width_px / (2.0 * math.tan(math.radians(fov_deg) / 2.0))
     return dist_m / f
+
+
+def walker_box(size=SIZE, fov=FOV, dist=DIST_M, cam_z=CAM_Z, aim_z=AIM_Z, half_w=0.6, z0=-0.1, z1=2.4):
+    """(c0, r0, c1, r1): the pixels where a walker standing at dist can be (half_w m either side, z0 to z1 m over its
+    ground, 0.5 m deep), for the lineup camera looking at aim_z."""
+    w, h = size
+    f = w / (2.0 * math.tan(math.radians(fov) / 2.0))
+    p = -math.atan2(cam_z - aim_z, dist)
+    cols, rows = [], []
+    for d in (dist - 0.5, dist + 0.5):
+        for z in (z0, z1):
+            for x in (-half_w, half_w):
+                depth = d * math.cos(p) + (z - cam_z) * math.sin(p)
+                up = -d * math.sin(p) + (z - cam_z) * math.cos(p)
+                cols.append(w / 2.0 + f * x / depth)
+                rows.append(h / 2.0 - f * up / depth)
+    return (max(0, int(min(cols))), max(0, int(min(rows))), min(w, int(math.ceil(max(cols)))),
+            min(h, int(math.ceil(max(rows)))))
+
+
+def walker_mask(tags, rgb, empty_rgb, empty_tags=None, box=None):
+    """The walker's pixels of one view: (mask, source, walker_tag, tagged_share). source "semantic" when the
+    semantic camera tags at least 50 pixels pedestrian, else "diff": what changed against the empty spot rendered just
+    before the spawn (semantic tag or colour, sky left out; the walker plus its shadow, opened with a 5 px filter),
+    within box (walker_box). walker_tag: the commonest semantic tag of the changed pixels in the upper half of the
+    change (the shadow lies at the feet); tagged_share: the share of them tagged pedestrian."""
+    import numpy as np
+    from PIL import Image, ImageFilter
+    diff = np.abs(np.asarray(rgb, np.int16) - np.asarray(empty_rgb, np.int16)).max(axis=2) > 40
+    if tags is not None:
+        tags = np.asarray(tags)
+        if empty_tags is not None:
+            diff |= tags != np.asarray(empty_tags)
+        diff &= tags != SKY
+    if box is not None:
+        inside = np.zeros(diff.shape, bool)
+        c0, r0, c1, r1 = box
+        inside[r0:r1, c0:c1] = True
+        diff &= inside
+    im = Image.fromarray((diff * 255).astype(np.uint8)).filter(ImageFilter.MinFilter(5)).filter(ImageFilter.MaxFilter(5))
+    diff = np.asarray(im) > 127
+    if tags is None:
+        return diff, "diff", None, None
+    walker_tag, share = None, None
+    rows = np.where(diff.any(axis=1))[0]
+    if len(rows):
+        upper = diff.copy()
+        upper[rows[0] + (rows[-1] - rows[0]) // 2:] = False
+        t = tags[upper]
+        if t.size:
+            vals, counts = np.unique(t, return_counts=True)
+            walker_tag = int(vals[counts.argmax()])
+            share = round(float((t == PEDESTRIAN).mean()), 3)
+    sem = tags == PEDESTRIAN
+    if box is not None:
+        sem = sem & inside
+    if sem.sum() >= 50:
+        return sem, "semantic", walker_tag, share
+    return diff, "diff", walker_tag, share
 
 
 def head_metrics(mask, rgb, empty_rgb=None, mpp=0.005, bbox_h_m=None):
@@ -94,11 +159,75 @@ def head_metrics(mask, rgb, empty_rgb=None, mpp=0.005, bbox_h_m=None):
     return out
 
 
+def measure(tags, rgb, empty_rgb, mpp, bbox_h_m, empty_tags=None, box=None):
+    """head_metrics on walker_mask's pixels, with the mask's source and the walker's semantic tag. A "diff" mask holds
+    the walker's shadow too: no height ratio, no loose dark pixels then."""
+    mask, src, tag, share = walker_mask(tags, rgb, empty_rgb, empty_tags, box)
+    m = head_metrics(mask, rgb, empty_rgb if src == "semantic" else None, mpp, bbox_h_m if src == "semantic" else None)
+    if m:
+        m.update(mpp=mpp, mask=src, walker_tag=tag, tagged_share=share)
+    return m
+
+
+def finish(meta, imgs, ref_ids, out):
+    """Flags (head_dark against the reference walkers) and the contact sheet; imgs: {id: (front rgb, back rgb)}.
+    Returns the exit code part: 3 when a view is flagged, else 0."""
+    ref = [max(r["front"].get("head_dark", 0), r["back"].get("head_dark", 0)) for r in meta["walkers"]
+           if r["id"] in ref_ids and r.get("front") is not None and "error" not in r]
+    meta["ref_head_dark"] = max(ref) if ref else None
+    rows, rc = [], 0
+    for rec in meta["walkers"]:
+        if rec["id"] not in imgs:
+            continue
+        rec["flags"] = {v: flags_of(rec[v], meta["ref_head_dark"]) for v in ("front", "back")}
+        note = "; ".join(f"{v}: {', '.join(f)}" for v, f in rec["flags"].items() if f)
+        if note:
+            rc = 3
+        label = f"{rec['id']} {rec.get('gender', '')} {rec.get('age', '')}"
+        rows.append((label, *imgs[rec["id"]], rec["front"], rec["back"], note))
+        print(json.dumps(rec), flush=True)
+    sheet(rows, Path(out) / "lineup_sheet.jpg")
+    return rc
+
+
+def rescore(out, ref_ids):
+    """The head test again from a run's saved frames (OUT/<id>_<view>.jpg, _sem.png, empty_<view>.png), no server."""
+    import numpy as np
+    from PIL import Image
+    out = Path(out)
+    meta = json.loads((out / "lineup.json").read_text())
+    def load(name):
+        p = out / name
+        return np.asarray(Image.open(p)) if p.exists() else None
+    mpp = m_per_px(meta["size"][0], meta["fov"], math.hypot(meta["dist_m"], meta["cam_z"] - AIM_Z))
+    box = walker_box(tuple(meta["size"]), meta["fov"], meta["dist_m"], meta["cam_z"])
+    imgs = {}
+    for rec in meta["walkers"]:
+        if "error" in rec:
+            continue
+        got = {}
+        for v in ("front", "back"):
+            rgb = load(f"{rec['id']}_{v}.jpg")
+            tags = load(f"{rec['id']}_{v}_sem.png")      # None: a run without them (the head test on the change)
+            empty = load(f"{rec['id']}_{v}_empty.jpg")
+            if empty is None:                            # a run before the empty frame per walker
+                empty = load(f"empty_{v}.png") if (out / f"empty_{v}.png").exists() else load(f"empty_{v}.jpg")
+            rec[v] = measure(tags, rgb, empty, mpp, rec.get("bbox_h_m"), load(f"{rec['id']}_{v}_empty_sem.png"), box)
+            got[v] = rgb
+        imgs[rec["id"]] = (got["front"], got["back"])
+    rc = finish(meta, imgs, ref_ids, out)
+    (out / "lineup.json").write_text(json.dumps(meta, indent=1, default=str))
+    return rc
+
+
 def flags_of(m, ref_head_dark=None):
     """The reasons a view's metrics are flagged (empty: looks fine to the test)."""
     out = []
     if not m:
         return ["walker not in the picture"]
+    if m.get("tagged_share") is not None and m["tagged_share"] < 0.5:
+        out.append(f"semantic tag {m.get('walker_tag')}, not pedestrian ({PEDESTRIAN}): "
+                   f"{m['tagged_share']:.0%} of its pixels")
     if m.get("head_width_m", 0) > LIMITS["head_width_m"]:
         out.append(f"head {m['head_width_m']:.2f} m wide")
     if m.get("height_ratio", 0) > LIMITS["height_ratio"]:
@@ -231,7 +360,10 @@ def main(argv=None):
     ap.add_argument("--sun-az", type=float, default=None, help="default: the level's")
     ap.add_argument("--settle", type=int, default=50, help="ticks (0.05 s) after each spawn")
     ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--rescore", action="store_true", help="no server: the head test again from OUT's saved frames")
     a = ap.parse_args(argv)
+    if a.rescore:
+        return rescore(a.out, a.ref.split(","))
     import numpy as np
     import carla
     out = Path(a.out)
@@ -249,6 +381,7 @@ def main(argv=None):
     world.apply_settings(s)
     wt = world.get_weather()
     wt.cloudiness, wt.precipitation, wt.precipitation_deposits, wt.wetness, wt.fog_density = 20.0, 0.0, 0.0, 0.0, 0.0
+    wt.wind_intensity = 0.0
     wt.sun_altitude_angle = a.sun_alt
     if a.sun_az is not None:
         wt.sun_azimuth_angle = a.sun_az
@@ -305,15 +438,16 @@ def main(argv=None):
             res = {}
             for k, im in ims.items():
                 arr = np.frombuffer(im.raw_data, dtype=np.uint8).reshape(im.height, im.width, 4)
-                res[k] = arr[:, :, 2] == PEDESTRIAN if k.endswith("_sem") else arr[:, :, 2::-1].copy()
+                res[k] = arr[:, :, 2].copy() if k.endswith("_sem") else arr[:, :, 2::-1].copy()
             return res
 
         empty = arrays(tick(80))
         from PIL import Image
         for v in ("front", "back"):
-            Image.fromarray(empty[f"{v}_rgb"]).save(str(out / f"empty_{v}.jpg"), quality=92)
+            Image.fromarray(empty[f"{v}_rgb"]).save(str(out / f"empty_{v}.png"))
         mpp = m_per_px(SIZE[0], FOV, math.hypot(DIST_M, CAM_Z - AIM_Z))
-        rows, ref_dark = [], {}
+        box = walker_box()
+        imgs = {}
         for wid in a.ids:
             bid = wid if wid.startswith("walker.") else f"walker.pedestrian.{wid}"
             short = bid.rsplit(".", 1)[-1]
@@ -330,6 +464,7 @@ def main(argv=None):
                     rec[k] = bp.get_attribute(k).as_str()
             if bp.has_attribute("is_invincible"):
                 bp.set_attribute("is_invincible", "false")
+            pre = arrays(tick(20))                                       # the empty spot just before
             tf = carla.Transform(carla.Location(x=ground.x, y=ground.y, z=ground.z + 1.0),
                                  carla.Rotation(yaw=bearing))       # facing the front camera
             w = world.try_spawn_actor(bp, tf)
@@ -348,30 +483,16 @@ def main(argv=None):
             finally:
                 w.destroy()
             for v in ("front", "back"):
-                m = head_metrics(got[f"{v}_sem"], got[f"{v}_rgb"], empty[f"{v}_rgb"], mpp, rec["bbox_h_m"])
-                if m:
-                    m["mpp"] = mpp
-                rec[v] = m
                 Image.fromarray(got[f"{v}_rgb"]).save(str(out / f"{short}_{v}.jpg"), quality=92)
-            rec["_imgs"] = (got["front_rgb"], got["back_rgb"])
+                Image.fromarray(got[f"{v}_sem"]).save(str(out / f"{short}_{v}_sem.png"))
+                Image.fromarray(pre[f"{v}_rgb"]).save(str(out / f"{short}_{v}_empty.jpg"), quality=95)
+                Image.fromarray(pre[f"{v}_sem"]).save(str(out / f"{short}_{v}_empty_sem.png"))
+                rec[v] = measure(got[f"{v}_sem"], got[f"{v}_rgb"], pre[f"{v}_rgb"], mpp, rec["bbox_h_m"],
+                                 pre[f"{v}_sem"], box)
+            imgs[short] = (got["front_rgb"], got["back_rgb"])
             meta["walkers"].append(rec)
-            if short in a.ref.split(","):
-                ref_dark[short] = max(rec["front"].get("head_dark", 0), rec["back"].get("head_dark", 0))
             tick(5)
-        ref = max(ref_dark.values()) if ref_dark else None
-        meta["ref_head_dark"] = ref
-        for rec in meta["walkers"]:
-            if "_imgs" not in rec:
-                continue
-            fr, bk = rec.pop("_imgs")
-            rec["flags"] = {v: flags_of(rec[v], ref) for v in ("front", "back")}
-            note = "; ".join(f"{v}: {', '.join(f)}" for v, f in rec["flags"].items() if f)
-            if note:
-                rc = max(rc, 3)
-            label = f"{rec['id']} {rec.get('gender', '')} {rec.get('age', '')}"
-            rows.append((label, fr, bk, rec["front"], rec["back"], note))
-            print(json.dumps({k: v for k, v in rec.items()}), flush=True)
-        sheet(rows, out / "lineup_sheet.jpg")
+        rc = max(rc, finish(meta, imgs, a.ref.split(","), out))
     finally:
         for c in actors:
             try:

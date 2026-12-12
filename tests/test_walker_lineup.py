@@ -71,3 +71,28 @@ def test_sheet_writes_one_row_per_walker(tmp_path):
     from PIL import Image
     im = Image.open(p)
     assert im.height == 2 * (120 + 34) and im.width > 4 * 30
+
+
+def test_an_untagged_walker_is_found_by_the_change_and_flagged():
+    """A walker whose meshes carry no pedestrian tag (no physics asset: CARLA tags skeletal meshes by its folder) is
+    found by what changed against the empty spot, sky and the outside of its box left out, and flagged."""
+    mask, rgb, empty = _view()
+    tags = np.full(mask.shape, 8, np.uint8)            # sidewalk
+    tags[:60] = wl.SKY
+    empty_tags = tags.copy()
+    tags[mask] = 0                                      # the walker: unlabelled
+    rgb[:60] = 250                                      # a cloud moved: sky, not the walker
+    rgb[400:, :10] = 0                                  # something changed outside the walker's box
+    m = wl.measure(tags, rgb, empty, MPP, 1.8, empty_tags, box=(30, 70, 270, 480))
+    assert m["mask"] == "diff" and m["walker_tag"] == 0 and m["tagged_share"] == 0
+    assert m["top_px"] == 100 and 0.2 < m["head_width_m"] < 0.25 and "height_ratio" not in m
+    assert any("not pedestrian" in x for x in wl.flags_of(m))
+    tags[mask] = wl.PEDESTRIAN                          # tagged: the semantic mask, nothing flagged
+    m = wl.measure(tags, rgb, empty, MPP, 1.8, empty_tags, box=(30, 70, 270, 480))
+    assert m["mask"] == "semantic" and m["tagged_share"] == 1.0 and wl.flags_of(m) == []
+
+
+def test_the_walker_box_holds_a_walker_in_front_of_the_camera():
+    c0, r0, c1, r1 = wl.walker_box()
+    w, h = wl.SIZE
+    assert c0 < w / 2 < c1 and 0 <= r0 < h / 3 and h / 2 < r1 <= h
