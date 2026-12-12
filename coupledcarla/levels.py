@@ -18,6 +18,7 @@ the net's heights agree with CARLA's road heights, checked at the start: heights
 MAX_TILT_DEG. Pure functions; the callers pass carla / sumolib objects in.
 """
 import math
+import xml.etree.ElementTree as ET
 
 LEVEL_M = 3.0          # m: a car this far above or below its lane's height is not on that lane (levels are >= 5 m apart)
 MAX_TILT_DEG = 40.0    # deg of pitch or roll: no road is that steep (30 % is 17 deg); a car this tilted has tipped
@@ -133,3 +134,28 @@ def road_height(wp, loc, near=NEAR_M):
         return None
     w = wp.transform.location
     return w.z if math.hypot(w.x - loc.x, w.y - loc.y) <= near else None
+
+
+def lane_heights(xodr):
+    """{(road id, lane section index, lane id): height} of the OpenDRIVE lanes with a <height> record (a twin's
+    sidewalks: 0.15 m over the road, inner and outer, the larger of the two; 0 records left out). CARLA's waypoints
+    carry the road's elevation only, so a SUMO bike on a cycle track drawn over a sidewalk lane (a Dutch red path
+    the OpenDRIVE has as its sidewalk) stood 0.16 m low, its wheels in the paving (twin_eindhoven 2026-12-12:
+    111 of 136 samples of bikes over a sidewalk). Keys follow carla.Waypoint's road_id, section_id, lane_id."""
+    root = ET.fromstring(xodr) if isinstance(xodr, str) else xodr
+    out = {}
+    for road in root.iter("road"):
+        try:
+            rid = int(road.get("id"))
+        except (TypeError, ValueError):
+            continue
+        lanes = road.find("lanes")
+        if lanes is None:
+            continue
+        for si, sec in enumerate(lanes.findall("laneSection")):
+            for side in ("left", "right"):
+                for ln in sec.findall(f"{side}/lane"):
+                    hs = [max(float(h.get("inner") or 0), float(h.get("outer") or 0)) for h in ln.findall("height")]
+                    if hs and max(hs) > 0:
+                        out[(rid, si, int(ln.get("id")))] = max(hs)
+    return out

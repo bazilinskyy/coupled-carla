@@ -218,8 +218,29 @@ class CarlaSimulation(object):
         except RuntimeError:
             wp = None
         z = levels.road_height(wp, loc)
+        if z is not None:
+            z += self.lane_lift(loc)
         self._road_z[vehicle_id] = (frame, z)
         return z
+
+    def lane_lift(self, loc):
+        """coupled-carla (cycle77): the <height> of the OpenDRIVE lane under loc when it is not a driving lane (a
+        sidewalk the cycle track runs over: 0.15 m on the twins; levels.lane_heights), else 0."""
+        from coupledcarla import levels  # pylint: disable=import-outside-toplevel
+        if getattr(self, '_lane_heights', None) is None:
+            try:
+                self._lane_heights = levels.lane_heights(self._cmap.to_opendrive())
+            except Exception:  # pylint: disable=broad-except
+                self._lane_heights = {}
+        if not self._lane_heights:
+            return 0.0
+        try:
+            wp = self._cmap.get_waypoint(loc, project_to_road=False, lane_type=carla.LaneType.Any)
+        except RuntimeError:
+            return 0.0
+        if wp is None or wp.lane_type == carla.LaneType.Driving:
+            return 0.0
+        return self._lane_heights.get((wp.road_id, wp.section_id, wp.lane_id), 0.0)
 
     def follow_vehicle(self, vehicle_id, transform, speed, yaw_rate, length, lights=None):
         """
