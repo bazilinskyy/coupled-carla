@@ -1003,8 +1003,12 @@ offset decides. Wear, puddles and leaves that float are put down too (Eindhoven 
 0.3-0.8 m over the ground), and a tree under an arcade or an overhang is left out (TU/e 23, Eindhoven 50). The red
 asphalt strips on Dutch cycle paths come from the OpenDRIVE's lane heights, and a twin's baked road lies elsewhere:
 they go onto the level's road, 1 cm over it (TU/e 413 of 608 strips and Eindhoven 823 of 1,427 were more than
-0.1 m above or in the road; after: none). Flat things and strips go on the top of what is under them, not on the
-ground plane hidden under a road. `python tools/scenery_check.py <experiment>` checks scenery
+0.1 m above or in the road; after: none). Flat things, strips and every other object go on the top of what is under
+them, not on the ground plane hidden 0.4-0.6 m under a road or a paved area: the nearest ground hit had often been
+that plane, so parked bikes beside the TU/e Atlas stood sunk to their saddles in the paving (Pavlo's review of
+twin_tue_campus, 2026-12-12). `--check` counts the objects standing below the visible top of their ground and changes
+nothing; on the bake46 exports EhvCentre 2,215 (676 parked bikes, 1,144 trees, 214 lamps), TUeCampus 2,046 (788 bikes),
+Salamanca 131 and Shibuya 258, median 0.5 m down; after a snap with this rule none. `python tools/scenery_check.py <experiment>` checks scenery
 heights on a headless (`-nullrhi`) server: meshes the server refuses, and how far each mesh stands from the ground.
 Measured headless on lin5080: every mesh within 1 cm of its planned place; RTF 0.69 with and 1.10 without
 scenery on `eindhoven_centre` (no real-time sleep), 0.49 / 0.69 on the twin. Still visible in the numbers:
@@ -1924,6 +1928,17 @@ walkers lying flat on the road and twelve inside a car. Causes, each generic, an
   with or without a server): a side with 30 % of its samples on a lane is not walkable (nobody starts, waits or
   crosses to there: crowd, crowd window, living city, crossing crowds), kerb ends inside a junction are trimmed, and a
   kerb sample in or against a building (`twin_buildings.json` / `buildings.json`) moves towards the road.
+- *Walkers on the cycle path.* Dutch streets have a separate cycle path between the carriageway and the footway, and
+  the kerb line 1.5 m beyond the outer lane lay on it: walkers walked and waited on the red asphalt as on a shared
+  path (Pavlo's review of twin_eindhoven, 2026-12-12). `clean_kerbs` now also moves every kerb sample on a cycle path
+  away from its road, off it (0.4 m clear) and onto the footway where the register has one, never into a building,
+  the water or a lane (at most 6 m; a side mostly left on the path is not walkable). The cycle surfaces
+  (`coupledcarla/cyclepaths.py`) are the map's lanes for bikes only (map.net.xml: OpenDRIVE biking lanes and OSM's
+  cycle tracks) and, in the Netherlands, the BGT's fietspad surfaces (`real/bgt.json`, its voetpad surfaces as the
+  footway); the crowd, the crowd window, still people and the scramble crowd use them. Walkers still cross a cycle
+  path where they cross the street. Kerb samples on a cycle path (`tools/cycle_audit.py maps/<name>`): EhvCentre
+  1,171 of 25,327 (4.6 %) -> 0 (1,522 moved, 204 left out), TUeCampus 260 of 16,377 (1.6 %) -> 0. Off with
+  `traffic.walkers.off_cycle_paths: false`.
 - *Waiting spots in walls and on each other.* The rows behind the kerb ran into the facades of narrow pavements
   (four identical men pressed against a Shibuya wall) and a corner's two arms put spots on top of each other. Spots
   now only where there is pavement (not on a lane, not within 0.4 m of a building), kerb-side rows first, 0.85 m
@@ -3526,6 +3541,17 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   `net_source.json`). The Dutch BGT's cycle paths are surfaces (red asphalt in the scenery), not centre lines, so
   they are not added; OSM maps the Dutch separate cycle paths as their own ways. The bike window and the cycling
   demand (cycling.py's cycle infrastructure) use them like any lane for bikes only.
+- **Bikes keep to their bike lanes** (`cycletracks.keep_bikes_on_bike_lanes`, every SUMO net build). A twin's
+  OpenDRIVE junctions connect its driving lanes only, so its biking lanes had no way in or out, and the car lanes
+  beside them let bikes in too: SUMO's cyclists rode the carriageway next to the red lane (twin_eindhoven, Parklaan,
+  2026-12-12). The build now connects each bike lane to every edge its car lanes take bikes to (onto that edge's bike
+  lane, else its rightmost lane for bikes) and from every edge that sends bikes onto them, then closes an edge's car
+  lanes to bikes where its bike lane goes on to every such edge and every edge feeding bikes onto the car lanes also
+  feeds the bike lane; a bike lane that stops keeps its car lanes open. Each step is kept only when the largest
+  connected part of the bike graph stays as large. EhvCentre: 76 connections, 29 car lanes on 24 of 645 edges with a
+  bike lane closed to bikes, bike routes 568 -> 568 edges. Biking lanes that stopped at a split of the OSM way (the
+  Parklaan's ran into the pavement) now run on to the next junction in the twin export (carla-digitaltwins
+  `lanegraph._continue_bike_lanes`; EhvCentre 13 -> 6 dead ends, TUeCampus 3 -> 0).
 - **Speed limits and driving style** (`coupledcarla/urbanspeeds.py`, `coupledcarla/speeds.py`). Where OSM gives a
   road no `maxspeed`, netconvert would use its rural defaults (100 km/h on trunk, primary and secondary roads, 80 on
   tertiary: 61 edges of Midtown Manhattan, 218 around Taipei Main Station, 189 in Cairo). The map build gives these
