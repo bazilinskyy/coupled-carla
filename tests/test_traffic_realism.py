@@ -890,3 +890,36 @@ def test_a_lane_that_runs_on_past_the_next_lanes_start_is_trimmed_back(tmp_path)
     assert all(b >= a - 1e-6 for a, b in zip(xs, xs[1:]))               # forward all the way
     assert netsmooth.overshoot_cut([(0.0, 0.0), (10.0, 0.0)], [(12.0, 0.0), (20.0, 0.0)]) is None   # a gap ahead
     assert netsmooth.overshoot_cut([(0.0, 0.0), (10.0, 0.0)], [(9.0, 5.0), (9.0, 20.0)]) is None    # beside, turning
+
+
+def test_a_lane_running_on_over_another_road_is_cut_back_to_its_edge_end(tmp_path):
+    # 2026-12-12, eindhoven_rush_hour (CARLA 1.0): Eindhoven centre's -5933 ended at junction 168 (Kennedyplein) but its
+    # lanes ran on 41.8 m over the start of -5662; SUMO's ego, waiting at the light at the end of -5933_3, stood on the
+    # cars queued on -5662 (another road to SUMO), and in CARLA the autopilot car drove into them
+    import xml.etree.ElementTree as ET
+    fmt = netsmooth._fmt_shape
+    a = [(-50.0, 0.0), (0.0, 0.0), (40.0, 0.0)]          # edge -3 ends at x = 0, its lane runs on to 40
+    b = [(25.0, -8.0), (30.0, 0.0), (35.0, 10.0)]        # -7 leaves the junction across that run-on piece
+    c = [(-50.0, 30.0), (-10.0, 30.0)]                   # -9's lane runs on past its end over nothing: kept
+    via = [(40.0, 0.0), (30.0, -4.0), (25.0, -8.0)]      # the junction lane turned back in a hairpin
+    net = tmp_path / "map.net.xml"
+    net.write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
+<net version="1.20"><location netOffset="0.00,0.00"/>
+<edge id=":j_0" function="internal"><lane id=":j_0_0" index="0" speed="13.9" length="20" shape="{fmt(via)}"/></edge>
+<edge id="-3" from="n0" to="j" shape="-50.00,0.00 0.00,0.00"><lane id="-3_0" index="0" speed="13.9" length="90" shape="{fmt(a)}"/></edge>
+<edge id="-7" from="j" to="n1"><lane id="-7_0" index="0" speed="13.9" length="20" shape="{fmt(b)}"/></edge>
+<edge id="-9" from="n2" to="j" shape="-50.00,30.00 -20.00,30.00"><lane id="-9_0" index="0" speed="13.9" length="40" shape="{fmt(c)}"/></edge>
+<junction id="j" type="priority" x="10" y="0" shape="0,-10 40,-10 40,10 0,10"/>
+<connection from="-3" to="-7" fromLane="0" toLane="0" via=":j_0_0"/>
+<connection from=":j_0" to="-7" fromLane="0" toLane="0"/>
+</net>
+""")
+    netsmooth.redraw_junction_lanes(net, log=lambda *a: None)
+    lanes = {e.get("id"): e for e in ET.parse(net).getroot().iter("lane")}
+    cut = netsmooth._parse_shape(lanes["-3_0"].get("shape"))
+    assert cut[-1] == pytest.approx((0.0, 0.0)) and float(lanes["-3_0"].get("length")) == pytest.approx(50.0, abs=0.01)
+    assert netsmooth._parse_shape(lanes["-9_0"].get("shape"))[-1] == pytest.approx((-10.0, 30.0))   # over nothing
+    pts = netsmooth._parse_shape(lanes[":j_0_0"].get("shape"))
+    assert pts[0] == pytest.approx((0.0, 0.0)) and pts[-1] == pytest.approx((25.0, -8.0))
+    xs = [p[0] for p in pts]
+    assert all(q >= p - 1e-6 for p, q in zip(xs, xs[1:]))                 # forward, no hairpin

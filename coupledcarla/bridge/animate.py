@@ -30,6 +30,7 @@ STILL_TICKS = 25             # ... for this many ticks stands placed, with physi
 FIRST_LIFT_M = 0.15           # a vehicle getting physics where CARLA has not shown it on its pose: set this high ...
 SETTLE_LIFT_M = 0.02          # ... one placed on its pose until now (on the road already): this high (no visible drop)
 SHOWN_TICKS = 3               # placed within this many ticks: on its pose
+HANDOVER_SHOWN_M = 1.2        # ... and shown at most this far off its target: physics starts from the pose shown
 FLIP_DEG = 60.0               # a SUMO heading that jumps more than this in one tick is a flip, not a turn
 
 
@@ -815,6 +816,24 @@ GLIDE_DEG = 4.0     # ... and turns at most this much per tick
 GLIDE_DZ_FAR_M = 0.3   # (more than this off in height: step_m a tick, as before)
 GLIDE_DZ_M = 0.01   # ... and rises or sinks at most this much per tick (0.5 m/s): a car that settled on its wheels with
 #                     physics stood 5-7 cm off SUMO's height and dropped onto it in one tick, in view (twin_tue_campus)
+
+
+PLACED_GRADE = 0.15  # a placed vehicle's height follows its target at most GLIDE_DZ_M + this x its ground move a tick
+#                     (placed_z): SUMO's net heights step at junctions (Eindhoven centre :351_2_0 0.47 m above the lane
+#                     before it), and a placed car switching to CARLA's road height stepped 6 cm, in view (2026-12-12)
+
+
+def placed_z(prev, target, step_dz=GLIDE_DZ_M, grade=PLACED_GRADE, far=GLIDE_DZ_FAR_M):
+    """The height to show a placed vehicle at this tick: target (x, y, z) reached from the last shown prev (x, y, z)
+    rising or sinking at most step_dz + grade x the ground distance moved; a jump of more than `far` (another level,
+    a new spawn spot) is taken at once. prev None: the target's."""
+    if prev is None:
+        return target[2]
+    dz = target[2] - prev[2]
+    if abs(dz) > far:
+        return target[2]
+    lim = step_dz + grade * math.hypot(target[0] - prev[0], target[1] - prev[1])
+    return prev[2] + max(-lim, min(lim, dz))
 
 
 def glide(shown, target, step_m=GLIDE_M, step_deg=GLIDE_DEG, step_dz=GLIDE_DZ_M):

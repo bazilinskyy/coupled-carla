@@ -3437,7 +3437,10 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   A vehicle that gets physics where CARLA already showed it on its SUMO pose (placed until then, as every vehicle
   farther out is) is set 2 cm above it, no longer 0.15 m: the 0.15 m drop onto the wheels made every bus and car
   bounce as the driver came within 60 m (eindhoven_rush_hour: five standing buses in a row, 2026-12-12), and a vehicle
-  placed back onto its pose glides there by at most 1 cm of height per tick. The clip QA reports such drops as `jump`
+  placed back onto its pose glides there by at most 1 cm of height per tick. Placed vehicles stand on CARLA's road
+  as followed ones do (no longer at SUMO's net height, which steps at junctions: a car hopped 6 cm when the driver
+  came near), their height changes by at most 1 cm per tick plus a 15 % grade of their move, and physics starts from
+  the pose shown, not the target (a bus moved 0.11 m and rose 0.10 m in a tick). The clip QA reports such drops as `jump`
   (a vehicle rising or sinking over 6 cm in one tick beyond what a 15 % grade explains).
 - **Pedestrians**: SUMO vehicles brake for every walker in or entering their path, using SUMO's own speeds (CARLA
   reads 0 m/s for a vehicle placed with physics off), comfortably when possible and as an emergency stop otherwise
@@ -3917,7 +3920,10 @@ netconvert had cut a road back, the OpenDRIVE junction lanes ended up to 121 m s
 gap: on CARLA's lane of the cut-back road), rounds lane corners (≤ 0.5 m), drops sharp lane shifts that have a
 straighter alternative, and slows turns and bends to about 3 m/s²; a lane that netconvert ran on past the start of
 the lane after its junction is trimmed back to 1 m before it (Hoek van Holland's edge -1323 ended 1.15 m beyond the
-0.2 m edge -1350, and SUMO swung a scooter 180° and back there in 0.6 s); `python -m coupledcarla.mapbuild <experiment>
+0.2 m edge -1350, and SUMO swung a scooter 180° and back there in 0.6 s), and a lane that runs on past its own
+edge's end over another road's lane is cut back to that end, with its junction lanes redrawn from there (Eindhoven
+centre's -5933 ran on 41.8 m through Kennedyplein over the start of -5662: SUMO's ego, waiting at the light at its
+end, stood on the cars queued there, and in CARLA the autopilot car drove into them); `python -m coupledcarla.mapbuild <experiment>
 --sumo-net` rebuilds a net. `simulation.smooth_paths` drives cars and bikes in CARLA along a smoothed copy of their
 SUMO path (a bicycle model aiming 0.6 s ahead on the lanes they will take); the participant on the SUMO driver gets
 gentler limits (in the Eindhoven rush hour clip its peak lateral acceleration fell from 22.2 to 1.4 m/s²). Buses keep
