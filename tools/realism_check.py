@@ -485,6 +485,8 @@ def cmd_render(args):
         print(f"{len(sizes)} camera sizes; setup {time.time() - t0:.0f} s; about "
               f"{len(todo) * args.settle * 0.035 / 60:.0f} min to render", flush=True)
         weather_key = None
+        weather_set = {k_.strip(): float(v_) for k_, v_ in (kv.split("=", 1) for kv in
+                       getattr(args, "weather_set", "").split(",") if "=" in kv)}
         spectator = world.get_spectator()
         t_render = time.time()
         again = set()       # views whose frame did not come: tried once more at the end of the run (todo grows)
@@ -495,14 +497,23 @@ def cmd_render(args):
                 break
             if seasons:
                 scenery_for(seasons[v["id"]])
-            hour = v["local_time"][:13]
+            # the sun of the photo's own instant (its utc), not of local_time: outside the Netherlands a view's
+            # local_time is solar time, which set_weather read as clock time (Salamanca's sun 1.4-2.4 h off, up to
+            # 27 degrees, in every round before 77); to the minute, as the sun moves ~0.2 degrees a minute
+            utc = (v.get("utc") or "") if getattr(args, "sun_from", "utc") == "utc" else ""
+            hour = utc[:16] or v["local_time"][:16]
             if hour and hour != weather_key and args.weather != "fixed":
                 from coupledcarla.run import set_weather
-                sc = dict(cfg["simulation"], weather=args.weather, time=v["local_time"])
+                sc = dict(cfg["simulation"], weather=args.weather, time=v["local_time"], utc=utc or None)
                 if args.cloud_scale is not None:
                     sc["cloud_scale"] = args.cloud_scale
                 set_weather(world, sc, (v["lat"], v["lon"]), mdir / "real", log=lambda m: None)
                 weather_key = hour
+                if weather_set:
+                    wt = world.get_weather()
+                    for k_, v_ in weather_set.items():
+                        setattr(wt, k_, v_)
+                    world.set_weather(wt)
             if not parked_done and not args.no_parked:
                 parked_done = True
                 try:
@@ -611,6 +622,8 @@ def cmd_render(args):
                          "wide_w": w_, "wide_h": h_, "wide_hfov": round(f_, 2), "frame": frame,
                          "sun_alt": round(world.get_weather().sun_altitude_angle, 1),
                          "cloudiness": round(world.get_weather().cloudiness, 1), "ev": "" if ev is None else ev,
+                         "sun_az": round(world.get_weather().sun_azimuth_angle, 1),
+                         "fog_density": round(world.get_weather().fog_density, 1),
                          "overhead_m": "" if over is None else over,
                          "moving_cars": traffic.n if traffic is not None else 0, "walkers": n_walk, "cyclists": n_bike,
                          "walkers_expected": round(people.last.get("expected_walkers", 0.0), 2) if people else "",
@@ -1549,6 +1562,11 @@ def main():
                    help="ticks at most for the level's ground under a view to stream in before the camera is placed")
     p.add_argument("--profile", default="Dashcam", help="CARLA 1.0 post-process profile")
     p.add_argument("--weather", default="real", help="'real' (Open-Meteo at the photo's hour), a preset or 'fixed'")
+    p.add_argument("--sun-from", default="utc", choices=["utc", "local"],
+                   help="the sun of the photo's utc (default) or of its local_time column (rounds before 77: solar "
+                        "time outside the Netherlands, read as clock time)")
+    p.add_argument("--weather-set", default="",
+                   help="weather fields set after the real weather, e.g. fog_density=0,mie_scattering_scale=0 (tests)")
     p.add_argument("--budget-min", type=float, default=10.0, help="stop rendering after this many minutes")
     p.add_argument("--timeout", type=float, default=RENDER_TIMEOUT,
                    help="seconds a call to the server may take before the run ends (a stalled server goes on by "
