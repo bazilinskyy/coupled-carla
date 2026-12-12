@@ -52,3 +52,19 @@ def test_banned_roads_match_the_car_lanes_along_them_only():
     edges = {"e": {"lanes": [lane, bus], "length": 100}, "f": {"lanes": [cross], "length": 100}}
     patch = S.plan_from_lines(edges, [[(-10, 2), (120, 2)]])
     assert patch == {"e": [(0, ("disallow", "bicycle"))]}      # the crossing road and the bus lane untouched
+
+
+def test_a_bike_lane_that_ends_while_its_car_lanes_go_on_is_led_on(tmp_path):
+    # E: a bike lane (0) beside two car lanes; only the car lanes connect on into T (an OpenDRIVE junction)
+    net = _net(tmp_path, [("E", "n1", "n2", ["bicycle", "", ""]), ("T", "n2", "n3", ["", ""])],
+               [("E", 1, "T", 0), ("E", 2, "T", 1)])
+    assert S.junction_connections(net) == [("E", 0, "T", 0)]
+
+
+def test_a_banned_edge_keeps_its_car_lanes_open_while_its_bike_lane_leads_nowhere(tmp_path):
+    # ring n1 -> n2 -> n3 -> n1; X has a bike lane (0) that connects to nothing, bikes go on from its car lane only
+    edges = [("X", "n1", "n2", ["bicycle", ""]), ("Y", "n2", "n3", [""]), ("R", "n3", "n1", [""])]
+    conns = [("X", 1, "Y", 0), ("Y", 0, "R", 0), ("R", 0, "X", 0), ("R", 0, "X", 1)]
+    lanes, cn, _ = S.read_lanes(_net(tmp_path, edges, conns))
+    done, kept = S.keep_routes({"X": [(1, ("disallow", "bicycle"))]}, lanes, cn)
+    assert done == {} and kept == ["X"]

@@ -32,7 +32,7 @@ import math
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-VERSION = 2
+VERSION = 3
 SAMPLE_M = 5.0        # along each car edge
 MATCH_M = 7.0         # a lane's sample is on the way when the way's centre line is this near (half a wide road)
 MATCH_DEG = 30.0      # ... and runs this close to the lane's direction (either way)
@@ -253,14 +253,29 @@ def bike_graph(net_path):
     return graph_of(lanes, conns)
 
 
+def _turn(lanes, f, t):
+    """The turn in degrees from edge f's end into edge t's start (0 straight on, 180 straight back)."""
+    def heading(shape, at_end):
+        pts = [tuple(float(v) for v in q.split(",")[:2]) for q in (shape or "").split()]
+        if len(pts) < 2:
+            return None
+        (x0, y0), (x1, y1) = (pts[-2], pts[-1]) if at_end else (pts[0], pts[1])
+        return math.degrees(math.atan2(y1 - y0, x1 - x0))
+    a = heading(next(iter(lanes[f].values())).get("shape"), True)
+    b = heading(next(iter(lanes[t].values())).get("shape"), False)
+    return 0.0 if a is None or b is None else abs((b - a + 180.0) % 360.0 - 180.0)
+
+
 def junction_connections(net_path):
     """Connections bikes miss at the junctions of a net built from OpenDRIVE: its junctions connect driving lanes
     only, so a separate cycle path (an OpenDRIVE road of biking lanes, or a cycle track added by cycletracks.add)
     ended at a junction without going on, and roads did not lead into the cycle tracks (eindhoven_centre: 621 cycle
     track edges and 157 cycle path roads outside the bike network, so SUMO's cyclists rode the carriageway). At each
-    junction: from every edge bikes may use into every edge bikes may use leaving it (but straight back), when either
-    is a bike-only edge and no lane of the first leads bikes into the second yet; from its bike-only lane, else its
-    rightmost lane for bikes, onto the same of the other. -> [(from, from lane, to, to lane)]."""
+    junction: from every edge bikes may use into every edge bikes may use leaving it (but straight back or a hairpin
+    between a road and a path), when either has a lane for bikes only, from its bike-only lane, else its rightmost
+    lane for bikes, onto the same of the other, unless bikes go that way already (a bike lane of an edge that ended
+    while its car lanes went on: the twins' and the generated maps' biking lanes inside a road, cycle77's
+    cycletracks.bike_lane_connections does the same for those). -> [(from, from lane, to, to lane)]."""
     lanes, conns, ends = read_lanes(net_path)
 
     def bike(e):
@@ -269,6 +284,8 @@ def junction_connections(net_path):
     def only(e):
         return [i for i in bike(e) if not _allows(lanes[e][i], "passenger")]
     have = {(f, t) for f, fl, t, tl in conns if fl in bike(f) and tl in bike(t)}
+    lane_to = {(f, fl, t) for f, fl, t, tl in conns if tl in bike(t)}          # a lane of f leads bikes into t
+    into_lane = {(f, t, tl) for f, fl, t, tl in conns if fl in bike(f)}        # bikes of f reach this lane of t
     into, out_of = {}, {}
     for e, (a, b) in ends.items():
         if bike(e):
@@ -278,9 +295,14 @@ def junction_connections(net_path):
     for node, ins in into.items():
         for f in ins:
             for t in out_of.get(node, ()):
-                if t == f or ends[t][1] == ends[f][0] or (f, t) in have or not (only(f) or only(t)):
+                if t == f or ends[t][1] == ends[f][0] or not (only(f) or only(t)):
                     continue
-                new.append((f, (only(f) or bike(f))[0], t, (only(t) or bike(t))[0]))
+                src, dst = (only(f) or bike(f))[0], (only(t) or bike(t))[0]
+                if (f, t) in have and (f, src, t) in lane_to and (f, t, dst) in into_lane:
+                    continue        # bikes already go from f's bike lane on into t's
+                if (f, t) not in have and not (only(f) and only(t)) and _turn(lanes, f, t) > 150.0:
+                    continue        # no new hairpin turn between a road and a path
+                new.append((f, src, t, dst))
     return sorted(new)
 
 
@@ -326,23 +348,25 @@ def largest_scc(nodes, g):
 
 def keep_routes(patch, lanes, conns, lengths=None):
     """(patch, kept open): the patch's edges closed one at a time, longest first, each only when every bike edge of
-    the lane graph's largest strongly connected part stays in it (but edges left with no lane for bikes, and the
-    patch's own edges: a run of banned edges closes edge by edge): where OSM's cycle path beside a road does not go
+    the lane graph's largest strongly connected part stays in it (but the patch's edges it leaves with no lane for
+    bikes: a run of banned edges closes edge by edge): where OSM's cycle path beside a road does not go
     through in the net (cut off at the map's edge, a gap in OSM, a junction the OpenDRIVE does not join), the road
     stays open to bikes. Banned edges left out of the bike network by the others' closing are closed too."""
     nodes, g = graph_of(lanes, conns)
     before = largest_scc(nodes, g)
     closed, done = set(), []
     lengths = lengths or {}
-    banned = set(patch)
+    # edges the patch shuts to bikes altogether (no bike lane left): a run of them closes edge by edge
+    gone = {e for e, rows in patch.items()
+            if {i for i, ln in lanes.get(e, {}).items() if _allows(ln, "bicycle")} <= {i for i, _ in rows}}
     for eid in sorted(patch, key=lambda e: (-lengths.get(e, 0.0), e)):
         trial = closed | {(eid, i) for i, _ in patch[eid]}
         n2, g2 = graph_of(lanes, conns, trial)
-        if not ((before & n2) - largest_scc(n2, g2) - banned):
+        if not ((before & n2) - largest_scc(n2, g2) - gone):
             closed, done = trial, done + [eid]
     while True:                  # banned edges the closing left unreachable: closed as well
         n2, g2 = graph_of(lanes, conns, closed)
-        off = [e for e in patch if e not in done and e in n2 and e not in largest_scc(n2, g2)]
+        off = [e for e in gone if e not in done and e in n2 and e not in largest_scc(n2, g2)]
         if not off:
             break
         done += off
