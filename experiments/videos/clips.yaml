@@ -502,22 +502,27 @@ clips:
     # JPN Taxi's dark blue) from the station side west under the JR tracks (edge 216 just past tls1447, 99 m before the
     # scramble's stop line on edge 342). Its hold ends so that it reaches the stop line 3 s after its east-west light
     # turns red (sumodriver/egostart.arrival_release; the declared programme, offset 129 s: east-west green 40-84 s,
-    # amber 84-87 s, so released ~77 s, at the line ~90 s), at the head of the queue (the green before cleared it).
+    # amber 84-87 s, so released ~76 s), at the head of the queue (the green before cleared it).
     # It waits through the north-south green (90-123 s), the walk (129-166 s), flashing (166-176 s) and all red
     # (176-180 s) and drives on at its green (180 s). The cuts: the drive up under the tracks and the stop (the
     # no-render check: a lane change behind a bike on edge 216 made it ~8 s later than planned, at the line at 98.5 s);
     # the box empty and the wave in every direction from 129 s (both diagonals); the last stragglers in the all red and
-    # the taxi pulling away on its green.
+    # the taxi pulling away on its green. after_s 1: the drive takes longer than the free-road plan (12 s for 99 m;
+    # 17-20 s in the trials), so it still gets there in the red, and before cars that would queue ahead of it.
     patch:
       participants:
         driver:
           vehicle: vehicle.ford.crown
           color: "32,42,72"
           spawn: {lat: 35.659482, lon: 139.702220, heading: 266}
-          route: [[35.659438, 139.700986], [35.659416, 139.700860], [35.659501, 139.700084]]
+          # across the box in the left lane (342_1 -> 3_1) and left at the next light (edge 67): the right lane's
+          # exit stood blocked by a cyclist waiting to turn right at tls1479 in two of four no-render trials, and
+          # the box guard then held the taxi through its green
+          route: [[35.659438, 139.700986], [35.659416, 139.700860], [35.659505, 139.700050],
+                  [35.659245, 139.699761], [35.659021, 139.699412]]
     hold:
-      driver: {arrive: red, after_s: 3, not_before_s: 60}
-    segments: [[90, 99.5], [128, 140], [176, 184]]
+      driver: {arrive: red, after_s: 1, not_before_s: 60}
+    segments: [[88, 98], [128, 140], [176, 184]]
     qa: {max_still_share: 0.85}
     camera: {kind: follow, target: driver, offset: [-8.5, 0, 3.4], look_ahead_m: 12, look_up_m: 1.5, smooth_s: 0.8}
     carla: '1.0'
