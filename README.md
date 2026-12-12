@@ -2279,19 +2279,22 @@ fitted to, the colour loss falls 15-20 % (Eindhoven, Salamanca) and 64 % (Shibuy
 fit (its own ended on the fit's bounds). They are confirmed or replaced by `tools/colour_sweep.sh` (renders of the
 frozen views with each profile, scored and compared with a baseline round on the same views and alignment).
 
-**Photo tone for the realism renders (round 77).** `tools/realism_check.py render` uses `--profile DashcamPhoto`
-by default (rounds up to 76: `Dashcam`). On round 76b's 220 street views the Dashcam renders were flat against the
-photos at every place: luminance spread 37 against 60, 5th percentile 61 against 26, 95th 189 against 227, the sky
-165 against 229, and bluer (blue/green +0.10). The causes are in the profile: local exposure (highlight contrast 0.5)
-holds the sky and bright facades down, colour contrast 0.9 with film toe 0.4 and bloom 1.2 lift the blacks, and its
-6000 K white balance turns daylight blue. `DashcamPhoto` keeps Dashcam's lens (fringe, grain, vignette) and turns
-local exposure off, sets colour contrast 1.15, toe 0.55, bloom 0.3, saturation 1.0, 6500 K, exposure bias -0.5 and
-auto exposure at 10 EV/s (Dashcam's 2 EV/s had not settled after a view's 30 ticks, so the same view came out up to
-a stop apart between rounds). `CoupledPhoto` is the same tone on `CoupledClean` (no lens effects), and film
-cameras get it when `simulation.camera_profile` is `DashcamPhoto`. Install both with `tools/install_profiles.py`.
-The renders also take the sun of the photo's own instant (Mapillary and Panoramax carry it; KartaView and Commons
-only a local clock, now read in the place's time zone): until round 77 a time outside the Netherlands went through
-solar time, which put the sun of Salamanca's KartaView photos 2.4 h off.
+**Photo tone for the realism renders (round 77).** `tools/realism_check.py render` uses `--profile DashcamPhoto` by
+default (rounds up to 76: `Dashcam`). On round 76b's 220 street views the Dashcam renders were flat against the photos
+at every place: luminance spread 37 against 60, 5th percentile 61 against 26, 95th 189 against 227, the sky 165 against
+229 and three times as saturated, bluer overall (blue/green +0.10). The causes are in the profile: local exposure
+(highlight contrast 0.5) holds the sky and bright facades down, colour contrast 0.9 with film toe 0.4 and bloom 1.2 lift
+the blacks, and its 6000 K white balance turns daylight blue. `DashcamPhoto` keeps Dashcam's lens (fringe, grain,
+vignette) and changes the tone: highlight contrast 0.75 (brighter sky and sunlit facades), shadow contrast 0.7 (a
+phone's local tone mapping; without it the shaded canyons of ShibuyaCrossing went black), colour contrast 1.1, toe 0.5,
+saturation 0.85, bloom 0.3 and 6500 K; its auto exposure adapts at 10 EV/s (Dashcam 2), as each still jumps to a new
+view with 30 ticks to settle. `CoupledPhoto` is the same tone on `CoupledClean` (no lens effects, auto exposure at 2
+EV/s so video does not pump), and film cameras get it when `simulation.camera_profile` is `DashcamPhoto`. Install both
+with `tools/install_profiles.py`. Weather: on CARLA 1.0 the cloudiness now follows the measured sunlight
+([weather](#real-world-scenery-terrain-and-weather)), so an overcast hour gets CARLA's grey overcast deck instead of a
+flat, blue, skylight-lit scene. The renders also take the sun of the photo's own instant (Mapillary and Panoramax carry
+it; KartaView and Commons only a local clock, now read in the place's time zone): until round 77 a time outside the
+Netherlands went through solar time, which put the sun of Salamanca's KartaView photos 2.4 h off.
 
 **Street photos: Mapillary, a score per spot and street objects ([docs/street_photos.md](docs/street_photos.md)).**
 The check takes Mapillary as a fourth source when the `mapillary_token` key is set: its photos, and its map
