@@ -38,6 +38,9 @@ MAX_FEEDS = 8
 CACHE = Path.home() / ".cache" / "coupled-carla" / "gtfs"
 LIVE_MAX_AGE_S = 300    # live positions older than this are dropped
 V_LINE = 6.0            # a city bus's mean speed along its line, stops included (m/s), to spread buses at t = 0
+LEAD_M = 300.0          # a line starting (ending) inside the net: its buses enter (leave) on this much road before
+#                         (after) it, or from (to) the net's edge: a bus starting its line at a terminus in the box popped
+#                         out of nowhere 61 m from the scramble's camera (twin_shibuya_scramble, main51 frame 565)
 
 
 def log(msg, t0=[time.time()]):
@@ -837,8 +840,14 @@ def routes(map_dir, work, end_s, vtype, vtype_xml, when, pc, seed, net, live=Fal
             k += 1
         t = phase
         n = 0
+        own = set(line["edges"])
+        ed = line["edges"]
+        before = lead(net, ed[0], -1, avoid=own, beyond=ed[1] if len(ed) > 1 else None)
+        after = lead(net, ed[-1], 1, avoid=own, beyond=ed[-2] if len(ed) > 1 else None)
+        early = sum(net.getEdge(e).getLength() for e in before) / V_LINE
         while t < end_s:                 # and the next ones entering at the start of the line
-            vehicles.append((t, f"pt{li}_d{n}", line["edges"], line["stops"], 0.0, line))
+            vehicles.append((max(0.0, t - early), f"pt{li}_d{n}", before + line["edges"] + after, line["stops"], 0.0,
+                             line))
             t += h
             n += 1
     placed = 0
@@ -880,6 +889,55 @@ def routes(map_dir, work, end_s, vtype, vtype_xml, when, pc, seed, net, live=Fal
     (work / "pt.rou.xml").write_text("\n".join(rou) + "\n")
     return "pt.rou.xml", "stops.add.xml", {"lines_running": running, "lines": len(data["lines"]),
                                            "buses": len(vehicles), "day": day, "hour": hour, "live": placed}
+
+
+def lead(net, edge_id, way, need=LEAD_M, vclass="bus", avoid=(), beyond=None):
+    """The edges a bus drives before (way -1) or after (way 1) edge_id, straight on where it can, until the net's edge
+    (no road on) or `need` metres: a line whose first (last) edge starts (ends) inside the net, at a terminus in the
+    box, would have its buses appear (vanish) there out of nowhere. Each edge taken has a lane connected to a lane
+    that leads on along the route (beyond: the line's second (second last) edge), so no bus has to change lanes where
+    it cannot. Edges in `avoid` (the line's own: a stop there would be served on the way in) are not used. Empty where
+    the line already starts (ends) at the net's edge or the net cannot say (no connections)."""
+    out, acc, seen = [], 0.0, {edge_id, *avoid}
+    try:
+        e = net.getEdge(edge_id)
+        lanes = None            # lanes of e a bus can use to go on along the route (None: any)
+        if beyond:
+            nb = net.getEdge(beyond)
+            cs = e.getConnections(nb) if way < 0 else nb.getConnections(e)
+            lanes = {(c.getFromLane() if way < 0 else c.getToLane()).getIndex() for c in cs} or None
+        while acc < need:
+            nxt = e.getIncoming() if way < 0 else e.getOutgoing()
+            here = e.getShape()[0] if way < 0 else e.getShape()[-1]
+            far = e.getShape()[1] if way < 0 else e.getShape()[-2]
+            h0 = math.atan2(here[1] - far[1], here[0] - far[0])       # heading away from the line
+            best = None
+            for c in nxt:
+                cid = c.getID()
+                if cid in seen or cid.startswith(":") or not c.allows(vclass):
+                    continue
+                if (c.getFromNode() if way < 0 else c.getToNode()) is (e.getToNode() if way < 0 else e.getFromNode()):
+                    continue                     # a U-turn back along the line's own street
+                cs = c.getConnections(e) if way < 0 else e.getConnections(c)
+                ok = {(k.getFromLane() if way < 0 else k.getToLane()).getIndex() for k in cs
+                      if lanes is None or (k.getToLane() if way < 0 else k.getFromLane()).getIndex() in lanes and
+                      (k.getFromLane() if way < 0 else k.getToLane()).allows(vclass)}
+                if not ok:
+                    continue
+                sh = c.getShape()
+                a, b = (sh[-1], sh[-2]) if way < 0 else (sh[0], sh[1])
+                turn = abs((math.atan2(b[1] - a[1], b[0] - a[0]) - h0 + math.pi) % (2 * math.pi) - math.pi)
+                if best is None or turn < best[0]:
+                    best = (turn, c, ok)
+            if best is None:
+                break
+            _, e, lanes = best
+            seen.add(e.getID())
+            out.append(e.getID())
+            acc += e.getLength()
+    except (AttributeError, KeyError, IndexError, TypeError):
+        return []
+    return out[::-1] if way < 0 else out
 
 
 def _stop_pos(data, sid, _cache={}):

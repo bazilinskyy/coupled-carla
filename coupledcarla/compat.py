@@ -77,12 +77,15 @@ def blueprint(lib, wanted, vclass=None, rng=None):
     if wanted in ids:
         return ids[wanted]
     if "*" in wanted:
-        found = list(lib.filter(wanted))
+        found = _not_held(list(lib.filter(wanted)))
         if found:
             return (rng or random).choice(found)
-    pick = next((ids[c] for c in ALIASES.get(wanted, []) if c in ids), None)
+    pick = next((ids[c] for c in ALIASES.get(wanted, []) if c in ids and _not_held([ids[c]]) == [ids[c]]), None)
     if pick is None and wanted.startswith("walker."):
-        walkers = sorted((bp for bp in lib.filter("walker.pedestrian.*")), key=lambda b: b.id)
+        # never a held walker (walkerlooks: data/walker_holds.json) as the stand-in: tue_campus_ehmi's pedestrian
+        # (walker.pedestrian.0001, missing on 1.0) became 0110, whose hair cards swept dark across its own eye
+        # camera (frames 129-135, 2026-12-12)
+        walkers = _not_held(sorted((bp for bp in lib.filter("walker.pedestrian.*")), key=lambda b: b.id))
         if walkers:
             pick = walkers[zlib.crc32(wanted.encode()) % len(walkers)]
     if pick is None and wanted.startswith("vehicle."):
@@ -100,6 +103,16 @@ def blueprint(lib, wanted, vclass=None, rng=None):
         _said.add(wanted)
         logging.getLogger("coupledcarla").warning("blueprint %s is not on this server; using %s", wanted, pick.id)
     return pick
+
+
+def _not_held(bps):
+    """The walker blueprints of bps that walkerlooks does not hold (all of them if every one is; others untouched)."""
+    walkers = [b for b in bps if getattr(b, "id", "").startswith("walker.")]
+    if not walkers:
+        return bps
+    from . import walkerlooks
+    ok = set(id(b) for b in walkerlooks.allowed(walkers))
+    return [b for b in bps if not getattr(b, "id", "").startswith("walker.") or id(b) in ok]
 
 
 def find(world, wanted, vclass=None):

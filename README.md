@@ -1435,7 +1435,12 @@ Buses follow the real lines (`coupledcarla/transit.py`), built with the map:
 In a trial each line runs at its timetable's frequency for the local hour of `simulation.time` (08:00 on a
 weekday when unset), at the OSM `interval` tag where there is no timetable, else every
 `default_headway_min`; a line the timetable does not run at that hour has no buses. Buses are already spread
-along their line at t = 0 and stop `dwell_s` at each stop; SUMO's `sumo_stops.xml` logs every stop. On maps
+along their line at t = 0 and stop `dwell_s` at each stop; SUMO's `sumo_stops.xml` logs every stop. A line
+that starts or ends inside the map (a terminus in the box, such as Shibuya station's bus terminal) gets up to 300 m
+of road before and after it, straight on along lanes that lead on, or to the map's edge: its buses drive in to the
+first stop (leaving earlier by that distance at 6 m/s) and out of sight after the last, instead of appearing and
+vanishing there (a minibus popped up 61 m in front of the scramble's camera; on the twins 48 of 87 Shibuya, 45 of 74
+Eindhoven, 29 of 42 TU/e and 13 of 34 Salamanca lines start inside the map). On maps
 without OSM bus lines the old random bus trips run instead. At 08:00 on a weekday a two-minute Eindhoven trial has
 106 of its 107 line sections running and 33 buses; a one-minute Taipei trial (150 line numbers, no free
 timetable, so every 10 min each) has 186.
@@ -2901,7 +2906,7 @@ participants:
     input: gamepad            # keyboard | gamepad | rc (a transmitter as a joystick) | bot
     airframe: consumer        # consumer | industrial
     mode: position            # position (sticks set the velocity, release holds) | attitude (sticks tilt it)
-    view: fpv                 # fpv (level gimbal camera) | los (from the pilot's eyes) | chase
+    view: fpv                 # fpv (level gimbal camera under the nose, ahead of the front rotors) | los (from the pilot's eyes) | chase
     spawn: {lat: 51.43898, lon: 5.47870, heading: 0}
     geofence: {radius_m: 600, max_altitude_m: 120}
     bot: {path: [[lat, lon, height_m], ...], speed: 7, land: true}   # headless runs fly this
@@ -3634,7 +3639,10 @@ wheelchair attribute values in the docs. So:
 **Held walkers.** `coupledcarla/data/walker_holds.json` lists walkers no trial spawns for now, with or without
 looks (`traffic.walkers.hold: auto`, the default): the twelve imported walkers below, whose first render on the pkg45
 content (2026-11-28) showed dark fuzzy blobs above every head. Set `traffic.walkers.hold: none` on a server whose
-content has the fixed walkers (or list ids to hold instead), and remove the entries once every server in use has it. The blobs were the donor blueprint's own groom (`BP_AfroG01_A_G3`'s
+content has the fixed walkers (or list ids to hold instead), and remove the entries once every server in use has it.
+A participant's walker that the server lacks (0.9.16's `walker.pedestrian.0001` on CARLA 1.0) gets a stand-in that is
+never a held one either (the TU/e eHMI clip's pedestrian had become 0110, whose dark hair cards swept across its own
+eye camera when it started walking; 2026-12-12); a walker named in the experiment is kept. The blobs were the donor blueprint's own groom (`BP_AfroG01_A_G3`'s
 afro puffs, kept by the duplicate in every `BP_CC_*`) plus opaque Rocketbox hair cards: `tools/ue_walker_hair.py`
 (an Unreal commandlet) removes such donor components and gives the cards a masked, two-sided material; the import
 (`ue_walker_export.py` register) now drops donor components itself.
@@ -3796,6 +3804,29 @@ step, and says whether SUMO moved or only the step into CARLA did. It found a ca
 Holland replay turned round by 150-170° in one tick just onto a junction lane: crawling at 0.1 m/s, SUMO's front
 drifted 0.6 m backwards against its heading and the smoothed body took that for its direction of travel; below 0.5
 m/s it no longer does (2026-12-05).
+
+**What the renderer does between frames** (`coupledcarla/clipframes.py`, run by `make_videos.py` on the frames it
+encodes and by `tools/clip_check.py <clip> --frames [--sheets DIR]`; numpy and Pillow, no CARLA): the logs cannot
+show a level of detail or a prop popping in, a texture streaming in sharp, a shadow or lamp flickering, an
+auto-exposure jump or a frame the server delivered twice, so the frames are checked too. Each frame is cut into
+blocks (40 px of a 1280 px frame) and each block is searched for, coarse to fine, in the two frames before and after
+it. A block found in neither frame before but in both after (or the reverse) where the motion around it is smooth
+and the block is otherwise calm is a **pop** (an object or detail appearing or vanishing, a car or walker
+teleporting, which pops out in one place and in at another); a block whose brightness steps away from both
+neighbours the same way while they agree is a one-frame **flicker**, and spikes of alternating sign frame after frame
+in one place a **shimmer**; the whole picture's brightness changing by more than about 3.5 % in one frame while the
+frames around it change slowly is an **exposure** jump; frames equal to the one before in a moving picture are
+**frozen** (blocking as for camera frames that never came: over 1 % of the clip or three in a row; a pop just after
+frozen frames is the freeze's). Uncovering the background behind a moving car, a lamp post or tree trunk passing in
+front of a facade, near branches and periodic facades find a block on one side only too, so blocks on an occlusion
+edge or in places that keep changing are not judged. The limits come from the CARLA 1.0 clips filmed on 2026-12-05
+(all pass) and from pops, flicker, shimmer, exposure steps and frozen frames injected into windows of them (18
+windows, 9 clips): blocking pops score from 50 (an object of 140 px in a 1080p frame is caught 12-15 times in 18,
+one of 80 px is reported 13 times in 18 and blocks 4-5 times), a 10 % darker region for one frame 18/18, shimmer
+14-18/18, exposure steps of 6 % and more 18/18, frozen frames 18/18, and nothing blocks in the clean windows except
+real repeated frames. `qa.json` holds both reports with frame numbers (log problems too), `work/<clip>/frame_qa/` a
+contact sheet per frame problem (frames k-2 .. k+2 with the region outlined, and a zoom of k-1, k, k+1);
+`--no-frame-qa` skips it. Small pops (a walker 0.3 m up at 40 m) stay for the log checks.
 
 The filmed car itself is checked too (2026-11-29: a clip passed QA with its car 29 m under the road for all 20 s): the
 QA fails a clip whose camera's car is underground, never moves, stands still for more than half the window

@@ -4,12 +4,15 @@
     python tools/clip_check.py --all                              # every clip of clips.yaml with a work dir
     python tools/clip_check.py --trial logs/x/2026..._trial0 --start 100 --duration 20 [--camera main]
     python tools/clip_check.py ... --json qa.json                 # the full reports as well
+    python tools/clip_check.py twin_shibuya --frames [--sheets DIR]   # + the frame QA of the kept frames
 
 Per clip: overlapping vehicle or walker bodies, vehicles inside buildings, swerves (lateral acceleration beyond human
 driving, heading jumps), position jumps and pop-ins in view, SUMO teleports and collisions, camera jitter, with the
 trial times of each and whether they fall into the camera window and view. Exit status 1 when a clip has a blocking
 problem (make_videos.py refuses to encode it without --force). Station clips are checked around their views'
-participants. No CARLA, no SUMO: reads the logs only.
+participants. No CARLA, no SUMO: reads the logs only. Each problem in the window also gets the clip's frame
+number. --frames adds the frame QA (coupledcarla/clipframes.py) on the clip's kept frames: pops (objects, levels of
+detail, teleports), flicker and shimmer, exposure jumps, frozen frames, with a contact sheet per problem (--sheets).
 """
 import argparse
 import json
@@ -56,6 +59,38 @@ def map_dir_of(trial, root=ROOT):
     return None
 
 
+def add_frame_numbers(rep, t0, fps):
+    """Each problem in the window gets the clip frame it starts at (frame 0 = t0)."""
+    for p in rep.get("problems") or []:
+        if p.get("in_window"):
+            p["frame"] = max(0, int(round((max(p["t"], t0) - t0) * fps)))
+    return rep
+
+
+def frames_dir_of(clip, work, trial):
+    """The folder of the frames the encoder reads (film: the first camera's, or the cut; stations: the grid)."""
+    wd = Path(work) / clip["name"]
+    if clip["kind"] != "film":
+        return wd / "composite"
+    if clip.get("edit") == "cut" and len(clip.get("cameras") or []) > 1 and not clip.get("camera"):
+        return wd / "cut"
+    cam = clip.get("camera") or clip["cameras"][0]
+    return Path(trial) / "film" / cam.get("name", "main")
+
+
+def frame_qa(clip, frames_dir, sheets=None, log=None):
+    """The frame QA (clipframes.check_frames) of a clip's frames, with trial times from the clip's start; contact
+    sheets of the problems into `sheets` (blocking ones first)."""
+    from coupledcarla import clipframes
+    n = int(round(float(clip["duration_s"]) * float(clip["fps"])))
+    rep = clipframes.check_frames(frames_dir, n=n, fps=float(clip["fps"]), t0=float(clip["start_s"]))
+    for line in clipframes.summary_lines(clip["name"], rep):
+        (log or print)(line)
+    if sheets and rep["problems"]:
+        rep["sheets"] = clipframes.contact_sheets(frames_dir, rep, sheets, n=n)
+    return rep
+
+
 def check_clip(clip, work, root=ROOT):
     """(report, trial dir) of a clip from its run.json, or (None, reason)."""
     run = Path(work) / clip["name"] / "run.json"
@@ -69,6 +104,7 @@ def check_clip(clip, work, root=ROOT):
     rep = clipcheck.check_trial(trial, t0, t0 + float(clip["duration_s"]), map_dir=map_dir_of(trial, root),
                                 **clip_args(clip))
     rep["trial"] = str(trial)
+    add_frame_numbers(rep, t0, float(clip.get("fps", 25)))
     return rep, trial
 
 
@@ -83,6 +119,8 @@ def main(argv=None):
     ap.add_argument("--start", type=float), ap.add_argument("--duration", type=float, default=20.0)
     ap.add_argument("--camera", default="main", help="--trial: the film camera's name ('' for none)")
     ap.add_argument("--json", help="write the reports here")
+    ap.add_argument("--frames", action="store_true", help="also the frame QA of the clip's kept frames")
+    ap.add_argument("--sheets", help="--frames: contact sheets of the frame problems into DIR/<clip>")
     a = ap.parse_args(argv)
     reports, bad = {}, []
     if a.trial:
@@ -106,6 +144,15 @@ def main(argv=None):
             reports[c["name"]] = rep
             print("\n".join(clipcheck.summary_lines(c["name"], rep)), flush=True)
             bad += [] if rep["ok"] else [c["name"]]
+            if a.frames:
+                fdir = frames_dir_of(c, a.work, trial)
+                if not (fdir / "000000.jpg").exists():
+                    print(f"{c['name']}: no frames in {fdir}")
+                    continue
+                c = dict(c, start_s=film_start(trial, c["start_s"]) if c["kind"] == "film" else c["start_s"])
+                fr = frame_qa(c, fdir, Path(a.sheets) / c["name"] if a.sheets else None)
+                rep["frames"] = fr
+                bad += [] if fr["ok"] or c["name"] in bad else [c["name"]]
     if a.json:
         Path(a.json).write_text(json.dumps(reports, indent=1, default=str))
     if bad:

@@ -63,6 +63,18 @@ def test_walkers_are_stable():
     assert compat.blueprint(LIB10, "walker.pedestrian.*").id.startswith("walker.pedestrian.")
 
 
+def test_a_stand_in_walker_is_never_a_held_one():
+    """walker.pedestrian.0001 (missing on CARLA 1.0) became the held 0110 on the TU/e eHMI clip, whose dark hair cards
+    swept across its own eye camera; held walkers (data/walker_holds.json) are never a stand-in or a wildcard pick."""
+    lib = Lib([BP(f"walker.pedestrian.{n:04d}") for n in (15, 16, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109,
+                                                           110, 111)])
+    picks = {compat.blueprint(lib, f"walker.pedestrian.{n:04d}").id for n in range(1, 60)}
+    assert picks <= {"walker.pedestrian.0015", "walker.pedestrian.0016"}
+    assert all(compat.blueprint(lib, "walker.pedestrian.*").id in picks | {"walker.pedestrian.0015", "walker.pedestrian.0016"}
+               for _ in range(20))
+    assert compat.blueprint(lib, "walker.pedestrian.0110").id == "walker.pedestrian.0110"    # asked for by name: kept
+
+
 def test_nothing_fits():
     assert compat.blueprint(Lib([]), "vehicle.audi.a2") is None
     assert compat.blueprint(LIB10, "static.prop.bench") is None

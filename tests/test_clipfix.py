@@ -606,3 +606,21 @@ def test_lane_probe_measures_against_the_opendrive_lanes(tmp_path):
     assert out(50.0, 0.0, 0.5) == 0.0 and out(50.0, -3.0, 0.5) == 0.0 and out(50.0, 3.0, 0.5) == 0.0
     assert out(50.0, 4.5, 0.5) == pytest.approx(1.0, abs=0.05)       # on the sidewalk (CARLA y: xodr's right)
     assert out(50.0, -4.5, 0.5) == pytest.approx(1.0, abs=0.05)
+
+
+def test_fpv_lens_sits_ahead_of_its_own_rotor_discs():
+    """twin_drones (2026-12-12): the level FPV lens sat between the front rotors, and their blades flashed into the
+    top corners whenever the drone pitched forward. Every point of every rotor disc stays behind the lens at any tilt
+    up to the airframe's limit."""
+    import numpy as np
+    from coupledcarla import drones
+    for af in (dm.CONSUMER, dm.INDUSTRIAL):
+        ahead = drones.fpv_lens_ahead(af)
+        worst = 0.0
+        for tilt in np.linspace(-af.max_tilt, af.max_tilt, 15):
+            for a in dm.ANGLES:
+                cx, cy = af.arm * math.cos(a), af.arm * math.sin(a)
+                for b in np.linspace(0, 2 * math.pi, 36, endpoint=False):
+                    x, z = cx + af.rotor_radius * math.cos(b), 0.05 * af.size
+                    worst = max(worst, x * math.cos(tilt) + z * math.sin(abs(tilt)))
+        assert ahead > worst, (af.name, ahead, worst)
