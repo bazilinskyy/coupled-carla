@@ -364,6 +364,55 @@ def sunk_items(data, cat, ray, tol=0.1, kinds=KINDS, stream=lambda cx, cy: None)
     return out
 
 
+def world_ground(world):
+    """(stream, ray) on a live level: stream(cx, cy) moves the spectator over a CELL until its ground has streamed
+    in, ray(x, y, z0, z1) -> [(z, label)] of a vertical ray."""
+    import carla
+    spectator = world.get_spectator()
+    sync = world.get_settings().synchronous_mode
+    tick = world.tick if sync else world.wait_for_tick
+
+    def stream(cx, cy):
+        x0, y0 = (cx + 0.5) * CELL, (cy + 0.5) * CELL
+        spectator.set_transform(carla.Transform(carla.Location(x=x0, y=y0, z=100.0), carla.Rotation(pitch=-90)))
+        for _ in range(60):     # until the ground under the cell's centre has streamed in (at most ~6 s)
+            tick()
+            if any(label(h) in GROUND for h in world.cast_ray(
+                    carla.Location(x=x0, y=y0, z=400.0), carla.Location(x=x0, y=y0, z=-200.0))):
+                break
+            time.sleep(0.1)
+
+    def ray(x, y, z0, z1):
+        return [(h.location.z, label(h)) for h in world.cast_ray(carla.Location(x=x, y=y, z=z0),
+                                                                  carla.Location(x=x, y=y, z=z1))]
+    return stream, ray
+
+
+def resnap_layers(mdir, ray, stream=lambda cx, cy: None, log=print, cat=None):
+    """After sceneryfeatures.update merged a layer into a snapped scenery.json (before a trial, on the trial's own
+    level), stand it on the level's ground again: the merged items had only their neighbours' median offset, and on
+    the TU/e campus a row of parked bikes beside the Atlas came in at the hidden ground plane's height, 0.6 m in the
+    paving, after the scenery had been snapped (cycle77 re-film, 2026-12-13: bike_stands, parked_bikes and
+    shark_teeth merged at 00:31, the snap ran at 00:30). Once per merge (snapped.resnapped). Returns the snap
+    summary or None."""
+    f = Path(mdir) / "scenery.json"
+    if not f.exists():
+        return None
+    data = json.loads(f.read_text())
+    s = data.get("snapped") or {}
+    added = s.get("layers_added")
+    if not added or s.get("resnapped") == added:
+        return None
+    t0 = time.time()
+    res = snap_items(data, cat or scenery.Catalog(data["catalog"]), ray, stream)
+    data["snapped"] = dict(s, resnapped=added, resnap={k: res[k] for k in ("items", "median_shift_m", "p95_abs_shift_m")
+                                                       if k in res})
+    f.write_text(json.dumps(data, separators=(",", ":")))
+    log(f"scenery: layers {', '.join(sorted(added))} merged after the snap: snapped again in {time.time() - t0:.0f} s "
+        f"(p95 shift {res.get('p95_abs_shift_m', 0)} m)")
+    return res
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("experiment")
@@ -395,23 +444,7 @@ def main():
         client = carla.Client(cfg["server"]["host"], args.port or cfg["server"]["port"])
         client.set_timeout(60.0)
         world = run.load_world(client, mdir / "map.xodr", cfg["map"])
-        spectator = world.get_spectator()
-        sync = world.get_settings().synchronous_mode
-        tick = world.tick if sync else world.wait_for_tick
-
-        def stream(cx, cy):
-            x0, y0 = (cx + 0.5) * CELL, (cy + 0.5) * CELL
-            spectator.set_transform(carla.Transform(carla.Location(x=x0, y=y0, z=100.0), carla.Rotation(pitch=-90)))
-            for _ in range(60):     # until the ground under the cell's centre has streamed in (at most ~6 s)
-                tick()
-                if any(label(h) in GROUND for h in world.cast_ray(
-                        carla.Location(x=x0, y=y0, z=400.0), carla.Location(x=x0, y=y0, z=-200.0))):
-                    break
-                time.sleep(0.1)
-
-        def ray(x, y, z0, z1):
-            return [(h.location.z, label(h)) for h in world.cast_ray(carla.Location(x=x, y=y, z=z0),
-                                                                      carla.Location(x=x, y=y, z=z1))]
+        stream, ray = world_ground(world)
     if args.check:
         got = sunk_items(data, cat, ray, stream=stream)
         by = defaultdict(int)

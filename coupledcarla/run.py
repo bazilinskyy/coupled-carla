@@ -81,6 +81,19 @@ class Log:
         print(f"[{time.time() - self.t0:7.1f}s] {msg}", flush=True)
 
 
+def _resnap_layers(world, mdir, log):
+    import importlib.util
+    try:
+        path = Path(__file__).resolve().parent.parent / "tools" / "snap_scenery.py"
+        spec = importlib.util.spec_from_file_location("cc_snap_scenery", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        stream, ray = mod.world_ground(world)
+        mod.resnap_layers(mdir, ray, stream, log)
+    except Exception as err:  # noqa: BLE001 - the trial goes on with the merged heights
+        log(f"scenery: snapping the merged layers again failed ({type(err).__name__}: {err})")
+
+
 def load_world(client, xodr, mc, slab=False, keep_lights=False):
     """The trial's world: a baked level by name, else generated from the OpenDRIVE (without its traffic lights
     unless keep_lights: placement.carla_xodr; SUMO's lights are drawn by signals.py)."""
@@ -490,6 +503,10 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             # a baked level: is map.xodr (SUMO's net, the scenery, the paving) the level's own OpenDRIVE?
             # stops if not
             levelxodr.check(world, mdir, tc, log)
+        if has_scenery and tc["map"].get("carla_level") and not tc["map"].get("standin"):
+            # a scenery layer merged into the snapped file just now (sceneryfeatures.ensure): onto this level's
+            # ground before it is spawned (tools/snap_scenery.py resnap_layers)
+            _resnap_layers(world, mdir, log)
         if town:      # the town's buildings and trees from its environment objects (sound, drones)
             towns.environment(world, mdir, client.get_server_version(), log)
         wx = set_weather(world, tc["simulation"], config.place(tc), mdir / "real", log)
