@@ -433,6 +433,9 @@ def cmd_render(args):
         todo.sort(key=lambda v: (seasons.get(v["id"], ("", 0.0)), wide[v["id"]][0], wide[v["id"]][1],
                                  round(wide[v["id"]][2], 2)))      # by leaf state first: one scenery per state
         cams = {}
+        if look.ours(args.profile):
+            print(f"camera profile {args.profile}: coupled-carla's own; the server must have it (tools/"
+                  f"install_profiles.py), CARLA ignores a missing profile without a warning", flush=True)
         extra_attrs = dict(kv.split("=", 1) for kv in args.camera_attr.split(",") if "=" in kv)
 
         def camera(size, ev=None):
@@ -1562,7 +1565,10 @@ def main():
     p.add_argument("--first-settle", type=int, default=150)
     p.add_argument("--ground-ticks", type=int, default=GROUND_TICKS,
                    help="ticks at most for the level's ground under a view to stream in before the camera is placed")
-    p.add_argument("--profile", default="Dashcam", help="CARLA 1.0 post-process profile")
+    p.add_argument("--profile", default="CoupledPhoto",
+                   help="CARLA 1.0 post-process profile (default CoupledPhoto: Dashcam's lens with a photo's tone, "
+                        "coupledcarla/data/postprocess; install it with tools/install_profiles.py; rounds before 77 "
+                        "used Dashcam)")
     p.add_argument("--weather", default="real", help="'real' (Open-Meteo at the photo's hour), a preset or 'fixed'")
     p.add_argument("--clouds", default=None, choices=["cover", "light"],
                    help="CARLA cloudiness from the cloud cover (x --cloud-scale) or from the sunlight that got "
