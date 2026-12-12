@@ -836,9 +836,10 @@ signs are US. make them local, also same for all videos ... make them spanish").
   to the country's kerb clearance past that edge, beyond the cycle path where there is one (NL 0.6 m: the Staatscourant 1997/239 guideline, 0.60-3.60 m from the paved edge, 2.50 m headroom over
   footways; ES 0.5 m in towns, Norma 8.1-IC; JP 0.5 m; US 2 ft, MUTCD Fig. 2A-2), with its plates, and beside another
   moved post of the same traffic rather than on it (`coupledcarla/signkerb.py`; scenery feature `signs_at_kerb`, so
-  built maps get it in place before their next trial). Eindhoven's NDW register puts a sign where the surveyor stood,
-  often at the back of a 4-6 m pavement: on twin_eindhoven a no-parking sign stood in the middle of the walkway
-  (Pavlo, 2026-12-12; that one is the NDW spot 0.3 m past the BGT fietspad, so it stays). On 16 maps 5,361 of
+  built maps get it in place before their next trial). Register and OSM positions are where the sign was mapped,
+  and the twin's carriageway is not the real one to the metre, so a post can land deep in the pavement of the twin.
+  Pavlo's case on twin_eindhoven (an E1 no-parking sign "in the walkway", 2026-12-12) is not one of them: it is the
+  NDW spot 0.3 m past the BGT fietspad's outer edge, the real place, and stays. On 16 maps 5,361 of
   21,026 posts stood in the walking width and 512 on a cycle path; 904 and 127 still do (posts more than 12 m
   from their road, or turned across it, which the rule leaves alone). `python tools/signal_placement_audit.py maps/*
   --out DIR` measures, without a server, every pedestrian head (at its crossing's end, facing along it), vehicle
