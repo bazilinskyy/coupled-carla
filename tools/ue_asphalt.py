@@ -56,16 +56,21 @@ SCALARS = {"Grain Tile M": GRAIN_TILE_M, "Grain Luma": 0.2, "Macro M": 23.0, "Ma
 
 
 def macro_noise(px=512, seed=11, octaves=(8, 16, 32)):
-    """A tiling grey value-noise image (px x px uint8), as carla-digitaltwins' lawn.macro_noise."""
+    """A tiling grey value-noise image (px x px uint8): smooth-stepped lattice noise per octave, wrapped."""
     import numpy as np
-    from scipy import ndimage
     rng = np.random.default_rng(seed)
     acc = np.zeros((px, px), np.float32)
     amp, tot = 1.0, 0.0
     for o in octaves:
         g = rng.random((o, o)).astype(np.float32)
-        z = ndimage.zoom(np.tile(g, (3, 3)), px / float(o), order=3, mode="grid-wrap", grid_mode=True)
-        acc += amp * z[px:2 * px, px:2 * px]
+        x = np.arange(px, dtype=np.float32) * o / px
+        i0 = np.floor(x).astype(int) % o
+        i1 = (i0 + 1) % o
+        f = x - np.floor(x)
+        f = f * f * (3 - 2 * f)
+        rows = g[i0][:, i0] * (1 - f)[None, :] + g[i0][:, i1] * f[None, :]
+        rows1 = g[i1][:, i0] * (1 - f)[None, :] + g[i1][:, i1] * f[None, :]
+        acc += amp * (rows * (1 - f)[:, None] + rows1 * f[:, None])
         tot += amp
         amp *= 0.5
     acc /= tot
