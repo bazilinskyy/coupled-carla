@@ -203,6 +203,13 @@ def paved(carla):
     return lt.Driving | lt.Biking | lt.Sidewalk | lt.Parking | lt.Bidirectional
 
 
+def carriageway(carla):
+    """The lane types no pole or sign post may stand on: the carriageway's lanes (driving, cycling, both ways), its
+    parking strips, shoulders and restricted (bus) lanes, as one get_waypoint mask (signals.py, signkerb.py)."""
+    lt = carla.LaneType
+    return lt.Driving | lt.Biking | lt.Bidirectional | lt.Parking | lt.Shoulder | lt.Restricted
+
+
 SETTLE_KINDS = {"tree", "bush", "lamp", "furniture", "sign", "shared", "building", "landmark"}
 BUILDING_DROP_MAX = 3.0     # a building goes at most this far down to its lowest corner's ground
 

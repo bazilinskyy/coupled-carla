@@ -41,7 +41,8 @@ def test_stamp_and_what_an_unstamped_file_has():
     assert sf.have({"features": {"signage": 1}}) == {"signage": 1}
     old = _old()
     assert sf.have(old) == {"signage": 0, "parked_bikes": 0, "trees": 0, "tree_climate": 3, "furniture_off_lanes": 1,
-                            "on_map": 0, "shark_teeth": 2, "bike_stands": 1}     # no markings or BGT stands
+                            "on_map": 0, "shark_teeth": 2, "bike_stands": 1,     # no markings or BGT stands
+                            "signs_at_kerb": 1}                                  # no road signs to move
     assert sf.have(dict(old, tree_climate={"coldest_month_c": 4.1}))["tree_climate"] == 1   # before 29 Nov
     assert sf.have(dict(old, tree_climate={"coldest_month_c": 4.1, "palm_like": "none"}))["tree_climate"] == 2
     assert sf.have(_new())["signage"] == 1
@@ -59,6 +60,8 @@ def test_status_only_where_the_feature_applies(tmp_path):
     assert [k for k, _h, _w in sf.status(old, TWIN["map"], tmp_path)] == ["signage", "parked_bikes"]
     opted = dict(TWIN["map"], scenery={"tree_registers": True})       # the register re-plant is opt-in
     assert [k for k, _h, _w in sf.status(old, opted, tmp_path)] == ["signage", "parked_bikes", "trees"]
+    assert [k for k, _h, _w in sf.status(dict(old, items=old["items"] + [[1, 0, 0, 0, 0, 1, "sign"]]),
+                                         TWIN["map"], tmp_path)] == ["signage", "parked_bikes", "signs_at_kerb"]
     osm_map = {"name": "lyon", "bbox": [45.7, 4.8, 45.8, 4.9]}        # generated map: signage is for twins
     assert sf.status(old, osm_map, tmp_path) == [("parked_bikes", 0, sf.FEATURES["parked_bikes"]["version"])]     # parked bikes everywhere (thinned)
     off = dict(TWIN["map"], scenery={"signage": False, "screens": False, "parked_bikes": False})
@@ -66,7 +69,9 @@ def test_status_only_where_the_feature_applies(tmp_path):
     assert sf.status(dict(old, features=sf.stamp()), TWIN["map"], tmp_path) == []
     older = dict(old, features={"signage": 0, "parked_bikes": sf.FEATURES["parked_bikes"]["version"], "tree_climate": 3,
                                 "furniture_off_lanes": 1, "shark_teeth": 2, "bike_stands": 1})
-    assert sf.status(older, TWIN["map"], tmp_path) == [("signage", 0, 1)]
+    assert sf.status(older, TWIN["map"], tmp_path) == [("signage", 0, 1), ("signs_at_kerb", 0, 1)]
+    assert sf.status(dict(older, features=dict(older["features"], signs_at_kerb=1)), TWIN["map"], tmp_path) == \
+        [("signage", 0, 1)]
     msg = sf.describe(sf.status(old, TWIN["map"], tmp_path), old)
     assert "lacks signage" in msg and "2026-11-28" in msg
 
@@ -299,3 +304,20 @@ def test_ensure_takes_items_off_the_map_out_of_an_older_file(tmp_path, monkeypat
     assert len(got["items"]) == 3 and got["features"] == sf.stamp()
     assert any("4 outside its box" in s and "tree 2" in s for s in msgs)
     assert (m / "scenery.json.before-on_map").exists()
+
+
+def test_signs_at_kerb_fixed_in_place(tmp_path, monkeypatch):
+    """A file built before the kerb rule: its sign in the walkway moves to the kerb strip, the rest stays."""
+    data = {"meshes": ["/Game/Carla/Static/Pole/SM_Pole01.SM_Pole01", "/Game/CoupledCarla/Signs/SM_CC_NL_E1.SM_CC_NL_E1"],
+            "items": [[0, 10.0, 8.0, 0.0, 90.0, 1.0, "sign"], [1, 10.0, 7.95, 2.0, 90.0, 1.0, "sign"],
+                      [0, 30.0, 4.2, 0.0, 90.0, 1.0, "sign"]],
+            "features": {}, "place": {"iso3": "NLD"}}
+
+    def nearest(x, y, z):      # one lane along x, its edge at y = 3.5
+        return (x, 1.75, 0.0, 3.5)
+    monkeypatch.setattr(sf, "kerb_lookups", lambda mdir, name: (nearest, lambda x, y, z: abs(y - 1.75) < 1.75))
+    msg = sf.fix_in_place("signs_at_kerb", data, {"name": "t"}, tmp_path)
+    assert "1 posts moved" in msg
+    assert abs(data["items"][0][2] - 4.1) < 0.3 and abs(data["items"][1][2] - (data["items"][0][2] - 0.05)) < 1e-6
+    assert data["items"][2][2] == 4.2
+    assert "no road signs" in sf.fix_in_place("signs_at_kerb", {"items": []}, {"name": "t"}, tmp_path)
