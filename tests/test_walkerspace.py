@@ -1,0 +1,132 @@
+"""Personal space, avoidance, formations, corners and the walker measures (coupledcarla/walkerspace.py, peds77)."""
+import math
+import random
+
+import pytest
+
+np = pytest.importorskip("numpy")
+
+from coupledcarla import crowdpeds as cp  # noqa: E402
+from coupledcarla import walkerspace as ws  # noqa: E402
+
+
+def _walk(starts, goals, speeds, steps=200, dt=0.08, keep_left=False, groups=None):
+    """A kinematic run of avoid + smooth: [(x, y)] per walker per step."""
+    pos = [list(p) for p in starts]
+    vel = [[0.0, 0.0] for _ in starts]
+    prev = [(None, 0.0) for _ in starts]
+    groups = groups or [-1] * len(starts)
+    track = []
+    for _ in range(steps):
+        reqs, others = [], []
+        for i, (p, g, v) in enumerate(zip(pos, goals, speeds)):
+            d = math.hypot(g[0] - p[0], g[1] - p[1])
+            e = ((g[0] - p[0]) / d, (g[1] - p[1]) / d) if d > 0.3 else (0.0, 0.0)
+            reqs.append((p[0], p[1], e[0], e[1], v if d > 0.3 else 0.0, groups[i], 0.25, None))
+            others.append((p[0], p[1], vel[i][0], vel[i][1], groups[i], 0.25))
+        out = ws.avoid(reqs, others, keep_left=keep_left)
+        for i, ((dx, dy), sp) in enumerate(out):
+            (dx, dy), sp = ws.smooth(prev[i][0], prev[i][1], (dx, dy), sp, dt)
+            prev[i] = ((dx, dy), sp)
+            vel[i] = [dx * sp, dy * sp]
+            pos[i][0] += dx * sp * dt
+            pos[i][1] += dy * sp * dt
+        track.append([tuple(p) for p in pos])
+    return track
+
+
+def _min_gap(track, a, b):
+    return min(math.hypot(f[a][0] - f[b][0], f[a][1] - f[b][1]) for f in track)
+
+
+def test_head_on_walkers_pass_on_the_keep_side_without_touching():
+    track = _walk([(0.0, 0.0), (12.0, 0.02)], [(12.0, 0.0), (0.0, 0.02)], [1.3, 1.3])
+    assert _min_gap(track, 0, 1) > 0.6                   # bodies 0.5 m: they never touch
+    mid = min(range(len(track)), key=lambda i: abs(track[i][0][0] - track[i][1][0]))
+    assert track[mid][0][1] > track[mid][1][1]           # walker 0 (going +x) passed on its right (+y in CARLA)
+    track = _walk([(0.0, 0.0), (12.0, 0.02)], [(12.0, 0.0), (0.0, 0.02)], [1.3, 1.3], keep_left=True)
+    mid = min(range(len(track)), key=lambda i: abs(track[i][0][0] - track[i][1][0]))
+    assert track[mid][0][1] < track[mid][1][1]           # Japan, UK: on the left
+    assert all(f[0][0] > 11.0 and f[1][0] < 1.0 for f in track[-1:])     # both arrived
+
+
+def test_a_faster_walker_overtakes_a_slower_one():
+    track = _walk([(0.0, 0.0), (3.0, 0.0)], [(30.0, 0.0), (30.0, 0.0)], [1.6, 0.8], steps=250)
+    assert _min_gap(track, 0, 1) > 0.55
+    assert track[-1][0][0] > track[-1][1][0] + 1.0       # it got past
+
+
+def test_crossing_flows_keep_their_distance():
+    rng = random.Random(3)
+    starts, goals = [], []
+    for i in range(12):                                  # two flows at right angles, 6 each
+        starts.append((-8.0 - rng.random() * 3, -2.5 + i % 6))
+        goals.append((12.0, -2.5 + i % 6))
+    for i in range(12, 24):
+        starts.append((-2.5 + i % 6, -8.0 - rng.random() * 3))
+        goals.append((-2.5 + i % 6, 12.0))
+    starts = [starts[i] for i in list(range(6)) + list(range(12, 18))]
+    goals = [goals[i] for i in list(range(6)) + list(range(12, 18))]
+    track = _walk(starts, goals, [1.3] * 12, steps=300)
+    worst = min(_min_gap(track, a, b) for a in range(12) for b in range(a + 1, 12))
+    assert worst > 0.45                                  # bodies may brush, not interpenetrate (2 x 0.23 m)
+
+
+def test_group_members_walk_abreast_and_line_up_when_squeezed():
+    assert ws.formation_offset(2, 1, 0.0) == (0.75, 0.0)
+    r, b = ws.formation_offset(3, 2, 1.0)
+    assert abs(r) < 0.2 and b > 1.5                       # in a line behind
+    assert ws.crowding(0, 0, 1, 0, [(1.5, 0.2, -1.2, 0.0, -1, 0.25)]) > 0.3      # someone coming in its lane
+    assert ws.crowding(0, 0, 1, 0, [(1.5, 0.2, -1.2, 0.0, 7, 0.25)], own_group=7) == 0.0
+
+
+def test_smooth_limits_turn_rate_and_braking_into_a_turn():
+    (dx, dy), sp = ws.smooth((1.0, 0.0), 1.3, (-1.0, 0.01), 1.3, 0.08)
+    assert math.degrees(math.atan2(dy, dx)) == pytest.approx(ws.TURN_DEG_S * 0.08, abs=0.5)
+    assert sp < 1.3
+    assert ws.smooth((1.0, 0.0), 0.1, (-1.0, 0.0), 1.3, 0.08)[0] == (-1.0, 0.0)   # standing: turns on the spot
+
+
+def test_gap_uses_body_ellipses():
+    a = (0.0, 0.0, (1.0, 0.0), "walker.pedestrian.0030")
+    side = (0.5, 0.0, (1.0, 0.0), "x")
+    beside = (0.0, 0.4, (1.0, 0.0), "x")
+    assert ws.gap(a, side) > 0 > ws.gap(a, beside)        # free in file at 0.5 m, overlapping abreast at 0.4 m
+
+
+def test_measures_find_overlaps_stuck_walkers_and_u_turns():
+    samples = []
+    for i in range(60):
+        t = i * ws.SAMPLE_S
+        rows = {"1": (0.0, 0.0, 0.0, 0.0, "w", 1.0, 0.0),             # pushing (told 1 m/s) and going nowhere
+                "2": (0.2, 0.0, 0.0, 180.0, "w", 0.0, 0.0),           # overlapping it, standing
+                "3": (10.0 + (1.2 * t if t < 6 else 1.2 * (12 - t)), 5.0, 0.0, 0.0, "w", 1.2, 0.0)}  # U-turn at 6 s
+        samples.append((t, rows))
+    m = ws.measure(samples)
+    assert m["overlap_episodes"] == 1 and m["overlap_pair_s"] > 10
+    assert m["uturns"] == 1
+    st = ws.stuck(samples)
+    assert st["stuck_walkers"] == 1 and st["stuck_list"][0][2] == "1"
+
+
+def _block():
+    """Two roads meeting at a junction near (50, 0): an east-west road ending at x = 45 and a north-south road
+    starting at y = 5 (kerbs 5 m either side of each centre line)."""
+    ew = cp.Segment("ew", [(x, 5.0) for x in np.arange(0, 45.1, 2.5)], [(x, -5.0) for x in np.arange(0, 45.1, 2.5)],
+                    2.5, (), (True, True))
+    ns = cp.Segment("ns", [(55.0, y) for y in np.arange(10, 60.1, 2.5)], [(45.0, y) for y in np.arange(10, 60.1, 2.5)],
+                    2.5, (), (True, True))
+    return [ew, ns]
+
+
+def test_a_walker_goes_round_the_corner_instead_of_turning_back():
+    segs = _block()
+    nxt = cp.corner_next(segs, 0, 0, segs[0].n - 1)      # the north kerb's east end (45, 5) -> ns's west kerb (45, 10)
+    assert nxt is not None and nxt[0] == 1 and nxt[1] == 1 and nxt[2] == 0
+    assert nxt[3][-1] == (45.0, -10.0)                    # CARLA y = -geo y
+    assert cp.corner_next(segs, 0, 1, segs[0].n - 1) is None    # the south kerb: the corner across the road is not it
+    w = cp.plan_from(segs, {"crossings_per_km": 0.0, "jaywalk_share": 0.0, "speed_median": 1.3, "speed_sd": 0.0},
+                     0, 0, segs[0].n - 3, 120, random.Random(1))
+    kinds = [leg[0] for leg in w["legs"]]
+    assert "to" in kinds and w["legs"][kinds.index("to") + 1][1] == 1
+    assert cp.plan_stats(segs, [w], 120)["km_walked"] > 0

@@ -78,6 +78,7 @@ REACH_M = 40.0               # kerb ends this close to a junction's centre belon
 CORNER_MAX_M = 35.0          # two kerb ends of one block corner are at most this far apart
 MAX_LEG_M = 70.0
 PROGRESS = 0.55              # steering keeps at least this share of the walking speed towards the goal
+AVOID_PROGRESS = 0.3         # ... among other walkers (walkerspace.avoid): a dense crowd still moves, but gives way
 SPACING_M = 0.95             # between waiting walkers (about 1.1 per m2, a dense waiting crowd); CARLA's walkers
                              # collide with each other's skeletal meshes, and closer crowds cost the server dearly
                              # (Shibuya twin, -nullrhi, 420 walkers at 0.75 m: 750 ms per tick; README)
@@ -122,6 +123,8 @@ FLOOR_UP_M, FLOOR_DOWN_M = 2.0, 3.0  # leaving the LOD a walker is stood on the 
 FLOOR_TOL_M = 0.1            # ... when it is more than this off it
 LOD_FLOOR_S = 0.5            # a walker moved in the LOD finds the surface under it this often (unseen, so a height
                              # change does not show; leaving the LOD it is then on it already)
+STALL_S, STALL_NEAR_M = 3.0, 4.0     # a path point no closer for this long within this distance counts as reached
+START_GAP_M = 0.9            # a walker starts (or reappears) at least this far from every other walker
 REJOIN_M = 12.0              # a group member this far from its leader's side (left behind: the leader was moved
                              # while it walked without physics) rejoins it at once where nobody sees either spot
 DEAD_RETIP_S = 3.0           # a walker that tips over again this soon after being stood up, twice, is dead: replaced
@@ -571,7 +574,8 @@ def steer(px, py, gx, gy, v0, neighbours, keep_left=False, spacing=SPACING_M, a=
 
 
 def steer_many(reqs, others, keep_left=False, a=0.9, b=0.3, obstacles=()):
-    """steer() for many walkers at once (numpy): reqs [((x, y), (gx, gy), v0, spacing)], others [(x, y, vx, vy)] (the
+    """steer() for many walkers at once (numpy): reqs [((x, y), (gx, gy), v0, spacing[, group])], others [(x, y, vx,
+    vy[, group, radius])] (the
     walker itself among them: skipped at distance 0); obstacles [(x, y, radius[, hx, hy, standing, ...])]: car_discs
     (a walker keeps CAR_KEEP_M off their edge; (hx, hy) is the heading of a standing vehicle's front disc, else (0, 0)).
     A walker at a disc's edge waits (a moving car kills it), goes round a standing vehicle along its side, and in
@@ -582,39 +586,34 @@ def steer_many(reqs, others, keep_left=False, a=0.9, b=0.3, obstacles=()):
         import numpy as np
     except ImportError:          # the same, one by one
         return [steer(p[0], p[1], g[0], g[1], v, [o for o in others if (o[0], o[1]) != tuple(p)], keep_left, sp, a, b)
-                for p, g, v, sp in reqs]
+                for p, g, v, sp, *_ in reqs]
     P = np.array([r[0] for r in reqs], float)
     G = np.array([r[1] for r in reqs], float)
     v0 = np.array([r[2] for r in reqs], float)
     sp = np.array([r[3] for r in reqs], float)
-    O = np.array(others, float).reshape(-1, 4)
+    O = np.array([tuple(o[:4]) for o in others], float).reshape(-1, 4)
     E = G - P
     dn = np.hypot(E[:, 0], E[:, 1])
     still = dn < 1e-6
     E = E / np.where(still, 1.0, dn)[:, None]
-    F = E * v0[:, None]
-    slow = v0.copy()
-    if len(O):
-        dx = P[:, 0:1] - O[None, :, 0]                    # from each other walker to this one (K x M)
-        dy = P[:, 1:2] - O[None, :, 1]
-        r2 = dx * dx + dy * dy
-        k, m = np.nonzero((r2 > 1e-6) & (r2 <= 6.25))     # the pairs within 2.5 m: few, so the rest is per pair
-        if len(k):
-            px, py = dx[k, m], dy[k, m]
-            r = np.sqrt(r2[k, m])
-            ex, ey = E[k, 0], E[k, 1]
-            ahead = -(px * ex + py * ey) / r
-            mag = a * np.exp((sp[k] - r) / b) * np.where(ahead > -0.2, 1.0, 0.35)
-            F[:, 0] += np.bincount(k, mag * px / r, minlength=len(P))
-            F[:, 1] += np.bincount(k, mag * py / r, minlength=len(P))
-            front = (ahead > 0.8) & (r < sp[k] + 0.9)
-            along = O[m, 2] * ex + O[m, 3] * ey
-            fol = front & (along > 0.15)
-            if fol.any():
-                np.minimum.at(slow, k[fol], np.maximum(0.25, along[fol]))
-            coming = np.bincount(k[front & (along < -0.15)], minlength=len(P)).astype(float)
-            L = np.stack([E[:, 1], -E[:, 0]], axis=1) if keep_left else np.stack([-E[:, 1], E[:, 0]], axis=1)
-            F += L * (0.7 * coming)[:, None]
+    # walkers among walkers: walkerspace.avoid (personal space, anticipation, keep side, following; the same step
+    # as the kerb crowd's, over both crowds), the spacing as personal space beyond the bodies
+    from .walkerspace import avoid
+    gids = [int(r[4]) if len(r) > 4 else -1 for r in reqs]
+    O6 = np.zeros((len(O), 6))
+    O6[:, :4] = O[:, :4]
+    O6[:, 4] = -1
+    O6[:, 5] = 0.25
+    for j, o in enumerate(others):
+        if len(o) > 4:
+            O6[j, 4] = o[4]
+        if len(o) > 5:
+            O6[j, 5] = o[5]
+    res = avoid([(P[i, 0], P[i, 1], E[i, 0], E[i, 1], v0[i], gids[i], 0.25, max(0.1, sp[i] - 0.5))
+                 for i in range(len(P))], O6.tolist(), keep_left=keep_left, progress=AVOID_PROGRESS)
+    F = np.array([[d[0] * v, d[1] * v] for d, v in res], float).reshape(-1, 2)
+    slow = np.array([v for _d, v in res], float)
+    slow = np.where(still, 0.0, np.maximum(slow, 0.0))
     aside = np.zeros((len(P), 2))          # the step-aside direction of a walker in front of a standing vehicle
     if len(obstacles):
         B = np.array([tuple(o) + (0.0,) * (11 - len(o)) for o in obstacles], float).reshape(-1, 11)
@@ -673,7 +672,7 @@ def steer_many(reqs, others, keep_left=False, a=0.9, b=0.3, obstacles=()):
                 aside[kf, 0] = -hy[front] * side + fwd * hx[front]
                 aside[kf, 1] = hx[front] * side + fwd * hy[front]
     fwd = F[:, 0] * E[:, 0] + F[:, 1] * E[:, 1]
-    F += E * np.maximum(0.0, PROGRESS * v0 - fwd)[:, None] * (slow > 0)[:, None]
+    F += E * np.maximum(0.0, AVOID_PROGRESS * v0 - fwd)[:, None] * (slow > 0)[:, None]
     n = np.hypot(F[:, 0], F[:, 1])
     ok = (n > 1e-6) & ~still
     dirs = np.where(ok[:, None], F / np.where(ok, n, 1.0)[:, None], E)
@@ -799,7 +798,7 @@ class Ped:
     __slots__ = ("i", "site", "unit", "lead", "off", "kind", "v0", "vmax", "react", "photo", "umbrella", "child",
                  "bike", "pos", "vel", "state", "end", "slot", "leg", "from_a", "lane", "start_at", "kerb_t",
                  "path", "path_i", "photo_until", "photo_done", "red", "red_at", "arrived_t", "face", "ran",
-                 "started_in", "hidden_tries", "queued_t", "tag", "loiter", "wait_new", "retry_t")
+                 "started_in", "hidden_tries", "queued_t", "tag", "loiter", "wait_new", "retry_t", "prog")
 
     def __init__(self, i, site, unit, m):
         self.i, self.site, self.unit = i, site, unit
@@ -815,6 +814,7 @@ class Ped:
         self.photo_done, self.red, self.red_at, self.arrived_t = False, False, None, None
         self.face, self.ran, self.started_in, self.hidden_tries, self.queued_t = None, False, None, 0, None
         self.tag, self.loiter, self.wait_new, self.retry_t = "", False, False, 0.0
+        self.prog = None             # (best distance to its next path point, since when, which point): _stalled
 
 
 class CrossingModel:
@@ -837,6 +837,7 @@ class CrossingModel:
         self.obstacles = []          # [(x, y, radius, hx, hy)]: vehicles near the sites this step (car_discs)
         self._vlist = None
         self._hidden = None
+        self.extra_others = ()       # the kerb crowd's walkers [(x, y, vx, vy, group, radius)] (crowdpeds.CrowdSim)
         for k, (site, units) in enumerate(zip(sites, units_by_site)):
             for u, unit in enumerate(units):
                 lead = None
@@ -932,9 +933,17 @@ class CrossingModel:
             corner = self.rng.choices([c for c, _ in cw], weights=[w for _, w in cw])[0]
         self._choose_leg(p, corner)
         e = self.rng.choice(site.corners[corner])
-        d0 = min(polyline_length(e.arm), self.rng.uniform(*APPROACH_M))
-        path = path_upto(e.arm, d0)[::-1]                 # from d0 along the pavement to the kerb end
-        p.path = path_from(path, progress * polyline_length(path))
+        arm = polyline_length(e.arm)
+        for tries in range(8):
+            # an arm shorter than APPROACH_M put every walker that came along it on its far end, on top of one another
+            # (2026-12-12 twin_shibuya: 3-4 walkers stacked on one spot for 100 s): somewhere along it, never on
+            # another walker
+            d0 = min(arm * self.rng.uniform(0.55, 1.0), self.rng.uniform(*APPROACH_M))
+            path = path_upto(e.arm, d0)[::-1]                 # from d0 along the pavement to the kerb end
+            p.path = path_from(path, progress * polyline_length(path))
+            if self._free_start(p.path[0], p):
+                break
+            progress = min(0.9, progress + self.rng.uniform(0.05, 0.25))
         p.path_i, p.pos, p.state = 1, p.path[0], "approach"
         self._reset(p)
         self._free_slot(p)
@@ -955,8 +964,16 @@ class CrossingModel:
             q.state, q.pos = "leave", self._behind(p, q)
 
     def _behind(self, p, q):
-        """Where group member q stands beside its leader p when placed (heading unknown: along x)."""
-        return p.pos[0] - q.off[1], p.pos[1] + q.off[0]
+        """Where group member q stands beside its leader p when placed: along its path's first stretch (else along
+        x)."""
+        hx, hy = 1.0, 0.0
+        if len(p.path) > 1:
+            dx, dy = p.path[1][0] - p.path[0][0], p.path[1][1] - p.path[0][1]
+            n = math.hypot(dx, dy)
+            if n > 1e-3:
+                hx, hy = dx / n, dy / n
+        right, back = q.off
+        return p.pos[0] - hx * back - hy * right, p.pos[1] - hy * back + hx * right
 
     def _init_positions(self):
         """At the start some walkers already wait at the kerbs, some come along the pavements, some leave."""
@@ -1051,11 +1068,18 @@ class CrossingModel:
         go = [(i, c) for i, c in cmds.items() if c[0] == "go"]
         if not go:
             return
-        others = [(p.pos[0], p.pos[1], p.vel[0], p.vel[1]) for p in self.peds if p.state != "gone"]
-        out = steer_many([(self.peds[i].pos, c[1], c[2], c[3]) for i, c in go], others, self.keep_left,
-                         obstacles=self.obstacles)
+        others = [(p.pos[0], p.pos[1], p.vel[0], p.vel[1], self._gid(p), 0.25)
+                  for p in self.peds if p.state != "gone"] + list(self.extra_others or ())
+        out = steer_many([(self.peds[i].pos, c[1], c[2], c[3], self._gid(self.peds[i])) for i, c in go], others,
+                         self.keep_left, obstacles=self.obstacles)
         for (i, _c), res in zip(go, out):
             cmds[i] = ("walk", res[0], res[1])
+
+    def _gid(self, p):
+        """p's group id among all walkers (the kerb crowd's ids are below 100000), -1 alone."""
+        if p.lead is not None:
+            return 100000 + p.lead.i
+        return 100000 + p.i if self.members.get(p.i) else -1
 
     def _phase_edge(self, key, walking, t):
         rec = self.phase.get(key)
@@ -1125,9 +1149,10 @@ class CrossingModel:
     def _leader(self, p, t, st, grid, vehicles, hidden):
         stg, remaining = st
         if p.state in ("approach", "leave", "toslot"):
-            while p.path_i < len(p.path) and math.hypot(p.path[p.path_i][0] - p.pos[0],
-                                                        p.path[p.path_i][1] - p.pos[1]) < 0.8:
+            while p.path_i < len(p.path) and (math.hypot(p.path[p.path_i][0] - p.pos[0],
+                                                         p.path[p.path_i][1] - p.pos[1]) < 0.8 or self._stalled(p, t)):
                 p.path_i += 1
+                p.prog = None
             if p.path_i >= len(p.path):
                 return self._path_done(p, t, st, hidden)
             return self._go(p, p.path[p.path_i], p.v0 * (0.8 if p.state == "toslot" else 1.0), grid)
@@ -1155,6 +1180,30 @@ class CrossingModel:
         if p.state in ("cross", "photo"):
             return self._cross(p, t, st, grid)
         return ("stand", None)
+
+    def _stalled(self, p, t):
+        """No closer to its next path point for STALL_S within STALL_NEAR_M of it (someone stands on it, a post, a
+        facade): the point counts as reached (walkerspace; 2026-12-12 twin_shibuya: walkers pushed into a shop
+        front at a pavement's end for the whole trial)."""
+        if p.path_i >= len(p.path):
+            return False
+        tx, ty = p.path[p.path_i]
+        d = math.hypot(tx - p.pos[0], ty - p.pos[1])
+        if p.prog is None or p.prog[2] != p.path_i or d < p.prog[0] - 0.3:
+            p.prog = (d, t, p.path_i)
+            return False
+        return d < STALL_NEAR_M and t - p.prog[1] > STALL_S
+
+    def _free_start(self, xy, me):
+        """Whether no other walker stands within START_GAP_M of xy (a start, a re-plan: never on top of another)."""
+        for q in self.peds:
+            if q is not me and q.state != "gone" and q.lead is not me and \
+                    (q.pos[0] - xy[0]) ** 2 + (q.pos[1] - xy[1]) ** 2 < START_GAP_M ** 2:
+                return False
+        for o in self.extra_others or ():
+            if (o[0] - xy[0]) ** 2 + (o[1] - xy[1]) ** 2 < START_GAP_M ** 2:
+                return False
+        return True
 
     def _path_done(self, p, t, st, hidden):
         stg, remaining = st
@@ -1681,6 +1730,11 @@ class CrossingCrowd:
                     self._teleport(i, a, c, pos)
             except RuntimeError:
                 pass
+        self.last_cmds = {}          # actor id -> commanded speed (the trial's walker_intents.csv, crowdpeds)
+        for i, c in cmds.items():
+            a = self.actors[i]
+            if a is not None:
+                self.last_cmds[a.id] = float(c[2]) if c[0] == "walk" else 0.0
         self.events.extend(self.model.events)
         self.model.events.clear()
         self._write()

@@ -98,6 +98,8 @@ def test_plan_crosses_where_and_as_often_as_asked():
     for w in walkers[:30]:
         side, i = w["side"], w["i"]
         for leg in w["legs"]:
+            if leg[0] == "stop":         # a moment's pause before walking back from a dead end
+                continue
             assert leg[2] == side and leg[3] == i
             if leg[0] == "walk":
                 i = leg[4]
@@ -430,8 +432,12 @@ def test_group_member_waits_for_a_car_in_its_way(monkeypatch):
         sim.poses = {7: (member.loc.x + 2.0, member.loc.y, 90.0, 0.0, 2.3, 0.9)} if car else {}
         sim.step(0.1)
         assert (member.ctl.speed == 0.0) == waits, (car, member.ctl.speed)
-        if not waits:
-            assert member.ctl.speed > 1.3 and math.isclose(abs(member.ctl.direction.x), 1.0, abs_tol=0.2)
+        if not waits:            # it hurries after its group (speeding up as walkerspace.smooth lets it)
+            assert sim.state[1]["cmd"] > 0.0 and math.isclose(abs(member.ctl.direction.x), 1.0, abs_tol=0.2)
+            for k in range(20):
+                member.loc = _V(lead.loc.x - 6.0, lead.loc.y, lead.loc.z)
+                sim.step(0.2 + 0.08 * k)
+            assert member.ctl.speed > 1.3
 
 
 def test_kerbs_on_another_carriageway_are_not_walkable():
