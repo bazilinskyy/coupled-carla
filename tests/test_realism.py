@@ -79,6 +79,16 @@ def test_times_and_select():
     assert R.utc_time("2019-07-01T12:00:00", 5.48).hour == 10          # CEST
     assert R.utc_time("2019-01-10T12:00:00", 5.48).hour == 11          # CET
     assert R.local_time(datetime(2024, 10, 8, 12, 0, tzinfo=timezone.utc), 5.48).hour == 14
+    # outside the Netherlands: the place's zone, not solar time (Salamanca's KartaView clock read 2.4 h off before
+    # round 77); without a latitude the old rule stays
+    assert R.utc_time("2018-08-27T14:25:00", -5.66, 40.96).hour == 12            # CEST in Spain
+    assert R.utc_time("2018-08-27T14:25:00", -5.66).hour == 14                   # solar time, as before
+    assert R.local_time(datetime(2016, 3, 30, 8, 22, tzinfo=timezone.utc), -5.66, 40.96).hour == 10
+    assert R.local_time(datetime(2020, 6, 7, 5, 12, tzinfo=timezone.utc), 139.70, 35.66).hour == 14   # JST
+    # the render's sun: the instant for Mapillary/Panoramax, the local clock (local_time) for naive-time sources
+    assert R.view_utc({"source": "mapillary", "utc": "2016-03-30T08:22:00Z", "local_time": "2016-03-30 08:00"}) \
+        == "2016-03-30T08:22:00Z"
+    assert R.view_utc({"source": "kartaview", "utc": "2018-08-27T14:48:00Z", "local_time": "2018-08-27 14:25"}) == ""
     recs = [R.panoramax_record(pmx_item("a", lon=5.4800)),
             R.panoramax_record(pmx_item("b", lon=5.48005)),               # 3.5 m on: thinned
             R.panoramax_record(pmx_item("c", lon=5.4850)),
