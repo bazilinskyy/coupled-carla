@@ -341,8 +341,11 @@ class ScriptedCar:
                 ctl = carla.VehicleControl(throttle=th, brake=br, steer=ctl.steer)   # it may be in its turn
             elif stop_gap is not None and speed > 0.3:
                 # brake just enough to stop at the gap (comfortable), harder when it gets short
+                # at or past the gap: brake now; the clamp to 0.5 m made the need look small at walking pace and the
+                # AV coasted at 3 km/h for 8 s onto the zebra its pedestrian waited at (crossing_four_views 2026-12-13)
                 need = speed ** 2 / (2 * max(0.5, stop_gap))
-                brake = 0.0 if need < 0.8 else min(1.0, 0.08 + need / 7.0)
+                brake = (min(1.0, 0.3 + speed / 6.0) if stop_gap < 0.5 else
+                         0.0 if need < 0.8 else min(1.0, 0.08 + need / 7.0))
                 ctl = carla.VehicleControl(throttle=0.0, brake=brake, steer=ctl.steer)
             else:
                 # keep steering: a car braking in a turn went straight on past it (no steer in the control, 2026-12-12)
