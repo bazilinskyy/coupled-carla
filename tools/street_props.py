@@ -589,6 +589,64 @@ def block_marking():
     return m, {}
 
 
+def stop_line(w):
+    """One piece of a stop line ("stopstreep", Haltlinie, 停止線, stop bar): w m deep along the lane (model x), 1.0 m
+    across it; coupledcarla.roadmarks lays pieces side by side (overlapping) over the lane's width. 6 mm thick."""
+    m = Mesh()
+    _flat_poly(m, "RoadWhite", [(-w / 2, -0.5), (w / 2, -0.5), (w / 2, 0.5), (-w / 2, 0.5)], 0.006)
+    return m, {"depth": w}
+
+
+ARROW_KINDS = ("Through", "Left", "Right", "ThroughLeft", "ThroughRight", "LeftRight", "All")
+
+
+def _bar(p, q, w):
+    """A w m wide band from p to q (x, y)."""
+    dx, dy = q[0] - p[0], q[1] - p[1]
+    d = math.hypot(dx, dy)
+    nx, ny = -dy / d * w / 2, dx / d * w / 2
+    return [(p[0] - nx, p[1] - ny), (q[0] - nx, q[1] - ny), (q[0] + nx, q[1] + ny), (p[0] + nx, p[1] + ny)]
+
+
+def _head(tip, ang, length, width):
+    """An arrow head: a triangle with its tip at `tip`, pointing at angle ang (rad, from +x)."""
+    ux, uy = math.cos(ang), math.sin(ang)
+    bx, by = tip[0] - ux * length, tip[1] - uy * length
+    return [tip, (bx - uy * width / 2, by + ux * width / 2), (bx + uy * width / 2, by - ux * width / 2)]
+
+
+def lane_arrow(kind, length=5.0, shaft=0.18, head_l=1.4, head_w=0.6):
+    """A lane direction arrow ("voorsorteerpijl", Richtungspfeil, 進行方向別通行区分, lane-use arrow), `length` m from
+    tail to the straight tip, pointing along +x (the direction of travel), a left turn towards +y (this builder's
+    frame; Unreal's +y = -y here, unreal_bounds), as the driver sees it after roadmarks' yaw.
+    Proportions of the Dutch/German 5 m urban arrows (shaft about 0.15-0.2 m, head 0.6 m wide, 1.4 m long; RVV/BABW,
+    RMS): roadmarks scales it uniformly to the country's length. Turn branches leave the shaft at 45 degrees.
+    6 mm thick."""
+    m = Mesh()
+    x0, x1 = -length / 2, length / 2
+    polys = []
+    straight = kind in ("Through", "ThroughLeft", "ThroughRight", "All")
+    turns = [s for s, k in ((1, "Left"), (-1, "Right")) if k in kind] + ([1, -1] if kind == "All" else [])
+    turns = sorted(set(turns))
+    if straight:
+        polys.append(_bar((x0, 0.0), (x1 - head_l * 0.9, 0.0), shaft))
+        polys.append(_head((x1, 0.0), 0.0, head_l, head_w))
+    else:
+        polys.append(_bar((x0, 0.0), (x0 + length * 0.55, 0.0), shaft))
+    fork = x0 + length * (0.30 if straight else 0.55)
+    for side in turns:
+        ang = math.radians(45.0) * side     # left (+1) towards +y
+        reach = length * (0.32 if straight else 0.42)
+        tip = (fork + reach * math.cos(ang), reach * math.sin(ang))
+        hl = head_l * 0.8
+        base = (tip[0] - math.cos(ang) * hl * 0.9, tip[1] - math.sin(ang) * hl * 0.9)
+        polys.append(_bar((fork, 0.0), base, shaft))
+        polys.append(_head(tip, ang, hl, head_w * 0.9))
+    for p in polys:
+        _flat_poly(m, "RoadWhite", p, 0.006)
+    return m, {"length": length}
+
+
 def red_strip(w=1.0, l=6.0):
     """Red asphalt overlay for a cycle lane: w x l (scaled by the lane's width at placement), 8 mm up."""
     m = Mesh()
@@ -1120,6 +1178,13 @@ def specs():
     for n in (3, 4, 5):
         add(f"SharkTeeth_{n}", "NL", "RoadLine", "shark_teeth", lambda n=n: shark_teeth(n))
     add("BlockMarking", "NL", "RoadLine", "block_marking", block_marking)
+    # stop lines and lane arrows, any country (coupledcarla.roadmarks: the country's depth / length)
+    for w in (30, 40, 45, 50, 60):
+        add(f"StopLine{w}", "Any", "RoadLine", "stop_line", lambda w=w: stop_line(w / 100.0), None,
+            f"stop line piece, {w} cm deep, 1 m across")
+    for k in ARROW_KINDS:
+        add(f"Arrow_{k}", "Any", "RoadLine", "turn_arrow", lambda k=k: lane_arrow(k), None,
+            f"lane arrow ({k}), 5 m, scaled to the country's length")
     add("RedAsphalt", "NL", "Road", "red_cycle", red_strip)
     for T in (40, 20, 10):
         add(f"Paving_{T}", "NL", "SideWalk", "paving", lambda T=T: paving(float(T)))
