@@ -161,6 +161,17 @@ def test_camera_paths():
     assert film.ease(0) == 0 and film.ease(1) == 1 and film.ease(0.5) == 0.5
 
 
+def test_an_over_the_shoulder_camera_keeps_its_walker_in_the_picture():
+    cam, walker = (0.0, 0.0, 1.5), (1.4, 0.0, 1.0)              # 1.4 m behind her, looking east along her walk
+    car_beside = (2.0, 8.0, 1.0)                                  # the car she watched is now at her side (north)
+    look = film.keep_in_view(cam, car_beside, walker, 80.0)
+    _, yaw = film.look_rotation(cam, look)
+    assert yaw == pytest.approx(30.0)                             # turned only as far as keeps her 30 deg in: 0.75 x 40
+    assert film.keep_in_view(cam, (10.0, 2.0, 1.0), walker, 80.0) == (10.0, 2.0, 1.0)   # she is in view: unchanged
+    p0, _ = film.look_rotation(cam, car_beside)
+    assert film.look_rotation(cam, look)[0] == pytest.approx(p0)  # the pitch is kept
+
+
 def test_film_spec_names_cameras():
     s = film.spec({"camera": {"kind": "tripod"}, "cameras": [{"kind": "orbit"}], "duration_s": 2, "fps": 25})
     assert [c["name"] for c in s["cameras"]] == ["main", "cam1"] and s["frames"] == 50

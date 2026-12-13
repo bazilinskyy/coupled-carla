@@ -177,3 +177,60 @@ def test_log_problems_get_frame_numbers_and_the_frames_folder():
     cut = {"name": "x", "kind": "film", "edit": "cut", "cameras": [{"name": "a"}, {"name": "b"}]}
     assert clip_check.frames_dir_of(cut, "/w", "/t") == Path("/w/x/cut")
     assert clip_check.frames_dir_of({"name": "x", "kind": "stations"}, "/w", "/t") == Path("/w/x/composite")
+
+
+def _pulsing_bar(y0, x0):
+    """An eHMI-like light bar fixed on screen (a car-fixed view) that goes on and off every six frames."""
+    bar = np.full((40, 160), 40.0)
+    for i in range(10):
+        bar[8:32, 6 + 16 * i:18 + 16 * i] = 235.0
+
+    def edit(k, fr):
+        if (k // 6) % 2 == 0:
+            fr[y0:y0 + 40, x0:x0 + 160] = bar
+    return edit
+
+
+def test_pulsing_patch_in_an_ignored_region_does_not_block(tmp_path):
+    region = [0.38, 0.08, 0.70, 0.32]                 # x 243-448, y 29-115 of 640 x 360
+    inside = cf.check_frames(_clip(tmp_path, edits=_pulsing_bar(50, 260), name="in"), fps=25.0, ignore=[region])
+    assert inside["ok"], cf.summary_lines("inside", inside)
+    assert not _checks(inside, "pop") and not _checks(inside, "flicker")
+    assert inside["ignored_regions"] == [region]
+    plain = cf.check_frames(tmp_path / "in", fps=25.0)          # the same frames without the region: it blocks
+    assert not plain["ok"] and (_checks(plain, "pop") or _checks(plain, "flicker"))
+    outside = cf.check_frames(_clip(tmp_path, edits=_pulsing_bar(230, 260), name="out"), fps=25.0, ignore=[region])
+    assert not outside["ok"] and (_checks(outside, "pop") or _checks(outside, "flicker"))
+    assert all(p["box"][1] >= 200 for p in outside["problems"] if p["check"] in ("pop", "flicker"))
+
+
+def test_an_ignored_region_with_a_time_window_is_judged_outside_it(tmp_path):
+    region = [0.38, 0.08, 0.70, 0.32]
+    frames = _clip(tmp_path, edits=_pulsing_bar(50, 260), name="timed")    # 40 frames: 0.00-1.56 s at 25 fps
+    whole = cf.check_frames(frames, fps=25.0, ignore=[region + [0.0, 2.0]])
+    assert whole["ok"], cf.summary_lines("whole", whole)
+    half = cf.check_frames(frames, fps=25.0, ignore=[region + [0.0, 0.7]])
+    hits = [p for p in half["problems"] if p["check"] in ("pop", "flicker")]
+    assert not half["ok"] and hits and all(p["t"] > 0.7 for p in hits), cf.summary_lines("half", half)
+
+
+def test_ignore_regions_of_a_station_view_follow_the_grid():
+    import clip_check
+    clip = {"name": "x", "stations": {"layout": [2, 2], "views": [{"role": "pedestrian"}, {"role": "av_passenger"},
+                                                                  {"role": "driver"}, {"role": "pilot"}]},
+            "frame_qa": {"ignore_regions": [{"view": "av_passenger", "box": [0.2, 0.0, 0.8, 0.4]},
+                                            {"view": "pilot", "box": [0, 0, 1, 1]}, [0.0, 0.9, 0.1, 1.0]]}}
+    got = clip_check.ignore_regions(clip)
+    assert got[0] == pytest.approx([0.6, 0.0, 0.9, 0.2])
+    assert got[1] == pytest.approx([0.5, 0.5, 1.0, 1.0])
+    assert got[2] == pytest.approx([0.0, 0.9, 0.1, 1.0])
+    assert clip_check.ignore_regions({"name": "y"}) == []
+    with pytest.raises(ValueError, match="names view"):
+        clip_check.ignore_regions({**clip, "frame_qa": {"ignore_regions": [{"view": "cyclist", "box": [0, 0, 1, 1]}]}})
+    with pytest.raises(ValueError, match="within 0..1"):
+        clip_check.ignore_regions({**clip, "frame_qa": {"ignore_regions": [[0.5, 0.0, 0.4, 1.0]]}})
+    timed = {**clip, "frame_qa": {"ignore_regions": [{"view": "pedestrian", "box": [0, 0.5, 1, 1], "t": [15, 23]}]}}
+    assert clip_check.ignore_regions(timed)[0] == pytest.approx([0.0, 0.25, 0.5, 0.5, 15.0, 23.0])
+    with pytest.raises(ValueError, match="t0 < t1"):
+        clip_check.ignore_regions({**clip, "frame_qa": {"ignore_regions": [{"view": "pedestrian", "box": [0, 0, 1, 1],
+                                                                            "t": [5, 2]}]}})
