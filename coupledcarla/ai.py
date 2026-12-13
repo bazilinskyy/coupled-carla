@@ -536,9 +536,15 @@ def curve_speed(plan, start, lat_acc=CURVE_LAT_ACC, decel=CURVE_DECEL, ahead=CUR
     """The highest speed (m/s) a car at plan[start] may have so that it can slow down (decel) to take every bend in the
     next `ahead` metres at most `lat_acc` sideways: per point, the curvature from the heading change over `span` m
     of route, v = sqrt(lat_acc / curvature), plus what slowing over the distance to it allows. inf on straight road."""
-    pts = [(w.transform.location.x, w.transform.location.y, w.transform.rotation.yaw) for w, _ in plan[start:]]
-    if len(pts) < 3:
+    locs = [w.transform.location for w, _ in plan[start:]]
+    if len(locs) < 3:
         return math.inf
+    try:
+        yaws = [w.transform.rotation.yaw for w, _ in plan[start:]]
+    except AttributeError:      # a plan of bare locations (tests' stand-ins): the heading of each step
+        yaws = [math.degrees(math.atan2(b.y - a.y, b.x - a.x)) for a, b in zip(locs, locs[1:])]
+        yaws.append(yaws[-1])
+    pts = [(p.x, p.y, yaw) for p, yaw in zip(locs, yaws)]
     dist = [0.0]
     for a, b in zip(pts, pts[1:]):
         dist.append(dist[-1] + math.hypot(b[0] - a[0], b[1] - a[1]))
