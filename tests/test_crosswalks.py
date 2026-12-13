@@ -31,7 +31,7 @@ def test_crosser_at_the_raw_node_goes_to_the_zebra_and_its_landings():
     assert spawn[:2] == pytest.approx((4 + cw.LANDING_IN_M, -3.5))      # on the near landing, off the road
     assert path[0] == pytest.approx((-4 - cw.LANDING_OUT_M, -3.5))      # on the far landing
     assert path[1] == (-9.0, 0.0)                                         # the rest of its walk kept
-    assert yaw == pytest.approx(180)
+    assert abs(yaw) == pytest.approx(180)
     assert logs and "placed crosswalk" in logs[0]
 
 
