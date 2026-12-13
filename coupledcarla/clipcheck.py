@@ -32,10 +32,11 @@ participant for station clips):
               is an overlap); queues and slow passing (relative speed under PASS_REL) are normal. 2026-11-29: a SUMO car
               merged past a cyclist at 30 km/h with 0.2 m to spare in the published twin_tue_campus clip
   ego         the filmed participant's car (the camera's target; station clips: the viewers' cars) is underground
-              (more than UNDER_M below the vehicles and people around it, or below its own road height in the trial:
-              the SUMO driver's hidden spawn 30 m down), never moves (under STILL_MIN_M in the window), stands still
-              for more than max_still_share of the window (STILL_SPEED from its positions: a placed car reports no
-              velocity), or left its road (the runner's left_road, reset_to_lane, respawn events). 2026-11-29:
+              (more than UNDER_M below the vehicles and people around it, drones and birds left out, or below its
+              own road height in the trial: the SUMO driver's hidden spawn 30 m down), never moves (under STILL_MIN_M
+              in the window), stands still for more than max_still_share of the window (STILL_SPEED from its
+              positions: a placed car reports no velocity; standing within TL_STOP_M of a red or amber light it is
+              waiting, not stranded), or left its road (the runner's left_road, reset_to_lane, respawn events). 2026-11-29:
               twin_eindhoven passed QA with its car 29 m under the road for the whole clip
   kerb        a moving car's body (the followed car: always) outside the map's driving lanes by more than KERB_M
               for KERB_MIN_S: a corner over the pavement, measured offline against map.xodr with carla.Map
@@ -105,6 +106,13 @@ UNDER_M = 5.0           # the ego this far below what is around it is undergroun
 STILL_MIN_M = 5.0       # the ego covering less than this in the window never moves
 STILL_SPEED = 0.3       # m/s from positions over 0.5 s: standing still
 MAX_STILL_SHARE = 0.5   # standing still longer than this share of the window blocks (a clip of a car waiting at red)
+STOP_LIGHT = set("rRyYus")  # the participant's next light (frames' next_tl_state, SUMO's state char) says stop:
+TL_STOP_M = 60.0        # standing within this of it is waiting, not stranded (2026-12-13 audit77, town10_four_views:
+#                         the driver station waited 15.5 s at its red, light 468 11 m ahead, and read as "stands still")
+STILL_AT_LIGHT_SHARE = 0.8  # a car this much of the window at a stop light is waiting there, not "never moving"
+GROUND_TYPES = ("vehicle.", "walker.")  # the actors whose height says where the road is: never drones or birds
+#                         (2026-12-13 audit77, crossing_four_views: av1 and the pilot's drone 26.6 m up were the only
+#                         two within 40 m, the median took the drone and the driver read "22 m underground")
 OFF_ROAD_EVENTS = ("left_road", "reset_to_lane", "respawn")
 KERB_M = 0.5            # a moving car's body corner this far outside the map's driving lanes is over the kerb
 KERB_SHRINK = 0.15      # m off the body box (mirrors, a box larger than the body)
@@ -132,10 +140,15 @@ def read_frames(path, t0, t1, every=1):
             if every > 1 and int(r["frame"]) % every:
                 continue
             vx, vy = float(r["vel_x"] or 0), float(r["vel_y"] or 0)
+            try:
+                tl_m = float(r.get("next_tl_dist") or "nan")
+            except ValueError:
+                tl_m = float("nan")
             out.setdefault(round(t, 3), {})[r["actor_id"]] = {
                 "kind": r["kind"], "role": r["role"], "type": r["type_id"], "x": float(r["pos_x"]),
                 "y": float(r["pos_y"]), "z": float(r["pos_z"]), "yaw": float(r["rot_yaw"]),
-                "speed": math.hypot(vx, vy), "vx": vx, "vy": vy}
+                "speed": math.hypot(vx, vy), "vx": vx, "vy": vy,
+                "tl": (r.get("next_tl_state") or "").strip(), "tl_m": tl_m}
     return out
 
 
@@ -532,6 +545,10 @@ def ego_problems(series, t0, t1, around=None, z_road=None, max_still_share=MAX_S
     if not s:
         return out
     role = s[0][1].get("role") or s[0][1]["kind"]
+
+    def at_light(r):
+        return r.get("tl", "") in STOP_LIGHT and r.get("tl_m", float("nan")) <= TL_STOP_M
+    waiting = sum(at_light(r) for _, r in s) / len(s)
     under = []
     for t, r in s:
         zs = around(t) if around is not None else []
@@ -543,13 +560,14 @@ def ego_problems(series, t0, t1, around=None, z_road=None, max_still_share=MAX_S
                                                f"for {len(under) / len(s) * (t1 - t0):.1f} s of the window"))
     path = sum(math.hypot(b[1]["x"] - a[1]["x"], b[1]["y"] - a[1]["y"]) for a, b in zip(s, s[1:]))
     if path < STILL_MIN_M:
-        out.append((s[0][0], s[-1][0], f"{role}: never moves ({path:.1f} m in the window)"))
+        if waiting < STILL_AT_LIGHT_SHARE:
+            out.append((s[0][0], s[-1][0], f"{role}: never moves ({path:.1f} m in the window)"))
     else:
         dt = (s[-1][0] - s[0][0]) / max(1, len(s) - 1) or 0.02
         k = max(1, int(round(0.25 / dt)))
         still = [s[i][0] for i in range(k, len(s) - k)
                  if math.hypot(s[i + k][1]["x"] - s[i - k][1]["x"], s[i + k][1]["y"] - s[i - k][1]["y"])
-                 < STILL_SPEED * 2 * k * dt]
+                 < STILL_SPEED * 2 * k * dt and not at_light(s[i][1])]
         share = len(still) / max(1, len(s) - 2 * k)
         if still and share > max_still_share:
             out.append((still[0], still[-1], f"{role}: stands still for {share * (t1 - t0):.1f} s of the "
@@ -824,7 +842,7 @@ def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=()
             if me is None:
                 return []
             return [r["z"] for o, r in frames[t].items() if o != aid and r["kind"] != "participant"
-                    and abs(r["x"] - me["x"]) < 40 and abs(r["y"] - me["y"]) < 40 and r["z"] > -1000]
+                    and r["type"].startswith(GROUND_TYPES) and abs(r["x"] - me["x"]) < 40 and abs(r["y"] - me["y"]) < 40 and r["z"] > -1000]
         for t, t_e, what in ego_problems(s_, t0, t1, around, z_road, max_still_share, ev.get(str(aid), ())):
             rep.add("ego", t, t_e, what, visible=True, blocking=True)
 

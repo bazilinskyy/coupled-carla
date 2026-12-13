@@ -3126,6 +3126,13 @@ drones:
   cameras: [{name: square, lat, lon, height_m: 1.7, look: nearest}]   # observers saving frames
 ```
 
+Every drone takes off from clear ground (`DroneWorld.takeoff_spot`): a ray straight down through the take-off point
+and a ring round its rotors must hit open ground (road, pavement, grass), level, with nothing above it, and the map's
+buildings and trees (buildings.json, scenery) must leave the ring free. A spawn inside or on a building, under a tree
+or against a wall moves to the nearest such spot within 40 m, said in the log and as a `drone_spawn_moved` event. In
+town10_four_views the pilot's drone had sat on a building's ledge 15.6 m up, hit it in the first tick and stayed
+there for the whole clip.
+
 | Keys (mode 2) | |
 |---|---|
 | W/S, A/D | forward/back, sideways (right stick) |
@@ -4303,6 +4310,14 @@ merge beside it at a junction, whenever the two bodies fit in the lane (minGapLa
 bike is now 0.5 m wider on each side than its body (`drivers.BIKE_SIDE_M`): cars stay behind a cyclist in a lane they
 share unless there is room for that space. SUMO-only, 120 s: car-bike near misses 143 -> 4 on the TU/e net, 133 -> 15
 in Eindhoven, 31 -> 7 in Shibuya.
+
+**The filmed car's own checks** (`clipcheck.ego_problems`). "Underground" compares the car with the road users around
+it, but never with drones or birds. In crossing_four_views, av1 and the pilot's drone 26.6 m up were the only two
+actors within 40 m, and the median of the two put the driver "22 m below the road". A car standing within 60 m of a red
+or amber light (frames' `next_tl_state`) is waiting, not stranded, so "stands still" and "never moves" leave it out.
+`tools/behaviour_audit.py --clip NAME --trial DIR` audits a clip's behaviour from its trial logs without a server:
+the clip QA plus walkers stuck, overlapping or walking on the road outside crossings, walkers below the surface,
+bouncing vehicles, and vehicles stranded behind walkers.
 
 ## Traffic lights
 
