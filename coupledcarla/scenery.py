@@ -693,6 +693,8 @@ def water_beyond_edge(polys, x0, y0, x1, y1, reach=WATER_REACH_M, size=WATER_FAR
     return out
 
 
+NEAR_KINDS = ("grass",)  # Scenery: loaded within near_radius_m (NEAR_RADIUS_M), not radius_m
+NEAR_RADIUS_M = 80.0
 PORT_REACH_M = 3000.0     # map.scenery.port_tile: the port tile's water and land are laid this far past the map's edge
 PORT_SQUARE_M = 320.0    # ... in squares this big, split in four along the banks down to PORT_TILE_MIN_M
 PORT_TILE_MIN_M = 40.0      # (the dams narrower than that have their own blocks: place_port_structures)
@@ -1977,6 +1979,7 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
             return min(ground(x + a, y + b) for a, b in ((0, 0), (-h, -h), (-h, h), (h, -h), (h, h)))
 
         land_sq = []        # [(x, y, T)] every ground square but water laid by lay()
+        green_sq = []       # [(x, y, T, z, zx, zy, tilt)] the green ones (grass on the verges)
         road_np, corner_z = {}, {}
 
         def road_near(cx_, cy_):
@@ -2055,6 +2058,8 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
                 mesh, kind = ms.PAVING, "open"
             dz = {"water": -0.5, "open": -0.02}.get(kind, 0.0)
             surface.add(x, y, T, z + dz, zx, zy)
+            if kind == "green" and not keep:        # grass blades on the verges (streetlook.grass_mats)
+                green_sq.append((x, y, T, z + dz, zx, zy, tilt))
             cover = tile_grid if mesh == ground_over.get(kind) and sc.get("ground_grid", True) else tile_cover
             for i, ((dx, dy), s) in enumerate(cover(cat.size(mesh), T)):
                 pl.add("water" if kind == "water" else "far_ground" if keep else "ground", mesh, x + dx, y + dy, 0.0, s,
@@ -2217,6 +2222,13 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
             f"where they would have sunk more than {LOWER_MAX} m)")
         if water_levels:
             log("scenery: water lies flat at " + ", ".join(f"{z:.2f} m" for z in sorted(water_levels.values())))
+        if green_sq and streetlook._on(sc, "grass_blades"):
+            try:
+                n, mesh = streetlook.grass_mats(pl, cat, green_sq, road_near, mc.get("bbox"))
+                if n:
+                    log(f"scenery: {n} grass mats ({mesh}) on the green squares' verges")
+            except Exception as err:  # noqa: BLE001 - the ground stands without them
+                log(f"scenery: grass mats failed ({type(err).__name__}: {err})")
         # everything standing beside the roads onto the tiles' top (they are lowered under the roads)
         road = placement.paved(carla)
         pl.surface = surface
@@ -2341,11 +2353,16 @@ class Scenery:
                                         "shared"])
         if kinds & {"furniture", "ground"}:     # streetlook.py's markings, surfaces, wear and roofs come with them
             kinds |= {"marking", "surface", "wear", "roof", "facade"}     # (facade: screens.py)
+        if "ground" in kinds:
+            kinds.add("grass")          # grass mats on the verges (streetlook.grass_mats), within near_radius_m
         if (season or {}).get("state") == "autumn" and "tree" in kinds:
             kinds.add("leaves")         # leaf litter under deciduous trees only in autumn
         if "ground" in kinds and _wet_road(world):
             kinds.add("puddle")         # puddles in the gutters only on a wet road (streetlife.py)
         self.radius = float(sc.get("radius_m", 400.0))
+        # kinds seen only up close (grass blades): their own cells, loaded within near_radius_m, so their cost stays
+        # bounded however much verge the map has
+        self.near_radius = float(sc.get("near_radius_m", NEAR_RADIUS_M))
         self.cell = float(data.get("cell_m", CELL))
         self.cells = defaultdict(list)
         self.always = []
@@ -2426,7 +2443,8 @@ class Scenery:
                 continue
             else:
                 cx, cy = it[8] if len(it) > 8 else it[1:3]      # the mesh's centre where its pivot is far off
-                self.cells[(int(cx // self.cell), int(cy // self.cell))].append(it)
+                key = (int(cx // self.cell), int(cy // self.cell))
+                self.cells[key + ("near",) if it[6] in NEAR_KINDS else key].append(it)
         self.loaded = {}
         self.actor_of = {}
         self.fallbacks = dict(data.get("fallbacks") or {})     # mesh path -> spawned instead when it fails
@@ -2586,6 +2604,10 @@ class Scenery:
                             want.add((i, j))
                         if d <= r + self.cell:
                             keep.add((i, j))
+                        if d <= self.near_radius:
+                            want.add((i, j, "near"))
+                        if d <= self.near_radius + self.cell:
+                            keep.add((i, j, "near"))
             for key in [k for k in self.loaded if k != ("always",) and k not in keep]:
                 ids = self.loaded.pop(key)
                 self.client.apply_batch([carla.command.DestroyActor(i) for i in ids])

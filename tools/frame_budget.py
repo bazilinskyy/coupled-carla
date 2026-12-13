@@ -214,6 +214,8 @@ def main(argv=None):
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=2000)
     ap.add_argument("--levels", default="", help="comma-separated levels to load (default: the loaded one)")
+    ap.add_argument("--experiment", default=None, help="load this experiment's map as a trial would (a generated "
+                    "map: its OpenDRIVE world with the ground slab) instead of --levels")
     ap.add_argument("--cases", default="day,night", help=f"of {sorted(CASES)}")
     ap.add_argument("--scenery", default=None, help="coupled-carla map folder with scenery.json (trees, lamps)")
     ap.add_argument("--scenery-radius", type=float, default=250.0)
@@ -269,7 +271,14 @@ def main(argv=None):
         client.set_timeout(180.0)
         levels = [lv for lv in args.levels.split(",") if lv] or [None]
         for level in levels:
-            world = client.load_world(level) if level else client.get_world()
+            if args.experiment:
+                from coupledcarla import config as cc_config, run as cc_run
+                cfg = cc_config.load(args.experiment)
+                mdir = cc_config.map_dir(cfg)
+                world = cc_run.load_world(client, mdir / "map.xodr", cfg["map"],
+                                          slab=(mdir / "scenery.json").exists())
+            else:
+                world = client.load_world(level) if level else client.get_world()
             lname = world.get_map().name.split("/")[-1]
             if args.warmup_s > 0:
                 log(f"warm-up {lname} ({args.warmup_s:.0f} s, not measured)")

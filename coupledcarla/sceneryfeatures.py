@@ -41,7 +41,7 @@ from pathlib import Path
 
 LOCAL = 30.0        # m: unchanged items this close give a new item its height offset (as tools/snap_scenery.py)
 AREA = 100.0        # m: else the median of its AREA m square
-FLAT = ("wear", "puddle", "leaves", "marking", "surface")     # flat things have their own offsets (snap_scenery)
+FLAT = ("wear", "puddle", "leaves", "marking", "surface", "grass")     # flat things have their own offsets (snap_scenery)
 STANDING = ("tree", "bush", "lamp", "furniture")    # stood on the ground by snap_scenery: their shift is the ground's
 # (not rooftop units, which go onto roofs, nor signs, which stay on the OpenDRIVE's heights)
 
@@ -154,6 +154,13 @@ def _tree_layer(kind, tag):
     return kind == "tree" or (kind == "bush" and str(src).startswith("fill_"))
 
 
+def _grass_infer(data, sources):
+    """0 when a file built before stamps has ground squares (no grass mats then), else up to date."""
+    if any(isinstance(it, list) and len(it) > 6 and it[6] == "ground" for it in data.get("items") or ()):
+        return 0
+    return FEATURES["grass_blades"]["version"]
+
+
 ROAD_MARKING_SOURCES = ("sumo_signals", "osm_turn_lanes", "lane_connections", "osm_crossing")
 
 
@@ -203,6 +210,18 @@ FEATURES = {
         "counts": ("surface_red_cycle",),
         "needs": ("real/bgt.json",),
         "applies": _red_applies, "infer": _red_infer,
+    },
+    "grass_blades": {
+        "version": 1, "since": "2026-12-13", "kind": "layer",
+        "what": "grass blades on the verges: tools/street_props.py's grass mats on the green ground squares within "
+                "streetlook.GRASS_BAND_M of a carriageway, off every lane, loaded within near_radius_m "
+                "(streetlook.grass_mats; CARLA 1.0 with the CoupledCarla content)",
+        "sources": ("grass_blades",), "replaces": (),
+        "counts": ("grass",),
+        "needs": ("real/osm_scenery.json",),
+        "applies": lambda mc, sc, place: not mc.get("carla_level") and sc.get("ground", True) is not False
+        and _on(sc, "grass_blades"),
+        "infer": _grass_infer,
     },
     "shark_teeth": {
         "version": 2, "since": "2026-12-12", "kind": "layer",

@@ -783,7 +783,14 @@ from CARLA's weather parameters darkening it and making it glossy). A server wit
 as before; CARLA 0.9.16 has no surface materials. Twins keep their own road meshes. The UK and Japan get their own lamp columns, and the UK cast litter bins. Everywhere there are
 cracks, repair patches, potholes (more where OSM tags a bad smoothness), oil spots in parking, autumn leaves under
 deciduous trees, and AC units and bulkheads on flat measured roofs of baked twins. OSM give-way and speed signs in
-Vienna-convention countries show the Dutch faces (the same design). **Road markings from the map's own traffic data**
+Vienna-convention countries show the Dutch faces (the same design). **Grass blades on the verges** (CARLA 1.0,
+2026-12-13, realism round 78; Pavlo: the lawn is "a flat green carpet" up close): `tools/street_props.py` makes
+2 x 2 m grass mats of single blades (`SM_CC_Any_GrassMat_T`, a green lawn of 5-11 cm, and `_D`, a dry-summer one of
+4-10 cm with straw and olive blades; 2,500 blades per m2, 30,000 triangles, Nanite), and `streetlook.grass_mats`
+lays them on the green ground squares within 8 m of a carriageway, off every lane and pavement (the dry mat where the
+map lies in a dry-summer or arid climate). They load only within the scenery's `near_radius_m` (80 m), so their
+cost stays bounded however much verge a map has; built maps get them before their next trial (scenery feature
+`grass_blades`). **Road markings from the map's own traffic data**
 (2026-12-12, `coupledcarla/roadmarks.py`; Pavlo on eindhoven_rush_hour: "no road marking make things look not
 realistic"): a **stop line** across every lane that waits at a signal or a stop sign in SUMO's net, at the lane's own
 stop position (`stoplines.py`'s, so the paint is where SUMO's cars stop), and **lane arrows** on approaches of two lanes
@@ -867,7 +874,7 @@ beyond, 7.0 km has the walkway beyond another road of the map (whose own kerb la
 0.9.16's generated sidewalks), `true`, `false`; a map with `map.sidewalks: true` keeps netconvert's, and a kerb that
 already has a sidewalk lane keeps it. Also measured (2026-12-13, round 3): tokyo_shibuya 561 lanes (13 corners, 76,000 m2), lyon 963 (245 corners,
 125,000 m2), new_york_midtown 737 (227 corners, 214,000 m2). A junction's carriageway gets none (people cross there). Options in `map.scenery`: `street_props`, `shark_teeth`,
-`red_cycle`, `road_wear`, `leaf_litter`, `roof_clutter`, `road_markings` (all on), `pavements` (auto). A server without the content spawns
+`red_cycle`, `road_wear`, `leaf_litter`, `roof_clutter`, `road_markings`, `grass_blades` (all on), `pavements` (auto). A server without the content spawns
 CARLA's props in their place; CARLA 0.9.16 keeps CARLA's props. At night the regional lamps light as themselves:
 `tools/ue_lamp_lights.py` makes a street-light blueprint per lamp (`/Game/CoupledCarla/Street/Lights/BP_CC_<...>`,
 CARLA's lit lamp BP_StreetLight06_A with our mesh, its spot light moved to our luminaire, a second one on the double

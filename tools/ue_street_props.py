@@ -20,7 +20,8 @@ Config/DefaultGame.ini, which C:\\cc58 has since the Dutch sign faces):
   <Region>/<Folder>/SM_CC_<Region>_<Name>   the meshes; the folder (Pole, Static, TrafficLight, RoadLine, Road,
                                   Building) is what CARLA's tagger reads as the semantic label
 Collision: the render triangles as collision (complex as simple), so a lamp's arm over the road has no box under it
-down to the ground; decals and markings get none. Nanite off (small meshes, and the -nullrhi editor). Each mesh's
+down to the ground; decals and markings get none. Nanite off (small meshes), except meshes the manifest marks
+"nanite" (the grass mats: 30,000 thin triangles, laid by the thousand). Each mesh's
 measured bounds are checked against the manifest (Unreal axes) and written to the report.
 """
 import argparse
@@ -280,6 +281,21 @@ def set_collision(mesh, decal):
 LODS = ((1.0, 1.0), (0.3, 0.3), (0.08, 0.08))     # (share of triangles, screen size) of the heavier props
 
 
+def set_nanite(mesh):
+    """Nanite on (the manifest's "nanite": grass mats of 30,000 triangles). Returns 0 (Nanite instead of LODs)."""
+    ns = mesh.get_editor_property("nanite_settings")
+    ns.set_editor_property("enabled", True)
+    try:        # thin blades keep their coverage when simplified (UE 5.5+: ENaniteShapePreservation)
+        ns.set_editor_property("shape_preservation", unreal.NaniteShapePreservation.PRESERVE_AREA)
+    except Exception:  # noqa: BLE001
+        try:
+            ns.set_editor_property("preserve_area", True)
+        except Exception:  # noqa: BLE001 - no such setting
+            pass
+    mesh.set_editor_property("nanite_settings", ns)
+    return 0
+
+
 def set_lods(mesh, lods=None):
     """LODs of the heavier props (columns, lamps, bikes: thousands of parked bikes stand in a street): the manifest's
     "lods" of the mesh ([[share of triangles, screen size], ...]) or LODS (100 %, 30 %, 8 % at screen sizes 1, 0.3,
@@ -338,7 +354,10 @@ def main(argv):
             log("%s: %s" % (name, err))
             continue
         missing = assign(mesh, mats)
-        lods = set_lods(mesh, spec.get("lods")) if spec.get("triangles", 0) >= 800 else 1
+        if spec.get("nanite"):      # dense meshes laid by the thousand (grass mats): Nanite, no LODs
+            lods = set_nanite(mesh)
+        else:
+            lods = set_lods(mesh, spec.get("lods")) if spec.get("triangles", 0) >= 800 else 1
         coll = set_collision(mesh, spec.get("decal") or spec["folder"] == "RoadLine")
         EAL.save_asset(dest + "/" + name, only_if_is_dirty=False)
         bb = mesh.get_bounding_box()

@@ -20644,6 +20644,32 @@
 0.0,
 0.006
 ]
+},
+"/Game/CoupledCarla/Street/Any/Terrain/SM_CC_Any_GrassMat_T.SM_CC_Any_GrassMat_T": {
+"cat": "furniture",
+"ext": [
+1.035,
+1.043,
+0.063
+],
+"off": [
+-0.001,
+0.007,
+0.063
+]
+},
+"/Game/CoupledCarla/Street/Any/Terrain/SM_CC_Any_GrassMat_D.SM_CC_Any_GrassMat_D": {
+"cat": "furniture",
+"ext": [
+1.027,
+1.029,
+0.057
+],
+"off": [
+0.004,
+0.002,
+0.057
+]
 }
 },
 "server": "1.0-38b72cc52"

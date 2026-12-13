@@ -82,6 +82,8 @@ PALETTE = {
     "Pothole": ((1.0, 1.0, 1.0), 0.0, 0.9, "pothole"),
     "Oil": ((1.0, 1.0, 1.0), 0.0, 0.25, "oil"),
     "Leaves": ((1.0, 1.0, 1.0), 0.0, 0.8, "leaves"),
+    "GrassBladeT": ((1.0, 1.0, 1.0), 0.0, 0.75, "grassblade_t"),     # blades of a temperate (green) lawn
+    "GrassBladeD": ((1.0, 1.0, 1.0), 0.0, 0.8, "grassblade_d"),      # ... of a dry-summer one (straw and olive)
     "RoofUnit": ((0.55, 0.56, 0.55), 0.3, 0.5),             # galvanised / grey-white AC casings
     "RoofDark": ((0.04, 0.04, 0.045), 0.2, 0.6),            # fan grilles, roof felt, doors
     "RoofRender": ((0.38, 0.37, 0.35), 0.0, 0.85),          # bulkhead walls
@@ -135,7 +137,7 @@ for _it in signage_art.catalog():
     PALETTE[_it["slot"]] = (((1.0, 1.0, 1.0), 0.0, 0.35, _it["tex"], _it["lit"]) + tuple(_it["pan"])) if _it["lit"] \
         else ((1.0, 1.0, 1.0), 0.0, 0.6, _it["tex"])
 DECAL = {"Crack", "Patch", "Pothole", "Oil", "Leaves", "RedAsphalt", "Clinker", "Sett", "Grime", "Puddle", "Stains",
-         "Litter"}    # masked, two-sided, no collision
+         "Litter", "GrassBladeT", "GrassBladeD"}    # masked, two-sided, no collision
 
 
 # -- extra primitives ----------------------------------------------------------------------------------------------
@@ -661,6 +663,50 @@ def paving(T, tile_m=2.1):
     m = Mesh()
     flat(m, "Klinker", (0, 0, 0), (T, T), z=0.0, uv_scale=(T / tile_m, T / tile_m))
     return m, {}
+
+
+# grass blades (realism round 78, look77: "a flat green carpet up close"): a square mat of single blades, each a
+# tapered, leaning two-segment strip (3 triangles, the material two-sided), the colour from a texture column per
+# blade (v from the darker base to the tip). Mown lawn: 2500 blades per m2, 5-11 cm (dry: 4-10 cm, a third of
+# them straw-coloured). Nanite (streetlook.grass_mats lays thousands on the generated maps' verges).
+GRASS_MAT = {"T": dict(slot="GrassBladeT", h=(0.05, 0.11)), "D": dict(slot="GrassBladeD", h=(0.04, 0.10))}
+GRASS_DENSITY = 2500        # blades per m2
+GRASS_COLUMNS = 8           # texture columns (blade colours)
+
+
+def grass_mat(kind, size=2.0, density=GRASS_DENSITY, seed=5):
+    """A size x size m mat of grass blades of GRASS_MAT[kind], origin at its centre on the ground."""
+    spec = GRASS_MAT[kind]
+    rng = np.random.default_rng(seed + ord(kind))
+    n = int(density * size * size)
+    xy = rng.uniform(-size / 2, size / 2, (n, 2))
+    h = rng.uniform(*spec["h"], n) * rng.uniform(0.85, 1.15, n)
+    w = rng.uniform(0.003, 0.0055, n)
+    yaw = rng.uniform(0, 2 * np.pi, n)              # the blade's face
+    lean_dir = rng.uniform(0, 2 * np.pi, n)
+    lean = h * rng.uniform(0.08, 0.45, n)
+    col = rng.integers(0, GRASS_COLUMNS, n)
+    side = np.stack([np.cos(yaw), np.sin(yaw), np.zeros(n)], -1)
+    ld = np.stack([np.cos(lean_dir), np.sin(lean_dir), np.zeros(n)], -1)
+    base = np.concatenate([xy, np.zeros((n, 1))], -1)
+    up = np.array([0.0, 0.0, 1.0])
+    mid = base + up * (0.5 * h)[:, None] + ld * (0.3 * lean)[:, None]
+    tip = base + up * h[:, None] + ld * lean[:, None]
+    v = np.stack([base - side * (w / 2)[:, None], base + side * (w / 2)[:, None],
+                  mid - side * (0.35 * w)[:, None], mid + side * (0.35 * w)[:, None], tip], 1).reshape(-1, 3)
+    # normals mostly up (grass lit like a lawn, not like flat cards), tilted to the blade's face
+    face = np.cross(side, ld + up)
+    face /= np.linalg.norm(face, axis=1, keepdims=True)
+    nrm = face * 0.35 + up * 0.65
+    nrm /= np.linalg.norm(nrm, axis=1, keepdims=True)
+    nrm = np.repeat(nrm, 5, axis=0)
+    u = (col + 0.5) / GRASS_COLUMNS
+    uv = np.stack([np.repeat(u, 5), np.tile([0.98, 0.98, 0.5, 0.5, 0.02], n)], -1)   # v 0 = the texture's top = tip
+    tri = np.array([0, 1, 3, 0, 3, 2, 2, 3, 4], np.uint32)
+    idx = (tri[None, :] + 5 * np.arange(n, dtype=np.uint32)[:, None]).reshape(-1)
+    m = Mesh()
+    m.add(spec["slot"], v, nrm, uv, idx)
+    return m, {"nanite": True, "grass": kind, "mat_m": size}
 
 
 def decal(mat, size, z=0.004):
@@ -1194,6 +1240,9 @@ def specs():
     add("Pothole_A", "Any", "Road", "wear_pothole", lambda: decal("Pothole", (0.9, 0.9), z=0.006))
     add("Oil_A", "Any", "Road", "wear_oil", lambda: decal("Oil", (1.2, 1.6), z=0.004))
     add("Leaves_A", "Any", "Road", "wear_leaves", lambda: decal("Leaves", (2.0, 2.0), z=0.007))
+    # grass blades on lawns and verges (Terrain: CARLA's tagger reads the folder), temperate and dry-summer
+    for k in GRASS_MAT:
+        add(f"GrassMat_{k}", "Any", "Terrain", "grass_mat", lambda k=k: grass_mat(k))
     # rooftop clutter (Building), any region
     add("RoofAC", "Any", "Building", "roof_ac", roof_ac)
     add("RoofACLarge", "Any", "Building", "roof_ac_large", roof_ac_large)
@@ -1386,6 +1435,28 @@ SIGN_WORDS = {"bakkerij": "BAKKERIJ", "cafe": "CAFÉ", "restaurant": "RESTAURANT
               "lunchroom": "LUNCHROOM", "boeken": "BOEKHANDEL", "schoenen": "SCHOENEN", "winkel": "WINKEL"}
 SIGN_STYLE = [((20, 40, 70), (235, 225, 200)), ((120, 20, 30), (245, 240, 230)), ((240, 238, 230), (30, 30, 35)),
               ((25, 70, 45), (235, 220, 160)), ((15, 15, 18), (225, 190, 90)), ((200, 120, 40), (255, 255, 255))]
+
+
+GRASS_COLOURS = {   # sRGB blade colours per texture column (grass_mat): a green lawn, a dry-summer one
+    "t": [(62, 92, 34), (74, 104, 38), (55, 84, 30), (88, 112, 44), (70, 98, 36), (96, 108, 50), (60, 90, 40),
+          (112, 118, 60)],
+    "d": [(170, 150, 90), (150, 132, 78), (112, 110, 58), (96, 100, 52), (72, 96, 40), (82, 100, 44), (130, 110, 66),
+          (142, 128, 80)],
+}
+
+
+def textures_grass(out):
+    """T_CC_grassblade_{t,d}: GRASS_COLUMNS columns of blade colour, rows from the tip (top, a little paler) to the
+    base (bottom, in the sward's shade); opaque."""
+    from PIL import Image
+    rows = np.linspace(0.0, 1.0, 64)[:, None]              # 0 tip .. 1 base
+    shade = 1.06 - 0.6 * rows ** 1.5
+    for key, cols in GRASS_COLOURS.items():
+        arr = np.zeros((64, 8 * len(cols), 4), np.float32)
+        for i, c in enumerate(cols):
+            arr[:, 8 * i:8 * i + 8, :3] = np.asarray(c, np.float32)[None, None, :] * shade[:, :, None]
+        arr[..., 3] = 255
+        Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGBA").save(Path(out) / f"T_CC_grassblade_{key}.png")
 
 
 def textures2(out, seed=11):
@@ -1637,6 +1708,7 @@ def build(out_dir):
         print(f"{n}: {tris} triangles, {2 * ext[0]:.2f} x {2 * ext[1]:.2f} x {2 * ext[2]:.2f} m")
     textures(out)
     textures2(out)
+    textures_grass(out)
     textures3(out)
     signage_art.textures(out)
     manifest = {"root": ROOT, "palette": {k: list(v[0]) + list(v[1:3]) + list(v[3:]) for k, v in PALETTE.items()},
