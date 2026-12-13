@@ -221,6 +221,7 @@ def avoid(reqs, others, keep_left=False, progress=0.0, horizon_s=HORIZON_S, bloc
 WALL_M = 0.3                # walkers off a crossing keep their centre this far off CARLA's carriageway (RoadWall)
 WALL_LOOK_M = 0.5           # ... judged at the point this far ahead of them
 WALL_WAIT = 0.2             # what is left of a walk along the wall below this share of it: the walker waits
+WALL_ROOM_M = 0.5           # ... and one turned along it waits rather than come closer than this to another walker
 
 
 class RoadWall:
@@ -297,10 +298,14 @@ class RoadWall:
             out[:, 2] = -out[:, 2]
         return out
 
-    def wall(self, walks, pos, exempt=(), margin=WALL_M, look=WALL_LOOK_M):
+    def wall(self, walks, pos, exempt=(), margin=WALL_M, look=WALL_LOOK_M, others=None):
         """walks [((dx, dy), speed)] of walkers at pos [(x, y)] (CARLA), with those exempt (on a crossing) left as
         they are: a walk that would bring a walker within margin m of the carriageway, closer than it is, turned
-        along the edge (what heads in taken out), slowed by as much, or stopped below WALL_WAIT of its speed."""
+        along the edge (what heads in taken out), slowed by as much, or stopped below WALL_WAIT of its speed.
+        others [(x, y)]: everyone's positions (the walker itself among them); a walk turned along the edge that
+        would bring its walker within WALL_ROOM_M of one of them, closer than now, waits instead: the wall took
+        away the sidestep the avoidance had found (2026-12-13 twin_shibuya: five walkers slid along the edge into
+        one pocket and stood 0.1-0.3 m apart, centre to centre, for 10 s)."""
         import numpy as np
         if not walks:
             return walks
@@ -320,6 +325,7 @@ class RoadWall:
         if not hit.any():
             return walks
         out = list(walks)
+        O = None if others is None or not len(others) else np.asarray(others, float).reshape(-1, 2)
         for j in np.nonzero(hit)[0]:
             i = k[j]
             nx, ny = dp[j, 1], dp[j, 2]
@@ -328,6 +334,11 @@ class RoadWall:
             if inn < 0.0:
                 dx, dy = dx - inn * nx, dy - inn * ny
             r = math.hypot(dx, dy)
+            if r >= WALL_WAIT and O is not None:
+                now = np.hypot(O[:, 0] - P[i, 0], O[:, 1] - P[i, 1])
+                nxt = np.hypot(O[:, 0] - P[i, 0] - dx * look, O[:, 1] - P[i, 1] - dy * look)
+                if ((now > 1e-6) & (nxt < WALL_ROOM_M) & (nxt < now - 1e-3)).any():
+                    r = 0.0                     # no room along the edge: waits
             if r < WALL_WAIT:
                 out[i] = ((float(D[i, 0]), float(D[i, 1])), 0.0)
             else:

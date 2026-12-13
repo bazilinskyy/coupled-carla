@@ -2016,8 +2016,10 @@ direction at once, both diagonals included.
   closer than it is, is turned along the edge or stopped (`walkerspace.RoadWall`, in both crowds' steering, every
   map with a map.xodr). Crossers are exempt from their spot to the far kerb, and an approaching walker in its last
   2 m to its kerb end. A walker held from its spot by the corner's crowd steps back onto the pavement before it
-  waits. Kinematically (the four-way, spots 1.2 m off its roads as on the maps, six seeds) the wall cost nothing:
-  pairs closer than 0.3 m 457 without it, 301 with it.
+  waits. A walk turned along the edge that would bring its walker within 0.5 m of someone else waits instead (the
+  wall takes away the sidestep the avoidance found: five walkers slid into one pocket of Shibuya's kerb and stood
+  0.1-0.3 m apart). Kinematically (the four-way, spots 1.2 m off its roads as on the maps, six seeds) the wall cost
+  nothing: pairs closer than 0.3 m 457 without it, 301 with it (the wait rule: 346 -> 323 over six other seeds).
   Crossing walkers spawn only where a surface lies within 3 m of the site's own height (the nearest lane asked at
   z = 0 lay 22 m under Shibuya's raised twin: three walkers walked under the map and fell through it), and far,
   unseen walkers moved without physics (`LOD_M`) wait at a vehicle's box instead of walking into it.

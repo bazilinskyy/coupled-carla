@@ -840,7 +840,7 @@ def steer_many(reqs, others, keep_left=False, a=0.9, b=0.3, obstacles=(), road=N
         speed[step] = np.minimum(np.minimum(STEP_ASIDE, v0[step]), slow[step])
     out = [((float(dx), float(dy)), float(s)) for (dx, dy), s in zip(dirs, speed)]
     if road is not None:
-        out = road.wall(out, P, exempt)
+        out = road.wall(out, P, exempt, others=[o[:2] for o in others])
     return out
 
 

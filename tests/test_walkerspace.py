@@ -241,3 +241,23 @@ def test_walkers_off_a_crossing_never_step_onto_the_carriageway():
     flipped = ws.RoadWall([box(-50, 0, 50, 20)], flip=True)  # OpenDRIVE y = -CARLA y: the same road
     assert flipped.wall([((0.0, -1.0), 1.3)], [(0.0, 0.6)])[0][1] == 0.0
     assert flipped(0.0, 5.0) and not flipped(0.0, -5.0)
+
+
+def test_a_walker_turned_along_the_carriageway_waits_rather_than_walk_into_someone():
+    # 2026-12-13 twin_shibuya: the wall took away the sidestep walkers had found round each other, and five slid
+    # along the edge into one pocket, 0.1-0.3 m apart, centre to centre, for 10 s
+    pytest.importorskip("shapely")
+    from shapely.geometry import box
+    road = ws.RoadWall([box(-50, -20, 50, 0)], flip=False)
+    walk, pos = [((0.7071, -0.7071), 1.3)], [(0.0, 0.6)]
+    alone = road.wall(walk, pos, others=[(0.0, 0.6), (5.0, 0.6)])[0]
+    assert alone[1] > 0.5                                     # room along the edge: walks on
+    held = road.wall(walk, pos, others=[(0.0, 0.6), (0.7, 0.6)])[0]
+    assert held[1] == 0.0                                     # someone 0.7 m along it: waits
+    behind = road.wall(walk, pos, others=[(0.0, 0.6), (-0.4, 0.6)])[0]
+    assert behind[1] > 0.5                                    # someone it walks away from: walks on
+    p, q = (0.0, 2.0), (1.2, 0.65)                            # walked at the edge beside someone standing at it
+    for _ in range(100):
+        (dx, dy), sp = road.wall([((0.3, -0.954), 1.3)], [p], others=[p, q])[0]
+        p = (p[0] + dx * sp * 0.08, p[1] + dy * sp * 0.08)
+    assert math.hypot(p[0] - q[0], p[1] - q[1]) >= ws.WALL_ROOM_M - 0.05 and p[1] >= ws.WALL_M

@@ -2059,7 +2059,8 @@ class CrowdSim:
             if self.road is not None:     # off the carriageway unless crossing (walkerspace.RoadWall)
                 try:
                     out = self.road.wall(out, [self.state[k]["pos"] for k, *_ in wants],
-                                         [bool(self.state[k]["crossing"]) for k, *_ in wants])
+                                         [bool(self.state[k]["crossing"]) for k, *_ in wants],
+                                         others=[o[:2] for o in others])
                 except Exception:  # noqa: BLE001 - a refinement: never stop the crowd for it
                     pass
             for (k, actor, ex, ey, sp), ((dx, dy), speed) in zip(wants, out):
