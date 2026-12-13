@@ -488,6 +488,9 @@ def net_status(out, cycle_tracks=False, smooth=False):
             from . import sidepaths
             if ((stamp.get("cycle_tracks") or {}).get("sidepaths") or {}).get("version") != sidepaths.VERSION:
                 return False, "map.net.xml lets bikes on car lanes where OSM sends them to the side path (sidepaths.py)"
+            from . import contraflow
+            if ((stamp.get("cycle_tracks") or {}).get("contraflow") or {}).get("version") != contraflow.VERSION:
+                return False, "map.net.xml has no way back for bikes on one-way streets that let them (contraflow.py; its parking lanes are closed too)"
         if smooth:
             from . import netsmooth
             if stamp.get("smooth") != netsmooth.VERSION:
@@ -618,6 +621,13 @@ def sumo_net(out, guess_tls=True, internal_junctions=False, smooth=True, drop_ut
         except Exception as err:  # noqa: BLE001 - the net without them: bikes on the roads' lanes
             log(f"cycle tracks not added ({type(err).__name__}: {err})")
             tracks = None
+        if tracks is not None:     # cyclists both ways on one-way streets that let them (OSM oneway:bicycle=no)
+            try:
+                from . import contraflow
+                tracks["contraflow"] = contraflow.apply(out, netconvert, extra, log, bbox=bbox)
+            except Exception as err:  # noqa: BLE001 - one-way streets stay one-way for bikes too
+                log(f"contraflow cycling: not added ({type(err).__name__}: {err})")
+                tracks["contraflow"] = {"version": contraflow.VERSION, "error": type(err).__name__}
         if tracks is not None:     # bikes keep to their bike lanes where that cuts no route (cycle77)
             try:
                 from . import cycletracks

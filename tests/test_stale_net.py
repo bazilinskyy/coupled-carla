@@ -139,7 +139,9 @@ def test_a_net_without_the_cycle_tracks_is_rebuilt_once(tmp_path):
     mapbuild.stamp_net(m)                                            # built before cycle tracks
     assert mapbuild.net_status(m)[0] and not mapbuild.net_status(m, cycle_tracks=True)[0]
     from coupledcarla import sidepaths
-    sp = {"sidepaths": {"version": sidepaths.VERSION, "edges_closed": 0}}
+    from coupledcarla import contraflow
+    sp = {"sidepaths": {"version": sidepaths.VERSION, "edges_closed": 0},
+          "contraflow": {"version": contraflow.VERSION, "osm_ways": 0, "edges_added": 0}}
     mapbuild.stamp_net(m, {"edges": 3, "joined": 1, "length_km": 0.4, **sp})
     assert mapbuild.net_status(m, cycle_tracks=True)[0]
     mapbuild.stamp_net(m, dict(sp))                                  # none in OSM here: not asked again
@@ -148,6 +150,11 @@ def test_a_net_without_the_cycle_tracks_is_rebuilt_once(tmp_path):
     mapbuild.stamp_net(m, {"edges": 3, "joined": 1, "length_km": 0.4})
     ok, why = mapbuild.net_status(m, cycle_tracks=True)
     assert not ok and "side path" in why
+    # 2026-12-13: built before contraflow.py (no oncoming cyclists on Oude Delft; parking lanes cars drove the wrong
+    # way along in New York): rebuilt once
+    mapbuild.stamp_net(m, {"edges": 3, "joined": 1, "length_km": 0.4, "sidepaths": sp["sidepaths"]})
+    ok, why = mapbuild.net_status(m, cycle_tracks=True)
+    assert not ok and "contraflow" in why
     assert json.loads((m / mapbuild.NET_STAMP).read_text())["cycle_tracks"]["version"] == cycletracks.VERSION
 
 

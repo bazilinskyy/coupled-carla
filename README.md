@@ -3737,6 +3737,28 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   (Lyon: 64 bus lanes opened, car lanes closed on 49 edges; bikes on car lanes near `lyon_night_rain` 65 % ->
   3 % over five seeds, Münster 93 % -> 34 %, the rest on one-lane streets with no bike lane).
   `tools/traffic_mix_check.py` reports the share of bikes on car lanes near a clip (`bikes_on_car_lanes`).
+- **Cyclists both ways on one-way streets** (`coupledcarla/contraflow.py`, each SUMO net build, after the cycle
+  tracks). OSM tags a one-way street that cyclists may ride both ways `oneway=yes` + `oneway:bicycle=no` (the Dutch
+  "uitgezonderd fietsers" under the no-entry sign, very common in old centres), older data `cycleway=opposite[_lane]`,
+  a painted contraflow lane `cycleway:<side>=lane` + `cycleway:<side>:oneway=-1`. A twin's OpenDRIVE has only the
+  cars' direction, so SUMO had no way back for bikes there and no cyclist came towards the camera (delft77: Oude
+  Delft). Each one-way car edge that runs along such a way in the cars' direction (its middle lane within 6 m and
+  30 degrees for 60 % of it; ways from `map.osm` or Overpass, `real/osm_contraflow.json`) and has no bike edge back
+  gets one, for bicycles only (`cf_<edge>`): from its end junction to its start, 0.75 m in from the carriageway's
+  left edge (the cyclist's right), heights from the road, joined to the same junctions, so bikes and cars see each
+  other where they meet there. A way whose contraflow cyclists ride a track or a separately mapped path is left to
+  the cycle tracks. Along the street the two edges are tied (`contraflow.json`: car edge, bike edge, carriageway
+  width) and a runner hook (`contraflow.Passing`, also in `tools/traffic_check.py`) makes a car meeting an oncoming
+  bike keep right and slow to 15 km/h where the free width between them is under 1 m (CROW: 0.85-1 m to pass a
+  cyclist at 30 km/h), or stop 6 m before it where it is under 0.3 m, until the bike is past. SUMO's own
+  bidirectional edges (sublane model) were tried first and stopped a car and a bike nose to nose for good on 3.0 and
+  3.5 m streets, which most of these are. A generated map's net from OSM has these bike edges already (netconvert
+  reads the tag): they are paired, not doubled. DelftCentre: 45 bike edges (3.8 km) on 35 of the 46 OSM contraflow
+  streets in the box (the other 11 have no car edge in the twin: Oude Delft's middle, Voorstraat's west end, streets
+  across the box edge, one two-way in the twin); its bike network grew from 248 to 309 of 597 edges, past half, so
+  the cycling demand along the cycle network runs there instead of random bike trips. Eindhoven centre (generated):
+  49 of 71 ways have their bike edge back already, 22 are not in the net. Nets built before are rebuilt once at the
+  next trial (`net_source.json`).
 - **Speed limits and driving style** (`coupledcarla/urbanspeeds.py`, `coupledcarla/speeds.py`). Where OSM gives a
   road no `maxspeed`, netconvert would use its rural defaults (100 km/h on trunk, primary and secondary roads, 80 on
   tertiary: 61 edges of Midtown Manhattan, 218 around Taipei Main Station, 189 in Cairo). The map build gives these
@@ -4045,7 +4067,11 @@ the land use of the street the route runs on. Please cite CROWD when you use the
    camera into its picture, as cyclists overtake a car. Half of its other bikes (`oncoming_share`) start ahead on a
    lane running against the route and are routed back to a bike lane 150 m behind the driver (`back_m`), so cyclists
    also come towards the camera and pass it; before 2026-12-12 they all rode random trips, and the Delft canal take
-   had 12 bikes in its window and none on its own street in 20 s. Before 2026-11-29 the TU/e clip had its campus crowd 180 m and more ahead of the car.
+   had 12 bikes in its window and none on its own street in 20 s. The near field gets the same share of oncoming
+   bikes where a lane on the driver's own street runs against the route (a contraflow street's bike edge, below):
+   they start on the piece of that lane in the field that nobody sees and ride back past the camera (to a lane
+   75 m or 40 m behind when nothing lies 150 m behind). In a SUMO-only replay of the Delft canal clip's ride (no
+   CARLA) 5 bikes came down Oude Delft towards the cyclist and passed it in 20 s; before, none. Before 2026-11-29 the TU/e clip had its campus crowd 180 m and more ahead of the car.
 
    Checked without rendering on lin5080 (CARLA 1.0, `-nullrhi`; 40 s of each clip's drive, its chase camera's
    frustum up to 50 m, unique road users per minute; `tools/traffic_seen.py --max-m 50`), against CROWD's persons and
