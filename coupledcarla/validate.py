@@ -44,10 +44,10 @@ PART_KEYS = {"role", "kind", "station", "vehicle", "spawn", "input", "view", "wi
 KINDS = {"driver", "pedestrian", "av_passenger", "drone"}
 INPUTS = {"keyboard", "wheel", "autopilot", "bot", "gamepad", "rc", "myosuite"}
 SPAWN_KEYS = {"lat", "lon", "heading", "x", "y"}      # x, y: CARLA coordinates (towns.resolve_xy)
-BOT_KEYS = {"path", "start_s", "speed", "look", "ehmi", "response", "sticks", "land", "absolute", "after_crash"}
+BOT_KEYS = {"path", "start_s", "start", "speed", "look", "ehmi", "response", "sticks", "land", "absolute", "after_crash"}
 AGENT_KEYS = {"id", "kind", "vehicle", "color", "route", "speed_kmh", "accel", "yield_to_pedestrians", "ehmi",
               "ehmi_slots", "triggers", "at_end", "path", "speed", "start_s", "loop", "ehmi_design", "ehmi_placement",
-              "ehmi_offset"}
+              "ehmi_offset", "yield_to_waiting", "ehmi_when_stopped"}
 TRIGGER_KEYS = {"at", "at_m", "speed_kmh", "accel", "yield_s", "blinker", "ehmi", "takeover"}
 RESPONSE_KEYS = {"button", "slider", "slider_start", "slider_speed", "hidden", "press_threshold", "joystick"}
 EHMI_KEYS = {"states", "slots", "design", "placement", "render", "offset", "inside", "indicator"}
@@ -164,6 +164,35 @@ def _schedule(rep, where, sched, duration, states=None):
             rep.error(where, f"eHMI state {e[1]!r} is not defined (defined: {', '.join(sorted(states))})")
 
 
+START_KEYS = {"of", "ehmi", "decelerating", "reaction_s", "seed", "min_s", "max_wait_s"}
+
+
+def _check_start(rep, where, bot, ids, roles, states, kind):
+    """A pedestrian bot's `start` (crossgate.py): it waits for a vehicle that is an agent or a participant."""
+    from . import crossgate
+    if kind != "pedestrian":
+        rep.error(where, "only a pedestrian bot waits to cross")
+        return
+    try:
+        spec = crossgate.spec_of(bot)
+    except ValueError as err:
+        rep.error(where, str(err))
+        return
+    _unknown(rep, where, spec, START_KEYS)
+    if not spec.get("of"):
+        rep.error(where, "needs `of` (the vehicle to watch) or the bot's `look`")
+    elif spec["of"] not in ids + roles:
+        rep.error(where, f"of {spec['of']!r} is neither an agent nor a participant")
+    for st in spec.get("ehmi") or []:
+        if st not in states:
+            rep.error(where, f"eHMI state {st!r} is not defined (defined: {', '.join(sorted(states))})")
+    r = spec.get("reaction_s")
+    if r is not None and not (_num(r) or (isinstance(r, list) and r and all(_num(x) for x in r))):
+        rep.error(where, "reaction_s needs seconds or [mean, sd]")
+    if not spec.get("ehmi", True) and spec.get("decelerating") is False:
+        rep.warn(where, "neither an eHMI state nor the car's slowing: it only starts after max_wait_s")
+
+
 def check_trial_config(rep, tc, where, duration, geo_checks):
     """Participants, agents, eHMI and schedules of one trial's config."""
     states = set(((tc.get("ehmi") or {}).get("states") or default_ehmi()).keys()) | {"off"}
@@ -261,8 +290,10 @@ def check_trial_config(rep, tc, where, duration, geo_checks):
                 _unknown(rep, f"{pw} bot", bot, BOT_KEYS)
                 if "path" in bot and kind != "drone":       # a drone's: drones.check_config
                     geo_checks.append((f"{pw} bot path", _points(rep, f"{pw} bot path", bot["path"]), "walk", None))
-                if "ehmi" in bot:
+                if "ehmi" in bot and bot["ehmi"] != "auto":
                     _schedule(rep, f"{pw} bot ehmi", bot["ehmi"], duration, states)
+                if bot.get("start") not in (None, False):
+                    _check_start(rep, f"{pw} bot start", bot, ids, roles, states, kind)
                 if "response" in bot:
                     _schedule(rep, f"{pw} bot response", bot["response"], duration)
                 if bot.get("look") and bot["look"] not in ids + roles:
