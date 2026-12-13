@@ -743,7 +743,8 @@ in a row of them, as Eindhoven's centre registers each hoop, is one hoop at its 
 faces, a cycle path's too, provenance `register`/`ndw_b6`) and at OSM's `highway=give_way` nodes (`inferred`), red asphalt on BGT cycle paths and cycle lanes (following their shape: a bend, fork or crossing piece over a verge
 is cut into straight bits with narrower strips side by side, and on a cycle lane's bend the strips narrow until they
 follow it within 8 degrees; round 3: one 3 x 18 m strip lay as a wedge across the verge at the Nachtegaallaan
-zebra), and grey concrete pavers
+zebra; scenery feature `red_cycle_shape` re-lays them on a generated Dutch map's older scenery.json before its next
+trial; provenance `register`/`bgt_fietspad` and `inferred`/`cycle_lane`), and grey concrete pavers
 on BGT open paving. **Red cycle paths are part of the road surface wherever the level can have them there**
 (2026-11-29; the overlay strips lay as big flat slabs at wrong angles across the carriageway of the Eindhoven twin
 and, from a drone, as a jagged staircase): a twin baked with carla-digitaltwins `tools/cycle_paths.py` has its BGT
