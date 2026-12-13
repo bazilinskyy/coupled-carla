@@ -46,7 +46,8 @@ ARROW_KINDS = ("Through", "Left", "Right", "ThroughLeft", "ThroughRight", "LeftR
 MIN_ARROW_LANES = 2         # arrows on approaches with this many lanes or more (one lane: the road says it)
 OSM_REACH_M = 15.0          # an OSM way with turn:lanes this close to a lane's end, running its way, is its way
 JUNCTION_REACH_M = 4.0      # an OSM crossing node this far past a road's end still crosses that road
-MIN_ACROSS_M = 0.9          # narrower: no crosswalk object (CARLA's zebra bars are 0.4 m with 0.4 m gaps; netconvert
+MIN_ACROSS_M = 1.6          # narrower: no crosswalk object (CARLA's zebra bars are 0.4 m with 0.4 m gaps: 1 m gave one bar, a
+                            # lane dash, in the lyon render of round 3; netconvert
                             # draws many cycleways 1 m wide); the outline keeps its longest edge across the road
 CROSS_REACH_M = 12.0        # an OSM crossing node this close to a road's reference line crosses that road
 VERSION = 1

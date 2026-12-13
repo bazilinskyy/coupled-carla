@@ -784,7 +784,7 @@ object across every carriageway of the street), signalised Dutch, German and Bri
 dashes as OSM's `crossing:markings` or the country's default says. Provenance `inferred`: `sumo_signals`,
 `osm_turn_lanes`, `lane_connections`, `osm_crossing`. Built maps get them before their next trial (scenery feature
 `road_markings`). Every OSM zebra whose street is in the map gets its object (2026-12-13, ehmi77's Nachtegaallaan
-zebra had none): on a one-lane street or a cycle path too (down to 0.9 m across), on a busway, at the road's end in the
+zebra had none): on a one-lane street or a cycle path too (down to 1.6 m across: on netconvert's 1 m cycle lanes CARLA drew a single bar that read as a lane dash, round 3), on a busway, at the road's end in the
 junction's mouth (the whole crossing kept on the road) or on the junction road when the node lies inside a wide
 junction, and on whichever way through the node a road of the map runs along; as wide along the road as mapped
 (`crossing:width`, else the country's zebra width: 4 m in the Netherlands, BABW), its bars across the road in CARLA
