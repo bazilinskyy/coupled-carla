@@ -1027,9 +1027,9 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                 navw.step(t, cmap)
             walkers_now = walkers_all + (crowd.on_road() if crowd is not None else []) + \
                 (navw.on_road() if navw is not None else [])
-            # pedestrians waiting at the kerb to cross (gated bots here, station bots by their "intent" message)
+            # pedestrians waiting at the kerb to cross or crossing (gated bots here, station bots by their "intent")
             waiting = [part.actor for part in parts if part.kind == "pedestrian" and
-                       (getattr(part.bot, "waiting", False) or getattr(part, "intent_waiting", False))]
+                       (getattr(part.bot, "at_crossing", False) or getattr(part, "intent_waiting", False))]
             for ag in agents:
                 if isinstance(ag, ScriptedCar):
                     ag.waiting = waiting

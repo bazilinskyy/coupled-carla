@@ -202,3 +202,26 @@ def test_approach_control_creeps_up_when_short():
     th, br = ai.approach_control(0.0, 4.0)
     assert th > 0 and br == 0
     assert ai.approach_control(0.0, 0.2) == (0.0, 1.0)
+
+
+class YawWP:
+    def __init__(self, x, y, yaw):
+        self.transform = types.SimpleNamespace(location=Loc(x, y), rotation=types.SimpleNamespace(yaw=yaw))
+
+
+def test_curve_speed_slows_a_car_for_a_tight_turn_ahead():
+    """ai.curve_speed: a right turn of 6 m radius 20 m ahead allows ~4 m/s there, so the car slows before it; a
+    straight road allows any speed."""
+    ai = pytest.importorskip("coupledcarla.ai")
+    plan = [(YawWP(x, 0.0, 0.0), None) for x in range(0, 21, 2)]
+    r, cx, cy = 6.0, 20.0, 6.0                     # quarter circle round (20, 6) from (20, 0) to (26, 6)
+    for k in range(1, 10):
+        a = math.radians(-90 + 10 * k)
+        plan.append((YawWP(cx + r * math.cos(a), cy + r * math.sin(a), 10 * k), None))
+    plan += [(YawWP(26.0, 6.0 + y, 90.0), None) for y in range(2, 30, 2)]
+    at_turn = ai.curve_speed(plan, 10)
+    assert 3.0 < at_turn < 5.0
+    far = ai.curve_speed(plan, 0)
+    assert at_turn < far < at_turn + 10.0           # braking distance added
+    straight = [(YawWP(x, 0.0, 0.0), None) for x in range(0, 100, 2)]
+    assert ai.curve_speed(straight, 0) == math.inf

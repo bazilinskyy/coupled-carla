@@ -287,7 +287,9 @@ class ScriptedCar:
         # speed profile: ramp the target speed at the configured acceleration
         step_kmh = self.accel * 3.6 * dt
         self.target += max(-step_kmh * 2, min(step_kmh, self.desired - self.target))
-        self.agent.set_target_speed(max(0.0, self.target))
+        # never faster than the bends ahead allow (the steering is held to STEER_LAT_ACC): at the trigger's 18 km/h
+        # the AV could not make the right turn into Nachtegaallaan and ran 9 m wide over the pavement (2026-12-13)
+        self.agent.set_target_speed(max(0.0, min(self.target, 3.6 * curve_speed(self.plan, self.progress))))
         ctl = self.agent.run_step()
         ctl.steer = self._human_steer(ctl.steer, speed, dt)
         stop, reason = False, None
@@ -431,6 +433,13 @@ class PathWalker:
         pedestrians (ScriptedCar yield_to_waiting) stop for it."""
         return self.gate is not None and self.gate.waiting and not self.done
 
+    @property
+    def at_crossing(self):
+        """Waiting at the kerb or crossing after its gate opened, until it reaches the end of its path: a car that
+        yielded to it keeps yielding while it crosses (a pedestrian on a zebra round the corner is not straight
+        ahead of a car still on the road before it; the AV drove on 0.8 s after the pedestrian stepped off)."""
+        return self.gate is not None and not self.done and (self.gate.waiting or self.gate.open)
+
     def step(self, t):
         if self.gate is not None and not self.gate.open:
             state, speed = self.watch() if self.watch is not None else (None, None)
@@ -514,6 +523,38 @@ class PathWalker:
 
 STEER_LAT_ACC = 3.5  # ScriptedCar: m/s^2 of lateral acceleration its steering allows at speed ...
 STEER_RATE = 0.8     # ... and steer units per second it turns the wheel (about 55 deg/s at the front wheels)
+CURVE_LAT_ACC = 2.6   # m/s^2: a scripted car takes bends at most this hard (below STEER_LAT_ACC, so it can steer them)
+CURVE_DECEL = 2.0     # m/s^2: ... slowing for them this gently beforehand
+CURVE_AHEAD_M = 40.0  # ... looking this far along its route
+CURVE_SPAN_M = 6.0    # ... measuring each bend's heading change over this length
+
+
+def curve_speed(plan, start, lat_acc=CURVE_LAT_ACC, decel=CURVE_DECEL, ahead=CURVE_AHEAD_M, span=CURVE_SPAN_M):
+    """The highest speed (m/s) a car at plan[start] may have so that it can slow down (decel) to take every bend in the
+    next `ahead` metres at most `lat_acc` sideways: per point, the curvature from the heading change over `span` m
+    of route, v = sqrt(lat_acc / curvature), plus what slowing over the distance to it allows. inf on straight road."""
+    pts = [(w.transform.location.x, w.transform.location.y, w.transform.rotation.yaw) for w, _ in plan[start:]]
+    if len(pts) < 3:
+        return math.inf
+    dist = [0.0]
+    for a, b in zip(pts, pts[1:]):
+        dist.append(dist[-1] + math.hypot(b[0] - a[0], b[1] - a[1]))
+    best, j = math.inf, 0
+    for i in range(len(pts)):
+        if dist[i] > ahead:
+            break
+        while j < len(pts) - 1 and dist[j] - dist[i] < span:
+            j += 1
+        ds = dist[j] - dist[i]
+        if ds < 1.0:
+            break
+        dyaw = abs((pts[j][2] - pts[i][2] + 180.0) % 360.0 - 180.0)
+        k = math.radians(dyaw) / ds
+        if k > 1e-4:
+            best = min(best, math.sqrt(lat_acc / k + 2.0 * decel * dist[i]))
+    return best
+
+
 WAIT_REACH_M = 10.0  # ScriptedCar: a waiting pedestrian is yielded to within a comfortable stop + this ...
 WAIT_DECEL = 2.0     # ... at this deceleration (m/s^2) along its route ...
 WAIT_SIDE_M = 5.5    # ... when it stands this close to the route (a kerb beside one or two lanes)
