@@ -2028,6 +2028,17 @@ of the crossing point; `ehmi_when_stopped: go` shows GO AHEAD while it stands. A
 at Parklaan, Eindhoven (OSM `crossing:markings=zebra`, a separate red cycle path beside it); the AV turns right off
 Parklaan onto the one-way street and meets the zebra 13 m after the turn.
 
+**Crossers use the placed crosswalk** (`coupledcarla/crosswalks.py`). A pedestrian bot (host or station) or a
+walker agent whose first leg crosses a street walks on the crosswalk the map placed there, not on the raw points:
+it waits on the landing just beyond the crosswalk's near end and walks to the landing beyond its far end; the rest
+of its path is kept. The crosswalks are `carla.Map.get_crosswalks()`: the crosswalk objects `roadmarks.py` adds at
+every mapped zebra on generated maps, the level's own on towns and twins. One matches when it runs across the walk
+(within 35°), with the spawn at its near end and the first path point at its far end (within 6 m); the nearest
+wins. An OSM crossing node is where a mapper clicked: the Nachtegaallaan node lies 1.4 m inside netconvert's
+Parklaan junction, and the zebra 3.5 m down the street, with raised landings at both ends, while the pedestrian
+spawned at the node in a junction corner with no pavement. `crossing: auto` (default) snaps when one matches,
+`true` also warns when none does, `false` keeps the raw points (bot entry, or a walker agent's own key).
+
 **Test run** (13 Nov 2026): host and CARLA on lin4080 (RTX 4080 SUPER, shared with another job); driver and AV
 passenger stations on lin4080; the pedestrian station on a different PC (wsl5090, wired LAN), all as bots;
 both trials:
