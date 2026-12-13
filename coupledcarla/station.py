@@ -540,14 +540,14 @@ class Station:
                     self._reset_to_lane()
             elif kind == "pedestrian":
                 if self.bot is not None:
-                    was = self.bot.waiting
+                    was = getattr(self.bot, "at_crossing", False)
                     self.bot.step(t)
                     gate = self.bot.gate
                     for name, detail in (gate.events if gate is not None else ()):
                         self.control.send({"type": "crossing", "event": name, "detail": detail})
                     if gate is not None:
                         gate.events.clear()
-                    if was and not self.bot.waiting:
+                    if was and not self.bot.at_crossing:       # across: cars that yielded to it may go
                         self.control.send({"type": "intent", "waiting": False})
                     if getattr(self, "look_at", None) is not None:
                         a, b = self.actor.get_location(), self.look_at.get_location()
