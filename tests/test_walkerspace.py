@@ -166,6 +166,8 @@ def test_corners_go_on_along_the_road_and_never_through_a_building():
     segs = _block()                                                       # a canal on the corner (delft_canal)
     cp.link_corners(segs, None, None, lambda x, y: 44.0 <= x <= 46.0 and 6.0 <= y <= 9.0)
     assert cp.corner_next(segs, 0, 0, segs[0].n - 1) is None
+    crop = cp.crop(segs, [(40.0, 5.0), (50.0, 30.0)], 200.0)                  # the crowd's crop keeps the checks
+    assert cp.corner_next(crop, 0, 0, crop[0].n - 1) is None
 
 
 def test_a_walker_crosses_ahead_rather_than_turning_back():

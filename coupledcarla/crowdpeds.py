@@ -935,7 +935,9 @@ def crop(segments, centres, radius):
         c = Segment(s.id, s.sides[0][lo:hi + 1], s.sides[1][lo:hi + 1], s.step,
                     [i - lo for i in s.crossings if lo <= i <= hi],
                     (s.junction[0] and lo == 0, s.junction[1] and hi == s.n - 1), s.name, s.walkable)
-        out.append(c)
+        if "_clear" in s.__dict__:       # corners are worked out afresh on the crop, with the same checks
+            c.__dict__["_clear"] = s.__dict__["_clear"]     # (2026-12-13 delft_canal: they were not; one ran
+        out.append(c)                                       # over the canal and its walker fell 4 m)
     return out
 
 
@@ -1197,8 +1199,11 @@ def corner_next(segments, k, side, end, clear=None):
     road on the same block within CORNER_M). The other kerb end must lie on the same side of road k as this one, and
     this one on the same side of road k2 as that one: the walk round the corner crosses no road. clear(x, y) (net
     x, y) -> bool: the walk's points every metre must be clear (no building, no lane; link_corners). Cached on the
-    segment (link_corners fills the cache with clear when the kerbs are made)."""
+    segment (link_corners fills the cache with clear when the kerbs are made); without clear, the one link_corners
+    gave the segment (crop keeps it: a cropped segment has no cache)."""
     s = segments[k]
+    if clear is None:
+        clear = s.__dict__.get("_clear")
     cache = s.__dict__.setdefault("_corners", {})
     key = (side, end)
     if key in cache:
@@ -1282,6 +1287,7 @@ def link_corners(segments, lanes=None, walls=None, water=None):
             lanes is not None and lanes.on_lane(x, y, 0.0, junctions=False))
     for k, s in enumerate(segments):
         s.__dict__["_corners"] = {}
+        s.__dict__["_clear"] = clear
     for k, s in enumerate(segments):
         if s.n < 2:
             continue
