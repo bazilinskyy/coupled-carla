@@ -189,6 +189,75 @@ def _marks_infer(data, sources):
     return FEATURES["road_markings"]["version"] if set(ROAD_MARKING_SOURCES) & set(sources) else 0
 
 
+def ground_tops(data, cat):
+    """The map's ground pieces as [(cx, cy, half_x, half_y, yaw, top_z, zx, zy, green)]: the top of each square at its
+    centre and its slope (scenery.lay's plane), whether it is the grass mesh."""
+    import math
+    from .scenery import _axes, GRASS
+    out = []
+    for it in data.get("items") or ():
+        if not it or len(it) < 7 or it[6] != "ground":
+            continue
+        entry = cat.by_name.get(_name(data, it))
+        if entry is None:
+            continue
+        m, s, yaw = entry[1], float(it[5]), float(it[4])
+        pitch, roll = (it[7] if len(it) > 7 and it[7] else (0.0, 0.0))
+        X, Y, Z = _axes(pitch, yaw, roll)
+        lx, ly, lz = s * m["off"][0], s * m["off"][1], s * (m["off"][2] + m["ext"][2])
+        cx = float(it[1]) + lx * X[0] + ly * Y[0] + lz * Z[0]
+        cy = float(it[2]) + lx * X[1] + ly * Y[1] + lz * Z[1]
+        top = float(it[3]) + lx * X[2] + ly * Y[2] + lz * Z[2]
+        out.append((cx, cy, s * m["ext"][0], s * m["ext"][1], math.radians(yaw), top,
+                    math.tan(math.radians(pitch)), -math.tan(math.radians(roll)), _name(data, it) == GRASS))
+    return out
+
+
+GRASS_LIFT_M = 0.005    # a grass mat's base above the ground piece it lies on
+
+
+def fit_grass(data, cat):
+    """Grass mats (kind "grass") onto the file's own ground: each mat takes the height of the highest ground piece
+    under its centre, and goes when that piece is not grass or there is none. A layer merged from an offline
+    rebuild lays the mats on the rebuild's green squares, which need not be the old file's (other register data,
+    snapped heights: eindhoven_centre 2026-12-13 had them 0.37 m under its lawn). Returns (kept, moved, dropped)."""
+    import math
+    tops = ground_tops(data, cat)
+    cell = 20.0
+    grid = {}
+    for k, (cx, cy, hx, hy, *_r) in enumerate(tops):
+        r = math.hypot(hx, hy)
+        for i in range(int((cx - r) // cell), int((cx + r) // cell) + 1):
+            for j in range(int((cy - r) // cell), int((cy + r) // cell) + 1):
+                grid.setdefault((i, j), []).append(k)
+    drop, kept, moved = [], 0, 0
+    for n, it in enumerate(data.get("items") or ()):
+        if not it or len(it) < 7 or it[6] != "grass":
+            continue
+        x, y = float(it[1]), float(it[2])
+        best = None
+        for k in grid.get((int(x // cell), int(y // cell)), ()):
+            cx, cy, hx, hy, a, top, zx, zy, green = tops[k]
+            u = (x - cx) * math.cos(a) + (y - cy) * math.sin(a)
+            v = -(x - cx) * math.sin(a) + (y - cy) * math.cos(a)
+            if abs(u) <= hx and abs(v) <= hy:
+                z = top + zx * (x - cx) + zy * (y - cy)
+                if best is None or z > best[0]:
+                    best = (z, green)
+        if best is None or not best[1]:
+            drop.append(n)
+            continue
+        z = round(best[0] + GRASS_LIFT_M, 3)
+        if abs(z - float(it[3])) > 0.01:
+            moved += 1
+        it[3] = z
+        kept += 1
+    if drop:
+        drop_items(data, drop)
+        data.setdefault("counts", {})["grass"] = kept
+    return kept, moved, len(drop)
+
+
 FEATURES = {
     "road_markings": {
         "version": 1, "since": "2026-12-12", "kind": "layer",
@@ -221,7 +290,7 @@ FEATURES = {
         "needs": ("real/osm_scenery.json",),
         "applies": lambda mc, sc, place: not mc.get("carla_level") and sc.get("ground", True) is not False
         and _on(sc, "grass_blades"),
-        "infer": _grass_infer,
+        "infer": _grass_infer, "fit": fit_grass,
     },
     "shark_teeth": {
         "version": 2, "since": "2026-12-12", "kind": "layer",
@@ -827,6 +896,11 @@ def update(cfg, mdir, missing, server_major=None, log=print, rebuild=None):
         for k in ready:
             r = merge_layer(data, new, k)
             done.append(k)
+            if FEATURES[k].get("fit"):      # the merged items onto the old file's own ground (fit_grass)
+                from .scenery import Catalog
+                kept, moved, gone = FEATURES[k]["fit"](data, Catalog(data.get("catalog", "1.0")))
+                said.append(f"{k}: {kept} kept on the map's own ground ({moved} moved to its height, {gone} not on "
+                            f"its grass taken out)")
             fams = ", ".join(f"{n} {fam.split('_', 2)[-1]}" for fam, n in list(r["families"].items())[:8])
             said.append(f"{k}: {r['added']} items added from an offline rebuild ({time.time() - t0:.0f} s)"
                         + (f" ({fams})" if fams else "") + (f", {r['removed']} older ones taken out" if r["removed"]

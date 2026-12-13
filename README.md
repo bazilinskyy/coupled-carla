@@ -790,7 +790,8 @@ Vienna-convention countries show the Dutch faces (the same design). **Grass blad
 lays them on the green ground squares within 8 m of a carriageway, off every lane and pavement (the dry mat where the
 map lies in a dry-summer or arid climate). They load only within the scenery's `near_radius_m` (80 m), so their
 cost stays bounded however much verge a map has; built maps get them before their next trial (scenery feature
-`grass_blades`). **Road markings from the map's own traffic data**
+`grass_blades`), each mat moved onto the map's own grass piece under it at its height and left out where that
+ground is paving (`sceneryfeatures.fit_grass`: the offline rebuild's green squares need not be the old file's). **Road markings from the map's own traffic data**
 (2026-12-12, `coupledcarla/roadmarks.py`; Pavlo on eindhoven_rush_hour: "no road marking make things look not
 realistic"): a **stop line** across every lane that waits at a signal or a stop sign in SUMO's net, at the lane's own
 stop position (`stoplines.py`'s, so the paint is where SUMO's cars stop), and **lane arrows** on approaches of two lanes

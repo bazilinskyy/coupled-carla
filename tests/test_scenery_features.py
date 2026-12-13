@@ -43,7 +43,8 @@ def test_stamp_and_what_an_unstamped_file_has():
     assert sf.have(old) == {"signage": 0, "parked_bikes": 0, "trees": 0, "tree_climate": 3, "furniture_off_lanes": 1,
                             "on_map": 0, "shark_teeth": 2, "bike_stands": 1,     # no markings or BGT stands
                             "signs_at_kerb": 1, "road_markings": 0,              # no road signs to move
-                            "red_cycle_shape": 1}                                # no red strips
+                            "red_cycle_shape": 1,                                # no red strips
+                            "grass_blades": 1}                                   # no ground squares
     assert sf.have(dict(old, tree_climate={"coldest_month_c": 4.1}))["tree_climate"] == 1   # before 29 Nov
     assert sf.have(dict(old, tree_climate={"coldest_month_c": 4.1, "palm_like": "none"}))["tree_climate"] == 2
     assert sf.have(_new())["signage"] == 1
@@ -231,7 +232,7 @@ def test_ensure_takes_furniture_off_the_lanes_of_an_older_file(tmp_path, monkeyp
     pytest.importorskip("shapely")
     data = dict(_furniture(), features={"signage": 1, "parked_bikes": sf.FEATURES["parked_bikes"]["version"],
                                         "tree_climate": 3, "shark_teeth": 2, "bike_stands": 1,
-                                        "signs_at_kerb": 1})
+                                        "signs_at_kerb": 1, "grass_blades": 1})
     m = _map(tmp_path, data)
     seen = []
     monkeypatch.setattr(sf, "drive_lanes", lambda mdir, name=None: seen.append(mdir) or _lanes())
@@ -345,3 +346,28 @@ def test_red_strips_of_an_older_generated_map_are_rebuilt(tmp_path):
     assert got["added"] == 2 and got["removed"] == 1
     assert sorted(it[5] for it in old["items"] if it is not None and it[6] == "surface") == [1.5, 1.5]
     assert sum(1 for it in old["items"] if it is not None and it[6] == "tree") == 1
+
+
+def test_grass_mats_fit_the_maps_own_ground():
+    """fit_grass: a merged grass mat takes the height of the old file's grass piece under it (on its slope) and goes
+    where that ground is paving or missing (eindhoven_centre 2026-12-13: mats 0.4 m under the lawn)."""
+    import math
+    from coupledcarla.scenery import Catalog, GRASS
+    cat = Catalog("1.0")
+    G = cat.by_name[GRASS][0]
+    P = cat.by_name["SideWalkCube"][0]
+    MAT = "/Game/CoupledCarla/Street/Any/Terrain/SM_CC_Any_GrassMat_T.SM_CC_Any_GrassMat_T"
+    m = cat.by_name[GRASS][1]
+    s = 0.25                     # a 20 m green square centred on (0, 0), top at 5.0, rising 0.05 per m along x
+    tilt = (math.degrees(math.atan(0.05)), 0.0)
+    x, y, z, _yaw = cat.place(GRASS, 0.0, 0.0, 5.0, 0.0, s, 0.0, *tilt, anchor="top")
+    data = {"meshes": [G, P, MAT], "items": [
+        [0, x, y, z, 0.0, s, "ground", list(tilt), [0.0, 0.0]],
+        [1, 30.0, 0.0, 4.5, 0.0, 20.0, "ground"],               # a 20 m paving cube, top at 14.5
+        [2, 4.0, 2.0, 4.6, 0.0, 1.0, "grass"],                  # on the grass, 0.6 m low
+        [2, 30.0, 0.0, 4.6, 0.0, 1.0, "grass"],                 # on the paving
+        [2, 80.0, 0.0, 4.6, 0.0, 1.0, "grass"]]}                # on nothing
+    assert sf.fit_grass(data, cat) == (1, 1, 2)
+    (it,) = [it for it in data["items"] if it[6] == "grass"]
+    assert it[3] == pytest.approx(5.0 + 0.05 * 4.0 + sf.GRASS_LIFT_M, abs=0.02)
+    assert m["ext"][0] * s == pytest.approx(10.0)
