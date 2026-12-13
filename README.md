@@ -2009,7 +2009,8 @@ direction at once, both diagonals included.
   the carriageway or moving towards it still do (`yielding.STILL_S`). Waiting spots keep 1.2 m off every lane.
   Pavement paths at a corner (to leave, to a waiting spot, between a corner's two kerb ends, which can lie 20 m apart
   along its kerb) keep 1 m off SUMO's lanes and CARLA's map.xodr carriageway (0.4 m where a building stands closer):
-  walkers who have crossed walk on the pavement, not along the road's edge (`scramble.CrossingModel._paved`).
+  walkers who have crossed walk on the pavement by points every metre, not along the road's edge round a corner's
+  waiting crowd; a side street between a corner's kerb ends is crossed straight (`scramble.CrossingModel._paved`).
   A walker touching a standing or oncoming body right in front (within 0.1 m beyond the bodies,
   `walkerspace.TOUCH_M`, under the follow rule's 0.15 m) stops pushing on; one going its way ahead is followed.
   Measured kinematically (a four-way junction with 16 m roads, 360 walkers, two walk phases, seeds 2 and 7; walker

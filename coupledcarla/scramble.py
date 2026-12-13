@@ -120,6 +120,8 @@ VIEW_M, VIEW_DEG = 90.0, 50.0
 TURN_DEG, TURN_SPEED = 25.0, 0.08        # a standing walker more than this off its facing creeps round
 TURN_MAX_S = 2.0             # ... for at most this long (a walker that does not come round stops pushing on)
 UPRIGHT_DEG = 8.0            # a walker tipped further than this (pitch or roll) is stood up again (crowdpeds.upright)
+PAVE_FROM_M = 4.0            # a walk at a corner longer than this, along the carriageway's edge, goes by points every
+PAVE_SHIFT_M = 1.5           # metre, each moved off it when that takes at most this (CrossingModel._paved)
 ROAD_EDGE_M = 0.4            # ... or at least this far off CARLA's carriageway where a building stands closer
 ARM_LANE_M = 1.0             # pavement paths keep this far off the lanes SUMO drives (fix_arm; a truck checks its half
                              # width + 0.9 m: yielding.CORRIDOR_M)
@@ -1597,19 +1599,31 @@ class CrossingModel:
         return self._go(p, p.path[0], p.v0, None)
 
     def _paved(self, p, pts):
-        """pts, preceded by the way to their first point on the pavement when the straight line there runs over the
-        carriageway: that line every metre, moved off it (Site.arm_fix). A corner's two kerb ends can lie 20 m apart
-        along its kerb (2026-12-13 twin_shibuya: walkers who had crossed to one walked to the other, to leave by its
-        pavement or to queue for the next leg there, in a straight line up to 1 m out on CARLA's road along the kerb,
-        in front of the taxi released on its green)."""
+        """pts, preceded by the way to their first point along the pavement when the straight line there (over
+        PAVE_FROM_M) runs along the carriageway's edge: that line every metre (a walker pushed aside by a corner's
+        crowd steers back to it, instead of aiming at a point 20 m off), each point moved off the carriageway
+        (Site.arm_fix) when that takes at most PAVE_SHIFT_M (else the line crosses a road there, and does so
+        straight); pts unchanged when the line keeps off it (every metre everywhere: the corner crowds' close
+        pairs rose by a sixth in the kinematic runs, walkers holding to their lines through them). A corner's two
+        kerb ends can lie 22 m apart along its kerb (2026-12-13 twin_shibuya: walkers who had crossed to one walked
+        to the other, to leave by its pavement or to queue for the next leg there, 1-2.5 m out on CARLA's road
+        round the waiting crowd, in front of the taxi released on its green)."""
+        if not pts:
+            return pts
+        a, b = tuple(p.pos[:2]), tuple(pts[0][:2])
+        if math.hypot(b[0] - a[0], b[1] - a[1]) < PAVE_FROM_M:
+            return pts
         fix = self.sites[p.site].arm_fix
-        if fix is None or not pts:
+        if fix is None:
             return pts
-        line = fix_arm([tuple(p.pos[:2]), tuple(pts[0][:2])], lambda x, y: (x, y))[1:-1]
-        moved = [fix(x, y) for x, y in line]
-        if all(abs(a[0] - b[0]) + abs(a[1] - b[1]) < 1e-6 for a, b in zip(line, moved)):
-            return pts
-        return moved + list(pts)
+        line = fix_arm([a, b], lambda x, y: (x, y))[1:-1]
+        out, moved = [], False
+        for x, y in line:
+            q = fix(x, y)
+            d = math.hypot(q[0] - x, q[1] - y)
+            moved |= 1e-6 < d <= PAVE_SHIFT_M
+            out.append(q if d <= PAVE_SHIFT_M else (x, y))
+        return out + list(pts) if moved else pts
 
     def _chain(self, p, dest, t):
         """p goes on across another leg of the corner it reached, at the next walk: to a waiting spot there."""

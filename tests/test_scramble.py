@@ -1514,18 +1514,29 @@ def test_waiting_spots_keep_back_from_the_carriageway():
 
 def test_a_walk_between_a_corners_kerb_ends_keeps_to_the_pavement():
     # 2026-12-13 twin_shibuya: a corner's two kerb ends lay 22 m apart along its kerb; walkers who had crossed to one
-    # walked to the other (to leave by its pavement, or to queue for the next leg) in a straight line up to 1 m out
-    # on CARLA's road, in front of the taxi released on its green. The road here reaches to y 3 for 5 < x < 15
+    # walked to the other (to leave by its pavement, or to queue for the next leg) 1-2.5 m out on CARLA's road, round
+    # the corner's waiting crowd, aiming at a point 20 m off. Here the road reaches to y 2.5 for 5 < x < 15 and a
+    # side street (crossed straight, not pushed along) runs over 22 < x < 28
     import types
 
-    def fix(x, y):                                            # arm_fix: off the road
-        return (x, 3.0) if 5.0 < x < 15.0 and y < 3.0 else (x, y)
+    def fix(x, y):                                            # arm_fix: off the road the nearest way
+        if 5.0 < x < 15.0 and y < 2.5:
+            return x, 2.5
+        if 22.0 < x < 28.0:
+            return (22.0, y) if x < 25.0 else (28.0, y)
+        return x, y
     me = types.SimpleNamespace(sites=[types.SimpleNamespace(arm_fix=fix)])
     p = types.SimpleNamespace(site=0, pos=(0.0, 1.5))
     path = S.CrossingModel._paved(me, p, [(20.0, 1.5), (30.0, 3.0)])
     assert path[-2:] == [(20.0, 1.5), (30.0, 3.0)]
-    assert len(path) > 10 and all(y >= 3.0 for x, y in path if 5.0 < x < 15.0)
-    p2 = types.SimpleNamespace(site=0, pos=(0.0, 4.0))
-    assert S.CrossingModel._paved(me, p2, [(20.0, 4.0)]) == [(20.0, 4.0)]   # on the pavement all the way: as it was
+    assert len(path) > 15 and all(abs(x - k - 1.0) < 1e-6 for k, (x, _) in enumerate(path[:19]))   # every metre
+    assert all(y >= 2.5 for x, y in path if 5.0 < x < 15.0)                                       # off the road
+    p2 = types.SimpleNamespace(site=0, pos=(20.0, 4.0))
+    path = S.CrossingModel._paved(me, p2, [(30.0, 4.0)])
+    assert {24, 25, 26} <= {round(x) for x, _ in path} and all(y == 4.0 for _, y in path)  # the street: straight across
     me.sites[0].arm_fix = None
     assert S.CrossingModel._paved(me, p, [(20.0, 1.5)]) == [(20.0, 1.5)]
+    me.sites[0].arm_fix = fix
+    p3 = types.SimpleNamespace(site=0, pos=(0.0, 4.0))
+    assert S.CrossingModel._paved(me, p3, [(3.0, 4.0)]) == [(3.0, 4.0)]       # a short step: as it was
+    assert S.CrossingModel._paved(me, p3, [(18.0, 4.0)]) == [(18.0, 4.0)]     # clear of the road: as it was
