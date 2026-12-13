@@ -177,7 +177,8 @@ def test_a_blocked_walker_feels_its_way_round(monkeypatch):
     # crowd does not see those, CARLA holds the walker: it tries another way until it moves
     import types
     sim = types.SimpleNamespace(BLOCKED_S=cp.CrowdSim.BLOCKED_S, DETOUR_S=cp.CrowdSim.DETOUR_S,
-                                DETOUR_DEG=cp.CrowdSim.DETOUR_DEG, keep_left=False, detours=0)
+                                DETOUR_DEG=cp.CrowdSim.DETOUR_DEG, keep_left=False, detours=0,
+                                _held_spot=lambda st, ex, ey: None)
     feel = lambda st, t: cp.CrowdSim._feel(sim, st, 1.0, 0.0, 1.3, t)      # noqa: E731
     st = {"vel": (0.0, 0.0), "cmd": 1.3}
     assert feel(st, 0.0) == (1.0, 0.0) and feel(st, 1.0) == (1.0, 0.0)      # not yet
@@ -210,7 +211,8 @@ def test_no_pushing_into_someone_standing_even_in_a_dense_crowd():
 def test_a_walker_with_no_way_on_stands_instead_of_pushing():
     import types
     sim = types.SimpleNamespace(BLOCKED_S=cp.CrowdSim.BLOCKED_S, DETOUR_S=cp.CrowdSim.DETOUR_S,
-                                DETOUR_DEG=cp.CrowdSim.DETOUR_DEG, keep_left=False, detours=0)
+                                DETOUR_DEG=cp.CrowdSim.DETOUR_DEG, keep_left=False, detours=0,
+                                _held_spot=lambda st, ex, ey: None)
     st = {"vel": (0.0, 0.0), "cmd": 1.3}
     t = 0.0
     while t < 60.0 and not st.get("hopeless"):
@@ -282,3 +284,46 @@ def test_a_walker_off_a_crossing_already_on_the_road_walks_to_the_pavement():
     assert p[1] >= -ws.WALL_DEEP_M - 0.05                           # off it (to the kerb's edge), then along it
     assert road.wall([((1.0, 0.0), 1.2)], [(0.0, -0.3)])[0] == ((1.0, 0.0), 1.2)   # at the edge: as it was
     assert abs(road.crossed((0.0, -5.0), (0.0, 5.0)) - 5.0) < 1e-6 and road.crossed((0.0, 1.0), (5.0, 1.0)) == 0.0
+
+
+def test_group_members_do_not_push_into_each_other_in_the_crossing_crowd():
+    # 2026-12-13 kexp: half the crossing crowd's pairs under 0.3 m were a follower pushed through its own leader by
+    # the dense crowd's progress share; member_touch (steer_many) stops that, the kerb crowd keeps its formations
+    me, mate = (0.0, 0.0, 1.0, 0.0, 1.3, 7, 0.25, 0.2), (0.45, 0.0, 0.0, 0.0, 7, 0.25)
+    (d, sp), = ws.avoid([me], [mate], progress=0.3, member_touch=True)
+    assert d[0] * sp <= 1e-9
+    (d, sp), = ws.avoid([me], [mate], progress=0.3)
+    assert d[0] * sp > 0.1
+
+
+def test_close_bodies_push_hard_enough_to_stay_apart_in_a_dense_counterflow():
+    # 2026-12-13 kexp: the push of 0.6 m/s capped at 2.5 let a dense crowd's bodies into each other (here: the closest
+    # approach of 24 walkers in two flows through each other, median of five seeds 0.20 m before, 0.34 m now)
+    worst = []
+    for seed in range(5):
+        rng = random.Random(seed)
+        starts, goals = [], []
+        for r in range(4):
+            for c in range(3):
+                y = -1.8 + r * 1.2 + rng.uniform(-0.1, 0.1)
+                starts.append((-8.0 - c * 1.0, y)), goals.append((12.0, y + rng.uniform(-1, 1)))
+                starts.append((8.0 + c * 1.0, y + 0.6)), goals.append((-12.0, y + 0.6 + rng.uniform(-1, 1)))
+        track = _walk(starts, goals, [1.3] * len(starts), steps=250)
+        worst.append(min(_min_gap(track, a, b) for a in range(len(starts)) for b in range(a + 1, len(starts))))
+    assert sorted(worst)[2] > 0.3
+
+
+def test_a_spot_where_walkers_were_held_is_kept_off_by_everyone():
+    # 2026-12-13 twin_salamanca: three walkers held one after another at the same spot of a facade
+    import types
+    sim = types.SimpleNamespace(held_spots=[], events=[], HELD_R=cp.CrowdSim.HELD_R, HELD_N=cp.CrowdSim.HELD_N,
+                                HELD_SKIP_M=cp.CrowdSim.HELD_SKIP_M)
+    sim._known_spots = lambda: cp.CrowdSim._known_spots(sim)
+    a, b = {"pos": (10.0, 5.0)}, {"pos": (10.3, 5.2)}
+    cp.CrowdSim._held_spot(sim, a, 1.0, 0.0)
+    cp.CrowdSim._held_spot(sim, a, 1.0, 0.0)                 # the same walker again: still one
+    assert sim._known_spots() == [] and not cp.CrowdSim._near_spot(sim, 10.4, 5.0)
+    cp.CrowdSim._held_spot(sim, b, 1.0, 0.0)                 # a second walker there: known
+    (x, y), = sim._known_spots()
+    assert abs(x - 10.4) < 1e-6 and cp.CrowdSim._near_spot(sim, 10.4, 5.5) and sim.events[0][0] == "crowd_held_spot"
+    assert not cp.CrowdSim._near_spot(sim, 14.0, 5.0)

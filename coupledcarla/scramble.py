@@ -160,6 +160,13 @@ FLOOR_TOL_M = 0.1            # ... when it is more than this off it
 LOD_FLOOR_S = 0.5            # a walker moved in the LOD finds the surface under it this often (unseen, so a height
                              # change does not show; leaving the LOD it is then on it already)
 STALL_S, STALL_NEAR_M = 3.0, 4.0     # a path point no closer for this long within this distance counts as reached
+# a walker told to walk (HELD_MPS or faster) that CARLA holds where it is (no farther than HELD_MOVE_M for HELD_BLOCK_S:
+# a body, a post, a facade the crowd does not know) tries other ways, DETOUR_DEG off its own, DETOUR_S each, as the
+# kerb crowd does (crowdpeds.CrowdSim._feel); after all of them it gives way (_give_way). 2026-12-13 twin_shibuya:
+# a walker walked 23 s into something at a corner, and at the scramble's corners walkers walked on the spot 6-13 s
+HELD_MPS, HELD_MOVE_M, HELD_BLOCK_S = 0.3, 0.3, 1.2
+DETOUR_S = 1.2
+DETOUR_DEG = (70.0, -70.0, 110.0, -110.0, 160.0)     # to the right first (to the left in a keep-left country)
 START_GAP_M = 0.9            # a walker starts (or reappears) at least this far from every other walker
 REJOIN_M = 12.0              # a group member this far from its leader's side (left behind: the leader was moved
                              # while it walked without physics) rejoins it at once where nobody sees either spot
@@ -769,7 +776,7 @@ def steer_many(reqs, others, keep_left=False, a=0.9, b=0.3, obstacles=(), road=N
     held = []
     res = avoid([(P[i, 0], P[i, 1], E[i, 0], E[i, 1], v0[i], gids[i], 0.25, max(0.1, sp[i] - 0.5))
                  for i in range(len(P))], O6.tolist(), keep_left=keep_left, progress=AVOID_PROGRESS,
-                blocked_out=held)
+                blocked_out=held, member_touch=True)
     held = np.array(held, bool).reshape(-1)
     F = np.array([[d[0] * v, d[1] * v] for d, v in res], float).reshape(-1, 2)
     slow = np.array([v for _d, v in res], float)
@@ -962,7 +969,7 @@ class Ped:
                  "bike", "pos", "vel", "state", "end", "slot", "leg", "from_a", "lane", "start_at", "kerb_t",
                  "path", "path_i", "photo_until", "photo_done", "red", "red_at", "arrived_t", "face", "ran",
                  "started_in", "hidden_tries", "queued_t", "tag", "loiter", "wait_new", "retry_t", "prog", "slot_prog",
-                 "held_until", "_offroad", "_sidex")
+                 "held_until", "_offroad", "_sidex", "stuck", "det", "det_ok")
 
     def __init__(self, i, site, unit, m):
         self.i, self.site, self.unit = i, site, unit
@@ -983,6 +990,9 @@ class Ped:
         self.prog = None             # (best distance to its next path point, since when, which point): _stalled
         self._offroad = None         # (where, its way off the carriageway or None): CrossingModel._off_road
         self._sidex = None           # (path, point index, whether that stretch crosses a side street): _side_street
+        self.stuck = None            # (x, y, t): where and since when told to walk without getting on (_held)
+        self.det = None              # (DETOUR_DEG index, until, how many tried): the other way it tries now (_held)
+        self.det_ok = None           # the DETOUR_DEG index that last got it on
 
 
 class CrossingModel:
@@ -1235,6 +1245,7 @@ class CrossingModel:
             if p.lead is not None:
                 cmds[p.i] = self._follower(p, grid)
         self._steer_all(cmds)
+        self._held(cmds, t)
         self._view_count(viewers)
         return cmds
 
@@ -1245,11 +1256,93 @@ class CrossingModel:
             return
         others = [(p.pos[0], p.pos[1], p.vel[0], p.vel[1], self._gid(p), 0.25)
                   for p in self.peds if p.state != "gone"] + list(self.extra_others or ())
-        out = steer_many([(self.peds[i].pos, c[1], c[2], c[3], self._gid(self.peds[i])) for i, c in go], others,
+        out = steer_many([(self.peds[i].pos, self._detour(self.peds[i], c[1]), c[2], c[3], self._gid(self.peds[i]))
+                          for i, c in go], others,
                          self.keep_left, obstacles=self.obstacles, road=self.road,
                          exempt=[self._on_crossing(self.peds[i]) for i, _c in go])
         for (i, _c), res in zip(go, out):
             cmds[i] = ("walk", res[0], res[1])
+
+    def _detour(self, p, target):
+        """target turned by p's detour (_held) while it lasts, 2 m ahead that way; else target."""
+        d = p.det
+        if d is None or self.t >= d[1]:
+            return target
+        ex, ey = target[0] - p.pos[0], target[1] - p.pos[1]
+        n = math.hypot(ex, ey)
+        if n < 1e-6:
+            return target
+        a = math.radians(DETOUR_DEG[d[0]] * (-1.0 if self.keep_left else 1.0))
+        c, s = math.cos(a), math.sin(a)
+        return p.pos[0] + (ex * c - ey * s) / n * 2.0, p.pos[1] + (ex * s + ey * c) / n * 2.0
+
+    def _held(self, cmds, t):
+        """Walkers told to walk that do not get on (CARLA holds them: HELD_BLOCK_S): the next detour (_detour), and
+        after every one of them _give_way. Standing on purpose (or walking slower than HELD_MPS) clears it."""
+        for i, c in cmds.items():
+            p = self.peds[i]
+            if c[0] != "walk" or c[2] < HELD_MPS:
+                p.stuck = None
+                continue
+            if p.stuck is None or math.hypot(p.pos[0] - p.stuck[0], p.pos[1] - p.stuck[1]) > HELD_MOVE_M:
+                if p.stuck is not None and p.det is not None and t < p.det[1] + 0.5:
+                    p.det_ok = p.det[0]                 # got on that way: tried first next time
+                p.stuck = (p.pos[0], p.pos[1], t)
+                continue
+            if t - p.stuck[2] < HELD_BLOCK_S:
+                continue
+            p.stuck = (p.pos[0], p.pos[1], t)
+            if p.det is None or t >= p.det[1] + DETOUR_S:          # held again after a while: a new round
+                idx, tried = (p.det_ok if p.det_ok is not None else 0), 0
+            else:
+                idx, tried = (p.det[0] + 1) % len(DETOUR_DEG), p.det[2] + 1
+            if tried >= len(DETOUR_DEG):
+                p.det = None
+                self._give_way(p, t)
+                continue
+            p.det = (idx, t + DETOUR_S, tried)
+
+    def _give_way(self, p, t):
+        """p tried every detour and is still held: one going to its waiting spot takes the nearest other free spot
+        (none: waits where it is, its spot freed); one on its way in or out gives that path point up; a group
+        member waits HELD_S. A crosser on the road goes on trying."""
+        if p.state in ("cross", "photo"):
+            return
+        where = f"{p.pos[0]:.1f}, {p.pos[1]:.1f}"
+        to_spot = p.state in ("toslot", "queue") or (p.lead is not None and p.lead.state in ("toslot", "queue"))
+        if to_spot and self._other_slot(p):
+            what = "takes another waiting spot"
+            if p.lead is None:
+                p.state, p.path, p.path_i, p.prog, p.slot_prog = "toslot", [self._slot_xy(p)], 0, None, None
+        elif to_spot:
+            self._free_slot(p)
+            what = "waits where it is"
+            if p.lead is None:
+                p.state, p.queued_t = "queue", t
+            else:
+                p.held_until = t + HELD_S
+        elif p.lead is None and p.state in ("approach", "leave") and p.path_i < len(p.path):
+            p.path_i, p.prog, p.held_until = p.path_i + 1, None, t + 1.0
+            what = "gives that path point up"
+        else:
+            p.held_until = t + HELD_S
+            what = f"waits {HELD_S:.0f} s"
+        self.events.append(("crossing_held", f"walker {p.i} ({p.state}) held at {where} after every way round: {what}"))
+
+    def _other_slot(self, p):
+        """p takes the free waiting spot of its corner nearest to where it stands, not the one it has. False: none."""
+        if p.leg is None or p.end is None:
+            return False
+        site, own = self.sites[p.site], self.owner[p.site]
+        order = site.order.get((p.end.k, p.leg.k))
+        order = order if order is not None else site.order.get(p.end.k, ())
+        free = [i for i in order if i not in own and i != p.slot]
+        if not free:
+            return False
+        i = min(free, key=lambda i: (site.slots[i][0] - p.pos[0]) ** 2 + (site.slots[i][1] - p.pos[1]) ** 2)
+        self._free_slot(p)
+        own[i], p.slot = p.i, i
+        return True
 
     def _off_road(self, p, margin=WALL_M, deep=0.0):
         """Where p must step to first when it stands on, or within margin m of, CARLA's carriageway (SPOT_ROAD_M off
@@ -1752,6 +1845,10 @@ class CrossingModel:
 
     def _follower(self, p, grid):
         L = p.lead
+        if p.held_until is not None:                # held where it stood after every way round (_give_way)
+            if self.t < p.held_until:
+                return ("stand", None)
+            p.held_until = None
         if L.state in ("queue", "toslot"):          # waits beside its leader: its own spot, else next to it
             p.state = "queue"
             off = self._off_road(p, 0.0, WALL_DEEP_M)

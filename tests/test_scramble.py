@@ -1675,3 +1675,37 @@ def test_a_walker_moved_before_it_was_placed_keeps_to_the_ground():
     assert S.CrossingCrowd._height(me, 1.0, 2.0, 0.0, 7) == 16.0 and me.events  # the origin's height: the ground's
     me._ground = None
     assert S.CrossingCrowd._height(me, 1.0, 2.0, 0.0) == 0.0
+
+
+def test_a_walker_carla_holds_tries_other_ways_then_takes_another_spot():
+    # 2026-12-13: at the scramble's corners walkers walked on the spot 6-13 s toward their spots, and a walker on
+    # twin_shibuya walked 23 s into something the crowd does not know; told to walk and held, it tries other ways
+    site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
+    units = [[{"kind": "commuter", "speed": 1.3, "run": 2.6, "react": 0.7, "leader": True}] for _ in range(4)]
+    model = S.CrossingModel([site], [units], {**S.settings({}), **TIMING}, {}, seed=1)
+    p = model.peds[0]
+    model._choose_leg(p, 0)
+    assert model._take_slot(p)
+    old = p.slot
+    sx, sy = model._slot_xy(p)
+    p.state, p.path, p.path_i, p.pos = "toslot", [(sx, sy)], 0, (sx + 3.0, sy + 3.0)
+    t, angles = 0.0, []
+    while t < 15.0 and p.slot == old:
+        model.t = t
+        model._held({p.i: ("walk", (1.0, 0.0), 1.0)}, t)       # told to walk, never moves
+        if p.det is not None and (not angles or angles[-1] != p.det[0]):
+            angles.append(p.det[0])
+        t += 0.1
+    assert angles[:2] == [0, 1] and len(angles) == len(S.DETOUR_DEG)
+    assert p.slot != old and p.state == "toslot" and p.path == [model._slot_xy(p)]
+    assert model.events[-1][0] == "crossing_held" and t < 10.0
+    model.t = 0.0
+    p.det = (0, 1.2, 0)                                        # a detour: its target turned 70 deg
+    tx, ty = model._detour(p, (p.pos[0] + 5.0, p.pos[1]))
+    assert math.degrees(math.atan2(ty - p.pos[1], tx - p.pos[0])) == pytest.approx(70.0)
+    q = model.peds[1]                                          # walking: never held
+    q.pos = (30.0, 30.0)
+    for k in range(40):
+        q.pos = (30.0 + 0.1 * k, 30.0)
+        model._held({q.i: ("walk", (1.0, 0.0), 1.2)}, k * 0.08)
+    assert q.det is None

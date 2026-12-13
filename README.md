@@ -2046,7 +2046,10 @@ direction at once, both diagonals included.
   | share of pairs within 1.5 m closer than 0.5 m | 0.0040-0.0045 | 0.0104-0.0105 | 0.0140-0.0143 |
 
   Still slower than Weidmann's relation at the same density (about 1.1 m/s at 0.5 per m2): the avoidance's
-  sideways moves cost a fifth of the pace.
+  sideways moves cost a fifth of the pace. Half of "now"'s close pairs were group members walking through each
+  other; with the stronger close-range push and no pushing into one's own group (2026-12-13, six seeds, 360
+  walkers): pairs closer than 0.3 m 76 (main 129, before 414; 40 of them group members, 36 strangers), at a median
+  crossing speed of 0.83 m/s (main 0.64), and 1,263 pairs among the kerb crowds waiting at the corners (main 15,080).
 - **The end of the green.** Nobody starts on the flashing green (Japan's rule; one in five late arrivals runs for
   it if it can make it); who cannot get across before the cars' green at a brisk pace does not start; a walker
   whose distance left will not fit in the red left speeds up, to a run (2.6 m/s; older people 1.4 m/s). Cars
@@ -2167,7 +2170,10 @@ facade pushed against it for the rest of the trial. Now, for every crowd on ever
   within 3 s (time to contact, Karamouzas 2014) are passed with a sidestep to the keep side of the map (left in
   left-hand maps), not a brake. A slower walker going the same way is followed or overtaken; a standing one is walked
   round, and nobody pushes on into a body right in front of it (not even in a dense crossing crowd). The same steering serves the kerb crowd, the crossing crowds (dense two-way and diagonal flows of a scramble)
-  and both of them against each other.
+  and both of them against each other. Close up the push away from a body reaches 4 m/s (0.9 m/s x
+  e^((R - d) / 0.3 m), the crossing crowd's own values before it shared this step; 0.6, 0.25 m and 2.5 m/s let a
+  dense crowd's bodies into each other), and in the crossing crowd nobody pushes into a member of its own group
+  either (`avoid(member_touch=True)`: a follower whose place swung round its leader walked through it).
 - *Smooth.* Turning at most 120 deg/s, speeding up at 1.2 and slowing at 2.0 m/s^2, slower in a sharp turn: no
   sudden turns or sliding.
 - *Groups.* Two walk abreast 0.75 m apart, three abreast or in a V, four and five two by two; in a crowd (or when a
@@ -2187,6 +2193,17 @@ facade pushed against it for the rest of the trial. Now, for every crowd on ever
   way (one that stopped for it on the crossing) walks round it, by the end that gives the shorter walk and 1.3 m off
   its side (`crowdpeds.round_way`), instead of waiting for it while it waits for them: the car then finishes crossing
   once its path has been clear for 1 s (yielding). A moving vehicle is still waited for.
+- *Walls and remembered spots (2026-12-13).* The kerb crowd keeps its centre 0.6 m off CARLA's carriageway (a
+  walker on a corner's edge was 0.23 m from a passing car). A spot where two walkers were held by something the
+  crowd cannot see (a bench, an A-board, a facade standing out of its footprint: in twin_salamanca CARLA held three
+  walkers at one facade's corner in every take, 0.4 m outside its footprint) becomes a body every walker steers
+  round, and route points within 1.2 m of it are given up (`crowd_held_spot` in the events). The footprints are
+  no wall for the crowd: 11-50% of the kerb crowd's positions lie within 0.25 m of one on most maps (outlines reach
+  over the pavement), and walking them as walls left 12 of 120 walkers on eindhoven_centre. A crossing-crowd walker told to walk that CARLA holds for 1.2 s tries
+  the kerb crowd's five other ways; after all of them one going to its waiting spot takes the nearest other free
+  spot (none: it waits where it is), one on its way in or out gives that path point up, a group member waits 3 s
+  (`scramble.CrossingModel._held`, `crossing_held` events; a walker walked 23 s into something on twin_shibuya, and
+  walkers walked on the spot 6-13 s at the scramble's corners).
 - *Logs and checks.* `walker_intents.csv` (every 0.5 s: what each crowd walker was told). Clip QA (`clip_check`)
   blocks a clip with 3 or more walkers in view that are told to walk but cover under 0.8 m in 4 s for 6 s or more
   (`walker_stuck`), or with 2 or more episodes of bodies overlapping in view (`walker_overlap`).

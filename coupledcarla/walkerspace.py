@@ -89,7 +89,10 @@ def gap(a, b, clothed=False):
 RADIUS = {"adult": 0.25, "child": 0.18}     # a walker's body as a disc for steering (CARLA 1.0's walker capsule ~0.25)
 PERSONAL_M = 0.35           # strangers keep this much beyond their bodies when they can (centre to centre ~0.85 m)
 MEMBER_M = 0.1              # members of one group push each other off only closer than ~0.6 m (abreast 0.75 m)
-REPEL, REACH = 0.6, 0.25    # personal space: REPEL m/s x exp((R - d) / REACH) (Helbing & Molnar 1995's form)
+REPEL, REACH = 0.9, 0.3     # personal space: REPEL m/s x exp((R - d) / REACH) (Helbing & Molnar 1995's form; the
+                            # crossing crowd's own values before it shared this step: 0.6 and 0.25 let a dense
+                            # crowd's walkers into one another, 2026-12-13 kexp: 2.3x main's pairs under 0.3 m)
+PUSH_MAX = 4.0              # m/s: the push of one neighbour at most (2.5 was too weak to keep bodies apart)
 MEMBER_REACH = 0.15
 ANISO = 0.3                 # weight of what is behind against what is in front (Helbing et al. 2000's lambda)
 HORIZON_S = 3.0             # anticipation horizon (Karamouzas et al. 2014: ~3 s)
@@ -109,7 +112,8 @@ def radius_of(type_id):
     return RADIUS["child" if type_id in CHILDREN else "adult"]
 
 
-def avoid(reqs, others, keep_left=False, progress=0.0, horizon_s=HORIZON_S, blocked_out=None):
+def avoid(reqs, others, keep_left=False, progress=0.0, horizon_s=HORIZON_S, blocked_out=None,
+          member_touch=False):
     """One avoidance step for many walkers at once (numpy). reqs [(x, y, ex, ey, v0, group, radius, personal)]: a
     walker's position, the unit direction it wants to walk, its speed, its group id (-1: alone), its body radius and
     the personal space it keeps beyond the bodies (None: PERSONAL_M); others [(x, y, vx, vy, group, radius)]: every
@@ -123,7 +127,10 @@ def avoid(reqs, others, keep_left=False, progress=0.0, horizon_s=HORIZON_S, bloc
     towards the goal whatever the others do (0: a walker may stop; the scramble's dense crowds keep a little), except
     against a standing or oncoming body right in front (touching it: no pushing into it, only round it; 2026-12-12
     twin_shibuya: crossers walking to their waiting spots pushed into the walkers standing there and stood inside
-    them for 15 s). blocked_out: a list, filled with whether each walker is so blocked."""
+    them for 15 s). blocked_out: a list, filled with whether each walker is so blocked. member_touch: that holds for
+    a body of the walker's own group too (the crossing crowd: a follower whose place swung round its leader walked
+    through it, pushed on by progress; 2026-12-13 kexp: half its pairs under 0.3 m were group members). Not for the
+    kerb crowd: its leaders and followers then hold each other up (4-13% gave up in the offline check)."""
     import numpy as np
     if not reqs:
         return []
@@ -153,7 +160,7 @@ def avoid(reqs, others, keep_left=False, progress=0.0, horizon_s=HORIZON_S, bloc
             R = Rb + np.where(member, MEMBER_M, pers[k])
             cosf = -(x * ex + y * ey) / d                   # > 0: the other is in front
             w = ANISO + (1.0 - ANISO) * (1.0 + cosf) / 2.0
-            mag = np.minimum(2.5, REPEL * np.exp((R - d) / np.where(member, MEMBER_REACH, REACH)) * w)
+            mag = np.minimum(PUSH_MAX, REPEL * np.exp((R - d) / np.where(member, MEMBER_REACH, REACH)) * w)
             mag = np.where(member & (d > R), 0.0, mag)      # members keep their formation (followers steer to it)
             F[:, 0] += np.bincount(k, mag * x / d, minlength=len(P))
             F[:, 1] += np.bincount(k, mag * y / d, minlength=len(P))
@@ -199,7 +206,7 @@ def avoid(reqs, others, keep_left=False, progress=0.0, horizon_s=HORIZON_S, bloc
                 gap_f = d[front] * cosf[front] - Rb[front] - FOLLOW_GAP_M
                 np.minimum.at(slow, k[front], np.maximum(0.0, along_o[front] + gap_f / FOLLOW_HEADWAY_S))
             # touching a standing (or oncoming) body right in front: no pushing on into it
-            touch = (~member) & (cosf > 0.6) & (side_off < Rb) & (d * cosf < Rb + 0.25) & (along_o < 0.3)
+            touch = (member_touch | ~member) & (cosf > 0.6) & (side_off < Rb) & (d * cosf < Rb + 0.25) & (along_o < 0.3)
             blocked[k[touch]] = True
     fwd = F[:, 0] * E[:, 0] + F[:, 1] * E[:, 1]
     if progress > 0:

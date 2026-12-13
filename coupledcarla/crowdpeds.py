@@ -1569,6 +1569,7 @@ class CrowdSim:
         self._intents, self._intent_t = None, -1e9     # walker_intents.csv (open_log): what each walker is told
         self._step_t = None
         self.detours = 0                # blocked walkers that felt their way round (_feel)
+        self.held_spots = []     # [[x, y, {walkers}]]: where walkers were held by something unseen (_held_spot)
         index = {}               # plan index -> state index (CARLA can refuse a spot, which shifts the indices)
         for i, w in enumerate(walkers):
             f = w.get("follow")
@@ -1928,6 +1929,14 @@ class CrowdSim:
     STALL_S = 3.0          # no closer to its next kerb point for this long: that point is passed (walkerspace)
     STALL_NEAR_M = 4.0
     BLOCKED_S = 1.2        # told to walk but not moving for this long: something it cannot see is in the way
+    KERB_WALL_M = 0.6      # walkers off a crossing keep their centre this far off CARLA's carriageway (RoadWall: a
+    #                        walker on a corner's edge, 0.23 m from a passing car, 2026-12-13 twin_salamanca)
+    HELD_R = 1.0           # walkers held (_feel) within this of one spot ...
+    HELD_N = 2             # ... this many of them: something stands there that the crowd does not know (a bench,
+    #                        an A-board, a facade standing out of its footprint): a body there for everyone from
+    #                        then on, and route points within HELD_SKIP_M of it are given up
+    HELD_BODY = 0.3
+    HELD_SKIP_M = 1.2
     DETOUR_S = 1.2         # ... it then tries another way for this long
     DETOUR_DEG = (70.0, -70.0, 110.0, -110.0, 160.0)
 
@@ -1971,7 +1980,28 @@ class CrowdSim:
         st["detour"], st["detour_ok"], st["slow_t"] = (t + self.DETOUR_S, ang), None, None
         st["squeeze_until"] = t + 6.0      # its group falls in behind it (in its way beside it at a corner, a wall)
         self.detours += 1
+        self._held_spot(st, ex, ey)
         return _turn(ex, ey, ang)
+
+    def _held_spot(self, st, ex, ey):
+        """Remembers where walker st was held (just ahead of it, where whatever holds it stands); a spot HELD_N walkers
+        were held at becomes a body every walker steers round (_others) and route points near it are given up."""
+        x, y = st["pos"][0] + 0.4 * ex, st["pos"][1] + 0.4 * ey
+        for sp in self.held_spots:
+            if math.hypot(sp[0] - x, sp[1] - y) < self.HELD_R:
+                if id(st) not in sp[2]:
+                    sp[2].add(id(st))
+                    if len(sp[2]) == self.HELD_N:
+                        self.events.append(("crowd_held_spot", f"{len(sp[2])} walkers held at {sp[0]:.1f}, "
+                                                               f"{sp[1]:.1f}: everyone keeps off it from now on"))
+                return
+        self.held_spots.append([x, y, {id(st)}])
+
+    def _known_spots(self):
+        return [(sp[0], sp[1]) for sp in self.held_spots if len(sp[2]) >= self.HELD_N]
+
+    def _near_spot(self, x, y):
+        return any(math.hypot(sx - x, sy - y) < self.HELD_SKIP_M for sx, sy in self._known_spots())
 
     def _passed(self, st, kind, pts, loc, d, t):
         """Whether a walker should give up its next route point: it got no closer for STALL_S within STALL_NEAR_M
@@ -2014,6 +2044,7 @@ class CrowdSim:
         out = [(st["pos"][0], st["pos"][1], st["vel"][0], st["vel"][1], self._gid(k, st), st["radius"])
                for k, st in enumerate(self.state) if st["alive"]]
         out += [(x, y, vx, vy, -2, self.PARTICIPANT_RADIUS) for x, y, vx, vy in self._participant_xy()]
+        out += [(x, y, 0.0, 0.0, -3, self.HELD_BODY) for x, y in self._known_spots()]
         if not crossings:
             return out
         cc = self.crossings
@@ -2060,7 +2091,7 @@ class CrowdSim:
                 try:
                     out = self.road.wall(out, [self.state[k]["pos"] for k, *_ in wants],
                                          [bool(self.state[k]["crossing"]) for k, *_ in wants],
-                                         others=[o[:2] for o in others])
+                                         margin=self.KERB_WALL_M, others=[o[:2] for o in others])
                 except Exception:  # noqa: BLE001 - a refinement: never stop the crowd for it
                     pass
             for (k, actor, ex, ey, sp), ((dx, dy), speed) in zip(wants, out):
@@ -2185,7 +2216,8 @@ class CrowdSim:
                 tx, ty = pts[st["pt"]]
                 dx, dy = tx - loc.x, ty - loc.y
                 d = math.hypot(dx, dy)
-                if d < 0.8 or self._passed(st, kind, pts, loc, d, t):
+                if d < 0.8 or self._passed(st, kind, pts, loc, d, t) or (
+                        kind not in ("cross", "stop") and self.held_spots and self._near_spot(tx, ty)):
                     st["pt"] += 1
                     st["best"] = None
                     if st["pt"] >= len(pts) and kind != "stop":
