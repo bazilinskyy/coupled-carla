@@ -115,7 +115,8 @@ def test_manifest_matches_catalogue_and_generator(cat10):
         L, W, H = cat10.size(n)
         assert H == pytest.approx(2 * ext[2])
         assert all(slot in sp.PALETTE for slot in spec["slots"]), n
-        assert folder in ("Pole", "Static", "TrafficLight", "RoadLine", "Road", "Building", "SideWalk")     # tagger labels
+        assert folder in ("Pole", "Static", "TrafficLight", "RoadLine", "Road", "Building", "SideWalk",
+                          "Terrain")     # tagger labels
     # the conventions the placement relies on: lamp arms towards +x, bench seat and bin slot towards Unreal -y,
     # signal lenses towards Unreal +y, shark-teeth tips towards +x, everything standing on z = 0
     lamp = data["meshes"]["SM_CC_NL_LampArm9"]
@@ -338,3 +339,51 @@ def test_no_red_strips_when_the_level_has_them_in_its_surface():
     assert sc_mod.red_in_surface(w2)
     w3 = SimpleNamespace(get_map=lambda: Map("<header/>"), get_names_of_all_objects=lambda: ["Road_1"])
     assert not sc_mod.red_in_surface(w3)
+
+
+def test_grass_mats_on_green_verges_off_lanes(cat10):
+    """Grass mats (tools/street_props.py) on green squares within GRASS_BAND_M of a carriageway, never on a lane,
+    the dry-summer mat in a Mediterranean map."""
+    import numpy as np
+    assert "SM_CC_Any_GrassMat_T" in cat10 and "SM_CC_Any_GrassMat_D" in cat10
+
+    class P(FakePlacer):
+        def on_lane(self, x, y, z=0.0, masks=None):
+            return abs(y) < 3.5          # the carriageway along y = 0
+
+    road = np.array([[x, y, 0.0] for x in np.arange(-20, 21, 2.0) for y in (-1.75, 0.0, 1.75)])
+    pl = P()
+    n, mesh = streetlook.grass_mats(pl, cat10, [(0.0, 10.0, 20.0, 1.0, 0.0, 0.0, (0.0, 0.0))],
+                                    lambda x, y: road, (51.4, 5.4, 51.5, 5.5))
+    assert mesh == "SM_CC_Any_GrassMat_T" and n == len(pl.items) > 0
+    ys = [it[3] for it in pl.items]
+    assert min(ys) > 3.5 and max(ys) <= streetlook.GRASS_BAND_M + 1.0
+    assert all(it[0] == "grass" and it[6] == pytest.approx(1.005) for it in pl.items)
+    n2, mesh2 = streetlook.grass_mats(P(), cat10, [(0.0, 10.0, 20.0, 1.0, 0.0, 0.0, (0.0, 0.0))],
+                                      lambda x, y: road, (40.9, -5.7, 41.0, -5.6))     # Salamanca
+    assert mesh2 == "SM_CC_Any_GrassMat_D" and n2 == n
+
+
+def test_grass_loads_only_near(monkeypatch):
+    """Grass mats live in their own cells, loaded within near_radius_m, and come with the ground."""
+    data = {"meshes": ["/Game/a.a"], "cell_m": 100.0, "items": [[0, 1.0, 1.0, 0.0, 0.0, 1.0, "grass"],
+                                                                 [0, 2.0, 2.0, 0.0, 0.0, 1.0, "ground"]]}
+
+    class W:
+        def get_blueprint_library(self):
+            return SimpleNamespace(find=lambda name: None)
+    sc = scenery.Scenery(None, W(), None, {"radius_m": 0}, log=lambda *a: None, data=data)
+    assert set(sc.cells) == {(0, 0), (0, 0, "near")}
+    assert sc.near_radius == scenery.NEAR_RADIUS_M < sc.radius or sc.radius == 0
+
+
+def test_grass_mat_geometry():
+    sys.path.insert(0, str(ROOT / "tools"))
+    sp = pytest.importorskip("street_props")
+    m, extra = sp.grass_mat("T", size=1.0, density=400)
+    (v, n, uv, ix), = m.merged().values()
+    assert extra["nanite"] and len(ix) == 400 * 9 and len(v) == 400 * 5
+    assert v[:, 2].min() == pytest.approx(0.0) and v[:, 2].max() < 0.13
+    assert (n[:, 2] > 0.5).all()                       # lit like a lawn, from above
+    assert ((uv >= 0) & (uv <= 1)).all()
+    assert sp.grass_mat("D", size=1.0, density=400)[0].merged()["GrassBladeD"][0][:, 2].max() < 0.12

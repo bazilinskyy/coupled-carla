@@ -766,8 +766,15 @@ from CARLA's weather parameters darkening it and making it glossy). A server wit
 as before; CARLA 0.9.16 has no surface materials. Twins keep their own road meshes. The UK and Japan get their own lamp columns, and the UK cast litter bins. Everywhere there are
 cracks, repair patches, potholes (more where OSM tags a bad smoothness), oil spots in parking, autumn leaves under
 deciduous trees, and AC units and bulkheads on flat measured roofs of baked twins. OSM give-way and speed signs in
-Vienna-convention countries show the Dutch faces (the same design). Options in `map.scenery`: `street_props`,
-`shark_teeth`, `red_cycle`, `road_wear`, `leaf_litter`, `roof_clutter` (all on). A server without the content spawns
+Vienna-convention countries show the Dutch faces (the same design). **Grass blades on the verges** (CARLA 1.0,
+2026-12-13, realism round 78; Pavlo: the lawn is "a flat green carpet" up close): `tools/street_props.py` makes
+2 x 2 m grass mats of single blades (`SM_CC_Any_GrassMat_T`, a green lawn of 5-11 cm, and `_D`, a dry-summer one of
+4-10 cm with straw and olive blades; 2,500 blades per m2, 30,000 triangles, Nanite), and `streetlook.grass_mats`
+lays them on the green ground squares within 8 m of a carriageway, off every lane and pavement (the dry mat where the
+map lies in a dry-summer or arid climate). They load only within the scenery's `near_radius_m` (80 m), so their
+cost stays bounded however much verge a map has; built maps get them before their next trial (scenery feature
+`grass_blades`). Options in `map.scenery`: `street_props`,
+`shark_teeth`, `red_cycle`, `road_wear`, `leaf_litter`, `roof_clutter`, `grass_blades` (all on). A server without the content spawns
 CARLA's props in their place; CARLA 0.9.16 keeps CARLA's props. At night the regional lamps light as themselves:
 `tools/ue_lamp_lights.py` makes a street-light blueprint per lamp (`/Game/CoupledCarla/Street/Lights/BP_CC_<...>`,
 CARLA's lit lamp BP_StreetLight06_A with our mesh, its spot light moved to our luminaire, a second one on the double

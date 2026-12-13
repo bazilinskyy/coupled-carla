@@ -239,6 +239,22 @@
    0.8,
    "leaves"
   ],
+  "GrassBladeT": [
+   1.0,
+   1.0,
+   1.0,
+   0.0,
+   0.75,
+   "grassblade_t"
+  ],
+  "GrassBladeD": [
+   1.0,
+   1.0,
+   1.0,
+   0.0,
+   0.8,
+   "grassblade_d"
+  ],
   "RoofUnit": [
    0.55,
    0.56,
@@ -3047,6 +3063,8 @@
  "decal_slots": [
   "Clinker",
   "Crack",
+  "GrassBladeD",
+  "GrassBladeT",
   "Grime",
   "Leaves",
   "Litter",
@@ -4126,6 +4144,60 @@
    "decal": true,
    "note": "",
    "licence": "procedural, coupled-carla (MIT): tools/street_props.py"
+  },
+  "SM_CC_Any_GrassMat_T": {
+   "path": "/Game/CoupledCarla/Street/Any/Terrain/SM_CC_Any_GrassMat_T.SM_CC_Any_GrassMat_T",
+   "region": "Any",
+   "folder": "Terrain",
+   "role": "grass_mat",
+   "ext": [
+    1.035,
+    1.043,
+    0.063
+   ],
+   "off": [
+    -0.001,
+    0.007,
+    0.063
+   ],
+   "triangles": 30000,
+   "slots": [
+    "GrassBladeT"
+   ],
+   "fallback": null,
+   "decal": true,
+   "note": "",
+   "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
+   "nanite": true,
+   "grass": "T",
+   "mat_m": 2.0
+  },
+  "SM_CC_Any_GrassMat_D": {
+   "path": "/Game/CoupledCarla/Street/Any/Terrain/SM_CC_Any_GrassMat_D.SM_CC_Any_GrassMat_D",
+   "region": "Any",
+   "folder": "Terrain",
+   "role": "grass_mat",
+   "ext": [
+    1.027,
+    1.029,
+    0.057
+   ],
+   "off": [
+    0.004,
+    0.002,
+    0.057
+   ],
+   "triangles": 30000,
+   "slots": [
+    "GrassBladeD"
+   ],
+   "fallback": null,
+   "decal": true,
+   "note": "",
+   "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
+   "nanite": true,
+   "grass": "D",
+   "mat_m": 2.0
   },
   "SM_CC_Any_RoofAC": {
    "path": "/Game/CoupledCarla/Street/Any/Building/SM_CC_Any_RoofAC.SM_CC_Any_RoofAC",

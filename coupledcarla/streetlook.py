@@ -671,6 +671,53 @@ def leaf_litter(pl, cat, trees, roads_near, step=1.0):
     return n
 
 
+# Grass blades on generated maps' verges (realism round 78, look77; Pavlo: the lawn is "a flat green carpet"):
+# tools/street_props.py's grass mats (2 x 2 m of single blades, Nanite), on the green ground squares within
+# GRASS_BAND_M of a carriageway (where a camera on the road sees blades; farther in, the ground texture is enough),
+# never on a lane or pavement; loaded within the Scenery's near_radius_m only. The dry-summer mat (straw and olive
+# blades among the green) where the map lies in a dry-summer or arid climate (DRY_BOXES, as carla-digitaltwins'
+# twin_materials.DRY_CLIMATES for the twins' lawns), else the temperate one. Option map.scenery.grass_blades.
+GRASS_BAND_M = 8.0
+GRASS_MAT_M = 2.0
+DRY_BOXES = ((30.0, -10.0, 45.5, 42.0), (32.0, -124.5, 42.0, -117.0), (-38.0, -73.5, -30.0, -70.0),
+             (-35.0, 17.5, -31.0, 21.0), (-36.0, 114.0, -30.0, 119.0), (-36.0, 136.0, -33.0, 140.0),
+             (15.0, -17.0, 32.0, 60.0), (30.0, -117.0, 37.5, -103.0), (-32.0, 118.0, -20.0, 145.0))
+
+
+def dry_summer(lat, lon):
+    return any(s <= lat <= n and w <= lon <= e for s, w, n, e in DRY_BOXES)
+
+
+def grass_mats(pl, cat, squares, road_near, bbox=None, band=GRASS_BAND_M, size=GRASS_MAT_M):
+    """Grass mats on the green squares [(x, y, T, z, zx, zy, tilt)] within band m of a carriageway (road_near(x, y):
+    (N, 3) points across the lanes near there) and off every lane. Returns (mats, mesh name)."""
+    dry = bbox is not None and dry_summer((bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2)
+    name = "SM_CC_Any_GrassMat_" + ("D" if dry else "T")
+    if name not in cat:
+        return 0, name
+    import numpy as np
+    n = 0
+    for x, y, T, z, zx, zy, tilt in squares:
+        k = int(round(T / size))
+        for i in range(k):
+            for j in range(k):
+                cx, cy = x - T / 2 + (i + 0.5) * size, y - T / 2 + (j + 0.5) * size
+                pts = road_near(cx, cy)
+                if not len(pts):
+                    continue
+                d = float(np.min(np.hypot(pts[:, 0] - cx, pts[:, 1] - cy)))
+                if d > band:
+                    continue
+                zc = z + zx * (cx - x) + zy * (cy - y)
+                h = size * 0.45
+                if any(pl.on_lane(cx + a, cy + b, zc) for a, b in ((0, 0), (-h, -h), (-h, h), (h, -h), (h, h))):
+                    continue
+                pl.add("grass", name, cx, cy, _rng(round(cx), round(cy), "grass") * 360.0, 1.0, z=zc + 0.005,
+                       tilt=tilt, prov=("generated", "grass_blades"))
+                n += 1
+    return n, name
+
+
 ROOF = {"ac": "SM_CC_Any_RoofAC", "ac_large": "SM_CC_Any_RoofACLarge", "bulkhead": "SM_CC_Any_RoofBulkhead",
         "vent": "SM_CC_Any_RoofVent"}
 FLAT_ROOFS = {None, "flat", "unknown"}
