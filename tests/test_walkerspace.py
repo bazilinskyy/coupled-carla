@@ -354,12 +354,10 @@ def test_kerb_points_off_bike_lanes_and_lane_islands():
     assert seg.walkable == [True, False]                       # ... all of that side: no kerb
 
 
-def test_walkers_on_a_vehicle_lane_walk_off_it_and_walks_across_a_road_are_seen():
+def test_a_walk_runs_over_a_lane():
     lanes = _lanes([(-50, 0, 50, 7)])
-    (d, sp), = lanes.wall([((1.0, 0.0), 1.2)], [(0.0, 6.5)], off=True)
-    assert d[1] > 0.99 and sp == 1.2                         # 0.5 m in: straight out to the near edge
-    assert lanes.wall([((1.0, 0.0), 1.2)], [(0.0, 6.5)]) == [((1.0, 0.0), 1.2)]   # without off: as before
-    assert lanes.crosses((0.0, -2.0), (0.0, 9.0)) and not lanes.crosses((0.0, 8.0), (10.0, 9.0))
+    assert cp.runs_over(lanes, (0.0, -2.0), (0.0, 9.0)) and not cp.runs_over(lanes, (0.0, 8.0), (10.0, 9.0))
+    assert not cp.runs_over(lanes, (0.0, -0.5), (1.0, 0.1), 0.5)        # 0.17 m over its edge: no crossing
 
 
 def test_a_walker_with_no_way_on_turns_back_once():

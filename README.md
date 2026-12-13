@@ -2195,8 +2195,8 @@ facade pushed against it for the rest of the trial. Now, for every crowd on ever
   once its path has been clear for 1 s (yielding). A moving vehicle is still waited for.
 - *Walls, kerbs and remembered spots (2026-12-13).* The kerb crowd keeps its centre 0.6 m off CARLA's vehicle
   lanes (map.xodr's driving, bus, parking, cycle and shoulder lanes; not netconvert's "restricted" lanes, mostly
-  shared foot and cycle paths): a walk that would take it closer is turned along the edge or waits, and a walker
-  that is on such a lane walks off it the nearest way. Its kerb points are checked against the same lanes when the
+  shared foot and cycle paths): a walk that would take it closer is turned along the edge or waits. Its kerb
+  points are checked against the same lanes when the
   crowd is planned (`crowdpeds.kerbs_off_lanes`): a point on a lane, or on a strip between two of them (the pavement
   strip CARLA lays between a cycle track and the road), moves to the nearest point 0.6 m off every lane within 8 m,
   across no driving lane and outside buildings; points that cannot are left out of walks, and a kerb side with 30 %

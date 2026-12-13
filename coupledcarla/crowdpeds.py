@@ -703,7 +703,7 @@ def kerbs_off_lanes(segments, lanes, drive=None, walls=None, log=_log):
         for m in np.nonzero(ok)[0]:
             if walls is not None and walls(Q[m, 0], -Q[m, 1]):
                 ok[m] = False
-            elif drive is not None and drive.crosses(p, Q[m]):
+            elif drive is not None and runs_over(drive, p, Q[m]):
                 ok[m] = False
             else:
                 break          # the ring goes out by radius: the first good point is the nearest
@@ -731,13 +731,37 @@ _LANE_WALLS = {}
 
 
 def lane_walls(mdir):
-    """(VEHICLE_LANES, DRIVE_LANES) walkerspace.RoadWalls of the map's map.xodr (scramble.carriageway; None, None
-    without one), read once per map."""
+    """(VEHICLE_LANES, DRIVE_LANES) walkerspace.RoadWalls of the map's map.xodr (as scramble.carriageway, by lane
+    type; None, None without one), read once per map."""
     key = str(mdir)
     if key not in _LANE_WALLS:
-        from .scramble import carriageway
-        _LANE_WALLS[key] = (carriageway(mdir, VEHICLE_LANES), carriageway(mdir, DRIVE_LANES))
+        xodr = Path(mdir) / "map.xodr"
+        walls = (None, None)
+        if xodr.exists():
+            import shapely
+            from shapely.geometry import Polygon
+            from . import odroutline
+            roads, _ = odroutline.parse(str(xodr))
+            out = []
+            for types in (VEHICLE_LANES, DRIVE_LANES):
+                polys = [p for r in roads for p in odroutline.lane_outlines(r, types, 1.0)]
+                shapes = [shapely.make_valid(Polygon([q[:2] for q in p])) for p in polys if len(p) >= 3]
+                out.append(walkerspace.RoadWall(shapes, flip=True) if shapes else None)
+            walls = tuple(out)
+        _LANE_WALLS[key] = walls
     return _LANE_WALLS[key]
+
+
+def runs_over(wall, a, b, more_m=0.0):
+    """Whether the straight walk from CARLA a to b runs over the RoadWall's lanes (for more than more_m metres)."""
+    from shapely.geometry import LineString
+    from shapely.ops import unary_union
+    f = -1.0 if wall.flip else 1.0
+    ln = LineString([(a[0], f * a[1]), (b[0], f * b[1])])
+    hit = wall.tree.query(ln, predicate="intersects")
+    if len(hit) == 0:
+        return False
+    return more_m <= 0.0 or ln.intersection(unary_union([wall.shapes[i] for i in hit])).length > more_m
 
 
 def osm_crossings(osm_path):
@@ -2062,7 +2086,7 @@ class CrowdSim:
         if st.get("across_key") != key:
             st["across_key"], st["wait_from"] = key, None
             try:
-                st["across"] = self.road.crosses((loc.x, loc.y), (tx, ty), self.ACROSS_M)
+                st["across"] = runs_over(self.road, (loc.x, loc.y), (tx, ty), self.ACROSS_M)
                 if st["across"] and self.road.on(loc.x, loc.y):
                     st["across"], st["crossing"] = False, True
             except Exception:  # noqa: BLE001 - a refinement: walked as before
@@ -2273,7 +2297,7 @@ class CrowdSim:
                 try:
                     out = self.road.wall(out, [self.state[k]["pos"] for k, *_ in wants],
                                          [self._wall_free(self.state[k]) for k, *_ in wants],
-                                         margin=self.KERB_WALL_M, others=[o[:2] for o in others], off=True)
+                                         margin=self.KERB_WALL_M, others=[o[:2] for o in others])
                 except Exception:  # noqa: BLE001 - a refinement: never stop the crowd for it
                     pass
             for (k, actor, ex, ey, sp), ((dx, dy), speed) in zip(wants, out):
