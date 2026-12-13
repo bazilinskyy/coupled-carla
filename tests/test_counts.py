@@ -261,3 +261,28 @@ def test_osm_road_edges_from_the_cache_both_ways(tmp_path):
     edges = [_edge("e", [(0, 1), (200, 1)], cls="minor", lanes=1)]
     C.label(edges, out)
     assert edges[0]["cls"] == "secondary" and edges[0]["name"] == "Parklaan"
+
+
+def test_published_counts_where_no_open_feed_covers_the_place(tmp_path, monkeypatch):
+    # 2026-12-13 (birds77): Eindhoven publishes no counter feed; its council note's figures (data/
+    # published_counts.json) put ~950 cars/h on the Vestdijk at 17:00 on a weekday, 2.4x its class's typical flow
+    rows = C._published([51.435963, 5.469964, 51.450021, 5.49302])           # the Eindhoven twin's box
+    vest = next(c for c in rows if c["road"] == "Vestdijk")
+    assert vest["source"] and vest["url"].startswith("https://") and vest["value_published"] > vest["daily"]
+    assert 900 < C.hourly_flow(vest, "weekday", 17) < 1000
+    assert not C._published([40.0, -74.0, 40.01, -73.99])                    # not elsewhere
+    pub = tmp_path / "published.json"
+    pub.write_text(json.dumps({"counters": [{"id": "p1", "road": "Main", "lat": 10.005, "lon": 10.005,
+                                             "daily": 8000, "daily_kind": "aadt", "year": 2026}]}))
+    monkeypatch.setattr(C, "PUBLISHED", pub)
+    bbox = [10.0, 10.0, 10.01, 10.01]
+    real = tmp_path / "m" / "real"
+    real.mkdir(parents=True)
+    (real / "counts.json").write_text(json.dumps({"fetched": C.datetime.now().isoformat(), "counters": []}))
+    monkeypatch.setattr(C, "FETCHERS", [("dft", lambda b: False, None),
+                                        ("published", lambda b: bool(C._published(b)), C._published)])
+    d = C.load(tmp_path / "m", bbox)                 # an empty answer cached before the figures were added: asked again
+    assert d["source"] == "published" and d["counters"][0]["id"] == "p1" and "published" in C.FILL
+    assert C.load(tmp_path / "m", bbox)["counters"]
+    assert C.load(tmp_path / "n", [20.0, 20.0, 20.01, 20.01]) is None        # none here: remembered
+    assert json.loads((tmp_path / "n" / "real" / "counts.json").read_text())["counters"] == []

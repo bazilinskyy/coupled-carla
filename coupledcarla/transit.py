@@ -267,18 +267,28 @@ def _connected(seq, net, vclass="bus"):
     Returns the connected parts."""
     if not seq:
         return []
-    parts, cur = [], [seq[0]]
-    for e in seq[1:]:
-        prev = cur[-1]
-        if e == prev:
-            continue
+
+    def join(prev, e):
+        """prev's path on to e (without prev), or None."""
         if e in prev.getOutgoing():
-            cur.append(e)
-            continue
+            return [e]
         path, cost = net.getShortestPath(prev, e, vClass=vclass)
         (ax, ay), (bx, by) = prev.getShape()[-1], e.getShape()[0]
         if path and len(path) <= 8 and cost - prev.getLength() - e.getLength() <= 2 * math.hypot(bx - ax, by - ay) + 60:
-            cur.extend(path[1:])
+            return path[1:]
+        return None
+
+    parts, cur = [], [seq[0]]
+    for i, e in enumerate(seq[1:], 1):
+        prev = cur[-1]
+        if e == prev:
+            continue
+        if i + 1 < len(seq) and seq[i + 1] != prev and join(e, seq[i + 1]) is None \
+                and join(prev, seq[i + 1]) is not None:
+            continue        # a lone edge the track crossed at a junction (a cross street): the next one joins on
+        way = join(prev, e)
+        if way is not None:
+            cur.extend(way)
         else:
             parts.append(cur)
             cur = [e]

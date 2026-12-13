@@ -611,12 +611,12 @@ clips:
     title: Drones over the Eindhoven twin
     place: Eindhoven centre (CARLA 1.0 twin)
     role: drone pilot (FPV)
-    when: midday
+    when: weekday evening peak (17:00)
     agents: a pilot's camera drone (bot), delivery drones, a swarm and a patrol in the same world, out of view (0.9.16
       draws them as plain boxes)
-    notice: the pilot films the Vestdijk's buses, cars, bikes and people from 38 m, as a survey drone would
+    notice: the pilot films the Vestdijk's evening peak from 32-38 m as a survey drone would, down to the station junction
     experiment: experiments/eindhoven_drones.yaml
-    time: "2026-09-22 13:00"      # a weekday's midday (traffic, buses, sun); unset meant 08:00
+    time: "2026-09-22 17:00"      # a Tuesday's evening peak: traffic, timetable and sun (25 deg up in the WSW) of 17:00
     # birds along the pilot's flight (homes within 150 m of its path; they keep 15 m from every drone), two flocks
     # keeping to the street ahead of the pilot's camera: birds77's takes 1 and 2 (homes round the flight only) had
     # the nearest bird in the picture 70-260 m away, 2-5 px; the street traffic the camera sees comes from
@@ -628,12 +628,16 @@ clips:
     # middle of the picture is ~65 px long. The flight before (a loop at 45-50 m over the shopping streets' roofs,
     # gimbal -15) put the ground 170-350 m away: road users of 5-15 px, about 1.5 cars and 1.5 people per frame for
     # the detector. Its 92 and 105 m towers stay out of the way (92 m east of the junction, 105 m south of the
-    # route). The window is the Vestdijk stretch: up 4.6-10 s, over the roofs to the Vestdijk by ~36 s, at the
-    # junction by ~67 s. The crowd's max_count lets the calibrated density (CROWD x the place type, 36.6 walkers
-    # per kerb-km) cover the 12.8 kerb-km the flight films by the trial's end (469 walkers; 440 capped it).
+    # route). Round 3: the evening peak (17:00, was 13:00: the hourly profile gives 1.29x the cars, the timetable
+    # ~30 buses an hour south along the Vestdijk), the street's volumes from the city's published figures
+    # (counts.py 'published': ~950 cars/h on the Vestdijk at 17:00, 2.4x a tertiary road's typical flow), the
+    # southbound bus lane the twin's OpenDRIVE lacks (buscontraflow.py), and the window moved on to the Vestdijk's
+    # last 200 m and the junction in front of the station (50-70 s), the last stretch 32 m up. The crowd's max_count
+    # lets the calibrated density (CROWD x the place type, 36.6 walkers per kerb-km) cover the kerbs the flight
+    # films by the trial's end.
     set:
       birds: {radius_m: 150, density: 6.0, view_flocks: 2}
-      traffic: {walkers: {max_count: 240}}
+      traffic: {walkers: {max_count: 300}}
       participants:
         - role: pilot
           kind: drone
@@ -645,12 +649,12 @@ clips:
           spawn: {lat: 51.43898, lon: 5.47870, heading: 0}       # open ground: nothing within 12 m (3DBAG footprints)
           geofence: {radius_m: 600, max_altitude_m: 120}
           bot:
-            path: [[51.43898, 5.47870, 35], [51.43960, 5.48095, 38], [51.44025, 5.48040, 38], [51.44060, 5.47974, 38],
-                   [51.44100, 5.47885, 38], [51.44130, 5.47600, 38], [51.43990, 5.47720, 35], [51.43898, 5.47870, 3]]
+            path: [[51.43898, 5.47870, 35], [51.43960, 5.48095, 38], [51.44025, 5.48040, 38], [51.44060, 5.47974, 32],
+                   [51.44100, 5.47885, 32], [51.44130, 5.47600, 35], [51.43990, 5.47720, 35], [51.43898, 5.47870, 3]]
             speed: 7
             start_s: 4
             land: true
-    start_s: 39
+    start_s: 50
     duration_s: 20
     camera:
       kind: drone

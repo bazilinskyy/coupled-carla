@@ -283,3 +283,18 @@ def test_a_line_starting_inside_the_net_gets_a_lead_in_and_out():
     assert transit.lead(net, "wa", -1) == []                             # a line from the net's edge needs none
     assert transit.lead(net, "bc", -1, avoid={"ab"}) == ["sb"]           # the line's own edges are not used
     assert transit.lead(object(), "bc", -1) == []                         # a net that cannot say
+
+
+def test_a_net_without_the_contraflow_bus_lanes_is_rebuilt_once(tmp_path):
+    # 2026-12-13 (birds77): the twin's Vestdijk had no lane for the buses south from the station (buscontraflow.py);
+    # nets stamped before get it at their next check
+    from coupledcarla import buscontraflow
+    m = _map(tmp_path)
+    mapbuild.stamp_net(m, buses={"version": buscontraflow.VERSION, "osm_ways": 3, "edges_added": 5})
+    assert mapbuild.net_status(m)[0]
+    st = json.loads((m / mapbuild.NET_STAMP).read_text())
+    assert st["bus_contraflow"]["edges_added"] == 5
+    del st["bus_contraflow"]
+    (m / mapbuild.NET_STAMP).write_text(json.dumps(st))
+    ok, why = mapbuild.net_status(m)
+    assert not ok and "buscontraflow" in why

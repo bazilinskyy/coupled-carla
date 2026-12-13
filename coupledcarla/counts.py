@@ -57,7 +57,10 @@ SOURCES = {
     "auckland": ("Auckland Transport traffic counts (TrafficService)", "CC BY 4.0"),
     "portland": ("City of Portland PBOT traffic volume counts (Portland Maps open data)", "City of Portland open data"),
     "vtrans": ("VTrans historic AADT stations (Vermont Agency of Transportation)", "VTrans open data"),
+    "published": ("traffic volumes the city publishes in its documents (council notes, zoning-plan and mobility "
+                  "reports; data/published_counts.json, each counter with its document)", "as published (cited per counter)"),
 }
+PUBLISHED = Path(__file__).resolve().parent / "data" / "published_counts.json"
 
 DAYS = ("weekday", "saturday", "sunday")
 # Share of the day's motor traffic in each hour (percent; normalised below), after DfT TRA0307 (cars, GB).
@@ -581,6 +584,21 @@ def _vtrans(bbox):
              "estimated": not rank[0]} for k, (rank, a) in latest.items()]
 
 
+def _published(bbox):
+    """The counters of data/published_counts.json in the box (see that file's note): a city's few published figures
+    where it has no open counter feed (Eindhoven: its traffic-model and count figures in a 2020 council note)."""
+    try:
+        rows = json.loads(PUBLISHED.read_text(encoding="utf-8")).get("counters") or []
+    except (OSError, ValueError):
+        return []
+    return [dict(c) for c in rows if _in_box(c["lat"], c["lon"], bbox, margin_deg=0.0)]
+
+
+def _published_key(bbox):
+    import hashlib
+    return hashlib.sha1(json.dumps(_published(bbox), sort_keys=True).encode()).hexdigest()[:12]
+
+
 def _within(lat0, lat1, lon0, lon1):
     return lambda bbox: lat0 <= _centre(bbox)[0] <= lat1 and lon0 <= _centre(bbox)[1] <= lon1
 
@@ -593,7 +611,9 @@ FETCHERS = [   # (source, covers(bbox), fetch(bbox))
     ("auckland", _within(-37.35, -36.10, 174.40, 175.40), _auckland),
     ("portland", _within(45.42, 45.66, -122.84, -122.47), _portland),
     ("vtrans", _within(42.72, 45.02, -73.44, -71.46), _vtrans),
+    ("published", lambda b: bool(_published(b)), _published),     # last: where no open feed covers the place
 ]
+FILL = {"published"}         # sources too sparse to carry a whole map: the main roads they miss keep their class's flow
 
 
 def _cached(name, fetch, days=30):
@@ -619,10 +639,12 @@ def load(map_dir, bbox, refresh=False):
     Cached in maps/<name>/real/counts.json (also an empty answer, so maps without counts do not ask again);
     offline or a failing service: None, with one log line."""
     path = Path(map_dir) / "real" / "counts.json"
+    pub = _published_key(bbox)
     if path.exists() and not refresh:
         data = json.loads(path.read_text())
         age = (datetime.now() - datetime.fromisoformat(data.get("fetched", "2000-01-01"))).days
-        if age < MAX_AGE_DAYS:
+        same = data.get("published") == pub or (data.get("published") is None and not _published(bbox))
+        if age < MAX_AGE_DAYS and same:          # published figures added (or changed) since: ask again
             return data if data.get("counters") else None
     for src, covers, fetch in FETCHERS:
         if not covers(bbox):
@@ -635,10 +657,13 @@ def load(map_dir, bbox, refresh=False):
                 + (f"the counts fetched {old.get('fetched', '?')[:10]} are used" if old else "random car demand is used"))
             return old if old and old.get("counters") else None
         data = {"source": src, "what": SOURCES[src][0], "licence": SOURCES[src][1],
-                "fetched": datetime.now().isoformat(timespec="seconds"), "counters": counters}
+                "fetched": datetime.now().isoformat(timespec="seconds"), "counters": counters, "published": pub}
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(data, indent=1))
         return data if counters else None
+    path.parent.mkdir(parents=True, exist_ok=True)       # none here: remembered, so the map does not ask again
+    path.write_text(json.dumps({"source": None, "fetched": datetime.now().isoformat(timespec="seconds"),
+                                "counters": [], "published": pub}, indent=1))
     return None
 
 
@@ -912,4 +937,23 @@ def plan(cfg_traffic, map_dir, bbox, when, log=print, scale=1.0, local=None):
                "edges": len(flows), "day": day, "hour": hour}
     log(f"counts: {data['what']}: {len(matches)} of {len(data['counters'])} counters matched to {len(flows)} edges "
         f"({day} {hour:02d}:00, {sum(flows.values()):.0f} veh/h on them)")
+    for c, parts, d in matches:
+        f = hourly_flow(c, day, hour)
+        if f is not None:
+            log(f"counts:   {c.get('road') or c['id']}: {c.get('daily')} motor vehicles a day ({c.get('year')}) -> "
+                f"{f:.0f} cars/h at {day} {hour:02d}:00 on {len(parts)} edge(s), {d:.0f} m off"
+                + (f"; {c['source']}" if c.get("source") else ""))
+    if data["source"] in FILL and auto and cfg_traffic.get("class_flows", True):
+        es = {}
+        if local:
+            try:
+                from . import landuse
+                es = landuse.edge_scale(edges, local, net)
+            except Exception as err:  # noqa: BLE001 - every main road at its class's flow
+                log(f"counts: campus/pedestrian-zone roads not scaled ({type(err).__name__}: {err})")
+        fill = {k: v for k, v in class_flows(edges, day, hour, scale, edge_scale=es).items() if k not in flows}
+        log(f"counts: the {len(fill)} other primary, secondary and tertiary edges carry their class's typical flow "
+            f"({sum(fill.values()) / max(1, len(fill)):.0f} cars/h each on average)")
+        flows = {**fill, **flows}
+        summary["class_edges"] = len(fill)
     return per_hour, (flows or None), edges, summary
