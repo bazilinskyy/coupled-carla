@@ -365,7 +365,8 @@ def crossing_of(part, world, geo, log=print):
         wp = nearest_waypoint(cmap, x, y, carla.LaneType.Sidewalk)
         road = nearest_waypoint(cmap, x, y, carla.LaneType.Driving)
         far = None if wp is None else math.hypot(wp.transform.location.x - x, wp.transform.location.y - y)
-        where = f"on pavement lane {wp.road_id}/{wp.lane_id} ({far:.1f} m)" if far is not None and far < 1.5 else \
+        inside = far is not None and far <= wp.lane_width / 2 + 0.3     # within the lane (its centre is far off)
+        where = f"on pavement lane {wp.road_id}/{wp.lane_id} ({wp.lane_width:.1f} m wide)" if inside else \
             "off any pavement lane"
         log(f"{part.role}: crossing: waits {where}" +
             (f"; the road beside it at z {road.transform.location.z:.2f}" if road is not None else ""))
