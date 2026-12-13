@@ -49,6 +49,10 @@ clips:
     attributes: {bloom_intensity: 0.08}      # the eHMI's light lines bloom otherwise
     camera: {kind: follow, target: pedestrian, offset: [0.22, 0, 0.72], look_ahead_m: 6, look_up_m: 0.7,
              smooth_s: 0.4, look_at: av1, look_weight: 0.8, look_smooth_s: 0.4, look_max_m: 160, fov: 80}
+    patch:      # the driver behind the AV follows it (automation) instead of the bot's random autopilot
+      participants:
+        driver: {automation: {route: [[51.4415657, 5.4860000], [51.441575, 5.48640], [51.441600, 5.48712], [51.44100, 5.48725], [51.44040, 5.48724]],
+                              speed_kmh: 30}}
 
   - name: crossing_four_views
     title: Four people, one street
@@ -99,6 +103,10 @@ clips:
           vehicle: vehicle.lincoln.mkz_2020
           spawn: {lat: 51.4415657, lon: 5.4860000, heading: 85}    # in the AV's lane, 15 m behind it
           displays: {cluster: true, hud: hud_speed}
+          # follows the AV along its route (automation, no take-over request): the bot's random autopilot turned
+          # off Parklaan onto a verge and stood there (2026-12-13)
+          automation: {route: [[51.4415657, 5.4860000], [51.441575, 5.48640], [51.441600, 5.48712], [51.44100, 5.48725], [51.44040, 5.48724]],
+                       speed_kmh: 30}
         - role: pilot
           kind: drone
           station: true

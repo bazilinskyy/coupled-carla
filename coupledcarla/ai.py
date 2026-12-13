@@ -198,6 +198,7 @@ class ScriptedCar:
         import agents.navigation.basic_agent as basic_agent
         self.cfg, self.id = cfg, cfg["id"]
         self.world, cmap = world, world.get_map()
+        self._cmap = cmap
         pts = [carla.Location(*geo.to_carla(lat, lon)) for lat, lon in cfg["route"]]
         start = cmap.get_waypoint(pts[0], project_to_road=True, lane_type=carla.LaneType.Driving)
         bp = compat.find(world, cfg.get("vehicle", "vehicle.tesla.model3"), "passenger")
@@ -310,7 +311,8 @@ class ScriptedCar:
             seen, seen_fwd = None, None
             for w in walkers:
                 fwd, side = _rel(tf, w.get_location())
-                if 0.5 < fwd < reach and abs(side) < width and (seen_fwd is None or fwd < seen_fwd):
+                if 0.5 < fwd < reach and abs(side) < width and (seen_fwd is None or fwd < seen_fwd) \
+                        and not self._standing_off_road(w):
                     seen, seen_fwd = w, fwd
             if seen is None and self.waiting and self.cfg.get("yield_to_waiting", True):
                 # once yielding to a waiting pedestrian, keep to it while it waits beside the route ahead: the reach
@@ -369,6 +371,22 @@ class ScriptedCar:
             ctl = carla.VehicleControl(throttle=0.0, brake=1.0)
         self.apply(ctl)
         return ctl
+
+    def _standing_off_road(self, walker):
+        """A walker standing still on no driving lane (a pavement, a crossing's landing) is not in the car's path:
+        the AV yielding round a corner held for its pedestrian standing on the far landing after crossing, 3.2 m
+        beside its angled bonnet, to the end of the trial (2026-12-13). A waiting crosser is in self.waiting."""
+        cmap = getattr(self, "_cmap", None)
+        if cmap is None:
+            return False
+        try:
+            v = walker.get_velocity()
+            if math.hypot(v.x, v.y) > 0.3:
+                return False
+            return cmap.get_waypoint(walker.get_location(), project_to_road=False,
+                                     lane_type=carla.LaneType.Driving) is None
+        except RuntimeError:
+            return False
 
     def _waiting_ahead(self, speed, hold=False):
         """(walker, metres along the route to it) for the nearest waiting pedestrian beside the route ahead, or None.
