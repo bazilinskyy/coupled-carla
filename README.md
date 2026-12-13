@@ -3927,7 +3927,12 @@ the lane after its junction is trimmed back to 1 m before it (Hoek van Holland's
 0.2 m edge -1350, and SUMO swung a scooter 180° and back there in 0.6 s), and a lane that runs on past its own
 edge's end over another road's lane is cut back to that end, with its junction lanes redrawn from there (Eindhoven
 centre's -5933 ran on 41.8 m through Kennedyplein over the start of -5662: SUMO's ego, waiting at the light at its
-end, stood on the cars queued there, and in CARLA the autopilot car drove into them); `python -m coupledcarla.mapbuild <experiment>
+end, stood on the cars queued there, and in CARLA the autopilot car drove into them). Bikes ride at their own top
+speed (drivermix's speedFactor 1.5 on the road's limit), so junction lanes that turn slower than 25 km/h give the
+bike class a limit of the turn's speed / 1.5 (an edge type with a `<restriction>`): on the TU/e twin a bike took
+junction 1202's 4.2 m/s left turn at 5.6 m/s (4.1 m/s² on its 7.5 m radius) and its CARLA bike swung 2.2 m wide
+and swerved back at 6.9 m/s²; over two minutes of that trial the bikes' 99th percentile lateral acceleration in
+junctions fell from 7.4 to 4.5 m/s² (95th 3.6 -> 2.9). `python -m coupledcarla.mapbuild <experiment>
 --sumo-net` rebuilds a net. `simulation.smooth_paths` drives cars and bikes in CARLA along a smoothed copy of their
 SUMO path (a bicycle model aiming 0.6 s ahead on the lanes they will take); the participant on the SUMO driver gets
 gentler limits (in the Eindhoven rush hour clip its peak lateral acceleration fell from 22.2 to 1.4 m/s²). Buses keep

@@ -923,3 +923,26 @@ def test_a_lane_running_on_over_another_road_is_cut_back_to_its_edge_end(tmp_pat
     assert pts[0] == pytest.approx((0.0, 0.0)) and pts[-1] == pytest.approx((25.0, -8.0))
     xs = [p[0] for p in pts]
     assert all(q >= p - 1e-6 for p, q in zip(xs, xs[1:]))                 # forward, no hairpin
+
+
+def test_bikes_get_the_turn_speed_of_junction_lanes():
+    # 2026-12-13, twin_tue_campus: a bike with drivermix's speedFactor took junction 1202's 4.2 m/s left turn at
+    # 5.6 m/s and its CARLA bike swerved; the bike class now gets the turn's speed / the factor on such junction lanes
+    import xml.etree.ElementTree as ET
+    from coupledcarla import drivermix
+    arc = " ".join(f"{6 * math.sin(a / 10):.2f},{6 - 6 * math.cos(a / 10):.2f}" for a in range(0, 16))
+    root = ET.fromstring(
+        '<net><location/><edge id="a"><lane id="a_0" speed="8" shape="0,-10 0,0"/></edge>'
+        f'<edge id=":j_0" function="internal"><lane id=":j_0_0" speed="8.33" shape="{arc}"/></edge>'
+        '<edge id=":j_1" function="internal"><lane id=":j_1_0" speed="8.33" shape="0,0 0,10"/></edge>'
+        f'<edge id=":j_2" function="internal"><lane id=":j_2_0" speed="8.33" allow="passenger" shape="{arc}"/></edge>'
+        '</net>')
+    assert netsmooth.bike_turn_speeds(root) == 1               # the turn; not the straight one, not a car-only one
+    turn = root.find("edge[@id=':j_0']")
+    (t,) = root.findall("type")
+    v = float(t.find("restriction").get("speed"))
+    assert t.get("id") == turn.get("type") and t.find("restriction").get("vClass") == "bicycle"
+    assert v * drivermix.BIKE_SPEED_FACTOR == pytest.approx(math.sqrt(netsmooth.TURN_ACC * 6.0), abs=0.2)
+    assert list(root).index(t) == 1                            # before the edges: SUMO builds lanes as it reads
+    assert root.find("edge[@id=':j_1']").get("type") is None and root.find("edge[@id=':j_2']").get("type") is None
+    assert netsmooth.bike_turn_speeds(root) == 0 and len(root.findall("type")) == 1      # once
