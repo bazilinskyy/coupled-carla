@@ -641,7 +641,10 @@ def audit(trial, t0, t1, camera="main", map_dir=None, viewers=(), fov=None):
             if ahead is not None:
                 continue          # queued: counted at the head of the queue
             junction = lanes.junction_ahead(me["x"], me["y"], me["z"], me["yaw"]) if lanes else None
-            light = (me["tl"] or "").lower() in ("red", "yellow") and (me["tld"] or "") != ""
+            try:            # its next light says stop (frames' next_tl_state: SUMO's char; participants and agents)
+                light = (me["tl"] or "") in clipcheck.STOP_LIGHT and float(me["tld"]) <= clipcheck.TL_STOP_M
+            except (TypeError, ValueError):
+                light = False
             near = None           # the nearest road user ahead within 25 m and 30 deg (what it may wait for)
             for o, ro in list(rows.items()) + list(wrows.items()):
                 if o == aid or ro["z"] < -10:
@@ -651,6 +654,8 @@ def audit(trial, t0, t1, camera="main", map_dir=None, viewers=(), fov=None):
                 if 0.5 < fwd < 25.0 and abs(lat) < fwd * 0.58 and (near is None or fwd < near[1]):
                     near = (o, round(fwd, 1), round(lat, 1), ro["kind"], round(ro["speed"], 1))
             ny = [ty for ty in yields.get(aid, ()) if ta - 3 <= ty <= tb]
+            if light and dur < STRANDED_ANY_S:
+                continue          # waiting at its red (walkers crossing in front of it are right to)
             if ny and ny[-1] >= min(tb, t1) - 15.0:      # still held for walkers late in the stop
                 sub = "yielding to walkers"
             elif walkers:

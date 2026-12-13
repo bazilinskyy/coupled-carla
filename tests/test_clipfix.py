@@ -154,6 +154,58 @@ def test_qa_underground_by_its_own_road_height_when_alone():
     assert clipcheck.ego_problems(series, 3.0, 7.0, around=lambda t: [], z_road=16.0) == []
 
 
+def _station_trial(tmp_path, ego, others, tl=("", "")):
+    """frames.csv with the light columns: ego(t) -> (x, y, z); others [(aid, kind, type_id, f(t) -> (x, y, z))];
+    tl: the driver's (next_tl_dist, next_tl_state) on every row."""
+    cols = COLS + ["next_tl", "next_tl_dist", "next_tl_state"]
+    _trial(tmp_path, ego)
+    with open(tmp_path / "frames.csv", "w", newline="") as f:
+        w = csv.writer(f, delimiter=";")
+        w.writerow(cols)
+        for i in range(0, 500):
+            t = i * 0.02
+            x, y, z = ego(t)
+            w.writerow([f"{t:.3f}", i, 1, "participant", "driver", "vehicle.lincoln.mkz", x, y, z] + [0] * 9
+                       + ["468" if tl[1] else "", tl[0], tl[1]])
+            for aid, kind, type_id, pos in others:
+                ox, oy, oz = pos(t)
+                w.writerow([f"{t:.3f}", i, aid, kind, "pilot" if kind == "drone" else "", type_id, ox, oy, oz]
+                           + [0] * 9 + ["", "", ""])
+
+
+def test_qa_a_drone_overhead_does_not_put_the_driver_underground(tmp_path):
+    # audit77 2026-12-13, crossing_four_views: av1 and the pilot's drone 26.6 m up were the only two actors within
+    # 40 m of the driver; the median of the two took the drone and the driver read "22 m below the road"
+    _station_trial(tmp_path, lambda t: (8.0 * t, 0.0, 4.6),
+                   [(7, "agent", "vehicle.tesla.model3", lambda t: (8.0 * t + 20.0, 3.0, 4.6)),
+                    (9, "drone", "drone.consumer", lambda t: (8.0 * t - 10.0, -1.0, 26.6))])
+    rep = clipcheck.check_trial(tmp_path, 2.0, 9.0, camera=None, viewers=("driver",), fov=90.0, every=1)
+    assert not any("underground" in p["what"] for p in _ego_checks(rep)), rep["problems"]
+    # a car really under the road among cars still fails
+    d = tmp_path / "hidden"
+    d.mkdir()
+    _station_trial(d, lambda t: (8.0 * t, 0.0, -20.0),
+                   [(7, "agent", "vehicle.tesla.model3", lambda t: (8.0 * t + 20.0, 3.0, 4.6)),
+                    (8, "car", "vehicle.audi.a2", lambda t: (8.0 * t - 15.0, 3.0, 4.6)),
+                    (9, "drone", "drone.consumer", lambda t: (8.0 * t - 10.0, -1.0, 26.6))])
+    rep = clipcheck.check_trial(d, 2.0, 9.0, camera=None, viewers=("driver",), fov=90.0, every=1)
+    assert any("underground" in p["what"] for p in _ego_checks(rep))
+
+
+def test_qa_a_driver_waiting_at_its_red_is_not_stranded(tmp_path):
+    # audit77 2026-12-13, town10_four_views: the driver station stood 15.5 s of the window at its red (light 468,
+    # 11 m ahead) and read as "stands still"; at a green (or with no light) the same standing still fails
+    ego = (lambda t: (min(t, 2.5) * 8.0, 0.0, 0.5))
+    for tl, ok in ((("11.2", "r"), True), (("11.2", "y"), True), (("11.2", "G"), False), (("", ""), False),
+                   (("140.0", "r"), False)):
+        d = tmp_path / f"{tl[1] or 'none'}{tl[0]}"
+        d.mkdir()
+        _station_trial(d, ego, [(7, "car", "vehicle.audi.a2", lambda t: (0.0, 20.0, 0.5))], tl=tl)
+        rep = clipcheck.check_trial(d, 4.0, 9.5, camera=None, viewers=("driver",), fov=90.0, every=1)
+        what = " ".join(p["what"] for p in _ego_checks(rep))
+        assert ("stands still" not in what and "never moves" not in what) == ok, (tl, what)
+
+
 def test_clip_check_reads_the_films_real_start(tmp_path):
     import clip_check
     (tmp_path / "film").mkdir()

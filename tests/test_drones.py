@@ -680,6 +680,69 @@ def make_world(carla_mod, tmp_path, participants, missions=(), buildings=()):
     return dw, parts
 
 
+class BlockWorld(FakeWorld):
+    """FakeWorld with a building (CARLA x -35..-25, y 90..100, 15.6 m high) for rays straight down; open road round
+    it at z 0."""
+
+    def cast_ray(self, a, b):
+        if abs(a.x - b.x) > 1e-6 or abs(a.y - b.y) > 1e-6:
+            return super().cast_ray(a, b)
+        c = self.c
+        hits = [NS(location=c.Location(a.x, a.y, 0.0), label="CityObjectLabel.Roads")]
+        if -35.0 <= a.x <= -25.0 and 90.0 <= a.y <= 100.0:
+            hits.insert(0, NS(location=c.Location(a.x, a.y, 15.6), label="CityObjectLabel.Buildings"))
+        return hits
+
+
+def _pilot_at(carla_mod, tmp_path, x, y, world=BlockWorld, buildings=()):
+    from coupledcarla import drones
+    geo = NS(to_carla=lambda lat, lon: ((lon - 5.47) * 70000.0, -(lat - 51.44) * 111000.0),
+             to_latlon=lambda x, y: (51.44 - y / 111000.0, 5.47 + x / 70000.0))
+    (tmp_path / "buildings.json").write_text(json.dumps(list(buildings)))
+    tc = {"drones": {"missions": [], "visual": "none", "wind_mps": 0.0}, "map": {"bbox": None},
+          "simulation": {"step": 0.02}, "logging": {}}
+    dw = drones.DroneWorld(world(carla_mod), None, geo, tc, tmp_path, tmp_path, log=lambda m: None)
+    lat, lon = geo.to_latlon(x, y)
+    part = NS(cfg={"role": "pilot", "spawn": {"lat": lat, "lon": lon, "heading": 225}}, role="pilot",
+              station=True, kind="drone")
+    dw.add_pilot(part)
+    pos = drones.to_carla(dw.fleet.pos[part.drone.idx])
+    return dw, part, pos
+
+
+def test_pilot_spawn_inside_a_building_moves_to_clear_ground(carla_mod, tmp_path):
+    # audit77 2026-12-13, town10_four_views: the pilot's drone spawned at (-30, 95) on a building at 15.6 m, hit it
+    # in its first tick and sat there for the whole clip
+    from coupledcarla import drones
+    dw, part, (x, y, z) = _pilot_at(carla_mod, tmp_path, -30.0, 95.0)
+    af = part.drone.af
+    r = af.arm + af.rotor_radius + drones.TAKEOFF_CLEAR_M
+    outside = max(-35.0 - x, x + 25.0, 90.0 - y, y - 100.0)     # > 0: outside the footprint, by that much
+    assert outside >= r - 1e-6, (x, y)
+    assert z == pytest.approx(0.0), "on the road, not the roof"
+    assert math.hypot(x + 30.0, y - 95.0) < 5.0 + r + drones.TAKEOFF_STEP_M, "the nearest clear spot"
+    assert any(e[0] == "drone_spawn_moved" and "Buildings" in e[2] for e in dw.events), dw.events
+
+
+def test_pilot_spawn_on_open_ground_stays(carla_mod, tmp_path):
+    dw, part, (x, y, z) = _pilot_at(carla_mod, tmp_path, -10.0, 95.0)
+    assert (x, y, z) == pytest.approx((-10.0, 95.0, 0.0), abs=1e-6)
+    assert not any(e[0] == "drone_spawn_moved" for e in dw.events)
+    # a spawn right against the wall: its rotors' ring touches the building, so it moves out a little
+    dw, part, (x, y, z) = _pilot_at(carla_mod, tmp_path, -24.5, 95.0)
+    assert x > -24.5 and any(e[0] == "drone_spawn_moved" for e in dw.events)
+
+
+def test_pilot_spawn_in_a_mapped_building_moves_where_carla_says_nothing(carla_mod, tmp_path):
+    # the map's buildings.json counts too (generated maps' buildings, whatever label CARLA gives their meshes)
+    from coupledcarla import drones
+    blk = [{"p": [[-35.0, 90.0], [-25.0, 90.0], [-25.0, 100.0], [-35.0, 100.0]], "h": 15.6, "z": 0.0, "k": "shop"}]
+    dw, part, (x, y, z) = _pilot_at(carla_mod, tmp_path, -30.0, 95.0, world=FakeWorld, buildings=blk)
+    af = part.drone.af
+    assert max(-35.0 - x, x + 25.0, 90.0 - y, y - 100.0) >= af.arm + af.rotor_radius + drones.TAKEOFF_CLEAR_M - 2.0
+    assert any(e[0] == "drone_spawn_moved" and "map data" in e[2] for e in dw.events), dw.events
+
+
 def run_world(dw, seconds, lg):
     for k in range(int(seconds / 0.02)):
         t = k * 0.02

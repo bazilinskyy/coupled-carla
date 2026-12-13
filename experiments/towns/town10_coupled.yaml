@@ -56,7 +56,9 @@ participants:
     mode: position
     view: fpv
     gimbal_pitch_deg: -36
-    spawn: {x: -30.0, y: 95.0, heading: 225}                # east of the avenue, facing the crossing
+    spawn: {x: -36.8, y: 94.5, heading: 225}                # east of the avenue, facing the crossing: on the pavement
+    #   5 m clear of the buildings and between two trees (-30, 95 was inside a building's footprint: the drone sat on
+    #   its ledge at 15.6 m, hit it in the first tick and stayed there all clip; audit77 2026-12-13)
     bot: {path_xy: [[-30.0, 95.0, 20], [-34.0, 90.0, 22]], speed: 3, start_s: 0, land: false}
 
 agents:

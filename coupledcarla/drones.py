@@ -40,6 +40,10 @@ GROUND_LABELS = {"Roads", "Sidewalks", "Ground", "Terrain", "RoadLines", "Water"
                  "Other"}
 LANDABLE = GROUND_LABELS | {"Buildings", "Walls", "GuardRail"}      # a drone can set down on them (roofs too)
 HIDE_BELOW_M = 50.0          # a hidden variant waits this far under the drone
+TAKEOFF_CLEAR_M = 1.0        # a take-off spot keeps this much open ground round the drone's rotors
+TAKEOFF_SEARCH_M = 40.0      # ... looked for this far from the configured spawn, nearest first
+TAKEOFF_STEP_M = 1.5
+TAKEOFF_LEVEL_M = 0.6        # the probes' ground heights within this of each other: no kerb wall or step in it
 LOG_COLUMNS = ["timestamp", "frame", "drone", "kind", "role", "mission", "airframe", "phase", "mode", "pos_x",
                "pos_y", "pos_z", "lat", "lon", "alt_agl", "vel_x", "vel_y", "vel_z", "speed_kmh", "heading", "pitch",
                "roll", "rotor1", "rotor2", "rotor3", "rotor4", "blade_passing_hz", "thrust_ratio", "power_w",
@@ -480,6 +484,79 @@ class DroneWorld:
         land = [h.location.z for h in hits if str(h.label).split(".")[-1] in LANDABLE]
         return max(land) if land else None
 
+    def top_hit(self, x, y, z_from=300.0, depth=600.0):
+        """(label, z) of the first thing a ray down through CARLA (x, y) hits (a roof, a canopy, the road), or None
+        when CARLA reports nothing there (no cast_ray, or a cell that is not loaded)."""
+        key = (round(x, 1), round(y, 1), z_from, depth)
+        cache = self.__dict__.setdefault("top_cache", {})
+        if key not in cache:
+            carla = self.carla
+            try:
+                hits = self.world.cast_ray(carla.Location(x=x, y=y, z=z_from),
+                                           carla.Location(x=x, y=y, z=z_from - depth))
+            except (RuntimeError, AttributeError):
+                hits = None
+            h = max(hits, key=lambda h: h.location.z) if hits else None
+            cache[key] = (str(h.label).split(".")[-1], float(h.location.z)) if h is not None else None
+        return cache[key]
+
+    def takeoff_spot(self, x, y, af):
+        """(x, y, moved m, what was there) of a clear take-off spot nearest CARLA (x, y): open ground (a road,
+        pavement, grass: GROUND_LABELS) under the drone and a ring round its rotors, nothing above it, and level.
+        A spawn inside or on a building, under a tree or an awning, against a wall (2026-12-13 audit77,
+        town10_four_views: the pilot's drone placed at (-30, 95) on a ledge at 15.6 m hit the building in its first
+        tick and sat there the whole clip) moves to the nearest such spot within TAKEOFF_SEARCH_M. Where CARLA
+        reports nothing (no geometry loaded, a fake world) the spawn stays as configured. The map's buildings and
+        trees (load_obstacles: buildings.json, scenery) count too, for geometry CARLA labels as ground."""
+        r = af.arm + af.rotor_radius + TAKEOFF_CLEAR_M
+        if self.obs is None:
+            self.obs = load_obstacles(self.mdir, self.tc, self.road_z, self.log, self.geo)
+
+        def blocked(cx, cy):
+            if self.obs is not None and not self.obs.is_open(cx, -cy, r):
+                return "a building or tree (map data)"
+            probes = [(cx, cy)] + [(cx + r * math.cos(a), cy + r * math.sin(a))
+                                   for a in (k * math.pi / 4 for k in range(8))]
+            tops = [self.top_hit(px, py) for px, py in probes]
+            known = [t for t in tops if t is not None]
+            if not known:
+                return None                     # nothing known here: not a reason to move
+            bad = [lab for lab, _ in known if lab not in GROUND_LABELS]
+            if bad:
+                return max(set(bad), key=bad.count)
+            zs = [z for _, z in known]
+            return "a step in the ground" if max(zs) - min(zs) > TAKEOFF_LEVEL_M else None
+
+        why = blocked(x, y)
+        if why is None:
+            return x, y, 0.0, None
+        d = TAKEOFF_STEP_M
+        while d <= TAKEOFF_SEARCH_M + 1e-6:
+            n = max(8, int(2 * math.pi * d / TAKEOFF_STEP_M))
+            for k in range(n):
+                a = 2 * math.pi * k / n
+                cx, cy = x + d * math.cos(a), y + d * math.sin(a)
+                if blocked(cx, cy) is None:
+                    return cx, cy, d, why
+            d += TAKEOFF_STEP_M
+        return x, y, 0.0, why
+
+    def _clear_xy(self, x, y, af, name):
+        """CARLA (x, y) of a clear take-off spot for drone `name` (takeoff_spot), said in the log and the events
+        (drone_spawn_moved) when the configured one was not."""
+        nx, ny, moved, why = self.takeoff_spot(x, y, af)
+        if why is not None:
+            msg = (f"moved {moved:.1f} m to ({nx:.1f}, {ny:.1f}) for a clear take-off" if moved else
+                   f"no clear take-off within {TAKEOFF_SEARCH_M:.0f} m: kept")
+            self.log(f"drones: {name}'s spawn ({x:.1f}, {y:.1f}) is on {why}; {msg}")
+            self.events.append(("drone_spawn_moved", "", f"{name} {why} at {x:.1f},{y:.1f}: {msg}"))
+        return nx, ny
+
+    def _clear_pad(self, p_m, af, name):
+        """A take-off point (model x, y, z) moved to clear ground (_clear_xy), at the ground's height there."""
+        x, y = self._clear_xy(float(p_m[0]), -float(p_m[1]), af, name)
+        return np.array([x, -y, self.ground_z(x, y)])
+
     def ground_z(self, x, y):
         """Ground (or roof) height at CARLA (x, y): the landable surface from 300 m up, else the nearest lane."""
         key = (round(x, 1), round(y, 1))
@@ -522,6 +599,7 @@ class DroneWorld:
             x, y = self.geo.to_carla(sp["lat"], sp["lon"])
         else:
             x, y = 0.0, 0.0
+        x, y = self._clear_xy(x, y, af, part.role)
         g = self.ground_z(x, y)
         yaw = yaw_from_heading(sp.get("heading", 0.0))
         i = self._add(af, from_carla(x, y, g), yaw, part.role, "drone", part.role)
@@ -581,7 +659,8 @@ class DroneWorld:
     def start(self, participants_locs=()):
         """After the first tick: the obstacles, the wind and the AI missions."""
         t0 = time.time()
-        self.obs = load_obstacles(self.mdir, self.tc, self.road_z, self.log, self.geo)
+        if self.obs is None:        # (a pilot's take-off check may have loaded them already)
+            self.obs = load_obstacles(self.mdir, self.tc, self.road_z, self.log, self.geo)
         w = self.cfg.get("wind_mps", "auto")
         self.w10 = self._wind(w)
         self.wind_dir = float(self.cfg.get("wind_from_deg", self.wind_dir))
@@ -691,7 +770,7 @@ class DroneWorld:
                     drops = [self._open_ground((c[0] + rng.uniform(-radius, radius) * 0.7,
                                                 c[1] + rng.uniform(-radius, radius) * 0.7), rng)]
                 pad = depot + np.array([3.0 * math.cos(2.4 * k), 3.0 * math.sin(2.4 * k), 0.0]) * (k > 0)
-                pad[2] = self.ground_z(pad[0], -pad[1])
+                pad = self._clear_pad(pad, af, f"{mid}_{k}" if n > 1 else mid)
                 router, speed = self._router(m), float(m.get("speed", 12.0))
                 winch = float(m.get("winch_m", 7.0)) if m.get("drop", "land") == "winch" else 0.3
                 legs = []
@@ -716,6 +795,7 @@ class DroneWorld:
                 start_pt = self._point(m.get("start"), None)
                 if start_pt is None:
                     start_pt = self._open_ground((c[0] + rng.uniform(-30, 30), c[1] + rng.uniform(-30, 30)), rng)
+                start_pt = self._clear_pad(start_pt, af, name)
                 i = self._add(af, start_pt, rng.uniform(-math.pi, math.pi), name, kind, name)
                 if kind == "patrol":
                     if m.get("route"):
@@ -755,8 +835,8 @@ class DroneWorld:
             ids, names = [], []
             for k in range(n):        # a grid of take-off points 3 m apart
                 p = launch + np.array([3.0 * (k % 4) - 4.5, 3.0 * (k // 4), 0.0])
-                p[2] = self.ground_z(p[0], -p[1])
                 name = f"{mid}_{k}"
+                p = self._clear_pad(p, af, name)
                 ids.append(self._add(af, p, 0.0, name, "swarm", name))
                 names.append(name)
             if m.get("route"):
