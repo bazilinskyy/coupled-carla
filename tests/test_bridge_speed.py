@@ -654,3 +654,26 @@ def test_road_height_between_checks_follows_sumos_slope(mods, monkeypatch):
     for k in range(1, levels.CHECK_TICKS):
         assert sim.road_z(1, tf(0.16 * k, 10.0 - 0.05 * k), k) == pytest.approx(10.05 - 0.05 * k)
     assert len(asked) == 1
+    # SUMO's height steps 1 m at a junction (netconvert's): CARLA is asked again, not the step carried along
+    assert sim.road_z(1, tf(0.8, 11.0), 1) == pytest.approx(11.05)
+    assert len(asked) == 2
+
+
+def test_a_vehicle_leaving_physics_turns_its_pitch_and_roll_gradually(mods, monkeypatch):
+    # kigali_hills 2026-12-13: a car put from physics onto its SUMO pose on a steep junction snapped from 5 to 16 deg
+    # pitch and -1 to -11 deg roll in one tick, in view
+    cs, c = mods.cs, mods.carla
+    from coupledcarla.bridge import animate
+    monkeypatch.setattr(c.command, "SetSimulatePhysics", lambda i, on: ("physics", i, on), raising=False)
+    sent = []
+    shown = c.Transform(c.Location(0.0, 0.0, 1.0), c.Rotation(pitch=5.0, yaw=0.0, roll=-1.0))
+    sim = object.__new__(cs.CarlaSimulation)
+    sim._pending, sim._physics, sim._glide, sim._lights = [], {1}, {}, {}
+    sim.snapshot = types.SimpleNamespace(find=lambda i: types.SimpleNamespace(get_transform=lambda: shown))
+    sim.road_z = lambda *a: None
+    sim.synchronize_vehicle = lambda i, tf, lights=None: sent.append((tf.rotation.pitch, tf.rotation.roll)) or True
+    target = c.Transform(c.Location(0.1, 0.0, 1.0), c.Rotation(pitch=16.0, yaw=0.0, roll=-11.0))
+    for _ in range(6):
+        sim.place_vehicle(1, target)
+    assert sent[0] == (pytest.approx(5.0 + animate.GLIDE_DEG), pytest.approx(-1.0 - animate.GLIDE_DEG))
+    assert sent[-1] == (pytest.approx(16.0), pytest.approx(-11.0)) and 1 not in sim._glide

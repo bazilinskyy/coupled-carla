@@ -19,6 +19,9 @@ import carla  # pylint: disable=import-error
 
 from .constants import INVALID_ACTOR_ID, SPAWN_OFFSET_Z
 
+ROAD_RECHECK_M = 0.3   # coupled-carla: road_z asks CARLA again when SUMO's height moved this much since its check
+
+
 def _lifted(transform, dz=0.15):
     """coupled-carla: a transform a little above the road, so a vehicle with physics on lands on its wheels."""
     return carla.Transform(transform.location + carla.Location(z=dz), transform.rotation)
@@ -212,13 +215,14 @@ class CarlaSimulation(object):
         levels.CHECK_TICKS ticks per vehicle; None without the height check or off every lane. Between checks the
         road's height above SUMO's is kept, not the height itself: a car on a steep ramp moves 0.8 m in 5 ticks, and
         a kept height made its target a saw tooth that a placed car followed in 0.3 m steps every 0.1 s
-        (tokyo_shibuya 2026-12-13, a taxi down an 18 deg ramp)."""
+        (tokyo_shibuya 2026-12-13, a taxi down an 18 deg ramp). SUMO's height moving more than ROAD_RECHECK_M since
+        the check (netconvert's heights step at junctions) asks again at once."""
         from coupledcarla import levels  # pylint: disable=import-outside-toplevel
         if not getattr(self, 'check_level', False):
             return None
         loc = transform.location
         got = self._road_z.get(vehicle_id)
-        if got is not None and frame - got[0] < levels.CHECK_TICKS:
+        if got is not None and frame - got[0] < levels.CHECK_TICKS and abs(loc.z - got[2]) <= ROAD_RECHECK_M:
             return None if got[1] is None else loc.z + got[1]
         try:
             if getattr(self, '_cmap', None) is None:       # once: get_map() fetches the whole OpenDRIVE
@@ -229,7 +233,7 @@ class CarlaSimulation(object):
         z = levels.road_height(wp, loc)
         if z is not None:
             z += self.lane_lift(loc)
-        self._road_z[vehicle_id] = (frame, None if z is None else z - loc.z)
+        self._road_z[vehicle_id] = (frame, None if z is None else z - loc.z, loc.z)
         return z
 
     def lane_lift(self, loc):
@@ -364,6 +368,7 @@ class CarlaSimulation(object):
             if snap is not None:
                 t = snap.get_transform()
                 self._glide[vehicle_id] = (t.location.x, t.location.y, t.location.z, t.rotation.yaw)
+                self.__dict__.setdefault('_glide_tilt', {})[vehicle_id] = (t.rotation.pitch, t.rotation.roll)
         elif vehicle_id not in self._glide:
             loc = transform.location
             z = animate.placed_z(self.__dict__.setdefault('_placed', {}).get(vehicle_id), (loc.x, loc.y, loc.z))
@@ -373,12 +378,20 @@ class CarlaSimulation(object):
         if g is not None:
             loc, rot = transform.location, transform.rotation
             pose, done = animate.glide(g, (loc.x, loc.y, loc.z, rot.yaw))
-            if done:
+            # pitch and roll too turn from the shown ones at most GLIDE_DEG a tick: from a car's physics pose onto
+            # SUMO's they snapped 5 -> 16 deg in one tick on a steep junction (kigali_hills 2026-12-13)
+            tilts = self.__dict__.setdefault('_glide_tilt', {})
+            tilt = tilts.get(vehicle_id, (rot.pitch, rot.roll))
+            tilt = tuple(a + max(-animate.GLIDE_DEG, min(animate.GLIDE_DEG, animate.wrap_deg(b - a)))
+                         for a, b in zip(tilt, (rot.pitch, rot.roll)))
+            if done and all(abs(animate.wrap_deg(b - a)) < 1e-6 for a, b in zip(tilt, (rot.pitch, rot.roll))):
                 self._glide.pop(vehicle_id, None)
+                tilts.pop(vehicle_id, None)
             else:
                 self._glide[vehicle_id] = pose
+                tilts[vehicle_id] = tilt
                 transform = carla.Transform(carla.Location(pose[0], pose[1], pose[2]),
-                                            carla.Rotation(rot.pitch, pose[3], rot.roll))
+                                            carla.Rotation(tilt[0], pose[3], tilt[1]))
         self.__dict__.setdefault('_placed', {})[vehicle_id] = (transform.location.x, transform.location.y,
                                                              transform.location.z)
         return self.synchronize_vehicle(vehicle_id, transform, lights)

@@ -3628,7 +3628,9 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   also follows that grade (up a steep street a car fell behind at 1 cm a tick and caught up 0.2 m at a time every
   0.5 s, kigali_hills), a height gap of up to 2 m is caught up over half a second instead of in one tick (a scooter
   rose 0.34 m where SUMO's lane height stepped, tokyo_shibuya), and between the 0.1 s checks of CARLA's road the
-  road's height above SUMO's is kept rather than the height itself (down an 18° ramp a taxi went in 0.3 m steps).
+  road's height above SUMO's is kept rather than the height itself (down an 18° ramp a taxi went in 0.3 m steps),
+  asked again at once when SUMO's height moves 0.3 m (its steps at junctions). A vehicle slid back from physics
+  turns its pitch and roll at most 4° a tick as well (they snapped 5° -> 16° on a steep junction).
   A followed car more than 0.5 m above CARLA's road under its SUMO pose, or rolled over 15°, is climbing a kerb, a
   bank or a parked car: it is placed and slid back like one off its pose (kigali_hills: a car turning beside a steep
   junction climbed its bank, rose 1.2 m, rolled 37° and fell back 1.4 m before the 3 m / 40° limits put it back).
