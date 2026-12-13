@@ -1540,3 +1540,75 @@ def test_a_walk_between_a_corners_kerb_ends_keeps_to_the_pavement():
     p3 = types.SimpleNamespace(site=0, pos=(0.0, 4.0))
     assert S.CrossingModel._paved(me, p3, [(3.0, 4.0)]) == [(3.0, 4.0)]       # a short step: as it was
     assert S.CrossingModel._paved(me, p3, [(18.0, 4.0)]) == [(18.0, 4.0)]     # clear of the road: as it was
+
+
+def test_a_walker_going_round_a_crowd_to_its_spot_stays_off_the_road():
+    # the corner's crowd stands between a walker and its spot; the way round on the road side is walled off (the road
+    # here: y < 0), so it goes round on the pavement side or waits, never out on the road
+    pytest.importorskip("shapely")
+    from shapely.geometry import box
+    from coupledcarla.walkerspace import RoadWall, WALL_M
+    road = RoadWall([box(-50, -20, 50, 0)], flip=False)
+    crowd = [(3.0 + 0.6 * i, 0.5 + 0.6 * j, 0.0, 0.0, 7, 0.25) for i in range(4) for j in range(3)]
+    p, low = (0.0, 0.6), 9.0
+    for _ in range(200):
+        (dx, dy), sp = S.steer_many([(p, (8.0, 0.6), 1.3, 0.7)], [(p[0], p[1], 0.0, 0.0)] + crowd, road=road,
+                                    exempt=[False])[0]
+        p = (p[0] + dx * sp * 0.08, p[1] + dy * sp * 0.08)
+        low = min(low, p[1])
+    assert low >= WALL_M - 0.15
+
+
+def test_a_walker_held_from_its_spot_on_the_road_steps_back_onto_the_pavement_first():
+    # 2026-12-13 twin_shibuya: a walker on its way to a spot, held by the corner's crowd, waited where it stood: on
+    # the road beside the corner, for the whole last cut in front of the taxi on its green. The road here: y < 0
+    pytest.importorskip("shapely")
+    import types
+    from shapely.geometry import box
+    from coupledcarla.walkerspace import RoadWall
+    me = types.SimpleNamespace(road=RoadWall([box(-50, -20, 50, 0)], flip=False))
+    on = types.SimpleNamespace(pos=(3.0, -0.8))
+    off = S.CrossingModel._off_road(me, on)
+    assert off is not None and abs(off[0] - 3.0) < 1e-6 and off[1] >= S.SPOT_ROAD_M - 1e-3
+    assert S.CrossingModel._off_road(me, types.SimpleNamespace(pos=(3.0, 2.0))) is None    # on the pavement
+    me.road = None
+    assert S.CrossingModel._off_road(me, on) is None
+
+
+def test_a_walker_moved_without_physics_does_not_walk_into_a_standing_van():
+    # 2026-12-13 twin_shibuya: two far, unseen walkers moved without physics walked into a van standing at the west
+    # crossing and stood inside it for 40-80 s
+    import types
+    from coupledcarla.crowdpeds import blocked
+    van = (0.0, 0.0, 0.0, 0.0, 2.6, 1.0)
+    me = types.SimpleNamespace(poses={9: van}, lod=True, _lod={3: 0.0}, _lod_since={}, carla=None)
+    assert blocked(2.9, 0.0, me.poses, margin=0.3)
+    me._ground = lambda x, y: 0.0
+    moved = []
+    me._transform = lambda a, tf: moved.append(tf)
+    p = (3.2, 0.0)
+    me._unseen = lambda x, y: True
+    out = S.CrossingCrowd._far(me, 3, object(), ("walk", (-1.0, 0.0), 1.3), p, [(500.0, 500.0)], 0.0, 0.5)
+    assert out is True and moved == []                       # it would step into the van's box: it waits
+
+
+def test_a_walker_is_not_spawned_where_no_ground_lies_under_it():
+    # 2026-12-13 twin_shibuya (15 m up): three walkers spawned at a lane 22 m under the east crossing, walked under the
+    # map for 88 s and fell through it
+    import types
+
+    class Loc:
+        def __init__(self, x=0.0, y=0.0, z=0.0):
+            self.x, self.y, self.z = x, y, z
+
+    def world(z_floor):
+        def cast_ray(a, b):
+            return [types.SimpleNamespace(location=Loc(a.x, a.y, z_floor), label="CityObjectLabel.Sidewalks")] \
+                if z_floor is not None and b.z <= z_floor <= a.z else []
+        return types.SimpleNamespace(cast_ray=cast_ray)
+    me = types.SimpleNamespace(carla=types.SimpleNamespace(Location=Loc), world=world(15.0))
+    me._floor = lambda x, y, z: S.CrossingCrowd._floor(me, x, y, z)
+    assert S.CrossingCrowd._ground_under(me, 1.0, 2.0, 15.0)
+    assert not S.CrossingCrowd._ground_under(me, 1.0, 2.0, -7.0)    # the lane under the map: nothing there
+    me.world = world(None)
+    assert not S.CrossingCrowd._ground_under(me, 1.0, 2.0, 15.0)

@@ -59,6 +59,8 @@ import math
 import random
 from pathlib import Path
 
+from .walkerspace import WALL_M
+
 DATA = Path(__file__).resolve().parent / "data"
 
 DEFAULTS = {
@@ -120,6 +122,7 @@ VIEW_M, VIEW_DEG = 90.0, 50.0
 TURN_DEG, TURN_SPEED = 25.0, 0.08        # a standing walker more than this off its facing creeps round
 TURN_MAX_S = 2.0             # ... for at most this long (a walker that does not come round stops pushing on)
 UPRIGHT_DEG = 8.0            # a walker tipped further than this (pitch or roll) is stood up again (crowdpeds.upright)
+APPROACH_KERB_M = 2.0        # a walker this close to the kerb end it walks to (to cross from it) passes the road wall
 PAVE_FROM_M = 4.0            # a walk at a corner longer than this, along the carriageway's edge, goes by points every
 PAVE_SHIFT_M = 1.5           # metre, each moved off it when that takes at most this (CrossingModel._paved)
 ROAD_EDGE_M = 0.4            # ... or at least this far off CARLA's carriageway where a building stands closer
@@ -145,6 +148,7 @@ CAR_KEEP_M = 0.9             # a walker keeps this far off a vehicle's side: CAR
 # lin5080 -nullrhi, 2026-12-03), one with physics off moved by a transform at each crowd step (every 4th tick) ~0.03
 # ms. Walkers nobody sees and farther than LOD_M from every viewer for LOD_HOLD_S are moved that way (they slide, not
 # animate: unseen); in sight or nearer they walk again at once. 1/4 walking and 3/4 moved: 24 instead of 45 ms.
+GROUND_JUMP_M = 3.0          # a spawn's lane height this far from the sites' own: another road's (over or under it)
 LOD_M = 60.0
 LOD_HOLD_S = 1.0
 FLOOR_UP_M, FLOOR_DOWN_M = 2.0, 3.0  # leaving the LOD a walker is stood on the ground found this far above and below it
@@ -721,7 +725,7 @@ def steer(px, py, gx, gy, v0, neighbours, keep_left=False, spacing=SPACING_M, a=
     return (fx / n, fy / n), min(n, slow, v0 * 1.3)
 
 
-def steer_many(reqs, others, keep_left=False, a=0.9, b=0.3, obstacles=()):
+def steer_many(reqs, others, keep_left=False, a=0.9, b=0.3, obstacles=(), road=None, exempt=()):
     """steer() for many walkers at once (numpy): reqs [((x, y), (gx, gy), v0, spacing[, group])], others [(x, y, vx,
     vy[, group, radius])] (the
     walker itself among them: skipped at distance 0); obstacles [(x, y, radius[, hx, hy, standing, ...])]: car_discs
@@ -729,7 +733,8 @@ def steer_many(reqs, others, keep_left=False, a=0.9, b=0.3, obstacles=()):
     A walker at a disc's edge waits (a moving car kills it), goes round a standing vehicle along its side, and in
     front of a standing vehicle: that vehicle waits for it
     (yielding.SumoYield), so it steps aside out of the vehicle's path at STEP_ASIDE speed (2026-12-01: a bus stood in
-    Shibuya's box for 200 s with the crowd frozen at its front bumper). Returns [((dx, dy), speed)]."""
+    Shibuya's box for 200 s with the crowd frozen at its front bumper). road (walkerspace.RoadWall): the walkers not
+    exempt (on a crossing) keep off the carriageway. Returns [((dx, dy), speed)]."""
     try:
         import numpy as np
     except ImportError:          # the same, one by one
@@ -833,7 +838,10 @@ def steer_many(reqs, others, keep_left=False, a=0.9, b=0.3, obstacles=()):
     if step.any():
         dirs[step] = aside[step] / na[step, None]
         speed[step] = np.minimum(np.minimum(STEP_ASIDE, v0[step]), slow[step])
-    return [((float(dx), float(dy)), float(s)) for (dx, dy), s in zip(dirs, speed)]
+    out = [((float(dx), float(dy)), float(s)) for (dx, dy), s in zip(dirs, speed)]
+    if road is not None:
+        out = road.wall(out, P, exempt)
+    return out
 
 
 def keep_out_step(p, zones, margin=0.3):
@@ -992,6 +1000,7 @@ class CrossingModel:
         self._vlist = None
         self._hidden = None
         self.extra_others = ()       # the kerb crowd's walkers [(x, y, vx, vy, group, radius)] (crowdpeds.CrowdSim)
+        self.road = None             # walkerspace.RoadWall: CARLA's carriageway, a wall for those not crossing
         self.pace = {}               # site -> the crowd on the road's median share of its own pace (_can_make)
         for k, (site, units) in enumerate(zip(sites, units_by_site)):
             for u, unit in enumerate(units):
@@ -1231,9 +1240,33 @@ class CrossingModel:
         others = [(p.pos[0], p.pos[1], p.vel[0], p.vel[1], self._gid(p), 0.25)
                   for p in self.peds if p.state != "gone"] + list(self.extra_others or ())
         out = steer_many([(self.peds[i].pos, c[1], c[2], c[3], self._gid(self.peds[i])) for i, c in go], others,
-                         self.keep_left, obstacles=self.obstacles)
+                         self.keep_left, obstacles=self.obstacles, road=self.road,
+                         exempt=[self._on_crossing(self.peds[i]) for i, _c in go])
         for (i, _c), res in zip(go, out):
             cmds[i] = ("walk", res[0], res[1])
+
+    def _off_road(self, p):
+        """Where p must step to first when it stands on, or within WALL_M of, CARLA's carriageway (SPOT_ROAD_M off
+        it, the nearest way), else None. A walker to its spot held by the corner's crowd waited where it stood, and
+        one did on the road beside the corner (2026-12-13 twin_shibuya: at 16.3, 8.0 for the whole last cut, in front
+        of the taxi on its green)."""
+        if self.road is None:
+            return None
+        try:
+            if not self.road.on(p.pos[0], p.pos[1], WALL_M):
+                return None
+            return self.road.off(p.pos[0], p.pos[1], SPOT_ROAD_M)
+        except Exception:  # noqa: BLE001 - no answer: as it was
+            return None
+
+    def _on_crossing(self, p):
+        """Whether p is exempt from the road wall: crossing its leg (from its spot onto the band, across it; one pushed
+        off the band stands on the road, where the wall holds nobody), or in its last APPROACH_KERB_M to the kerb end
+        it starts across from. Everyone else (to a spot, queueing, leaving) keeps off the carriageway."""
+        if p.state in ("cross", "photo"):
+            return True
+        return p.state == "approach" and p.end is not None and p.path_i >= len(p.path) - 1 and \
+            math.hypot(p.end.p[0] - p.pos[0], p.end.p[1] - p.pos[1]) < APPROACH_KERB_M
 
     def _gid(self, p):
         """p's group id among all walkers (the kerb crowd's ids are below 100000), -1 alone."""
@@ -1329,6 +1362,10 @@ class CrossingModel:
                 self._blocked_on_the_way(p, t):
             # (approach: kept from the corner by its waiting crowd, it joins the crowd's back; 2026-12-12: a walker
             # pushed 16 s at Shibuya's corner crowd on its way in)
+            off = self._off_road(p)
+            if off is not None:                     # never on the carriageway: back onto the pavement first
+                p.path, p.path_i, p.slot_prog = [off] + list(p.path[p.path_i:]), 0, None
+                return self._go(p, off, p.v0, grid)
             p.state, p.queued_t = "queue", t        # the waiting crowd stands between it and its spot: waits here
             return ("stand", p.face)
         if p.state in ("approach", "leave"):
@@ -1482,6 +1519,10 @@ class CrossingModel:
                 for q in self.members.get(p.i, []):
                     self._take_slot(q, near=self._slot_xy(p))
                 return ("stand", p.face)
+            off = self._off_road(p)
+            if off is not None:                     # never on the carriageway: back onto the pavement first
+                p.path, p.path_i = [off], 0
+                return self._go(p, off, p.v0, None)
             p.state, p.queued_t = "queue", t        # no spot left: waits where it is
             return ("stand", p.face)
         if p.state == "toslot":
@@ -1835,11 +1876,27 @@ class CrossingCrowd:
         cmap = self.world.get_map()
         zcache = {}
 
+        def lane_z(x, y, hint=None):
+            wp = nearest_waypoint(cmap, x, y, carla.LaneType.Any, z=hint, carla=carla)
+            return wp.transform.location.z if wp is not None else None
+        # the sites' height: the median of their kerb ends' lanes. The nearest lane asked at z = 0 can be one far
+        # under a raised map (2026-12-13 twin_shibuya, 15 m up: three walkers spawned at a lane 22 m under the east
+        # crossing, walked under the map for 88 s and fell through it)
+        refs = []                           # [(centre x, y, height)] per site (a hilly map's sites differ)
+        for st in self.model.sites:
+            zs = sorted(z for z in (lane_z(*e.p) for e in st.ends) if z is not None)
+            if zs:
+                refs.append((st.centre[0], st.centre[1], zs[len(zs) // 2]))
+
         def ground(x, y):
             key = (int(x // 4), int(y // 4))
             if key not in zcache:
-                wp = nearest_waypoint(cmap, x, y, carla.LaneType.Any, carla=carla)
-                zcache[key] = wp.transform.location.z if wp is not None else 0.0
+                z = lane_z(x, y)
+                ref = min(refs, key=lambda r: (r[0] - x) ** 2 + (r[1] - y) ** 2)[2] if refs else None
+                if ref is not None and (z is None or abs(z - ref) > GROUND_JUMP_M):
+                    z2 = lane_z(x, y, ref)          # asked at the sites' height
+                    z = z2 if z2 is not None and abs(z2 - ref) <= GROUND_JUMP_M else ref
+                zcache[key] = z if z is not None else 0.0
             return zcache[key]
         self._ground, self._lib = ground, lib
         n, ids = 0, []
@@ -1893,6 +1950,10 @@ class CrossingCrowd:
             bp.set_attribute("role_name", "crossing")
             x, y = p.pos
             actor = None
+            if not self._ground_under(x, y, ground(x, y)):
+                self.events.append(("crossing_unspawned", f"walker {p.i}: no ground at {x:.1f}, {y:.1f}"))
+                p.state = "gone"
+                continue
             for j in range(4):
                 jx, jy = (0.0, 0.0) if j == 0 else (self.rng.uniform(-0.4, 0.4), self.rng.uniform(-0.4, 0.4))
                 yaw = p.face if p.face is not None else 0.0
@@ -2114,6 +2175,13 @@ class CrossingCrowd:
             return True
         (dx, dy), sp = c[1], float(c[2])
         x, y = p[0] + dx * sp * dt, p[1] + dy * sp * dt
+        poses = getattr(self, "poses", None)
+        if poses:
+            from .crowdpeds import blocked
+            if blocked(x, y, poses, margin=0.3):
+                # moved without physics nothing stops it: two walkers walked into a van standing at Shibuya's west
+                # crossing and stood inside it for 40-80 s (2026-12-13); it waits as it would against the van
+                return True
         z_off = self._lod[i]
         z = self._ground(x, y) + z_off if z_off is not None else a.get_location().z
         floor_t = self.__dict__.setdefault("_lod_floor_t", {})
@@ -2129,6 +2197,14 @@ class CrossingCrowd:
         self._transform(a, carla.Transform(carla.Location(x=x, y=y, z=z),
                                            carla.Rotation(yaw=math.degrees(math.atan2(dy, dx)))))
         return True
+
+    def _ground_under(self, x, y, z):
+        """Whether a surface lies within GROUND_JUMP_M of lane height z at (x, y) (_floor from 2 m above it): a
+        walker spawned with none falls through the map. True without a world to ask."""
+        if getattr(self, "world", None) is None:
+            return True
+        f = self._floor(x, y, z + 2.0)
+        return f is None and not hasattr(self.world, "cast_ray") or f is not None and abs(f - z) <= GROUND_JUMP_M
 
     def _floor(self, x, y, z):
         """The height of the surface under a walker whose centre is at (x, y, z): a vertical ray, geo.pick_ground
@@ -2408,8 +2484,9 @@ def _latlon(geo, x, y):
 
 
 def carriageway(mdir):
-    """near(x, y, margin): whether OpenDRIVE x, y (CARLA x, -y) lies on, or within margin m of, one of CARLA's own
-    carriageway lanes (map.xodr: odroutline.CARRIAGEWAY), or None without a readable map.xodr. SUMO's lanes leave
+    """A walkerspace.RoadWall of CARLA's own carriageway lanes (map.xodr: odroutline.CARRIAGEWAY), or None without a
+    readable map.xodr: road(x, y, margin) whether OpenDRIVE x, y (CARLA x, -y) lies on, or within margin m of, one of
+    them; road.wall() keeps the walkers off a crossing off them. SUMO's lanes leave
     out parts of CARLA's roads (junction areas, crosswalk ends, a road netconvert cut back): two of Shibuya's
     waiting spots at the west crosswalk lay 1.5-2 m out on CARLA's road there, and the walkers queued at them stood
     on it through the whole clip, in front of the buses leaving the scramble (2026-12-05)."""
@@ -2418,37 +2495,14 @@ def carriageway(mdir):
         return None
     try:
         import shapely
-        from shapely.geometry import Point, Polygon
+        from shapely.geometry import Polygon
         from . import odroutline
+        from .walkerspace import RoadWall
         polys, _ = odroutline.outlines(str(xodr), odroutline.CARRIAGEWAY)
         shapes = [shapely.make_valid(Polygon([q[:2] for q in p])) for p in polys if len(p) >= 3]
-        tree = shapely.STRtree(shapes)
+        return RoadWall(shapes, flip=True) if shapes else None
     except Exception:  # noqa: BLE001 - no OpenDRIVE test: SUMO's and the OSM net's lanes only
         return None
-
-    def near(x, y, margin=0.0):
-        return len(tree.query(Point(x, y), predicate="dwithin", distance=margin)) > 0
-
-    def push(x, y, margin=0.0, tries=4):
-        """(x, y) moved off the carriageway to margin m beyond its edge, the nearest way out (unchanged when
-        farther already)."""
-        from shapely.ops import nearest_points, unary_union
-        for _ in range(tries):
-            p = Point(x, y)
-            hit = tree.query(p, predicate="dwithin", distance=margin)
-            if len(hit) == 0:
-                break
-            g = unary_union([shapes[i] for i in hit])
-            inside = g.contains(p)
-            q = nearest_points(g.boundary if inside else g, p)[0]
-            dx, dy = (q.x - x, q.y - y) if inside else (x - q.x, y - q.y)
-            n = math.hypot(dx, dy)
-            if n < 1e-6:
-                break
-            x, y = q.x + dx / n * (margin + 1e-3), q.y + dy / n * (margin + 1e-3)
-        return x, y
-    near.push = push
-    return near
 
 
 def make(sim, tc, mdir, geo, signals, centres_xy, log=_log):
@@ -2470,7 +2524,7 @@ def make(sim, tc, mdir, geo, signals, centres_xy, log=_log):
     except Exception:  # noqa: BLE001 - no driving net to read: geo.net's lanes only
         drive = None
 
-    road = carriageway(mdir)
+    road = getattr(sim, "road", None) or carriageway(mdir)
 
     def spot_ok(x, y):          # CARLA x, y -> net x, -y: not on a lane, not in or against a building, not in water
         if lanes.on_lane(x, -y, SPOT_ROAD_M) or (walls is not None and walls(x, -y)) or (
@@ -2515,6 +2569,7 @@ def make(sim, tc, mdir, geo, signals, centres_xy, log=_log):
     units = [draw_units(s.target, rng, sc, s.kind, sim.params, move, rain, has_bike=has_bike) for s in sites]
     lefthand = bool((tc.get("map") or {}).get("lefthand"))
     model = CrossingModel(sites, units, sc, sim.params, int(sc["seed"]), keep_left=lefthand, log=log)
+    model.road = road
     for s in sites:
         log(f"crossings: {s.kind} site at {s.centre[0]:.0f}, {s.centre[1]:.0f}: {len(s.corners)} corners, "
             f"{len(s.legs)} legs ({sum(lg.kind == 'diagonal' for lg in s.legs)} diagonal, "

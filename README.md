@@ -2011,6 +2011,16 @@ direction at once, both diagonals included.
   along its kerb) keep 1 m off SUMO's lanes and CARLA's map.xodr carriageway (0.4 m where a building stands closer):
   walkers who have crossed walk on the pavement by points every metre, not along the road's edge round a corner's
   waiting crowd; a side street between a corner's kerb ends is crossed straight (`scramble.CrossingModel._paved`).
+  Walkers who are not crossing (to a spot, queueing, leaving, the kerb crowd's walks) never step onto CARLA's
+  carriageway: after the avoidance step a walk that would bring a walker within 0.3 m of map.xodr's carriageway,
+  closer than it is, is turned along the edge or stopped (`walkerspace.RoadWall`, in both crowds' steering, every
+  map with a map.xodr). Crossers are exempt from their spot to the far kerb, and an approaching walker in its last
+  2 m to its kerb end. A walker held from its spot by the corner's crowd steps back onto the pavement before it
+  waits. Kinematically (the four-way, spots 1.2 m off its roads as on the maps, six seeds) the wall cost nothing:
+  pairs closer than 0.3 m 457 without it, 301 with it.
+  Crossing walkers spawn only where a surface lies within 3 m of the site's own height (the nearest lane asked at
+  z = 0 lay 22 m under Shibuya's raised twin: three walkers walked under the map and fell through it), and far,
+  unseen walkers moved without physics (`LOD_M`) wait at a vehicle's box instead of walking into it.
   Measured kinematically (a four-way junction with 16 m roads, 360 walkers, two walk phases, seeds 2 and 7; walker
   centres sampled every 0.24 s; before = main of 2026-12-12, peds77 = its shared avoidance):
 

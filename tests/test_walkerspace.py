@@ -217,3 +217,27 @@ def test_a_walker_with_no_way_on_stands_instead_of_pushing():
         cp.CrowdSim._feel(sim, st, 1.0, 0.0, 1.3, t)
         t += 0.1
     assert st.get("hopeless") and sim.detours == len(cp.CrowdSim.DETOUR_DEG) and t < 15.0
+
+
+def test_walkers_off_a_crossing_never_step_onto_the_carriageway():
+    # 2026-12-13 twin_shibuya: walkers going round a corner's waiting crowd to their spots stepped 0.5-2 m out on
+    # the road, and the taxi released on its green stood for them to the clip's end. The road here: y < 0
+    pytest.importorskip("shapely")
+    from shapely.geometry import box
+    road = ws.RoadWall([box(-50, -20, 50, 0)], flip=False)
+    walks = [((0.0, -1.0), 1.3), ((0.7071, -0.7071), 1.3), ((0.0, -1.0), 1.3), ((0.0, -1.0), 1.3), ((1.0, 0.0), 1.3)]
+    pos = [(0.0, 0.6), (10.0, 0.6), (20.0, 0.6), (30.0, 5.0), (40.0, 0.31)]
+    out = road.wall(walks, pos, exempt=[False, False, True, False, False])
+    assert out[0][1] == 0.0                                   # straight at the road: waits
+    (dx, dy), sp = out[1]                                     # at a slant: along the edge, slower
+    assert abs(dy) < 1e-6 and dx > 0.99 and abs(sp - 1.3 * 0.7071) < 1e-3
+    assert out[2] == walks[2]                                 # crossing: as it was
+    assert out[3] == walks[3] and out[4] == walks[4]          # far from it, or along it: as they were
+    p = (0.0, 2.0)                                            # walked at it step by step: along it, off it
+    for _ in range(100):
+        (dx, dy), sp = road.wall([((0.3, -0.954), 1.3)], [p])[0]
+        p = (p[0] + dx * sp * 0.08, p[1] + dy * sp * 0.08)
+    assert ws.WALL_M <= p[1] <= ws.WALL_M + ws.WALL_LOOK_M and p[0] > 2.0
+    flipped = ws.RoadWall([box(-50, 0, 50, 20)], flip=True)  # OpenDRIVE y = -CARLA y: the same road
+    assert flipped.wall([((0.0, -1.0), 1.3)], [(0.0, 0.6)])[0][1] == 0.0
+    assert flipped(0.0, 5.0) and not flipped(0.0, -5.0)

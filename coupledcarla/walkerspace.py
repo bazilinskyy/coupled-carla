@@ -218,6 +218,123 @@ def avoid(reqs, others, keep_left=False, progress=0.0, horizon_s=HORIZON_S, bloc
     return [((float(a_), float(b_)), float(s_)) for (a_, b_), s_ in zip(dirs, speed)]
 
 
+WALL_M = 0.3                # walkers off a crossing keep their centre this far off CARLA's carriageway (RoadWall)
+WALL_LOOK_M = 0.5           # ... judged at the point this far ahead of them
+WALL_WAIT = 0.2             # what is left of a walk along the wall below this share of it: the walker waits
+
+
+class RoadWall:
+    """CARLA's carriageway (map.xodr's lane outlines: scramble.carriageway) as a wall for walkers who are not on a
+    crossing: their walks are turned along its edge WALL_M off it, or stopped, never out onto it (2026-12-13
+    twin_shibuya: walkers going round a corner's waiting crowd to their spots stepped 0.5-2 m out onto the road,
+    and the taxi released on its green stood for them to the clip's end). shapes: shapely polygons in OpenDRIVE
+    x, y (CARLA x, -y) when flip, else in CARLA x, y. near(x, y, margin) and push(x, y, margin) take the shapes'
+    coordinates; wall() takes CARLA's."""
+
+    def __init__(self, shapes, flip=True):
+        import shapely
+        self.shapes = list(shapes)
+        self.tree = shapely.STRtree(self.shapes)
+        self.flip = flip
+
+    def __call__(self, x, y, margin=0.0):
+        return self.near(x, y, margin)
+
+    def near(self, x, y, margin=0.0):
+        from shapely.geometry import Point
+        return len(self.tree.query(Point(x, y), predicate="dwithin", distance=margin)) > 0
+
+    def push(self, x, y, margin=0.0, tries=4):
+        """(x, y) moved off the carriageway to margin m beyond its edge, the nearest way out (unchanged when
+        farther already)."""
+        from shapely.geometry import Point
+        from shapely.ops import nearest_points, unary_union
+        for _ in range(tries):
+            p = Point(x, y)
+            hit = self.tree.query(p, predicate="dwithin", distance=margin)
+            if len(hit) == 0:
+                break
+            g = unary_union([self.shapes[i] for i in hit])
+            inside = g.contains(p)
+            q = nearest_points(g.boundary if inside else g, p)[0]
+            dx, dy = (q.x - x, q.y - y) if inside else (x - q.x, y - q.y)
+            n = math.hypot(dx, dy)
+            if n < 1e-6:
+                break
+            x, y = q.x + dx / n * (margin + 1e-3), q.y + dy / n * (margin + 1e-3)
+        return x, y
+
+    def on(self, x, y, margin=0.0):
+        """Whether CARLA x, y lies on, or within margin m of, the carriageway."""
+        return self.near(x, -y if self.flip else y, margin)
+
+    def off(self, x, y, margin=0.0):
+        """CARLA x, y moved off the carriageway to margin m beyond its edge (push), in CARLA x, y."""
+        qx, qy = self.push(x, -y if self.flip else y, margin)
+        return qx, (-qy if self.flip else qy)
+
+    def distance(self, xy):
+        """[(d, nx, ny)] for CARLA points xy: the distance to the carriageway (0 on it) and the unit way from its
+        nearest point to the point (0, 0 on it)."""
+        import numpy as np
+        import shapely
+        P = np.asarray(xy, float).reshape(-1, 2)
+        if self.flip:
+            P = P * np.array([1.0, -1.0])
+        pts = shapely.points(P)
+        (_i, idx), dist = self.tree.query_nearest(pts, return_distance=True, all_matches=False)
+        out = np.zeros((len(P), 3))
+        out[_i, 0] = dist
+        far = dist > 1e-9
+        if far.any():
+            ln = shapely.shortest_line(shapely.points(P[_i[far]]), np.asarray(self.shapes, object)[idx[far]])
+            c = shapely.get_coordinates(ln).reshape(-1, 2, 2)
+            v = c[:, 0, :] - c[:, 1, :]
+            n = np.maximum(np.hypot(v[:, 0], v[:, 1]), 1e-9)
+            out[_i[far], 1] = v[:, 0] / n
+            out[_i[far], 2] = v[:, 1] / n
+        if self.flip:
+            out[:, 2] = -out[:, 2]
+        return out
+
+    def wall(self, walks, pos, exempt=(), margin=WALL_M, look=WALL_LOOK_M):
+        """walks [((dx, dy), speed)] of walkers at pos [(x, y)] (CARLA), with those exempt (on a crossing) left as
+        they are: a walk that would bring a walker within margin m of the carriageway, closer than it is, turned
+        along the edge (what heads in taken out), slowed by as much, or stopped below WALL_WAIT of its speed."""
+        import numpy as np
+        if not walks:
+            return walks
+        ex = np.zeros(len(walks), bool)
+        ex[:len(exempt)] = np.asarray(exempt, bool)[:len(walks)]
+        D = np.array([w[0] for w in walks], float).reshape(-1, 2)
+        S = np.array([w[1] for w in walks], float)
+        P = np.asarray(pos, float).reshape(-1, 2)
+        go = ~ex & (S > 1e-6)
+        if not go.any():
+            return walks
+        k = np.nonzero(go)[0]
+        dp = self.distance(P[k])
+        q = P[k] + D[k] * look
+        dq = self.distance(q)
+        hit = (dq[:, 0] < margin) & (dq[:, 0] < dp[:, 0] - 1e-3) & (dp[:, 0] > 1e-9)
+        if not hit.any():
+            return walks
+        out = list(walks)
+        for j in np.nonzero(hit)[0]:
+            i = k[j]
+            nx, ny = dp[j, 1], dp[j, 2]
+            dx, dy = D[i]
+            inn = dx * nx + dy * ny
+            if inn < 0.0:
+                dx, dy = dx - inn * nx, dy - inn * ny
+            r = math.hypot(dx, dy)
+            if r < WALL_WAIT:
+                out[i] = ((float(D[i, 0]), float(D[i, 1])), 0.0)
+            else:
+                out[i] = ((float(dx / r), float(dy / r)), float(S[i] * r))
+        return out
+
+
 def smooth(prev_dir, prev_speed, new_dir, new_speed, dt, turn_deg_s=TURN_DEG_S, accel=ACCEL, decel=DECEL):
     """((dx, dy), speed) from the last command towards the new one, turning at most turn_deg_s and changing speed at
     most accel/decel (no sudden turns, no sliding); a walker slower than FREE_TURN_MPS turns at once."""

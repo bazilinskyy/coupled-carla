@@ -1564,6 +1564,7 @@ class CrowdSim:
         self.log = log
         self._leaders = set()    # walkers someone follows (group ids, _gid)
         self.keep_left = False   # walkers meeting keep left (a left-hand country's map: make_crowd), else right
+        self.road = None         # walkerspace.RoadWall: CARLA's carriageway, a wall for walkers not crossing (make)
         self._wants = []
         self._intents, self._intent_t = None, -1e9     # walker_intents.csv (open_log): what each walker is told
         self._step_t = None
@@ -2055,6 +2056,12 @@ class CrowdSim:
                 out = walkerspace.avoid(reqs, others, keep_left=self.keep_left)
             except Exception:  # noqa: BLE001 - numpy missing or a bad value: walked as wanted
                 out = [((ex, ey), sp) for _k, _a, ex, ey, sp in wants]
+            if self.road is not None:     # off the carriageway unless crossing (walkerspace.RoadWall)
+                try:
+                    out = self.road.wall(out, [self.state[k]["pos"] for k, *_ in wants],
+                                         [bool(self.state[k]["crossing"]) for k, *_ in wants])
+                except Exception:  # noqa: BLE001 - a refinement: never stop the crowd for it
+                    pass
             for (k, actor, ex, ey, sp), ((dx, dy), speed) in zip(wants, out):
                 st = self.state[k]
                 if sp > 0.3 and st["follow"] is None and (st.get("plan") or {}).get("group"):
@@ -2356,6 +2363,11 @@ def make_crowd(world, geo, tc, mdir, centres, night, duration_s, log=_log, parts
     sim = CrowdSim(world, geo, segs, walkers, params, int(wc.get("seed", 1)), log, keep_clear=clear)
     sim.participants = list(on_foot or ())
     sim.keep_left = bool((tc.get("map") or {}).get("lefthand"))
+    try:          # walkers off a crossing never step onto CARLA's carriageway (walkerspace.RoadWall)
+        from .scramble import carriageway
+        sim.road = carriageway(mdir)
+    except Exception as err:  # noqa: BLE001 - a refinement: the crowd without it rather than none
+        log(f"crowd: no road wall ({type(err).__name__}: {err})")
     walkerlooks.report(sim.actors, log)
     sim.stats = stats
     sim.extend = extend
