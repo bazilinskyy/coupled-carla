@@ -765,8 +765,18 @@ OpenDRIVE crosswalk objects in the text CARLA generates the world from (CARLA 1.
 object across every carriageway of the street), signalised Dutch, German and British crossings two rows of blocks or
 dashes as OSM's `crossing:markings` or the country's default says. Provenance `inferred`: `sumo_signals`,
 `osm_turn_lanes`, `lane_connections`, `osm_crossing`. Built maps get them before their next trial (scenery feature
-`road_markings`). Measured (2026-12-12): eindhoven_centre 74 stop lines, 145 arrows (143 from OSM turn:lanes), 20
-crosswalk objects; EhvCentre twin 118 / 174 (156 OSM); TUeCampus 82 / 139; SalamancaPlaza 123 / 98; ShibuyaCrossing
+`road_markings`). Every OSM zebra whose street is in the map gets its object (2026-12-13, ehmi77's Nachtegaallaan
+zebra had none): on a one-lane street or a cycle path too (down to 0.9 m across), on a busway, at the road's end in the
+junction's mouth (the whole crossing kept on the road) or on the junction road when the node lies inside a wide
+junction, and on whichever way through the node a road of the map runs along; as wide along the road as mapped
+(`crossing:width`, else the country's zebra width: 4 m in the Netherlands, BABW), its bars across the road in CARLA
+1.0's mesh. A zebra gets no stop line and, in the Netherlands, no haaientanden (the BABW has neither for a zebrapad,
+used on 30 and 50 km/h streets; haaientanden mean B6, give way at a junction, and come from OSM `give_way` and NDW B6
+signs as before). Zebras with crosswalk objects before / after (2026-12-13; the rest lie on streets the map build
+prunes or has no road within 8 m of): eindhoven_centre 20 / 32 of 46 (all 32 whose carriageway is in the map),
+tokyo_shibuya 220 / 336 of 407, lyon 215 / 515 of 639, new_york_midtown 334 / 491 of 605, chernihiv 115 / 153 of 243,
+kigali 12 / 22 of 27 (`crosswalk_objects(..., why=)` names each skip). Measured (2026-12-12): eindhoven_centre 74 stop
+lines, 145 arrows (143 from OSM turn:lanes); EhvCentre twin 118 / 174 (156 OSM); TUeCampus 82 / 139; SalamancaPlaza 123 / 98; ShibuyaCrossing
 144 / 113. The meshes (`SM_CC_Any_StopLine30..60`, `SM_CC_Any_Arrow_*`) need the CARLA 1.0 content; CARLA 0.9.16 cannot
 load them. **Lane-mark colours by country** (2026-12-12, rush77's CARLA 1.0 still of eindhoven_centre: a solid
 yellow left edge): CARLA 1.0's generator paints every centre-lane mark yellow and netconvert makes that mark the
@@ -782,16 +792,20 @@ the left edge yellow. Baked twins take their colours from carla-digitaltwins' co
 at the kerb looked sunk, the ground beside a generated road lying 0.15-0.5 m under it): each kerb of a road gets a
 CARLA sidewalk lane (drawn 0.1524 m above the road, walkers stand on it in CARLA 1.0) where the map's data say a
 pavement runs: the street's OSM `sidewalk=both|left|right` (2.0 m), a footway OSM maps beside the street (the pavement
-reaches to its far edge), and in the Netherlands the BGT voetpad that starts at the kerb (its width). It stops 0.15 m
+reaches to its far edge), in the Netherlands the BGT voetpad that starts at the kerb (its width), and at both ends of
+every mapped crossing (2026-12-13: a crossing never ends in a verge; the landing reaches the voetpad or footway within
+8 m, else the next road, else 2 m, over the crossing's width plus 0.5 m each side). Where a cycle path runs beside
+the street (the Dutch pavement | cycle path | verge | carriageway), the cycle path's outer side gets the pavement
+(from the same evidence and the crossings 2-20 m beside it) and the verge a landing up to the cycle path. It stops 0.15 m
 before another road (a cycle track, the other carriageway), a building or water, is left out where narrower than
 1.2 m, wider than 4.5 m is cut to that, and its edge is smoothed over 15 m. It goes into the text CARLA generates
 the world from, not into map.xodr or SUMO's net; scenery standing where a pavement now lies (lamps, trees, signs,
 furniture) is lifted onto it at spawn. Provenance `inferred`; the trial's provenance.json lists its m2 per source
-(`pavements`: `osm_sidewalk_tag`, `osm_footway`, `bgt_voetpad`). eindhoven_centre: 292 sidewalk lanes, about
-35,000 m2 of pavement (54 % sized by the BGT voetpad, 31 % OSM sidewalk tags, 15 % OSM footways), 762 props
-lifted (6 s at load). `map.scenery.pavements`: `auto` (default: CARLA 1.0 only, as walkers fall through CARLA
+(`pavements`: `osm_sidewalk_tag`, `osm_footway`, `bgt_voetpad`, `crossing_landing`). eindhoven_centre (2026-12-13):
+621 sidewalk lanes, about 75,000 m2 of pavement (66 % sized by the BGT voetpad, 14 % OSM footways, 14 % OSM sidewalk
+tags, 5 % crossing landings; with the crosswalks 10-30 s at load). `map.scenery.pavements`: `auto` (default: CARLA 1.0 only, as walkers fall through CARLA
 0.9.16's generated sidewalks), `true`, `false`; a map with `map.sidewalks: true` keeps netconvert's, and a kerb that
-already has a sidewalk lane keeps it. Also measured: tokyo_shibuya 420 lanes (74,500 m2), lyon 402, kigali 123. Junctions get none
+already has a sidewalk lane keeps it. Also measured (2026-12-13): tokyo_shibuya 550 lanes (77,000 m2), lyon 729 (123,000 m2). Junctions get none
 (the corners stay at road level, where people cross). Options in `map.scenery`: `street_props`, `shark_teeth`,
 `red_cycle`, `road_wear`, `leaf_litter`, `roof_clutter`, `road_markings` (all on), `pavements` (auto). A server without the content spawns
 CARLA's props in their place; CARLA 0.9.16 keeps CARLA's props. At night the regional lamps light as themselves:

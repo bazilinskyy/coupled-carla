@@ -135,6 +135,24 @@ def _xodr(*roads):
     return '<?xml version="1.0"?><OpenDRIVE><header/>' + "".join(roads) + "</OpenDRIVE>"
 
 
+def _zones(out):
+    """[(road id, s from, s to, v from, v to, longest edge runs across the road)] of the crosswalk objects in out as
+    CARLA 1.0 places them: a corner with u < 0 moves back 1 m along the road, any other forward 1 m
+    (Map::GetAllCrosswalkZones); the bars run across the outline's longest edge (GenerateCrosswalkMesh)."""
+    import re
+    zs = []
+    for o in re.finditer(r'<object type="crosswalk" id="cw_([^_]+)_\d+"[^>]*s="(-?[\d.]+)" t="(-?[\d.]+)"[^>]*>(.*?)'
+                         r'</object>', out):
+        s, t = float(o.group(2)), float(o.group(3))
+        pts = [(s + float(u) + (-1.0 if float(u) < 0 else 1.0), t + float(v))
+               for u, v in re.findall(r'u="(-?[\d.]+)" v="(-?[\d.]+)"', o.group(4))]
+        edges = [(abs(b[0] - a[0]), abs(b[1] - a[1])) for a, b in zip(pts, pts[1:])]
+        longest = max(edges, key=lambda e: e[0] ** 2 + e[1] ** 2)
+        ss, vs = [p[0] for p in pts], [p[1] for p in pts]
+        zs.append((o.group(1), min(ss), max(ss), min(vs), max(vs), longest[1] > longest[0]))
+    return zs
+
+
 def test_crosswalk_spans_both_directions_of_a_street():
     # netconvert: a two-way street is two roads on one centre line, each with its lanes on the right
     text = _xodr(_road("1", 0, 0, 0.0, 100), _road("2", 100, 0, math.pi, 100), _road("3", 0, 20, 0.0, 100,
@@ -143,34 +161,59 @@ def test_crosswalk_spans_both_directions_of_a_street():
           {"x": 30.0, "y": 0.0, "dir": (1.0, 0.0), "width": 4.0, "paint": "dots", "id": "8"}]
     out, n = R.crosswalk_objects(text, xs)
     assert n == 1                      # one object for the street; none for the dots crossing
-    import re
-    o = re.search(r'<object type="crosswalk"[^>]*s="([\d.]+)" t="(-?[\d.]+)"[^>]*>(.*?)</object>', out)
-    s, t, body = float(o.group(1)), float(o.group(2)), o.group(3)
-    vs = [float(v) for v in re.findall(r'v="(-?[\d.]+)"', body)]
-    us = [float(u) for u in re.findall(r'u="(-?[\d.]+)"', body)]
-    assert abs(s - 50.0) < 0.6 and abs(t) < 0.01
-    assert abs(max(vs) - min(vs) - 6.4) < 0.01                        # both carriageways
-    assert abs((max(us) - min(us)) + 2.0 - 4.0) < 0.01                 # CARLA adds 1 m each end along u
+    (rid, s0, s1, v0, v1, across), = _zones(out)
+    mid = (s0 + s1) / 2 if rid == "1" else 100 - (s0 + s1) / 2
+    assert abs(mid - 50.0) < 0.6 and abs((s1 - s0) - 4.0) < 0.01      # as wide as mapped, where mapped
+    assert abs((v1 - v0) - 6.4) < 0.01 and across                     # both carriageways; bars along the road
     # the road's empty <objects/> is replaced: CARLA reads the first <objects> only
-    road = out.split(f'id="{o.group(0).split("cw_")[1].split("_")[0]}"')[1].split("</road>")[0]
-    assert road.count("<objects") == 1
+    body = out.split(f'id="{rid}"')[1].split("</road>")[0]
+    assert body.count("<objects") == 1
 
 
-def test_crosswalk_not_on_footways_or_narrow_paths():
-    text = _xodr(_road("1", 0, 0, 0.0, 100, right=("restricted",), width=2.0),
-                 _road("2", 0, 0, 0.0, 100, right=("biking",), width=2.0))
-    xs = [{"x": 50.0, "y": -1.0, "dir": (1.0, 0.0), "width": 3.0, "paint": "zebra", "id": "7"}]
-    assert R.crosswalk_objects(text, xs)[1] == 0
+def test_crosswalk_on_a_one_lane_street_and_a_cycle_path():
+    # Nachtegaallaan (eindhoven_centre): a 3.2 m one-way lane got none; Dutch zebras over 2 m cycle paths neither
+    for lanes, width in ((("driving",), 3.2), (("biking",), 2.0), (("restricted",), 2.0), (("biking",), 1.0)):
+        text = _xodr(_road("1", 0, 0, 0.0, 100, right=lanes, width=width))
+        xs = [{"x": 50.0, "y": -width / 2, "dir": (1.0, 0.0), "width": 4.0, "paint": "zebra", "id": "7"}]
+        out, n = R.crosswalk_objects(text, xs)
+        (_, s0, s1, v0, v1, across), = _zones(out)
+        assert n == 1 and abs((s1 - s0) - 4.0) < 0.01 and abs((v1 - v0) - width) < 0.01 and across, lanes
+    text = _xodr(_road("1", 0, 0, 0.0, 100, right=("biking",), width=0.6))
+    xs = [{"x": 50.0, "y": -0.3, "dir": (1.0, 0.0), "width": 4.0, "paint": "zebra", "id": "7"}]
+    why = {}
+    assert R.crosswalk_objects(text, xs, why=why)[1] == 0 and "7" in why       # under MIN_ACROSS_M: no carriageway
 
 
-def test_crosswalk_narrower_than_the_road():
-    # a 10 m crossing over a 6.4 m street: the outline along the road stays under the width across it
-    text = _xodr(_road("1", 0, 0, 0.0, 100), _road("2", 100, 0, math.pi, 100))
-    xs = [{"x": 50.0, "y": 0.0, "dir": (1.0, 0.0), "width": 10.0, "paint": "zebra", "id": "7"}]
+def test_crosswalk_at_a_road_end_and_wider_than_the_road():
+    # a node in the junction's mouth goes on the road's end, the whole crossing on the road; a 10 m crossing over a
+    # 6.4 m street keeps its bars along the road (the outline's long edges are cut into pieces)
+    text = _xodr(_road("1", 0, 0, 0.0, 30), _road("2", 30, 0, math.pi, 30))
+    xs = [{"x": -1.5, "y": 0.0, "dir": (1.0, 0.0), "width": 4.0, "paint": "zebra", "id": "7"},
+          {"x": 15.0, "y": 0.0, "dir": (1.0, 0.0), "width": 10.0, "paint": "zebra", "id": "8"}]
     out, n = R.crosswalk_objects(text, xs)
-    import re
-    us = [float(u) for u in re.findall(r'u="(-?[\d.]+)"', out)]
-    assert n == 1 and (max(us) - min(us)) + 2.0 < 6.4
+    zs = sorted(_zones(out), key=lambda z: z[1] if z[0] == "1" else 30 - z[2])
+    assert n == 2 and all(z[5] for z in zs)
+    rid, s0, s1 = zs[0][:3]
+    lo, hi = (s0, s1) if rid == "1" else (30 - s1, 30 - s0)
+    assert lo >= -0.01 and hi <= 4.3 and abs((s1 - s0) - 4.0) < 0.01
+    assert abs((zs[1][2] - zs[1][1]) - 10.0) < 0.01
+
+
+def test_crosswalk_in_a_junction_and_on_the_right_way():
+    # no normal road along the node's way: the junction road running along it; a node on two ways (a street and a
+    # cycleway): the way a road of the map runs along
+    j = _road("9", 0, 0, 0.0, 20).replace('junction="-1"', 'junction="5"')
+    text = _xodr(j, _road("1", 30, 50, math.pi / 2, 40))
+    xs = [{"x": 10.0, "y": -1.6, "dir": (1.0, 0.0), "width": 4.0, "paint": "zebra", "id": "7"},
+          {"x": 30.0, "y": 70.0, "dir": (1.0, 0.0), "dirs": [(1.0, 0.0), (0.0, 1.0)], "width": 4.0, "paint": "zebra",
+           "id": "8"}]
+    out, n = R.crosswalk_objects(text, xs)
+    assert n == 2 and {z[0] for z in _zones(out)} == {"9", "1"}
+
+
+def test_dutch_zebra_four_metres():
+    # BABW: a zebrapad at least 4 m wide; no stop line or haaientanden before it
+    assert R.style("NLD").zebra_m == 4.0 and R.style("NLD").crossing_m == 3.0
 
 
 def test_crosswalks_for_skips_maps_with_their_own(tmp_path):

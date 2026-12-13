@@ -46,7 +46,8 @@ ARROW_KINDS = ("Through", "Left", "Right", "ThroughLeft", "ThroughRight", "LeftR
 MIN_ARROW_LANES = 2         # arrows on approaches with this many lanes or more (one lane: the road says it)
 OSM_REACH_M = 15.0          # an OSM way with turn:lanes this close to a lane's end, running its way, is its way
 JUNCTION_REACH_M = 4.0      # an OSM crossing node this far past a road's end still crosses that road
-MIN_ACROSS_M = 3.5          # roads narrower than this get no crosswalk object (see crosswalk_objects)
+MIN_ACROSS_M = 0.9          # narrower: no crosswalk object (CARLA's zebra bars are 0.4 m with 0.4 m gaps; netconvert
+                            # draws many cycleways 1 m wide); the outline keeps its longest edge across the road
 CROSS_REACH_M = 12.0        # an OSM crossing node this close to a road's reference line crosses that road
 VERSION = 1
 
@@ -57,7 +58,7 @@ class Style:
     stop line to the first arrow's tip; repeat_m: the second arrow this far behind the first (tip to tip);
     crossing_m: a crossing's width along the road where OSM gives none; signal_crossing: how a signalised
     crossing with no crossing:markings tag is painted ("zebra", "dots", "dashes", "lines"); source: where the
-    numbers come from."""
+    numbers come from; zebra_m: a zebra's width along the road where OSM gives none (0: crossing_m)."""
     stop_m: float = 0.40
     arrow_m: float = 5.0
     arrow_gap_m: float = 4.0
@@ -65,13 +66,16 @@ class Style:
     crossing_m: float = 4.0
     signal_crossing: str = "zebra"
     source: str = "approximate (Vienna Convention practice)"
+    zebra_m: float = 0.0
 
 
 STYLES = {
     # Netherlands: RVV 1990 / BABW, CROW publicatie 207 (markeringen): stopstreep 0.30 m; voorsorteerpijlen 5 m
     # binnen de bebouwde kom; a signalised pedestrian crossing has two lines of blocks, not a zebra (a zebra gives
-    # pedestrians priority, BABW art. 49); zebra 3-4 m. Approximate.
-    "NLD": Style(0.30, 5.0, 4.0, 30.0, 3.0, "dots", "RVV 1990 / BABW, CROW 207 (approximate)"),
+    # pedestrians priority, RVV art. 49); a zebrapad at least 4 m wide, bars 0.4-0.6 m (BABW, as e.g. gemeente
+    # Leudal's beleidskader zichtbare zebra's 2026 par. 4.1 quotes it), on 30 and 50 km/h roads; no stop line and no
+    # haaientanden before it (the BABW has none for a zebra; haaientanden mean B6, give way at a junction).
+    "NLD": Style(0.30, 5.0, 4.0, 30.0, 3.0, "dots", "RVV 1990 / BABW, CROW 207 (approximate)", zebra_m=4.0),
     # Germany, Austria: RMS (Haltlinie 0.50 m, Richtungspfeil 5 m innerorts); signalised crossings: Furt (dashes)
     "DEU": Style(0.50, 5.0, 4.0, 30.0, 4.0, "dashes", "RMS 1980/2019 (approximate)"),
     "AUT": Style(0.50, 5.0, 4.0, 30.0, 4.0, "dashes", "BodenmarkierungsV (approximate)"),
@@ -419,8 +423,8 @@ def _num(v):
 
 
 def osm_crossing_nodes(map_dir, to_xy, iso3=None):
-    """[{"x", "y", "dir": (ux, uy) of the road way, "width", "paint", "id"}] of map.osm's crossing nodes on road
-    ways (OpenDRIVE x, y), painted or not."""
+    """[{"x", "y", "dir": (ux, uy) of the road way, "dirs": of every road way through it, "width", "paint", "id"}] of
+    map.osm's crossing nodes on road ways (OpenDRIVE x, y), painted or not."""
     from .stoplines import ROADS
     st = style(iso3)
     osm = Path(map_dir) / "map.osm"
@@ -448,10 +452,10 @@ def osm_crossing_nodes(map_dir, to_xy, iso3=None):
                 ways.append(refs)
             cur = None
             el.clear()
-    out, done = [], set()
+    out, done = [], {}
     for refs in ways:
         for i, r in enumerate(refs):
-            if r not in ntags or r in done:
+            if r not in ntags:
                 continue
             a, b = refs[max(0, i - 1)], refs[min(len(refs) - 1, i + 1)]
             if a == b or a not in nodes or b not in nodes:
@@ -460,12 +464,18 @@ def osm_crossing_nodes(map_dir, to_xy, iso3=None):
             d = math.hypot(x1 - x0, y1 - y0)
             if d < 1e-6:
                 continue
+            if r in done:       # a node on two road ways (a street and a cycleway): each way's direction
+                done[r]["dirs"].append(((x1 - x0) / d, (y1 - y0) / d))
+                continue
             x, y = to_xy(*nodes[r])
             t = ntags[r]
-            w = _num(t.get("crossing:width") or t.get("width")) or st.crossing_m
+            paint = crossing_paint(t, st)
+            w = _num(t.get("crossing:width") or t.get("width")) or (
+                st.zebra_m if paint == "zebra" and st.zebra_m else st.crossing_m)
             out.append({"x": x, "y": y, "dir": ((x1 - x0) / d, (y1 - y0) / d), "width": max(2.0, min(w, 15.0)),
-                        "paint": crossing_paint(t, st), "id": r})
-            done.add(r)
+                        "paint": paint, "id": r})
+            out[-1]["dirs"] = [out[-1]["dir"]]
+            done[r] = out[-1]
     return out
 
 
@@ -488,74 +498,73 @@ def _carriageway_t(road, s):
     for s0, s1, sides in road.sections:
         if not (s0 - 1e-6 <= s <= s1 + 1e-6):
             continue
+        ride = CARRIAGEWAY
         if not any(typ in DRIVEN or typ == "biking" for lanes in sides.values() for _, typ, _ in lanes):
-            return None
+            # netconvert's "restricted" lanes: a busway, a cycleway open to mopeds or both ways (Vestdijktunnel), a
+            # footway. The caller only asks for roads running along a road way the crossing node lies on (OSM
+            # highway road types, cycleway, busway), so a footway crossing the street never gets here
+            if not any(typ == "restricted" for lanes in sides.values() for _, typ, _ in lanes):
+                return None
+            ride = CARRIAGEWAY | {"restricted"}
         lo = hi = _eval_records(road.offsets, s)
         base = lo
         for sign, lanes in sides.items():
             t = base
             for _, typ, widths in lanes:
-                if typ not in CARRIAGEWAY:
+                if typ not in ride:
                     break
                 t += sign * max(0.0, _eval_records(widths, s - s0))
             lo, hi = min(lo, t), max(hi, t)
-        return (lo, hi) if hi - lo > 1.0 else None
+        return (lo, hi) if hi - lo >= MIN_ACROSS_M else None
     return None
 
 
-def crosswalk_objects(xodr_text, crossings, reach=CROSS_REACH_M):
+def crosswalk_objects(xodr_text, crossings, reach=CROSS_REACH_M, why=None):
     """The OpenDRIVE text with a crosswalk object (outline in cornerLocal u, v) on every road a zebra crossing
     crosses (crossings: osm_crossing_nodes' dicts, OpenDRIVE x, y; paint "zebra" only), its outline the road's
-    carriageway across and the crossing's width along. CARLA widens a crosswalk outline by 1 m at each end along u
-    (Map::GetAllCrosswalkZones, "contact with the sidewalk"): with hdg 0, u runs along the road, so the outline is
-    1 m narrower each side than the crossing. Junction roads get none. Returns (text, objects added)."""
+    carriageway across and the crossing's width along (_crosswalk_outline: as mapped, on roads of any width). A node
+    near no other road (inside a wide junction) goes on the junction road running along its way. why: a dict filled
+    with {node id: reason} for each zebra without an object of its own ("no_road": no road of the map along its way
+    within reach, "off_carriageway", "narrow", "same_crossing": another node's object covers it). Returns (text,
+    objects added)."""
     import numpy as np
     from .odroutline import parse
     zebras = [c for c in crossings if c.get("paint") == "zebra"]
     if not zebras:
         return xodr_text, 0
     roads, _ = parse(xodr_text)
-    roads = [r for r in roads if r.junction in ("-1", None, "")]
-    samples = []
+    samples, jsamples = [], []
     for r in roads:
         a = np.array(_road_samples(r))
-        samples.append((r, a))
+        (samples if r.junction in ("-1", None, "") else jsamples).append((r, a))
     add = {}
+    def span(hst, o):
+        _, _, hx_, hy_, hnx, hny, _ = hst
+        _, _, x, y, nx, ny, tt = o
+        ends = [((x + nx * t) - hx_) * hnx + ((y + ny * t) - hy_) * hny for t in tt]
+        return min(ends), max(ends)
+
     for c in zebras:
-        hits = []                       # (road, s, x, y, nx, ny, t range): the carriageways the node lies on
-        for r, a in samples:
-            d = np.hypot(a[:, 1] - c["x"], a[:, 2] - c["y"])
-            i = int(d.argmin())
-            if d[i] > reach:
-                continue
-            s, x, y, h = a[i]
-            hx, hy = math.cos(h), math.sin(h)
-            if abs(hx * c["dir"][0] + hy * c["dir"][1]) < 0.866:   # the road must run along the crossed way
-                continue
-            ds = (c["x"] - x) * hx + (c["y"] - y) * hy
-            if not (-JUNCTION_REACH_M <= s + ds <= r.length + JUNCTION_REACH_M):
-                continue        # well past the road's end: another road's crossing
-            # a node a few metres into the junction (OSM puts crossings at the mouth): on the road's end
-            s = min(max(min(2.5, r.length / 2), s + ds), r.length - min(2.5, r.length / 2))
-            x, y, h = r.ref(s)
-            nx, ny = -math.sin(h), math.cos(h)
-            tt = _carriageway_t(r, s)
-            if tt is None:
-                continue
-            hits.append((r, s, x, y, nx, ny, tt))
-        if not hits:
+        # the carriageways the node lies on (within `slack` of one): normal roads first; a node inside a junction
+        # (OSM: the crossing in the mouth of a wide one) on the junction road along its way, whose turning path
+        # lies further off the OSM line
+        seen, own = False, []
+        for pool, slack in ((samples, 2.0), (jsamples, 3.5)):
+            for d in c.get("dirs") or [c["dir"]]:       # a node on two ways: the one a road of the map runs along
+                hits = _crossing_hits(dict(c, dir=d), pool, reach)
+                seen = seen or bool(hits)
+                own = [o for o in hits
+                       if o[6][0] - slack <= (c["x"] - o[2]) * o[4] + (c["y"] - o[3]) * o[5] <= o[6][1] + slack]
+                if own:
+                    break
+            if own:
+                break
+        if not own:
+            if why is not None:
+                why[c["id"]] = "off_carriageway" if seen else "no_road"
             continue
         # one object for the whole street: netconvert writes each direction as its own road, so a two-way street
         # is two roads side by side; the outline spans every carriageway touching the one the node lies on
-        def span(hst, o):
-            _, _, hx_, hy_, hnx, hny, _ = hst
-            _, _, x, y, nx, ny, tt = o
-            ends = [((x + nx * t) - hx_) * hnx + ((y + ny * t) - hy_) * hny for t in tt]
-            return min(ends), max(ends)
-        own = [o for o in hits if o[6][0] - 1.5 <= -((c["x"] - o[2]) * -o[5] + (c["y"] - o[3]) * o[4]) * 0 +
-               ((c["x"] - o[2]) * o[4] + (c["y"] - o[3]) * o[5]) <= o[6][1] + 1.5]
-        if not own:
-            continue                    # the node lies on no carriageway here
         host = max(own, key=lambda o: o[6][1] - o[6][0])
         lo, hi = span(host, host)
         for o in sorted(hits, key=lambda o: abs(sum(span(host, o)) / 2 - (lo + hi) / 2)):
@@ -565,28 +574,85 @@ def crosswalk_objects(xodr_text, crossings, reach=CROSS_REACH_M):
         r, s = host[0], host[1]
         across = hi - lo
         if across < MIN_ACROSS_M:
-            continue        # CARLA widens the outline by 1 m each end: on a narrow path the bars turn along it
+            if why is not None:
+                why[c["id"]] = "narrow"
+            continue
         if any(abs(s - o[0]) < 2.5 for o in add.get(r.id, ())):
+            if why is not None:
+                why[c["id"]] = "same_crossing"
             continue                                    # this road has that crossing already
-        # CARLA lays the bars along the outline's longest edge: keep the crossing narrower than the road
-        uh = max(0.25, min(c["width"] / 2, 0.45 * across) - 1.0)
-        add.setdefault(r.id, []).append((s, (lo + hi) / 2, uh, across / 2, c["id"], 2 * (uh + 1.0), across))
+        depth = max(1.0, min(c["width"], 15.0))         # the crossing's width along the road (OSM, else the style)
+        add.setdefault(r.id, []).append((s, (lo + hi) / 2, depth, across / 2, c["id"], r.length))
     if not add:
         return xodr_text, 0
-    n = 0
 
     def objs(rid):
-        nonlocal n
         out = []
-        for k, (s, t, uh, vh, oid, w, L) in enumerate(add[rid]):
-            corners = "".join(f'<cornerLocal u="{u:.3f}" v="{v:.3f}" z="0"/>'
-                              for u, v in ((-uh, -vh), (uh, -vh), (uh, vh), (-uh, vh), (-uh, -vh)))
-            out.append(f'<object type="crosswalk" id="cw_{rid}_{k}" name="osm_crossing_{oid}" s="{s:.3f}" '
+        for k, (s, t, depth, vh, oid, length) in enumerate(add[rid]):
+            s_obj, ring = _crosswalk_outline(s, depth, vh, length)
+            corners = "".join(f'<cornerLocal u="{u:.3f}" v="{v:.3f}" z="0"/>' for u, v in ring)
+            out.append(f'<object type="crosswalk" id="cw_{rid}_{k}" name="osm_crossing_{oid}" s="{s_obj:.3f}" '
                        f't="{t:.3f}" zOffset="0" hdg="0" pitch="0" roll="0" orientation="none" '
-                       f'width="{w:.2f}" length="{L:.2f}"><outline>{corners}</outline></object>')
-            n += 1
+                       f'width="{depth:.2f}" length="{2 * vh:.2f}"><outline>{corners}</outline></object>')
         return "".join(out)
+    return _insert_objects(xodr_text, add, objs)
 
+
+def _crossing_hits(c, samples, reach):
+    """[(road, s, x, y, nx, ny, carriageway t range)]: the roads of samples running along the way a crossing node
+    lies on, within reach of it."""
+    import numpy as np
+    hits = []
+    for r, a in samples:
+        d = np.hypot(a[:, 1] - c["x"], a[:, 2] - c["y"])
+        i = int(d.argmin())
+        if d[i] > reach:
+            continue
+        s, x, y, h = a[i]
+        hx, hy = math.cos(h), math.sin(h)
+        if abs(hx * c["dir"][0] + hy * c["dir"][1]) < 0.866:   # the road must run along the crossed way
+            continue
+        ds = (c["x"] - x) * hx + (c["y"] - y) * hy
+        if not (-JUNCTION_REACH_M <= s + ds <= r.length + JUNCTION_REACH_M):
+            continue        # well past the road's end: another road's crossing
+        # a node a few metres into the junction (OSM puts crossings at the mouth): on the road's end, as close to
+        # it as the crossing's width allows (_crosswalk_outline keeps the outline on the road)
+        edge = min(max(1.0, min(c["width"], 15.0)) / 2 + 0.1, r.length / 2)
+        s = min(max(edge, s + ds), r.length - edge)
+        x, y, h = r.ref(s)
+        nx, ny = -math.sin(h), math.cos(h)
+        tt = _carriageway_t(r, s)
+        if tt is None:
+            continue
+        hits.append((r, s, x, y, nx, ny, tt))
+    return hits
+
+
+def _crosswalk_outline(s, depth, vh, length):
+    """(object s, [(u, v)] closed ring) of a crosswalk `depth` m along the road centred at s, `2 vh` m across.
+    CARLA 1.0 (Map::GetAllCrosswalkZones) moves every corner with u < 0 back 1 m and every other forward 1 m
+    ("contact with the sidewalk"), and lays its zebra bars across the outline's longest edge
+    (AOpenDriveGenerator::GenerateCrosswalkMesh). So all corners get u >= 0 (or all u < 0 at a road's start: the
+    whole outline moves 1 m and the object's s makes up for it), keeping the depth as mapped, and the edges along the
+    road are cut into pieces shorter than the edge across it, so the bars run along the road on any width: the
+    crossing of a 3.2 m one-way lane or a 2 m cycle path too (Nachtegaallaan, eindhoven_centre)."""
+    pieces = int(depth / (0.9 * 2 * vh)) + 1
+    if s - 1.0 - depth / 2 >= 0.0:
+        s_obj, u0, u1 = s - 1.0 - depth / 2, 0.0, depth
+    elif s + 1.0 + depth / 2 <= length:
+        s_obj, u0, u1 = s + 1.0 + depth / 2, -depth - 0.001, -0.001
+    else:                   # a road shorter than the crossing: CARLA's own widening, centred
+        h = max(0.05, depth / 2 - 1.0)
+        s_obj, u0, u1, pieces = s, -h, h, 1
+    us = [u0 + (u1 - u0) * k / pieces for k in range(pieces + 1)]
+    ring = [(u, -vh) for u in us] + [(u, vh) for u in us[::-1]] + [(u0, -vh)]
+    return s_obj, ring
+
+
+def _insert_objects(xodr_text, add, objs):
+    """(text, objects inserted): objs(road id) (OpenDRIVE <object> elements) put into the <objects> of each road
+    in add. netconvert writes an empty <objects/> and CARLA reads a road's first <objects> only."""
+    n = 0
     parts, pos = [], 0
     for m in re.finditer(r'<road\b[^>]*\bid="([^"]+)"[^>]*>', xodr_text):
         rid = m.group(1)
@@ -596,17 +662,19 @@ def crosswalk_objects(xodr_text, crossings, reach=CROSS_REACH_M):
         if end < 0:
             continue
         body = xodr_text[m.end():end]
+        new = objs(rid)
+        n += new.count("<object ")
         o = body.rfind("</objects>")
         e = re.search(r"<objects\s*/>", body)
         if o >= 0:
             at = m.end() + o
-            parts += [xodr_text[pos:at], objs(rid)]
-        elif e:             # netconvert writes an empty <objects/>: CARLA reads the first <objects> only
-            parts += [xodr_text[pos:m.end() + e.start()], "<objects>" + objs(rid) + "</objects>"]
+            parts += [xodr_text[pos:at], new]
+        elif e:
+            parts += [xodr_text[pos:m.end() + e.start()], "<objects>" + new + "</objects>"]
             at = m.end() + e.end()
         else:
             at = end
-            parts += [xodr_text[pos:at], "<objects>" + objs(rid) + "</objects>"]
+            parts += [xodr_text[pos:at], "<objects>" + new + "</objects>"]
         pos = at
     parts.append(xodr_text[pos:])
     return "".join(parts), n

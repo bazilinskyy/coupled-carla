@@ -137,3 +137,40 @@ def test_pavements_for_skips_maps_without_osm(tmp_path):
     assert P.pavements_for(tmp_path, text, {"scenery": {"pavements": False}}, log=lambda m: None) == (text, 0)
     assert P.pavements_for(tmp_path, text, {}, log=lambda m: None, server_major=0) == (text, 0)   # CARLA 0.9.16
     assert P.pavements_for(tmp_path, text, {"sidewalks": True}, log=lambda m: None) == (text, 0)
+
+
+def _width_at(text, rid, sign, s):
+    """The sidewalk lane's width on that side of the road at s (0 where it has none)."""
+    r = next(r for r in parse(text)[0] if r.id == rid)
+    for s0, s1, sides in r.sections:
+        if s0 - 1e-6 <= s <= s1 + 1e-6:
+            return round(sum(_eval_records(w, s - s0) for _, typ, w in sides.get(sign, ()) if typ == "sidewalk"), 2)
+    return 0.0
+
+
+def _zebra(x, y, ux=1.0, uy=0.0, width=4.0):
+    return {"x": x, "y": y, "dir": (ux, uy), "dirs": [(ux, uy)], "width": width, "paint": "zebra", "id": "7"}
+
+
+def test_crossing_lands_on_pavement_at_both_ends():
+    # an untagged street with a mapped zebra: a pavement at each end of it, not all along the street
+    text = _xodr(_road("1", 0, 0, 0.0, 100))
+    stats = {}
+    plan, _ = P.plan(text, [(0, 0, 100, 0, NONE)], [], stats=stats, crossings=[_zebra(50.0, 0.0)])
+    new, n = P.apply(text, plan)
+    assert n == 2 and set(stats) == {"crossing_landing"}
+    assert _width_at(new, "1", 1, 50) >= P.MIN_M and _width_at(new, "1", -1, 50) >= P.MIN_M
+    assert _width_at(new, "1", 1, 20) == 0 and _width_at(new, "1", -1, 80) == 0
+
+
+def test_crossing_over_a_cycle_path_lands_beyond_it():
+    # the Dutch street: pavement | cycle path | verge | carriageway. The zebra's far end is the cycle path's outer
+    # side; the verge between cycle path and carriageway gets a landing too, so it never ends on grass
+    cycle = _road("2", 0, 3.2 + 2.0 + 2.0, 0.0, 100, right=("biking",), left=(), width=2.0)  # y 5.2 .. 7.2
+    text = _xodr(_road("1", 0, 0, 0.0, 100), cycle)
+    plan, _ = P.plan(text, [(0, 0, 100, 0, NONE)], [], crossings=[_zebra(50.0, 0.0)])
+    new, _ = P.apply(text, plan)
+    assert _width_at(new, "2", 1, 50) >= P.MIN_M              # beyond the cycle path
+    assert _width_at(new, "2", -1, 50) == 0                   # never on the carriageway side of it
+    assert 0 < _width_at(new, "1", 1, 50) <= 2.0 - P.GAP_M + 0.01   # the verge, up to the cycle path
+    assert _width_at(new, "2", 1, 20) == 0
