@@ -18,7 +18,9 @@ runs there:
   carriageway, cycle path, building or water.
 
 It ends where something else begins: another road (a cycle track, a footway road, the other carriageway), a building
-or water, less GAP_M; narrower than MIN_M it is left out. CARLA draws a sidewalk lane 0.1524 m above the road
+or water, less GAP_M; narrower than MIN_M it is left out. A pavement from OSM evidence squeezed by a cycle path or another carriageway
+is a separator and left out; in the Netherlands also one whose middle lies on a BGT surface nobody walks along
+(NOT_WALKED). CARLA draws a sidewalk lane 0.1524 m above the road
 (Lane.cpp, in 0.9.x and 1.0) and walkers stand on it; its navigation mesh (pedestrian_navigation) uses it. The SUMO net
 is not touched (map.xodr stays as it is; this is the text CARLA gets, as roadmarks.crosswalks_for). Scenery placed
 before on the ground where a pavement now lies is lifted onto it (lift_for, Scenery).
@@ -101,6 +103,35 @@ def osm_evidence(mdir, to_xy):
     return roads, feet
 
 
+# BGT surfaces nobody walks along (round 3: at Kennedyplein OSM's sidewalk=right and a footway line laid a 2 m
+# pavement where the BGT has carriageway and bus lane, between the map's road and its cycle path; crowd walkers stood
+# trapped on it). A pavement from OSM evidence whose middle lies on one of these is not laid.
+NOT_WALKED = {"wegdeel": ("rijbaan", "OV-baan", "fietspad", "parkeervlak", "spoorbaan", "overweg"),
+              "ondersteunendwegdeel": ("",), "begroeidterreindeel": ("",), "waterdeel": ("",)}
+
+
+def bgt_not_walked(mdir, to_xy):
+    """Shapely polygons (OpenDRIVE x, y) of the BGT's surfaces that are no pavement (NOT_WALKED: carriageways, bus
+    lanes, cycle paths, parking bays, rails, verges and islands, green, water), [] without real/bgt.json."""
+    p = Path(mdir) / "real" / "bgt.json"
+    if not p.exists():
+        return []
+    from shapely.geometry import Polygon
+    out = []
+    for s in (json.loads(p.read_text()).get("surfaces") or []):
+        pre = NOT_WALKED.get(s.get("c"))
+        if pre is None or not s.get("r") or not any(str(s.get("f") or "").startswith(k) for k in pre):
+            continue
+        rings = [[tuple(to_xy(lat, lon)) for lon, lat in ring] for ring in s["r"]]
+        try:
+            g = Polygon(rings[0], rings[1:]).buffer(0)
+        except (ValueError, TypeError):
+            continue
+        if not g.is_empty:
+            out.append(g)
+    return out
+
+
 def bgt_voetpad(mdir, to_xy):
     """Shapely polygons (OpenDRIVE x, y) of the BGT's voetpad around the map (real/bgt.json), [] elsewhere."""
     p = Path(mdir) / "real" / "bgt.json"
@@ -157,12 +188,14 @@ def _ray_span(tree, geoms, x, y, nx, ny, start_max=0.8, reach=MAX_M + 1.0):
 
 
 def plan(xodr_text, roads_osm, feet, voetpad=(), walls=None, water=None, default_m=DEFAULT_M, stats=None,
-         crossings=()):
+         crossings=(), not_walked=()):
     """{road id: {(section index, sign): [(s, width), ...]}} of the sidewalk lanes to add (sign -1 right, +1 left of
     the reference line; s from the road's start), and their outlines [(ring of (x, y), z)] (OpenDRIVE x, y; z the
     road's elevation there). walls / water: shapely geometries (OpenDRIVE x, y) a pavement must keep clear of.
     stats: a dict filled with the pavement's m2 per source that set its width (SOURCES). crossings: OSM crossing
     nodes (roadmarks.osm_crossing_nodes: x, y, dir of the street, width): a pavement lands at both ends of each.
+    not_walked: polygons where no pavement runs (bgt_not_walked): a pavement from OSM's tags or footways whose middle
+    lies on one is not laid there (the real one is elsewhere: the map's road is narrower than the real street).
 
     Kerbs of carriageways get them; so does the outer side of a cycle path of its own (the side away from every
     carriageway: the Dutch street of pavement | cycle path | verge | carriageway), from footways and the voetpad,
@@ -195,6 +228,32 @@ def plan(xodr_text, roads_osm, feet, voetpad=(), walls=None, water=None, default
     block_tree = STRtree(blockers) if blockers else None
     vp = [g for g in voetpad if not g.is_empty]
     vp_tree = STRtree(vp) if vp else None
+    tr, tr_owner = [], []           # traffic lanes (carriageways, cycle paths): what a pavement's far edge may not touch
+    for r in roads:
+        for ring in lane_outlines(r, TRAFFIC, step=2.0):
+            if len(ring) >= 3:
+                g = Polygon(ring).buffer(0)
+                if not g.is_empty:
+                    tr.append(g)
+                    tr_owner.append(r.id)
+    tr_tree = STRtree(tr) if tr else None
+
+    def traffic_beyond(rid, x, y):
+        """Is (x, y) on another road's traffic lane?"""
+        if tr_tree is None:
+            return False
+        from shapely.geometry import Point
+        p = Point(x, y)
+        return any(tr_owner[int(k)] != rid and tr[int(k)].contains(p) for k in tr_tree.query(p))
+    nw = [g for g in not_walked if not g.is_empty]
+    nw_tree = STRtree(nw) if nw else None
+
+    def not_walked_at(x, y):
+        if nw_tree is None:
+            return False
+        from shapely.geometry import Point
+        p = Point(x, y)
+        return any(nw[int(k)].contains(p) for k in nw_tree.query(p))
     ra = np.array([[a, b, c, d] for a, b, c, d, _ in roads_osm]) if roads_osm else np.zeros((0, 4))
     fa = np.array(feet) if feet else np.zeros((0, 4))
     cr = [(c["x"], c["y"], c["dir"][0], c["dir"][1], float(c.get("width") or DEFAULT_CROSSING_M)) for c in crossings]
@@ -300,6 +359,8 @@ def plan(xodr_text, roads_osm, feet, voetpad=(), walls=None, water=None, default
                         d = (px[int(i)] - ex) * nx + (py[int(i)] - ey) * ny
                         if 0.5 <= d <= FOOT_REACH_M and d + 1.0 > want:
                             want, src = d + 1.0, "osm_footway"
+                    if want > 0 and not_walked_at(ex + nx * want / 2, ey + ny * want / 2):
+                        want, src = 0.0, None       # the BGT says carriageway, bus lane, verge... there
                     if vp_tree is not None:
                         span = _ray_span(vp_tree, vp, ex, ey, nx, ny)
                         if span > want:
@@ -307,6 +368,9 @@ def plan(xodr_text, roads_osm, feet, voetpad=(), walls=None, water=None, default
                     want = min(want, MAX_M)
                     free = room(r.id, ex, ey, nx, ny, max(want, DEFAULT_M) + GAP_M)   # measured without evidence too
                     w = min(want, free - GAP_M) if want > 0 else 0.0
+                    if w > 0 and src in ("osm_sidewalk_tag", "osm_footway") and free - GAP_M < want + 0.5 and \
+                            traffic_beyond(r.id, ex + nx * (free + 0.3), ey + ny * (free + 0.3)):
+                        w = 0.0     # squeezed between two traffic lanes: a separator, not a pavement (Kennedyplein)
                     rows.append((s, w if w >= MIN_M else 0.0, free - GAP_M))
                     srcs.append(src)
                 rows = _clean(rows) if rows else []
@@ -756,7 +820,8 @@ def pavements_for(mdir, xodr_text, mc=None, log=print, server_major=1):
     stats = {}
     from . import roadmarks
     crossings = roadmarks.osm_crossing_nodes(mdir, xy, roadmarks._iso3_of(mdir, mc))
-    lanes_plan, rings = plan(xodr_text, roads_osm, feet, vp, walls=_blockers(mdir), stats=stats, crossings=crossings)
+    lanes_plan, rings = plan(xodr_text, roads_osm, feet, vp, walls=_blockers(mdir), stats=stats, crossings=crossings,
+                             not_walked=bgt_not_walked(mdir, xy))
     text, n = apply(xodr_text, lanes_plan)
     if n:
         from shapely.geometry import Polygon

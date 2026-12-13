@@ -97,12 +97,12 @@ def test_pavement_stops_before_a_building_and_leaves_out_a_strip():
 
 
 def test_pavement_stops_before_another_road():
-    cycle = _road("2", 0, 3.2 + 1.5 + 2.0, 0.0, 100, right=("biking",), left=(), width=2.0)   # 1.5 m out
-    text = _xodr(_road("1", 0, 0, 0.0, 100), cycle)
+    # a footway road of its own 1.5 m out (since round 3 a cycle path there means no pavement at all: below)
+    foot = _road("2", 0, 3.2 + 1.5 + 2.0, 0.0, 100, right=("sidewalk",), left=(), width=2.0)
+    text = _xodr(_road("1", 0, 0, 0.0, 100), foot)
     plan, _ = P.plan(text, [(0, 0, 100, 0, BOTH)], [])
     w = _widths(P.apply(text, plan)[0])
     assert w[1] == round(1.5 - P.GAP_M, 2) and w[-1] == P.DEFAULT_M
-    assert "2" not in plan                       # a cycle path gets none of its own
 
 
 def test_road_with_sidewalk_lanes_left_alone():
@@ -219,3 +219,26 @@ def test_junction_corner_joins_the_two_kerbs():
     cyc = _road("3", -1.0, -4.0, -math.pi / 4, 8.0, left=(), right=("biking",), width=2.0)
     plan, _ = P.plan(_xodr(a, b, cyc), osm, [])
     assert not plan.get(P.PIECES)
+
+
+def test_no_pavement_squeezed_between_a_road_and_a_cycle_path():
+    # Kennedyplein (eindhoven_centre, round 3): OSM tags the street sidewalk=both, but 1.6 m beyond its left kerb runs
+    # a cycle path: the strip between them is a separator, and crowd walkers stood trapped on it. The right side,
+    # with nothing beyond, keeps its pavement
+    cyc = _road("2", 0, 6.8, 0.0, 100, left=(), right=("biking",), width=2.0)      # the cycle lane on y 4.8 .. 6.8
+    text = _xodr(_road("1", 0, 0, 0.0, 100), cyc)
+    plan, _ = P.plan(text, [(0, 0, 100, 0, BOTH)], [])
+    new, _ = P.apply(text, plan)
+    assert _widths(new) == {-1: P.DEFAULT_M}
+    assert "2" not in plan                       # nor does the cycle path get one of its own
+
+
+def test_the_bgt_overrules_osm_where_it_has_no_pavement():
+    # OSM sidewalk=both, but the BGT has a parking bay along the left kerb and a verge along the right one: no
+    # pavement from OSM on either (the real one lies beyond); where the BGT has a voetpad at the kerb it is laid
+    text = _xodr(_road("1", 0, 0, 0.0, 100))
+    bay, verge = box(0, 3.2, 100, 5.7), box(0, -6.2, 50, -3.2)
+    plan, _ = P.plan(text, [(0, 0, 100, 0, BOTH)], [], voetpad=[box(50, -5.2, 100, -3.2)], not_walked=[bay, verge])
+    new, _ = P.apply(text, plan)
+    assert 1 not in _widths(new)
+    assert _width_at(new, "1", -1, 25) == 0.0 and _width_at(new, "1", -1, 80) == P.DEFAULT_M
