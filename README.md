@@ -824,17 +824,25 @@ A corner that would cover more than 8 % of its area of carriageway or cycle path
 a side road's mouth) or any building or water is left out. Provenance `junction_corner`. Where a cycle path runs beside
 the street (the Dutch pavement | cycle path | verge | carriageway), the cycle path's outer side gets the pavement
 (from the same evidence and the crossings 2-20 m beside it) and the verge a landing up to the cycle path. It stops 0.15 m
-before another road (a cycle track, the other carriageway), a building or water, is left out where narrower than
+before another road (a footway road, the other carriageway), a building or water, is left out where narrower than
 1.2 m, wider than 4.5 m is cut to that, and its edge is smoothed over 15 m. It goes into the text CARLA generates
 the world from, not into map.xodr or SUMO's net; scenery standing where a pavement now lies (lamps, trees, signs,
-furniture) is lifted onto it at spawn. Provenance `inferred`; the trial's provenance.json lists its m2 per source
+furniture) is lifted onto it at spawn. **Not where nobody walks** (round 3: at Kennedyplein OSM's `sidewalk=right`
+laid a strip between the map's road and its cycle path, where the BGT has carriageway and bus lane, and crowd walkers
+stood trapped on it while bikes crept behind them): a pavement from OSM's tags or footways that a cycle path or
+another carriageway squeezes is a separator, not a pavement, and is left out (any country); in the Netherlands a
+pavement from OSM whose middle lies on a BGT surface nobody walks along (carriageway, bus lane, cycle path, parking
+bay, rails, verge or island, green, water: `pavements.NOT_WALKED`) is left out too, the real one lying beyond (the
+map's road is narrower than the street). The BGT voetpad, crossing landings and corners are laid as before.
+Provenance `inferred`; the trial's provenance.json lists its m2 per source
 (`pavements`: `osm_sidewalk_tag`, `osm_footway`, `bgt_voetpad`, `crossing_landing`, `junction_corner`).
-eindhoven_centre (2026-12-13, round 3): 784 sidewalk lanes of which 162 junction corners, about 76,000 m2 of pavement
-(66 % sized by the BGT voetpad, 14 % OSM footways, 14 % OSM sidewalk tags, 3 % crossing landings, 3 % corners; with
-the crosswalks 10-30 s at load). `map.scenery.pavements`: `auto` (default: CARLA 1.0 only, as walkers fall through CARLA
+eindhoven_centre (2026-12-13, round 3): 692 sidewalk lanes of which 123 junction corners, about 62,000 m2 of pavement
+(79 % sized by the BGT voetpad, 8 % OSM footways, 7 % OSM sidewalk tags, 4 % crossing landings, 3 % corners; the BGT
+check took out about 13,000 m2 laid from OSM, most of it on parking bays and verges; with the crosswalks 10-30 s at
+load). `map.scenery.pavements`: `auto` (default: CARLA 1.0 only, as walkers fall through CARLA
 0.9.16's generated sidewalks), `true`, `false`; a map with `map.sidewalks: true` keeps netconvert's, and a kerb that
-already has a sidewalk lane keeps it. Also measured (2026-12-13, round 3): tokyo_shibuya 563 lanes (13 corners, 77,000 m2), lyon 973 (245 corners,
-126,000 m2). A junction's carriageway gets none (people cross there). Options in `map.scenery`: `street_props`, `shark_teeth`,
+already has a sidewalk lane keeps it. Also measured (2026-12-13, round 3): tokyo_shibuya 561 lanes (13 corners, 76,000 m2), lyon 963 (245 corners,
+125,000 m2), new_york_midtown 737 (227 corners, 214,000 m2). A junction's carriageway gets none (people cross there). Options in `map.scenery`: `street_props`, `shark_teeth`,
 `red_cycle`, `road_wear`, `leaf_litter`, `roof_clutter`, `road_markings` (all on), `pavements` (auto). A server without the content spawns
 CARLA's props in their place; CARLA 0.9.16 keeps CARLA's props. At night the regional lamps light as themselves:
 `tools/ue_lamp_lights.py` makes a street-light blueprint per lamp (`/Game/CoupledCarla/Street/Lights/BP_CC_<...>`,
