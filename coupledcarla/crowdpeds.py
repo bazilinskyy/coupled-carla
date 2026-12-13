@@ -2035,6 +2035,7 @@ class CrowdSim:
     STALL_S = 3.0          # no closer to its next kerb point for this long: that point is passed (walkerspace)
     STALL_NEAR_M = 4.0
     BLOCKED_S = 1.0        # told to walk but not moving for this long: something it cannot see is in the way
+    MOVED_M = 0.3          # ... not moving: not this far from where it was
     KERB_WALL_M = 0.6      # walkers off a crossing keep their centre this far off CARLA's carriageway (RoadWall: a
     #                        walker on a corner's edge, 0.23 m from a passing car, 2026-12-13 twin_salamanca)
     HELD_R = 1.0           # walkers held (_feel) within this of one spot ...
@@ -2083,32 +2084,35 @@ class CrowdSim:
 
     def _feel(self, st, ex, ey, sp, t):
         """The direction walker st walks in place of (ex, ey): its own, unless it is blocked (told to walk, CARLA
-        moves it less than 0.25 m/s for BLOCKED_S: a facade's corner, a bench, an A-board, a parked bike: none of them
+        moves it less than MOVED_M in BLOCKED_S: a facade's corner, a bench, an A-board, a parked bike: none of them
         in the avoidance), then it feels its way round: DETOUR_S at the next angle of DETOUR_DEG off its way, and the
         same angle again when it is blocked soon after one that worked (along a wall); when every angle failed it
         stands and leaves once nobody sees it (_steer: crowd_blocked). 2026-12-12, twin_salamanca:
-        walkers walked into a bench, an A-board and a building's corner and stood there pushing for 20 s in view."""
+        walkers walked into a bench, an A-board and a building's corner and stood there pushing for 20 s in view.
+        By distance, not speed: a held walker's capsule jitters 2 cm a tick, 0.75 m/s by its velocity (2026-12-13
+        lyon_night_rain: one was told to walk for 12 s on the spot and never felt blocked)."""
+        x, y = st["pos"]
         det = st.get("detour")
         if det is not None:
-            if math.hypot(*st["vel"]) > 0.25:
+            if math.hypot(x - det[2], y - det[3]) > self.MOVED_M:
                 st["detour_ok"] = det[1]
             if t < det[0]:
                 return _turn(ex, ey, det[1])
             st["detour"], st["detour_end"] = None, t
-            if st.get("detour_ok") is None:      # that way it did not move either: the next way at once
-                st["slow_t"] = t - self.BLOCKED_S
-        if sp < 0.3 or st["cmd"] < 0.4 or math.hypot(*st["vel"]) > 0.25:
-            st["slow_t"] = None
-            if math.hypot(*st["vel"]) > 0.4 and t - (st.get("detour_end") or -1e9) > 4.0:
+            # that way it did not move either: the next way at once
+            st["feel_ref"] = (x, y, t - self.BLOCKED_S if st.get("detour_ok") is None else t)
+        ref = st.get("feel_ref")
+        if sp < 0.3 or st["cmd"] < 0.4 or ref is None or math.hypot(x - ref[0], y - ref[1]) > self.MOVED_M:
+            if ref is not None and math.hypot(x - ref[0], y - ref[1]) > self.MOVED_M and \
+                    t - (st.get("detour_end") or -1e9) > 4.0:      # walking freely again: the tries start afresh
                 st["detour_i"], st["detour_ok"], st["detour_n"] = 0, None, 0
+            st["feel_ref"] = (x, y, t)
             return ex, ey
-        if st.get("slow_t") is None:
-            st["slow_t"] = t
-        if t - st["slow_t"] < self.BLOCKED_S:
+        if t - ref[2] < self.BLOCKED_S:
             return ex, ey
         ok = st.get("detour_ok")
         st["detour_n"] = st.get("detour_n", 0) + 1
-        if st["detour_n"] > 2 * len(self.DETOUR_DEG):    # round and round, never free: no way on
+        if st["detour_n"] > 2 * self.DETOUR_TRIES:      # round and round, never free: no way on
             st["hopeless"] = True
             return ex, ey
         if ok is not None and t - (st.get("detour_end") or -1e9) < 3.0:
@@ -2120,7 +2124,7 @@ class CrowdSim:
                 return ex, ey
             ang = self.DETOUR_DEG[i] * (-1.0 if self.keep_left else 1.0)
             st["detour_i"] = i + 1
-        st["detour"], st["detour_ok"], st["slow_t"] = (t + self.DETOUR_S, ang), None, None
+        st["detour"], st["detour_ok"], st["feel_ref"] = (t + self.DETOUR_S, ang, x, y), None, None
         st["squeeze_until"] = t + 6.0      # its group falls in behind it (in its way beside it at a corner, a wall)
         self.detours += 1
         self._held_spot(st, ex, ey)
@@ -2154,7 +2158,7 @@ class CrowdSim:
         st["route"] = [("walk", back, 0.0, False), ("vanish", [], None, "turned")]
         st["leg"], st["pt"], st["crossing"], st["best"] = 0, 0, False, None
         st["turned"], st["hopeless"], st["detour"], st["detour_i"], st["detour_n"] = True, False, None, 0, 0
-        st["slow_t"], st["detour_ok"] = None, None
+        st["feel_ref"], st["detour_ok"] = None, None
         self.events.append(("crowd_turns", f"{actor.id} {st['tag']} found no way on at {st['pos'][0]:.1f}, "
                                            f"{st['pos'][1]:.1f}: turns back"))
         return True
