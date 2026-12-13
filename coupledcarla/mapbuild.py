@@ -485,12 +485,12 @@ def net_status(out, cycle_tracks=False, smooth=False):
             from . import cycletracks
             if (stamp.get("cycle_tracks") or {}).get("version") != cycletracks.VERSION:
                 return False, "map.net.xml has no OSM cycle tracks yet (cycletracks.py)"
-            from . import contraflow
-            if ((stamp.get("cycle_tracks") or {}).get("contraflow") or {}).get("version") != contraflow.VERSION:
-                return False, "map.net.xml has no way back for bikes on one-way streets that let them (contraflow.py)"
             from . import sidepaths
             if ((stamp.get("cycle_tracks") or {}).get("sidepaths") or {}).get("version") != sidepaths.VERSION:
                 return False, "map.net.xml lets bikes on car lanes where OSM sends them to the side path (sidepaths.py)"
+            from . import contraflow
+            if ((stamp.get("cycle_tracks") or {}).get("contraflow") or {}).get("version") != contraflow.VERSION:
+                return False, "map.net.xml has no way back for bikes on one-way streets that let them (contraflow.py; its parking lanes are closed too)"
         if smooth:
             from . import netsmooth
             if stamp.get("smooth") != netsmooth.VERSION:
