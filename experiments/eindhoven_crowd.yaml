@@ -63,7 +63,7 @@ participants:
     kind: driver
     station: true
     vehicle: vehicle.lincoln.mkz_2020
-    spawn: {lat: 51.4415673, lon: 5.4858191, heading: 110}    # in the AV's lane on Parklaan, 12 m behind it
+    spawn: {lat: 51.4415657, lon: 5.4860000, heading: 85}     # in the AV's lane on Parklaan, 15 m behind it, past the junction
 
 agents:
   - id: av1                          # the AV the passenger rides in
@@ -71,7 +71,7 @@ agents:
     vehicle: vehicle.tesla.model3
     color: "20,60,140"
     # Parklaan eastwards, right into Nachtegaallaan (one way, southbound), over the zebra and on
-    route: [[51.441565, 5.48600], [51.441575, 5.48640], [51.441600, 5.48712], [51.44100, 5.48725], [51.44040, 5.48724]]
+    route: [[51.4415731, 5.4862154], [51.441575, 5.48640], [51.441600, 5.48712], [51.44100, 5.48725], [51.44040, 5.48724]]
     speed_kmh: 30
     accel: 2.0
     yield_to_pedestrians: true       # also to the pedestrian waiting at the zebra (yield_to_waiting, default on)

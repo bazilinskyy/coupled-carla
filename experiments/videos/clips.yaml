@@ -45,10 +45,10 @@ clips:
     local: true
     time: "2026-09-20 12:30"
     # the crossing is event-driven (crossgate.py): the pedestrian waits at the kerb until the AV yields. CARLA 1.0
-    # take of 2026-12-13: AV I'M STOPPING 9.5 s, pedestrian steps off 11.7 s (reaction 1.8 s), across 18 s, AV
-    # GO AHEAD 17.9 s and away 18.5 s; the window shows the AV coming, the crossing and the AV driving on
+    # takes of 2026-12-13 (zebra placed 3.5 m down the street, AV starting 15 m further on): about I'M STOPPING
+    # 11.5 s, pedestrian off ~16.5 s, AV away ~20.5 s; the window shows the AV coming, the crossing and it driving on
     start_s: 7
-    duration_s: 14
+    duration_s: 16
     attributes: {bloom_intensity: 0.08}      # the eHMI's light lines bloom otherwise
     camera: {kind: follow, target: pedestrian, offset: [0.22, 0, 0.72], look_ahead_m: 6, look_up_m: 0.7,
              smooth_s: 0.4, look_at: av1, look_weight: 0.8, look_smooth_s: 0.4, look_max_m: 160, fov: 80}
@@ -100,7 +100,7 @@ clips:
           kind: driver
           station: true
           vehicle: vehicle.lincoln.mkz_2020
-          spawn: {lat: 51.4415673, lon: 5.4858191, heading: 110}   # in the AV's lane, 12 m behind it
+          spawn: {lat: 51.4415657, lon: 5.4860000, heading: 85}    # in the AV's lane, 15 m behind it
           displays: {cluster: true, hud: hud_speed}
         - role: pilot
           kind: drone
