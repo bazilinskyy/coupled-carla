@@ -225,3 +225,33 @@ def test_oncoming_bikes_prefer_the_drivers_own_street():
     across = ("c_0", "c", 0, 60.0, 150.0, -22.0, True, 180.0)          # the far quay, across the canal
     assert bw.on_own_street([own, across], an) == [own]
     assert bw.on_own_street([across], an) == [across]                  # none on it: the others
+
+
+def test_the_near_field_also_gets_bikes_coming_down_the_drivers_street():
+    """The Delft canal street (roadfix77): its contraflow bike edge is one 200 m lane whose middle lies outside the
+    near field, and nothing ran against the route there, so the near field's bikes all rode along it. Now a share of
+    them start on the piece of such a lane in the field, where nobody sees them, routed back past the camera (to a
+    lane nearer behind when nothing lies back_m behind)."""
+    def lane(lid, x0, x1, y, yaw):
+        L = abs(x1 - x0)
+        pts = bw._along([(x0, y), (x1, y)], 20.0)
+        return (lid + "_0", lid, 0, L, (x0 + x1) / 2.0, y, True, yaw, pts)
+    contra = lane("cf", 300.0, 100.0, -1.5, 180.0)       # against the route, from 300 m ahead to 100 m ahead
+    behind = lane("bk", -10.0, -70.0, -1.5, 180.0)       # 10-70 m behind the car
+    along = lane("al", -60.0, 0.0, 1.5, 0.0)
+    assert bw._along([(0.0, 0.0), (50.0, 0.0)], 20.0) == [(10.0, 10.0, 0.0), (30.0, 30.0, 0.0), (50.0, 50.0, 0.0)]
+    tr = FakeTraci()
+    cfg = bw.settings({"traffic": {"_bikes_per_motor": 0.2, "_bikes_per_route_km": 30.0, "bikes_per_hour": 900},
+                       "participants": [{}]})
+    cfg["oncoming_share"] = 1.0
+    hidden = lambda x, y: x > 105.0 or x < 0.0          # noqa: E731 - the camera sees 0-105 m ahead
+    w = bw.BikeWindow([{"actor": Actor(0.0, 0.0), "route": lambda: [(0.0, 0.0), (500.0, 0.0)]}],
+                      [contra, behind, along], cfg, {"vehicle.gazelle.omafiets": 1}, lambda: [], {}, lambda: {},
+                      log=lambda m: None, seed=1, traci=tr, hidden=hidden)
+    w.step(0.0)
+    near = [v for k, v in tr.vehicles.items() if k in w.near_pending]
+    assert near and all(v["route"][0] == "cf" and v["route"][-1] == "bk" for v in near)   # back past the camera
+    # on the lane's piece in the field (up to 120 m ahead) out of the camera's sight (beyond 105 m): x 105-120,
+    # i.e. 180-195 m along the lane from its start at x 300
+    assert all(180.0 <= float(v["pos"]) <= 198.0 for v in near)
+    assert w.added_oncoming >= len(near)
