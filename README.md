@@ -2004,9 +2004,12 @@ direction at once, both diagonals included.
   records every scramble walker's state, leg, distance to its far kerb and command (clip QA's `walker_stuck` says
   who, this says why). Cars extrapolate a walker's motion at its velocity smoothed over 1 s (`yielding.walker_velocity`): two pairs
   passing on Shibuya's pavement sidestepped towards the road at 1.3 m/s and the taxi beside them stood 8 s for them.
-  A walker standing still (under 0.2 m/s for 1 s) off the carriageway, on the pavement or kerb (CARLA's map.xodr
-  carriageway, else its driving lanes), holds no car: drivers turn past people waiting at the kerb edge; walkers on
-  the carriageway or moving towards it still do (`yielding.STILL_S`). Waiting spots keep 1.2 m off every lane.
+  A walker off the carriageway (CARLA's map.xodr carriageway, else its driving lanes) that will not be on it within
+  1 s at its velocity holds no car, standing at the kerb or walking along the pavement, and a car's corridor ends at
+  the carriageway's edge: drivers drive past people on the pavement; walkers on the carriageway or stepping onto it
+  still hold them (`yielding.ONTO_S`; Shibuya's taxi, in the lane beside the kerb, had a corridor reaching 0.6-0.9 m
+  onto the pavement, and people walking along the kerb held it through its whole green). Waiting spots keep 1.2 m off
+  every lane.
   Pavement paths at a corner (to leave, to a waiting spot, between a corner's two kerb ends, which can lie 20 m apart
   along its kerb) keep 1 m off SUMO's lanes and CARLA's map.xodr carriageway (0.4 m where a building stands closer):
   walkers who have crossed walk on the pavement by points every metre, not along the road's edge round a corner's
@@ -2014,14 +2017,22 @@ direction at once, both diagonals included.
   Walkers who are not crossing (to a spot, queueing, leaving, the kerb crowd's walks) never step onto CARLA's
   carriageway: after the avoidance step a walk that would bring a walker within 0.3 m of map.xodr's carriageway,
   closer than it is, is turned along the edge or stopped (`walkerspace.RoadWall`, in both crowds' steering, every
-  map with a map.xodr). Crossers are exempt from their spot to the far kerb, and an approaching walker in its last
-  2 m to its kerb end. A walker held from its spot by the corner's crowd steps back onto the pavement before it
-  waits. A walk turned along the edge that would bring its walker within 0.5 m of someone else waits instead (the
-  wall takes away the sidestep the avoidance found: five walkers slid into one pocket of Shibuya's kerb and stood
-  0.1-0.3 m apart). Kinematically (the four-way, spots 1.2 m off its roads as on the maps, six seeds) the wall cost
-  nothing: pairs closer than 0.3 m 457 without it, 301 with it (the wait rule: 346 -> 323 over six other seeds).
+  map with a map.xodr). Crossers are exempt from their spot to the far kerb, an approaching walker in its last
+  2 m to its kerb end, and a walker whose planned way crosses a side street at its corner (at most 10 m of
+  carriageway within 20 m of the site's kerb ends: people cross there, and a car turning in gives way; walkers
+  leaving Shibuya's corner over its 6.5 m side street had stood at its edge for good). A walker off a crossing who is
+  on the carriageway (pushed out, thrown by physics, a group member walking to its leader) heads off it first (at
+  least 0.6 of its walk towards the nearest pavement point, the avoidance's sidestep kept), and one queueing there
+  steps off. A walker held from its spot by the corner's crowd steps
+  back onto the pavement before it waits. A walk turned along the edge that would bring its walker within 0.5 m of
+  someone else waits instead (the wall takes away the sidestep the avoidance found: five walkers slid into one pocket
+  of Shibuya's kerb and stood 0.1-0.3 m apart). Kinematically (the four-way, spots 1.2 m off its roads as on the maps,
+  six seeds) the wall cost nothing: pairs closer than 0.3 m 457 without it, 301 with it (the wait rule: 346 -> 323
+  over six other seeds).
   Crossing walkers spawn only where a surface lies within 3 m of the site's own height (the nearest lane asked at
-  z = 0 lay 22 m under Shibuya's raised twin: three walkers walked under the map and fell through it), and far,
+  z = 0 lay 22 m under Shibuya's raised twin: three walkers walked under the map and fell through it); a walker moved
+  by teleport, or taken off physics far away, keeps its height only when it is within 3 m of the ground there (an
+  actor not yet placed reads z = 0: three walkers were moved at that height under the twin and fell), and far,
   unseen walkers moved without physics (`LOD_M`) wait at a vehicle's box instead of walking into it.
   Measured kinematically (a four-way junction with 16 m roads, 360 walkers, two walk phases, seeds 2 and 7; walker
   centres sampled every 0.24 s; before = main of 2026-12-12, peds77 = its shared avoidance):

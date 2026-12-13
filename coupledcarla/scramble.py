@@ -59,7 +59,7 @@ import math
 import random
 from pathlib import Path
 
-from .walkerspace import WALL_M
+from .walkerspace import WALL_DEEP_M, WALL_M
 
 DATA = Path(__file__).resolve().parent / "data"
 
@@ -123,6 +123,10 @@ TURN_DEG, TURN_SPEED = 25.0, 0.08        # a standing walker more than this off 
 TURN_MAX_S = 2.0             # ... for at most this long (a walker that does not come round stops pushing on)
 UPRIGHT_DEG = 8.0            # a walker tipped further than this (pitch or roll) is stood up again (crowdpeds.upright)
 APPROACH_KERB_M = 2.0        # a walker this close to the kerb end it walks to (to cross from it) passes the road wall
+SIDE_STREET_M = 10.0         # a stretch of a walker's planned way that crosses at most this much carriageway ...
+SIDE_NEAR_M = 20.0           # ... within this of one of its site's kerb ends crosses a side street: it passes the wall
+SIDE_MIN_M = 2.0             # ... when it crosses at least this much (from pavement to pavement), or runs over the road
+                             # by points on it (_paved), not where a straight stretch clips the carriageway's edge
 PAVE_FROM_M = 4.0            # a walk at a corner longer than this, along the carriageway's edge, goes by points every
 PAVE_SHIFT_M = 1.5           # metre, each moved off it when that takes at most this (CrossingModel._paved)
 ROAD_EDGE_M = 0.4            # ... or at least this far off CARLA's carriageway where a building stands closer
@@ -958,7 +962,7 @@ class Ped:
                  "bike", "pos", "vel", "state", "end", "slot", "leg", "from_a", "lane", "start_at", "kerb_t",
                  "path", "path_i", "photo_until", "photo_done", "red", "red_at", "arrived_t", "face", "ran",
                  "started_in", "hidden_tries", "queued_t", "tag", "loiter", "wait_new", "retry_t", "prog", "slot_prog",
-                 "held_until")
+                 "held_until", "_offroad", "_sidex")
 
     def __init__(self, i, site, unit, m):
         self.i, self.site, self.unit = i, site, unit
@@ -977,6 +981,8 @@ class Ped:
         self.slot_prog = None
         self.held_until = None       # a walker on its way out or in, held up by a crowd: waits till then (_leader)
         self.prog = None             # (best distance to its next path point, since when, which point): _stalled
+        self._offroad = None         # (where, its way off the carriageway or None): CrossingModel._off_road
+        self._sidex = None           # (path, point index, whether that stretch crosses a side street): _side_street
 
 
 class CrossingModel:
@@ -1245,28 +1251,64 @@ class CrossingModel:
         for (i, _c), res in zip(go, out):
             cmds[i] = ("walk", res[0], res[1])
 
-    def _off_road(self, p):
-        """Where p must step to first when it stands on, or within WALL_M of, CARLA's carriageway (SPOT_ROAD_M off
+    def _off_road(self, p, margin=WALL_M, deep=0.0):
+        """Where p must step to first when it stands on, or within margin m of, CARLA's carriageway (SPOT_ROAD_M off
         it, the nearest way), else None. A walker to its spot held by the corner's crowd waited where it stood, and
         one did on the road beside the corner (2026-12-13 twin_shibuya: at 16.3, 8.0 for the whole last cut, in front
-        of the taxi on its green)."""
+        of the taxi on its green). Remembered per walker while it stays within 0.1 m."""
         if self.road is None:
             return None
+        key = (round(p.pos[0], 1), round(p.pos[1], 1), margin, deep)
+        memo = getattr(p, "_offroad", None)
+        if memo is not None and memo[0] == key:
+            return memo[1]
         try:
-            if not self.road.on(p.pos[0], p.pos[1], WALL_M):
-                return None
-            return self.road.off(p.pos[0], p.pos[1], SPOT_ROAD_M)
+            off = self.road.off(p.pos[0], p.pos[1], SPOT_ROAD_M) if self.road.on(p.pos[0], p.pos[1], margin) else None
+            if off is not None and deep > 0.0 and \
+                    math.hypot(off[0] - p.pos[0], off[1] - p.pos[1]) - SPOT_ROAD_M < deep:
+                off = None                  # at the kerb's edge, not out on the road
         except Exception:  # noqa: BLE001 - no answer: as it was
-            return None
+            off = None
+        p._offroad = (key, off)
+        return off
 
     def _on_crossing(self, p):
-        """Whether p is exempt from the road wall: crossing its leg (from its spot onto the band, across it; one pushed
-        off the band stands on the road, where the wall holds nobody), or in its last APPROACH_KERB_M to the kerb end
-        it starts across from. Everyone else (to a spot, queueing, leaving) keeps off the carriageway."""
+        """Whether p is exempt from the road wall: crossing its leg (from its spot onto the band, across it), in its
+        last APPROACH_KERB_M to the kerb end it starts across from, or on its way over a side street at its corner
+        (_side_street; a group member with its leader). Everyone else (to a spot, queueing, leaving) keeps off the
+        carriageway, and one on it walks off it first."""
         if p.state in ("cross", "photo"):
             return True
-        return p.state == "approach" and p.end is not None and p.path_i >= len(p.path) - 1 and \
-            math.hypot(p.end.p[0] - p.pos[0], p.end.p[1] - p.pos[1]) < APPROACH_KERB_M
+        if p.state == "approach" and p.end is not None and p.path_i >= len(p.path) - 1 and \
+                math.hypot(p.end.p[0] - p.pos[0], p.end.p[1] - p.pos[1]) < APPROACH_KERB_M:
+            return True
+        return p.state in ("approach", "leave", "toslot") and self._side_street(p if p.lead is None else p.lead)
+
+    def _side_street(self, p):
+        """Whether p's way to its next path point crosses a side street at its corner (the stretch from its last
+        point, or from where it set out to this one, crosses at most SIDE_STREET_M of carriageway within SIDE_NEAR_M
+        of one of its site's kerb ends): it crosses, as people do there (and a car turning in gives way), instead
+        of standing at the kerb for good (2026-12-13 twin_shibuya: walkers leaving a corner over the 6.5 m street
+        between its kerb ends stood at its edge, pressed into the crowd waiting there, for 23-30 s)."""
+        if self.road is None or p.path_i >= len(p.path):
+            return False
+        key = (id(p.path), p.path_i)
+        memo = p._sidex
+        if memo is not None and memo[0] == key:
+            return memo[1]
+        b = p.path[p.path_i]
+        a = p.path[p.path_i - 1] if p.path_i > 0 else p.pos
+        side = False
+        try:
+            mid = ((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0)
+            if any(math.hypot(e.p[0] - mid[0], e.p[1] - mid[1]) < SIDE_NEAR_M for e in self.sites[p.site].ends):
+                c = self.road.crossed(a, b)
+                side = 0.0 < c <= SIDE_STREET_M and (c >= SIDE_MIN_M or self.road.on(b[0], b[1]) or
+                                                      (p.path_i > 0 and self.road.on(a[0], a[1])))
+        except Exception:  # noqa: BLE001 - no answer: held by the wall as before
+            side = False
+        p._sidex = (key, side)
+        return side
 
     def _gid(self, p):
         """p's group id among all walkers (the kerb crowd's ids are below 100000), -1 alone."""
@@ -1407,6 +1449,9 @@ class CrossingModel:
                     return self._cross(p, t, st, grid)
             else:
                 p.start_at = None
+            off = self._off_road(p, 0.0, WALL_DEEP_M)
+            if off is not None:          # standing on the carriageway (pushed out, thrown by physics): off it first
+                return self._go(p, off, p.v0 * 0.8, grid)
             return ("stand", p.face)
         if p.state in ("cross", "photo"):
             return self._cross(p, t, st, grid)
@@ -1709,7 +1754,16 @@ class CrossingModel:
         L = p.lead
         if L.state in ("queue", "toslot"):          # waits beside its leader: its own spot, else next to it
             p.state = "queue"
+            off = self._off_road(p, 0.0, WALL_DEEP_M)
+            if off is not None:                     # never along the carriageway to it: onto the pavement first
+                return self._go(p, off, p.v0 * 0.8, grid)
             tgt = self._slot_xy(p) if p.slot is not None else self._offset_xy(p, L)
+            if self.road is not None and p.slot is None:
+                try:                                # beside a leader at the kerb's edge: not out on the road
+                    if self.road.on(tgt[0], tgt[1], WALL_M):
+                        tgt = self.road.off(tgt[0], tgt[1], SPOT_ROAD_M)
+                except Exception:  # noqa: BLE001 - as it was
+                    pass
             if math.hypot(tgt[0] - p.pos[0], tgt[1] - p.pos[1]) < 0.5 or self._taken(p, tgt) or \
                     self._blocked_on_the_way(p, self.t, tgt):
                 return ("stand", L.face)              # there, or kept from its spot by the crowd: waits here
@@ -2044,6 +2098,9 @@ class CrossingCrowd:
             try:
                 tf = a.get_transform()
                 loc = tf.location
+                if abs(loc.x) < 1e-3 and abs(loc.y) < 1e-3 and abs(loc.z) < 1e-3:
+                    pos[i] = None        # spawned this tick: not placed yet (reads the origin)
+                    continue
                 pos[i] = (loc.x, loc.y)
                 if a.id in self.dead_ids:    # killed by a vehicle: its death animation lies on the road: replaced
                     self._replace(i)         # (once nobody sees it: until then it takes no control anyway)
@@ -2133,6 +2190,8 @@ class CrossingCrowd:
         loc = a.get_location()
         if self._lod.get(i) is not None:     # physics off (LOD_M): nothing brings it down to the ground
             loc.z = self._ground(c[1], c[2]) + self._lod[i]
+        else:
+            loc.z = self._height(c[1], c[2], loc.z, i)
         self._transform(a, carla.Transform(carla.Location(x=c[1], y=c[2], z=loc.z), carla.Rotation(yaw=float(c[3]))))
         self.model.peds[i].pos = pos[i] = (c[1], c[2])
         for q in self.model.peds:      # its group comes with it
@@ -2140,6 +2199,17 @@ class CrossingCrowd:
                 self._transform(self.actors[q.i], carla.Transform(
                     carla.Location(x=q.pos[0], y=q.pos[1], z=loc.z), carla.Rotation(yaw=float(c[3]))))
                 pos[q.i] = q.pos
+
+    def _height(self, x, y, z, i=None):
+        """z for a walker's origin moved to (x, y): z itself when within GROUND_JUMP_M of the site's ground there
+        (ground() + WALKER_HALF_M), else that ground's. An actor not yet placed reads the world's origin, z = 0:
+        three walkers moved at z = 0 under Shibuya's twin, 15 m up, fell through the map (2026-12-13)."""
+        g = self._ground(x, y) if getattr(self, "_ground", None) is not None else None
+        if g is None or abs(z - (g + WALKER_HALF_M)) <= GROUND_JUMP_M:
+            return z
+        if i is not None:
+            self.events.append(("crossing_height", f"walker {i} at {x:.1f}, {y:.1f}: z {z:.1f} -> {g + 1.0:.1f}"))
+        return g + 1.0
 
     def _far(self, i, a, c, p, views, t, dt):
         """Level of detail (LOD_M): True when walker i is far and unseen and was moved here without physics (its
@@ -2167,7 +2237,7 @@ class CrossingCrowd:
             since = self._lod_since.setdefault(i, t)
             if t - since < LOD_HOLD_S:
                 return False
-            z = a.get_location().z
+            z = self._height(p[0], p[1], a.get_location().z, i)
             self._lod[i] = z - self._ground(*p) if self._ground is not None else None
             (self.send or (lambda actor, ctl: actor.apply_control(ctl)))(a, carla.WalkerControl(speed=0.0))
             self._command(carla.command.SetSimulatePhysics(a.id, False), lambda: a.set_simulate_physics(False))

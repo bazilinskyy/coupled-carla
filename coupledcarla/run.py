@@ -773,7 +773,7 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             navw.go()
         cmap = world.get_map()
         sumo_yield = SumoYield()
-        try:      # walkers standing on the pavement or kerb hold no car (yielding.STILL_S): CARLA's carriageway
+        try:      # walkers on the pavement, not stepping off it, hold no car (yielding.ONTO_S): CARLA's carriageway
             from .scramble import carriageway
             road = carriageway(mdir)
             if road is not None:

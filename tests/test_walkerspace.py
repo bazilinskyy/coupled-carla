@@ -261,3 +261,24 @@ def test_a_walker_turned_along_the_carriageway_waits_rather_than_walk_into_someo
         (dx, dy), sp = road.wall([((0.3, -0.954), 1.3)], [p], others=[p, q])[0]
         p = (p[0] + dx * sp * 0.08, p[1] + dy * sp * 0.08)
     assert math.hypot(p[0] - q[0], p[1] - q[1]) >= ws.WALL_ROOM_M - 0.05 and p[1] >= ws.WALL_M
+
+
+def test_a_walker_off_a_crossing_already_on_the_road_walks_to_the_pavement():
+    # 2026-12-13 twin_shibuya: a group member walked 16 m along the road to its leader (the wall left walkers on the
+    # road alone) and held the taxi on its green
+    pytest.importorskip("shapely")
+    from shapely.geometry import box
+    road = ws.RoadWall([box(-50, -20, 50, 0)], flip=False)
+    (dx, dy), sp = road.wall([((1.0, 0.0), 1.2)], [(0.0, -1.0)])[0]
+    assert dy >= ws.WALL_OFF - 1e-9 and dx > 0.0 and abs(sp - 1.2) < 1e-9   # along the road: off it, going on
+    assert road.wall([((1.0, 0.0), 1.2)], [(0.0, -1.0)], exempt=[True])[0] == ((1.0, 0.0), 1.2)   # crossing
+    two = road.wall([((1.0, 0.0), 1.2), ((-1.0, 0.0), 1.0), ((0.0, -1.0), 1.0)], [(0.0, -1.0), (5.0, -2.0), (9.0, 0.5)])
+    assert all(w[0][1] >= ws.WALL_OFF - 1e-9 for w in two[:2])    # every walker on it (and one near it: waits)
+    assert two[2][1] == 0.0
+    p = (0.0, -3.0)
+    for _ in range(60):
+        (dx, dy), sp = road.wall([((1.0, 0.0), 1.2)], [p])[0]
+        p = (p[0] + dx * sp * 0.08, p[1] + dy * sp * 0.08)
+    assert p[1] >= -ws.WALL_DEEP_M - 0.05                           # off it (to the kerb's edge), then along it
+    assert road.wall([((1.0, 0.0), 1.2)], [(0.0, -0.3)])[0] == ((1.0, 0.0), 1.2)   # at the edge: as it was
+    assert abs(road.crossed((0.0, -5.0), (0.0, 5.0)) - 5.0) < 1e-6 and road.crossed((0.0, 1.0), (5.0, 1.0)) == 0.0

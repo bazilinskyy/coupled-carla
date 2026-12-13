@@ -222,6 +222,8 @@ WALL_M = 0.3                # walkers off a crossing keep their centre this far 
 WALL_LOOK_M = 0.5           # ... judged at the point this far ahead of them
 WALL_WAIT = 0.2             # what is left of a walk along the wall below this share of it: the walker waits
 WALL_ROOM_M = 0.5           # ... and one turned along it waits rather than come closer than this to another walker
+WALL_DEEP_M = 0.5           # ... when it is at least this far onto it (one at the kerb's edge walks as it was)
+WALL_OFF = 0.6              # a walker on the carriageway (not crossing) walks at least this share of its walk off it
 
 
 class RoadWall:
@@ -274,6 +276,17 @@ class RoadWall:
         qx, qy = self.push(x, -y if self.flip else y, margin)
         return qx, (-qy if self.flip else qy)
 
+    def crossed(self, a, b):
+        """Metres of the straight line from CARLA a to b that lie on the carriageway."""
+        from shapely.geometry import LineString
+        from shapely.ops import unary_union
+        f = -1.0 if self.flip else 1.0
+        ln = LineString([(a[0], a[1] * f), (b[0], b[1] * f)])
+        hit = self.tree.query(ln, predicate="intersects")
+        if len(hit) == 0:
+            return 0.0
+        return float(ln.intersection(unary_union([self.shapes[i] for i in hit])).length)
+
     def distance(self, xy):
         """[(d, nx, ny)] for CARLA points xy: the distance to the carriageway (0 on it) and the unit way from its
         nearest point to the point (0, 0 on it)."""
@@ -305,7 +318,10 @@ class RoadWall:
         others [(x, y)]: everyone's positions (the walker itself among them); a walk turned along the edge that
         would bring its walker within WALL_ROOM_M of one of them, closer than now, waits instead: the wall took
         away the sidestep the avoidance had found (2026-12-13 twin_shibuya: five walkers slid along the edge into
-        one pocket and stood 0.1-0.3 m apart, centre to centre, for 10 s)."""
+        one pocket and stood 0.1-0.3 m apart, centre to centre, for 10 s).
+        A walker already on the carriageway heads for the nearest point WALL_M off it, at least WALL_OFF of its walk
+        that way, the avoidance's sidestep kept (2026-12-13 twin_shibuya: a group member walked 16 m along the road to its leader, the wall
+        letting it, and held the taxi on its green)."""
         import numpy as np
         if not walks:
             return walks
@@ -322,9 +338,32 @@ class RoadWall:
         q = P[k] + D[k] * look
         dq = self.distance(q)
         hit = (dq[:, 0] < margin) & (dq[:, 0] < dp[:, 0] - 1e-3) & (dp[:, 0] > 1e-9)
-        if not hit.any():
+        inside = dp[:, 0] <= 1e-9
+        if not hit.any() and not inside.any():
             return walks
         out = list(walks)
+        for j in np.nonzero(inside)[0]:         # on the road: off it the nearest way first
+            i = k[j]
+            try:
+                ox, oy = self.off(P[i, 0], P[i, 1], margin)
+            except Exception:  # noqa: BLE001 - no way out found: as it was
+                continue
+            ex, ey = ox - P[i, 0], oy - P[i, 1]
+            r = math.hypot(ex, ey)
+            if r - margin < WALL_DEEP_M:
+                continue                        # at the kerb's edge: as it was (the crowd waits there)
+            nx, ny = ex / r, ey / r
+            dx, dy = D[i]
+            a = dx * nx + dy * ny
+            if a >= WALL_OFF:
+                continue                        # heading off it already
+            lx, ly = dx - a * nx, dy - a * ny   # the avoidance's sidestep kept, the way off at least WALL_OFF of it
+            lr = math.hypot(lx, ly)
+            if lr < 1e-6:
+                out[i] = ((float(nx), float(ny)), float(S[i]))
+                continue
+            f = math.sqrt(1.0 - WALL_OFF * WALL_OFF) / lr
+            out[i] = ((float(lx * f + WALL_OFF * nx), float(ly * f + WALL_OFF * ny)), float(S[i]))
         O = None if others is None or not len(others) else np.asarray(others, float).reshape(-1, 2)
         for j in np.nonzero(hit)[0]:
             i = k[j]

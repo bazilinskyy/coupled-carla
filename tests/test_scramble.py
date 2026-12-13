@@ -1612,3 +1612,66 @@ def test_a_walker_is_not_spawned_where_no_ground_lies_under_it():
     assert not S.CrossingCrowd._ground_under(me, 1.0, 2.0, -7.0)    # the lane under the map: nothing there
     me.world = world(None)
     assert not S.CrossingCrowd._ground_under(me, 1.0, 2.0, 15.0)
+
+
+def test_a_walker_crossing_a_side_street_at_its_corner_passes_the_road_wall():
+    # 2026-12-13 twin_shibuya: walkers leaving a corner over the 6.5 m street between its kerb ends stood at its
+    # edge for good, pressed into the crowd waiting there (23-30 s). A side street (here 6.5 m wide, x 3.5-10) is
+    # crossed; a wide road (here 16 m) is not, nor a side street far from the site's kerb ends
+    pytest.importorskip("shapely")
+    import types
+    from shapely.geometry import box
+    from coupledcarla.walkerspace import RoadWall
+    road = RoadWall([box(3.5, -50, 10.0, 50), box(20.0, -50, 36.0, 50), box(-2.0, 20.0, -1.0, 21.0)], flip=False)
+    site = types.SimpleNamespace(ends=[types.SimpleNamespace(p=(-5.3, 13.2)), types.SimpleNamespace(p=(16.5, 11.0))])
+    me = types.SimpleNamespace(road=road, sites=[site])
+    me._side_street = lambda p: S.CrossingModel._side_street(me, p)
+
+    def walker(state, pos, path, lead=None):
+        return types.SimpleNamespace(state=state, pos=pos, path=path, path_i=0, end=None, lead=lead, site=0,
+                                     _sidex=None)
+    leaver = walker("leave", (2.8, 10.1), [(12.0, 10.1), (30.0, 10.0)])
+    assert S.CrossingModel._on_crossing(me, leaver)                  # over the side street
+    friend = walker("leave", (2.6, 10.6), [], lead=leaver)
+    assert S.CrossingModel._on_crossing(me, friend)                  # with its leader
+    wide = walker("leave", (12.0, 10.0), [(14.0, 10.0), (38.0, 10.0)])
+    wide.path_i = 1
+    assert not S.CrossingModel._on_crossing(me, wide)                # 16 m of road: not a side street
+    far = walker("leave", (2.8, 60.0), [(12.0, 60.0)])
+    assert not S.CrossingModel._on_crossing(me, far)                 # far from the site's kerb ends
+    along = walker("toslot", (2.8, 10.1), [(2.8, 14.0)])
+    assert not S.CrossingModel._on_crossing(me, along)               # along the kerb: held as before
+    clip = walker("toslot", (-2.5, 20.2), [(-0.5, 21.2)])
+    assert not S.CrossingModel._on_crossing(me, clip)                # clipping the street's edge: held
+    paved = walker("leave", (3.0, 10.0), [(4.0, 10.0), (5.0, 10.0), (6.0, 10.0)])
+    assert S.CrossingModel._on_crossing(me, paved)                   # by points on the street (_paved): crosses
+
+
+def test_a_queueing_walker_standing_on_the_road_steps_off_it():
+    # 2026-12-13 twin_shibuya: a walker thrown onto the road by physics stood there in its queue for 18 s, in front
+    # of the taxi on its green; a group member walked 16 m along the road to its leader
+    pytest.importorskip("shapely")
+    import types
+    from shapely.geometry import box
+    from coupledcarla.walkerspace import RoadWall
+    me = types.SimpleNamespace(road=RoadWall([box(-50, -20, 50, 0)], flip=False))
+    on = types.SimpleNamespace(pos=(3.0, -0.8), _offroad=None)
+    off = S.CrossingModel._off_road(me, on, 0.0)
+    assert off is not None and off[1] >= S.SPOT_ROAD_M - 1e-3
+    edge = types.SimpleNamespace(pos=(3.0, 0.2), _offroad=None)      # at the kerb's edge, not on the road
+    assert S.CrossingModel._off_road(me, edge, 0.0) is None
+    assert S.CrossingModel._off_road(me, edge) is not None            # (within WALL_M: the wall's own check)
+    rim = types.SimpleNamespace(pos=(3.0, -0.3), _offroad=None)      # 0.3 m onto it: at the kerb's edge
+    assert S.CrossingModel._off_road(me, rim, 0.0, S.WALL_DEEP_M) is None
+    assert S.CrossingModel._off_road(me, on, 0.0, S.WALL_DEEP_M) is not None
+
+
+def test_a_walker_moved_before_it_was_placed_keeps_to_the_ground():
+    # 2026-12-13 twin_shibuya (15 m up): three walkers were moved at z = 0, the height an actor not yet placed reads,
+    # and fell through the map
+    import types
+    me = types.SimpleNamespace(_ground=lambda x, y: 15.0, events=[])
+    assert S.CrossingCrowd._height(me, 1.0, 2.0, 15.9) == 15.9                  # where it stands: as it is
+    assert S.CrossingCrowd._height(me, 1.0, 2.0, 0.0, 7) == 16.0 and me.events  # the origin's height: the ground's
+    me._ground = None
+    assert S.CrossingCrowd._height(me, 1.0, 2.0, 0.0) == 0.0
