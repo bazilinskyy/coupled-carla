@@ -172,16 +172,17 @@ def test_crosswalk_spans_both_directions_of_a_street():
 
 def test_crosswalk_on_a_one_lane_street_and_a_cycle_path():
     # Nachtegaallaan (eindhoven_centre): a 3.2 m one-way lane got none; Dutch zebras over 2 m cycle paths neither
-    for lanes, width in ((("driving",), 3.2), (("biking",), 2.0), (("restricted",), 2.0), (("biking",), 1.0)):
+    for lanes, width in ((("driving",), 3.2), (("biking",), 2.0), (("restricted",), 2.0), (("biking",), 1.6)):
         text = _xodr(_road("1", 0, 0, 0.0, 100, right=lanes, width=width))
         xs = [{"x": 50.0, "y": -width / 2, "dir": (1.0, 0.0), "width": 4.0, "paint": "zebra", "id": "7"}]
         out, n = R.crosswalk_objects(text, xs)
         (_, s0, s1, v0, v1, across), = _zones(out)
         assert n == 1 and abs((s1 - s0) - 4.0) < 0.01 and abs((v1 - v0) - width) < 0.01 and across, lanes
-    text = _xodr(_road("1", 0, 0, 0.0, 100, right=("biking",), width=0.6))
-    xs = [{"x": 50.0, "y": -0.3, "dir": (1.0, 0.0), "width": 4.0, "paint": "zebra", "id": "7"}]
-    why = {}
-    assert R.crosswalk_objects(text, xs, why=why)[1] == 0 and "7" in why       # under MIN_ACROSS_M: no carriageway
+    for width in (0.6, 1.0):    # under MIN_ACROSS_M: no carriageway (a 1 m netconvert cycle lane: one bar, a dash)
+        text = _xodr(_road("1", 0, 0, 0.0, 100, right=("biking",), width=width))
+        xs = [{"x": 50.0, "y": -width / 2, "dir": (1.0, 0.0), "width": 4.0, "paint": "zebra", "id": "7"}]
+        why = {}
+        assert R.crosswalk_objects(text, xs, why=why)[1] == 0 and "7" in why, width
 
 
 def test_crosswalk_at_a_road_end_and_wider_than_the_road():

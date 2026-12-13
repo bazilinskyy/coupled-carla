@@ -338,3 +338,31 @@ def test_no_red_strips_when_the_level_has_them_in_its_surface():
     assert sc_mod.red_in_surface(w2)
     w3 = SimpleNamespace(get_map=lambda: Map("<header/>"), get_names_of_all_objects=lambda: ["Road_1"])
     assert not sc_mod.red_in_surface(w3)
+
+
+def test_red_cycle_paths_follow_a_bend(cat10):
+    # a cycle path bending through a quarter circle (inner radius 8 m, 3 m wide): the strips stay on the path, none
+    # lies as a wedge over the inside of the bend (round 3)
+    pytest.importorskip("shapely")
+    from shapely.geometry import Point, Polygon, box
+    from shapely import affinity
+    pl = FakePlacer()
+    pl.ground = lambda x, y: 0.0
+
+    class Geo:
+        def to_carla(self, lat, lon):
+            return lon * 1000.0, lat * 1000.0
+    arc = Point(0, 0).buffer(11.0, 64).difference(Point(0, 0).buffer(8.0, 64)).intersection(box(0, 0, 20, 20))
+    ring = [[x / 1000.0, y / 1000.0] for x, y in arc.exterior.coords]
+    data = {"surfaces": [{"c": "wegdeel", "f": "fietspad", "v": "gesloten verharding", "r": [ring]}]}
+    carla_ = SimpleNamespace(LaneType=SimpleNamespace(Any=0), Location=lambda **k: k)
+    n, polys = streetlook.red_cycle_paths(pl, cat10, SimpleNamespace(get_waypoint=lambda *a, **k: None), carla_,
+                                          Geo(), data)
+    assert n >= 4
+    path = Polygon(arc.exterior.coords)
+    cover = None
+    for kind, mesh, x, y, yaw, s, z in pl.items:
+        strip = affinity.rotate(box(x - 3 * s, y - s / 2, x + 3 * s, y + s / 2), yaw, origin=(x, y))
+        assert strip.intersection(path).area >= 0.7 * strip.area
+        cover = strip if cover is None else cover.union(strip)
+    assert cover.intersection(path).area >= 0.5 * path.area

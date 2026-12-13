@@ -42,7 +42,8 @@ def test_stamp_and_what_an_unstamped_file_has():
     old = _old()
     assert sf.have(old) == {"signage": 0, "parked_bikes": 0, "trees": 0, "tree_climate": 3, "furniture_off_lanes": 1,
                             "on_map": 0, "shark_teeth": 2, "bike_stands": 1,     # no markings or BGT stands
-                            "signs_at_kerb": 1, "road_markings": 0}              # no road signs to move
+                            "signs_at_kerb": 1, "road_markings": 0,              # no road signs to move
+                            "red_cycle_shape": 1}                                # no red strips
     assert sf.have(dict(old, tree_climate={"coldest_month_c": 4.1}))["tree_climate"] == 1   # before 29 Nov
     assert sf.have(dict(old, tree_climate={"coldest_month_c": 4.1, "palm_like": "none"}))["tree_climate"] == 2
     assert sf.have(_new())["signage"] == 1
@@ -118,9 +119,9 @@ def test_offsets_local_then_area_then_all():
 
 
 def _but_on_map(features):
-    """The features but on_map (no geo.net.xml in these maps), trees (opt-in: map.scenery.tree_registers) and
-    road_markings (no map.net.xml in these maps)."""
-    return {k: v for k, v in features.items() if k not in ("on_map", "trees", "road_markings")}
+    """The features but on_map (no geo.net.xml in these maps), trees (opt-in: map.scenery.tree_registers),
+    road_markings (no map.net.xml in these maps) and red_cycle_shape (generated maps only, these are twins)."""
+    return {k: v for k, v in features.items() if k not in ("on_map", "trees", "road_markings", "red_cycle_shape")}
 
 
 def _map(tmp_path, data=None, cached=True):
@@ -323,3 +324,24 @@ def test_signs_at_kerb_fixed_in_place(tmp_path, monkeypatch):
     assert abs(data["items"][0][2] - 4.1) < 0.3 and abs(data["items"][1][2] - (data["items"][0][2] - 0.05)) < 1e-6
     assert data["items"][2][2] == 4.2
     assert "no road signs" in sf.fix_in_place("signs_at_kerb", {"items": []}, {"name": "t"}, tmp_path)
+
+
+def test_red_strips_of_an_older_generated_map_are_rebuilt(tmp_path):
+    # a Dutch generated map whose red strips were laid before they followed the path (unstamped: told by the mesh)
+    red = ST + "NL/Static/SM_CC_NL_RedAsphalt.SM_CC_NL_RedAsphalt"
+    old = {"version": 1, "catalog": "1.0", "meshes": [TREE, red], "place": {"iso3": "NLD"},
+           "items": [[0, 10.0, 10.0, 0.0, 0.0, 1.0, "tree"], [1, 20.0, 5.0, 0.0, 30.0, 3.0, "surface"]]}
+    gen = {"name": "eindhoven_centre", "bbox": [51.43, 5.47, 51.45, 5.49]}
+    assert sf.have(old)["red_cycle_shape"] == 0
+    assert ("red_cycle_shape", 0, 1) in sf.status(old, gen, tmp_path)
+    assert "red_cycle_shape" not in [k for k, _h, _w in sf.status(old, TWIN["map"], tmp_path)]      # a twin: no
+    off = dict(gen, scenery={"red_cycle": False})
+    assert "red_cycle_shape" not in [k for k, _h, _w in sf.status(old, off, tmp_path)]
+    new = {"version": 1, "catalog": "1.0", "meshes": [TREE, red],
+           "items": [[0, 10.0, 10.0, 0.0, 0.0, 1.0, "tree"], [1, 20.0, 5.0, 0.0, 30.0, 1.5, "surface"],
+                     [1, 20.0, 6.5, 0.0, 30.0, 1.5, "surface"]],
+           "prov": {"keys": [["register", "osm"], ["register", "bgt_fietspad"]], "items": [0, 1, 1]}}
+    got = sf.merge_layer(old, new, "red_cycle_shape")
+    assert got["added"] == 2 and got["removed"] == 1
+    assert sorted(it[5] for it in old["items"] if it is not None and it[6] == "surface") == [1.5, 1.5]
+    assert sum(1 for it in old["items"] if it is not None and it[6] == "tree") == 1

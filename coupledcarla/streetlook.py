@@ -458,9 +458,15 @@ def along(cmap, lanes, step):
             s += step(wp) if callable(step) else step
 
 
+BEND_DEG = 8.0     # a red strip on a cycle lane may follow a bend this much over its length; more: narrower strips
+
+
 def red_cycle_lanes(pl, cat, cmap, xodr, skip=()):
     """Red asphalt strips along the map's cycle lanes (OpenDRIVE lane type biking), as Dutch fietspaden are: one
-    strip of the lane's width and six widths long every 5.7 widths (a little overlap on curves)."""
+    strip of the lane's width and six widths long every 5.7 widths (a little overlap on curves). Where six widths
+    do not fit, on a bend (the lane turns more than BEND_DEG over the strip) or at the lane's end, the strips are
+    narrower and lie side by side across the lane (round 3: on a junction's curved cycle connection one 3 m x 18 m
+    strip lay as a wedge across the verge)."""
     name = "SM_CC_NL_RedAsphalt"
     if name not in cat:
         return 0
@@ -471,26 +477,83 @@ def red_cycle_lanes(pl, cat, cmap, xodr, skip=()):
         from shapely.strtree import STRtree
         skip = [p.buffer(2.5) for p in skip]      # OSM's line of the same path lies a metre or two off the BGT's
         tree = STRtree(skip)
-    for wp in along(cmap, xodr_lanes(xodr, ("biking",)), lambda w: 5.7 * max(0.8, w.lane_width)):
-        tf = wp.transform
-        if tree is not None:
-            p = Point(tf.location.x, tf.location.y)
-            if any(skip[i].contains(p) for i in tree.query(p)):
-                continue        # a BGT cycle path already covered
-        pl.add("surface", name, tf.location.x, tf.location.y, tf.rotation.yaw, max(0.8, wp.lane_width),
-               z=tf.location.z)
-        n += 1
+
+    def wp_at(rid, lid, s):
+        try:
+            return cmap.get_waypoint_xodr(rid, lid, s)
+        except RuntimeError:
+            return None
+    for rid, lid, s0, s1 in xodr_lanes(xodr, ("biking",)):
+        s = s0 + 0.05
+        while s < s1 - 0.05:
+            wp = wp_at(rid, lid, s)
+            if wp is None:
+                break
+            lw = max(0.8, wp.lane_width)
+            w = lw
+            while w > 0.6:              # the strip runs from s, 6 w along the lane: does it stay on it?
+                ahead = wp_at(rid, lid, min(s + 6.0 * w, s1 - 0.05))
+                turn = abs((ahead.transform.rotation.yaw - wp.transform.rotation.yaw + 180.0) % 360.0 - 180.0) \
+                    if ahead is not None else 0.0
+                if s + 6.0 * w <= s1 + 0.5 * w and turn <= BEND_DEG:
+                    break
+                w = max(0.6, w * 0.7)
+            mid = wp_at(rid, lid, min(s + 3.0 * w, s1 - 0.05)) or wp
+            tf = mid.transform
+            rows = max(1, math.ceil(lw / w - 0.15))
+            yaw = math.radians(tf.rotation.yaw)
+            rx, ry = -math.sin(yaw), math.cos(yaw)          # across the lane (CARLA: y to the right)
+            for j in range(rows):
+                off = (j + 0.5) * lw / rows - lw / 2 if rows > 1 else 0.0
+                x, y = tf.location.x + rx * off, tf.location.y + ry * off
+                if tree is not None:
+                    p = Point(x, y)
+                    if any(skip[i].contains(p) for i in tree.query(p)):
+                        continue        # a BGT cycle path already covered
+                pl.add("surface", name, x, y, tf.rotation.yaw, w if rows > 1 else lw, z=tf.location.z,
+                       prov=("inferred", "cycle_lane"))
+                n += 1
+            s += 5.7 * w
     return n
 
 
-def red_cycle_paths(pl, cat, cmap, carla, geo, bgt_data, seg_m=12.0, max_w=3.0, min_inside=0.65):
+def _rect_pieces(geom, main_dir, min_len=3.0, fill=0.8, depth=0):
+    """geom cut across its main direction into pieces that are each nearly a rectangle (at least `fill` of their
+    minimum rotated rectangle) or shorter than min_len: a curved or forked cycle path in short straight bits."""
+    from shapely.geometry import box
+    from shapely import affinity
+    if geom.is_empty or geom.area < 0.5:
+        return []
+    rect = geom.minimum_rotated_rectangle
+    if depth >= 10 or geom.area >= fill * rect.area:
+        return [geom]
+    ang = main_dir(geom)
+    c = geom.centroid
+    flat_ = affinity.rotate(geom, -ang, origin=c)
+    minx, miny, maxx, maxy = flat_.bounds
+    if maxx - minx < min_len:
+        return [geom]
+    xm = (minx + maxx) / 2
+    out = []
+    for lo, hi in ((minx - 1, xm), (xm, maxx + 1)):
+        cut = flat_.intersection(box(lo, miny - 1, hi, maxy + 1))
+        for part in getattr(cut, "geoms", [cut]):
+            if part.geom_type == "Polygon" and part.area >= 0.5:
+                out += _rect_pieces(affinity.rotate(part, ang, origin=c), main_dir, min_len, fill, depth + 1)
+    return out
+
+
+def red_cycle_paths(pl, cat, cmap, carla, geo, bgt_data, seg_m=12.0, max_w=3.0, min_inside=0.75):
     """Red asphalt over the BGT's cycle paths (wegdeel fietspad, gesloten verharding: Dutch cycle paths are red
     asphalt) as overlay strips, for levels and servers without red in their road surface (a baked twin's own
     cycle paths come from carla-digitaltwins tools/cycle_paths.py, a generated map's from road_surfaces.py: then
     the scenery leaves these out). Each polygon is cut into pieces about seg_m long along its main direction; each
     piece is covered by strips turned to the piece's own direction (until 2026-11-29 to the whole polygon's: an L-
     or S-shaped path got slabs at wrong angles across the road), at most max_w wide (the 1 x 6 m strip scaled to the
-    width, one per 5.7 widths), and a strip that would lie less than min_inside within the path is left out. At the
+    width, one per 5.7 widths), and a strip that would lie less than min_inside within the path is left out. A
+    piece that is no rectangle (a bend, the crossing piece over a verge) is cut further into straight bits
+    (_rect_pieces); a bit shorter than six path widths gets narrower strips side by side, so the red follows the
+    BGT's shape (round 3: one 3 m x 18 m strip lay as a wedge across the verge at the Nachtegaallaan zebra). At the
     surface's height (the lane there, else the ground). Returns (strips, the cycle path polygons)."""
     from shapely.geometry import Polygon, box
     from shapely import affinity
@@ -529,26 +592,45 @@ def red_cycle_paths(pl, cat, cmap, carla, geo, bgt_data, seg_m=12.0, max_w=3.0, 
                 x0 += seg_m
                 if cut.is_empty or cut.area < 1.0:
                     continue
+                bits = []
                 for part in getattr(cut, "geoms", [cut]):
-                    if part.area < 1.0:
-                        continue
-                    part = affinity.rotate(part, ang, origin=c)     # back to the map; then the piece's own direction
+                    if part.area >= 1.0:    # back to the map; straight bits of it, each in its own direction
+                        bits += _rect_pieces(affinity.rotate(part, ang, origin=c), main_dir)
+                for part in bits:
                     pa = main_dir(part)
                     pc = part.centroid
                     pf = affinity.rotate(part, -pa, origin=pc)
+                    whole = affinity.rotate(poly, -pa, origin=pc)    # a strip may run on into the next bit
                     px0, py0, px1, py1 = pf.bounds
-                    w = max(0.8, min(max_w, part.area / max(0.5, px1 - px0)))
-                    step = 5.7 * w
-                    k = max(1, math.ceil((px1 - px0) / step))
-                    for i in range(k):
-                        cx_ = px0 + (i + 0.5) * (px1 - px0) / k
-                        mid = pf.intersection(box(cx_ - 0.05, py0 - 1, cx_ + 0.05, py1 + 1))
-                        cy_ = mid.centroid.y if not mid.is_empty else (py0 + py1) / 2
-                        strip = box(cx_ - 3.0 * w, cy_ - 0.5 * w, cx_ + 3.0 * w, cy_ + 0.5 * w)
-                        if strip.intersection(pf).area < min_inside * strip.area:
-                            continue        # would stick out over the road or the pavement
+                    length = max(0.5, px1 - px0)
+                    width = part.area / length
+
+                    def lay(w, rows, k):
+                        """[(x, y)] of k x rows strips w wide over the bit (bit frame), or None if one sticks out."""
+                        spots = []
+                        for i in range(k):
+                            cx_ = px0 + (i + 0.5) * length / k
+                            mid = pf.intersection(box(cx_ - 0.05, py0 - 1, cx_ + 0.05, py1 + 1))
+                            if mid.is_empty:
+                                continue
+                            my0, my1 = mid.bounds[1], mid.bounds[3]
+                            for j in range(rows):
+                                cy_ = my0 + (j + 0.5) * (my1 - my0) / rows if rows > 1 else mid.centroid.y
+                                strip = box(cx_ - 3.0 * w, cy_ - 0.5 * w, cx_ + 3.0 * w, cy_ + 0.5 * w)
+                                if strip.intersection(whole).area < min_inside * strip.area:
+                                    return None     # would stick out over the road or the pavement
+                                spots.append((cx_, cy_))
+                        return spots
+                    w = max(0.8, min(max_w, width))
+                    rows = max(1, math.ceil(width / w - 0.15))
+                    spots = lay(w, rows, max(1, math.ceil(length / (6.0 * w) - 0.05)))
+                    if not spots:           # a bend or a fork: strips as long as the bit, side by side across it
+                        w = max(0.5, min(w, length / 6.0))
+                        rows = max(1, math.ceil(width / w - 0.15))
+                        spots = lay(w, rows, max(1, math.ceil(length / (6.0 * w) - 0.05))) or []
+                    for cx_, cy_ in spots:
                         p = affinity.rotate(Point_(cx_, cy_), pa, origin=pc)
-                        pl.add("surface", name, p.x, p.y, pa, w, z=height(p.x, p.y))
+                        pl.add("surface", name, p.x, p.y, pa, w, z=height(p.x, p.y), prov=("register", "bgt_fietspad"))
                         n += 1
     return n, polys
 
