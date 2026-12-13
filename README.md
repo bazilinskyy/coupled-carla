@@ -4064,7 +4064,12 @@ one of 80 px is reported 13 times in 18 and blocks 4-5 times), a 10 % darker reg
 14-18/18, exposure steps of 6 % and more 18/18, frozen frames 18/18, and nothing blocks in the clean windows except
 real repeated frames. `qa.json` holds both reports with frame numbers (log problems too), `work/<clip>/frame_qa/` a
 contact sheet per frame problem (frames k-2 .. k+2 with the region outlined, and a zoom of k-1, k, k+1);
-`--no-frame-qa` skips it. Small pops (a walker 0.3 m up at 40 m) stay for the log checks.
+`--no-frame-qa` skips it. Small pops (a walker 0.3 m up at 40 m) stay for the log checks. Where a change on screen
+is intended, a clip leaves that place out of the pop and flicker checks only: `frame_qa: {ignore_regions: [...]}`
+in `clips.yaml`, each a box `[x0, y0, x1, y1]` in fractions of the frame, or `{view: av_passenger, box: [...]}` in
+fractions of one station view, placed by the grid layout. The AV's roof eHMI pulsing in its passenger's view
+(`crossing_four_views`, `robotaxi_passenger`, `town10_four_views`) is the case it was made for; everything outside
+the boxes, and exposure and frozen frames everywhere, are judged as before.
 
 The filmed car itself is checked too (2026-11-29: a clip passed QA with its car 29 m under the road for all 20 s): the
 QA fails a clip whose camera's car is underground, never moves, stands still for more than half the window

@@ -42,6 +42,9 @@ frame) and on pops, flicker, shimmer, exposure steps and frozen frames injected 
 object moving with the background, a darker region, a brighter picture); see the constants. tests/test_clipframes.py
 has synthetic clips of each case. Each problem carries `frame`, `t` (trial time), `box` (x0, y0, x1, y1 in the frame's pixels) and a score;
 contact_sheets() writes before/at/after strips of each one.
+Regions whose changes are intended (an eHMI light bar pulsing in an AV passenger's view) can be left out of the pop
+and flicker checks: `ignore` boxes as fractions of the picture (ignore_mask); clips.yaml's frame_qa: ignore_regions
+(tools/clip_check.py). Everything outside them, and exposure and frozen frames everywhere, are judged as before.
 """
 import json
 import warnings
@@ -382,11 +385,25 @@ def quiet(series, n, half=QUIET_HALF, gap=2):
     return out
 
 
-def find_problems(meas, fps=25.0, t0=0.0, frame_w=None):
-    """The problems (dicts) in a clip's measures (measure()). Times are trial times (t0 = the first frame's)."""
+def ignore_mask(boxes, gshape):
+    """Blocks (flat bool array) that overlap any of `boxes`: (x0, y0, x1, y1) as fractions of the picture's width and
+    height (0..1). Pops and flicker are not judged there: an on-screen element whose changes are intended, such as
+    the eHMI light bar pulsing in an AV passenger's view (crossing_four_views, 2026-12-13)."""
+    gy, gx = gshape
+    m = np.zeros((gy, gx), bool)
+    for x0, y0, x1, y1 in boxes or ():
+        c0, c1 = int(np.floor(max(0.0, x0) * gx)), int(np.ceil(min(1.0, x1) * gx))
+        r0, r1 = int(np.floor(max(0.0, y0) * gy)), int(np.ceil(min(1.0, y1) * gy))
+        m[r0:r1, c0:c1] = True
+    return m.ravel()
+
+
+def find_problems(meas, fps=25.0, t0=0.0, frame_w=None, ignore=None):
+    """The problems (dicts) in a clip's measures (measure()). Times are trial times (t0 = the first frame's).
+    ignore: boxes (ignore_mask) where pops and flicker are not judged; exposure and frozen frames still are."""
     n, gshape = meas["n"], meas["grid"]
     scale = (frame_w or meas["size"][0]) / meas["size"][0]
-    inner = _inner(gshape)
+    inner = _inner(gshape) & ~ignore_mask(ignore, gshape)
     res, pn = meas["res"], meas["pn"]
     probs = []
 
@@ -532,10 +549,11 @@ def default_workers():
     return max(1, min(8, (os.cpu_count() or 2) // 2))
 
 
-def check_frames(folder, n=None, fps=25.0, t0=0.0, log=None, keep=None, workers=None):
+def check_frames(folder, n=None, fps=25.0, t0=0.0, log=None, keep=None, workers=None, ignore=None):
     """The frame QA of one clip's frames: {"ok", "blocking", "counts", "metrics", "problems"} (problems as
     find_problems). keep: a path to save the measures (npz) for re-judging without decoding the frames again;
-    workers: processes (default half the cores, at most 8)."""
+    workers: processes (default half the cores, at most 8); ignore: boxes where pops and flicker are not judged
+    (ignore_mask)."""
     from PIL import Image
     paths = frame_paths(folder, n)
     if len(paths) < 5:
@@ -546,18 +564,21 @@ def check_frames(folder, n=None, fps=25.0, t0=0.0, log=None, keep=None, workers=
     meas = measure(paths, log=log, workers=default_workers() if workers is None else workers)
     if keep:
         save_measures(meas, keep)
-    return judge(meas, fps=fps, t0=t0, frame_w=fw)
+    return judge(meas, fps=fps, t0=t0, frame_w=fw, ignore=ignore)
 
 
-def judge(meas, fps=25.0, t0=0.0, frame_w=None):
-    probs = find_problems(meas, fps=fps, t0=t0, frame_w=frame_w)
+def judge(meas, fps=25.0, t0=0.0, frame_w=None, ignore=None):
+    probs = find_problems(meas, fps=fps, t0=t0, frame_w=frame_w, ignore=ignore)
     counts = {}
     for p in probs:
         key = p["check"] if p["check"] != "flicker" else ("shimmer" if p["how"] == "shimmer" else "flicker")
         counts[key] = counts.get(key, 0) + 1
     blocking = [p for p in probs if p["blocking"]]
-    return {"ok": not blocking, "blocking": len(blocking), "counts": counts, "metrics": metrics(meas),
-            "problems": probs}
+    rep = {"ok": not blocking, "blocking": len(blocking), "counts": counts, "metrics": metrics(meas),
+           "problems": probs}
+    if ignore:
+        rep["ignored_regions"] = [list(b) for b in ignore]
+    return rep
 
 
 def save_measures(meas, path):
@@ -651,14 +672,17 @@ def main(argv=None):
     ap.add_argument("--keep", help="save the measures here (npz)")
     ap.add_argument("--measures", help="judge saved measures instead of the frames")
     ap.add_argument("--sheets", help="write contact sheets here")
+    ap.add_argument("--ignore", action="append", default=[], metavar="X0,Y0,X1,Y1",
+                    help="a box (fractions of the picture) where pops and flicker are not judged; repeatable")
     a = ap.parse_args(argv)
+    ignore = [[float(v) for v in b.split(",")] for b in a.ignore]
     if a.measures:
         from PIL import Image
         with Image.open(frame_paths(a.folder, 1)[0]) as im:
             fw = im.size[0]
-        rep = judge(load_measures(a.measures), fps=a.fps, t0=a.t0, frame_w=fw)
+        rep = judge(load_measures(a.measures), fps=a.fps, t0=a.t0, frame_w=fw, ignore=ignore)
     else:
-        rep = check_frames(a.folder, fps=a.fps, t0=a.t0, log=print, keep=a.keep)
+        rep = check_frames(a.folder, fps=a.fps, t0=a.t0, log=print, keep=a.keep, ignore=ignore)
     print("\n".join(summary_lines(a.folder, rep)))
     if a.json:
         Path(a.json).write_text(json.dumps(rep, indent=1))

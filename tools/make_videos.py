@@ -96,6 +96,9 @@ def load_clips(path=CLIPS):
             raise ValueError(f"clip {c['name']}: a film clip needs a camera")
         if c["kind"] == "stations" and not c["stations"].get("views"):
             raise ValueError(f"clip {c['name']}: a stations clip needs stations.views")
+        if c.get("frame_qa"):      # its ignore_regions (frame QA leaves pops and flicker there out)
+            import clip_check
+            clip_check.ignore_regions(c)
         c["frames"] = int(round(float(c["duration_s"]) * float(c["fps"])))
         clips.append(c)
     names = [c["name"] for c in clips]
