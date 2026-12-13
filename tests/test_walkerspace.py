@@ -207,20 +207,6 @@ def test_no_pushing_into_someone_standing_even_in_a_dense_crowd():
     assert held == [False] and d[0] * sp > 0.3              # beside, not in front: walks on
 
 
-def test_a_follower_behind_a_slow_walker_going_its_way_follows_instead_of_standing_blocked():
-    # scramble77 2026-12-13: with the touch at 0.25 m beyond the bodies and anyone below 0.3 m/s, followers the follow
-    # rule closes up to FOLLOW_GAP_M stood blocked behind slow leaders and touching pairs froze (kexp close pairs)
-    assert ws.TOUCH_M < ws.FOLLOW_GAP_M
-    held = []
-    (d, sp), = ws.avoid([(0.0, 0.0, 1.0, 0.0, 1.3, -1, 0.25, 0.2)], [(0.58, 0.0, 0.25, 0.0, -1, 0.25)],
-                         progress=0.3, blocked_out=held)
-    assert held == [False] and 0.0 < d[0] * sp <= 0.25 + 0.2   # at about its pace, not blocked, not past it
-    held = []
-    ws.avoid([(0.0, 0.0, 1.0, 0.0, 1.3, -1, 0.25, 0.2)], [(0.58, 0.0, 0.0, 0.0, -1, 0.25)],
-             progress=0.3, blocked_out=held)
-    assert held == [True]                                     # standing there: touching, as before
-
-
 def test_a_walker_with_no_way_on_stands_instead_of_pushing():
     import types
     sim = types.SimpleNamespace(BLOCKED_S=cp.CrowdSim.BLOCKED_S, DETOUR_S=cp.CrowdSim.DETOUR_S,

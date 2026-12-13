@@ -2011,18 +2011,16 @@ direction at once, both diagonals included.
   along its kerb) keep 1 m off SUMO's lanes and CARLA's map.xodr carriageway (0.4 m where a building stands closer):
   walkers who have crossed walk on the pavement by points every metre, not along the road's edge round a corner's
   waiting crowd; a side street between a corner's kerb ends is crossed straight (`scramble.CrossingModel._paved`).
-  A walker touching a standing or oncoming body right in front (within 0.1 m beyond the bodies,
-  `walkerspace.TOUCH_M`, under the follow rule's 0.15 m) stops pushing on; one going its way ahead is followed.
   Measured kinematically (a four-way junction with 16 m roads, 360 walkers, two walk phases, seeds 2 and 7; walker
   centres sampled every 0.24 s; before = main of 2026-12-12, peds77 = its shared avoidance):
 
   | | main | peds77 | now |
   |---|---|---|---|
-  | crossing speed (leg / time), median m/s | 0.61-0.63 | 0.73-0.76 | 0.85-0.86 |
-  | progress along the leg, mean m/s | 0.54-0.56 | 0.66-0.69 | 0.74-0.76 |
-  | walkers on the road when the cars get green | 93-109 | 28-34 | 3-17 |
-  | pairs of walkers closer than 0.3 m (centres) | 21-25 | 60-62 | 65-69 (six seeds: 42-180, median 66) |
-  | share of pairs within 1.5 m closer than 0.5 m | 0.0040-0.0045 | 0.0104-0.0105 | 0.0095-0.0117 |
+  | crossing speed (leg / time), median m/s | 0.61-0.63 | 0.73-0.76 | 0.82-0.88 |
+  | progress along the leg, mean m/s | 0.54-0.56 | 0.66-0.69 | 0.71-0.76 |
+  | walkers on the road when the cars get green | 93-109 | 28-34 | 8-14 |
+  | pairs of walkers closer than 0.3 m (centres) | 21-25 | 60-62 | 119-141 (six seeds: 63-141, median 103) |
+  | share of pairs within 1.5 m closer than 0.5 m | 0.0040-0.0045 | 0.0104-0.0105 | 0.0140-0.0143 |
 
   Still slower than Weidmann's relation at the same density (about 1.1 m/s at 0.5 per m2): the avoidance's
   sideways moves cost a fifth of the pace.
