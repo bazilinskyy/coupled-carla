@@ -193,3 +193,27 @@ def test_a_blocked_walker_feels_its_way_round(monkeypatch):
     st2 = {"vel": (1.2, 0.0), "cmd": 1.3}
     assert feel(st2, 0.0) == (1.0, 0.0) and feel(st2, 5.0) == (1.0, 0.0)    # walking freely: untouched
 
+
+def test_no_pushing_into_someone_standing_even_in_a_dense_crowd():
+    # twin_shibuya 2026-12-12: crossers walking to their waiting spots kept the dense crowd's progress share and
+    # pushed into the walkers standing there (overlapping for 15 s); against a body right in front only round it
+    held = []
+    (d, sp), = ws.avoid([(0.0, 0.0, 1.0, 0.0, 1.3, -1, 0.25, 0.2)], [(0.55, 0.0, 0.0, 0.0, -1, 0.25)],
+                         progress=0.3, blocked_out=held)
+    assert held == [True] and d[0] * sp <= 1e-9            # no step forward into it
+    held = []
+    (d, sp), = ws.avoid([(0.0, 0.0, 1.0, 0.0, 1.3, -1, 0.25, 0.2)], [(0.55, 0.9, 0.0, 0.0, -1, 0.25)],
+                         progress=0.3, blocked_out=held)
+    assert held == [False] and d[0] * sp > 0.3              # beside, not in front: walks on
+
+
+def test_a_walker_with_no_way_on_stands_instead_of_pushing():
+    import types
+    sim = types.SimpleNamespace(BLOCKED_S=cp.CrowdSim.BLOCKED_S, DETOUR_S=cp.CrowdSim.DETOUR_S,
+                                DETOUR_DEG=cp.CrowdSim.DETOUR_DEG, keep_left=False, detours=0)
+    st = {"vel": (0.0, 0.0), "cmd": 1.3}
+    t = 0.0
+    while t < 60.0 and not st.get("hopeless"):
+        cp.CrowdSim._feel(sim, st, 1.0, 0.0, 1.3, t)
+        t += 0.1
+    assert st.get("hopeless") and sim.detours == len(cp.CrowdSim.DETOUR_DEG) and t < 15.0

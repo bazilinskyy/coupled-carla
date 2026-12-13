@@ -109,7 +109,7 @@ def radius_of(type_id):
     return RADIUS["child" if type_id in CHILDREN else "adult"]
 
 
-def avoid(reqs, others, keep_left=False, progress=0.0, horizon_s=HORIZON_S):
+def avoid(reqs, others, keep_left=False, progress=0.0, horizon_s=HORIZON_S, blocked_out=None):
     """One avoidance step for many walkers at once (numpy). reqs [(x, y, ex, ey, v0, group, radius, personal)]: a
     walker's position, the unit direction it wants to walk, its speed, its group id (-1: alone), its body radius and
     the personal space it keeps beyond the bodies (None: PERSONAL_M); others [(x, y, vx, vy, group, radius)]: every
@@ -120,7 +120,10 @@ def avoid(reqs, others, keep_left=False, progress=0.0, horizon_s=HORIZON_S):
     the further off the contact; Karamouzas et al. 2014), the keep side when someone comes the other way (right;
     left when keep_left), and walking at the pace of a slower walker straight ahead too close to pass. Group members
     keep MEMBER_M beyond their bodies from each other and do not anticipate each other. progress: share of v0 kept
-    towards the goal whatever the others do (0: a walker may stop; the scramble's dense crowds keep a little)."""
+    towards the goal whatever the others do (0: a walker may stop; the scramble's dense crowds keep a little), except
+    against a standing or oncoming body right in front (touching it: no pushing into it, only round it; 2026-12-12
+    twin_shibuya: crossers walking to their waiting spots pushed into the walkers standing there and stood inside
+    them for 15 s). blocked_out: a list, filled with whether each walker is so blocked."""
     import numpy as np
     if not reqs:
         return []
@@ -134,6 +137,7 @@ def avoid(reqs, others, keep_left=False, progress=0.0, horizon_s=HORIZON_S):
     U = E * v0[:, None]
     F = U.copy()
     slow = v0.copy()
+    blocked = np.zeros(len(P), bool)
     O = np.array(others, float).reshape(-1, 6)
     if len(O):
         dx = P[:, 0:1] - O[None, :, 0]
@@ -194,11 +198,18 @@ def avoid(reqs, others, keep_left=False, progress=0.0, horizon_s=HORIZON_S):
                 # (a hard pace match chained through a dense counter-flow: a scramble's crowd crept at 0.65 m/s)
                 gap_f = d[front] * cosf[front] - Rb[front] - FOLLOW_GAP_M
                 np.minimum.at(slow, k[front], np.maximum(0.0, along_o[front] + gap_f / FOLLOW_HEADWAY_S))
+            # touching a standing (or oncoming) body right in front: no pushing on into it
+            touch = (~member) & (cosf > 0.6) & (side_off < Rb) & (d * cosf < Rb + 0.25) & (along_o < 0.3)
+            blocked[k[touch]] = True
     fwd = F[:, 0] * E[:, 0] + F[:, 1] * E[:, 1]
     if progress > 0:
-        F += E * np.maximum(0.0, progress * v0 - fwd)[:, None]
+        F += E * np.maximum(0.0, np.where(blocked, 0.0, progress) * v0 - fwd)[:, None]
     else:                        # no walking backwards from a crowd: sideways or a stop instead
         F -= E * np.minimum(0.0, fwd)[:, None]
+    fwd = F[:, 0] * E[:, 0] + F[:, 1] * E[:, 1]
+    F -= E * np.where(blocked, np.maximum(0.0, fwd), 0.0)[:, None]
+    if blocked_out is not None:
+        blocked_out[:] = [bool(b_) for b_ in blocked]
     nF = np.hypot(F[:, 0], F[:, 1])
     okF = (nF > 1e-6) & ~still
     dirs = np.where(okF[:, None], F / np.where(okF, nF, 1.0)[:, None], E)
