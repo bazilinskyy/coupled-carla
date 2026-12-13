@@ -12,6 +12,7 @@
 # ==================================================================================================
 
 import logging
+import math
 import time
 
 import carla  # pylint: disable=import-error
@@ -55,9 +56,11 @@ class CarlaSimulation(object):
         self._glide = {}         # coupled-carla: vehicles sliding back onto their pose: {id: (x, y, z, yaw) shown}
         self._still = {}         # coupled-carla: animated vehicles standing since frame (placed after STILL_TICKS)
         self._snapped_still = set()      # coupled-carla: ... and placed so
+        self._shown = {}                 # coupled-carla: vehicle -> last frame it was placed on its pose (physics off)
         self.check_level = False   # coupled-carla: SUMO's heights match CARLA's roads: keep cars on their level (levels.py)
         self.level_teleports = 0   # coupled-carla: put back for being off their level or tipped (levels.py)
         self._road_z = {}          # coupled-carla: vehicle -> (frame, CARLA road height under its SUMO pose)
+        self._placed = {}          # coupled-carla: vehicle -> (x, y, z) it was last placed at (place_vehicle)
 
         # Set traffic lights.
         self._tls = {}  # {landmark_id: traffic_ligth_actor}
@@ -195,6 +198,9 @@ class CarlaSimulation(object):
         # coupled-carla: queued and sent as one batch in tick(); one RPC per vehicle per tick was the
         # bottleneck (real-time factor fell to 0.2 with ~100 SUMO vehicles at 50 Hz).
         self._pending.append(carla.command.ApplyTransform(vehicle_id, transform))
+        if not hasattr(self, '_shown'):
+            self._shown = {}
+        self._shown[vehicle_id] = getattr(self, 'tick_frame', 0) or 0     # on its pose now (follow_vehicle's lift)
         if lights is not None and self._lights.get(vehicle_id) != lights:
             self._lights[vehicle_id] = lights
             self._pending.append(carla.command.SetVehicleLightState(vehicle_id, carla.VehicleLightState(lights)))
@@ -205,7 +211,7 @@ class CarlaSimulation(object):
         height: levels are >= 5 m apart, netconvert's heights are off by up to ~3 m at junctions), refreshed every
         levels.CHECK_TICKS ticks per vehicle; None without the height check or off every lane."""
         from coupledcarla import levels  # pylint: disable=import-outside-toplevel
-        if not self.check_level:
+        if not getattr(self, 'check_level', False):
             return None
         got = self._road_z.get(vehicle_id)
         if got is not None and frame - got[0] < levels.CHECK_TICKS:
@@ -218,8 +224,29 @@ class CarlaSimulation(object):
         except RuntimeError:
             wp = None
         z = levels.road_height(wp, loc)
+        if z is not None:
+            z += self.lane_lift(loc)
         self._road_z[vehicle_id] = (frame, z)
         return z
+
+    def lane_lift(self, loc):
+        """coupled-carla (cycle77): the <height> of the OpenDRIVE lane under loc when it is not a driving lane (a
+        sidewalk the cycle track runs over: 0.15 m on the twins; levels.lane_heights), else 0."""
+        from coupledcarla import levels  # pylint: disable=import-outside-toplevel
+        if getattr(self, '_lane_heights', None) is None:
+            try:
+                self._lane_heights = levels.lane_heights(self._cmap.to_opendrive())
+            except Exception:  # pylint: disable=broad-except
+                self._lane_heights = {}
+        if not self._lane_heights:
+            return 0.0
+        try:
+            wp = self._cmap.get_waypoint(loc, project_to_road=False, lane_type=carla.LaneType.Any)
+        except RuntimeError:
+            return 0.0
+        if wp is None or wp.lane_type == carla.LaneType.Driving:
+            return 0.0
+        return self._lane_heights.get((wp.road_id, wp.section_id, wp.lane_id), 0.0)
 
     def follow_vehicle(self, vehicle_id, transform, speed, yaw_rate, length, lights=None):
         """
@@ -253,13 +280,32 @@ class CarlaSimulation(object):
         else:
             self._still.pop(vehicle_id, None)
         resumed = vehicle_id not in self._physics and vehicle_id in self._snapped_still
+        # a vehicle placed on its pose up to now (it drove into the animate radius, in plain view of a chase camera
+        # 60 m ahead) is on the road already: lifted 0.15 m and dropped, it bounced on its suspension (2026-12-12,
+        # eindhoven_rush_hour: five buses at the station's stops jumped 0.15 m one after another as the car passed)
+        shown = frame - getattr(self, '_shown', {}).get(vehicle_id, -10 ** 9) <= animate.SHOWN_TICKS
         snap = self.snapshot.find(vehicle_id) if self.snapshot is not None else None
         if vehicle_id not in self._physics or snap is None:
             self._physics.add(vehicle_id)
             self._pending.append(cmd.SetSimulatePhysics(vehicle_id, True))
-            # pulling away after standing placed (on the road already): no drop from the usual lift
-            self._pending.append(cmd.ApplyTransform(vehicle_id, _lifted(transform, 0.02 if resumed else 0.15)))
+            # pulling away after standing placed, or placed on its pose until now (on the road already): no drop
+            # from the usual lift, which is for a vehicle CARLA has not shown on its pose yet. It starts from the
+            # pose CARLA shows (a glide or a height still on its way to the target): from the target it moved
+            # 0.11 m and rose 0.10 m in one tick (a bus at 15 km/h, eindhoven_rush_hour 2026-12-12); follow pulls
+            # it onto the target with physics
+            start = transform
+            if (resumed or shown) and snap is not None:
+                t0 = snap.get_transform()
+                off = math.hypot(t0.location.x - transform.location.x, t0.location.y - transform.location.y)
+                if off < animate.HANDOVER_SHOWN_M and \
+                        abs(t0.location.z - transform.location.z) <= animate.GLIDE_DZ_FAR_M:
+                    start = carla.Transform(t0.location, carla.Rotation(transform.rotation.pitch, t0.rotation.yaw,
+                                                                          transform.rotation.roll))
+            self._pending.append(cmd.ApplyTransform(vehicle_id, _lifted(
+                start, animate.SETTLE_LIFT_M if (resumed or shown) else animate.FIRST_LIFT_M)))
             self._snapped_still.discard(vehicle_id)
+            self._glide.pop(vehicle_id, None)
+            self.__dict__.setdefault('_placed', {}).pop(vehicle_id, None)
             vx, vy = animate.velocity(speed, transform.rotation.yaw)
             self._pending.append(cmd.ApplyTargetVelocity(vehicle_id, carla.Vector3D(vx, vy, 0.0)))
         else:
@@ -301,6 +347,13 @@ class CarlaSimulation(object):
         whose shown pose is off its target (it followed with physics and fell behind) slides onto it at most
         animate.GLIDE_M per tick and animate.GLIDE_DEG of heading (_glide), instead of jumping."""
         from .. import animate  # pylint: disable=import-outside-toplevel
+        # on CARLA's road, as a followed vehicle is (follow_vehicle), not at netconvert's height: switching between
+        # the two showed as a 6 cm hop of a car standing at a light (eindhoven_rush_hour 2026-12-12); only when near
+        # SUMO's height (animate.PLACED_ROAD_DZ_M), else the lane found may be another road's, metres above or below
+        road_z = self.road_z(vehicle_id, transform, getattr(self, 'tick_frame', 0) or 0)
+        if road_z is not None and abs(road_z - transform.location.z) <= animate.PLACED_ROAD_DZ_M:
+            transform = carla.Transform(carla.Location(transform.location.x, transform.location.y, road_z),
+                                        transform.rotation)
         if vehicle_id in self._physics:
             self._physics.discard(vehicle_id)
             self._pending.append(carla.command.SetSimulatePhysics(vehicle_id, False))
@@ -308,6 +361,11 @@ class CarlaSimulation(object):
             if snap is not None:
                 t = snap.get_transform()
                 self._glide[vehicle_id] = (t.location.x, t.location.y, t.location.z, t.rotation.yaw)
+        elif vehicle_id not in self._glide:
+            loc = transform.location
+            z = animate.placed_z(self.__dict__.setdefault('_placed', {}).get(vehicle_id), (loc.x, loc.y, loc.z))
+            if z != loc.z:
+                transform = carla.Transform(carla.Location(loc.x, loc.y, z), transform.rotation)
         g = self._glide.get(vehicle_id)
         if g is not None:
             loc, rot = transform.location, transform.rotation
@@ -318,6 +376,8 @@ class CarlaSimulation(object):
                 self._glide[vehicle_id] = pose
                 transform = carla.Transform(carla.Location(pose[0], pose[1], pose[2]),
                                             carla.Rotation(rot.pitch, pose[3], rot.roll))
+        self.__dict__.setdefault('_placed', {})[vehicle_id] = (transform.location.x, transform.location.y,
+                                                             transform.location.z)
         return self.synchronize_vehicle(vehicle_id, transform, lights)
 
     def synchronize_traffic_light(self, landmark_id, state):
@@ -375,6 +435,8 @@ class CarlaSimulation(object):
             self._unstable.pop(gone, None)
             self._still.pop(gone, None)
             self._snapped_still.discard(gone)
+            getattr(self, '_shown', {}).pop(gone, None)
+            self.__dict__.setdefault('_placed', {}).pop(gone, None)
         current_actors = {i for i in ids if self._kinds.get(i)}
         self.spawned_actors = current_actors.difference(self._active_actors)
         self.destroyed_actors = self._active_actors.difference(current_actors)

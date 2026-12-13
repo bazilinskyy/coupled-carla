@@ -178,7 +178,7 @@ def _plans(n_units, size=1, child=False):
 @pytest.mark.parametrize("place", ["tokyo_shibuya", "eindhoven", "new_york_manhattan", "salamanca"])
 def test_sampling_meets_the_target(place):
     st = wl.street(place)
-    lk = wl.Looks(_synthetic(), st, seed=3)
+    lk = wl.Looks(_synthetic(), st, {"outfit_share_max": None}, seed=3)    # one outfit per group and presentation
     lk.dress(_plans(6000))
     real, n = lk.realised()
     assert n == 6000
@@ -198,7 +198,7 @@ def test_groups_share_a_plausible_mix():
 
 
 def test_children_without_a_child_walker_of_their_group_walk_as_adults():
-    lk = wl.Looks(_synthetic(), wl.street("country:CHN"), {"family_same_group": 1.0}, seed=1)
+    lk = wl.Looks(_synthetic(), wl.street("country:CHN"), {"family_same_group": 1.0, "outfit_share_max": None}, seed=1)
     walkers = lk.dress(_plans(300, size=2, child=True))
     kids = [w for w in walkers if "follow" in w]
     east = [w for w in kids if w["look"] == "east_asian"]
@@ -238,15 +238,26 @@ def test_also_reads_as_fills_a_group_without_walkers():
 
 
 def test_stock_1_0_catalogue_tokyo_coverage():
-    """CARLA 1.0's stock walkers: Tokyo's crowd is 2 East Asian faces in 5 outfits and no East Asian child (README:
-    coverage gaps)."""
+    """CARLA 1.0's stock walkers: Tokyo's crowd is 2 East Asian faces in 5 blueprints, 3 outfits (0036-0038 are one
+    checked shirt with braces), and no East Asian child (README: coverage gaps). Without the outfit cap the crowd is
+    90 % East Asian and 45 % that one man; with it no outfit is over 25 % and the walkers that pass for East Asian
+    (0034/0035, CARLA's AsiaM01) keep the crowd mostly East Asian."""
     entries, _, _ = wl.entries_for(wl.library_walkers(_lib("1.0")))
     east = {e["id"] for e in entries if e["group"] == "east_asian"}
     assert len(east) == 5 and not [e for e in entries if e["group"] == "east_asian" and e["child"]]
-    lk = wl.Looks(entries, wl.street("tokyo_shibuya"), seed=1)
+    assert len({wl.outfit(e) for e in entries if e["group"] == "east_asian"}) == 3
+    lk = wl.Looks(entries, wl.street("tokyo_shibuya"), {"outfit_share_max": None}, seed=1)
     lk.dress(_plans(1000))
     real, _ = lk.realised()
-    assert real["east_asian"] > 0.9
+    assert real["east_asian"] > 0.85
+    fits = Counter(lk.outfit_of(b) for b in lk.picked)
+    assert fits["checked_shirt_braces"] / 1000 > 0.35
+    lk = wl.Looks(entries, wl.street("tokyo_shibuya"), seed=1)
+    lk.dress(_plans(1000))
+    fits = Counter(lk.outfit_of(b) for b in lk.picked)
+    assert max(fits.values()) / 1000 <= wl.OUTFIT_SHARE_CEILING + 0.01
+    looks_east = sum(1 for b in lk.picked if "east_asian" in (lk.by_id[b]["group"],) + lk.by_id[b]["also"])
+    assert looks_east / 1000 > 0.75
 
 
 # --- the trial's looks -------------------------------------------------------------------------------------------
@@ -259,8 +270,8 @@ def test_choose_blueprint_uniform_without_setup_and_local_with_it():
     wl.setup({"map": {"bbox": [35.655, 139.695, 35.664, 139.706]}, "city": {"country": "Japan"}}, None,
              log=lambda m: None)
     lk = wl.for_library(lib)
-    groups = Counter(lk.group_of(wl.choose_blueprint(lib, rng).id) for _ in range(400))
-    assert groups["east_asian"] > 340
+    got = [lk.by_id[wl.choose_blueprint(lib, rng).id] for _ in range(400)]
+    assert sum(1 for e in got if e["group"] == "east_asian" or "east_asian" in e["also"]) > 300
     k1, k2 = wl.choose_blueprint(lib, None, key="ped_1").id, wl.choose_blueprint(lib, None, key="ped_1").id
     assert k1 == k2
 
@@ -367,7 +378,11 @@ def test_choose_avoids_the_neighbours_blueprints():
     for _ in range(50):
         a = lk.choose("east_asian", rng=rng)
         b = lk.choose("east_asian", rng=rng, avoid={a, lk.mesh_of(a)})
-        assert b != a and lk.mesh_of(b) != lk.mesh_of(a)
+        assert b != a and lk.outfit_of(b) != lk.outfit_of(a)
+        # another face too where the presentation has one (CARLA 1.0 has one East Asian woman: the presentation
+        # is kept, in her other outfit, rather than a man drawn for her; 2026-12-13)
+        if lk.by_id[a]["presentation"] == "male":
+            assert lk.mesh_of(b) != lk.mesh_of(a) or lk.by_id[b]["presentation"] == "female"
 
 
 def test_avoiding_neighbours_does_not_hand_the_crowd_to_also_walkers():
@@ -386,7 +401,8 @@ def test_avoiding_neighbours_does_not_hand_the_crowd_to_also_walkers():
         recent.append(b)
         picks.append(b)
     groups = Counter(lk.group_of(b) for b in picks)
-    assert groups["east_asian"] == 600
+    # the group's own walkers (and with the outfit cap others of their presentation), never the hi-vis vest
+    assert groups["east_asian"] > 0.6 * 600 and picks.count("walker.pedestrian.0101") < 0.05 * 600
 
 
 # --- one view dressed as a whole (round 76, crowd76) -------------------------------------------------------------
@@ -418,7 +434,9 @@ def test_season_by_month_and_hemisphere():
 
 
 def _old_view(lk, n, rng):
-    return [lk.pick(rng=rng) for _ in range(n)]
+    """Round 73: each walker drawn on its own (no outfit cap either)."""
+    old = wl.Looks(lk.entries, lk.street, {"outfit_share_max": None})
+    return [old.pick(rng=rng) for _ in range(n)]
 
 
 def _repeats(ids):
@@ -446,12 +464,15 @@ def test_a_view_bigger_than_the_pool_repeats_far_from_the_copies():
           "visitor_share": 0.0}
     st["residents"] = st["mix"]
     lk = wl.Looks(ents, st, seed=1)
+    fit = {e["id"]: wl.outfit(e) for e in ents}
+    k = len(set(fit.values()))              # 0039/0040 are one knitted dress
     view = wl.InView()
-    xy = [(i * 40.0, 0.0) for i in range(len(ents))] + [(0.5, 0.0)]
+    xy = [(i * 40.0, 0.0) for i in range(k)] + [(0.5, 0.0)]
     ids = [b for u in lk.dress_view([[p] for p in xy], random.Random(3), view=view) for b in u]
-    assert _repeats(ids[:len(ents)]) == 0 and _repeats(ids) == 1
-    # the 10th walker stands next to the first one: its outfit is not the first one's
-    assert ids[-1] != ids[0]
+    outfits = [fit[b] for b in ids]
+    assert _repeats(outfits[:k]) == 0 and _repeats(outfits) == 1
+    # the last walker stands next to the first one: its outfit is not the first one's
+    assert outfits[-1] != outfits[0]
 
 
 def test_a_close_clone_gives_way_to_another_groups_walker_within_the_cap():
@@ -465,7 +486,8 @@ def test_a_close_clone_gives_way_to_another_groups_walker_within_the_cap():
         ids = [b for u in lk.dress_view([[(i * 1.0, 0.0)] for i in range(14)], random.Random(k), view=view) for b in u]
         c = Counter(ids)
         close += sum(n - 1 for n in c.values() if n > 1)
-        assert view.stand_ins <= wl.STAND_IN_MAX * 14 + 1e-9
+        # close clones within STAND_IN_MAX, and outfits past their cap (8 white outfits for ~10 white walkers)
+        assert view.stand_ins <= 0.5 * 14
         groups.update(lk.group_of(b) for b in ids)
     white = groups["white"] / sum(groups.values())
     assert 0.5 < white < 0.75                 # the place's mix still shows (target 70 %)
@@ -520,7 +542,9 @@ def test_view_weights_keep_to_unshown_outfits():
     view = wl.InView()
     view.add(ents[0])
     ws = wl.view_weights([(e, 1.0) for e in ents], view)
-    assert ents[0]["id"] not in {e["id"] for e, _ in ws} and len(ws) == len(ents) - 1
+    twins = [e for e in ents if wl.outfit(e) == wl.outfit(ents[0])]      # 0039 and 0040: one knitted dress
+    assert len(twins) == 2
+    assert not {e["id"] for e in twins} & {e["id"] for e, _ in ws} and len(ws) == len(ents) - len(twins)
     same_body = [w for e, w in ws if e["mesh"] == ents[0]["mesh"]]
     other = [w for e, w in ws if e["mesh"] != ents[0]["mesh"] and e["colour"] != ents[0]["colour"]
              and e["presentation"] != ents[0]["presentation"]]

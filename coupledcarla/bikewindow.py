@@ -12,6 +12,9 @@ cyclist in the chase camera's 20 s. The window, like the crowd's (crowdwindow.py
   times the motor vehicles there, it adds SUMO bikes on its far part (`spawn_min_m` .. `ahead_m` ahead, never
   nearer than `spawn_min_m` to a participant or camera), on cycle tracks first (lanes for bikes only, `track_weight`
   times as likely), each with a route to a bike edge 300-1500 m away;
+- sends `oncoming_share` of those far bikes the other way: on a lane running against the route (on the driver's own
+  street when it has one: a contraflow lane), routed back along it to a bike lane `back_m` behind the driver, so they ride towards the camera and past it (the Delft canal take,
+  2026-12-12: 12 bikes in the window, every one on a random trip, and none came down the canal street in 20 s);
 - takes its own bikes off again once they are `drop_m` from every participant (out of sight), and keeps at most
   `max_bikes` of them.
 
@@ -38,6 +41,8 @@ DEFAULTS = {
                              # crowd's walkers per km x CROWD's bicycles per person x the place type's bikes)
     "near_m": 20.0,          # with a camera-aware hidden() (the living city's): new bikes from this far, wherever no
                              # participant or film camera sees them (frustum to 110 m)
+    "oncoming_share": 0.5,   # share of the far bikes that ride against the route, back past the driver
+    "back_m": 150.0,         # ... to a bike lane this far behind the driver (past the camera before they end)
     "field_m": 120.0,        # the near field: behind_m behind .. field_m ahead; it is filled to per_km first, with
                              # bikes on lanes running along the route, out of sight (beside or behind the camera),
                              # routed on along it, so they ride past the camera into its picture
@@ -120,6 +125,45 @@ def route_heading(anchor, x, y):
     return math.degrees(math.atan2(pts[j][1] - pts[i][1], pts[j][0] - pts[i][0])) if j != i else anchor.get("yaw", 0.0)
 
 
+def against_route(lane, anchor, tol=40.0):
+    """Whether a bike lane (bike_lanes' tuple) runs against the anchor's route where it lies (within tol deg of the
+    opposite direction): a bike on it rides towards the driver."""
+    if len(lane) < 8:          # a lane without its heading: not known to run against it
+        return False
+    d = abs((lane[7] - route_heading(anchor, lane[4], lane[5]) + 180.0) % 360.0 - 180.0)
+    return d >= 180.0 - tol
+
+
+def on_own_street(lanes, anchor, street_m=12.0):
+    """Of the lanes (bike_lanes' tuples), those whose middle lies within street_m of the anchor's route (the driver's
+    own street: a contraflow bike lane on it, not the street across a canal 20 m away), or all of them when none
+    does."""
+    ri = anchor.get("ri")
+    if ri is None or ri.length <= 0:
+        return list(lanes)
+    own = [l for l in lanes if ri.project(l[4], l[5], street_m) is not None]
+    return own or list(lanes)
+
+
+def point_behind(anchor, back_m):
+    """CARLA (x, y) on the anchor's route back_m behind it (before the route's start: on along its first leg), or
+    None without a route."""
+    ri = anchor.get("ri")
+    if ri is None or ri.length <= 0 or len(ri.pts) < 2:
+        return None
+    s = anchor.get("s", 0.0) - back_m
+    pts = ri.pts
+    if s <= pts[0][2]:
+        (x0, y0, s0), (x1, y1, s1) = pts[0], pts[1]
+        k = (s - s0) / max(s1 - s0, 1e-9)
+        return x0 + (x1 - x0) * k, y0 + (y1 - y0) * k
+    for (x0, y0, s0), (x1, y1, s1) in zip(pts, pts[1:]):
+        if s0 <= s <= s1:
+            k = (s - s0) / max(s1 - s0, 1e-9)
+            return x0 + (x1 - x0) * k, y0 + (y1 - y0) * k
+    return pts[-1][0], pts[-1][1]
+
+
 def in_zone(x, y, anchor, cfg, spawn=False, near=None):
     """Whether CARLA (x, y) lies in an anchor's window ({"x", "y", "yaw", "ri", "s"}); spawn: in its far part (from
     near, default spawn_min_m)."""
@@ -184,6 +228,7 @@ class BikeWindow:
         self.pending = {}       # own bikes added, not shown in CARLA yet: {SUMO id: t added}
         self.near_pending = set()       # ... of them added in the near field
         self.added_near = 0
+        self.added_oncoming = 0         # far bikes sent against the route, back past the driver
         self._t = 0.0
         self.added = self.dropped = self.failed = 0
         self.seen = []          # (t, bikes, motors, target) per check
@@ -330,19 +375,38 @@ class BikeWindow:
         near = [l for l in self.lanes if math.hypot(l[4] - x, l[5] - y) <= 60.0]
         return self.rng.choice(near)[1] if near else None
 
+    def _behind_destination(self, anchor):
+        """A bike lane near the route back_m behind the anchor, running against the route if there is one (an
+        oncoming bike's destination: it ends its trip out of the camera's sight), else None."""
+        xy = point_behind(anchor, float(self.cfg.get("back_m", 150.0)))
+        if xy is None:
+            return None
+        near = [l for l in self.lanes if math.hypot(l[4] - xy[0], l[5] - xy[1]) <= 60.0]
+        opp = [l for l in near if against_route(l, anchor)]
+        return self.rng.choice(on_own_street(opp or near, anchor))[1] if near else None
+
     def _add(self, anchor, viewers, tries=6, near=False):
         cand = self._field_candidates(anchor) if near else \
             candidates(self.lanes, anchor, self.cfg, viewers, self.hidden)
         if not cand:
             self.failed += 1
             return False
+        back = None
+        if not near and anchor.get("ri") is not None and \
+                self.rng.random() < float(self.cfg.get("oncoming_share", 0.0)):
+            opp = [i for i in cand if against_route(self.lanes[i], anchor)]
+            own = {id(l) for l in on_own_street([self.lanes[i] for i in opp], anchor)}
+            opp = [i for i in opp if id(self.lanes[i]) in own]
+            back = self._behind_destination(anchor) if opp else None
+            if back is not None:
+                cand = opp
         w = [self.cfg["track_weight"] if self.lanes[i][6] else 1.0 for i in cand]
         tr = self._tr()
         for _ in range(tries):
             ln = self.lanes[self.rng.choices(cand, w)[0]]
             bp = self.rng.choices([b for b, _ in self.bike_types], [float(v) for _, v in self.bike_types])[0]
             try:
-                first = self._ahead_destination(anchor) if near else None
+                first = self._ahead_destination(anchor) if near else back
                 route = self._route(tr, ln, bp, first=first)
                 if not route:
                     continue        # no way on from here: a bike on its lane alone vanished at the lane's end
@@ -357,6 +421,8 @@ class BikeWindow:
                 if near:
                     self.near_pending.add(vid)
                     self.added_near += 1
+                if back is not None:
+                    self.added_oncoming += 1
                 self.added += 1
                 return True
             except Exception:  # noqa: BLE001 - SUMO would not take it there: another lane
@@ -396,7 +462,8 @@ class BikeWindow:
     def summary(self):
         s = self.seen
         n = len(s) or 1
-        return {"broken": self.broken, "added": self.added, "added_near": self.added_near, "dropped": self.dropped, "failed": self.failed, "checks": len(s),
+        return {"broken": self.broken, "added": self.added, "added_near": self.added_near,
+                "added_oncoming": self.added_oncoming, "dropped": self.dropped, "failed": self.failed, "checks": len(s),
                 "bikes_mean": round(sum(x[1] for x in s) / n, 2), "motors_mean": round(sum(x[2] for x in s) / n, 2),
                 "target_mean": round(sum(x[3] for x in s) / n, 2), "ratio": self.cfg["ratio"]}
 

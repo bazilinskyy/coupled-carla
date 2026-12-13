@@ -418,6 +418,36 @@ def test_a_standing_followed_vehicle_is_placed_so_no_crowd_shoves_it(mods, monke
     assert placed == [6] and not lifts and 6 not in sim._physics
 
 
+def test_a_vehicle_placed_on_its_pose_gets_physics_without_a_drop(mods, monkeypatch):
+    # 2026-12-12, eindhoven_rush_hour: buses placed at the station's stops got physics as the filmed car came within
+    # the animate radius, were set 0.15 m up and dropped onto their suspension, in view, one after another
+    cs, c = mods.cs, mods.carla
+    cmd = c.command
+    monkeypatch.setattr(cmd, "SetSimulatePhysics", lambda i, on: ("physics", i, on), raising=False)
+    monkeypatch.setattr(cmd, "ApplyTargetVelocity", lambda i, v: ("velocity", i), raising=False)
+    lifts = []
+    monkeypatch.setattr(cs, "_lifted", lambda tf, dz=0.15: lifts.append(dz) or tf)
+    sim = object.__new__(cs.CarlaSimulation)
+    sim._pending, sim._physics, sim._teleports, sim._unstable, sim._glide = [], set(), {}, {}, {}
+    sim._still, sim._snapped_still, sim._lights, sim.snapshot, sim._shown = {}, set(), {}, None, {}
+    sim.road_z = lambda *a: None
+    tf = c.Transform(c.Location(1.0, 2.0, 0.0), c.Rotation(yaw=10.0))
+    for f in range(5):                                       # out of the animate radius: placed on its pose
+        sim.tick_frame = f
+        sim.place_vehicle(7, tf)
+    sim.tick_frame = 5
+    sim.follow_vehicle(7, tf, 4.0, 0.0, 12.0)                # comes within reach, moving: physics on, on the road
+    from coupledcarla.bridge import animate
+    assert 7 in sim._physics and lifts == [animate.SETTLE_LIFT_M]
+    sim.tick_frame = 6
+    sim.follow_vehicle(8, tf, 4.0, 0.0, 12.0)                # never shown on its pose (just spawned): the usual lift
+    assert lifts[-1] == animate.FIRST_LIFT_M
+    sim._physics.discard(7)                                  # placed long ago, not since: the usual lift too
+    sim.tick_frame = 6 + animate.SHOWN_TICKS + 1
+    sim.follow_vehicle(7, tf, 4.0, 0.0, 12.0)
+    assert lifts[-1] == animate.FIRST_LIFT_M
+
+
 def test_a_vehicle_removed_with_traci_counts_as_arrived(mods, monkeypatch):
     # 2026-12-05, twin_shibuya: traci.vehicle.remove never shows in SUMO's arrived list; the truck and the bus the SUMO
     # driver cleared off its insertion spot kept their CARLA actors, standing on the taxi for the whole trial
@@ -500,3 +530,53 @@ def test_a_route_ending_in_sight_is_driven_on_out_of_sight(mods, monkeypatch):
     for _ in range(sync.ARRIVE_EVERY):
         sync._extend_arrivals_in_sight()
     assert set_routes == {"car2": ["C", "E", "F"]}
+
+
+def test_a_placed_vehicle_changes_height_gradually():
+    # 2026-12-12, eindhoven_rush_hour: SUMO's net heights step at junctions (0.47 m onto :351_2_0) and a car switching
+    # to CARLA's road height hopped 6 cm while standing at a light, in view
+    from coupledcarla.bridge import animate
+    assert animate.placed_z(None, (0.0, 0.0, 5.0)) == 5.0
+    assert animate.placed_z((0.0, 0.0, 4.50), (0.0, 0.0, 4.56)) == pytest.approx(4.51)          # standing: 1 cm a tick
+    assert animate.placed_z((0.0, 0.0, 5.38), (0.1, 0.0, 5.85)) == 5.85                         # another level: at once
+    assert animate.placed_z((0.0, 0.0, 5.0), (0.3, 0.0, 5.2)) == pytest.approx(5.0 + 0.01 + 0.15 * 0.3)
+    assert animate.placed_z((0.0, 0.0, 5.0), (0.3, 0.0, 5.03)) == pytest.approx(5.03)            # a slope: kept
+
+
+def test_physics_starts_from_the_pose_shown(mods, monkeypatch):
+    # 2026-12-12, eindhoven_rush_hour: a bus placed on its pose got physics at the target pose, 0.11 m on and 0.10 m
+    # up from where it was shown, and dropped back in view
+    cs, c = mods.cs, mods.carla
+    cmd = c.command
+    monkeypatch.setattr(cmd, "SetSimulatePhysics", lambda i, on: ("physics", i, on), raising=False)
+    monkeypatch.setattr(cmd, "ApplyTargetVelocity", lambda i, v: ("velocity", i), raising=False)
+    starts = []
+    monkeypatch.setattr(cs, "_lifted", lambda tf, dz=0.15: starts.append((tf.location.x, tf.location.z, dz)) or tf)
+
+    class _Snap:
+        def find(self, i):
+            return self
+
+        def get_transform(self):
+            return c.Transform(c.Location(0.9, 0.0, 4.70), c.Rotation(yaw=0.0))
+    sim = object.__new__(cs.CarlaSimulation)
+    sim._pending, sim._physics, sim._teleports, sim._unstable, sim._glide = [], set(), {}, {}, {}
+    sim._still, sim._snapped_still, sim._lights, sim.snapshot = {}, set(), {}, _Snap()
+    sim.road_z = lambda *a: None
+    sim._shown, sim.tick_frame = {7: 10}, 11
+    sim.follow_vehicle(7, c.Transform(c.Location(1.0, 0.0, 4.80), c.Rotation(yaw=0.0)), 4.0, 0.0, 10.0)
+    assert starts == [(pytest.approx(0.9), pytest.approx(4.70), 0.02)]
+
+
+def test_a_placed_vehicle_takes_carla_s_road_height_only_near_sumo_s(mods):
+    # 2026-12-13, eindhoven_rush_hour: bikes placed on a cycle path between two roads 3.2 m apart in height took one
+    # road's height, then the other's, every 3 s; a road 5 cm off SUMO's height is still taken (the 6 cm hop)
+    cs, c = mods.cs, mods.carla
+    sent = []
+    sim = object.__new__(cs.CarlaSimulation)
+    sim._pending, sim._physics, sim._glide, sim._lights, sim.snapshot = [], set(), {}, {}, None
+    sim.synchronize_vehicle = lambda i, tf, lights=None: sent.append(tf.location.z) or True
+    for road in (5.70, 2.55):
+        sim.road_z = lambda *a, z=road: z
+        sim.place_vehicle(1, c.Transform(c.Location(0.0, 0.0, 2.50), c.Rotation(yaw=0.0)))
+    assert sent == [pytest.approx(2.50), pytest.approx(2.51)]       # 5.7 m left; 2.55 reached at 1 cm a tick

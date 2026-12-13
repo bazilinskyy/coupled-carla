@@ -353,6 +353,31 @@ def test_drivable_lane_skips_a_dead_end():
     net.getNeighboringLanes = lambda x, y, r: [(near, 1.0)]
     assert sd.drivable_lane(net, 5.0, 1.0, random.Random(1)) is None
 
+def test_a_bike_participant_rides_as_a_sumo_cyclist():
+    """A participant on a bicycle blueprint gets SUMO's bicycle class: its start lane, via lanes and routes are the
+    ones bikes may use (the contraflow bike lane of a one-way canal street, not the car lane), a car keeps passenger."""
+    from coupledcarla import drivers as dv
+    for bp in ("vehicle.gazelle.omafiets", "vehicle.bh.crossbike", "vehicle.diamondback.century"):
+        assert dv.vehicle_class(bp) == "bicycle"
+    for bp in ("vehicle.tesla.model3", "vehicle.yamaha.yzf", "vehicle.vespa.zx125", "vehicle.kawasaki.ninja", ""):
+        assert dv.vehicle_class(bp) == "passenger"
+    sd = pytest.importorskip("coupledcarla.sumodriver")     # its lane picking (the module needs carla)
+
+    class Lane(_Lane):
+        def __init__(self, edge, shape, classes):
+            super().__init__(edge, shape)
+            self.classes = classes
+
+        def allows(self, vclass):
+            return vclass in self.classes
+
+    cars = Lane(_Edge("e"), [(0.0, 0.0), (100.0, 0.0)], {"passenger", "bicycle"})
+    contra = Lane(_Edge("-e"), [(100.0, 3.0), (0.0, 3.0)], {"bicycle"})     # bikes only, the other way
+    net = types.SimpleNamespace(getNeighboringLanes=lambda x, y, r: [(contra, 1.0), (cars, 2.0)])
+    assert sd.pick_lane(net, 50.0, 2.0, yaw=180.0) is None                  # a car has no lane that way
+    assert sd.pick_lane(net, 50.0, 2.0, yaw=180.0, vclass="bicycle")[0] is contra
+
+
 # -- pedsignals.py ---------------------------------------------------------------------------------------------------
 
 def test_crossing_links_and_all_red():
@@ -599,3 +624,9 @@ def test_walkers_standing_on_the_kerb_beside_a_turn_do_not_hold_a_car(yielding):
     for _ in range(int(yielding.STILL_S / 0.02) + 5):
         y4.step(sync, None, [walker(4, 8.5, 1.4)])
     assert "taxi" in y4.held
+
+
+def test_a_bike_participant_keeps_the_cyclists_side_space_in_sumo():
+    from coupledcarla.drivers import BIKE_SIDE_M, ego_width
+    assert abs(ego_width("bicycle", 0.62) - (0.62 + 2 * BIKE_SIDE_M)) < 1e-9     # cars pass it at a distance
+    assert abs(ego_width("passenger", 1.9) - 1.9) < 1e-9 and ego_width("passenger", 2.6) == 2.1

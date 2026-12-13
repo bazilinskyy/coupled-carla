@@ -63,10 +63,34 @@ SURFACE_LIFT = 0.01         # m: they lie this far over the level's road (not in
 SURFACE_ON = 0.01           # m: closer than this to that height they stay
 ON_GROUND = 0.2             # m: an object this close to the ground under it counts as standing on it
 UNDER = 0.5                 # m: a building surface more than this above an object's ground and below its top cuts it
+PROBE = 0.15                # m: rays this far around an object confirm a top higher than the hit it stood on
 
 
 def label(hit):
     return str(hit.label).split(".")[-1].lower()
+
+
+def visible_top(ray, x, y, g, hits=None, probe=PROBE):
+    """The visible top of the ground layer at (x, y) that height g (a ground hit there) belongs to: the paving, not
+    the hidden plane 0.4-0.6 m under it. A top more than ON_GROUND over g must also be found by the rays `probe`
+    around (x, y), and the lowest of them counts: a vertical ray at the foot of a step can meet its riser or the
+    platform's edge (TU/e Atlas, cycle77 re-film 2026-12-12: a bike at the foot of a step stood 0.5 m up in the
+    air), while the paving over the hidden plane is there all around."""
+    def top_at(px, py, lo, hi):
+        hs = [z for z, lb in ray(px, py, hi, lo) if lb in GROUND]
+        if not hs:
+            return None
+        near = min(hs, key=lambda z: abs(z - g))
+        return max(next(lay for lay in layers(hs) if near in lay))
+    if hits is None:
+        top = top_at(x, y, g - 1.0, g + LAYER_GAP + 1.0)
+    else:
+        top = max(next(lay for lay in layers(hits) if g in lay))
+    if top is None or top - g <= ON_GROUND:
+        return g if top is None else top
+    tops = [top_at(x + dx, y + dy, g - 1.0, top + 0.5)
+            for dx, dy in ((probe, 0.0), (-probe, 0.0), (0.0, probe), (0.0, -probe))]
+    return min([top] + [t for t in tops if t is not None])
 
 
 def layers(zs, gap=LAYER_GAP):
@@ -76,6 +100,15 @@ def layers(zs, gap=LAYER_GAP):
     for z in zs[1:]:
         (out[-1].append(z) if z - out[-1][-1] <= gap else out.append([z]))
     return out
+
+
+def top_layer_of(hits, planned):
+    """The ground layer (layers) holding the hit nearest to `planned`. Found by the hit itself, not by its height
+    recomputed as planned + (hit - planned): in floating point that is not always the hit again (DelftCentre
+    2026-12-12: StopIteration on a puddle, and no item of the map was snapped)."""
+    k = min(range(len(hits)), key=lambda j: abs(hits[j] - planned))
+    z = hits[k]
+    return next(lay for lay in layers(hits) if z in lay)
 
 
 def snap_items(data, cat, ray, stream=lambda cx, cy: None, max_shift=4.0):
@@ -153,8 +186,7 @@ def snap_items(data, cat, ray, stream=lambda cx, cy: None, max_shift=4.0):
     near = {i: min(h, key=lambda z, p=p: abs(z - p)) - p for i, (p, h, _b, _t) in cand.items()}
     for i, (p, h, _b, _t) in cand.items():      # flat things and road surfaces: from the visible top of that layer
         if data["items"][i][6] in FLAT + SURFACE:
-            g = p + near[i]
-            near[i] = max(next(lay for lay in layers(h) if g in lay)) - p
+            near[i] = max(top_layer_of(h, p)) - p
     sure = {i for i, (_p, h, _b, _t) in cand.items() if len(layers(h)) == 1}
     area, local = defaultdict(list), defaultdict(list)
     for i, d in near.items():
@@ -201,10 +233,16 @@ def snap_items(data, cat, ray, stream=lambda cx, cy: None, max_shift=4.0):
                 continue
             g = max(hits)                       # one surface: its top, what the object stands on
             far += 1
+        # the visible top of that surface: a road or a paved area and the ground plane 0.35-0.45 m under it are one
+        # layer, and a strip or a puddle on the hidden plane would be under the road. Objects too (cycle77,
+        # 2026-12-12): the hit nearest the planned height was often the hidden plane, so a row of parked bikes beside
+        # the TU/e Atlas stood 0.4 m low, sunk to the saddles in the paving (Pavlo's review of twin_tue_campus), and
+        # the next snap kept them there (the planned height was the plane's then). Objects check the top with rays
+        # around them (visible_top): at the foot of a step the ray can meet the riser
         if flat_kind or surf_kind:
-            # the visible top of that surface: a road and the ground plane 0.35 m under it are one layer, and a
-            # strip or a puddle on the hidden plane would be under the road
             g = max(next(lay for lay in layers(hits) if g in lay))
+        else:
+            g = visible_top(ray, it[1], it[2], g, hits)
         if not (flat_kind or surf_kind) and any(g + UNDER < z < g + height for z in bldg):
             under.add(i)                        # would reach into the building above it
             continue
@@ -304,6 +342,85 @@ class ExportGround:
         return sorted(set(out), reverse=True)     # a ray along an edge meets both its triangles: once
 
 
+def sunk_items(data, cat, ray, tol=0.1, kinds=KINDS, stream=lambda cx, cy: None):
+    """[(index, how far its bottom is below the visible top of the ground layer it stands in)] of scenery.json's
+    objects (kinds) more than tol below that top: a parked bike half in the paving, a bench up to its seat in it.
+    Nothing is changed."""
+    out, cell = [], None
+    order = sorted(range(len(data["items"])), key=lambda i: (int(data["items"][i][1] // CELL),
+                                                             int(data["items"][i][2] // CELL)))
+    for i in order:
+        it = data["items"][i]
+        if it[6] not in kinds or len(it) > 7:
+            continue
+        c = (int(it[1] // CELL), int(it[2] // CELL))
+        if c != cell:
+            stream(*c)
+            cell = c
+        name = data["meshes"][it[0]].rsplit(".", 1)[-1]
+        m = cat.by_name[name][1] if name in cat else None
+        if m is None:
+            continue
+        bottom = it[3] + it[5] * (m["off"][2] - m["ext"][2]) + SINK.get(it[6], 0.0)
+        hits = [z for z, lb in ray(it[1], it[2], bottom + 3.0, bottom - 3.0) if lb in GROUND]
+        if not hits:
+            continue
+        g = min(hits, key=lambda z: abs(z - bottom))
+        top = visible_top(ray, it[1], it[2], g, hits)
+        if top - bottom > tol:
+            out.append((i, round(top - bottom, 3)))
+    return out
+
+
+def world_ground(world):
+    """(stream, ray) on a live level: stream(cx, cy) moves the spectator over a CELL until its ground has streamed
+    in, ray(x, y, z0, z1) -> [(z, label)] of a vertical ray."""
+    import carla
+    spectator = world.get_spectator()
+    sync = world.get_settings().synchronous_mode
+    tick = world.tick if sync else world.wait_for_tick
+
+    def stream(cx, cy):
+        x0, y0 = (cx + 0.5) * CELL, (cy + 0.5) * CELL
+        spectator.set_transform(carla.Transform(carla.Location(x=x0, y=y0, z=100.0), carla.Rotation(pitch=-90)))
+        for _ in range(60):     # until the ground under the cell's centre has streamed in (at most ~6 s)
+            tick()
+            if any(label(h) in GROUND for h in world.cast_ray(
+                    carla.Location(x=x0, y=y0, z=400.0), carla.Location(x=x0, y=y0, z=-200.0))):
+                break
+            time.sleep(0.1)
+
+    def ray(x, y, z0, z1):
+        return [(h.location.z, label(h)) for h in world.cast_ray(carla.Location(x=x, y=y, z=z0),
+                                                                  carla.Location(x=x, y=y, z=z1))]
+    return stream, ray
+
+
+def resnap_layers(mdir, ray, stream=lambda cx, cy: None, log=print, cat=None):
+    """After sceneryfeatures.update merged a layer into a snapped scenery.json (before a trial, on the trial's own
+    level), stand it on the level's ground again: the merged items had only their neighbours' median offset, and on
+    the TU/e campus a row of parked bikes beside the Atlas came in at the hidden ground plane's height, 0.6 m in the
+    paving, after the scenery had been snapped (cycle77 re-film, 2026-12-13: bike_stands, parked_bikes and
+    shark_teeth merged at 00:31, the snap ran at 00:30). Once per merge (snapped.resnapped). Returns the snap
+    summary or None."""
+    f = Path(mdir) / "scenery.json"
+    if not f.exists():
+        return None
+    data = json.loads(f.read_text())
+    s = data.get("snapped") or {}
+    added = s.get("layers_added")
+    if not added or s.get("resnapped") == added:
+        return None
+    t0 = time.time()
+    res = snap_items(data, cat or scenery.Catalog(data["catalog"]), ray, stream)
+    data["snapped"] = dict(s, resnapped=added, resnap={k: res[k] for k in ("items", "median_shift_m", "p95_abs_shift_m")
+                                                       if k in res})
+    f.write_text(json.dumps(data, separators=(",", ":")))
+    log(f"scenery: layers {', '.join(sorted(added))} merged after the snap: snapped again in {time.time() - t0:.0f} s "
+        f"(p95 shift {res.get('p95_abs_shift_m', 0)} m)")
+    return res
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("experiment")
@@ -314,6 +431,9 @@ def main():
                     help="no server: ray-cast the twin export the level was baked from (its folder with "
                          "manifest.json); parked.json is left as it is")
     ap.add_argument("--map-dir", type=Path, default=None, help="the map folder (default: the experiment's)")
+    ap.add_argument("--check", action="store_true",
+                    help="only count the objects standing below the visible top of their ground (sunk_items); "
+                         "nothing is written")
     args = ap.parse_args()
     cfg = config.load(args.experiment)
     if not cfg["map"].get("carla_level"):
@@ -332,23 +452,17 @@ def main():
         client = carla.Client(cfg["server"]["host"], args.port or cfg["server"]["port"])
         client.set_timeout(60.0)
         world = run.load_world(client, mdir / "map.xodr", cfg["map"])
-        spectator = world.get_spectator()
-        sync = world.get_settings().synchronous_mode
-        tick = world.tick if sync else world.wait_for_tick
-
-        def stream(cx, cy):
-            x0, y0 = (cx + 0.5) * CELL, (cy + 0.5) * CELL
-            spectator.set_transform(carla.Transform(carla.Location(x=x0, y=y0, z=100.0), carla.Rotation(pitch=-90)))
-            for _ in range(60):     # until the ground under the cell's centre has streamed in (at most ~6 s)
-                tick()
-                if any(label(h) in GROUND for h in world.cast_ray(
-                        carla.Location(x=x0, y=y0, z=400.0), carla.Location(x=x0, y=y0, z=-200.0))):
-                    break
-                time.sleep(0.1)
-
-        def ray(x, y, z0, z1):
-            return [(h.location.z, label(h)) for h in world.cast_ray(carla.Location(x=x, y=y, z=z0),
-                                                                      carla.Location(x=x, y=y, z=z1))]
+        stream, ray = world_ground(world)
+    if args.check:
+        got = sunk_items(data, cat, ray, stream=stream)
+        by = defaultdict(int)
+        for i, _d in got:
+            it = data["items"][i]
+            name = data["meshes"][it[0]].rsplit(".", 1)[-1]
+            by["bikes" if "Bike" in name and "Parking" not in name else it[6]] += 1
+        print(json.dumps({"sunk": len(got), "by_kind": dict(by),
+                          "median_m": statistics.median([d for _i, d in got]) if got else 0}))
+        return
     if not args.parked_only:
         res = snap_items(data, cat, ray, stream, args.max_shift)
         data["snapped"] = {"level": cfg["map"]["carla_level"], **res,

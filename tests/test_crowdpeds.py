@@ -559,3 +559,32 @@ def test_a_walker_in_front_of_a_standing_car_walks_round_it_instead_of_waiting()
     assert cp.CrowdSim._round(sim, st, car, loc, 2.8, 10.0, cp.ROUND_AFTER_S + 0.1) is not None
     moving = (0.0, 0.0, 0.0, 2.0, 2.2, 0.9)
     assert cp.CrowdSim._round(sim, {}, moving, loc, 2.8, 10.0, 99.0) is None      # a moving car: waited for
+
+
+def test_kerbs_on_a_cycle_path_move_off_it_onto_the_footway():
+    """A Dutch street: the kerb line 1.5 m beyond the outer lane lies on the red cycle path beside the carriageway,
+    and walkers walked and waited on it (Pavlo's review of twin_eindhoven, 2026-12-12). With the map's cycle
+    surfaces the samples move away from the road off the path, onto the footway where the register has one."""
+    pytest.importorskip("shapely")
+    from shapely.geometry import box
+    from coupledcarla.cyclepaths import Surfaces
+    east = _Edge("7", [_Lane([(0, -1.6), (100, -1.6)])])
+    west = _Edge("-7", [_Lane([(100, 1.6), (0, 1.6)])])
+    path = box(-10, 3.4, 110, 5.4)                  # the north side's cycle path, 2 m wide, over the kerb line (4.7)
+    st = {}
+    s = next(s for s in cp.kerb_segments(_Net([east, west]), stats=st, cycle=Surfaces([path])) if s.id == "7")
+    north = max((0, 1), key=lambda k: s.sides[k][10][1])
+    assert s.sides[north][10][1] == pytest.approx(4.7 + 1.25)            # first point 0.4 m clear of the path
+    assert s.sides[1 - north][10][1] == pytest.approx(-4.7)              # the south kerb has no path: as it was
+    assert s.walkable == [True, True] and st["cycle"] == st["cycle_moved"] > 0 and not st.get("cycle_left")
+    # a footway (BGT voetpad) 1 m further: the samples go onto it
+    s = next(s for s in cp.kerb_segments(_Net([east, west]), cycle=Surfaces([path], [box(-10, 6.4, 110, 8.4)]))
+             if s.id == "7")
+    assert max(s.sides[k][10][1] for k in (0, 1)) == pytest.approx(4.7 + 1.75)
+    # a building right behind the path: nowhere to go within reach, the side is no pavement there
+    st = {}
+    walls = lambda x, y: y > 5.6            # noqa: E731
+    s = next(s for s in cp.kerb_segments(_Net([east, west]), walls=walls, stats=st, cycle=Surfaces([path]))
+             if s.id == "7")
+    assert st.get("cycle_left", 0) > 0
+    assert not s.walkable[max((0, 1), key=lambda k: s.sides[k][10][1])]

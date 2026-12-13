@@ -27,7 +27,19 @@ latin_american, mixed_unclear. Appearance is not nationality, and the numbers ar
 that looks plausible for the place (README "Who the pedestrians are").
 
 traffic.walkers.looks: {enabled: true, place: auto | <place key> | <ISO3> | generic | uniform,
-                        mix: null | {group: share}, family_same_group: 0.9, also_weight: 0.25, seed: null}
+                        mix: null | {group: share}, family_same_group: 0.9, also_weight: 0.25, seed: null,
+                        outfit_share_max: 0.12}
+
+Outfits (round 77): data/walker_looks.csv's `outfit` key groups blueprints that read as one outfit from the street
+(CARLA 1.0's 0036/0037/0038 are one man in one checked shirt with braces). Within a group and presentation every
+outfit weighs the same (its blueprints share that weight), and no adult outfit takes more than outfit_share_max of a
+trial's crowd (every spawner shares the count), or its share of the place's mix where the group has too few outfits
+for that (Looks.needs), never over OUTFIT_SHARE_CEILING: an over-full outfit gives way to another outfit of the same
+group and presentation (or one that also passes for the group), then, keeping the presentation, to another group's
+walker by the place's mix, then to any presentation. Twin Shibuya's crowd was 45-54 % one man (2026-12-13: 94 % East
+Asian on stock CARLA 1.0's 5 East Asian outfits, the men's side all AsiaM02's checked shirt and braces); now no outfit
+is over 23 % there and the mix stays (with the held imported walkers 0100-0104: 9 East Asian outfits, 12-16 %).
+null: no cap.
 
 Held walkers: data/walker_holds.json lists walker blueprints that must not be spawned for now (the 12 imported
 Rocketbox walkers 0100-0111 rendered dark hair-card blobs on the pkg45 content, 2026-11-28; the fix needs the content
@@ -44,8 +56,10 @@ from pathlib import Path
 
 DATA = Path(__file__).resolve().parent / "data"
 GROUPS = ("east_asian", "south_asian", "black", "white", "mena", "latin_american", "mixed_unclear")
+OUTFIT_SHARE_MAX = 0.12       # an adult outfit's largest share of a crowd: ~3x the fair share of CARLA 1.0's 25 outfits
+OUTFIT_SHARE_CEILING = 0.25   # ... raised to its share of the place's mix where the group has few outfits, up to this
 DEFAULTS = {"enabled": True, "place": "auto", "mix": None, "family_same_group": 0.9, "also_weight": 0.25,
-            "seed": None}
+            "seed": None, "outfit_share_max": OUTFIT_SHARE_MAX}
 MAX_VISITOR_SHARE = 0.6
 UNKNOWN_WEIGHT = 0.5          # a walker blueprint the catalogue does not know: mixed_unclear, at this weight
 
@@ -351,14 +365,15 @@ def entries_for(walkers, rows=None):
             untagged.append(w["id"])
             r = {"blueprint": w["id"], "group": "mixed_unclear", "also_reads_as": (), "crowd_weight": UNKNOWN_WEIGHT,
                  "age_group": "child" if w["age"] == "child" else "adult", "presentation": w["gender"],
-                 "clothing": "", "special": "", "skin_tone": None, "colour": "", "warmth": ""}
+                 "clothing": "", "special": "", "skin_tone": None, "colour": "", "warmth": "", "outfit": ""}
         child = (w["age"] == "child") if w["age"] else r.get("age_group") == "child"
         wheel = w["wheelchair"] if w["age"] else str(r.get("wheelchair", "")).lower() == "true"
         out.append({"id": w["id"], "group": r["group"], "also": tuple(r.get("also_reads_as") or ()),
                     "weight": float(r.get("crowd_weight", 1.0)), "child": child, "wheelchair": wheel,
                     "presentation": r.get("presentation") or w["gender"], "clothing": r.get("clothing", ""),
                     "special": r.get("special", ""), "mesh": r.get("mesh") or w["id"],
-                    "colour": r.get("colour") or "", "warmth": r.get("warmth") or ""})
+                    "colour": r.get("colour") or "", "warmth": r.get("warmth") or "",
+                    "outfit": r.get("outfit") or w["id"]})
     return out, version, untagged
 
 
@@ -400,26 +415,33 @@ def season(local_time="", lat=None):
     return names[k]
 
 
+def outfit(entry):
+    """An entry's outfit key (data/walker_looks.csv `outfit`; the blueprint id when it has none)."""
+    return entry.get("outfit") or entry.get("id")
+
+
 class InView:
-    """What one view already shows: blueprints (and where), bodies (meshes), dominant colours, presentations."""
+    """What one view already shows: blueprints and outfits (and where), bodies (meshes), dominant colours,
+    presentations."""
 
     def __init__(self):
-        self.bps, self.meshes, self.colours, self.pres = {}, {}, {}, {}
+        self.bps, self.outfits, self.meshes, self.colours, self.pres = {}, {}, {}, {}, {}
         self.where = {}
         self.walkers = self.stand_ins = 0
 
     def add(self, entry, xy=None):
         """entry: a catalogue entry (entries_for) or {id, mesh, colour, presentation} (a bike's rider)."""
-        for d, k in ((self.bps, entry.get("id")), (self.meshes, entry.get("mesh")), (self.colours, entry.get("colour")),
-                     (self.pres, entry.get("presentation"))):
+        o = outfit(entry)
+        for d, k in ((self.bps, entry.get("id")), (self.outfits, o), (self.meshes, entry.get("mesh")),
+                     (self.colours, entry.get("colour")), (self.pres, entry.get("presentation"))):
             if k:
                 d[k] = d.get(k, 0) + 1
-        if xy is not None and entry.get("id"):
-            self.where.setdefault(entry["id"], []).append(tuple(xy))
+        if xy is not None and o:
+            self.where.setdefault(o, []).append(tuple(xy))
 
     def repeats(self):
         """Walkers of the view that wear an outfit someone else in it already wears."""
-        return sum(n - 1 for n in self.bps.values() if n > 1)
+        return sum(n - 1 for n in self.outfits.values() if n > 1)
 
 
 def _gap(where, xy):
@@ -430,13 +452,13 @@ def _gap(where, xy):
 
 
 def view_weights(cands, view, season_name=None, xy=None):
-    """[(entry, weight)] of candidates [(entry, weight)] for the next walker of a view: no outfit (blueprint) twice
-    while the pool has one the view does not show yet; when every one is shown, the least shown ones, far from their
+    """[(entry, weight)] of candidates [(entry, weight)] for the next walker of a view: no outfit (its `outfit` key:
+    near-copies count as one) twice while the pool has one the view does not show yet; when every one is shown, the least shown ones, far from their
     copies. Within that, a body already in the view, a colour already in it and the presentation it has more of
     weigh less (MESH_REPEAT, COLOUR_REPEAT, PRESENTATION_LEAN), and the outfit's warmth follows the season."""
     if not cands:
         return []
-    used = [view.bps.get(e["id"], 0) for e, _ in cands]
+    used = [view.outfits.get(outfit(e), 0) for e, _ in cands]
     low = min(used)
     pool = [(e, w) for (e, w), u in zip(cands, used) if u == low]
     sw = SEASON_WEIGHTS.get(season_name or "", {})
@@ -451,7 +473,7 @@ def view_weights(cands, view, season_name=None, xy=None):
             w *= PRESENTATION_LEAN ** max(0, more)
         w *= sw.get(e.get("warmth") or "", 1.0)
         if low > 0:               # a repeat: as far as can be from the copies already standing
-            w *= min(1.0, _gap(view.where.get(e["id"]), xy) / 30.0) ** 2 + 1e-3
+            w *= min(1.0, _gap(view.where.get(outfit(e)), xy) / 30.0) ** 2 + 1e-3
         out.append((e, w))
     return out
 
@@ -465,25 +487,41 @@ class Looks:
         self.rng = random.Random(seed if self.cfg.get("seed") is None else self.cfg["seed"])
         self.gaps = {"child": 0, "wheelchair": 0, "group": {}}
         self.picked, self.drawn = [], []      # blueprint ids, and the group each was drawn for
+        self.by_id = {e["id"]: e for e in self.entries}
+        self.outfit_n = {}                    # adult outfit -> walkers given it so far (every spawner of the trial)
+        self.adults_n = 0
+        self.gave_way = 0                     # picks that gave way to another outfit (outfit_share_max)
+        cap = self.cfg.get("outfit_share_max", OUTFIT_SHARE_MAX)
+        self.share_max = None if cap in (None, False, "none", "off") else float(cap)
 
     # candidates ---------------------------------------------------------------------------------------------------
     def candidates(self, group, child=False, wheelchair=False):
         """[(entry, weight)] for a group: walkers tagged with it, then (at also_weight) those that also pass for it;
-        within the tagged ones female and male presentations get equal halves when both exist."""
+        within the tagged ones female and male presentations get equal halves when both exist, and within a
+        presentation every outfit an equal part (its crowd weight), shared by the blueprints that wear it."""
         pool = [e for e in self.entries if e["child"] == child and (not wheelchair or e["wheelchair"])]
         prim = [e for e in pool if e["group"] == group]
         also = [e for e in pool if e["group"] != group and group in e["also"]]
         out = []
         pres = {}
         for e in prim:
-            pres.setdefault(e["presentation"], []).append(e)
-        for es in pres.values():
-            tot = sum(e["weight"] for e in es) or 1.0
-            out += [(e, e["weight"] / tot / len(pres)) for e in es]
+            pres.setdefault(e["presentation"], {}).setdefault(outfit(e), []).append(e)
+        for fits in pres.values():
+            ow = {o: sum(e["weight"] for e in es) / len(es) for o, es in fits.items()}
+            tot = sum(ow.values()) or 1.0
+            for o, es in fits.items():
+                out += [(e, ow[o] / tot / len(es) / len(pres)) for e in es]
         if also:       # each counts also_weight of one tagged walker (times its crowd weight); alone when none is
             per = 1.0 / len(prim) if prim else 1.0
             aw = float(self.cfg["also_weight"]) if prim else 1.0
-            out += [(e, aw * e["weight"] * per) for e in also]
+            more = [(e, aw * e["weight"] * per) for e in also]
+            # within a presentation the tagged ones have, the passers-for share its half (the halves stay halves)
+            for p in pres:
+                tot = sum(w for e, w in out + more if e["presentation"] == p)
+                k = (1.0 / len(pres)) / tot if tot > 0 else 1.0
+                out = [(e, w * k if e["presentation"] == p else w) for e, w in out]
+                more = [(e, w * k if e["presentation"] == p else w) for e, w in more]
+            out += more
         return out
 
     def _draw(self, cands, rng):
@@ -496,34 +534,144 @@ class Looks:
                self.street["residents"]) or self.street["mix"]
         return rng.choices(GROUPS, weights=[mix[g] for g in GROUPS])[0]
 
-    def choose(self, group, child=False, wheelchair=False, rng=None, avoid=()):
+    # outfits in the crowd -----------------------------------------------------------------------------------------
+    def outfit_of(self, bp_id):
+        e = self.by_id.get(bp_id)
+        return outfit(e) if e else None
+
+    def needs(self):
+        """{outfit: its share of the crowd if the place's mix were spread evenly over the outfits that can show it}:
+        each group's share, half per presentation (as candidates()), shared by that presentation's outfits among the
+        group's walkers and those that also pass for it. Twin Shibuya on stock CARLA 1.0: 94 % East Asian on two
+        women's outfits (0032, 0033) and three men's (0036-0038's braces, 0034's puffer, 0035) -> 23 % and 16 %."""
+        if getattr(self, "_needs", None) is not None:
+            return self._needs
+        mix = self.street.get("mix")
+        out = {}
+        if mix is None:
+            fits = {outfit(e) for e in self.entries if not e["child"]}
+            out = {o: 1.0 / len(fits) for o in fits} if fits else {}
+        else:
+            for g in GROUPS:
+                if mix.get(g, 0.0) <= 0:
+                    continue
+                pres = {}
+                for e, w in self.candidates(g):
+                    if w > 0:
+                        pres.setdefault(e["presentation"], set()).add(outfit(e))
+                for fits in pres.values():
+                    for o in fits:
+                        out[o] = out.get(o, 0.0) + mix[g] / len(pres) / len(fits)
+        self._needs = out
+        return out
+
+    def cap(self, entry):
+        """An adult outfit's largest share of the crowd: outfit_share_max, or its share of the place's mix (needs())
+        where the group has too few outfits for that, at most OUTFIT_SHARE_CEILING; None: no cap."""
+        if self.share_max is None:
+            return None
+        return min(max(OUTFIT_SHARE_CEILING, self.share_max),
+                   max(self.share_max, self.needs().get(outfit(entry), 0.0)))
+
+    def over(self, entry):
+        """Whether one more walker in this adult outfit would take it past its cap() of the crowd (the first
+        walkers: no outfit twice until the crowd is big enough for a second)."""
+        c = None if entry["child"] else self.cap(entry)
+        if c is None:
+            return False
+        return self.outfit_n.get(outfit(entry), 0) + 1 > max(1.0, c * (self.adults_n + 1))
+
+    def took(self, bp_id):
+        """Counts a walker given bp_id (an adult's outfit towards outfit_share_max)."""
+        e = self.by_id.get(bp_id)
+        if e is None or e["child"]:
+            return
+        o = outfit(e)
+        self.outfit_n[o] = self.outfit_n.get(o, 0) + 1
+        self.adults_n += 1
+
+    def _balanced(self, cands, group, rng, ok=lambda e: True, visitor=False):
+        """A draw from cands; when its outfit is over-full (over()), another: the group's walkers (tagged and also
+        passing for it) of the same presentation, then another group's of that presentation (by the place's mix),
+        then any presentation; when every outfit is over-full, the least used of cands. ok: which entries may be
+        used here at all (the neighbours' outfits left out)."""
+        e = self._draw(cands, rng)
+        if not self.over(e):
+            return e
+        p = e["presentation"]
+        mix = None
+        if self.street.get("mix"):
+            mix = (self.street["visitors"] if visitor and self.street.get("visitors") else
+                   self.street["residents"]) or self.street["mix"]
+        mine = self.candidates(group) if mix is not None else [(x, 1.0) for x in self.entries if not x["child"]]
+        others = []
+        if mix is not None:
+            for g in GROUPS:
+                if g != group and mix.get(g, 0.0) > 0:
+                    others += [(x, w * mix[g]) for x, w in self.candidates(g)]
+
+        def fits(pool, same):
+            return [(x, w) for x, w in pool if w > 0 and ok(x) and not self.over(x) and
+                    (not same or x["presentation"] == p)]
+        for pool, same in ((mine, True), (others, True), (mine, False), (others, False)):
+            got = fits(pool, same)
+            if got:
+                self.gave_way += 1
+                return self._draw(got, rng)
+        low = min(self.outfit_n.get(outfit(x), 0) for x, _ in cands)
+        return self._draw([(x, w) for x, w in cands if self.outfit_n.get(outfit(x), 0) == low], rng)
+
+    def choose(self, group, child=False, wheelchair=False, rng=None, avoid=(), balance=True, visitor=False):
         """A blueprint id for a walker of this group (None: no child / wheelchair walker of it exists). An adult of a
         group no walker can pass for falls back to mixed_unclear, then to any adult. avoid: blueprint ids (or
         meshes) of the walkers next to this one: another of the group's walkers when there is one (no identical
-        clones side by side: four of the same man at a Shibuya kerb, 2026-11-29)."""
+        clones side by side: four of the same man at a Shibuya kerb, 2026-11-29), and none in their outfits.
+        balance: keep every adult outfit within outfit_share_max of the crowd (see _balanced; off for a scripted
+        walker's fixed pick)."""
         rng = rng or self.rng
+        avoid_o = {self.outfit_of(a) for a in avoid} - {None}
 
-        def fresh(cands, key=lambda c: c):
+        def clear(e):
+            return e["id"] not in avoid and e.get("mesh") not in avoid and outfit(e) not in avoid_o
+
+        def fresh(cands):
+            """cands without the neighbours' walkers and outfits, per presentation: each presentation keeps its
+            share even when the neighbours wear all its outfits (Shibuya's East Asian women have 2 outfits: leaving
+            them out turned the twin's crowd 64 % male, 2026-12-13); it then repeats an outfit, not a blueprint."""
             if not avoid:
                 return cands
-            got = [c for c in cands if key(c)["id"] not in avoid and key(c).get("mesh") not in avoid]
-            got = got or [c for c in cands if key(c)["id"] not in avoid] or cands
-            # walkers tagged with the group first: with the neighbours' walkers left out, one that only "also" passes
-            # for the group (0101's hi-vis vest at the Shibuya scramble, 2026-11-29) must not take over the crowd
-            prim = [c for c in got if key(c)["group"] == group]
-            return prim or got
+            out = []
+            for p in dict.fromkeys(e["presentation"] for e, _ in cands):
+                cp = [c for c in cands if c[0]["presentation"] == p]
+                got = [c for c in cp if clear(c[0])] or \
+                    [c for c in cp if c[0]["id"] not in avoid and outfit(c[0]) not in avoid_o] or \
+                    [c for c in cp if c[0]["id"] not in avoid] or cp
+                # walkers tagged with the group first: with the neighbours' walkers left out, one that only "also"
+                # passes for the group (0101's hi-vis vest at the Shibuya scramble, 2026-11-29) must not take over
+                got = [c for c in got if c[0]["group"] == group] or got
+                tot, kept = sum(w for _, w in cp), sum(w for _, w in got)
+                out += [(e, w * tot / kept) for e, w in got] if kept > 0 else got
+            return out
+
+        def done(e, grp):
+            if balance and not child and not wheelchair:
+                e = self._balanced(e, grp, rng, clear if avoid else (lambda x: True), visitor)
+            else:
+                e = self._draw(e, rng)
+            self.took(e["id"])
+            return e["id"]
         if self.street.get("mix") is None:            # uniform
-            pool = fresh([e for e in self.entries if e["child"] == child and (not wheelchair or e["wheelchair"])])
-            return rng.choice(pool)["id"] if pool else None
-        c = fresh(self.candidates(group, child, wheelchair), key=lambda c: c[0])
+            pool = fresh([(e, 1.0) for e in self.entries if e["child"] == child and (not wheelchair or e["wheelchair"])])
+            return done(pool, group) if pool else None
+        c = fresh(self.candidates(group, child, wheelchair))
         if c:
-            return self._draw(c, rng)["id"]
+            return done(c, group)
         if child or wheelchair:
             return None
         self.gaps["group"][group] = self.gaps["group"].get(group, 0) + 1
         c = self.candidates("mixed_unclear") or [(e, e["weight"]) for e in self.entries if not e["child"]]
-        c = fresh(c, key=lambda c: c[0])
-        return self._draw(c, rng)["id"] if c else None
+        c = fresh(c)
+        return done(c, "mixed_unclear") if c else None
 
     def mesh_of(self, bp_id):
         for e in self.entries:
@@ -567,7 +715,7 @@ class Looks:
                     w["wheelchair"] = False
                     w.pop("speed_factor", None)
             if bp is None:
-                bp = self.choose(group, avoid=avoid)
+                bp = self.choose(group, avoid=avoid, visitor=visitor)
             if bp:
                 avoid.update({bp, self.mesh_of(bp)} - {None})
             w["bp"], w["look"], w["visitor"] = bp, group, visitor
@@ -575,19 +723,21 @@ class Looks:
             self.drawn.append(group)
         return walkers
 
-    def pick(self, w=None, rng=None):
+    def pick(self, w=None, rng=None, balance=True):
         """A blueprint id for one walker spawned on its own (w: its plan, if any: follows its "look")."""
         rng = rng or self.rng
-        group = (w or {}).get("look") or self.draw_group(rng.random() < float(self.street.get("visitor_share") or 0),
-                                                         rng)
-        bp = self.choose(group, child=bool((w or {}).get("child")), rng=rng) or self.choose(group, rng=rng)
+        visitor = bool((w or {}).get("visitor")) if (w or {}).get("look") else \
+            rng.random() < float(self.street.get("visitor_share") or 0)
+        group = (w or {}).get("look") or self.draw_group(visitor, rng)
+        bp = self.choose(group, child=bool((w or {}).get("child")), rng=rng, balance=balance, visitor=visitor) or \
+            self.choose(group, rng=rng, balance=balance, visitor=visitor)
         self.picked.append(bp)
         self.drawn.append(group)
         return bp
 
     def pick_keyed(self, key):
         """A blueprint id fixed by a key (a scripted walker's id): the same walker every run."""
-        return self.pick(rng=random.Random(zlib.crc32(str(key).encode())))
+        return self.pick(rng=random.Random(zlib.crc32(str(key).encode())), balance=False)
 
     # one view -----------------------------------------------------------------------------------------------------
     def _view_choose(self, group, view, rng, season_name=None, xy=None, child=False, visitor=False):
@@ -595,7 +745,8 @@ class Looks:
         mixed_unclear, then any adult, as choose() falls back); None when no walker fits. When every walker of the
         group is in the view already and the copy would stand within CLOSE_REPEAT_M of its twin, a walker of
         another group the view does not show yet stands in (drawn by the place's mix): clones side by side read
-        worse than a slightly different crowd (crowd76: Eindhoven's pedestrian streets, 9 white outfits)."""
+        worse than a slightly different crowd (crowd76: Eindhoven's pedestrian streets, 9 white outfits). An outfit
+        past outfit_share_max of the view gives way the same way, whatever the stand-in share."""
         tiers = [self.candidates(group, child)]
         if not child:
             tiers += [self.candidates("mixed_unclear"), [(e, e["weight"]) for e in self.entries if not e["child"]]]
@@ -606,8 +757,12 @@ class Looks:
             if k:
                 self.gaps["group"][group] = self.gaps["group"].get(group, 0) + 1
             e = self._draw(ws, rng)
-            if view.bps.get(e["id"], 0) and _gap(view.where.get(e["id"]), xy) < CLOSE_REPEAT_M and not child \
-                    and self.street.get("mix") and view.stand_ins + 1 <= STAND_IN_MAX * (view.walkers + 1):
+            n_o = view.outfits.get(outfit(e), 0)
+            c = None if child else self.cap(e)
+            full = c is not None and n_o + 1 > max(1.0, c * (view.walkers + 1))
+            close = n_o and _gap(view.where.get(outfit(e)), xy) < CLOSE_REPEAT_M and \
+                view.stand_ins + 1 <= STAND_IN_MAX * (view.walkers + 1)
+            if (full or close) and not child and self.street.get("mix"):
                 other = self._stand_in(group, view, rng, season_name, xy, visitor)
                 if other is not None:
                     view.stand_ins += 1
@@ -624,7 +779,7 @@ class Looks:
         for g in GROUPS:
             if g == group or mix.get(g, 0.0) <= 0:
                 continue
-            c = [(e, w) for e, w in self.candidates(g) if not view.bps.get(e["id"], 0)]
+            c = [(e, w) for e, w in self.candidates(g) if not view.outfits.get(outfit(e), 0)]
             if c:
                 groups[g] = c
         if not groups:
@@ -701,6 +856,16 @@ class Looks:
             gaps.append(f"{self.gaps['wheelchair']} wheelchair users walk (no wheelchair walker of their group)")
         for g, k in self.gaps["group"].items():
             gaps.append(f"{k} {g} walkers drawn from mixed_unclear (no walker of the group)")
+        fits = {}
+        for b in (self.picked if bp_ids is None else bp_ids):
+            e = self.by_id.get(b)
+            if e is not None and not e["child"]:
+                fits[outfit(e)] = fits.get(outfit(e), 0) + 1
+        if fits:
+            top, k = max(fits.items(), key=lambda kv: kv[1])
+            gaps.append(f"most common outfit {top} {100 * k / sum(fits.values()):.0f} % of {sum(fits.values())} adults"
+                        + (f" (cap {100 * self.share_max:.0f} %, {self.gave_way} picks gave way)"
+                           if self.share_max is not None else ""))
         return f"{n} walkers: " + ", ".join(parts) + ("; " + "; ".join(gaps) if gaps else "")
 
 

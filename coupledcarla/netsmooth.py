@@ -24,14 +24,19 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-VERSION = 6           # of the smoothing (net_source.json "smooth"): a net smoothed before is rebuilt on its next check
+from . import drivermix
+
+VERSION = 8           # of the smoothing (net_source.json "smooth"): a net smoothed before is rebuilt on its next check
                       # (mapbuild.net_status). 2 (2026-12-05): junction lanes from the OpenDRIVE (mapbuild.
                       # JUNCTION_SHAPES, ease_shape), the others redrawn as arcs (arc_handle). 3 (2026-12-05):
                       # junction lanes joined to their lanes (join_junction_lanes). 4 (2026-12-05): every junction
                       # lane gets the speed of its tightest bend (slow_bends), not only the redrawn ones. 5
                       # (2026-12-06): roads without an OpenDRIVE speed at their neighbours' limit
                       # (junctionrules.py). 6 (2026-12-06): a lane running on past the start of the lane after its
-                      # junction is trimmed back to it (join_junction_lanes "overshoot")
+                      # junction is trimmed back to it (join_junction_lanes "overshoot"). 7 (2026-12-13): a lane
+                      # running on past its edge's end over another road's lane is cut back to that end, and the
+                      # junction lanes leaving it are redrawn (overrun_cut; the Eindhoven rush-hour crash). 8
+                      # (2026-12-13): bikes keep to the turn speeds of junction lanes (bike_turn_speeds)
 TURN_ACC = 3.0        # m/s^2: --junctions.limit-turn-speed (netconvert's default 5.5)
 SHIFT_M = 1.6         # sideways more than this (half a lane) within a junction ...
 SHIFT_SLOPE = 0.25    # ... and more than this per metre along it: a sharp lane shift
@@ -44,6 +49,9 @@ CURVE_ACC = 3.0       # m/s^2: a lane's speed is cut to sqrt(CURVE_ACC * its tig
 CURVE_WINDOW = 6.0    # m: the radius over this much of the lane's shape
 CURVE_MIN_SPEED = 4.0 # m/s
 JUNCTION_WINDOW = 4.0 # m: a junction lane's radius over this much of its shape (as for the redrawn ones)
+BIKE_SPEED_FACTOR = drivermix.BIKE_SPEED_FACTOR   # every bike's speedFactor (its own top speed sets its pace) ...
+BIKE_TOP = drivermix.EBIKE_KMH[3] / 3.6   # ... up to at most this: turns slower than this get a bike speed limit
+BIKE_TURN_MIN = 3.0   # m/s: a bike's turn speed is never set below this
 NET_ARGS = ["--junctions.limit-turn-speed", f"{TURN_ACC:g}"]       # turnarounds: turnarounds() below
 KINK_DEG = 8.0        # a junction lane with a corner sharper than this (at its ends or inside) is redrawn
 BEZIER_STEP = 1.0     # m between the points of a redrawn junction lane
@@ -260,6 +268,8 @@ def bezier(p0, d0, p3, d1, step=BEZIER_STEP, handle=1.0 / 3.0):
     p2 = (p3[0] - d1[0] * c, p3[1] - d1[1] * c)
     n = max(2, int(math.ceil(3.0 * c / step)) + 1)
     z0, z3 = (p0[2] if len(p0) > 2 else None), (p3[2] if len(p3) > 2 else None)
+    if z0 is None or z3 is None:    # one end without a height (a shape mixing 3D and 2D points): the other end's
+        z0 = z3 = z0 if z0 is not None else z3      # (DelftCentre 2026-12-13: TypeError, and no lane was smoothed)
     out = []
     for i in range(n + 1):
         u = i / n
@@ -476,6 +486,84 @@ def overshoot_cut(ps, ns):
     return [tuple(p) for p in ps[:k + 1]] + [q]
 
 
+OVERRUN_M = 3.0       # a lane running on more than this past its edge's end (or starting this far before its start) ...
+OVERRUN_NEAR_M = 2.5  # ... with a point of that piece this close to a lane of another road at the junction (cars side
+                      # by side 1.8 m wide would touch): the piece is cut off (overrun_cut)
+
+
+def _overrun_lanes(edges):
+    """{junction id: [(edge id, lane points)]} of the non-internal lanes at each junction (both ends)."""
+    at = {}
+    for eid, frm, to, _, lns in edges:
+        for ln in lns:
+            ps = _parse_shape(ln.get("shape", ""))
+            if len(ps) >= 2:
+                for j in (frm, to):
+                    at.setdefault(j, []).append((eid, ps))
+    return at
+
+
+def _near_other(q, others, near):
+    for _, ops in others:
+        for a, b in zip(ops, ops[1:]):
+            L2 = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2
+            t = 0.0 if L2 < 1e-12 else max(0.0, min(1.0, ((q[0] - a[0]) * (b[0] - a[0]) + (q[1] - a[1]) * (b[1] - a[1]))
+                                                     / L2))
+            if math.hypot(q[0] - a[0] - t * (b[0] - a[0]), q[1] - a[1] - t * (b[1] - a[1])) < near:
+                return True
+    return False
+
+
+def overrun_cut(root, lanes, overrun_m=OVERRUN_M, near_m=OVERRUN_NEAR_M):
+    """Cuts back, in place, the non-internal lanes that run on past their edge's end (or start before its start)
+    over a lane of another road at that junction, to the edge's end (start). Returns ({lane ids cut at the end},
+    {lane ids cut at the start}); the junction lanes leaving (entering) them are then redrawn by join_junction_lanes.
+
+    netconvert's OpenDRIVE import can draw a road's lanes on through its junction: Eindhoven centre's -5933 ended at
+    junction 168 (Kennedyplein) but its four lanes ran on 41.8 m, across the start of -5662, and its lane 3's junction
+    lanes into -5662 turned back 15 m in a hairpin. SUMO moves vehicles by lane positions, so its ego, waiting at
+    the light at the end of -5933_3, stood on the cars queued at the start of -5662, another road to SUMO: in CARLA
+    the autopilot car drove into them (2026-12-12 re-film, 114.9 s). A lane running on over no other road's lane is
+    left as it is (the joining below handles its junction lanes)."""
+    edges = []
+    for e in root.iter("edge"):
+        if e.get("function") == "internal" or e.get("id", "").startswith(":"):
+            continue
+        edges.append((e.get("id"), e.get("from"), e.get("to"), e.get("shape"), list(e.findall("lane"))))
+    at = _overrun_lanes(edges)
+    tails, heads = set(), set()
+    for eid, frm, to, shape, lns in edges:
+        es = _parse_shape(shape) if shape else []
+        if len(es) < 2:
+            continue                    # no shape of its own: from junction to junction, cut at their outlines
+        twin = eid[1:] if eid.startswith("-") else "-" + eid
+        for end, j in (("tail", to), ("head", frm)):
+            others = [(oe, ops) for oe, ops in at.get(j, []) if oe not in (eid, twin)]
+            if not others:
+                continue
+            for ln in lns:
+                ps = _parse_shape(ln.get("shape", ""))
+                if len(ps) < 2:
+                    continue
+                total = polyline_length(ps)
+                s_ref = _locate(ps, es[-1] if end == "tail" else es[0])[0]
+                piece = total - s_ref if end == "tail" else s_ref
+                if piece <= overrun_m or (s_ref if end == "tail" else total - s_ref) < 1.0:
+                    continue
+                steps = max(2, int(piece))
+                probe = [_at_length(ps, s_ref + piece * k / steps if end == "tail" else piece * k / steps)[0]
+                         for k in range(steps + 1)]
+                if not any(_near_other(q, others, near_m) for q in probe):
+                    continue
+                q, _, k = _at_length(ps, s_ref)
+                q = tuple(q) if len(q) == len(ps[0]) else tuple(q) + tuple(ps[0][len(q):])
+                new = [tuple(p) for p in ps[:k + 1]] + [q] if end == "tail" else [q] + [tuple(p) for p in ps[k + 1:]]
+                ln.set("shape", _fmt_shape(new))
+                ln.set("length", f"{max(0.1, polyline_length(new)):.2f}")
+                (tails if end == "tail" else heads).add(ln.get("id"))
+    return tails, heads
+
+
 def join_junction_lanes(root, lanes, roads=None, offset=(0.0, 0.0)):
     """Joins junction (internal) lanes to the lanes before and after them where they start or end more than GAP_M
     away. Returns {"moved", "filled", "trimmed", "redrawn"} counts. lanes: {lane id: element}; roads: {OpenDRIVE road id:
@@ -504,7 +592,9 @@ def join_junction_lanes(root, lanes, roads=None, offset=(0.0, 0.0)):
             before[via] = fl
         if c.get("from", "").startswith(":"):
             after[fl] = via or tl
-    counts = {"moved": 0, "filled": 0, "trimmed": 0, "redrawn": 0, "overshoot": 0}
+    counts = {"moved": 0, "filled": 0, "trimmed": 0, "redrawn": 0, "overshoot": 0, "overrun": 0}
+    cut_tails, cut_heads = overrun_cut(root, lanes)
+    counts["overrun"] = len(cut_tails) + len(cut_heads)
     ways_on = {}            # lane -> how many junction lanes leave it (only a lane with one is trimmed: overshoot)
     for via, fl in before.items():
         ways_on[fl] = ways_on.get(fl, 0) + 1
@@ -518,6 +608,17 @@ def join_junction_lanes(root, lanes, roads=None, offset=(0.0, 0.0)):
         ps = _parse_shape(prev.get("shape", "")) if prev is not None else []
         ns = _parse_shape(nxt.get("shape", "")) if nxt is not None else []
         ps, ns = (ps if len(ps) >= 2 else []), (ns if len(ns) >= 2 else [])
+        if before.get(lid) in cut_tails or after.get(lid) in cut_heads:
+            # its lane was cut back to its edge's end (overrun_cut): a curve from that lane to the next
+            if ps and ns:
+                d0, d1 = (math.cos(_heading(ps[-2], ps[-1])), math.sin(_heading(ps[-2], ps[-1]))), \
+                    (math.cos(_heading(ns[0], ns[1])), math.sin(_heading(ns[0], ns[1])))
+                a, b = ps[-1], ns[0]
+                pts = bezier(a, d0, b, d1, handle=arc_handle(d0, d1)) if len(a) == len(b) else [a, b]
+                ln.set("shape", _fmt_shape(pts))
+                ln.set("length", f"{max(0.1, polyline_length(pts)):.2f}")
+                counts["redrawn"] += 1
+            continue
         cut = overshoot_cut(ps, ns) if ways_on.get(before.get(lid)) == 1 else None
         if cut is not None:
             # the lane before runs on past where the lane after begins (netconvert: Hoek van Holland's -1323 ended
@@ -682,7 +783,8 @@ def redraw_junction_lanes(net_path, log=print):
         tree.write(net_path, encoding="UTF-8", xml_declaration=True)
     log(f"lanes: {rounded} with rounded corners; junctions: junction lanes joined to their lanes (gaps over "
         f"{GAP_M:g} m: {joined['moved']} moved, {joined['filled']} filled, {joined['trimmed']} trimmed, {joined['redrawn']} redrawn; {joined['overshoot']} lanes before trimmed back "
-        f"to the next lane's start), "
+        f"to the next lane's start; {joined['overrun']} lanes running on over another road cut back to their "
+        f"edge's end), "
         f"{n} junction lanes redrawn as smooth curves "
         f"(kinks over {KINK_DEG:g} deg; {eased} of them the OpenDRIVE's own shape with eased ends), {outside} left "
         f"as they were (a curve would leave the junction's area)")
@@ -775,6 +877,57 @@ def slow_bends(net_path):
             if v is not None:
                 ln.set("speed", f"{v:.2f}")
                 n += 1
-    if n:
+    b = bike_turn_speeds(tree.getroot())
+    if n or b:
         tree.write(net_path, encoding="UTF-8", xml_declaration=True)
     return n
+
+
+def _bikes_allowed(ln):
+    allow, disallow = (ln.get("allow") or "").split(), (ln.get("disallow") or "").split()
+    if allow:
+        return "bicycle" in allow or "all" in allow
+    return "bicycle" not in disallow and "all" not in disallow
+
+
+def bike_turn_speeds(root, a=TURN_ACC, factor=BIKE_SPEED_FACTOR, top=BIKE_TOP, least=BIKE_TURN_MIN):
+    """Junction lanes that bikes may use and that turn slower than a bike's top speed allows get the bike class a
+    speed limit of their turn speed / factor (an edge type with a <restriction>, SUMO's speed per vehicle class), so
+    a bike, which drivermix gives speedFactor `factor`, takes the turn at its lane's speed: with the factor on the
+    car's limit a bike took junction 1202 of the TU/e twin at 5.6 m/s on a 7.5 m radius (4.1 m/s^2), and its CARLA
+    bike swung 2.2 m wide and swerved back at 6.9 m/s^2, in view (twin_tue_campus 2026-12-13). In place; returns
+    the junction edges given such a type."""
+    import xml.etree.ElementTree as ET
+    speeds = {}
+    for edge in root.iter("edge"):
+        if edge.get("function") != "internal" or (edge.get("type") or "").startswith("cc_bike_turn_"):
+            continue
+        vs = []
+        for ln in edge.iter("lane"):
+            if not _bikes_allowed(ln):
+                continue
+            shape = [q[:2] for q in _parse_shape(ln.get("shape", ""))]
+            r = min_radius(shape, window=JUNCTION_WINDOW)
+            v = float(ln.get("speed", 99))
+            if r is not None:
+                v = min(v, math.sqrt(a * r))
+            vs.append(max(least, v))
+        if vs and min(vs) < top:
+            speeds[edge] = round(min(vs) / factor, 1)
+    if not speeds:
+        return 0
+    have = {t.get("id") for t in root.findall("type")}
+    kids = list(root)
+    at = next((i for i, el in enumerate(kids) if el.tag not in ("location", "type")), len(kids))
+    for v in sorted(set(speeds.values()), reverse=True):
+        tid = f"cc_bike_turn_{v:.1f}"
+        if tid in have:
+            continue
+        t = ET.Element("type", {"id": tid})
+        ET.SubElement(t, "restriction", {"vClass": "bicycle", "speed": f"{v:.2f}"})
+        t.tail = "\n\n    "
+        root.insert(at, t)
+        at += 1
+    for edge, v in speeds.items():
+        edge.set("type", f"cc_bike_turn_{v:.1f}")
+    return len(speeds)

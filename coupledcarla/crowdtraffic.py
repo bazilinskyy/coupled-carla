@@ -15,8 +15,12 @@ over a thousand localities, by day and by night. Each trial's traffic (traffic.p
   minute / the median CROWD locality's) ** density_power, clipped to density_range.
 
 Rates are shrunk towards the next level up (empirical Bayes: a locality's tracks plus `prior_min` minutes at its
-country's rate, the country towards its continent, the continent towards the world), so Salamanca's single hour of
-footage leans on Spain's. The night rates are used when the trial's hour is dark (CROWD's day/night label; a level
+country's rate, the country towards its continent, the continent towards the world). prior_min is per class, from
+leave-one-video-out cross-validation over CROWD's localities (tools/crowd_prior_cv.py: 76,557 held-out videos, each
+predicted from its locality's other videos; the Poisson deviance is lowest at 5 minutes for bicycles, 10 for persons
+and buses, 20 for cars and motorcycles, 60 for trucks). It was 120 for every class: Münster's 50 minutes of footage
+(1,400 cyclists, 0.54 bicycles per motor vehicle) counted for less than Germany's rate (0.10), and its bikes came out
+at 0.16 per motor vehicle, below Freiburg's footage alone. The night rates are used when the trial's hour is dark (CROWD's day/night label; a level
 without an hour of night footage takes its overall rates times the world's night/overall ratio per class).
 
 Limits: a dashcam count is a proxy for flow. Parked cars and bikes are tracked too, a slow dashcam sees more of
@@ -35,7 +39,8 @@ CLASSES = ("persons", "cars", "bicycles", "motorcycles", "buses", "trucks")
 
 DEFAULTS = {
     "enabled": True,          # false: the experiment's car_types and rates only (and bikes_per_hour "auto" -> 1200)
-    "prior_min": 120.0,       # minutes of footage the next level's rates count as
+    # minutes of footage the next level's rates count as, per class (a number: every class), cross-validated
+    "prior_min": {"persons": 10.0, "cars": 20.0, "bicycles": 5.0, "motorcycles": 20.0, "buses": 10.0, "trucks": 60.0},
     "density": True,          # scale cars_per_hour "auto" by the place's density
     "density_power": 0.5,     # ... (place / median locality) ** this
     "density_range": [0.7, 1.4],
@@ -109,9 +114,20 @@ def _part(entry, night, world):
     return entry["minutes"] * 0.5, {k: entry["per_min"][k] * (wp[k] / wa[k] if wa[k] else 1.0) for k in CLASSES}
 
 
-def rates(lv, night=None, prior_min=120.0):
-    """Tracks per minute of each class at the finest level, shrunk towards the coarser ones. Returns (rates,
-    [(label, hours)] of the levels that had footage)."""
+def _prior(prior_min):
+    """{class: minutes} from a number (every class), a dict (missing classes: the default's) or "auto"/None (the
+    default's)."""
+    if prior_min in (None, "auto"):
+        prior_min = DEFAULTS["prior_min"]
+    if isinstance(prior_min, dict):
+        return {k: float(prior_min.get(k, DEFAULTS["prior_min"][k])) for k in CLASSES}
+    return {k: float(prior_min) for k in CLASSES}
+
+
+def rates(lv, night=None, prior_min=None):
+    """Tracks per minute of each class at the finest level, shrunk towards the coarser ones (prior_min: minutes per
+    class, or one number; None: DEFAULTS). Returns (rates, [(label, hours)] of the levels that had footage)."""
+    pr = _prior(prior_min)
     world = lv[-1][1]
     _, r = _part(world, night, world)
     r = dict(r)
@@ -120,7 +136,7 @@ def rates(lv, night=None, prior_min=120.0):
         m, pm = _part(e, night, world)
         if m <= 0:
             continue
-        r = {k: (pm[k] * m + prior_min * r[k]) / (m + prior_min) for k in CLASSES}
+        r = {k: (pm[k] * m + pr[k] * r[k]) / (m + pr[k]) for k in CLASSES}
         used.append((label, round(e["minutes"] / 60, 1)))
     return r, list(reversed(used))
 
@@ -141,7 +157,7 @@ def plan_for(iso3, lat, lon, when=None, s=None):
     t = table()
     night = is_night(when, s["night"])
     lv = levels(iso3, lat, lon, t)
-    r, used = rates(lv, night, float(s["prior_min"]))
+    r, used = rates(lv, night, s["prior_min"])
     med = t["median_locality"]["night" if night else "day"]
     mv = motor(r) or 1e-9
     lo, hi = s["density_range"]
@@ -205,14 +221,13 @@ def place_vehicles(iso3, lat=None, lon=None):
 
 
 def for_server(bp, major):
-    """A 0.9.16 blueprint name as the server of CARLA `major` names it (compat.ALIASES' first that drives)."""
+    """A 0.9.16 blueprint name as the server of CARLA `major` names it (compat.ALIASES' first that drives); a
+    logo-liveried model (liveries.py) gives way to its plain stand-in."""
+    from . import compat, drivers, liveries
     if major < 1:
-        return bp
-    from . import compat, drivers
+        return next(iter(liveries.expand([bp])), bp)
     sizes = drivers.sizes("1.0")
-    if bp in sizes and sizes[bp].get("drives", True):
-        return bp
-    for c in compat.ALIASES.get(bp, []):
+    for c in liveries.expand([bp] + compat.ALIASES.get(bp, [])):
         if c in sizes and sizes[c].get("drives", True):
             return c
     return bp

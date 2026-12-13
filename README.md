@@ -546,7 +546,7 @@ sun of a real place and time. Everything is fetched once at map build time and c
 | Road signs (NL) | [NDW Verkeersborden](https://docs.ndw.nu/en/data-uitwisseling/interface-beschrijvingen/verkeersborden-api/), the national traffic sign register (CC0); sign faces: the RVV drawings on [Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:Diagrams_of_road_signs_of_the_Netherlands) (public domain / CC0, 13 CC BY-SA 4.0) | every official sign at its position, facing the traffic it governs, plates stacked on posts: CARLA's own stop, give-way and no-entry meshes; on CARLA 1.0 every other sign with its Dutch face on a plate of its shape (248 designs; Eindhoven: 779 of 955 plates), else a blank plate; OSM signs of the same kind within 8 m are dropped |
 | Shared bikes and scooters | [GBFS](https://gbfs.org) feeds from [MobilityData's systems catalogue](https://github.com/MobilityData/gbfs/blob/master/systems.csv) (CC BY 3.0), TfL BikePoint, Taipei's YouBike | the bikes at each dock and free-floating bikes, scooters and mopeds where they stand (CARLA's road bike and Vespa meshes); a trial at `time: now` takes a fresh snapshot (9 maps have a system) |
 | Tree heights | [Meta/WRI 1 m canopy height map](https://registry.opendata.aws/dataforgood-fb-forests/) (Tolan et al. 2024) | the size of trees without a mapped height (OSM nodes and rows, park planting), corrected against Eindhoven's register |
-| City registers | Eindhoven's open data ([bomen](https://data.eindhoven.nl/explore/dataset/bomen/): 127,911 trees with species and height class; [openbare verlichting](https://data.eindhoven.nl/explore/dataset/data-openbare-verlichting/): 58,507 lights with mast, arm, lamp, wattage and lumens); NYC's [2015 Street Tree Census](https://data.cityofnewyork.us/d/uvpi-gqnh) | every public tree and street light where the city lists them (OSM trees within 3 m of one are dropped; register lamps replace OSM and guessed ones; lights on walls, under canopies, on span wires or in the paving get no pole; [night lights](#night-and-rain)) |
+| City registers | Eindhoven's open data ([bomen](https://data.eindhoven.nl/explore/dataset/bomen/): 127,911 trees with species and height class; [openbare verlichting](https://data.eindhoven.nl/explore/dataset/data-openbare-verlichting/): 58,507 lights with mast, arm, lamp, wattage and lumens); NYC's [2015 Street Tree Census](https://data.cityofnewyork.us/d/uvpi-gqnh); opt-in ([tree registers](#scenery)): Amsterdam ([Bomenbestand](https://api.data.amsterdam.nl/v1/bomen/), data.amsterdam.nl terms), New York ([Forestry Tree Points](https://data.cityofnewyork.us/d/hn5i-inap), NYC Open Data terms), Helsinki ([Puurekisteri](https://hri.fi/data/en_GB/dataset/helsingin-kaupungin-puurekisteri), CC BY 4.0), Lyon ([arbres d'alignement](https://data.grandlyon.com/), Licence Ouverte 2.0), Tokyo ([街路樹](https://www.opendata.metro.tokyo.lg.jp/), CC BY 4.0) | every public tree and street light where the city lists them (OSM trees within 3 m of one are dropped; register lamps replace OSM and guessed ones; lights on walls, under canopies, on span wires or in the paving get no pole; [night lights](#night-and-rain)) |
 | Weather | [Open-Meteo](https://open-meteo.com) forecast and ERA5 archive (back to 1940) | clouds, rain, wet roads, wind and fog of that hour |
 | Sun | computed (NOAA solar position) | the sun's altitude and direction for the place and local time; headlights on after dark ([night and rain](#night-and-rain)) |
 
@@ -584,11 +584,49 @@ How it is placed (`coupledcarla/scenery.py`, `coupledcarla/realworld.py`):
   tiles. In central Eindhoven 582 of 2,538 tiles changed kind, and 1,654 pieces of BGT street furniture joined
   OSM's 480, replacing 237 OSM objects. The first build fetches the BGT in about 25 s and caches it in
   `real/bgt.json`; later scenery builds take 4.4 s instead of 3.4 s. `map.scenery.bgt: false` turns it off.
+- **Ground tiles meet.** Each ground tile is tilted to the heights at its corners, which its neighbours share:
+  the terrain at the corners of the 40 m grid (20 m on hilly maps), sunk 15 cm under any road within a tile's
+  width (rising back at 10 % beyond), and bilinear between them for smaller tiles. Tiles tilted from their own
+  centre and lowered whole under the lowest road on them met with steps and wedge-shaped gaps, through which the
+  slab under the map showed as dark or grey holes in the lawn (eindhoven_rush_hour, 2026-12-12). Steps between
+  land tiles outside the roads, over 10 / 30 / 50 cm, km before -> after: central Eindhoven 124 / 56 / 32 ->
+  22 / 4.4 / 1.1 (tiles lowered whole 1,464 -> 82, split 477 -> 10; 3,310 land tiles instead of 4,711), Hoek van
+  Holland 48 / 24 / 14 -> 14 / 4.5 / 2.1, Münster 49 / 6.3 / 1.8 -> 20 / 2.5 / 0.6, Chernihiv 148 / 75 / 33 ->
+  70 / 18 / 4.5, Salamanca 127 / 60 / 29 -> 67 / 24 / 9.8, Lyon 120 / 53 / 35 -> 70 / 24 / 14, Tokyo Shibuya
+  267 / 126 / 69 -> 149 / 50 / 20, Kigali 193 / 66 / 31 -> 129 / 39 / 17 (on hills what is left is the
+  tiles' twist). A road in a cutting or on a tunnel ramp now lies in a slope of ground tiles instead of a pit of 10 m
+  tiles with open walls up to 3 m high (beside Eindhoven station).
 - **Tree sizes.** Where OSM gives no height, a tree takes its size from Meta and WRI's 1 m canopy height map at
   its spot, read from AWS open data (only the needed rows, by HTTP range requests; cached in `real/canopy.npz`).
   The map reads urban trees about 6.5 m low and misses most under 8 m, so its values are corrected with a line
   fitted to Eindhoven's tree register (6 m + 1.1 x canopy, r = 0.34: a rough guide, unproven outside Europe).
   Where it sees no tree, the size stays a guess. `map.scenery.canopy: false` turns it off.
+- **Tree registers (opt-in, off by default).** `map.scenery.tree_registers: true` re-plants a map's trees from
+  the city's full tree register: Eindhoven, Amsterdam, New York (Forestry Tree Points), Helsinki, Lyon and Tokyo's
+  metropolitan street trees, one entry each in `coupledcarla/treeregisters.py` (`REGISTERS`: box, protocol, field
+  names, licence; a new city is one more entry; `python -m tools.tree_registers list` prints the table). A register
+  tree's height is the measured one, else its height class, else one from its trunk diameter (per-genus fit on Lyon's
+  103,124 measured trees), else from its planting year; its crown width is measured or from the genus's crown/height
+  ratio. OSM trees within 3 m of a register tree (5 m with the same or no genus) are dropped, tree rows skip points
+  within 5 m of one, and green areas whose register trees already give half the fill's planting get no fill.
+  `python -m tools.tree_registers fetch maps/X` caches the registers in `real/tree_registers.json`; with the option
+  set, the `trees` scenery feature re-plants the map at its next trial (backup `scenery.json.before-trees`).
+  `python -m tools.tree_registers audit maps/X` counts trees per source and checks them against the canopy map.
+  Without the option a map is planted as before (`realworld.MUNICIPAL`'s trees replace OSM's within 3 m).
+  Why it is off (rounds r77t-r77w against r76b, trees77, December 2026): the register positions are right (93-94 %
+  of trunks under AHN vegetation; register trees within 1 m of their record: Eindhoven centre 81.6 % -> 82.0 %,
+  TU/e 76.1 % -> 79.5 %), but the renders scored lower against the street photos: the final variant (r77w) was
+  level on Eindhoven's tuning photos (-0.0020 [-0.0049, +0.0009]) and lower on the TU/e set (-0.0055 [-0.0102,
+  -0.0010]) and on Eindhoven's held-out photos (-0.0072 [-0.0145, -0.0011]; held-out street -0.0072), with the
+  SigLIP measure neutral. Choosing the mesh by the register's crown width (`scenery.CROWN_WEIGHT`, off) chose
+  narrower meshes and cost vegetation (0.141 -> 0.130 of the image, photos 0.176). Shibuya gains 83 street trees from
+  Tokyo's register (level score). Salamanca has no open register. What moved in the re-plant
+  (offline, TU/e): the register trees themselves moved little (median 0.4-0.6 m), but each got a new mesh variant
+  and turn (its node id changed, and the id seeds both: 55 % other meshes, all turns), the park and wood fill drew its
+  jitter from one random stream, so a park left to the register moved every later park's trees (median 2.6 m, 64 %
+  more than 2 m), and the canopy-map trees then filled other gaps (17 % moved more than 2 m). The TU/e views whose
+  change was mostly canopy or fill trees carry about 80 % of its drop; Eindhoven's held-out drop sits in views of
+  re-rolled register trees. A next try should keep the old ids' look and give each park its own seed.
 - **Trees nobody maps.** Registers and OSM list public trees; gardens, courtyards and private ground hold many more.
   In central Eindhoven only 44.7 % of the canopy map's cover over 3 m outside buildings had a placed tree within 5 m
   (street-photo comparisons found "missing trees" at 221-307 of 350 spots). The canopy map's crowns (the tallest
@@ -609,8 +647,11 @@ How it is placed (`coupledcarla/scenery.py`, `coupledcarla/realworld.py`):
   the spectator parked and the optimised building meshes they cost little: Stellenbosch ran at 0.97 of real
   time with them and 0.99 without ([Performance](#performance)).
 - **Weather.** On CARLA 1.0 the cloudiness follows the sunlight that got through that hour (`simulation.clouds:
-  auto`, "light"): 100 x (1 - Open-Meteo's direct radiation / the clear-sky direct sunlight at that sun height),
-  as CARLA 1.0 dims its sun linearly with cloudiness and closes a white overcast deck from 80. Cloud cover says
+  auto`, "light"), from the beam share b = Open-Meteo's direct radiation / the clear-sky direct sunlight at that
+  sun height: cloudiness falls from 80 at b = 0.1 to 0 in full sun, as CARLA 1.0 dims its sun with cloudiness, and
+  CARLA's white overcast deck (80 to 100) closes only below b = 0.1. Under 0.1 the street photos were overcast; between
+  0.1 and 0.2 almost half had a blue sky, as an hourly modelled value cannot tell a sunny spell from a grey one
+  (round r77l2). Cloud cover says
   little about the light: ERA5's cover counts thin high cloud (an Eindhoven June noon at 80-99 % cover had full
   sunshine and 683 W/m2 direct). On CARLA 0.9.x, or for an hour without radiation, cloud cover 0 to 100 % maps
   to CARLA cloudiness 0 to 60 (`simulation.clouds: cover`; higher values turn the sky of an
@@ -842,6 +883,23 @@ signs are US. make them local, also same for all videos ... make them spanish").
   shown in another country's design. The US, its territories and Canada keep CARLA's plates, and so do CARLA's own
   towns (North American). The scenery's OSM and NDW signs follow the same rule (`placement.sign_fits`): CARLA's speed
   and no-entry plates no longer stand in Eindhoven. `simulation.stock_signs`: `auto` (default), `keep`, `remove`.
+- **Where they stand.** A sign stands in the strip beside the carriageway it faces, not out in the walking width
+  and not on a cycle path: a post more than 1.5 m past the traffic's edge (its lanes, and the cycle paths the
+  OpenDRIVE lacks: the Dutch BGT fietspad and the net's bike-only lanes, `cyclepaths.py`) moves straight towards it,
+  to the country's kerb clearance past that edge, beyond the cycle path where there is one (NL 0.6 m: the Staatscourant 1997/239 guideline, 0.60-3.60 m from the paved edge, 2.50 m headroom over
+  footways; ES 0.5 m in towns, Norma 8.1-IC; JP 0.5 m; US 2 ft, MUTCD Fig. 2A-2), with its plates, and beside another
+  moved post of the same traffic rather than on it (`coupledcarla/signkerb.py`; scenery feature `signs_at_kerb`, so
+  built maps get it in place before their next trial). Register and OSM positions are where the sign was mapped,
+  and the twin's carriageway is not the real one to the metre, so a post can land deep in the pavement of the twin.
+  Pavlo's case on twin_eindhoven (an E1 no-parking sign "in the walkway", 2026-12-12) is not one of them: it is the
+  NDW spot 0.3 m past the BGT fietspad's outer edge, the real place, and stays. On 16 maps 5,361 of
+  21,026 posts stood in the walking width and 512 on a cycle path; 904 and 127 still do (posts more than 12 m
+  from their road, or turned across it, which the rule leaves alone). `python tools/signal_placement_audit.py maps/*
+  --out DIR` measures, without a server, every pedestrian head (at its crossing's end, facing along it), vehicle
+  head (at its stop line, off the lanes), the level's own signals and every sign post (facing its traffic, its side,
+  walking width, inside a building, facing a wall, stacked), writes per-map JSON, a Markdown table and sketches of
+  the worst ones. Sign facing is reported, not changed: the NDW register gives only N/E/S/W, so about a third of
+  Eindhoven's signs are 45-135 deg off their nearest lane (some rightly: they face a side street).
 - **Plates.** `coupledcarla/plates.py` sets the vehicle attribute `license_plate` (our CARLA 1.0 server code,
   `unreal/patches/LicensePlates_BodySpots.patch` on top of the plate commit) to the map's country; the server mounts a
   plate of the country's format and real size (`tools/plate_faces.py`, imported by `tools/ue_plates.py` into
@@ -1015,8 +1073,17 @@ offset decides. Wear, puddles and leaves that float are put down too (Eindhoven 
 0.3-0.8 m over the ground), and a tree under an arcade or an overhang is left out (TU/e 23, Eindhoven 50). The red
 asphalt strips on Dutch cycle paths come from the OpenDRIVE's lane heights, and a twin's baked road lies elsewhere:
 they go onto the level's road, 1 cm over it (TU/e 413 of 608 strips and Eindhoven 823 of 1,427 were more than
-0.1 m above or in the road; after: none). Flat things and strips go on the top of what is under them, not on the
-ground plane hidden under a road. `python tools/scenery_check.py <experiment>` checks scenery
+0.1 m above or in the road; after: none). Flat things, strips and every other object go on the top of what is under
+them, not on the ground plane hidden 0.4-0.6 m under a road or a paved area: the nearest ground hit had often been
+that plane, so parked bikes beside the TU/e Atlas stood sunk to their saddles in the paving (Pavlo's review of
+twin_tue_campus, 2026-12-12). A top more than 0.2 m over that hit must also be met by four rays 0.15 m around the
+object, and the lowest counts: at the foot of a step a vertical ray can meet the riser, and a bike there stood 0.5 m
+in the air in the next take (on the TUeCampus export 22 trees and benches by kerbs and planters). A scenery layer
+merged into a snapped scenery.json just before a trial (sceneryfeatures.py: new parked bikes, bike stands, shark
+teeth) came only with its neighbours' median offset, so the Atlas bikes were still 0.6 m in the paving after the snap;
+the trial now snaps the file again on its own level before spawning it, once per merge (`snapped.resnapped`). `--check` counts the objects standing below the visible top of their ground and changes
+nothing; on the bake46 exports EhvCentre 2,215 (676 parked bikes, 1,144 trees, 214 lamps), TUeCampus 2,046 (788 bikes),
+Salamanca 131 and Shibuya 258, median 0.5 m down; after a snap with this rule none. `python tools/scenery_check.py <experiment>` checks scenery
 heights on a headless (`-nullrhi`) server: meshes the server refuses, and how far each mesh stands from the ground.
 Measured headless on lin5080: every mesh within 1 cm of its planned place; RTF 0.69 with and 1.10 without
 scenery on `eindhoven_centre` (no real-time sleep), 0.49 / 0.69 on the twin. Still visible in the numbers:
@@ -1063,7 +1130,15 @@ a tall pine. `python tools/tree_check.py maps/*` lists each map's palms and umbr
 trees), its twin (69), the TU/e twin (24-26), the Salamanca twin (13: Salamanca's coldest month is 4.0 C), the
 EhvCity twin (719-788 of 300,007) and Chernihiv (1); one tropical tree each in Auckland and Stellenbosch; no palm
 outside a warm climate. All were swapped in place (the old file stays as `scenery.json.before-treeclimate`); a map
-built from now on gets the rule from the scenery build itself.
+built from now on gets the rule from the scenery build itself. CARLA 1.0's plane trees (`SM_PlatanusBase01_A/B/C`) and its beech
+`SM_Beech01_A` are left out everywhere: their sparse, brown crowns read as palms from a drone and as autumn or bare
+trees in summer street views (once a re-plant from the tree register made every Eindhoven plane a
+`PlatanusBase01_C`, the summer views whose vegetation is more red than green went from 4 % to 23 %, round r77t); a
+plane or beech is another broadleaf (oak, maple, ash, sassafras) of its height.
+The scenery feature `tree_climate` (version 3) swaps them in older maps at their next trial. Rendered alone (round
+r77y, December 2026: 146 trees swapped in the Eindhoven twin, 50 in the TU/e twin) it is level with before on the
+street photos, the held-out photos and the SigLIP measure (Eindhoven -0.0001 [-0.0005, +0.0003], held-out -0.0002
+[-0.0006, +0.0001]; TU/e -0.0007 [-0.0024, +0.0004], held-out -0.0003 [-0.0007, +0.0001]).
 
 **Scenery built with older code is brought up to date before each trial** (`coupledcarla/sceneryfeatures.py`,
 `map.stale_scenery`). `scenery.json` is written once, when the map is built, and travels with the map folder; on
@@ -1642,7 +1717,7 @@ back to the exact settings it ran with.
 |---|---|
 | `keyboard` | W/S or arrows to drive, A/D to steer (rate-limited), Q reverse, Space hand brake, Z/X blinkers, R puts the car back on the nearest lane, Esc ends the trial. |
 | `wheel` | Logitech G25 (or a similar wheel) via [`steering_wheel.py`](coupledcarla/inputs/steering_wheel.py): steering with a 7:1 ratio, pedals, shifter, and force feedback modelled on a real car (aligning torque from tyre slip, speed-dependent power steering, road rumble, collision jolts). The keyboard keys above still work. |
-| `autopilot` | SUMO drives the car (`simulation.autopilot: sumo`, the default; `sumodriver.py`) with the traffic's rules, along `route: [[lat, lon], ...]` or to `destination: {lat, lon}`, else to random destinations; the bridge moves the CARLA car. `autopilot: carla` keeps CARLA's BasicAgent on random lanes (take-over bots always use it). |
+| `autopilot` | SUMO drives the car (`simulation.autopilot: sumo`, the default; `sumodriver.py`) with the traffic's rules, along `route: [[lat, lon], ...]` or to `destination: {lat, lon}`, else to random destinations; the bridge moves the CARLA car. A bicycle blueprint (`vehicle.gazelle.omafiets`, `vehicle.bh.crossbike`, `vehicle.diamondback.century`) rides as a SUMO cyclist: bike lanes, cycle tracks and contraflow bike lanes, routes for bikes, the traffic's cyclist type (the Delft clip follows one); `speed_kmh` caps the participant's speed (a cyclist at the place's measured pace). `autopilot: carla` keeps CARLA's BasicAgent on random lanes (take-over bots always use it). |
 
 Views: `driver` (left-hand-drive seat, eye height), `hood`, `chase`. With a window (keyboard, wheel) the view is
 shown in a pygame window with a HUD (speed, time, next light).
@@ -1999,6 +2074,17 @@ walkers lying flat on the road and twelve inside a car. Causes, each generic, an
   with or without a server): a side with 30 % of its samples on a lane is not walkable (nobody starts, waits or
   crosses to there: crowd, crowd window, living city, crossing crowds), kerb ends inside a junction are trimmed, and a
   kerb sample in or against a building (`twin_buildings.json` / `buildings.json`) moves towards the road.
+- *Walkers on the cycle path.* Dutch streets have a separate cycle path between the carriageway and the footway, and
+  the kerb line 1.5 m beyond the outer lane lay on it: walkers walked and waited on the red asphalt as on a shared
+  path (Pavlo's review of twin_eindhoven, 2026-12-12). `clean_kerbs` now also moves every kerb sample on a cycle path
+  away from its road, off it (0.4 m clear) and onto the footway where the register has one, never into a building,
+  the water or a lane (at most 6 m; a side mostly left on the path is not walkable). The cycle surfaces
+  (`coupledcarla/cyclepaths.py`) are the map's lanes for bikes only (map.net.xml: OpenDRIVE biking lanes and OSM's
+  cycle tracks) and, in the Netherlands, the BGT's fietspad surfaces (`real/bgt.json`, its voetpad surfaces as the
+  footway); the crowd, the crowd window, still people and the scramble crowd use them. Walkers still cross a cycle
+  path where they cross the street. Kerb samples on a cycle path (`tools/cycle_audit.py maps/<name>`): EhvCentre
+  1,171 of 25,327 (4.6 %) -> 0 (1,522 moved, 204 left out), TUeCampus 260 of 16,377 (1.6 %) -> 0. Off with
+  `traffic.walkers.off_cycle_paths: false`.
 - *Waiting spots in walls and on each other.* The rows behind the kerb ran into the facades of narrow pavements
   (four identical men pressed against a Shibuya wall) and a corner's two arms put spots on top of each other. Spots
   now only where there is pavement (not on a lane, not within 0.4 m of a building), kerb-side rows first, 0.85 m
@@ -3479,6 +3565,14 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   yields to vehicles in the junction, red lights and walkers.
 - **Animation**: within `simulation.animate_radius_m` (60 m) of a participant, SUMO vehicles move with physics on,
   following their SUMO pose by velocity, so wheels roll and steer and cyclists pedal (+0.1 ms per tick).
+  A vehicle that gets physics where CARLA already showed it on its SUMO pose (placed until then, as every vehicle
+  farther out is) is set 2 cm above it, no longer 0.15 m: the 0.15 m drop onto the wheels made every bus and car
+  bounce as the driver came within 60 m (eindhoven_rush_hour: five standing buses in a row, 2026-12-12), and a vehicle
+  placed back onto its pose glides there by at most 1 cm of height per tick. Placed vehicles stand on CARLA's road
+  as followed ones do (no longer at SUMO's net height, which steps at junctions: a car hopped 6 cm when the driver
+  came near), their height changes by at most 1 cm per tick plus a 15 % grade of their move, and physics starts from
+  the pose shown, not the target (a bus moved 0.11 m and rose 0.10 m in a tick). The clip QA reports such drops as `jump`
+  (a vehicle rising or sinking over 6 cm in one tick beyond what a 15 % grade explains).
 - **Pedestrians**: SUMO vehicles brake for every walker in or entering their path, using SUMO's own speeds (CARLA
   reads 0 m/s for a vehicle placed with physics off), comfortably when possible and as an emergency stop otherwise
   (`yielding.py`). Crowd walkers cross at signals only when the cars crossing them have red; OSM scramble crossings get
@@ -3536,8 +3630,11 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   `coupledcarla/data/crowd_traffic.json` built by `tools/crowd_traffic.py`). The CROWD dashcam dataset counts the
   unique cars, trucks, buses, motorcycles, bicycles and persons that YOLO tracks in each minute of over 33,000 hours
   of driving footage in about 3,500 localities, by day and by night. Every trial takes from the nearest CROWD
-  locality (within 25 km), shrunk towards its country, continent and the world (a locality's tracks plus 120 minutes
-  at the next level's rate, so Salamanca's single hour leans on Spain's 230):
+  locality (within 25 km), shrunk towards its country, continent and the world (a locality's tracks plus a few
+  minutes at the next level's rate: 5 for bicycles, 10 for persons and buses, 20 for cars and motorcycles, 60 for
+  trucks, from leave-one-video-out cross-validation over 76,557 CROWD videos, `tools/crowd_prior_cv.py`; it was 120
+  minutes for every class, which predicted held-out footage worse for every class and took Münster's 50 minutes of
+  footage, 0.54 bicycles per motor vehicle, down to Germany's level, 0.16; now 0.46):
   - **the mix of the car stream** (`cars_per_hour`: every motor vehicle but the buses): cars, vans and lorries
     (CROWD's "truck" class, 70% vans), motorcycles and scooters in the place's shares, plus 0.4% ambulances,
     police cars and fire engines (`service_share`; COCO has no such class, so this one is not measured);
@@ -3587,12 +3684,22 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   SUVs, pickups, sedans; Africa: SUVs, pickups and minibuses), the taxis and their livery colour, the motorcycles
   and scooters (Vespas in Asia and southern Europe, Harleys in the US, commuter bikes for Kigali's moto-taxis), the
   vans, lorries and service vehicles. On CARLA 1.0 every one becomes the closest model that drives there
-  (`crowdtraffic.for_server`: the Sprinter, the Carla-Cola lorry, the fire engine, the ambulance, the police
-  Charger, the four motorcycles). A taxi model that is also a private car is its own SUMO type (`<model>#taxi`) and
+  (`crowdtraffic.for_server`: the Sprinter, the fire engine, the ambulance, the police Charger, the four
+  motorcycles). A taxi model that is also a private car is its own SUMO type (`<model>#taxi`) and
   gets the livery colour. The demo clips' own cars are chosen to show the range: a Tesla in Eindhoven, a Mini in
   Salamanca, a dark blue Tokyo taxi in Shibuya, a Prius in Eindhoven's rush hour, a yellow cab in New York (with
   service vehicles turned up to 3% to show them), a Seat in Chernihiv, a Patrol in Kigali, a C3 in Lyon, a Charger
   and an Impala in the CARLA towns.
+- **No logo liveries** (`coupledcarla/liveries.py`, `data/vehicle_liveries.json`, `traffic.liveries: block`, the
+  default; `allow` spawns them, or list blueprint ids to block instead). CARLA paints some models as adverts for
+  itself: CARLA 1.0's Mitsubishi Fuso Rosa minibus carries a large CARLA logo along its left side (seen in
+  twin_shibuya and eindhoven_rush_hour, 2026-12-13), and the 1.0 and 0.9 lorries the CarlaCola script, a parody of a
+  real drink brand. No real street has them and no brands are shown, so every way a model is chosen (the SUMO
+  bridge, `compat.blueprint`'s stand-ins, `crowdtraffic.for_server`'s place mix, the living city's delivery vans)
+  skips a listed model for its plain stand-in. The Fuso's colour attribute only tints its body (one bodywork texture
+  holds the lettering), and CARLA 1.0 has no other bus or lorry, so on 1.0 bus lines run as a plain white passenger
+  minibus (the Mercedes Sprinter with side windows, as small-bus services use; the SUMO bus is sized as it) and
+  lorries as plain vans. A server without the stand-in keeps the listed model rather than a vehicle of another kind.
 - **Warm-up** (`coupledcarla/warmup.py`, `traffic.warmup_s: auto` = 600 s). SUMO used to start empty: trips entered
   from t = 0 and took minutes to reach the middle of the map, so the first minute of every trial had almost no
   traffic (the Eindhoven drone clip, filmed at 25-45 s: 11 cars and 6 bikes on the whole twin at 30 s, none in
@@ -3616,6 +3723,7 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   | New York | 14 | 49% -> 70% | 1 (NYC DOT, 8th Ave) | 300, 107 of them entering on 8th Ave |
   | Sydney | 8 | 13% -> 45% | 13 (City of Sydney) | 1503 |
   | Leuven | 9 (5 knooppunten) | 22% -> 27% | 2 nearby (AWV), outside the net | 1200 (as set) |
+  | Münster | | 8% planned on cycle routes, 44% on all cycle infrastructure | 10 (Stadt Münster: Promenade 1517/h, Neutor 1081/h, ...) | 3000 at 17:00 (counted 6120, capped; CROWD alone 924) |
 
 - **Cyclists where the driver sees them** (`coupledcarla/bikewindow.py`, `traffic.cycling.window`, on when a
   participant drives). Over the map the bikes are the place's share, but they ride the cycle network everywhere, so
@@ -3640,6 +3748,39 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   `net_source.json`). The Dutch BGT's cycle paths are surfaces (red asphalt in the scenery), not centre lines, so
   they are not added; OSM maps the Dutch separate cycle paths as their own ways. The bike window and the cycling
   demand (cycling.py's cycle infrastructure) use them like any lane for bikes only.
+- **Bikes keep to their bike lanes** (`cycletracks.keep_bikes_on_bike_lanes`, every SUMO net build). A twin's
+  OpenDRIVE junctions connect its driving lanes only, so its biking lanes had no way in or out, and the car lanes
+  beside them let bikes in too: SUMO's cyclists rode the carriageway next to the red lane (twin_eindhoven, Parklaan,
+  2026-12-12). The build now connects each bike lane to every edge its car lanes take bikes to (onto that edge's bike
+  lane, else its rightmost lane for bikes) and from every edge that sends bikes onto them, then closes an edge's car
+  lanes to bikes where its bike lane goes on to every such edge and every edge feeding bikes onto the car lanes also
+  feeds the bike lane; a bike lane that stops keeps its car lanes open. Each step is kept only when the largest
+  connected part of the bike graph stays as large. EhvCentre: 76 connections, 29 car lanes on 24 of 645 edges with a
+  bike lane closed to bikes, bike routes 568 -> 568 edges. Biking lanes that stopped at a split of the OSM way (the
+  Parklaan's ran into the pavement) now run on to the next junction in the twin export (carla-digitaltwins
+  `lanegraph._continue_bike_lanes`; EhvCentre 13 -> 6 dead ends, TUeCampus 3 -> 0).
+- **Cyclists on their cycle paths** (`coupledcarla/sidepaths.py`, each SUMO net build, after the cycle tracks
+  and the bike lanes above). A net made from OpenDRIVE connects driving lanes only, so a separate cycle path stopped at every junction,
+  a bike lane inside a road ended where its car lanes went on, and no road led into an OSM cycle track: on Eindhoven
+  centre all 621 cycle track edges and 157 OpenDRIVE cycle roads were outside the bike network, and SUMO's cyclists
+  rode the carriageway. Each junction now gets the missing bike connections (from a bike-only lane, else the
+  rightmost lane bikes may use, into the other edge's; no U-turns, no hairpins between road and path): Eindhoven
+  centre's bike network 661 -> 1,289 edges. Then the car lanes of roads OSM tags `bicycle=use_sidepath` or
+  `bicycle=no` (the compulsory cycle path beside the road, the Dutch round blue sign) are closed to bikes; the
+  OpenDRIVE had lost that (the net from OSM banned bikes on 182 car edges, the net from the OpenDRIVE on none). OSM's
+  ways come from the map's `map.osm`, or Overpass for a twin (`real/osm_sidepaths.json`); a car edge matches when its
+  middle lane runs along a banned way (within 7 m and 30 degrees) for 60 % of it. An edge is closed only when no bike
+  edge drops out of the bike network's largest strongly connected part (where the path beside it does not go
+  through, the road stays open), checked once more on the patched net. Eindhoven centre: 235 car lanes on 146 edges
+  (7.4 km: Fellenoord, John F. Kennedylaan, Boschdijk, Mathildelaan) closed, 24 edges kept open; the Eindhoven twin:
+  bike network 568 -> 1,270 edges, 263 car lanes on 149 edges closed. A net built before is rebuilt once.
+  Bus lanes that OSM says bikes share (`cycleway[:side]=share_busway`, the French couloir bus-velo) are opened to
+  bikes first, matched by side and direction (the OpenDRIVE's restricted lanes had lost that: Lyon's net from OSM
+  let bikes into 79 bus lanes, the one from the OpenDRIVE into none, so SUMO's cyclists rode the car lane beside
+  the empty bus lane), then the car lanes beside such a bus lane are closed to bikes, with the same route check
+  (Lyon: 64 bus lanes opened, car lanes closed on 49 edges; bikes on car lanes near `lyon_night_rain` 65 % ->
+  3 % over five seeds, Münster 93 % -> 34 %, the rest on one-lane streets with no bike lane).
+  `tools/traffic_mix_check.py` reports the share of bikes on car lanes near a clip (`bikes_on_car_lanes`).
 - **Speed limits and driving style** (`coupledcarla/urbanspeeds.py`, `coupledcarla/speeds.py`). Where OSM gives a
   road no `maxspeed`, netconvert would use its rural defaults (100 km/h on trunk, primary and secondary roads, 80 on
   tertiary: 61 edges of Midtown Manhattan, 218 around Taipei Main Station, 189 in Cairo). The map build gives these
@@ -3726,7 +3867,38 @@ traffic:
       mix: null              # or your own {group: share}, e.g. {east_asian: 0.8, white: 0.2}
       family_same_group: 0.9
       also_weight: 0.25
+      outfit_share_max: 0.12 # an adult outfit's largest share of the crowd (null: no cap); see "Varied outfits"
 ```
+
+**Varied outfits** (2026-12-13). CARLA 1.0 numbers near-copies as separate walkers: `0036`, `0037` and `0038` are
+one man in one checked shirt with braces (only the trousers' tint differs), `0026`/`0034` wear the same yellow puffer,
+`0025`/`0046` the same blue shirt and patched chinos, `0039`/`0040` one knitted dress, `0021`/`0045` one maroon bomber.
+`walker_looks.csv`'s `outfit` column groups them, and the sampler counts outfits, not blueprints: within a group and
+presentation every outfit weighs the same, a group's members and neighbours at a corner share an outfit only when their presentation has no other, a view
+of still people shows each outfit once while it has another, and no adult outfit takes more than `outfit_share_max`
+(12 %, about three times the fair share of 1.0's 25 adult outfits) of a trial's crowd. Where the place's mix needs more
+of a group than its outfits give at 12 %, an outfit may take its even share of that group (at most 25 %): an outfit
+that is full gives way to another of the same group and presentation, or one that also passes for the group, then
+to another group's walker of the same presentation by the place's mix. Neighbour avoidance keeps each presentation's
+share: with all of a presentation's outfits on the neighbours it repeats an outfit rather than drawing the other sex.
+Twin Shibuya's crowd had been about half that one man in braces (Tokyo's 94 % East Asian on two women's outfits and
+the men's side all `AsiaM02`). Measured with `python tools/outfit_share.py <trial> --start S --duration 25` (the share
+of the most common outfit among the walkers within 60 m in the clip camera's view, each second, mean and maximum over
+the clip), on no-render trials of the clips (CARLA 1.0, lin5080 `-nullrhi`, 2026-12-13) and offline with
+`--place <place>` (25 random views of 25 walkers of a 400-walker crowd):
+
+| Crowd | most common outfit in view, before | after | East Asian looking | women |
+|---|---|---|---|---|
+| twin_shibuya clip (trial) | 50 % mean, 54 % max (braces) | 25 %, 33 % (the two women's outfits at 22-24 % each) | 94 % -> 85 % | 44 % -> 52 % |
+| eindhoven_rush_hour clip (trial, ~7-15 walkers in view) | 22 %, 33 % | 17 %, 33 % (pooled 23 % -> 15 %) | | 60 % -> 44 % |
+| Shibuya, offline, stock walkers | 46 % (crowd: 46 %) | 28 % (crowd: 23 %) | 93 % -> 86 % | 50 % -> 47 % |
+| Shibuya, offline, imported walkers not held | 27 % (crowd: 23 %) | 23 % (crowd: 15 %) | 93 % -> 93 % | 49 % -> 48 % |
+| Eindhoven, offline | 18 % (crowd: 12 %) | 18 % (crowd: 11 %) | | 46 % -> 46 % |
+
+With so few walkers in view, a 10 % outfit still tops a view of 25 at ~18 % by chance, and one of 7 at 14 %. East
+Asian looking counts the walkers that pass for East Asian too: on stock CARLA 1.0 the men's side has one outfit of its
+own, so `0034`/`0035` (CARLA's `AsiaM01` body, tagged `south_asian`, also passing for `east_asian`) take part of it.
+The imported East Asian walkers `0100`-`0104` (held for now, below) would give Tokyo 9 East Asian outfits.
 
 The trial log says which place and mix it used and the realised mix of the spawned crowd ("walker looks: ...").
 `python tools/walker_looks_check.py logs/<experiment>/<stamp>_trial0` counts every walker of a trial by group
@@ -3772,8 +3944,8 @@ table on 2026-11-28; the others are rounded and should be checked before being q
 Latin American walkers can use a wheelchair. 0.9.16 adds 14 first-generation white walkers (8 children) and has no
 wheelchair attribute values in the docs. So:
 
-- Tokyo's 94 % `east_asian` are 5 blueprints, two faces (a woman in 2 outfits, a man in 3): each appears in ~1 of
-  5 walkers. There is no East Asian child (children of Tokyo families walk as adults) and no East Asian wheelchair
+- Tokyo's 94 % `east_asian` are 5 blueprints, two faces, 3 outfits (a woman in 2, a man in one checked shirt with
+  braces whose 3 blueprints differ only in the trousers' tint): without the outfit cap that man was ~45 % of the crowd. There is no East Asian child (children of Tokyo families walk as adults) and no East Asian wheelchair
   user.
 - No walker reads clearly as Middle Eastern / North African: Eindhoven's, Amsterdam's and Lyon's 10-12 % `mena`
   are stood in for by walkers that also pass for it (the South Asian, Latin American and two light-skinned
@@ -3894,7 +4066,10 @@ the land use of the street the route runs on. Please cite CROWD when you use the
    beyond the picture. The bike window adds its bikes the same way, wherever nobody sees them, from 20 m, on cycle
    tracks first, and fills its own near field first (`traffic.cycling.window.field_m`): bikes on lanes that run along
    the route, placed out of sight beside or behind the camera and routed 250-450 m on along it, so they ride past the
-   camera into its picture, as cyclists overtake a car. Before 2026-11-29 the TU/e clip had its campus crowd 180 m and more ahead of the car.
+   camera into its picture, as cyclists overtake a car. Half of its other bikes (`oncoming_share`) start ahead on a
+   lane running against the route and are routed back to a bike lane 150 m behind the driver (`back_m`), so cyclists
+   also come towards the camera and pass it; before 2026-12-12 they all rode random trips, and the Delft canal take
+   had 12 bikes in its window and none on its own street in 20 s. Before 2026-11-29 the TU/e clip had its campus crowd 180 m and more ahead of the car.
 
    Checked without rendering on lin5080 (CARLA 1.0, `-nullrhi`; 40 s of each clip's drive, its chase camera's
    frustum up to 50 m, unique road users per minute; `tools/traffic_seen.py --max-m 50`), against CROWD's persons and
@@ -3924,7 +4099,15 @@ netconvert had cut a road back, the OpenDRIVE junction lanes ended up to 121 m s
 gap: on CARLA's lane of the cut-back road), rounds lane corners (≤ 0.5 m), drops sharp lane shifts that have a
 straighter alternative, and slows turns and bends to about 3 m/s²; a lane that netconvert ran on past the start of
 the lane after its junction is trimmed back to 1 m before it (Hoek van Holland's edge -1323 ended 1.15 m beyond the
-0.2 m edge -1350, and SUMO swung a scooter 180° and back there in 0.6 s); `python -m coupledcarla.mapbuild <experiment>
+0.2 m edge -1350, and SUMO swung a scooter 180° and back there in 0.6 s), and a lane that runs on past its own
+edge's end over another road's lane is cut back to that end, with its junction lanes redrawn from there (Eindhoven
+centre's -5933 ran on 41.8 m through Kennedyplein over the start of -5662: SUMO's ego, waiting at the light at its
+end, stood on the cars queued there, and in CARLA the autopilot car drove into them). Bikes ride at their own top
+speed (drivermix's speedFactor 1.5 on the road's limit), so junction lanes that turn slower than 25 km/h give the
+bike class a limit of the turn's speed / 1.5 (an edge type with a `<restriction>`): on the TU/e twin a bike took
+junction 1202's 4.2 m/s left turn at 5.6 m/s (4.1 m/s² on its 7.5 m radius) and its CARLA bike swung 2.2 m wide
+and swerved back at 6.9 m/s²; over two minutes of that trial the bikes' 99th percentile lateral acceleration in
+junctions fell from 7.4 to 4.5 m/s² (95th 3.6 -> 2.9). `python -m coupledcarla.mapbuild <experiment>
 --sumo-net` rebuilds a net. `simulation.smooth_paths` drives cars and bikes in CARLA along a smoothed copy of their
 SUMO path (a bicycle model aiming 0.6 s ahead on the lanes they will take); the participant on the SUMO driver gets
 gentler limits (in the Eindhoven rush hour clip its peak lateral acceleration fell from 22.2 to 1.4 m/s²). Buses keep
@@ -4023,8 +4206,18 @@ in a world built from OpenDRIVE: they have no OpenDRIVE id, so they cannot be li
   bus head (in the Netherlands the white bar signal, "OV-licht": horizontal bar, dot, vertical bar), else its car
   head (trams: none, CARLA has no tram);
 - **pedestrian heads** at every signalised crossing (a crosswalk that a signalised stream crosses,
-  `pedsignals.crossing_heads`): one at each end, on the kerb (or a median wide enough for the pole), facing across to
-  the people waiting at the other end, as far-side heads are; the walking figure is lit while every stream crossing
+  `pedsignals.crossing_heads`): one at each end, on the kerb (or a refuge island at least 1.5 m wide), 0.6 m back
+  from the kerb edge and 0.3 m beside the crosswalk (on its stop line's side, not round a corner), facing across to
+  the people waiting at the other end, as far-side heads are. The walking line is the crosswalk's own: of its two
+  axes (and the nearest SUMO link's), the one with a kerb at both ends within 3 m of the zebra's end; an end with no
+  kerb there gets no head. Until 2026-12-12 the line came from the nearest SUMO link alone, which at a side street's
+  mouth runs along the street: Shibuya's heads then stood 6-20 m from their zebra on the shop-front pavement, facing
+  across it (Pavlo, 2026-12-12; 18 of 206 heads, 419 of 3,235 on 16 maps; now 1 and 67, mostly crosswalks whose
+  far end the map gives no kerb). Vehicle heads stand on the kerb side of the stop line, off every lane CARLA drives or parks on (parking,
+  shoulder and restricted lanes included: until 2026-12-12 they stood on Shibuya's and New York's parking strips,
+  905 of 3,182 heads, now 213), and no head stands on a cycle path the OpenDRIVE lacks (the Dutch BGT fietspad, the
+  net's bike-only lanes: `signkerb.cycle_lookup`): it moves past it (vehicle heads 154 -> 2, pedestrian heads
+  316 -> 124; the rest have no free ground within 4 m); the walking figure is lit while every stream crossing
   it shows red (the rule by which the crowd's walkers cross), flashing at 1 Hz in a declared programme's
   flashing-walk stage ([declared signal programmes](#declared-signal-programmes)), else the standing one. The region's head (NL, UK, JP),
   else a region-free one; drawn where the server has no mesh for it;
@@ -4272,7 +4465,7 @@ runs in real time. Map building takes 2-4 s per city plus the Overpass downloads
   heights match CARLA's). On the Shibuya twin the time off the road fell from 19 % to 2 % in a 150 s trial; that
   level's terrain still rises above some roads.
 - **Looks:** the scenery uses CARLA 0.9.16's own meshes: real positions, footprints and heights, but CARLA's
-  facades, tree models and props, and flat or tilted ground tiles (steps between tiles on steep maps). No road
+  facades, tree models and props, and flat or tilted ground tiles (small steps between tiles on steep maps). No road
   markings or crossings on OSM maps, and lamps give no light on 0.9.16 (on CARLA 1.0 they do). Exact buildings, aerial-photo ground and markings
   need the UE 5.8 digital twin (phase 3).
 - **Walker looks** ([who the pedestrians are](#who-the-pedestrians-are)): with CARLA's stock walkers Tokyo's crowd is
@@ -4579,7 +4772,9 @@ just as much; how to report bugs, propose features and run the tests: [CONTRIBUT
 - Bicycle counts: [Métropole de Lyon](https://data.grandlyon.com) comptages (ODbL), [NYC DOT Bicycle and
   Pedestrian Counts](https://data.cityofnewyork.us/d/ct66-47at) (NYC Open Data), [TfL Active Travel Counts
   Programme](https://cycling.data.tfl.gov.uk) (TfL Open Data), [AWV fietstellingen](https://opendata.apps.mow.vlaanderen.be/fietstellingen/)
-  (Modellicentie Gratis Hergebruik v1.0), [City of Sydney cycling counts](https://data.cityofsydney.nsw.gov.au) (CC BY 4.0).
+  (Modellicentie Gratis Hergebruik v1.0), [City of Sydney cycling counts](https://data.cityofsydney.nsw.gov.au) (CC BY 4.0),
+  [Stadt Münster Radverkehr-Zählstellen](https://opendata.stadt-muenster.de/dataset/verkehrsz%C3%A4hlung-fahrradverkehr-tagesaktuelle-daten)
+  (Amt für Mobilität und Tiefbau; Datenlizenz Deutschland - Namensnennung - Version 2.0).
 - Pedestrian behaviour and the road-user mix: CROWD (Alam, Bazilinska & Bazilinskyy 2026, arXiv:2604.01044,
   https://github.com/crowd-dataset/crowd; CC BY 4.0), with crowd-city
   crossing speeds and crowd-jaywalking crossing checks; [Overture Maps](https://overturemaps.org) places (CDLA

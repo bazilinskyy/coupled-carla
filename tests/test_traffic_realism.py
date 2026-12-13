@@ -350,6 +350,26 @@ def test_clip_check_is_quiet_on_smooth_traffic(tmp_path):
     assert rep["ok"], rep["problems"]
 
 
+def test_clip_check_sees_a_vehicle_set_up_and_dropped_but_not_a_ramp(tmp_path):
+    """2026-12-12, eindhoven_rush_hour: buses standing at the stops got physics as the filmed car came near, were set
+    0.15 m up and bounced on their suspension in view; the position check saw nothing (they did not move sideways)."""
+    rows, cam = [], []
+    for i in range(0, 300):
+        t = i * 0.02
+        cam.append((round(t, 2), 0.0, 0.0, 3.0, 0.0, -5.0))
+        z = 1.0 if t < 3.0 else 1.0 + max(0.0, 0.15 - 0.5 * (t - 3.0))          # lifted at 3 s, settles
+        r = row(t, "31", "bus", "vehicle.mitsubishi.fusorosa", 30.0, 2.0, 90.0)
+        r[8] = z
+        rows.append(r)
+        r = row(t, "32", "car", "vehicle.kia.niro", 10.0 + 10.0 * t, -3.0, 0.0, 10.0, 0.0)  # up a 12 % ramp at 36 km/h
+        r[8] = 1.0 + 0.12 * 10.0 * t
+        rows.append(r)
+    write_trial(tmp_path, rows, cam)
+    rep = clipcheck.check_trial(tmp_path, 1.0, 5.0, camera="main", fov=90.0, every=1)
+    jumps = [p for p in rep["problems"] if p["check"] == "jump"]
+    assert [p["what"].split()[1] for p in jumps] == ["31"] and jumps[0]["blocking"] and "rose 0.15 m" in jumps[0]["what"]
+
+
 def test_clip_check_sees_a_bus_appear_farther_than_a_car(tmp_path):
     """A vehicle appearing in view counts out to POP_M for a car and proportionally farther for a longer one: a
     minibus spawned 61 m from an orbiting camera above the scramble (main51) was plain on screen and missed."""
@@ -466,6 +486,14 @@ def test_glide_slides_onto_the_target():
         pose, arrived = animate.glide(pose, (1.2, 0.0, 0.0, 30.0))
         n += 1
     assert arrived and n >= 6 and pose == (1.2, 0.0, 0.0, 30.0)
+    # a body that settled 6 cm above its pose with physics comes down over ticks, not in one (it showed as a bounce)
+    pose, zs = (0.0, 0.0, 0.06, 0.0), []
+    for _ in range(20):
+        pose, arrived = animate.glide(pose, (0.0, 0.0, 0.0, 0.0))
+        zs.append(pose[2])
+    assert arrived and max(a - b for a, b in zip([0.06] + zs, zs)) <= animate.GLIDE_DZ_M + 1e-9
+    pose, _ = animate.glide((0.0, 0.0, 1.0, 0.0), (0.0, 0.0, 0.0, 0.0))      # a metre off: back fast, as before
+    assert pose[2] == pytest.approx(1.0 - animate.GLIDE_M)
 
 
 def test_placed_only_drops_footprints_without_a_building_mesh(tmp_path):
@@ -862,3 +890,68 @@ def test_a_lane_that_runs_on_past_the_next_lanes_start_is_trimmed_back(tmp_path)
     assert all(b >= a - 1e-6 for a, b in zip(xs, xs[1:]))               # forward all the way
     assert netsmooth.overshoot_cut([(0.0, 0.0), (10.0, 0.0)], [(12.0, 0.0), (20.0, 0.0)]) is None   # a gap ahead
     assert netsmooth.overshoot_cut([(0.0, 0.0), (10.0, 0.0)], [(9.0, 5.0), (9.0, 20.0)]) is None    # beside, turning
+
+
+def test_a_lane_running_on_over_another_road_is_cut_back_to_its_edge_end(tmp_path):
+    # 2026-12-12, eindhoven_rush_hour (CARLA 1.0): Eindhoven centre's -5933 ended at junction 168 (Kennedyplein) but its
+    # lanes ran on 41.8 m over the start of -5662; SUMO's ego, waiting at the light at the end of -5933_3, stood on the
+    # cars queued on -5662 (another road to SUMO), and in CARLA the autopilot car drove into them
+    import xml.etree.ElementTree as ET
+    fmt = netsmooth._fmt_shape
+    a = [(-50.0, 0.0), (0.0, 0.0), (40.0, 0.0)]          # edge -3 ends at x = 0, its lane runs on to 40
+    b = [(25.0, -8.0), (30.0, 0.0), (35.0, 10.0)]        # -7 leaves the junction across that run-on piece
+    c = [(-50.0, 30.0), (-10.0, 30.0)]                   # -9's lane runs on past its end over nothing: kept
+    via = [(40.0, 0.0), (30.0, -4.0), (25.0, -8.0)]      # the junction lane turned back in a hairpin
+    net = tmp_path / "map.net.xml"
+    net.write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
+<net version="1.20"><location netOffset="0.00,0.00"/>
+<edge id=":j_0" function="internal"><lane id=":j_0_0" index="0" speed="13.9" length="20" shape="{fmt(via)}"/></edge>
+<edge id="-3" from="n0" to="j" shape="-50.00,0.00 0.00,0.00"><lane id="-3_0" index="0" speed="13.9" length="90" shape="{fmt(a)}"/></edge>
+<edge id="-7" from="j" to="n1"><lane id="-7_0" index="0" speed="13.9" length="20" shape="{fmt(b)}"/></edge>
+<edge id="-9" from="n2" to="j" shape="-50.00,30.00 -20.00,30.00"><lane id="-9_0" index="0" speed="13.9" length="40" shape="{fmt(c)}"/></edge>
+<junction id="j" type="priority" x="10" y="0" shape="0,-10 40,-10 40,10 0,10"/>
+<connection from="-3" to="-7" fromLane="0" toLane="0" via=":j_0_0"/>
+<connection from=":j_0" to="-7" fromLane="0" toLane="0"/>
+</net>
+""")
+    netsmooth.redraw_junction_lanes(net, log=lambda *a: None)
+    lanes = {e.get("id"): e for e in ET.parse(net).getroot().iter("lane")}
+    cut = netsmooth._parse_shape(lanes["-3_0"].get("shape"))
+    assert cut[-1] == pytest.approx((0.0, 0.0)) and float(lanes["-3_0"].get("length")) == pytest.approx(50.0, abs=0.01)
+    assert netsmooth._parse_shape(lanes["-9_0"].get("shape"))[-1] == pytest.approx((-10.0, 30.0))   # over nothing
+    pts = netsmooth._parse_shape(lanes[":j_0_0"].get("shape"))
+    assert pts[0] == pytest.approx((0.0, 0.0)) and pts[-1] == pytest.approx((25.0, -8.0))
+    xs = [p[0] for p in pts]
+    assert all(q >= p - 1e-6 for p, q in zip(xs, xs[1:]))                 # forward, no hairpin
+
+
+def test_bikes_get_the_turn_speed_of_junction_lanes():
+    # 2026-12-13, twin_tue_campus: a bike with drivermix's speedFactor took junction 1202's 4.2 m/s left turn at
+    # 5.6 m/s and its CARLA bike swerved; the bike class now gets the turn's speed / the factor on such junction lanes
+    import xml.etree.ElementTree as ET
+    from coupledcarla import drivermix
+    arc = " ".join(f"{6 * math.sin(a / 10):.2f},{6 - 6 * math.cos(a / 10):.2f}" for a in range(0, 16))
+    root = ET.fromstring(
+        '<net><location/><edge id="a"><lane id="a_0" speed="8" shape="0,-10 0,0"/></edge>'
+        f'<edge id=":j_0" function="internal"><lane id=":j_0_0" speed="8.33" shape="{arc}"/></edge>'
+        '<edge id=":j_1" function="internal"><lane id=":j_1_0" speed="8.33" shape="0,0 0,10"/></edge>'
+        f'<edge id=":j_2" function="internal"><lane id=":j_2_0" speed="8.33" allow="passenger" shape="{arc}"/></edge>'
+        '</net>')
+    assert netsmooth.bike_turn_speeds(root) == 1               # the turn; not the straight one, not a car-only one
+    turn = root.find("edge[@id=':j_0']")
+    (t,) = root.findall("type")
+    v = float(t.find("restriction").get("speed"))
+    assert t.get("id") == turn.get("type") and t.find("restriction").get("vClass") == "bicycle"
+    assert v * drivermix.BIKE_SPEED_FACTOR == pytest.approx(math.sqrt(netsmooth.TURN_ACC * 6.0), abs=0.2)
+    assert list(root).index(t) == 1                            # before the edges: SUMO builds lanes as it reads
+    assert root.find("edge[@id=':j_1']").get("type") is None and root.find("edge[@id=':j_2']").get("type") is None
+    assert netsmooth.bike_turn_speeds(root) == 0 and len(root.findall("type")) == 1      # once
+
+
+def test_bezier_between_a_3d_and_a_2d_point():
+    """DelftCentre (2026-12-13): a junction lane's shape mixed 3D and 2D points, bezier() subtracted None from a
+    height, and the whole net went unsmoothed. An end without a height takes the other's."""
+    from coupledcarla.netsmooth import bezier
+    pts = bezier((0.0, 0.0, 1.5), (1.0, 0.0), (10.0, 5.0), (0.0, 1.0))
+    assert all(len(p) == 3 and abs(p[2] - 1.5) < 1e-9 for p in pts)
+    assert bezier((0.0, 0.0), (1.0, 0.0), (10.0, 5.0), (0.0, 1.0))[-1] == (10.0, 5.0)

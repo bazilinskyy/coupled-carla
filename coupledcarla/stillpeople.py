@@ -624,10 +624,12 @@ def sites_for_map(tc, mdir, net, log=print):
     from . import crowdpeds
     walk = bikes = None
     try:
-        segs = crowdpeds.kerb_segments(net, step=STEP_M, walls=crowdpeds.walls_of(mdir),
-                                       water=crowdpeds.water_of(mdir))
-        real = mdir / "real"
         wc = {**crowdpeds.DEFAULTS, **((tc.get("traffic") or {}).get("walkers") or {})}
+        segs = crowdpeds.kerb_segments(net, step=STEP_M, walls=crowdpeds.walls_of(mdir),
+                                       water=crowdpeds.water_of(mdir),
+                                       cycle=crowdpeds.cycle_of(mdir, net, log) if wc.get("off_cycle_paths", True)
+                                       else None)
+        real = mdir / "real"
         pois, counts = [], []
         if wc.get("places") not in (False, "off", None):
             bbox = tc["map"]["bbox"]

@@ -37,7 +37,7 @@ def _vtypes(tc):
 
 def _bus_vtype(tc):
     from . import drivers
-    return drivers.bus(tc["bus_type"], tc["car_following"])
+    return drivers.bus(tc["bus_type"], tc["car_following"], tc.get("_bus_model"))
 
 
 def _cars_mix(rou, tc, net, livery, log):
@@ -97,6 +97,9 @@ def prepare(cfg, map_dir, work, duration_s, log=print):
         log(f"place type: not used ({type(err).__name__}: {err})")
         lp = None
     major = fleet.carla_major()
+    tc["_bus_model"] = crowdtraffic.for_server(tc["bus_type"], major)   # the server's bus (a plain one: liveries.py)
+    if tc["_bus_model"] != tc["bus_type"]:
+        log(f"buses: {tc['bus_type']} is shown as {tc['_bus_model']} on this server (sized as it)")
     reg = fleet.registry(bbox) if tc.get("fleet", "auto") == "auto" else None
     if reg is None and pv is not None and tc.get("fleet", "auto") == "auto":
         reg = fleet.prior(pv)          # no open register: the region's body mix (place_vehicles.json)

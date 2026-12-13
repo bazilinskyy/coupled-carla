@@ -51,7 +51,7 @@ def test_small_localities_lean_on_their_country():
     p = ct.plan_for("ESP", sal["lat"], sal["lon"], NOON)
     esp = t["countries"]["ESP"]["day"]["per_min"]
     raw = ct._part(sal, False, t["world"])[1]      # no hour of day footage: its rates x the world's day ratio
-    # shrunk: between the locality's own rate and Spain's, nearer Spain's (an hour against a 2-hour prior)
+    # shrunk: between the locality's own rate and Spain's (an hour against 10-20 minutes at Spain's rate)
     for k in ("cars", "persons"):
         lo, hi = sorted((raw[k], esp[k]))
         assert lo - 1e-6 <= p["rates"][k] <= hi + 1e-6
@@ -104,7 +104,9 @@ def test_mix_types_weights_and_classes():
 def test_server_names_on_carla_10():
     # CARLA 1.0's models that drive stand in for 0.9.16 names
     assert ct.for_server("vehicle.mercedes.sprinter", 1) == "vehicle.sprinter.mercedes"
-    assert ct.for_server("vehicle.carlamotors.european_hgv", 1) == "vehicle.carlacola.actors"
+    # CARLA 1.0's only lorry carries the CarlaCola script (data/vehicle_liveries.json): a plain van instead
+    assert ct.for_server("vehicle.carlamotors.european_hgv", 1) == "vehicle.sprinter.mercedes"
+    assert ct.for_server("vehicle.mitsubishi.fusorosa", 1) == "vehicle.sprinter.mercedes"
     assert ct.for_server("vehicle.toyota.prius", 1) == "vehicle.kia.niro"
     assert ct.for_server("vehicle.vespa.zx125", 1) == "vehicle.vespa.zx125"
     assert ct.for_server("vehicle.toyota.prius", 0) == "vehicle.toyota.prius"
@@ -230,3 +232,25 @@ def test_look_ahead_of_a_drone_camera():
     assert x == pytest.approx(0.0, abs=1e-9) and y == pytest.approx(30.0)
     x, y = look_ahead((0.0, 0.0, 45.0), 0.0, 0.0, 45.0)          # level: the far limit
     assert x == pytest.approx(220.0)
+
+
+def test_the_prior_is_per_class_and_munster_keeps_its_cyclists():
+    # 2026-12-13: with 120 minutes at Germany's rate for every class, Münster's 50 minutes of footage (0.54 bicycles
+    # per motor vehicle) came out at 0.16, below Freiburg's footage alone; the cross-validated priors keep its own
+    assert ct._prior("auto") == ct._prior(None) == ct.DEFAULTS["prior_min"]
+    assert ct._prior(30) == {k: 30.0 for k in ct.CLASSES}
+    assert ct._prior({"bicycles": 1})["bicycles"] == 1.0 and ct._prior({"bicycles": 1})["cars"] == 20.0
+    t = ct.table()
+    ms = next(l for l in t["localities"] if l["name"] == "Münster" and l["iso3"] == "DEU")
+    p = ct.plan_for("DEU", ms["lat"], ms["lon"], None)
+    old = ct.plan_for("DEU", ms["lat"], ms["lon"], None, {"prior_min": 120.0})
+    assert old["bikes_per_motor"] < 0.2 < 0.4 < p["bikes_per_motor"]
+
+
+def test_prior_cross_validation_prefers_a_locality_s_own_footage_when_it_is_consistent():
+    from tools import crowd_prior_cv as cv
+    # two localities of one country, each consistent within itself, very different from each other
+    a = [[10.0, 100, 400, 200, 10, 10, 40]] * 3
+    b = [[10.0, 100, 400, 5, 10, 10, 40]] * 3
+    res, n = cv.deviance({("X", "a"): a, ("X", "b"): b}, priors=(0, 5, 120))
+    assert n == 6 and res[0][2] < res[5][2] < res[120][2]

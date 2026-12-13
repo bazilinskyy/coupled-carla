@@ -27,7 +27,7 @@ from . import analysis, compat, config, crowdpeds, crowdwindow, drivermix, input
     nightlights, parking, photoreal, reactions, realworld, season, soundrec, study, towns, traffic
 from .ai import DEFAULT_EHMI, MutualGaze, PathWalker, ScriptedCar, ScriptedWalker, SumoYield, draw_ehmi
 from . import ehmi_design, ehmi_inside, farring, levels, levelxodr, livemap, multigpu, placement, plates, \
-    staticactors, stationux, walkerlooks
+    liveries, staticactors, stationux, walkerlooks
 from .bridge.synchronization import BridgeHelper, CarlaSimulation, SimulationSynchronization, SumoSimulation
 from .coupling import ControlServer
 from .display import View
@@ -79,6 +79,19 @@ class Log:
 
     def __call__(self, msg):
         print(f"[{time.time() - self.t0:7.1f}s] {msg}", flush=True)
+
+
+def _resnap_layers(world, mdir, log):
+    import importlib.util
+    try:
+        path = Path(__file__).resolve().parent.parent / "tools" / "snap_scenery.py"
+        spec = importlib.util.spec_from_file_location("cc_snap_scenery", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        stream, ray = mod.world_ground(world)
+        mod.resnap_layers(mdir, ray, stream, log)
+    except Exception as err:  # noqa: BLE001 - the trial goes on with the merged heights
+        log(f"scenery: snapping the merged layers again failed ({type(err).__name__}: {err})")
 
 
 def load_world(client, xodr, mc, slab=False, keep_lights=False):
@@ -419,6 +432,7 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
         tc["map"]["bbox"] = json.loads((mdir / "meta.json").read_text())["bbox"]
     plates.setup(tc, mdir, log)                # country number plates on the vehicles (plates.py)
     walkerlooks.setup(tc, mdir, log)           # walkers that look like the people of the place (walkerlooks.py)
+    liveries.setup(tc, log)                    # no logo-liveried vehicles in traffic (liveries.py)
     look.resolve_auto(tc, log)                 # camera_profile "auto": the place's fitted look (look.py)
     town = tc["map"].get("carla_town")       # a CARLA standard map (towns.py)
     if towns.resolve_xy(tc, geo):            # points given as CARLA {x, y}
@@ -490,6 +504,10 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             # a baked level: is map.xodr (SUMO's net, the scenery, the paving) the level's own OpenDRIVE?
             # stops if not
             levelxodr.check(world, mdir, tc, log)
+        if has_scenery and tc["map"].get("carla_level") and not tc["map"].get("standin"):
+            # a scenery layer merged into the snapped file just now (sceneryfeatures.ensure): onto this level's
+            # ground before it is spawned (tools/snap_scenery.py resnap_layers)
+            _resnap_layers(world, mdir, log)
         if town:      # the town's buildings and trees from its environment objects (sound, drones)
             towns.environment(world, mdir, client.get_server_version(), log)
         wx = set_weather(world, tc["simulation"], config.place(tc), mdir / "real", log)
@@ -558,14 +576,15 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
         # stacked roads: where SUMO's lane heights are CARLA's, a car off its lane's height is put back (levels.py)
         carla_sim._cmap = world.get_map()
         carla_sim.check_level = levels.check_heights(carla_sim._cmap, sumo.net, BridgeHelper.offset, log=log)
-        from . import stoplines     # the stop lines before crosswalks in the net SUMO runs (traffic.prepare)
+        from . import signkerb, stoplines     # stop lines before crosswalks in the net SUMO runs (traffic.prepare)
         signals = Signals(world, sumo.net, BridgeHelper.offset, step=step, debug=side.debug,
                           style=(tc["simulation"].get("traffic_lights") or {}).get("style", "head"),
                           lefthand=bool(tc["map"].get("lefthand")), log=log,
                           surface=placement.ground_surface(mdir / "scenery.json") if has_scenery else None,
                           region=signal_region(tc, mdir, compat.server_major(client)),
                           stop_offsets=stoplines.read_offsets(getattr(sumo, "net_file", None)),
-                          crossings=[[(x, -y) for x, y in poly] for poly in stoplines.crossings(mdir, log=log)])
+                          crossings=[[(x, -y) for x, y in poly] for poly in stoplines.crossings(mdir, log=log)],
+                          on_cycle=signkerb.cycle_lookup(mdir, log, getattr(geo, "net", None)))
         try:       # the pedestrian heads show what the crowd's walkers obey (traffic.walkers.crossings' timing)
             from . import scramble as _scr
             signals.ped_timing = {k: v for k, v in _scr.settings(tc).items() if k.endswith("_s")}

@@ -9,6 +9,8 @@ crossed close in front). Driven by SUMO instead it follows SUMO's lanes and junc
 (EIDM), junction, signal and lane-change rules as the traffic (drivers.py), yields to the CARLA walkers like it
 (yielding.py), and the bridge moves its CARLA car with physics on (bridge/animate.py), so its wheels turn and steer.
 
+Pace: participant `speed_kmh` caps the car's (or bike's) speed, e.g. a cyclist at the place's measured cycling speed.
+
 Route: participant `route: [[lat, lon], ...]` (via points, in order: SUMO's shortest path through the nearest edge
 of each) or `destination: {lat, lon}`; without them a random destination 600-1500 m away, and when a route nears its
 end a new random destination (the car never arrives, so it never leaves CARLA). `hold` (film.py): the car is put into
@@ -41,6 +43,7 @@ import traci
 
 from . import egostart, levels
 from .egostart import arrival_release, drive_time, red_onsets, stop_hold
+from .drivers import ego_width, vehicle_class  # noqa: F401 - vehicle_class: also sumodriver.vehicle_class
 
 STUCK_S = 10.0      # standing this long where its route cannot go on from its lane: take another road
 
@@ -189,6 +192,7 @@ class SumoDriver:
         self.events = []        # (name, detail) for the trial log
         self._planned = None
         self._pending_since, self._escalated = None, set()
+        self.vclass = "passenger"     # "bicycle" for a bike (vehicle_class): its lanes, routes and SUMO type
 
     @property
     def ready(self):
@@ -228,11 +232,15 @@ class SumoDriver:
     def attach(self, sync, net, geo, p, offset, log=print):
         """Plans the route from the car's spawn lane; adds the SUMO vehicle now or when the hold ends."""
         self.sync, self.net, self.offset, self.log = sync, net, offset, log
+        self.cfg = p
         self.sid = f"ego_{p['role']}"
         tf = self.vehicle.get_transform()
         x, y = sumo_xy(offset, tf.location.x, tf.location.y)
         z = tf.location.z         # SUMO's heights are CARLA's (same OpenDRIVE); a net without heights ranks as before
-        got = pick_lane(net, x, y, tf.rotation.yaw, z=z) or pick_lane(net, x, y, tf.rotation.yaw, radius=60.0, z=z)
+        self.vclass = vehicle_class(self.vehicle.type_id)
+        vc = self.vclass
+        got = (pick_lane(net, x, y, tf.rotation.yaw, vclass=vc, z=z)
+               or pick_lane(net, x, y, tf.rotation.yaw, vclass=vc, radius=60.0, z=z))
         if got is None:
             raise RuntimeError(f"{p['role']}: no SUMO lane near the spawn for the SUMO driver")
         self.lane, self.pos = got
@@ -242,7 +250,7 @@ class SumoDriver:
             cx, cy = geo.to_carla(lat, lon)
             # a via point has no height: it keeps the level of the route so far (on a stacked road, the street
             # under the expressway stays the street), and the next point goes on from this lane's height
-            near = pick_lane(net, *sumo_xy(offset, cx, cy), radius=40.0, z=z)
+            near = pick_lane(net, *sumo_xy(offset, cx, cy), vclass=vc, radius=40.0, z=z)
             if near is None:
                 log(f"{p['role']}: route point {lat:.5f},{lon:.5f} has no lane within 40 m; skipped")
                 continue
@@ -250,13 +258,13 @@ class SumoDriver:
             legs.append((cx, cy))
             z = levels.lane_z(near[0], near[1])
         start = self.lane.getEdge()
-        route = plan_route(net, start, vias) if vias else None
+        route = plan_route(net, start, vias, vc) if vias else None
         if vias and route is None:
             log(f"{p['role']}: no SUMO route through the given points; a random destination instead")
         self._planned = bool(route)
-        route = route or random_destination(net, start, self.rng)
+        route = route or random_destination(net, start, self.rng, vc)
         if not route:           # a dead end: start from the nearest lane that leads somewhere
-            alt = drivable_lane(net, x, y, self.rng, tf.rotation.yaw, z=z)
+            alt = drivable_lane(net, x, y, self.rng, tf.rotation.yaw, vclass=vc, z=z)
             if alt is not None:
                 lane, pos, route = alt
                 log(f"{p['role']}: no way on from lane {self.lane.getID()}; starting on {lane.getID()} instead")
@@ -377,14 +385,23 @@ class SumoDriver:
         vid = "ego:" + self.vehicle.type_id
         if vid in traci.vehicletype.getIDList():
             return vid
-        cars = [t for t in traci.vehicletype.getIDList()
-                if t.startswith("vehicle.") and traci.vehicletype.getVehicleClass(t) == "passenger"]
-        traci.vehicletype.copy(cars[0] if cars else "DEFAULT_VEHTYPE", vid)
+        types = traci.vehicletype.getIDList()
+        same = [t for t in types if t.startswith("vehicle.") and traci.vehicletype.getVehicleClass(t) == self.vclass]
+        # a bike rides as the traffic's cyclists of its own blueprint (their speed, acceleration, red-light rules)
+        base = self.vehicle.type_id if self.vehicle.type_id in same else (same[0] if same else
+                                                                           ("DEFAULT_BIKETYPE" if self.vclass == "bicycle"
+                                                                            else "DEFAULT_VEHTYPE"))
+        traci.vehicletype.copy(base, vid)
+        if traci.vehicletype.getVehicleClass(vid) != self.vclass:
+            traci.vehicletype.setVehicleClass(vid, self.vclass)
         ext = self.vehicle.bounding_box.extent
         traci.vehicletype.setLength(vid, 2.0 * ext.x)
-        traci.vehicletype.setWidth(vid, min(2.1, 2.0 * ext.y))
+        traci.vehicletype.setWidth(vid, ego_width(self.vclass, 2.0 * ext.y))
         traci.vehicletype.setSpeedFactor(vid, 1.0)
         traci.vehicletype.setSpeedDeviation(vid, 0.0)
+        kmh = (getattr(self, "cfg", None) or {}).get("speed_kmh")
+        if kmh:     # a participant's own pace (a cyclist at the place's measured speed): never above the lane's limit
+            traci.vehicletype.setMaxSpeed(vid, float(kmh) / 3.6)
         return vid
 
     def _insert(self, lane="index", pos="spot"):
@@ -466,11 +483,11 @@ class SumoDriver:
             lane = self.net.getLane(lane_id)
         except KeyError:
             return
-        reach = [c.getTo() for c in lane.getOutgoing() if c.getTo().allows("passenger")]
+        reach = [c.getTo() for c in lane.getOutgoing() if c.getTo().allows(self.vclass)]
         if not reach or route[idx + 1] in {e.getID() for e in reach}:
             return
         nxt = self.rng.choice(reach)
-        tail = random_destination(self.net, nxt, self.rng) or [nxt.getID()]
+        tail = random_destination(self.net, nxt, self.rng, self.vclass) or [nxt.getID()]
         try:
             traci.vehicle.setRoute(self.sid, [route[idx]] + tail)
             self.events.append(("sumo_driver", f"{self.sid} rerouted via {nxt.getID()}: could not change lanes "
@@ -498,10 +515,11 @@ class SumoDriver:
         if self.sid in self.sync.arrived_adopted:          # arrived anyway (or was removed): again from here
             tf = vehicle.get_transform()
             got = pick_lane(self.net, *sumo_xy(self.offset, tf.location.x, tf.location.y), tf.rotation.yaw,
-                            z=tf.location.z)
+                            vclass=self.vclass, z=tf.location.z)
             if got:
                 self.lane, self.pos = got
-                self.route = random_destination(self.net, self.lane.getEdge(), self.rng) or [self.lane.getEdge().getID()]
+                self.route = (random_destination(self.net, self.lane.getEdge(), self.rng, self.vclass)
+                              or [self.lane.getEdge().getID()])
                 self._insert()
             return None
         try:
@@ -523,7 +541,7 @@ class SumoDriver:
         self._stop_at_red()
         self._unblock(route, idx, now)
         if idx >= 0 and len(route) - idx <= 3:                # near the end: drive on to a new destination
-            nxt = random_destination(self.net, self.net.getEdge(route[-1]), self.rng)
+            nxt = random_destination(self.net, self.net.getEdge(route[-1]), self.rng, self.vclass)
             if nxt:
                 try:
                     traci.vehicle.setRoute(self.sid, list(route[idx:]) + nxt[1:])

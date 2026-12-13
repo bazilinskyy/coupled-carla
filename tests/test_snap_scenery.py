@@ -145,3 +145,66 @@ def test_a_puddle_goes_on_the_road_not_the_ground_plane_under_it():
               + [[0, 20.0 + i, 0.0, 10.0, 0, 1.0, "puddle"] for i in range(5)])
     ss.snap_items(d, _Cat(), lvl)
     assert [it[3] for it in d["items"][:2]] == [10.0, 10.0]      # also one lying on the hidden plane already
+
+
+def test_a_parked_bike_stands_on_the_paving_not_the_ground_plane_under_it():
+    """Paving 0.5 m over the ground plane (one layer): the hit nearest the planned height was the hidden plane, so
+    parked bikes beside the TU/e Atlas stood sunk to their saddles (Pavlo's review of twin_tue_campus, 2026-12-12).
+    An object goes on the layer's visible top, also when it was snapped onto the plane before; sunk_items finds it."""
+    lvl = _level([(-10, 100, 16.0, "sidewalks"), (-10, 100, 15.5, "ground")])
+    d = _data([[0, 0.0, 0.0, 15.5, 0, 1.0, "furniture"], [0, 1.0, 0.0, 15.6, 0, 1.0, "furniture"]]
+              + [[0, 20.0 + i, 0.0, 16.0, 0, 1.0, "furniture"] for i in range(5)])
+    assert [i for i, _d in ss.sunk_items(d, _Cat(), lvl)] == [0, 1]
+    ss.snap_items(d, _Cat(), lvl)
+    assert [it[3] for it in d["items"][:2]] == [16.0, 16.0]
+    assert ss.sunk_items(d, _Cat(), lvl) == []
+    # at the foot of a 0.5 m step the centre ray meets the step's riser (an edge hit at the platform's height): the
+    # rays around the object find the paving it stands on, so it stays there (cycle77 re-film: a bike 0.5 m up)
+    flat = _level([(-10, 100, 16.0, "sidewalks"), (-10, 100, 15.5, "ground"), (0.95, 100, 16.5, "sidewalks")])
+
+    def riser(x, y, z0, z1):
+        hits = flat(x, y, z0, z1)
+        return sorted(hits + [(16.5, "sidewalks")], reverse=True) if abs(x - 0.9) < 0.01 else hits
+    d = _data([[0, 0.9, 0.0, 16.0, 0, 1.0, "furniture"]] + [[0, -5.0 - i, 0.0, 16.0, 0, 1.0, "furniture"]
+                                                             for i in range(5)])
+    ss.snap_items(d, _Cat(), riser)
+    assert d["items"][0][3] == 16.0 and ss.sunk_items(d, _Cat(), riser) == []
+    # one on the platform stays on it
+    d = _data([[0, 3.0, 0.0, 16.5, 0, 1.0, "furniture"]] + [[0, -5.0 - i, 0.0, 16.0, 0, 1.0, "furniture"]
+                                                             for i in range(5)])
+    ss.snap_items(d, _Cat(), riser)
+    assert d["items"][0][3] == 16.5
+    # a deck 3 m over the road is another layer: an object under it stays on the road
+    lvl = _level([(-10, 100, 0.0, "roads"), (-10, 100, 3.0, "roads")])
+    d = _data([[0, 0.0, 0.0, 0.0, 0, 1.0, "furniture"]])
+    ss.snap_items(d, _Cat(), lvl)
+    assert d["items"][0][3] == 0.0 and ss.sunk_items(d, _Cat(), lvl) == []
+
+
+def test_layers_merged_after_the_snap_are_snapped_again_once(tmp_path):
+    """sceneryfeatures.update merged parked bikes into a snapped scenery.json at a trial's start, with their
+    neighbours' offset: on the TU/e campus at the hidden plane's height, 0.6 m in the paving (cycle77 re-film). The
+    trial snaps the file again on its level, once per merge."""
+    lvl = _level([(-10, 100, 16.0, "sidewalks"), (-10, 100, 15.4, "ground")])
+    d = _data([[0, 0.0, 0.0, 15.4, 0, 1.0, "furniture"]] + [[0, 20.0 + i, 0.0, 16.0, 0, 1.0, "furniture"]
+                                                             for i in range(5)])
+    d["snapped"] = {"level": "T", "layers_added": {"parked_bikes": "2026-12-13 00:31"}}
+    (tmp_path / "scenery.json").write_text(json.dumps(d))
+    assert ss.resnap_layers(tmp_path, lvl, log=lambda *_: None, cat=_Cat()) is not None
+    got = json.loads((tmp_path / "scenery.json").read_text())
+    assert got["items"][0][3] == 16.0 and got["snapped"]["resnapped"] == {"parked_bikes": "2026-12-13 00:31"}
+    assert ss.resnap_layers(tmp_path, lvl, log=lambda *_: None, cat=_Cat()) is None       # once
+    del got["snapped"]["layers_added"]
+    (tmp_path / "scenery.json").write_text(json.dumps(got))
+    assert ss.resnap_layers(tmp_path, lvl, log=lambda *_: None, cat=_Cat()) is None       # nothing merged
+
+
+def test_flat_things_find_their_layer_whatever_the_float_rounding():
+    """The layer of the hit nearest to the planned height is found by the hit, not by planned + (hit - planned),
+    which in floating point is not always the hit (6.93 + (0.316 - 6.93) != 0.316): DelftCentre's snap stopped with
+    StopIteration on one puddle, and no item of the map was snapped."""
+    assert 6.93 + (0.316 - 6.93) != 0.316
+    hits = [0.316, 0.35, 6.2]                        # the ground (two hits within LAYER_GAP) and a deck above
+    assert ss.top_layer_of(hits, 6.93) == [6.2]
+    assert ss.top_layer_of(hits, 0.5) == [0.316, 0.35]
+    assert ss.top_layer_of([0.316], 6.93) == [0.316]

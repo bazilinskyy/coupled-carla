@@ -29,6 +29,9 @@ clips:
     start_s: 100
     duration_s: 20
     camera: {kind: follow, target: driver, offset: [-8.5, 0, 3.4], look_ahead_m: 12, look_up_m: 1.5, smooth_s: 0.8}
+    # filmed on CARLA 1.0 since 2026-12-12 (the generated map as an OpenDRIVE world, like the Hoek van Holland
+    # clips): the 0.9.16 host it was filmed on is gone
+    carla: '1.0'
 
   - name: eindhoven_pedestrian_ehmi
     title: Crossing in front of an automated car
@@ -120,6 +123,51 @@ clips:
     duration_s: 20
     camera: {kind: follow, target: bike, near: {lat: 51.4403, lon: 5.4793}, offset: [-4.0, 0.0, 2.0],
              look_ahead_m: 6, look_up_m: 0.9, smooth_s: 0.6}
+
+  - name: delft_canal
+    title: Cycling along a Delft canal
+    place: Delft, Oude Delft (CARLA 1.0 twin)
+    role: cyclist (SUMO, a planned route), chase camera
+    when: weekday 16:30, June
+    agents: cyclists both ways on the canal street (one-way for cars, open to bikes both ways), few permit cars,
+      walkers on the quay, parked bikes
+    notice: Delft's oldest canal, the Oude Delft, north along its east quay; the canal's water and brick quay walls
+      (TwinModel's water step), canal-side trees, 3DBAG houses, clinker paving
+    experiment: experiments/places/delft_centre_twin.yaml
+    time: "2026-06-17 16:30"
+    set:
+      simulation: {camera_profile: CoupledReal}
+      # a car-light centre with many cyclists: the Koornmarkt (one block east) had 450-650 cyclists and walkers an
+      # hour both ways on Thursday 3 Nov 2022 at 16:00-18:00 (Gemeente Delft, verkeersveiligheid Oude Langendijk en
+      # Peperstraat, bijlage 1), about 36 cyclists per km at 15 km/h; cars are permit holders only (the place type
+      # gives motor vehicles x0.1)
+      traffic:
+        bikes_per_hour: 2400
+        cars_per_hour: 250
+        seed: 42
+        cycling: {window: {per_km: 36}}
+    patch:
+      participants:
+        driver:
+          # a cyclist, not a car: a bike on autopilot rides as a SUMO cyclist (sumodriver.vehicle_class), at the
+          # Dutch urban cycling speed (15 km/h). North up the Oude Delft's east quay (SUMO edge -70, 286 m without a
+          # junction) and on along it (-106: 250 m of route for the bike window's far part), from just north of
+          # the Bagijnhofbrug: a stepped footbridge whose deck the level lacks until a re-bake with
+          # carla-digitaltwins' footbridge decks, so it stays behind the camera
+          vehicle: vehicle.gazelle.omafiets
+          input: autopilot
+          view: chase
+          speed_kmh: 15
+          spawn: {lat: 52.01410, lon: 4.35426, heading: 334}
+          route: [[52.01410, 4.35426], [52.01500, 4.35354], [52.01610, 4.35273]]
+    hold:
+      driver: 20
+    start_s: 23
+    duration_s: 20
+    # behind the cyclist and towards the canal, still over the street (1.8 m left; at 2.8 m the lens went through the
+    # quay trees' low branches): the water, the quay wall and the far bank on the left, the facades on the right
+    camera: {kind: follow, target: driver, offset: [-5.0, -1.8, 2.5], look_ahead_m: 8, look_up_m: 1.0, smooth_s: 0.6}
+    carla: '1.0'
 
   - name: tokyo_shibuya
     title: Shibuya crossing, left-hand traffic

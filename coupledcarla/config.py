@@ -33,6 +33,7 @@ DEFAULTS = {
         "scenery": {                 # CARLA meshes placed from real-world data (coupledcarla/scenery.py)
             "enabled": True, "buildings": True, "trees": True, "furniture": True, "guess_lamps": True, "signs": True,
             "municipal": True,       # city tree and street-light registers (realworld.MUNICIPAL) where they exist
+            "tree_registers": False,  # true: re-plant from the full tree registers (treeregisters.py; README)
             "ground": True,
             "catalog": "auto",       # mesh catalogue (data/meshes_<v>.json): "auto" = the CARLA version in use
                                      # (0.9.16 or 1.0; at run time a scenery built for the other one is rebuilt)
@@ -165,7 +166,8 @@ DEFAULTS = {
         "autopilot": "sumo",         # input autopilot: "sumo" (SUMO drives the car with the traffic's rules,
                                      # sumodriver.py; route: [[lat, lon], ...] or destination: {lat, lon} on the
                                      # participant) or "carla" (CARLA's BasicAgent on random lanes); a participant's
-                                     # own autopilot: wins
+                                     # own autopilot: wins. A bike blueprint rides as a SUMO cyclist (bike lanes and
+                                     # routes); the participant's speed_kmh caps its speed
         "traffic_manager": False,    # start CARLA's Traffic Manager (only for CARLA-driven autopilot cars)
         "camera_profile": "Dashcam", # CARLA 1.0: the post-process profile of every camera (exposure; CARLA's
                                      # Content/Carla/Config/PostProcess: Dashcam, AutomotiveHDR, Cinematic, ...;
@@ -253,7 +255,8 @@ DEFAULTS = {
             "density": True,         # cars_per_hour "auto" x (place's motor vehicles per minute / median CROWD
             "density_power": 0.5,    # locality's) ** density_power, clipped to density_range
             "density_range": [0.7, 1.4],
-            "prior_min": 120.0,      # a locality's rates lean on its country's as if this many minutes of footage
+            "prior_min": "auto",     # a locality's rates lean on its country's as if this many minutes of footage;
+                                     # auto: per class, cross-validated on CROWD (crowdtraffic.DEFAULTS)
             "van_share": 0.7,        # of CROWD's trucks (COCO's class also takes vans and pickups): vans
             "service_share": 0.004,  # ambulances, police cars, fire engines in the car stream (not in CROWD)
             "bike_flow": 1.0,        # bikes_per_hour auto = car stream x bicycles per motor vehicle x this
@@ -284,7 +287,8 @@ DEFAULTS = {
                 "radius_m": 150.0, "spawn_min_m": 70.0, "check_s": 2.0,   # (CROWD) x the motor vehicles there; "auto":
                 "max_bikes": 40, "drop_m": 320.0, "track_weight": 3.0,   # on when a participant drives
                 "near_m": 20.0, "field_m": 120.0, "per_km": "auto",      # the near field filled first, unseen
-                "ratio": "auto",
+                "oncoming_share": 0.5, "back_m": 150.0,   # half the far bikes ride against the route, back to a
+                "ratio": "auto",                          # lane 150 m behind the driver: they come towards it
             },
             "weather": "auto",       # "auto": fewer cyclists in rain (the hour's and the 3 hours before, from the
                                      # weather or Open-Meteo; Wessel 2020, nightlights.bike_rain_factor); false: off
@@ -322,6 +326,9 @@ DEFAULTS = {
         "bike_types": {"vehicle.gazelle.omafiets": 4, "vehicle.bh.crossbike": 1,
                        "vehicle.diamondback.century": 1},
         "bus_type": "vehicle.mitsubishi.fusorosa",
+        "liveries": "block",         # logo-liveried models (CARLA 1.0's CARLA-lettered Fuso bus, the CarlaCola
+                                     # lorries: data/vehicle_liveries.json) give way to plain stand-ins (liveries.py);
+                                     # "allow": spawn them; or a list of blueprint ids to block instead
         "walkers": {                 # the pedestrian crowd near the participants (coupledcarla/crowdpeds.py)
             "count": 0,              # walkers, or "auto": walkers_per_km x the kerb length within radius_m, scaled by
                                      # CROWD's pedestrians per minute of the place against the world's (and at night)
@@ -337,10 +344,15 @@ DEFAULTS = {
             "crossings_per_km": 2.0, # crossings per km walked where CROWD's crossing share is the median city's
             "speed_mps": "auto",     # median walking speed, or "auto": the place's CROWD crossing speed
             "jaywalk_share": "auto", # share of crossings mid-block, or "auto": the country's in CROWD
+            "off_cycle_paths": True, # the crowd's kerbs keep off the cycle paths (coupledcarla/cyclepaths.py: the
+                                     # net's bike-only lanes, the Dutch BGT's fietspaden; walkers cross them only to
+                                     # cross the street); false: the kerb 1.5 m past the outer car lane as before
             "looks": {               # who the walkers are (coupledcarla/walkerlooks.py: the place's street mix);
                                      # false: any walker blueprint
                 "enabled": True, "place": "auto", "mix": None, "family_same_group": 0.9, "also_weight": 0.25,
                 "seed": None,
+                "outfit_share_max": 0.12,    # an adult outfit's largest share of the crowd (data/walker_looks.csv
+                                             # `outfit`: near-copies count as one); null: no cap
             },
             "window": {              # the crowd where a driver sees it (coupledcarla/crowdwindow.py): walkers at
                                      # walkers_per_km along the drivers' routes, those left behind reappear ahead

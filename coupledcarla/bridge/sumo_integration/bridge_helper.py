@@ -126,7 +126,8 @@ class BridgeHelper(object):
         # coupled-carla: a type's variant (drivers.RED_RUNNER) or a vehicle's own copy (drivermix.py: <type>@<id>)
         type_id = sumo_actor.type_id.split('@')[0].split('#')[0]
 
-        if type_id in [bp.id for bp in blueprint_library]:
+        from coupledcarla import liveries   # a logo-liveried model: its plain stand-in (compat.blueprint)
+        if type_id in [bp.id for bp in blueprint_library] and not liveries.is_blocked(type_id):
             blueprint = blueprint_library.filter(type_id)[0]
             logging.debug('[BridgeHelper] sumo vtype %s found in carla blueprints', type_id)
         else:
