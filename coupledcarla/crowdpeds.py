@@ -1775,6 +1775,17 @@ class CrowdSim:
             if self.on_stand is not None:
                 self.on_stand(k, actor, st, kind)
 
+    def _round(self, st, pose, loc, tx, ty, t):
+        """The way round the vehicle (pose) in st's way once it has stood there ROUND_AFTER_S, else None (wait)."""
+        if abs(pose[3]) >= ROUND_MPS:
+            st["blk_t"] = None
+            return None
+        if st.get("blk_t") is None:
+            st["blk_t"] = t
+        if t - st["blk_t"] < ROUND_AFTER_S:
+            return None
+        return round_way(loc.x, loc.y, tx, ty, pose)
+
     def _walking(self, k, actor, st):
         if st["standing"] is not None:
             st["standing"], st["face"] = None, None
@@ -1832,10 +1843,16 @@ class CrowdSim:
             return
         if d < 1e-3:
             dx, dy, d = hx, hy, 1.0
-        if blocked(loc.x + 0.7 * dx / d, loc.y + 0.7 * dy / d, self.poses, margin=CAR_KEEP_M) and \
-                not blocked(loc.x, loc.y, self.poses, margin=0.0):
-            self._stand(k, actor, st, "blocked", send)     # a vehicle in the way: wait, as a walker on its own route
-            return      # (2026-12-07, Salamanca: a member hurrying after its group at 2.5 m/s ran into a car and died)
+        hit = blocker(loc.x + 0.7 * dx / d, loc.y + 0.7 * dy / d, self.poses, margin=CAR_KEEP_M)
+        if hit is not None and not blocked(loc.x, loc.y, self.poses, margin=0.0):
+            way = self._round(st, hit, loc, loc.x + dx, loc.y + dy, t)
+            if way is None:
+                self._stand(k, actor, st, "blocked", send)     # a vehicle in the way: wait, as a walker on its own route
+                return  # (2026-12-07, Salamanca: a member hurrying after its group at 2.5 m/s ran into a car and died)
+            self._walking(k, actor, st)
+            self._want(k, actor, st, way[0], way[1], min(lead.get("speed", 1.1), 1.1))
+            return
+        st["blk_t"] = None
         self._walking(k, actor, st)
         self._check_stuck(k, actor, st, t, loc)
         speed = min(2.2, max(0.0, lead["cmd"]) + 0.8 * d) if d > 0.3 else lead["cmd"]
@@ -2112,10 +2129,16 @@ class CrowdSim:
                     if st["pt"] >= len(pts) and kind != "stop":
                         st["leg"], st["pt"], st["crossing"] = st["leg"] + 1, 0, False
                     continue
-                if blocked(loc.x + 0.7 * dx / d, loc.y + 0.7 * dy / d, self.poses, margin=CAR_KEEP_M) and \
-                        not blocked(loc.x, loc.y, self.poses, margin=0.0):
-                    self._stand(k, actor, st, "blocked", send)     # a vehicle stands in the way: wait for it
+                hit = blocker(loc.x + 0.7 * dx / d, loc.y + 0.7 * dy / d, self.poses, margin=CAR_KEEP_M)
+                if hit is not None and not blocked(loc.x, loc.y, self.poses, margin=0.0):
+                    way = self._round(st, hit, loc, tx, ty, t)
+                    if way is None:
+                        self._stand(k, actor, st, "blocked", send)     # a vehicle in the way: wait for it ...
+                        continue
+                    self._walking(k, actor, st)                       # ... or round it, if it stands
+                    self._want(k, actor, st, way[0], way[1], min(st["speed"], 1.1))
                     continue
+                st["blk_t"] = None
                 # (a vehicle that drove onto the walker: it walks on out of it, not stand inside it: Tokyo clip, a
                 # walker stood inside a bus for 2.6 s)
                 self._walking(k, actor, st)
@@ -2143,6 +2166,8 @@ def _fmt(x):
 UPRIGHT_DEG = 8.0       # a walker tipped further than this is stood up again (upright)
 CAR_KEEP_M = 0.9        # walkers keep this far off a vehicle's side (CARLA 1.0 kills a walker a moving car comes
                         # within its capsule + 50 cm of: scramble.CAR_KEEP_M)
+ROUND_AFTER_S = 1.5     # a walker kept this long by a standing vehicle in its way walks round it (round_way) ...
+ROUND_MPS = 0.3         # ... a vehicle slower than this (one still moving is waited for)
 DEAD_RETIP_S = 3.0      # tipped over again this soon after being stood up, twice: dead (killed by a car), removed
 
 
@@ -2156,6 +2181,45 @@ def upright(tf, zmem, key, limit=UPRIGHT_DEG):
         zmem[key] = tf.location.z
         return None
     return tf.location.x, tf.location.y, zmem.get(key, tf.location.z + 0.5), r.yaw
+
+
+def blocker(x, y, poses, margin=0.3):
+    """The pose (x, y, yaw, speed, half length, half width) of the SUMO vehicle whose box grown by margin holds (x, y),
+    or None (blocked)."""
+    for pose in (poses or {}).values():
+        vx, vy, yaw, _sp, hl, hw = pose[:6]
+        if (x - vx) ** 2 + (y - vy) ** 2 > (hl + margin + 1.0) ** 2:
+            continue
+        c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+        f, l = (x - vx) * c + (y - vy) * s, -(x - vx) * s + (y - vy) * c
+        if abs(f) <= hl + margin and abs(l) <= hw + margin:
+            return pose
+    return None
+
+
+def round_way(px, py, tx, ty, pose, margin=CAR_KEEP_M):
+    """(dx, dy): the way round a standing vehicle (pose as blocker's) from (px, py) towards (tx, ty): to the corner
+    point beyond whichever end of it gives the shorter walk, on the walker's side of it, margin + 0.4 m off its side.
+    A walker crossing in front of a car that stood for it walks round it instead of waiting for it (it waits for
+    them: twin_shibuya 2026-12-13, a car stopped on Shibuya's east crossing for a walker crossing on red and stood
+    there 80 s, the crowd walkers in front of it waiting for it to go)."""
+    vx, vy, yaw, _sp, hl, hw = pose[:6]
+    c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+    side = 1.0 if -(px - vx) * s + (py - vy) * c >= 0.0 else -1.0
+    off = side * (hw + margin + 0.4)
+    best = None
+    for sg in (1.0, -1.0):
+        ex = vx + sg * c * (hl + margin + 0.6) - s * off
+        ey = vy + sg * s * (hl + margin + 0.6) + c * off
+        cost = math.hypot(ex - px, ey - py) + math.hypot(tx - ex, ty - ey)
+        if best is None or cost < best[0]:
+            best = (cost, ex, ey)
+    dx, dy = best[1] - px, best[2] - py
+    n = math.hypot(dx, dy)
+    if n < 0.3:                  # at the corner point: on towards the goal
+        dx, dy = tx - px, ty - py
+        n = math.hypot(dx, dy) or 1.0
+    return dx / n, dy / n
 
 
 def blocked(x, y, poses, margin=0.3):

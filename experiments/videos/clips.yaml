@@ -505,9 +505,9 @@ clips:
     # amber 84-87 s, so released ~76 s), at the head of the queue (the green before cleared it).
     # It waits through the north-south green (90-123 s), the walk (129-166 s), flashing (166-176 s) and all red
     # (176-180 s) and drives on at its green (180 s). The cuts: the drive up under the tracks and the stop (the
-    # no-render checks: at the line at 97-98.5 s, slowed by walkers or a bike on edge 216; 89-99 s shows it stop);
-    # the box empty and the wave in every direction from 129 s (both diagonals); the last stragglers in the all red and
-    # the taxi pulling away on its green. after_s 1: the drive takes longer than the free-road plan (12 s for 99 m;
+    # no-render checks and films: at the line at 97.5-100.3 s, slowed by walkers or a bike on edge 216; 91-101 s shows
+    # it stop); the wave in every direction from 129 s (both diagonals); the last stragglers in the all red and the
+    # taxi pulling away on its green once they are across (it waits for them: 176-189 s). 31 s in all. after_s 1: the drive takes longer than the free-road plan (12 s for 99 m;
     # 17-20 s in the trials), so it still gets there in the red, and before cars that would queue ahead of it.
     patch:
       participants:
@@ -522,7 +522,7 @@ clips:
                   [35.659245, 139.699761], [35.659021, 139.699412]]
     hold:
       driver: {arrive: red, after_s: 1, not_before_s: 60}
-    segments: [[89, 99], [129, 140], [176, 184]]
+    segments: [[91, 101], [129, 137], [176, 189]]
     qa: {max_still_share: 0.85}
     camera: {kind: follow, target: driver, offset: [-8.5, 0, 3.4], look_ahead_m: 12, look_up_m: 1.5, smooth_s: 0.8}
     carla: '1.0'

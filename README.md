@@ -2067,7 +2067,10 @@ facade pushed against it for the rest of the trial. Now, for every crowd on ever
   3 s (within 4 m; 6 s further off) or that is passed is given up. A walker that CARLA holds while it is told to walk
   (a bench, an A-board, a building's corner: things the crowd does not see) feels its way round (`crowdpeds._feel`:
   70, 110, 160 deg off its way for 1.2 s each); when no way works it stands and leaves once nobody sees it. Crossing
-  walkers no longer start on top of each other at a short arm's end.
+  walkers no longer start on top of each other at a short arm's end. A walker kept 1.5 s by a vehicle standing in its
+  way (one that stopped for it on the crossing) walks round it, by the end that gives the shorter walk and 1.3 m off
+  its side (`crowdpeds.round_way`), instead of waiting for it while it waits for them: the car then finishes crossing
+  once its path has been clear for 1 s (yielding). A moving vehicle is still waited for.
 - *Logs and checks.* `walker_intents.csv` (every 0.5 s: what each crowd walker was told). Clip QA (`clip_check`)
   blocks a clip with 3 or more walkers in view that are told to walk but cover under 0.8 m in 4 s for 6 s or more
   (`walker_stuck`), or with 2 or more episodes of bodies overlapping in view (`walker_overlap`).

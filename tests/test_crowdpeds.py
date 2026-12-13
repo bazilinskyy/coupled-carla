@@ -538,3 +538,24 @@ def test_a_walker_that_keeps_tipping_over_is_logged_dead_once(monkeypatch):
     for i in range(60):                              # lying in a car, tipped over on every tick
         sim.step(i * 0.1)
     assert [e[0] for e in sim.events] == ["crowd_dead"]
+
+
+def test_a_walker_in_front_of_a_standing_car_walks_round_it_instead_of_waiting():
+    # twin_shibuya 2026-12-13: a car stopped on Shibuya's east crossing for a walker crossing on red and stood there
+    # 80 s, the crowd walkers in front of it waiting for it to go while it waited for them
+    import types
+    car = (0.0, 0.0, 0.0, 0.0, 2.2, 0.9)                     # standing, facing +x, 4.4 m long
+    poses = {7: car}
+    assert cp.blocker(2.8, -1.3, poses, margin=cp.CAR_KEEP_M) == car
+    assert cp.blocker(2.8, -3.0, poses, margin=cp.CAR_KEEP_M) is None
+    way = cp.round_way(2.8, -2.0, 2.8, 10.0, car)            # crossing its path just in front of its bumper
+    assert way[0] > 0.9                                       # round its front (the shorter way), not its rear
+    way = cp.round_way(-1.5, -2.0, -1.5, 10.0, car)          # beside its rear half: round its rear
+    assert way[0] < -0.9
+    sim = types.SimpleNamespace()
+    st = {}
+    loc = types.SimpleNamespace(x=2.8, y=-2.0)
+    assert cp.CrowdSim._round(sim, st, car, loc, 2.8, 10.0, 0.0) is None          # waits a moment first
+    assert cp.CrowdSim._round(sim, st, car, loc, 2.8, 10.0, cp.ROUND_AFTER_S + 0.1) is not None
+    moving = (0.0, 0.0, 0.0, 2.0, 2.2, 0.9)
+    assert cp.CrowdSim._round(sim, {}, moving, loc, 2.8, 10.0, 99.0) is None      # a moving car: waited for
