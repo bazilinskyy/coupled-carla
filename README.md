@@ -1640,9 +1640,13 @@ lane south, so the 11 lines that run south from the station matched 317 m of the
 drove the Vestdijk. Each one-way car edge along such a way, or along an OSM bus route's own track running against
 the cars where buses have no edge of their own (OSM's routes are mapped where the buses run, its lane tags often are
 not), gets a bus-only edge back (`bcf_<edge>`, 3.2 m) beside its inner car lane, where the real lane lies, with its
-connections in and out; transit.json is rebuilt with the net. On the twin: 29 bus edges (1.5 km), the southbound
-lines matched over 828 m of the 1.4 km (the rest is the bus station and beyond the box), 60 km of line in all
-(45.5 before). A bus line is shown as a plain minibus on CARLA 1.0 (its only bus carries the CARLA logo,
+connections in and out; where the OpenDRIVE put a cycle track or sidewalk there instead (it drew the street without
+the bus lane's width) and the street has two car lanes or more, the buses take the inner car lane, closed to cars,
+its turns moved to the lane beside it. Neither the buses' nor the cars' network may lose an edge, else the net stays
+as it was. transit.json is rebuilt with the net. On the twin: 29 bus edges (1.5 km; 15 on the inner car lane, the
+Vestdijk's red two-way cycle path lying beside it), the southbound lines matched over 812 m of the 1.4 km (the rest
+is the bus station and beyond the box), 59.6 km of line in all (45.5 before); in a SUMO-only run all 93 line pieces
+drive through without a teleport. A bus line is shown as a plain minibus on CARLA 1.0 (its only bus carries the CARLA logo,
 `data/vehicle_liveries.json`).
 
 ## Standard CARLA maps

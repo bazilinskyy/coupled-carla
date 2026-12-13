@@ -115,3 +115,20 @@ def test_a_cross_street_the_track_touches_does_not_cut_the_line():
     c = _E("c", 500, 600)
     parts = transit._connected([a, b, c], _Net({}))
     assert [[e.getID() for e in p] for p in parts] == [["a", "b"], ["c"]]
+
+
+def test_a_cycle_track_beside_the_street_hands_the_buses_the_inner_car_lane():
+    # the twin's Vestdijk: its red two-way cycle path lies where OSM's bus lane is; buses ran through the cyclists
+    edges = _street()
+    edges["track"] = {"from": "T1", "to": "T2", "type": "biking", "lanes": [_lane(0, 5.0, allow="bicycle", w=2.0)]}
+    r = B.plan_from_lines(edges, [([(0.0, 0.0), (100.0, 0.0)], "lane", "w1")])[0]
+    assert r["takes_lane"] == 2 and all(abs(p[1] - 1.75) < 1e-6 for p in r["shape"]) and r["shape"][0][0] == 100.0
+    xml = B.edge_xml([r])
+    assert f'<edge id="c"><lane index="2" allow="{B.CLOSED}"/></edge>' in xml
+    # the closed lane's way on and in moves to the car lane beside it
+    conns = [("c", 2, "next", 0), ("c", 1, "right", 0), ("up", 1, "c", 2)]
+    assert B.moved_connections(conns, [r]) == [("c", 1, "next", 0), ("up", 1, "c", 1)]
+    # one car lane only: the buses keep to the side (the street keeps its cars)
+    one = {"c": dict(edges["c"], lanes=edges["c"]["lanes"][:2]), "track": edges["track"]}
+    r1 = B.plan_from_lines(one, [([(0.0, 0.0), (100.0, 0.0)], "lane", "w1")])[0]
+    assert r1["takes_lane"] is None

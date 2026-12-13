@@ -23,7 +23,9 @@ This module gives map.net.xml that lane, for any map:
 - the lane: a bus-only reverse edge ("bcf_<edge>") of one BUS_LANE_W lane, from the car edge's end junction to its
   start, beside the leftmost car lane (the right-hand traffic's centre side; the left-hand's mirror), where the real
   bus lane is: OSM counts it in lanes=, the OpenDRIVE left it out, so it lies on the ground beside the modelled
-  carriageway (a twin's aerial photo shows the real lane there). It joins the existing junctions; the connections
+  carriageway (a twin's aerial photo shows the real lane there). Where a cycle track, biking lane or sidewalk lies
+  there instead (the OpenDRIVE drew the street without the bus lane's width) and the car edge has two or more car
+  lanes, the buses take its inner car lane, closed to cars (TAKEN_SHARE). It joins the existing junctions; the connections
   into it (netconvert adds none from a loaded net's edges) and on from it are written (connections()). Its heights
   follow that car lane's.
 
@@ -42,6 +44,11 @@ MATCH_M = 8.0            # a car-lane sample is on a way when its centre line is
 MIN_EDGE_M = 0.0         # every matched car edge gets its bus edge back, also the junction stubs contraflow.py's bikes
 #                          skip (MIN_EDGE_M 5 m): without the 3 m and 0.2 m stubs on the twin's Vestdijk the
 #                          southbound lines stopped at each
+TAKEN_SHARE = 0.3        # a bus lane beside the carriageway covering a bike or foot lane over this share of it goes on
+#                          the inner car lane instead (twin Vestdijk: its red two-way cycle path lies where OSM's bus
+#                          lane is, 0.6-1.8 m from the line beside the car lanes; buses ran through the cyclists)
+CLOSED = "custom1"       # a car lane that became the bus lane: open to no vehicle class anyone uses (netconvert takes
+#                          no "all" in a lane's disallow there)
 ALLOW = "bus coach taxi emergency"     # who may use it: OSM psv (bus, taxi) and emergency services, as SUMO's bus lanes
 ONEWAY = cf.ONEWAY
 CAR_ROADS = cf.CAR_ROADS
@@ -123,12 +130,44 @@ def bus_shape(e, lefthand=False, width=BUS_LANE_W):
     return cf.offset_line(cf._pts(inner["shape"]), -d if lefthand else d)[::-1]
 
 
+def _side_paths(edges):
+    """[(lane line, half width)] of the lanes for bikes or people only (cycle tracks, the twin's biking lanes,
+    sidewalks), where a bus lane beside the carriageway would run over them."""
+    out = []
+    for e in edges.values():
+        for ln in e["lanes"]:
+            if not cf._allows(ln, "passenger") and not cf._allows(ln, "bus") and (
+                    cf._allows(ln, "bicycle") or cf._allows(ln, "pedestrian")):
+                pts = [p[:2] for p in cf._pts(ln.get("shape"))]
+                if len(pts) >= 2:
+                    out.append((pts, float(ln.get("width") or 2.0) / 2.0))
+    return out
+
+
+def side_taken(shape, paths, grid, width=BUS_LANE_W, overlap_m=0.3):
+    """The share of a bus lane's line whose lane would cover a bike or foot lane (paths, _side_paths) by more than
+    overlap_m."""
+    from .sidepaths import _seg_dist, samples
+    sm = samples([p[:2] for p in shape])
+    if not sm:
+        return 0.0
+    hit = 0
+    for x, y, _ in sm:
+        for li, x0, y0, x1, y1 in grid.near(x, y):
+            if _seg_dist(x, y, x0, y0, x1, y1) < width / 2.0 + paths[li][1] - overlap_m:
+                hit += 1
+                break
+    return hit / len(sm)
+
+
 def plan_from_lines(edges, lines, lefthand=False, share=cf.SHARE):
     """[{"car", "bus", "from", "to", "shape", "way", "existing"}] for the one-way car edges that run along the lines
     ([(pts in the cars' direction, kind, way id)]) in their direction for at least `share` of their samples."""
     import math
     from .sidepaths import _SegGrid, _seg_dist, samples
     grid = _SegGrid([pts for pts, _, _ in lines])
+    paths = _side_paths(edges)
+    pgrid = _SegGrid([pts for pts, _ in paths])
     out = []
     for eid, e in sorted(cf.one_way_car_edges(edges).items()):
         cars = cf.car_lanes(e)
@@ -153,8 +192,12 @@ def plan_from_lines(edges, lines, lefthand=False, share=cf.SHARE):
             out.append({"car": eid, "bus": back, "from": e["to"], "to": e["from"], "shape": None,
                         "way": lines[li][2], "kind": lines[li][1], "existing": True})
             continue
-        out.append({"car": eid, "bus": f"bcf_{eid}", "from": e["to"], "to": e["from"],
-                    "shape": bus_shape(e, lefthand), "way": lines[li][2], "kind": lines[li][1], "existing": False,
+        shape, takes = bus_shape(e, lefthand), None
+        if len(cars) >= 2 and side_taken(shape, paths, pgrid) >= TAKEN_SHARE:
+            inner = cars[-1]          # beside the carriageway lies a cycle track or sidewalk: the inner car lane it is
+            shape, takes = [tuple(p) for p in cf._pts(inner["shape"])][::-1], int(inner["index"])
+        out.append({"car": eid, "bus": f"bcf_{eid}", "from": e["to"], "to": e["from"], "shape": shape,
+                    "takes_lane": takes, "way": lines[li][2], "kind": lines[li][1], "existing": False,
                     "speed": max(float(ln.get("speed") or 8.33) for ln in cars)})
     return out
 
@@ -206,6 +249,8 @@ def edge_xml(rows):
         lines.append(f'  <edge id="{r["bus"]}" from="{r["from"]}" to="{r["to"]}" numLanes="1" '
                      f'speed="{r.get("speed", 8.33):.2f}" width="{BUS_LANE_W}" allow="{ALLOW}" priority="1" '
                      f'spreadType="center" type="buscontraflow" shape="{shape}"/>')
+        if r.get("takes_lane") is not None:       # the car lane the buses run on against the cars: closed to cars
+            lines.append(f'  <edge id="{r["car"]}"><lane index="{r["takes_lane"]}" allow="{CLOSED}"/></edge>')
     lines.append("</edges>")
     return "\n".join(lines) + "\n"
 
@@ -254,18 +299,36 @@ def connections(edges, rows, max_turn=150.0):
     return sorted(set(out))
 
 
+def moved_connections(conns, rows):
+    """[(from, from lane, to, to lane)] that keep the traffic of a car lane the buses took (rows' takes_lane) going:
+    each connection from or into that lane again from or into the car lane beside it, unless that one exists (the
+    twin's Vestdijk edge -174 led into -428 from its inner lane only: buses teleported after the lane closed)."""
+    have = set(conns)
+    out = []
+    for r in rows:
+        k = r.get("takes_lane")
+        if k is None or k < 1:
+            continue
+        for f, fl, t, tl in conns:
+            if f == r["car"] and fl == k and (f, k - 1, t, tl) not in have:
+                out.append((f, k - 1, t, tl))
+            if t == r["car"] and tl == k and (f, fl, t, k - 1) not in have:
+                out.append((f, fl, t, k - 1))
+    return sorted(set(out))
+
+
 def con_xml(cons):
     return "<connections>\n" + "".join(f'  <connection from="{f}" to="{t}" fromLane="{fl}" toLane="{tl}"/>\n'
                                        for f, fl, t, tl in cons) + "</connections>\n"
 
 
-def _bus_graph(net_path):
-    """(edges buses may use, {edge: next edges}) from a net's connections."""
+def _bus_graph(net_path, vclass="bus"):
+    """(edges vclass may use, {edge: next edges}) from a net's connections."""
     import xml.etree.ElementTree as ET
     ok, g = set(), {}
     for _, el in ET.iterparse(str(net_path)):
         if el.tag == "edge" and el.get("function") != "internal":
-            if any(cf._allows(dict(ln.attrib), "bus") for ln in el.findall("lane")):
+            if any(cf._allows(dict(ln.attrib), vclass) for ln in el.findall("lane")):
                 ok.add(el.get("id"))
             el.clear()
         elif el.tag == "connection":
@@ -298,8 +361,13 @@ def apply(out, netconvert, extra_args=(), log=print, ways=None, bbox=None, lefth
         return summary
     n0, g0 = _bus_graph(net_path)
     before = largest_scc(n0, g0)
+    c0 = largest_scc(*_bus_graph(net_path, "passenger"))
     (out / "buscontraflow.edg.xml").write_text(edge_xml(rows))
+    from .sidepaths import read_lanes
     cons = connections(cf.read_edges(net_path), rows)
+    if any(r.get("takes_lane") is not None for r in rows):
+        _, conns, _ = read_lanes(net_path)
+        cons = sorted(set(cons) | set(moved_connections([tuple(c) for c in conns], rows)))
     (out / "buscontraflow.con.xml").write_text(con_xml(cons))
     tmp = out / "map.net.buscontraflow.xml"
     netconvert("--sumo-net-file", str(net_path), "--edge-files", str(out / "buscontraflow.edg.xml"),
@@ -307,6 +375,12 @@ def apply(out, netconvert, extra_args=(), log=print, ways=None, bbox=None, lefth
                "--offset.disable-normalization", "true", *extra_args, "-o", str(tmp))
     n1, g1 = _bus_graph(tmp)
     after = largest_scc(n1, g1)
+    c1 = largest_scc(*_bus_graph(tmp, "passenger"))
+    if c0 - c1:
+        tmp.unlink(missing_ok=True)
+        log(f"contraflow bus lanes: the patched net cuts {len(c0 - c1)} car edges off: not done")
+        summary["kept"] = False
+        return summary
     if before - after:
         tmp.unlink(missing_ok=True)
         log(f"contraflow bus lanes: the patched net cuts {len(before - after)} bus edges off: not done")
@@ -316,10 +390,12 @@ def apply(out, netconvert, extra_args=(), log=print, ways=None, bbox=None, lefth
     km = sum(cf._length(r["shape"]) for r in rows) / 1000.0
     matched = {r["way"] for r in rows if r["kind"] != "route"}
     summary.update(kept=True, edges_added=len(rows), ways_matched=len(matched), km=round(km, 2),
-                   connections=len(cons), bus_scc=[len(before), len(after)])
+                   connections=len(cons), bus_scc=[len(before), len(after)],
+                   car_lanes_taken=sum(r.get("takes_lane") is not None for r in rows))
     log(f"contraflow bus lanes: {len(rows)} bus edges ({summary['km']} km) against the cars on {len(matched)} of "
         f"{len(ways)} OSM one-way streets with a bus lane the other way ({summary['from_routes']} edges where an OSM bus route "
         f"runs against the cars)"
         + (f"; {summary['existing']} edges had a bus edge back already" if summary["existing"] else "")
-        + f"; buses' largest connected network {len(before)} -> {len(after)} edges")
+        + f"; {summary['car_lanes_taken']} on the inner car lane (a cycle track or sidewalk lies beside the carriageway)"
+        + f"; buses' largest connected network {len(before)} -> {len(after)} edges, cars' {len(c0)} -> {len(c1)}")
     return summary
