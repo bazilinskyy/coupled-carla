@@ -743,6 +743,27 @@ def test_pilot_spawn_in_a_mapped_building_moves_where_carla_says_nothing(carla_m
     assert any(e[0] == "drone_spawn_moved" and "map data" in e[2] for e in dw.events), dw.events
 
 
+class RoadWorld(BlockWorld):
+    """BlockWorld whose map has a carriageway west of x = -38 (CARLA) and pavement east of it."""
+
+    def get_map(self):
+        c = self.c
+
+        def wp(loc, **k):
+            kind = "LaneType.Driving" if loc.x < -38.0 else "LaneType.Sidewalk"
+            return NS(lane_type=kind, transform=c.Transform(c.Location(loc.x, loc.y, 0.0)))
+        return NS(get_waypoint=wp)
+
+
+def test_pilot_spawn_on_the_carriageway_moves_onto_the_pavement(carla_mod, tmp_path):
+    # 2026-12-13: moved off a building onto Town10's kerb lane, the pilot's drone hit a parked car in its first tick
+    from coupledcarla import drones
+    dw, part, (x, y, z) = _pilot_at(carla_mod, tmp_path, -39.0, 80.0, world=RoadWorld)
+    af = part.drone.af
+    assert x >= -38.0 + af.arm + af.rotor_radius + drones.TAKEOFF_CLEAR_M - 1e-6, (x, y)
+    assert any(e[0] == "drone_spawn_moved" and "driving lane" in e[2] for e in dw.events), dw.events
+
+
 def run_world(dw, seconds, lg):
     for k in range(int(seconds / 0.02)):
         t = k * 0.02

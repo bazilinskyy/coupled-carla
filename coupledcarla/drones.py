@@ -44,6 +44,8 @@ TAKEOFF_CLEAR_M = 1.0        # a take-off spot keeps this much open ground round
 TAKEOFF_SEARCH_M = 40.0      # ... looked for this far from the configured spawn, nearest first
 TAKEOFF_STEP_M = 1.5
 TAKEOFF_LEVEL_M = 0.6        # the probes' ground heights within this of each other: no kerb wall or step in it
+TAKEOFF_NOT_ON = ("Driving", "Parking", "Biking", "Bidirectional", "Shoulder")   # lanes cars and bikes use or park on
+#                              (2026-12-13: moved off a building onto the kerb lane, town10's pilot hit a parked car)
 LOG_COLUMNS = ["timestamp", "frame", "drone", "kind", "role", "mission", "airframe", "phase", "mode", "pos_x",
                "pos_y", "pos_z", "lat", "lon", "alt_agl", "vel_x", "vel_y", "vel_z", "speed_kmh", "heading", "pitch",
                "roll", "rotor1", "rotor2", "rotor3", "rotor4", "blade_passing_hz", "thrust_ratio", "power_w",
@@ -512,11 +514,25 @@ class DroneWorld:
         if self.obs is None:
             self.obs = load_obstacles(self.mdir, self.tc, self.road_z, self.log, self.geo)
 
+        carla = self.carla
+
+        def lane(px, py):
+            try:
+                w = self.cmap.get_waypoint(carla.Location(x=px, y=py, z=0.0), project_to_road=False,
+                                           lane_type=carla.LaneType.Any)
+            except (RuntimeError, AttributeError, TypeError):
+                return None
+            name = str(getattr(w, "lane_type", "")).split(".")[-1] if w is not None else ""
+            return name if name in TAKEOFF_NOT_ON else None
+
         def blocked(cx, cy):
-            if self.obs is not None and not self.obs.is_open(cx, -cy, r):
-                return "a building or tree (map data)"
             probes = [(cx, cy)] + [(cx + r * math.cos(a), cy + r * math.sin(a))
                                    for a in (k * math.pi / 4 for k in range(8))]
+            if self.obs is not None and any(self.obs.top_at(px, -py) > -math.inf for px, py in probes):
+                return "a building or tree (map data)"
+            on = [ln for ln in (lane(px, py) for px, py in probes) if ln]
+            if on:
+                return f"a {on[0].lower()} lane"
             tops = [self.top_hit(px, py) for px, py in probes]
             known = [t for t in tops if t is not None]
             if not known:
