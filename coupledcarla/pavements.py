@@ -50,7 +50,11 @@ ROADS = {"motorway", "trunk", "primary", "secondary", "tertiary", "unclassified"
          "service", "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link", "road"}
 NO_PAVEMENT = {"motorway", "motorway_link", "trunk", "trunk_link"}
 VOETPAD = {"voetpad", "voetgangersgebied", "voetpad op trap"}
-SOURCES = ("osm_sidewalk_tag", "osm_footway", "bgt_voetpad", "crossing_landing", "junction_corner")  # provenance "inferred": what set the width
+JOIN_M = 2.0        # a moved pavement's kerb extension across the bay, along the kerb
+MOVE_REACH_M = 8.0  # a pavement OSM puts at a kerb the BGT has no pavement at: the walkway this far out is the real one
+WALKWAYS = VOETPAD | {"woonerf", "inrit"}       # BGT wegdeel functions a moved pavement may lie on (then erf: yards)
+SOURCES = ("osm_sidewalk_tag", "osm_footway", "bgt_voetpad", "crossing_landing", "junction_corner", "moved_bgt",
+           "moved_osm_footway", "moved_join")  # provenance "inferred": what set the width
 TRAFFIC = {"driving", "parking", "biking", "bidirectional", "bus", "taxi", "hov", "restricted", "entry", "exit",
            "onRamp", "offRamp", "slipLane"}
 
@@ -75,9 +79,19 @@ def _side_tags(tags):
     return out
 
 
+def _metres(v):
+    """OSM's width tag in metres ("2", "1.5 m", "2,5"), None when missing or unreadable."""
+    import re
+    m = re.match(r"\s*([0-9]+(?:[.,][0-9]+)?)\s*(m|metres?|meters?)?\s*$", str(v or ""))
+    if not m:
+        return None
+    w = float(m.group(1).replace(",", "."))
+    return w if 0.5 <= w <= 20.0 else None
+
+
 def osm_evidence(mdir, to_xy):
     """(road segments, footway segments) of map.osm in OpenDRIVE x, y: [(x0, y0, x1, y1, side tags)] of the road ways
-    and [(x0, y0, x1, y1)] of the footways (FOOTWAYS, not areas or steps)."""
+    and [(x0, y0, x1, y1, width or None)] of the footways (FOOTWAYS, not areas or steps; width: OSM's width tag)."""
     nodes, roads, feet = {}, [], []
     osm = Path(mdir) / "map.osm"
     if not osm.exists():
@@ -95,10 +109,11 @@ def osm_evidence(mdir, to_xy):
                     if ll is not None:
                         pts.append(tuple(to_xy(*ll)))
                 st = _side_tags(t) if hw in ROADS else None
+                fw = _metres(t.get("width")) if hw in FOOTWAYS else None
                 for a, b in zip(pts, pts[1:]):
                     if a != b:
                         (roads.append((a[0], a[1], b[0], b[1], st)) if hw in ROADS else
-                         feet.append((a[0], a[1], b[0], b[1])))
+                         feet.append((a[0], a[1], b[0], b[1], fw)))
             el.clear()
     return roads, feet
 
@@ -113,14 +128,21 @@ NOT_WALKED = {"wegdeel": ("rijbaan", "OV-baan", "fietspad", "parkeervlak", "spoo
 def bgt_not_walked(mdir, to_xy):
     """Shapely polygons (OpenDRIVE x, y) of the BGT's surfaces that are no pavement (NOT_WALKED: carriageways, bus
     lanes, cycle paths, parking bays, rails, verges and islands, green, water), [] without real/bgt.json."""
+    def keep(s):
+        pre = NOT_WALKED.get(s.get("c"))
+        return pre is not None and any(str(s.get("f") or "").startswith(k) for k in pre)
+    return _bgt_polys(mdir, to_xy, keep)
+
+
+def _bgt_polys(mdir, to_xy, keep):
+    """Shapely polygons (OpenDRIVE x, y) of the BGT surfaces s (real/bgt.json) with keep(s), [] without the file."""
     p = Path(mdir) / "real" / "bgt.json"
     if not p.exists():
         return []
     from shapely.geometry import Polygon
     out = []
     for s in (json.loads(p.read_text()).get("surfaces") or []):
-        pre = NOT_WALKED.get(s.get("c"))
-        if pre is None or not s.get("r") or not any(str(s.get("f") or "").startswith(k) for k in pre):
+        if not s.get("r") or not keep(s):
             continue
         rings = [[tuple(to_xy(lat, lon)) for lon, lat in ring] for ring in s["r"]]
         try:
@@ -134,22 +156,16 @@ def bgt_not_walked(mdir, to_xy):
 
 def bgt_voetpad(mdir, to_xy):
     """Shapely polygons (OpenDRIVE x, y) of the BGT's voetpad around the map (real/bgt.json), [] elsewhere."""
-    p = Path(mdir) / "real" / "bgt.json"
-    if not p.exists():
-        return []
-    from shapely.geometry import Polygon
-    out = []
-    for s in (json.loads(p.read_text()).get("surfaces") or []):
-        if s.get("c") != "wegdeel" or s.get("f") not in VOETPAD or not s.get("r"):
-            continue
-        rings = [[tuple(to_xy(lat, lon)) for lon, lat in ring] for ring in s["r"]]
-        try:
-            g = Polygon(rings[0], rings[1:]).buffer(0)
-        except (ValueError, TypeError):
-            continue
-        if not g.is_empty:
-            out.append(g)
-    return out
+    return _bgt_polys(mdir, to_xy, lambda s: s.get("c") == "wegdeel" and s.get("f") in VOETPAD)
+
+
+def bgt_walkable(mdir, to_xy):
+    """([public walkways], [yards]): shapely polygons (OpenDRIVE x, y) of the BGT surfaces a moved pavement may lie
+    on: wegdeel voetpad, voetgangersgebied, voetpad op trap, woonerf, inrit (WALKWAYS); then onbegroeidterreindeel
+    erf (yards, used only where no walkway is in reach). ([], []) without real/bgt.json."""
+    return (_bgt_polys(mdir, to_xy, lambda s: s.get("c") == "wegdeel" and s.get("f") in WALKWAYS),
+            _bgt_polys(mdir, to_xy, lambda s: s.get("c") == "onbegroeidterreindeel" and
+                       "erf" in (s.get("f"), s.get("v"))))
 
 
 def _ray_hits(tree, geoms, x, y, nx, ny, reach):
@@ -187,8 +203,125 @@ def _ray_span(tree, geoms, x, y, nx, ny, start_max=0.8, reach=MAX_M + 1.0):
     return out
 
 
+def _ray_intervals(tree, geoms, x, y, nx, ny, reach):
+    """[[from, to]] along the ray from (x, y) outward (nx, ny), up to reach, of the stretches inside geoms, nearest
+    first; stretches less than 0.3 m apart merged (two voetpad parts that touch)."""
+    from shapely.geometry import LineString
+    ray = LineString([(x, y), (x + nx * reach, y + ny * reach)])
+    iv = []
+    for k in tree.query(ray):
+        inter = geoms[int(k)].intersection(ray)
+        for piece in getattr(inter, "geoms", [inter]):
+            cs = list(getattr(piece, "coords", []))
+            if len(cs) >= 2:
+                iv.append(sorted((px - x) * nx + (py - y) * ny for px, py in (cs[0], cs[-1])))
+    out = []
+    for a, b in sorted(iv):
+        if out and a <= out[-1][1] + 0.3:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return out
+
+
+def _moved_runs(mvs, rows, min_run=2):
+    """[(first, last sample, gaps, widths, sources)] of the moved pavements (mvs: per kerb sample (gap, width, source)
+    or None; rows: the kerb's [(s, width)]): runs of at least min_run samples where the kerb has no pavement, the gap
+    and width each the median of five samples within the run (a pavement runs straight, the BGT's edges do not)."""
+    ok = [m is not None and w <= 0 for m, (_, w) in zip(mvs, rows)]
+    out, i, n = [], 0, len(ok)
+    while i < n:
+        if not ok[i]:
+            i += 1
+            continue
+        j = i
+        while j + 1 < n and ok[j + 1]:
+            j += 1
+        if j - i + 1 >= min_run:
+            gs = [mvs[k][0] for k in range(i, j + 1)]
+            ws = [mvs[k][1] for k in range(i, j + 1)]
+
+            def med(v, k):
+                win = sorted(v[max(0, k - 2):k + 3])
+                return win[len(win) // 2]
+            out.append((i, j, [round(med(gs, k), 2) for k in range(len(gs))],
+                        [round(med(ws, k), 2) for k in range(len(ws))], [mvs[k][2] for k in range(i, j + 1)]))
+        i = j + 1
+    return out
+
+
+def _lay_moved(r, si, s0, s1, lanes, sign, rows, runs, kerb, room, junction_end, stats=None):
+    """The joins [(s from, s to, width)] of the kerb's moved pavements, laid over the kerb's rows as the landings are
+    (_with_landings), and those pavements as pieces of their own ({"kind": "strip", ...}: the inner edge's points,
+    tangents, widths and elevations, side, ring, z, area). A moved run is joined by a kerb extension across the bay,
+    JOIN_M along the kerb and as deep as the gap plus the moved pavement: at the kerb sample before / after it where
+    the kerb has a pavement, and at the road's end where it meets a junction; elsewhere it ends half a step past its
+    last sample."""
+    import numpy as np
+    from shapely.geometry import Polygon
+    n = len(rows)
+    strips, joins = [], []
+
+    def join(s, reach, a, b):
+        """A join over [a, b] reaching `reach` out from the kerb at s (when there is room); True when laid."""
+        *_, ex, ey, nx, ny = kerb(r, min(max(s, s0), s1 - 1e-3), s0, lanes, sign)
+        if room(r.id, ex, ey, nx, ny, reach + GAP_M) < reach + GAP_M - 1e-6:
+            return False
+        a, b = max(a, s0), min(b, s1)
+        joins.append((a, b, round(reach, 2)))
+        if stats is not None:
+            stats["moved_join"] = stats.get("moved_join", 0.0) + (b - a) * reach
+        return True
+    h = JOIN_M / 2
+    for i, j, gaps, ws, srcs in runs:
+        pts = [(rows[k][0], gaps[k - i], ws[k - i]) for k in range(i, j + 1)]
+        sa, sb = rows[i][0], rows[j][0]
+        if i > 0 and rows[i - 1][1] > 0 and join(rows[i - 1][0], gaps[0] + ws[0], rows[i - 1][0] - h,
+                                                 rows[i - 1][0] + h):
+            pts.insert(0, (rows[i - 1][0], gaps[0], ws[0]))
+        elif i == 0 and si == 0 and junction_end(r, False) and join(s0, gaps[0] + ws[0], s0, s0 + JOIN_M):
+            pts.insert(0, (s0, gaps[0], ws[0]))
+        else:
+            pts.insert(0, (max(s0, sa - STEP_M / 2), gaps[0], ws[0]))
+        if j < n - 1 and rows[j + 1][1] > 0 and join(rows[j + 1][0], gaps[-1] + ws[-1], rows[j + 1][0] - h,
+                                                     rows[j + 1][0] + h):
+            pts.append((rows[j + 1][0], gaps[-1], ws[-1]))
+        elif j == n - 1 and si == len(r.sections) - 1 and junction_end(r, True) and \
+                join(s1, gaps[-1] + ws[-1], s1 - JOIN_M, s1):
+            pts.append((s1, gaps[-1], ws[-1]))
+        else:
+            pts.append((min(s1, rows[j][0] + STEP_M / 2), gaps[-1], ws[-1]))
+        pts = [p for k, p in enumerate(pts) if k == 0 or p[0] - pts[k - 1][0] > 0.2]
+        if len(pts) < 2:
+            continue
+        P, N, W, Z = [], [], [], []
+        for s, g, w in pts:
+            s = min(max(s, s0), s1 - 1e-3)
+            *_, ex, ey, nx, ny = kerb(r, s, s0, lanes, sign)
+            P.append((ex + nx * g, ey + ny * g))
+            N.append((nx, ny))
+            W.append(w)
+            Z.append(r.z(s))
+        P = np.array(P)
+        T = []
+        for k in range(len(P)):
+            d = P[min(k + 1, len(P) - 1)] - P[max(k - 1, 0)]
+            L = float(np.hypot(*d))
+            T.append((float(d[0] / L), float(d[1] / L)) if L > 1e-6 else (-N[k][1] * sign, N[k][0] * sign))
+        outer = [(float(P[k][0] + N[k][0] * W[k]), float(P[k][1] + N[k][1] * W[k])) for k in range(len(P))]
+        ring = [(float(x), float(y)) for x, y in P] + outer[::-1]
+        g = Polygon(ring).buffer(0)
+        area = float(g.area) if not g.is_empty else 0.0
+        strips.append({"kind": "strip", "pts": [(float(x), float(y)) for x, y in P], "tans": T, "ws": W, "zs": Z,
+                       "side": sign, "ring": ring, "z": float(sum(Z) / len(Z)), "area": area})
+        if stats is not None:
+            key = max(set(srcs), key=srcs.count)
+            stats[key] = stats.get(key, 0.0) + area
+    return joins, strips
+
+
 def plan(xodr_text, roads_osm, feet, voetpad=(), walls=None, water=None, default_m=DEFAULT_M, stats=None,
-         crossings=(), not_walked=()):
+         crossings=(), not_walked=(), walkable=None, trace=None):
     """{road id: {(section index, sign): [(s, width), ...]}} of the sidewalk lanes to add (sign -1 right, +1 left of
     the reference line; s from the road's start), and their outlines [(ring of (x, y), z)] (OpenDRIVE x, y; z the
     road's elevation there). walls / water: shapely geometries (OpenDRIVE x, y) a pavement must keep clear of.
@@ -196,6 +329,15 @@ def plan(xodr_text, roads_osm, feet, voetpad=(), walls=None, water=None, default
     nodes (roadmarks.osm_crossing_nodes: x, y, dir of the street, width): a pavement lands at both ends of each.
     not_walked: polygons where no pavement runs (bgt_not_walked): a pavement from OSM's tags or footways whose middle
     lies on one is not laid there (the real one is elsewhere: the map's road is narrower than the real street).
+    It moves out instead (round 4): to the first walkway within MOVE_REACH_M of the kerb on the same side, before
+    another road, a building or water (walkable: bgt_walkable's (walkways, yards); default (voetpad, ()); else an OSM
+    footway line there, at its width tag or default_m), at that walkway's width; the same where a pavement from OSM
+    would be squeezed between two traffic lanes. The moved pavement is a road of its own (a "pavement strip" in
+    PIECES, beyond the parking bay or verge, which stays ground), joined to the kerb's pavement before and after it and
+    to the junction at a road's end by a kerb extension across the bay (as Dutch streets end their parking bays
+    short of a corner). Only where nothing walkable lies in reach is the pavement dropped. trace: a list filled with
+    one dict per kerb sample whose OSM pavement was vetoed or squeezed ("x", "y" of its middle, "want", "why",
+    "outcome": "moved" | "kerb" | "dropped", "gap", "w", "src", "kerb": (x, y, nx, ny), "road").
 
     Kerbs of carriageways get them; so does the outer side of a cycle path of its own (the side away from every
     carriageway: the Dutch street of pavement | cycle path | verge | carriageway), from footways and the voetpad,
@@ -255,7 +397,12 @@ def plan(xodr_text, roads_osm, feet, voetpad=(), walls=None, water=None, default
         p = Point(x, y)
         return any(nw[int(k)].contains(p) for k in nw_tree.query(p))
     ra = np.array([[a, b, c, d] for a, b, c, d, _ in roads_osm]) if roads_osm else np.zeros((0, 4))
-    fa = np.array(feet) if feet else np.zeros((0, 4))
+    fa = np.array([f[:4] for f in feet], dtype=float) if feet else np.zeros((0, 4))
+    fwid = [(f[4] if len(f) > 4 else None) for f in feet] if feet else []
+    pub, yards = walkable if walkable is not None else (voetpad, ())
+    wk = [[g for g in grp if not g.is_empty] for grp in (pub, yards)]
+    wk_trees = [STRtree(g) if g else None for g in wk]
+    links = _road_links(xodr_text)
     cr = [(c["x"], c["y"], c["dir"][0], c["dir"][1], float(c.get("width") or DEFAULT_CROSSING_M)) for c in crossings]
     ca = np.array([[c[0], c[1]] for c in cr]) if cr else np.zeros((0, 2))
 
@@ -287,6 +434,44 @@ def plan(xodr_text, roads_osm, feet, voetpad=(), walls=None, water=None, default
             free = min(free, _ray_hits(block_tree, blockers, ex, ey, nx, ny, free))
         return free
 
+    def squeezed(rid, ex, ey, nx, ny, outer, far):
+        """Would a pavement out to `outer` from the kerb end against another road's traffic lane (a separator)?"""
+        return far < outer + 0.5 and traffic_beyond(rid, ex + nx * (far + GAP_M + 0.3), ey + ny * (far + GAP_M + 0.3))
+
+    def moved(rid, ex, ey, nx, ny, hx, hy):
+        """(gap from the kerb, width, source, room) of the walkway a pavement OSM puts at this kerb really runs on: the
+        first BGT walkway (then yard) the ray outward enters within MOVE_REACH_M, before another road, a building or
+        water, at least MIN_M of it (no more than MAX_M); else the nearest OSM footway line running along the street
+        there (its width tag or default_m) not on a surface nobody walks along. None: nothing walkable in reach."""
+        far = room(rid, ex, ey, nx, ny, MOVE_REACH_M + MAX_M + GAP_M) - GAP_M
+        for geoms, tree in zip(wk, wk_trees):
+            if tree is None:
+                continue
+            for a, b in _ray_intervals(tree, geoms, ex, ey, nx, ny, MOVE_REACH_M + MAX_M):
+                if a > MOVE_REACH_M or a + MIN_M > far:
+                    break
+                w = min(b, far, a + MAX_M) - max(a, 0.0)
+                if w >= MIN_M and not squeezed(rid, ex, ey, nx, ny, max(a, 0.0) + w, far):
+                    return max(a, 0.0), w, "moved_bgt", far
+        best = None
+        idx, px, py = seg_near(fa, ex + nx * MOVE_REACH_M / 2, ey + ny * MOVE_REACH_M / 2, hx, hy,
+                               MOVE_REACH_M / 2 + 0.01)
+        for i in idx:
+            i = int(i)
+            d = (px[i] - ex) * nx + (py[i] - ey) * ny
+            fw = min(fwid[i] or default_m, MAX_M)
+            a = d - fw / 2
+            if a < 0.0 or a > MOVE_REACH_M or d + fw / 2 > far or not_walked_at(px[i], py[i]) or \
+                    squeezed(rid, ex, ey, nx, ny, d + fw / 2, far):
+                continue
+            if best is None or a < best[0]:
+                best = (a, fw, "moved_osm_footway", far)
+        return best
+
+    def junction_end(r, at_end):
+        el = links.get(r.id, {}).get("successor" if at_end else "predecessor")
+        return bool(el) and el[0] == "junction"
+
     laid, laid_own = [], []         # the pavements of the first pass, which a landing can join
     laid_tree = None
 
@@ -313,7 +498,7 @@ def plan(xodr_text, roads_osm, feet, voetpad=(), walls=None, water=None, default
             t += sign * max(0.0, _eval_records(widths, s - s0))
         return x, y, h, t, x - math.sin(h) * t, y + math.cos(h) * t, -math.sin(h) * sign, math.cos(h) * sign
 
-    out, rings, kerbs = {}, [], []
+    out, rings, kerbs, moved_pieces = {}, [], [], []
     for r in roads:
         if r.junction not in ("-1", None, ""):
             continue
@@ -336,7 +521,7 @@ def plan(xodr_text, roads_osm, feet, voetpad=(), walls=None, water=None, default
                                                       drive_geoms[int(k)].intersects(ray)
                                                       for k in drive_tree.query(ray)):
                         continue
-                rows, srcs = [], []
+                rows, srcs, mvs, drops = [], [], [], {}
                 for s in np.arange(s0 + STEP_M / 2, s1, STEP_M):
                     s = float(min(s, s1 - 0.5))
                     x, y, h, t, ex, ey, nx, ny = kerb(r, s, s0, lanes, sign)
@@ -359,8 +544,9 @@ def plan(xodr_text, roads_osm, feet, voetpad=(), walls=None, water=None, default
                         d = (px[int(i)] - ex) * nx + (py[int(i)] - ey) * ny
                         if 0.5 <= d <= FOOT_REACH_M and d + 1.0 > want:
                             want, src = d + 1.0, "osm_footway"
+                    osm_want, why = (want, None) if src in ("osm_sidewalk_tag", "osm_footway") else (0.0, None)
                     if want > 0 and not_walked_at(ex + nx * want / 2, ey + ny * want / 2):
-                        want, src = 0.0, None       # the BGT says carriageway, bus lane, verge... there
+                        want, src, why = 0.0, None, "not_walked"    # the BGT says carriageway, bus lane, verge there
                     if vp_tree is not None:
                         span = _ray_span(vp_tree, vp, ex, ey, nx, ny)
                         if span > want:
@@ -370,16 +556,48 @@ def plan(xodr_text, roads_osm, feet, voetpad=(), walls=None, water=None, default
                     w = min(want, free - GAP_M) if want > 0 else 0.0
                     if w > 0 and src in ("osm_sidewalk_tag", "osm_footway") and free - GAP_M < want + 0.5 and \
                             traffic_beyond(r.id, ex + nx * (free + 0.3), ey + ny * (free + 0.3)):
-                        w = 0.0     # squeezed between two traffic lanes: a separator, not a pavement (Kennedyplein)
-                    rows.append((s, w if w >= MIN_M else 0.0, free - GAP_M))
+                        w, why = 0.0, "separator"   # squeezed between two traffic lanes (Kennedyplein)
+                    mv, room_k = None, free - GAP_M
+                    if why and w < MIN_M:      # the pavement OSM says is there lies further out: move it there
+                        m = moved(r.id, ex, ey, nx, ny, hx, hy)
+                        if m and m[0] < 0.5:    # it starts at the kerb after all (a yard, a woonerf)
+                            w, src, room_k = m[0] + m[1], m[2], m[3]
+                        elif m:
+                            mv = m[:3]
+                        drops[len(rows)] = (ex + nx * osm_want / 2, ey + ny * osm_want / 2, osm_want, why, m,
+                                            (ex, ey, nx, ny))
+                    rows.append((s, w if w >= MIN_M else 0.0, room_k))
                     srcs.append(src)
+                    mvs.append(mv)
                 rows = _clean(rows) if rows else []
                 if stats is not None:
                     for (_, w), src in zip(rows, srcs):
                         if w > 0:       # a closed hole takes its neighbour's source
                             key = src or "osm_sidewalk_tag"
                             stats[key] = stats.get(key, 0.0) + w * STEP_M
-                kerbs.append((r, si, s0, s1, lanes, sign, drive, rows))
+                runs, joins = _moved_runs(mvs, rows), []
+                if runs:
+                    joins, strips = _lay_moved(r, si, s0, s1, lanes, sign, rows, runs, kerb, room, junction_end, stats)
+                    for pc in strips:
+                        moved_pieces.append(pc)
+                        g = Polygon(pc["ring"]).buffer(0)
+                        if not g.is_empty:
+                            laid.append(g)
+                            laid_own.append((r.id, sign))
+                if trace is not None:
+                    inrun = {k: run for run in runs for k in range(run[0], run[1] + 1)}
+                    for k, (x_, y_, ow, why, m, kn) in drops.items():
+                        e = {"x": x_, "y": y_, "want": ow, "why": why, "kerb": kn, "road": r.id}
+                        if k in inrun:
+                            i0, _, gaps, ws_, srcs_ = inrun[k]
+                            e.update(outcome="moved", gap=gaps[k - i0], w=ws_[k - i0], src=srcs_[k - i0])
+                        elif rows[k][1] > 0:
+                            e.update(outcome="kerb", gap=0.0, w=rows[k][1], src=m[2] if m else None)
+                        else:
+                            e.update(outcome="dropped", gap=m[0] if m else None, w=m[1] if m else None,
+                                     src=m[2] if m else None)
+                        trace.append(e)
+                kerbs.append((r, si, s0, s1, lanes, sign, drive, rows, joins))
                 if any(w > 0 for _, w in rows):
                     for ring, _ in _outline(r, s0, lanes, sign, rows):
                         g = Polygon(ring).buffer(0)
@@ -388,10 +606,10 @@ def plan(xodr_text, roads_osm, feet, voetpad=(), walls=None, water=None, default
                             laid_own.append((r.id, sign))
     # second pass: the crossings' landings, joining what the first pass laid
     laid_tree = STRtree(laid) if laid else None
-    for r, si, s0, s1, lanes, sign, drive, rows in kerbs:
+    for r, si, s0, s1, lanes, sign, drive, rows, joins in kerbs:
         lands = _landings(r, s0, s1, lanes, sign, drive, cr, ca, kerb, landing_width) if len(ca) else []
-        if lands:
-            rows = _with_landings(rows, lands, s0, s1)
+        if lands or joins:
+            rows = _with_landings(rows, lands + joins, s0, s1)
             if stats is not None:
                 stats["crossing_landing"] = stats.get("crossing_landing", 0.0) + sum((b - a) * w for a, b, w in lands)
         if any(w > 0 for _, w in rows):
@@ -405,13 +623,14 @@ def plan(xodr_text, roads_osm, feet, voetpad=(), walls=None, water=None, default
                 g = Polygon(ring).buffer(0)
                 if not g.is_empty:
                     traffic.append(g)
-    pieces = _corner_pieces(roads, _road_links(xodr_text), out, kerb, traffic, blockers)
+    pieces = _corner_pieces(roads, links, out, kerb, traffic, blockers) + moved_pieces
     if pieces:
         out[PIECES] = pieces
         for pc in pieces:
             rings.append((pc["ring"], pc["z"]))
             if stats is not None:
-                stats["junction_corner"] = stats.get("junction_corner", 0.0) + pc["area"]
+                if pc.get("kind") != "strip":     # a moved pavement counted by _lay_moved
+                    stats["junction_corner"] = stats.get("junction_corner", 0.0) + pc["area"]
     return out, rings
 
 
@@ -656,6 +875,48 @@ def _piece_xml(pc, rid):
             f'<roadMark sOffset="0" type="none"/></lane></center></laneSection></lanes><objects/><signals/></road>')
 
 
+def _strip_xml(pc, rid):
+    """An OpenDRIVE road of its own carrying a moved pavement's sidewalk lane: one normalized paramPoly3 per pair of
+    points along the pavement's inner edge (cubic Hermite, tangent-continuous), the width and elevation linear
+    between the points, no links."""
+    P, T, W, Z = pc["pts"], pc["tans"], pc["ws"], pc["zs"]
+    geos, wids, elev, s = [], [], [], 0.0
+    for k in range(len(P) - 1):
+        (xa, ya), (xb, yb) = P[k], P[k + 1]
+        ch = math.hypot(xb - xa, yb - ya)
+        if ch < 1e-3:
+            continue
+        ta, tb = (T[k][0] * ch, T[k][1] * ch), (T[k + 1][0] * ch, T[k + 1][1] * ch)
+        hdg = math.atan2(ta[1], ta[0])
+        c, s_ = math.cos(-hdg), math.sin(-hdg)
+
+        def loc(v):
+            return v[0] * c - v[1] * s_, v[0] * s_ + v[1] * c
+        d, la, lb = loc((xb - xa, yb - ya)), loc(ta), loc(tb)
+        bu, bv = la
+        cu, cv = 3 * d[0] - 2 * la[0] - lb[0], 3 * d[1] - 2 * la[1] - lb[1]
+        du, dv = -2 * d[0] + la[0] + lb[0], -2 * d[1] + la[1] + lb[1]
+        L, pu, pv = 0.0, 0.0, 0.0
+        for q in range(1, 21):
+            u = q / 20
+            qu, qv = bu * u + cu * u * u + du * u ** 3, bv * u + cv * u * u + dv * u ** 3
+            L += math.hypot(qu - pu, qv - pv)
+            pu, pv = qu, qv
+        geos.append(f'<geometry s="{s:.3f}" x="{xa:.3f}" y="{ya:.3f}" hdg="{hdg:.6f}" length="{L:.3f}">'
+                    f'<paramPoly3 aU="0" bU="{bu:.4f}" cU="{cu:.4f}" dU="{du:.4f}" aV="0" bV="{bv:.4f}" '
+                    f'cV="{cv:.4f}" dV="{dv:.4f}" pRange="normalized"/></geometry>')
+        wids.append(f'<width sOffset="{s:.3f}" a="{W[k]:.3f}" b="{(W[k + 1] - W[k]) / L:.5f}" c="0" d="0"/>')
+        elev.append(f'<elevation s="{s:.3f}" a="{Z[k]:.3f}" b="{(Z[k + 1] - Z[k]) / L:.5f}" c="0" d="0"/>')
+        s += L
+    lane = (f'<lane id="{1 if pc["side"] > 0 else -1}" type="sidewalk" level="false"><link/>{"".join(wids)}'
+            f'<roadMark sOffset="0" type="none"/></lane>')
+    side = f"<left>{lane}</left>" if pc["side"] > 0 else f"<right>{lane}</right>"
+    return (f'<road name="pavement strip" length="{s:.3f}" id="{rid}" junction="-1"><link/>'
+            f'<planView>{"".join(geos)}</planView><elevationProfile>{"".join(elev)}</elevationProfile>'
+            f'<lanes><laneSection s="0">{side}<center><lane id="0" type="none" level="false">'
+            f'<roadMark sOffset="0" type="none"/></lane></center></laneSection></lanes><objects/><signals/></road>')
+
+
 def _clean(rows, min_run=2):
     """[(s, width)] from [(s, width, room)]: pavement runs shorter than min_run samples dropped, each width no more
     than its neighbours' + 0.5 m (a wider pavement at one sample is a gap in the building row, not the pavement),
@@ -759,7 +1020,8 @@ def apply(xodr_text, lanes_plan):
         roads_ = root.findall("road")
         at = list(root).index(roads_[-1]) + 1 if roads_ else len(root)
         for k, pc in enumerate(pieces):
-            root.insert(at + k, ET.fromstring(_piece_xml(pc, nxt + k)))
+            xml = _strip_xml(pc, nxt + k) if pc.get("kind") == "strip" else _piece_xml(pc, nxt + k)
+            root.insert(at + k, ET.fromstring(xml))
             n += 1
     head = '<?xml version="1.0" encoding="UTF-8"?>\n' if xodr_text.lstrip().startswith("<?xml") else ""
     return head + ET.tostring(root, encoding="unicode"), n
@@ -821,7 +1083,7 @@ def pavements_for(mdir, xodr_text, mc=None, log=print, server_major=1):
     from . import roadmarks
     crossings = roadmarks.osm_crossing_nodes(mdir, xy, roadmarks._iso3_of(mdir, mc))
     lanes_plan, rings = plan(xodr_text, roads_osm, feet, vp, walls=_blockers(mdir), stats=stats, crossings=crossings,
-                             not_walked=bgt_not_walked(mdir, xy))
+                             not_walked=bgt_not_walked(mdir, xy), walkable=bgt_walkable(mdir, xy))
     text, n = apply(xodr_text, lanes_plan)
     if n:
         from shapely.geometry import Polygon

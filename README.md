@@ -834,12 +834,23 @@ another carriageway squeezes is a separator, not a pavement, and is left out (an
 pavement from OSM whose middle lies on a BGT surface nobody walks along (carriageway, bus lane, cycle path, parking
 bay, rails, verge or island, green, water: `pavements.NOT_WALKED`) is left out too, the real one lying beyond (the
 map's road is narrower than the street). The BGT voetpad, crossing landings and corners are laid as before.
-Provenance `inferred`; the trial's provenance.json lists its m2 per source
-(`pavements`: `osm_sidewalk_tag`, `osm_footway`, `bgt_voetpad`, `crossing_landing`, `junction_corner`).
-eindhoven_centre (2026-12-13, round 3): 692 sidewalk lanes of which 123 junction corners, about 62,000 m2 of pavement
-(79 % sized by the BGT voetpad, 8 % OSM footways, 7 % OSM sidewalk tags, 4 % crossing landings, 3 % corners; the BGT
-check took out about 13,000 m2 laid from OSM, most of it on parking bays and verges; with the crosswalks 10-30 s at
-load). `map.scenery.pavements`: `auto` (default: CARLA 1.0 only, as walkers fall through CARLA
+**Moved, not dropped** (round 4): such a pavement is laid where the real one runs, the first walkway within 8 m of the
+kerb on the same side (`pavements.MOVE_REACH_M`), before another road, a building or water: a BGT voetpad,
+voetgangersgebied, woonerf or inrit, else a yard (erf), at its real width (1.2-4.5 m); outside the BGT, or where it
+maps no walkway, the OSM footway line there (`highway=footway`, e.g. a `sidewalk=separate` street's sidewalk) at its
+`width` tag or 2 m. The moved pavement is a road of its own ("pavement strip": one sidewalk lane along the walkway's
+inner edge), so the parking bay or verge between stays ground (BGT bricks or grass, cars in the bays), and it is
+joined to the kerb's pavement before and after the bay and to the junction at a road's end by a 2 m kerb extension
+across the bay, so walkers can walk on and reach the crossings. Only where nothing walkable lies in reach is it
+dropped. Provenance `inferred`; the trial's provenance.json lists its m2 per source
+(`pavements`: `osm_sidewalk_tag`, `osm_footway`, `bgt_voetpad`, `crossing_landing`, `junction_corner`, `moved_bgt`,
+`moved_osm_footway`, `moved_join`).
+eindhoven_centre (2026-12-13, round 4): 875 sidewalk lanes and pavement roads, about 76,000 m2 of pavement (66 % sized
+by the BGT voetpad, 14 % moved pavements on 160 strips, 3 % their kerb extensions, 7 % OSM footways, 6 % OSM sidewalk
+tags, 3 % crossing landings, 2 % corners; round 3's BGT check had taken out about 13,800 m2 laid from OSM on parking
+bays, verges and carriageway; of the 12.3 km of kerb it vetoes, 3.8 km now has its pavement moved to the walkway
+beyond, 7.0 km has the walkway beyond another road of the map (whose own kerb lays it), 1.2 km has no walkway within
+30 m; with the crosswalks 10-30 s at load). `map.scenery.pavements`: `auto` (default: CARLA 1.0 only, as walkers fall through CARLA
 0.9.16's generated sidewalks), `true`, `false`; a map with `map.sidewalks: true` keeps netconvert's, and a kerb that
 already has a sidewalk lane keeps it. Also measured (2026-12-13, round 3): tokyo_shibuya 561 lanes (13 corners, 76,000 m2), lyon 963 (245 corners,
 125,000 m2), new_york_midtown 737 (227 corners, 214,000 m2). A junction's carriageway gets none (people cross there). Options in `map.scenery`: `street_props`, `shark_teeth`,
