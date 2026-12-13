@@ -83,6 +83,15 @@ def test_flat_things_keep_their_kinds_lift_and_signs_stay():
     assert z[(13.0, "sign")] == 1.5 and res["flat_items_moved"] == 2
 
 
+
+def test_a_flat_thing_whose_ground_is_not_its_planned_height_plus_the_offset_in_floats():
+    # 0.3 + (0.9 - 0.3) is 0.9000000000000001, not the hit 0.9: the layer of the nearest hit is still found
+    # (AmsterdamDam 2026-12-13: StopIteration)
+    lvl = _level([(-10, 100, 0.9, "ground")])
+    d = _data([[0, 1.0, 0.0, 0.3, 0, 1.0, "leaves"]])
+    ss.snap_items(d, _Cat(), lvl)
+    assert abs(d["items"][0][3] - 1.0) < 0.2        # on the ground at 0.9 with the kind's lift
+
 def test_past_the_level_and_rooftop_units():
     lvl = _level([(-10, 50, 0.0, "roads"), (20, 30, 12.0, "buildings")])
     d = _data([[0, 25.0, 0.0, 20.0, 0, 1.0, "roof"], [0, 40.0, 0.0, 20.0, 0, 1.0, "roof"],

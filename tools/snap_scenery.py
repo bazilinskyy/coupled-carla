@@ -153,7 +153,9 @@ def snap_items(data, cat, ray, stream=lambda cx, cy: None, max_shift=4.0):
     near = {i: min(h, key=lambda z, p=p: abs(z - p)) - p for i, (p, h, _b, _t) in cand.items()}
     for i, (p, h, _b, _t) in cand.items():      # flat things and road surfaces: from the visible top of that layer
         if data["items"][i][6] in FLAT + SURFACE:
-            g = p + near[i]
+            # the nearest hit itself: p + near[i] can differ from it in the last bit, and then no layer holds it
+            # (AmsterdamDam 2026-12-13: StopIteration)
+            g = min(h, key=lambda z, p=p: abs(z - p))
             near[i] = max(next(lay for lay in layers(h) if g in lay)) - p
     sure = {i for i, (_p, h, _b, _t) in cand.items() if len(layers(h)) == 1}
     area, local = defaultdict(list), defaultdict(list)
