@@ -289,7 +289,8 @@ class ScriptedCar:
         self.target += max(-step_kmh * 2, min(step_kmh, self.desired - self.target))
         # never faster than the bends ahead allow (the steering is held to STEER_LAT_ACC): at the trigger's 18 km/h
         # the AV could not make the right turn into Nachtegaallaan and ran 9 m wide over the pavement (2026-12-13)
-        self.agent.set_target_speed(max(0.0, min(self.target, 3.6 * curve_speed(self.plan, self.progress))))
+        bends = curve_speed(self.plan, self.progress)
+        self.agent.set_target_speed(max(0.0, min(self.target, 3.6 * bends)))
         ctl = self.agent.run_step()
         ctl.steer = self._human_steer(ctl.steer, speed, dt)
         stop, reason = False, None
@@ -337,7 +338,7 @@ class ScriptedCar:
         if stop:
             if stop_gap is not None and (reason or "").startswith("pedestrian waiting"):
                 # a steady, visible slow-down to rest at the line (a pedestrian reads yielding from it too)
-                th, br = approach_control(speed, stop_gap)
+                th, br = approach_control(speed, stop_gap, ceiling=bends)
                 ctl = carla.VehicleControl(throttle=th, brake=br, steer=ctl.steer)   # it may be in its turn
             elif stop_gap is not None and speed > 0.3:
                 # brake just enough to stop at the gap (comfortable), harder when it gets short
@@ -576,17 +577,22 @@ APPROACH_DECEL = 1.5  # m/s^2: the speed profile a car yielding to a waiting ped
 APPROACH_CREEP = 2.0  # m/s: a car that came to rest short of its line creeps up to it at most this fast
 
 
-def approach_control(speed, gap, decel=APPROACH_DECEL, creep=APPROACH_CREEP):
+def approach_control(speed, gap, decel=APPROACH_DECEL, creep=APPROACH_CREEP, ceiling=math.inf):
     """(throttle, brake) that bring a car at `speed` (m/s) to rest `gap` metres ahead along a steady slow-down at
     `decel`: above the reference speed sqrt(2 decel gap) braked by what a stop in the gap needs, on it braked lightly
     (it follows the profile down), below it rolling on (no throttle, no brake) until the profile meets it, or crept
     towards the line (at most `creep`) when it came to rest short of it; held still at the line. Coasting whenever
     the need was under 0.8 m/s^2 (before 2026-12-12) made the car crawl, stop metres short and slow too weakly for a
-    pedestrian to read (crossgate's deceleration cue)."""
+    pedestrian to read (crossgate's deceleration cue). ceiling (m/s): never faster than this (the bends ahead,
+    curve_speed): a car yielding to a pedestrian at a zebra round a corner rolled into the turn at 15 km/h and ran
+    wide, as the slow-down to the line alone let it keep its speed (2026-12-13)."""
     gap = max(0.0, gap)
     if speed < 0.3 and gap < 0.5:
         return 0.0, 1.0
     ref = math.sqrt(2.0 * decel * gap)
+    if speed > ceiling + 0.2 and ceiling < ref:
+        return 0.0, min(0.6, 0.25 + 0.2 * (speed - ceiling))
+    ref = min(ref, ceiling)
     if speed > ref + 0.2:
         need = speed * speed / (2.0 * max(0.1, gap))
         return 0.0, min(1.0, 0.1 + need / 7.0)

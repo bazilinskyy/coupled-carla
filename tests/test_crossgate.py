@@ -225,3 +225,14 @@ def test_curve_speed_slows_a_car_for_a_tight_turn_ahead():
     assert at_turn < far < at_turn + 10.0           # braking distance added
     straight = [(YawWP(x, 0.0, 0.0), None) for x in range(0, 100, 2)]
     assert ai.curve_speed(straight, 0) == math.inf
+
+
+def test_approach_control_keeps_to_the_bends_ahead():
+    """Yielding to a pedestrian at a zebra round a corner: the slow-down to the line alone would let the car roll
+    into the turn at 15 km/h; the bends' speed (ceiling) brakes it to theirs."""
+    ai = pytest.importorskip("coupledcarla.ai")
+    th, br = ai.approach_control(4.2, 15.0, ceiling=3.0)
+    assert th == 0.0 and br >= 0.25
+    assert ai.approach_control(4.2, 15.0) == (0.0, 0.0)           # without the ceiling: rolling on
+    th, br = ai.approach_control(2.0, 15.0, ceiling=3.0)            # under both: as before
+    assert br < 0.25
