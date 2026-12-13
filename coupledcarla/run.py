@@ -125,6 +125,22 @@ def load_world(client, xodr, mc, slab=False, keep_lights=False):
               flush=True)
     if n:
         print(f"[run] OpenDRIVE for CARLA: {n} traffic-light signals left out (SUMO's are drawn)", flush=True)
+    try:        # the map's OSM zebra crossings as OpenDRIVE crosswalks: CARLA's generator paints them (roadmarks.py)
+        from . import roadmarks
+        text, _ = roadmarks.crosswalks_for(Path(xodr).parent, text, mc, log=lambda m: print(m, flush=True))
+    except Exception as err:  # noqa: BLE001 - the roads without painted crossings, as before
+        print(f"[run] crosswalks not added ({type(err).__name__}: {err})", flush=True)
+    try:        # lane marks in the country's colours, not CARLA's yellow centre lane (netconvert: the left edge)
+        from . import roadmarks
+        text, _ = roadmarks.mark_colours_for(Path(xodr).parent, text, mc, log=lambda m: print(m, flush=True))
+    except Exception as err:  # noqa: BLE001 - CARLA's default colours, as before
+        print(f"[run] lane mark colours not set ({type(err).__name__}: {err})", flush=True)
+    try:        # raised pavements where the map's OSM / BGT data have them: CARLA's sidewalk lanes (pavements.py)
+        from . import pavements
+        text, _ = pavements.pavements_for(Path(xodr).parent, text, mc, log=lambda m: print(m, flush=True),
+                                          server_major=compat.server_major(client))
+    except Exception as err:  # noqa: BLE001 - the roads without pavements, as before
+        print(f"[run] pavements not added ({type(err).__name__}: {err})", flush=True)
     world = client.generate_opendrive_world(text, params)
     client.set_timeout(60.0)
     if p["ground"]:
@@ -715,6 +731,9 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                     cc = (tc.get("city") or {}).get("country_code") or provenance.country_at(
                         (bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2)
                     pv["twin_layers"] = provenance.twin_layers(cc)
+                from . import pavements     # the raised pavements laid at load (OpenDRIVE lanes, not placements)
+                if pavements.provenance_of(mdir):
+                    pv["pavements"] = pavements.provenance_of(mdir)
                 (out / "provenance.json").write_text(json.dumps(pv, indent=1))
                 log("provenance: " + ", ".join(f"{k} {v}" for k, v in sorted(pv["by_tag"].items()))
                     + f"; generated within 50 m of the participants {pv['near']['generated_share']:.0%}")

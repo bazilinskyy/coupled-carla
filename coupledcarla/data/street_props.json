@@ -3911,6 +3911,306 @@
    "note": "",
    "licence": "procedural, coupled-carla (MIT): tools/street_props.py"
   },
+  "SM_CC_Any_StopLine30": {
+   "path": "/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_StopLine30.SM_CC_Any_StopLine30",
+   "region": "Any",
+   "folder": "RoadLine",
+   "role": "stop_line",
+   "ext": [
+    0.15,
+    0.5,
+    0.0
+   ],
+   "off": [
+    0.0,
+    0.0,
+    0.006
+   ],
+   "triangles": 2,
+   "slots": [
+    "RoadWhite"
+   ],
+   "fallback": null,
+   "decal": false,
+   "note": "stop line piece, 30 cm deep, 1 m across",
+   "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
+   "depth": 0.3
+  },
+  "SM_CC_Any_StopLine40": {
+   "path": "/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_StopLine40.SM_CC_Any_StopLine40",
+   "region": "Any",
+   "folder": "RoadLine",
+   "role": "stop_line",
+   "ext": [
+    0.2,
+    0.5,
+    0.0
+   ],
+   "off": [
+    0.0,
+    0.0,
+    0.006
+   ],
+   "triangles": 2,
+   "slots": [
+    "RoadWhite"
+   ],
+   "fallback": null,
+   "decal": false,
+   "note": "stop line piece, 40 cm deep, 1 m across",
+   "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
+   "depth": 0.4
+  },
+  "SM_CC_Any_StopLine45": {
+   "path": "/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_StopLine45.SM_CC_Any_StopLine45",
+   "region": "Any",
+   "folder": "RoadLine",
+   "role": "stop_line",
+   "ext": [
+    0.225,
+    0.5,
+    0.0
+   ],
+   "off": [
+    0.0,
+    0.0,
+    0.006
+   ],
+   "triangles": 2,
+   "slots": [
+    "RoadWhite"
+   ],
+   "fallback": null,
+   "decal": false,
+   "note": "stop line piece, 45 cm deep, 1 m across",
+   "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
+   "depth": 0.45
+  },
+  "SM_CC_Any_StopLine50": {
+   "path": "/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_StopLine50.SM_CC_Any_StopLine50",
+   "region": "Any",
+   "folder": "RoadLine",
+   "role": "stop_line",
+   "ext": [
+    0.25,
+    0.5,
+    0.0
+   ],
+   "off": [
+    0.0,
+    0.0,
+    0.006
+   ],
+   "triangles": 2,
+   "slots": [
+    "RoadWhite"
+   ],
+   "fallback": null,
+   "decal": false,
+   "note": "stop line piece, 50 cm deep, 1 m across",
+   "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
+   "depth": 0.5
+  },
+  "SM_CC_Any_StopLine60": {
+   "path": "/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_StopLine60.SM_CC_Any_StopLine60",
+   "region": "Any",
+   "folder": "RoadLine",
+   "role": "stop_line",
+   "ext": [
+    0.3,
+    0.5,
+    0.0
+   ],
+   "off": [
+    0.0,
+    0.0,
+    0.006
+   ],
+   "triangles": 2,
+   "slots": [
+    "RoadWhite"
+   ],
+   "fallback": null,
+   "decal": false,
+   "note": "stop line piece, 60 cm deep, 1 m across",
+   "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
+   "depth": 0.6
+  },
+  "SM_CC_Any_Arrow_Through": {
+   "path": "/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_Arrow_Through.SM_CC_Any_Arrow_Through",
+   "region": "Any",
+   "folder": "RoadLine",
+   "role": "turn_arrow",
+   "ext": [
+    2.5,
+    0.3,
+    0.0
+   ],
+   "off": [
+    0.0,
+    0.0,
+    0.006
+   ],
+   "triangles": 3,
+   "slots": [
+    "RoadWhite"
+   ],
+   "fallback": null,
+   "decal": false,
+   "note": "lane arrow (Through), 5 m, scaled to the country's length",
+   "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
+   "length": 5.0
+  },
+  "SM_CC_Any_Arrow_Left": {
+   "path": "/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_Arrow_Left.SM_CC_Any_Arrow_Left",
+   "region": "Any",
+   "folder": "RoadLine",
+   "role": "turn_arrow",
+   "ext": [
+    2.117,
+    0.787,
+    0.0
+   ],
+   "off": [
+    -0.383,
+    -0.697,
+    0.006
+   ],
+   "triangles": 5,
+   "slots": [
+    "RoadWhite"
+   ],
+   "fallback": null,
+   "decal": false,
+   "note": "lane arrow (Left), 5 m, scaled to the country's length",
+   "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
+   "length": 5.0
+  },
+  "SM_CC_Any_Arrow_Right": {
+   "path": "/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_Arrow_Right.SM_CC_Any_Arrow_Right",
+   "region": "Any",
+   "folder": "RoadLine",
+   "role": "turn_arrow",
+   "ext": [
+    2.117,
+    0.787,
+    0.0
+   ],
+   "off": [
+    -0.383,
+    0.697,
+    0.006
+   ],
+   "triangles": 5,
+   "slots": [
+    "RoadWhite"
+   ],
+   "fallback": null,
+   "decal": false,
+   "note": "lane arrow (Right), 5 m, scaled to the country's length",
+   "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
+   "length": 5.0
+  },
+  "SM_CC_Any_Arrow_ThroughLeft": {
+   "path": "/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_Arrow_ThroughLeft.SM_CC_Any_Arrow_ThroughLeft",
+   "region": "Any",
+   "folder": "RoadLine",
+   "role": "turn_arrow",
+   "ext": [
+    2.5,
+    0.716,
+    0.0
+   ],
+   "off": [
+    0.0,
+    -0.416,
+    0.006
+   ],
+   "triangles": 6,
+   "slots": [
+    "RoadWhite"
+   ],
+   "fallback": null,
+   "decal": false,
+   "note": "lane arrow (ThroughLeft), 5 m, scaled to the country's length",
+   "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
+   "length": 5.0
+  },
+  "SM_CC_Any_Arrow_ThroughRight": {
+   "path": "/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_Arrow_ThroughRight.SM_CC_Any_Arrow_ThroughRight",
+   "region": "Any",
+   "folder": "RoadLine",
+   "role": "turn_arrow",
+   "ext": [
+    2.5,
+    0.716,
+    0.0
+   ],
+   "off": [
+    0.0,
+    0.416,
+    0.006
+   ],
+   "triangles": 6,
+   "slots": [
+    "RoadWhite"
+   ],
+   "fallback": null,
+   "decal": false,
+   "note": "lane arrow (ThroughRight), 5 m, scaled to the country's length",
+   "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
+   "length": 5.0
+  },
+  "SM_CC_Any_Arrow_LeftRight": {
+   "path": "/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_Arrow_LeftRight.SM_CC_Any_Arrow_LeftRight",
+   "region": "Any",
+   "folder": "RoadLine",
+   "role": "turn_arrow",
+   "ext": [
+    2.117,
+    1.485,
+    0.0
+   ],
+   "off": [
+    -0.383,
+    0.0,
+    0.006
+   ],
+   "triangles": 8,
+   "slots": [
+    "RoadWhite"
+   ],
+   "fallback": null,
+   "decal": false,
+   "note": "lane arrow (LeftRight), 5 m, scaled to the country's length",
+   "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
+   "length": 5.0
+  },
+  "SM_CC_Any_Arrow_All": {
+   "path": "/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_Arrow_All.SM_CC_Any_Arrow_All",
+   "region": "Any",
+   "folder": "RoadLine",
+   "role": "turn_arrow",
+   "ext": [
+    2.5,
+    1.131,
+    0.0
+   ],
+   "off": [
+    0.0,
+    0.0,
+    0.006
+   ],
+   "triangles": 9,
+   "slots": [
+    "RoadWhite"
+   ],
+   "fallback": null,
+   "decal": false,
+   "note": "lane arrow (All), 5 m, scaled to the country's length",
+   "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
+   "length": 5.0
+  },
   "SM_CC_NL_RedAsphalt": {
    "path": "/Game/CoupledCarla/Street/NL/Road/SM_CC_NL_RedAsphalt.SM_CC_NL_RedAsphalt",
    "region": "NL",

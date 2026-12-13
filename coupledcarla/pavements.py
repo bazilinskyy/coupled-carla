@@ -1,0 +1,588 @@
+"""Raised pavements on maps generated from OSM: sidewalk lanes in the OpenDRIVE text CARLA generates the world from.
+
+netconvert writes no pavements unless map.sidewalks guesses them (one 2 m lane on the right of every edge, often on a
+cycle path or in a building, and none where OSM maps the pavement as a footway of its own, as most Dutch streets do:
+ehmi77, round 77), so the ground beside a generated road lay 0.15-0.5 m under it and walkers at the kerb looked sunk
+(eindhoven_pedestrian_ehmi). Here each kerb of a road gets a sidewalk lane where the map's own data say a pavement
+runs there:
+
+- the street's OSM tags: ``sidewalk=both|left|right|yes`` (and ``sidewalk:<side>=yes``) on the way the road comes
+  from, a pavement of DEFAULT_M;
+- a footway OSM maps beside the street (``highway=footway|path|pedestrian``, e.g. ``footway=sidewalk`` of a street
+  tagged ``sidewalk=separate``): the pavement reaches from the kerb to that footway's far edge;
+- in the Netherlands, the BGT's voetpad (real/bgt.json): the pavement as wide as the voetpad that starts at the kerb.
+
+It ends where something else begins: another road (a cycle track, a footway road, the other carriageway), a building
+or water, less GAP_M; narrower than MIN_M it is left out. CARLA draws a sidewalk lane 0.1524 m above the road
+(Lane.cpp, in 0.9.x and 1.0) and walkers stand on it; its navigation mesh (pedestrian_navigation) uses it. The SUMO net
+is not touched (map.xodr stays as it is; this is the text CARLA gets, as roadmarks.crosswalks_for). Scenery placed
+before on the ground where a pavement now lies is lifted onto it (lift_for, Scenery).
+"""
+import json
+import math
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+DEFAULT_M = 2.0     # a pavement OSM tags but does not measure (NL CROW: 1.8-2.0 m; most countries' urban minimum)
+MIN_M = 1.2         # narrower: no pavement (a kerbstone strip, a gap between a road and a wall)
+MAX_M = 4.5         # wider pavements are squares or forecourts: the ground there stays ground
+STEP_M = 3.0        # the width is measured every this many metres along the road
+GAP_M = 0.15        # kept free before another road, a building or water
+FOOT_REACH_M = 7.0  # a footway this far out from the kerb (its centre) can be the street's pavement
+LANDING_PROBE_M = 8.0   # a crossing's landing fills the verge up to the next road or building this close
+LANDING_REACH_M = 20.0  # a cycle path this far beside a street gets the landing of the street's crossings
+DEFAULT_CROSSING_M = 3.0    # a crossing's width along the road when OSM gives none (roadmarks.style)
+JUNCTION_REACH_M = 4.0  # a crossing node this far past a road's end is on that road's end (roadmarks)
+KERB_HEIGHT_M = 0.1524      # CARLA's sidewalk lane offset (LibCarla road/Lane.cpp)
+BUS_MIN_M = 2.8     # a "restricted" lane this wide is a bus lane (netconvert's OSM footways are 2 m "restricted")
+FOOTWAYS = {"footway", "path", "pedestrian"}
+ROADS = {"motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street",
+         "service", "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link", "road"}
+NO_PAVEMENT = {"motorway", "motorway_link", "trunk", "trunk_link"}
+VOETPAD = {"voetpad", "voetgangersgebied", "voetpad op trap"}
+SOURCES = ("osm_sidewalk_tag", "osm_footway", "bgt_voetpad", "crossing_landing")     # provenance "inferred": what set the width
+
+_SLABS = {}         # str(map dir) -> [(shapely Polygon in CARLA x, y, top z)] of the last world generated
+_PROV = {}          # str(map dir) -> the pavements' provenance (provenance_of)
+
+
+def _side_tags(tags):
+    """{"left": bool, "right": bool, "separate": {side,...}}: the pavements a road way's tags say it has, left and
+    right of its drawing direction."""
+    out = {"left": False, "right": False, "separate": set()}
+    v = str(tags.get("sidewalk", "")).lower()
+    for side in ("left", "right"):
+        if v in ("both", "yes", side) or str(tags.get("sidewalk:both", "")).lower() == "yes" or \
+                str(tags.get(f"sidewalk:{side}", "")).lower() == "yes":
+            out[side] = True
+        if v == "separate" or "separate" in (str(tags.get("sidewalk:both", "")).lower(),
+                                             str(tags.get(f"sidewalk:{side}", "")).lower()):
+            out["separate"].add(side)
+    return out
+
+
+def osm_evidence(mdir, to_xy):
+    """(road segments, footway segments) of map.osm in OpenDRIVE x, y: [(x0, y0, x1, y1, side tags)] of the road ways
+    and [(x0, y0, x1, y1)] of the footways (FOOTWAYS, not areas or steps)."""
+    nodes, roads, feet = {}, [], []
+    osm = Path(mdir) / "map.osm"
+    if not osm.exists():
+        return roads, feet
+    for _, el in ET.iterparse(str(osm), events=("end",)):
+        if el.tag == "node":
+            nodes[el.get("id")] = (float(el.get("lat")), float(el.get("lon")))
+        elif el.tag == "way":
+            t = {c.get("k"): c.get("v") for c in el.findall("tag")}
+            hw = t.get("highway")
+            if hw in ROADS or (hw in FOOTWAYS and t.get("area") != "yes"):
+                pts = []
+                for nd in el.findall("nd"):
+                    ll = nodes.get(nd.get("ref"))
+                    if ll is not None:
+                        pts.append(tuple(to_xy(*ll)))
+                st = _side_tags(t) if hw in ROADS else None
+                for a, b in zip(pts, pts[1:]):
+                    if a != b:
+                        (roads.append((a[0], a[1], b[0], b[1], st)) if hw in ROADS else
+                         feet.append((a[0], a[1], b[0], b[1])))
+            el.clear()
+    return roads, feet
+
+
+def bgt_voetpad(mdir, to_xy):
+    """Shapely polygons (OpenDRIVE x, y) of the BGT's voetpad around the map (real/bgt.json), [] elsewhere."""
+    p = Path(mdir) / "real" / "bgt.json"
+    if not p.exists():
+        return []
+    from shapely.geometry import Polygon
+    out = []
+    for s in (json.loads(p.read_text()).get("surfaces") or []):
+        if s.get("c") != "wegdeel" or s.get("f") not in VOETPAD or not s.get("r"):
+            continue
+        rings = [[tuple(to_xy(lat, lon)) for lon, lat in ring] for ring in s["r"]]
+        try:
+            g = Polygon(rings[0], rings[1:]).buffer(0)
+        except (ValueError, TypeError):
+            continue
+        if not g.is_empty:
+            out.append(g)
+    return out
+
+
+def _ray_hits(tree, geoms, x, y, nx, ny, reach):
+    """Distance along the ray from (x, y) outward (nx, ny) to the first of geoms it enters, or reach."""
+    from shapely.geometry import LineString, Point
+    ray = LineString([(x + nx * 0.05, y + ny * 0.05), (x + nx * reach, y + ny * reach)])
+    best = reach
+    for k in tree.query(ray):
+        g = geoms[int(k)]
+        if g.contains(Point(x + nx * 0.05, y + ny * 0.05)):
+            return 0.0
+        inter = g.intersection(ray)
+        if inter.is_empty:
+            continue
+        for piece in getattr(inter, "geoms", [inter]):
+            for px, py in getattr(piece, "coords", []):
+                best = min(best, (px - x) * nx + (py - y) * ny)
+    return max(0.0, best)
+
+
+def _ray_span(tree, geoms, x, y, nx, ny, start_max=0.8, reach=MAX_M + 1.0):
+    """How far out the area that starts within start_max of (x, y) along the ray reaches (0: none)."""
+    from shapely.geometry import LineString
+    ray = LineString([(x - nx * 0.3, y - ny * 0.3), (x + nx * reach, y + ny * reach)])
+    out = 0.0
+    for k in tree.query(ray):
+        inter = geoms[int(k)].intersection(ray)
+        for piece in getattr(inter, "geoms", [inter]):
+            cs = list(getattr(piece, "coords", []))
+            if len(cs) < 2:
+                continue
+            ts = sorted((px - x) * nx + (py - y) * ny for px, py in (cs[0], cs[-1]))
+            if ts[0] <= start_max and ts[1] > out:
+                out = ts[1]
+    return out
+
+
+def plan(xodr_text, roads_osm, feet, voetpad=(), walls=None, water=None, default_m=DEFAULT_M, stats=None,
+         crossings=()):
+    """{road id: {(section index, sign): [(s, width), ...]}} of the sidewalk lanes to add (sign -1 right, +1 left of
+    the reference line; s from the road's start), and their outlines [(ring of (x, y), z)] (OpenDRIVE x, y; z the
+    road's elevation there). walls / water: shapely geometries (OpenDRIVE x, y) a pavement must keep clear of.
+    stats: a dict filled with the pavement's m2 per source that set its width (SOURCES). crossings: OSM crossing
+    nodes (roadmarks.osm_crossing_nodes: x, y, dir of the street, width): a pavement lands at both ends of each.
+
+    Kerbs of carriageways get them; so does the outer side of a cycle path of its own (the side away from every
+    carriageway: the Dutch street of pavement | cycle path | verge | carriageway), from footways and the voetpad,
+    not the street's sidewalk tags."""
+    import numpy as np
+    from shapely.geometry import LineString, Polygon
+    from shapely.strtree import STRtree
+    from .odroutline import parse, lane_outlines, _eval_records
+    from .roadmarks import CARRIAGEWAY, DRIVEN
+    roads, _ = parse(xodr_text)
+
+    def driven(lanes_by_side):
+        return any(typ in DRIVEN or (typ == "restricted" and _eval_records(w, 0.0) >= BUS_MIN_M)
+                   for lanes in lanes_by_side.values() for _, typ, w in lanes)
+    drive_roads = {r.id for r in roads if any(driven(sides) for _, _, sides in r.sections)}
+    surf, owner = [], []
+    for r in roads:
+        for ring in lane_outlines(r, CARRIAGEWAY | {"sidewalk", "walking", "curb", "none", "border", "median"},
+                                  step=2.0):
+            if len(ring) >= 3:
+                g = Polygon(ring).buffer(0)
+                if not g.is_empty:
+                    surf.append(g)
+                    owner.append(r.id)
+    blockers = list(walls or []) + list(water or [])
+    surf_tree = STRtree(surf) if surf else None
+    drive_geoms = [g for g, o in zip(surf, owner) if o in drive_roads]
+    drive_owner = [o for o in owner if o in drive_roads]
+    drive_tree = STRtree(drive_geoms) if drive_geoms else None
+    block_tree = STRtree(blockers) if blockers else None
+    vp = [g for g in voetpad if not g.is_empty]
+    vp_tree = STRtree(vp) if vp else None
+    ra = np.array([[a, b, c, d] for a, b, c, d, _ in roads_osm]) if roads_osm else np.zeros((0, 4))
+    fa = np.array(feet) if feet else np.zeros((0, 4))
+    cr = [(c["x"], c["y"], c["dir"][0], c["dir"][1], float(c.get("width") or DEFAULT_CROSSING_M)) for c in crossings]
+    ca = np.array([[c[0], c[1]] for c in cr]) if cr else np.zeros((0, 2))
+
+    def seg_near(arr, x, y, hx, hy, reach, parallel=0.9):
+        """Indices of segments of arr whose nearest point to (x, y) is within reach and that run along (hx, hy)."""
+        if not len(arr):
+            return [], None, None
+        x0, y0, x1, y1 = arr.T
+        dx, dy = x1 - x0, y1 - y0
+        L2 = np.maximum(dx * dx + dy * dy, 1e-9)
+        u = np.clip(((x - x0) * dx + (y - y0) * dy) / L2, 0.0, 1.0)
+        px, py = x0 + u * dx, y0 + u * dy
+        d = np.hypot(px - x, py - y)
+        L = np.sqrt(L2)
+        cos = np.abs(dx * hx + dy * hy) / L
+        idx = np.nonzero((d <= reach) & (cos >= parallel))[0]
+        return idx, px, py
+
+    def room(rid, ex, ey, nx, ny, probe):
+        """Metres free outward from (ex, ey) before another road, a building or water, up to probe."""
+        free = probe
+        if surf_tree is not None:
+            own = [k for k in surf_tree.query(LineString([(ex, ey), (ex + nx * free, ey + ny * free)]))
+                   if owner[int(k)] != rid]
+            if own:
+                sub = [surf[int(k)] for k in own]
+                free = min(free, _ray_hits(STRtree(sub), sub, ex, ey, nx, ny, free))
+        if block_tree is not None:
+            free = min(free, _ray_hits(block_tree, blockers, ex, ey, nx, ny, free))
+        return free
+
+    def landing_width(rid, ex, ey, nx, ny):
+        """How far a crossing's landing reaches out from the kerb: across the verge to the far edge of the pavement
+        beyond it (the voetpad, a footway) when there is one within LANDING_PROBE_M, else up to the next road or
+        building, else DEFAULT_M; never into another road, a building or water."""
+        free = room(rid, ex, ey, nx, ny, LANDING_PROBE_M + GAP_M)
+        cand = [free - GAP_M] if free < LANDING_PROBE_M else []
+        if vp_tree is not None:
+            far = _ray_span(vp_tree, vp, ex, ey, nx, ny, start_max=LANDING_PROBE_M, reach=LANDING_PROBE_M)
+            if far > 0:
+                cand.append(far)
+        idx, px, py = seg_near(fa, ex + nx * LANDING_PROBE_M / 2, ey + ny * LANDING_PROBE_M / 2, -ny, nx,
+                               LANDING_PROBE_M / 2 + 0.01)
+        for i in idx:
+            d = (px[int(i)] - ex) * nx + (py[int(i)] - ey) * ny
+            if 0.5 <= d <= LANDING_PROBE_M - 1.0:
+                cand.append(d + 1.0)
+        return min(max(cand) if cand else default_m, free - GAP_M)
+
+    def kerb(r, s, s0, lanes, sign):
+        x, y, h = r.ref(s)
+        t = _eval_records(r.offsets, s)
+        for _, _typ, widths in lanes:
+            t += sign * max(0.0, _eval_records(widths, s - s0))
+        return x, y, h, t, x - math.sin(h) * t, y + math.cos(h) * t, -math.sin(h) * sign, math.cos(h) * sign
+
+    out, rings = {}, []
+    for r in roads:
+        if r.junction not in ("-1", None, ""):
+            continue
+        for si, (s0, s1, sides) in enumerate(r.sections):
+            drive = driven(sides)
+            cycle = not drive and any(typ in ("biking", "restricted") for lanes in sides.values()
+                                      for _, typ, _ in lanes)
+            if not drive and not cycle:
+                continue                # a footway or an empty section
+            for sign in (-1, 1):
+                lanes = sides.get(sign) or []
+                if lanes and lanes[-1][1] in ("sidewalk", "walking"):
+                    continue            # it has its pavement
+                if any(typ not in CARRIAGEWAY | {"none", "border", "shoulder"} for _, typ, _ in lanes):
+                    continue            # something outside the carriageway already (a median, a wall)
+                if cycle:               # a cycle path: only its side away from every carriageway
+                    *_, ex, ey, nx, ny = kerb(r, (s0 + s1) / 2, s0, lanes, sign)
+                    ray = LineString([(ex + nx * 0.05, ey + ny * 0.05), (ex + nx * 12.0, ey + ny * 12.0)])
+                    if drive_tree is not None and any(drive_owner[int(k)] != r.id and
+                                                      drive_geoms[int(k)].intersects(ray)
+                                                      for k in drive_tree.query(ray)):
+                        continue
+                rows, srcs = [], []
+                for s in np.arange(s0 + STEP_M / 2, s1, STEP_M):
+                    s = float(min(s, s1 - 0.5))
+                    x, y, h, t, ex, ey, nx, ny = kerb(r, s, s0, lanes, sign)
+                    hx, hy = math.cos(h), math.sin(h)
+                    want, src = 0.0, None
+                    # the street's tags: the OSM road way the road lies on (its centre within 6 m)
+                    cx, cy = (x + ex) / 2, (y + ey) / 2
+                    idx, _, _ = seg_near(ra, cx, cy, hx, hy, 6.0) if drive else ([], None, None)
+                    for i in idx:
+                        st = roads_osm[int(i)][4] or {}
+                        x0, y0, x1, y1 = ra[int(i)]
+                        same = (x1 - x0) * hx + (y1 - y0) * hy > 0
+                        osm_side = ("left" if sign > 0 else "right") if same else ("right" if sign > 0 else "left")
+                        if st.get(osm_side) and default_m > want:
+                            want, src = default_m, "osm_sidewalk_tag"
+                    # a footway beside the street, out from the kerb
+                    idx, px, py = seg_near(fa, ex + nx * FOOT_REACH_M / 2, ey + ny * FOOT_REACH_M / 2, hx, hy,
+                                           FOOT_REACH_M / 2 + 0.01)
+                    for i in idx:
+                        d = (px[int(i)] - ex) * nx + (py[int(i)] - ey) * ny
+                        if 0.5 <= d <= FOOT_REACH_M and d + 1.0 > want:
+                            want, src = d + 1.0, "osm_footway"
+                    if vp_tree is not None:
+                        span = _ray_span(vp_tree, vp, ex, ey, nx, ny)
+                        if span > want:
+                            want, src = span, "bgt_voetpad"
+                    want = min(want, MAX_M)
+                    free = room(r.id, ex, ey, nx, ny, max(want, DEFAULT_M) + GAP_M)   # measured without evidence too
+                    w = min(want, free - GAP_M) if want > 0 else 0.0
+                    rows.append((s, w if w >= MIN_M else 0.0, free - GAP_M))
+                    srcs.append(src)
+                rows = _clean(rows) if rows else []
+                if stats is not None:
+                    for (_, w), src in zip(rows, srcs):
+                        if w > 0:       # a closed hole takes its neighbour's source
+                            key = src or "osm_sidewalk_tag"
+                            stats[key] = stats.get(key, 0.0) + w * STEP_M
+                lands = _landings(r, s0, s1, lanes, sign, drive, cr, ca, kerb, landing_width) if len(ca) else []
+                if lands:
+                    rows = _with_landings(rows, lands, s0, s1)
+                    if stats is not None:
+                        stats["crossing_landing"] = stats.get("crossing_landing", 0.0) + sum(
+                            (b - a) * w for a, b, w in lands)
+                if any(w > 0 for _, w in rows):
+                    out.setdefault(r.id, {})[(si, sign)] = rows
+                    rings.extend(_outline(r, s0, lanes, sign, rows))
+    return out, rings
+
+
+def _landings(r, s0, s1, lanes, sign, drive, cr, ca, kerb, landing_width):
+    """[(s from, s to, width)] of the pavement at the ends of the crossings that reach this kerb: a crossing of
+    this street (its node on the road or the opposite direction's) lands on both kerbs; a cycle path's outer side
+    gets the landing of a crossing of the street beside it (within LANDING_REACH_M). The landing is as deep as the
+    crossing + 0.5 m each side, where roadmarks.crosswalk_objects puts the crossing (a node in the junction's mouth:
+    at the road's end), and as wide as landing_width: a crossing never ends in a verge with no pavement."""
+    import numpy as np
+    from .odroutline import _eval_records
+    xm, ym, _ = r.ref((s0 + s1) / 2)
+    near = np.nonzero(np.hypot(ca[:, 0] - xm, ca[:, 1] - ym) <= (s1 - s0) / 2 + LANDING_REACH_M + 5.0)[0]
+    if not len(near):
+        return []
+    ss = np.linspace(s0, s1, max(2, int((s1 - s0) / 1.0) + 1))
+    refs = np.array([r.ref(float(v)) for v in ss])
+    half = sum(max(0.0, _eval_records(w, 0.0)) for _, _, w in lanes) + 2.0
+    out = []
+    for k in near:
+        cx, cy, ux, uy, cw = cr[int(k)]
+        d = np.hypot(refs[:, 0] - cx, refs[:, 1] - cy)
+        i = int(d.argmin())
+        x, y, h = refs[i]
+        hx, hy = math.cos(h), math.sin(h)
+        if abs(hx * ux + hy * uy) < 0.8:
+            continue                    # a crossing of another street
+        ds = (cx - x) * hx + (cy - y) * hy
+        lat = (cx - x) * -hy + (cy - y) * hx
+        if (abs(lat) > half) if drive else not (2.0 <= abs(lat) <= LANDING_REACH_M):
+            continue
+        sc = float(ss[i] + ds)
+        if not (-JUNCTION_REACH_M <= sc <= r.length + JUNCTION_REACH_M):
+            continue                    # well past the road's end: another road's crossing
+        edge = min(cw / 2 + 0.1, r.length / 2)
+        sc = min(max(sc, edge), r.length - edge)
+        a, b = max(s0, sc - cw / 2 - 0.5), min(s1, sc + cw / 2 + 0.5)
+        if b - a < 0.5:
+            continue
+        *_, ex, ey, nx, ny = kerb(r, min(max(sc, s0), s1 - 0.01), s0, lanes, sign)
+        w = landing_width(r.id, ex, ey, nx, ny)
+        if w >= MIN_M:
+            out.append((a, b, round(w, 2)))
+    return out
+
+
+def _with_landings(rows, lands, s0, s1, ramp=0.4):
+    """rows [(s, width)] with each landing (s from, s to, width) laid over them (the wider wins), ramping in over
+    `ramp` m."""
+    import numpy as np
+    if rows:
+        rs = np.array([v for v, _ in rows])
+        rw = np.array([w for _, w in rows])
+    pts = {round(v, 3) for v, _ in rows}
+    for a, b, _ in lands:
+        pts.update(round(min(max(v, s0), s1), 3) for v in (a - ramp, a, b, b + ramp))
+    out = []
+    for v in sorted(pts):
+        base = float(np.interp(v, rs, rw)) if rows else 0.0
+        land = max([w for a, b, w in lands if a - 1e-6 <= v <= b + 1e-6] or [0.0])
+        if out and v - out[-1][0] < 0.05:
+            continue
+        out.append((v, round(max(base, land), 2)))
+    return out
+
+
+def _clean(rows, min_run=2):
+    """[(s, width)] from [(s, width, room)]: pavement runs shorter than min_run samples dropped, each width no more
+    than its neighbours' + 0.5 m (a wider pavement at one sample is a gap in the building row, not the pavement),
+    then the median of five samples within the run, never more than the room at the sample."""
+    ws = [w for _, w, _ in rows]
+    room = [c for _, _, c in rows]
+    n = len(ws)
+    # a one-sample hole in a pavement (a gap between two voetpad parts, a footway that bends away) is closed where
+    # there is room
+    for k in range(1, n - 1):
+        if ws[k] <= 0 < ws[k - 1] and ws[k + 1] > 0 and room[k] >= MIN_M:
+            ws[k] = min(ws[k - 1], ws[k + 1], room[k])
+    i = 0
+    while i < n:
+        if ws[i] > 0:
+            j = i
+            while j < n and ws[j] > 0:
+                j += 1
+            if j - i < min_run:
+                for k in range(i, j):
+                    ws[k] = 0.0
+            i = j
+        else:
+            i += 1
+    for k in range(n):
+        nb = [ws[m] for m in (k - 1, k + 1) if 0 <= m < n and ws[m] > 0]
+        if ws[k] > 0 and nb:
+            ws[k] = min(ws[k], max(nb) + 0.5)
+    # a kerb runs straight: dips of a sample or two filled (the widths' closing: the largest of three neighbours, then
+    # the smallest of three), then the median of five samples (15 m) within each run, so the pavement's edge does
+    # not follow every dent of the voetpad or the building row; never past the room at the sample
+    pos = [w > 0 for w in ws]
+    dil = [max(ws[m] for m in range(max(0, k - 1), min(n, k + 2)) if pos[m]) if pos[k] else 0.0 for k in range(n)]
+    ws = [min(min(dil[m] for m in range(max(0, k - 1), min(n, k + 2)) if pos[m]), room[k]) if pos[k] else 0.0
+          for k in range(n)]
+    sm = list(ws)
+    for k in range(n):
+        if ws[k] > 0:
+            win = sorted(ws[m] for m in range(max(0, k - 2), min(n, k + 3)) if ws[m] > 0)
+            sm[k] = min(win[len(win) // 2], room[k])
+    return [(r[0], round(w, 2)) for r, w in zip(rows, sm)]
+
+
+def _outline(road, s0, lanes, sign, rows):
+    """[(ring, z)] of the pavement's runs (OpenDRIVE x, y), z the road's mean elevation along the run."""
+    from .odroutline import _eval_records
+    out, cur = [], []
+    for s, w in rows + [(None, 0.0)]:
+        if s is not None and w > 0:
+            x, y, h = road.ref(s)
+            t = _eval_records(road.offsets, s)
+            for _, _typ, widths in lanes:
+                t += sign * max(0.0, _eval_records(widths, s - s0))
+            nx, ny = -math.sin(h), math.cos(h)
+            cur.append(((x + nx * t, y + ny * t), (x + nx * (t + sign * w), y + ny * (t + sign * w)),
+                        road.z(s)))
+        elif cur:
+            if len(cur) >= 2:
+                ring = [a for a, _, _ in cur] + [b for _, b, _ in cur[::-1]]
+                out.append((ring, sum(z for _, _, z in cur) / len(cur)))
+            cur = []
+    return out
+
+
+def apply(xodr_text, lanes_plan):
+    """The OpenDRIVE text with the planned sidewalk lanes (plan) outside each road's outermost lane: width records
+    every STEP_M (linear between the samples, from the section's start), no road mark."""
+    if not lanes_plan:
+        return xodr_text, 0
+    root = ET.fromstring(xodr_text.encode("utf-8"))
+    n = 0
+    for road in root.findall("road"):
+        rp = lanes_plan.get(road.get("id"))
+        if not rp:
+            continue
+        secs = road.findall("lanes/laneSection")
+        for (si, sign), rows in rp.items():
+            if si >= len(secs):
+                continue
+            sec = secs[si]
+            s0 = float(sec.get("s", 0.0))
+            tag = "left" if sign > 0 else "right"
+            side = sec.find(tag)
+            if side is None:
+                side = ET.SubElement(sec, tag)
+            ids = [int(l.get("id")) for l in side.findall("lane")]
+            lid = (max(ids) + 1 if ids else 1) if sign > 0 else (min(ids) - 1 if ids else -1)
+            lane = ET.SubElement(side, "lane", {"id": str(lid), "type": "sidewalk", "level": "false"})
+            ET.SubElement(lane, "link")
+            pts = [(0.0, rows[0][1])] + [(s - s0, w) for s, w in rows]
+            for (a_s, a_w), (b_s, b_w) in zip(pts, pts[1:] + [(pts[-1][0] + STEP_M, pts[-1][1])]):
+                ds = max(b_s - a_s, 1e-6)
+                ET.SubElement(lane, "width", {"sOffset": f"{a_s:.3f}", "a": f"{a_w:.3f}",
+                                              "b": f"{(b_w - a_w) / ds:.5f}", "c": "0", "d": "0"})
+            ET.SubElement(lane, "roadMark", {"sOffset": "0", "type": "none"})
+            n += 1
+    head = '<?xml version="1.0" encoding="UTF-8"?>\n' if xodr_text.lstrip().startswith("<?xml") else ""
+    return head + ET.tostring(root, encoding="unicode"), n
+
+
+def _blockers(mdir):
+    """Shapely footprints (OpenDRIVE x, y) of the map's buildings and water bodies a pavement keeps clear of."""
+    from shapely.geometry import Polygon
+    out = []
+    try:
+        from . import inbuildings
+        fp = inbuildings.footprints_path(mdir)
+        for b in (inbuildings.load_footprints(fp) if fp else []):
+            ring = [(x, -y) for x, y in b[4]]          # CARLA x, y -> OpenDRIVE
+            if len(ring) >= 3:
+                g = Polygon(ring).buffer(0)
+                if not g.is_empty:
+                    out.append(g)
+    except Exception:  # noqa: BLE001 - no footprints: only the roads bound the pavements
+        pass
+    try:
+        data = json.loads((Path(mdir) / "scenery.json").read_text()).get("water") or []
+        for w in data:          # {"level", "rings": the outlines and holes of its parts} in CARLA x, y
+            for ring in (w.get("rings") or []):        # each ring on its own (an island's ground is kept clear too)
+                if len(ring) >= 3:
+                    g = Polygon([(float(p[0]), -float(p[1])) for p in ring]).buffer(0)
+                    if not g.is_empty:
+                        out.append(g)
+    except (OSError, ValueError, TypeError, KeyError, IndexError):
+        pass
+    return out
+
+
+def pavements_for(mdir, xodr_text, mc=None, log=print, server_major=1):
+    """run.load_world's step for a map generated from OSM: the OpenDRIVE text with sidewalk lanes where the map's
+    data say a pavement runs (plan), and the slabs registered for lift_for. Nothing for a map with netconvert's
+    guessed sidewalks (map.sidewalks; elsewhere a kerb that has a sidewalk lane keeps it), a map without map.osm /
+    geo.net.xml, or map.scenery.pavements off; "auto" (the default) lays them on CARLA 1.0 only (server_major:
+    compat.server_major), as walkers fall through CARLA 0.9.16's generated sidewalk meshes (README, known limits);
+    true lays them on any server. Returns (text, lanes added)."""
+    mdir = Path(mdir)
+    mc = mc or {}
+    _SLABS.pop(str(mdir), None)
+    _PROV.pop(str(mdir), None)
+    want = (mc.get("scenery") or {}).get("pavements", "auto")
+    if want in (False, "off", "false", None) or (want == "auto" and server_major < 1):
+        return xodr_text, 0
+    if mc.get("sidewalks") or not (mdir / "map.osm").exists() or not (mdir / "geo.net.xml").exists():
+        return xodr_text, 0
+    try:
+        from .signalplan import _xy_of
+        xy = _xy_of(mdir / "geo.net.xml")
+    except Exception:  # noqa: BLE001 - no pyproj: sumolib's projection
+        from .signalplan import _xy_of_sumolib
+        xy = _xy_of_sumolib(mdir / "geo.net.xml")
+    roads_osm, feet = osm_evidence(mdir, xy)
+    vp = bgt_voetpad(mdir, xy)
+    stats = {}
+    from . import roadmarks
+    crossings = roadmarks.osm_crossing_nodes(mdir, xy, roadmarks._iso3_of(mdir, mc))
+    lanes_plan, rings = plan(xodr_text, roads_osm, feet, vp, walls=_blockers(mdir), stats=stats, crossings=crossings)
+    text, n = apply(xodr_text, lanes_plan)
+    if n:
+        from shapely.geometry import Polygon
+        slabs = []
+        for ring, z in rings:
+            g = Polygon([(x, -y) for x, y in ring]).buffer(0)       # CARLA x, y
+            if not g.is_empty:
+                slabs.append((g, z + KERB_HEIGHT_M))
+        _SLABS[str(mdir)] = slabs
+        area = sum(g.area for g, _ in slabs)
+        k = area / max(1e-6, sum(stats.values()))   # the plan's samples before smoothing, scaled to what was laid
+        _PROV[str(mdir)] = {"tag": "inferred", "lanes": n, "m2": round(area),
+                            "m2_by_source": {s: round(v * k) for s, v in sorted(stats.items())}}
+        log(f"[run] OpenDRIVE for CARLA: {n} sidewalk lanes ({area:.0f} m2 of pavement from OSM sidewalk tags, "
+            f"footways{', the BGT voetpad' if vp else ''} and {len(crossings)} crossings' ends; pavements.py)")
+    return text, n
+
+
+LIFT_SKIP = {"building", "ground", "water", "roof", "facade", "marking", "puddle"}
+
+
+def lift_for(mdir):
+    """f(items) for Scenery: scenery.json items (CARLA x, y, z) standing on the ground where pavements_for laid a
+    pavement are moved up onto it (not buildings, ground tiles, water, roofs, facades, road paint). None without
+    pavements. Returns the number of items moved."""
+    slabs = _SLABS.get(str(Path(mdir)))
+    if not slabs:
+        return None
+    from shapely.geometry import Point
+    from shapely.strtree import STRtree
+    geoms = [g for g, _ in slabs]
+    tree = STRtree(geoms)
+
+    def lift(items):
+        n = 0
+        for it in items:
+            if len(it) > 6 and it[6] in LIFT_SKIP:
+                continue
+            p = Point(it[1], it[2])
+            for k in tree.query(p):
+                g, top = slabs[int(k)]
+                if top - 0.6 < it[3] < top - 0.02 and g.contains(p):
+                    it[3] = round(top, 2)
+                    n += 1
+                    break
+        return n
+    return lift
+
+
+def provenance_of(mdir):
+    """The pavements laid on the map's last generated world for the trial's provenance.json: {"tag": "inferred",
+    "lanes", "m2", "m2_by_source": {SOURCES: m2}}, or None."""
+    return _PROV.get(str(Path(mdir)))

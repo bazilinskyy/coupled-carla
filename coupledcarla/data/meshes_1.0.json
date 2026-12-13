@@ -20345,6 +20345,162 @@
 -0.01,
 0.49
 ]
+},
+"/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_StopLine30.SM_CC_Any_StopLine30": {
+"cat": "marking",
+"ext": [
+0.15,
+0.5,
+0.0
+],
+"off": [
+0.0,
+0.0,
+0.006
+]
+},
+"/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_StopLine40.SM_CC_Any_StopLine40": {
+"cat": "marking",
+"ext": [
+0.2,
+0.5,
+0.0
+],
+"off": [
+0.0,
+0.0,
+0.006
+]
+},
+"/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_StopLine45.SM_CC_Any_StopLine45": {
+"cat": "marking",
+"ext": [
+0.225,
+0.5,
+0.0
+],
+"off": [
+0.0,
+0.0,
+0.006
+]
+},
+"/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_StopLine50.SM_CC_Any_StopLine50": {
+"cat": "marking",
+"ext": [
+0.25,
+0.5,
+0.0
+],
+"off": [
+0.0,
+0.0,
+0.006
+]
+},
+"/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_StopLine60.SM_CC_Any_StopLine60": {
+"cat": "marking",
+"ext": [
+0.3,
+0.5,
+0.0
+],
+"off": [
+0.0,
+0.0,
+0.006
+]
+},
+"/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_Arrow_Through.SM_CC_Any_Arrow_Through": {
+"cat": "marking",
+"ext": [
+2.5,
+0.3,
+0.0
+],
+"off": [
+0.0,
+0.0,
+0.006
+]
+},
+"/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_Arrow_Left.SM_CC_Any_Arrow_Left": {
+"cat": "marking",
+"ext": [
+2.117,
+0.787,
+0.0
+],
+"off": [
+-0.383,
+-0.697,
+0.006
+]
+},
+"/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_Arrow_Right.SM_CC_Any_Arrow_Right": {
+"cat": "marking",
+"ext": [
+2.117,
+0.787,
+0.0
+],
+"off": [
+-0.383,
+0.697,
+0.006
+]
+},
+"/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_Arrow_ThroughLeft.SM_CC_Any_Arrow_ThroughLeft": {
+"cat": "marking",
+"ext": [
+2.5,
+0.716,
+0.0
+],
+"off": [
+0.0,
+-0.416,
+0.006
+]
+},
+"/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_Arrow_ThroughRight.SM_CC_Any_Arrow_ThroughRight": {
+"cat": "marking",
+"ext": [
+2.5,
+0.716,
+0.0
+],
+"off": [
+0.0,
+0.416,
+0.006
+]
+},
+"/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_Arrow_LeftRight.SM_CC_Any_Arrow_LeftRight": {
+"cat": "marking",
+"ext": [
+2.117,
+1.485,
+0.0
+],
+"off": [
+-0.383,
+0.0,
+0.006
+]
+},
+"/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_Arrow_All.SM_CC_Any_Arrow_All": {
+"cat": "marking",
+"ext": [
+2.5,
+1.131,
+0.0
+],
+"off": [
+0.0,
+0.0,
+0.006
+]
 }
 },
 "server": "1.0-38b72cc52"

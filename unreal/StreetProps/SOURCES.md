@@ -31,6 +31,13 @@ Data the shapes and the choices follow (facts, not copied works):
 | SM_CC_Any_AdColumn_A | `/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_AdColumn_A` | 1.40 x 1.40 x 3.68 | 1100 | SM_Billboard1 | Morris column (reclamezuil, Litfass) | MIT (procedural) |
 | SM_CC_Any_AdColumn_B | `/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_AdColumn_B` | 1.40 x 1.40 x 3.68 | 1100 | SM_Billboard1 | Morris column (reclamezuil, Litfass) | MIT (procedural) |
 | SM_CC_Any_AdColumn_C | `/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_AdColumn_C` | 1.40 x 1.40 x 3.68 | 1100 | SM_Billboard1 | Morris column (reclamezuil, Litfass) | MIT (procedural) |
+| SM_CC_Any_Arrow_All | `/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_Arrow_All` | 5.00 x 2.26 x 0.00 | 9 | - | lane arrow (All), 5 m, scaled to the country's length | MIT (procedural) |
+| SM_CC_Any_Arrow_Left | `/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_Arrow_Left` | 4.23 x 1.57 x 0.00 | 5 | - | lane arrow (Left), 5 m, scaled to the country's length | MIT (procedural) |
+| SM_CC_Any_Arrow_LeftRight | `/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_Arrow_LeftRight` | 4.23 x 2.97 x 0.00 | 8 | - | lane arrow (LeftRight), 5 m, scaled to the country's length | MIT (procedural) |
+| SM_CC_Any_Arrow_Right | `/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_Arrow_Right` | 4.23 x 1.57 x 0.00 | 5 | - | lane arrow (Right), 5 m, scaled to the country's length | MIT (procedural) |
+| SM_CC_Any_Arrow_Through | `/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_Arrow_Through` | 5.00 x 0.60 x 0.00 | 3 | - | lane arrow (Through), 5 m, scaled to the country's length | MIT (procedural) |
+| SM_CC_Any_Arrow_ThroughLeft | `/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_Arrow_ThroughLeft` | 5.00 x 1.43 x 0.00 | 6 | - | lane arrow (ThroughLeft), 5 m, scaled to the country's length | MIT (procedural) |
+| SM_CC_Any_Arrow_ThroughRight | `/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_Arrow_ThroughRight` | 5.00 x 1.43 x 0.00 | 6 | - | lane arrow (ThroughRight), 5 m, scaled to the country's length | MIT (procedural) |
 | SM_CC_Any_Crack_A | `/Game/CoupledCarla/Street/Any/Road/SM_CC_Any_Crack_A` | 2.00 x 2.00 x 0.00 | 2 | - | wear_crack | MIT (procedural) |
 | SM_CC_Any_Flagpole8 | `/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_Flagpole8` | 0.28 x 0.28 x 8.11 | 380 | - | 8 m aluminium flagpole (OSM man_made=flagpole) | MIT (procedural) |
 | SM_CC_Any_Grime_A | `/Game/CoupledCarla/Street/Any/Road/SM_CC_Any_Grime_A` | 6.00 x 0.60 x 0.00 | 2 | - | grime | MIT (procedural) |
@@ -61,6 +68,11 @@ Data the shapes and the choices follow (facts, not copied works):
 | SM_CC_Any_SignalPed | `/Game/CoupledCarla/Street/Any/TrafficLight/SM_CC_Any_SignalPed` | 0.32 x 0.40 x 0.58 | 248 | - | generic pedestrian head: red standing, green walking figure | MIT (procedural) |
 | SM_CC_Any_SignalPole | `/Game/CoupledCarla/Street/Any/TrafficLight/SM_CC_Any_SignalPole` | 0.11 x 0.11 x 3.05 | 128 | - | signal_pole | MIT (procedural) |
 | SM_CC_Any_Stains_A | `/Game/CoupledCarla/Street/Any/Road/SM_CC_Any_Stains_A` | 1.50 x 1.50 x 0.00 | 2 | - | stains | MIT (procedural) |
+| SM_CC_Any_StopLine30 | `/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_StopLine30` | 0.30 x 1.00 x 0.00 | 2 | - | stop line piece, 30 cm deep, 1 m across | MIT (procedural) |
+| SM_CC_Any_StopLine40 | `/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_StopLine40` | 0.40 x 1.00 x 0.00 | 2 | - | stop line piece, 40 cm deep, 1 m across | MIT (procedural) |
+| SM_CC_Any_StopLine45 | `/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_StopLine45` | 0.45 x 1.00 x 0.00 | 2 | - | stop line piece, 45 cm deep, 1 m across | MIT (procedural) |
+| SM_CC_Any_StopLine50 | `/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_StopLine50` | 0.50 x 1.00 x 0.00 | 2 | - | stop line piece, 50 cm deep, 1 m across | MIT (procedural) |
+| SM_CC_Any_StopLine60 | `/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_StopLine60` | 0.60 x 1.00 x 0.00 | 2 | - | stop line piece, 60 cm deep, 1 m across | MIT (procedural) |
 | SM_CC_DE_ABoard_1 | `/Game/CoupledCarla/Street/DE/Static/SM_CC_DE_ABoard_1` | 0.60 x 0.50 x 1.00 | 8 | - | chalk A-board | MIT (procedural) |
 | SM_CC_DE_ABoard_2 | `/Game/CoupledCarla/Street/DE/Static/SM_CC_DE_ABoard_2` | 0.60 x 0.50 x 1.00 | 8 | - | chalk A-board | MIT (procedural) |
 | SM_CC_DE_AdColumn_1 | `/Game/CoupledCarla/Street/DE/Static/SM_CC_DE_AdColumn_1` | 1.40 x 1.40 x 3.68 | 1100 | - | Morris column with local event posters (invented) | MIT (procedural) |

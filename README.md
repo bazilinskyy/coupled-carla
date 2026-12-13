@@ -766,8 +766,62 @@ from CARLA's weather parameters darkening it and making it glossy). A server wit
 as before; CARLA 0.9.16 has no surface materials. Twins keep their own road meshes. The UK and Japan get their own lamp columns, and the UK cast litter bins. Everywhere there are
 cracks, repair patches, potholes (more where OSM tags a bad smoothness), oil spots in parking, autumn leaves under
 deciduous trees, and AC units and bulkheads on flat measured roofs of baked twins. OSM give-way and speed signs in
-Vienna-convention countries show the Dutch faces (the same design). Options in `map.scenery`: `street_props`,
-`shark_teeth`, `red_cycle`, `road_wear`, `leaf_litter`, `roof_clutter` (all on). A server without the content spawns
+Vienna-convention countries show the Dutch faces (the same design). **Road markings from the map's own traffic data**
+(2026-12-12, `coupledcarla/roadmarks.py`; Pavlo on eindhoven_rush_hour: "no road marking make things look not
+realistic"): a **stop line** across every lane that waits at a signal or a stop sign in SUMO's net, at the lane's own
+stop position (`stoplines.py`'s, so the paint is where SUMO's cars stop), and **lane arrows** on approaches of two lanes
+or more, from OSM's `turn:lanes` where the way has them (`none` = no arrow; cached in `real/osm_lanes.json` for twins,
+`map.osm` for generated maps), else at signals from the lanes' SUMO connections; one arrow before the stop line and a
+second further back where the lane is long enough. Depth and lengths follow each country's rules (`roadmarks.STYLES`:
+RVV/CROW in the Netherlands 0.30 m stop lines, Germany's RMS 0.50 m, Japan 0.45 m, MUTCD's 0.6 m stop lines and 2.5 m
+arrows in the US, approximate). **Maps generated from OSM also get their painted crossings**: OSM zebras become
+OpenDRIVE crosswalk objects in the text CARLA generates the world from (CARLA 1.0's generator paints their bars, one
+object across every carriageway of the street), signalised Dutch, German and British crossings two rows of blocks or
+dashes as OSM's `crossing:markings` or the country's default says. Provenance `inferred`: `sumo_signals`,
+`osm_turn_lanes`, `lane_connections`, `osm_crossing`. Built maps get them before their next trial (scenery feature
+`road_markings`). Every OSM zebra whose street is in the map gets its object (2026-12-13, ehmi77's Nachtegaallaan
+zebra had none): on a one-lane street or a cycle path too (down to 0.9 m across), on a busway, at the road's end in the
+junction's mouth (the whole crossing kept on the road) or on the junction road when the node lies inside a wide
+junction, and on whichever way through the node a road of the map runs along; as wide along the road as mapped
+(`crossing:width`, else the country's zebra width: 4 m in the Netherlands, BABW), its bars across the road in CARLA
+1.0's mesh. A zebra gets no stop line and, in the Netherlands, no haaientanden (the BABW has neither for a zebrapad,
+used on 30 and 50 km/h streets; haaientanden mean B6, give way at a junction, and come from OSM `give_way` and NDW B6
+signs as before). Zebras with crosswalk objects before / after (2026-12-13; the rest lie on streets the map build
+prunes or has no road within 8 m of): eindhoven_centre 20 / 32 of 46 (all 32 whose carriageway is in the map),
+tokyo_shibuya 220 / 336 of 407, lyon 215 / 515 of 639, new_york_midtown 334 / 491 of 605, chernihiv 115 / 153 of 243,
+kigali 12 / 22 of 27 (`crosswalk_objects(..., why=)` names each skip). Measured (2026-12-12): eindhoven_centre 74 stop
+lines, 145 arrows (143 from OSM turn:lanes); EhvCentre twin 118 / 174 (156 OSM); TUeCampus 82 / 139; SalamancaPlaza 123 / 98; ShibuyaCrossing
+144 / 113. The meshes (`SM_CC_Any_StopLine30..60`, `SM_CC_Any_Arrow_*`) need the CARLA 1.0 content; CARLA 0.9.16 cannot
+load them. **Lane-mark colours by country** (2026-12-12, rush77's CARLA 1.0 still of eindhoven_centre: a solid
+yellow left edge): CARLA 1.0's generator paints every centre-lane mark yellow and netconvert makes that mark the
+left edge of each carriageway (each direction is a road of its own), so generated maps got US-style yellow left
+edges everywhere. `roadmarks.mark_colours` now names every roadMark's colour in the text CARLA gets: white, and
+the line between opposing traffic and a one-way carriageway's left edge yellow only where the country paints it
+so (`roadmarks.YELLOW_CENTRE`: the US (MUTCD 3A.05), Canada, Mexico, Brazil, Argentina, Colombia, Norway,
+Finland, South Korea; approximate). The Netherlands, Germany, Spain, the UK and Japan stay white (yellow there is
+for road works). The server must carry `unreal/patches/MeshFactory_LaneMarkColour.patch` to use the colour
+("standard" keeps CARLA's default, so other OpenDRIVE files look as before); a server without it still paints
+the left edge yellow. Baked twins take their colours from carla-digitaltwins' country profiles.
+**Raised pavements on maps generated from OSM** (2026-12-12, `coupledcarla/pavements.py`; ehmi77: walkers
+at the kerb looked sunk, the ground beside a generated road lying 0.15-0.5 m under it): each kerb of a road gets a
+CARLA sidewalk lane (drawn 0.1524 m above the road, walkers stand on it in CARLA 1.0) where the map's data say a
+pavement runs: the street's OSM `sidewalk=both|left|right` (2.0 m), a footway OSM maps beside the street (the pavement
+reaches to its far edge), in the Netherlands the BGT voetpad that starts at the kerb (its width), and at both ends of
+every mapped crossing (2026-12-13: a crossing never ends in a verge; the landing reaches the voetpad or footway within
+8 m, else the next road, else 2 m, over the crossing's width plus 0.5 m each side). Where a cycle path runs beside
+the street (the Dutch pavement | cycle path | verge | carriageway), the cycle path's outer side gets the pavement
+(from the same evidence and the crossings 2-20 m beside it) and the verge a landing up to the cycle path. It stops 0.15 m
+before another road (a cycle track, the other carriageway), a building or water, is left out where narrower than
+1.2 m, wider than 4.5 m is cut to that, and its edge is smoothed over 15 m. It goes into the text CARLA generates
+the world from, not into map.xodr or SUMO's net; scenery standing where a pavement now lies (lamps, trees, signs,
+furniture) is lifted onto it at spawn. Provenance `inferred`; the trial's provenance.json lists its m2 per source
+(`pavements`: `osm_sidewalk_tag`, `osm_footway`, `bgt_voetpad`, `crossing_landing`). eindhoven_centre (2026-12-13):
+621 sidewalk lanes, about 75,000 m2 of pavement (66 % sized by the BGT voetpad, 14 % OSM footways, 14 % OSM sidewalk
+tags, 5 % crossing landings; with the crosswalks 10-30 s at load). `map.scenery.pavements`: `auto` (default: CARLA 1.0 only, as walkers fall through CARLA
+0.9.16's generated sidewalks), `true`, `false`; a map with `map.sidewalks: true` keeps netconvert's, and a kerb that
+already has a sidewalk lane keeps it. Also measured (2026-12-13): tokyo_shibuya 550 lanes (77,000 m2), lyon 729 (123,000 m2). Junctions get none
+(the corners stay at road level, where people cross). Options in `map.scenery`: `street_props`, `shark_teeth`,
+`red_cycle`, `road_wear`, `leaf_litter`, `roof_clutter`, `road_markings` (all on), `pavements` (auto). A server without the content spawns
 CARLA's props in their place; CARLA 0.9.16 keeps CARLA's props. At night the regional lamps light as themselves:
 `tools/ue_lamp_lights.py` makes a street-light blueprint per lamp (`/Game/CoupledCarla/Street/Lights/BP_CC_<...>`,
 CARLA's lit lamp BP_StreetLight06_A with our mesh, its spot light moved to our luminaire, a second one on the double
@@ -2207,7 +2261,9 @@ What a pack cannot carry is code, so three things need a CARLA build of your own
 (`map.photoreal`, Google's Photorealistic 3D Tiles; without it the twin is shown as baked, and the log says so),
 the CarlaLight patch (`unreal/patches/`; without it lamps keep CARLA's default intensity instead of the
 register's lumens) and the water-terrain patch (`unreal/patches/OpenDriveGenerator_WaterTerrain.patch`; without it
-CARLA 1.0's generated terrain covers rivers and harbours, see [Scenery on CARLA 1.0](#scenery-on-carla-10-and-on-baked-levels)). Without the street pack, CARLA's own lamps stand in for the regional ones and the regional
+CARLA 1.0's generated terrain covers rivers and harbours, see [Scenery on CARLA 1.0](#scenery-on-carla-10-and-on-baked-levels))
+and the lane-mark colour patch (`unreal/patches/MeshFactory_LaneMarkColour.patch`; without it a generated map's
+carriageways get CARLA's yellow left edge line in every country). Without the street pack, CARLA's own lamps stand in for the regional ones and the regional
 furniture is left out (`blueprint.cc_nl_*`, the drones and `/Game/CoupledCarla` meshes do not spawn on the bare
 package).
 
@@ -4395,9 +4451,10 @@ runs in real time. Map building takes 2-4 s per city plus the Overpass downloads
   and they have not been seen in a CARLA render yet.
 - **Pedestrians:** human pedestrians, scripted AI walkers and the crowd walk by direct control (no navigation
   mesh). Crowd walkers keep to one street, cross at OSM crossings, junctions or mid-block, and ignore pedestrian lights. Walkers off the road walk on the ground plane,
-  0.3 m below the road surface. `map.sidewalks: true` puts sidewalk lanes into the OpenDRIVE (not into SUMO's
-  net, where they crash SUMO), but walkers fall through CARLA 0.9.16's generated sidewalk meshes, so it stays
-  off. SUMO persons are not mirrored: SUMO needs sidewalks for them.
+  0.3 m below the road surface, except on the raised pavements CARLA 1.0 gets on generated maps
+  (`map.scenery.pavements`, from OSM / BGT). `map.sidewalks: true` puts a guessed 2 m sidewalk lane on every edge
+  into the OpenDRIVE (not into SUMO's net, where they crash SUMO), but walkers fall through CARLA 0.9.16's generated
+  sidewalk meshes, so it stays off. SUMO persons are not mirrored: SUMO needs sidewalks for them.
 - **eHMI:** drawn with debug lines, so it glows (bloom) and the passenger sees it mirrored through the
   windshield.
 - **CARLA 1.0** needs a recent NVIDIA driver: on lin4080 (driver 560) the UE 5.8 package stops at start-up with
@@ -4512,6 +4569,10 @@ What cost time while building phases 1 and 2, so it does not again:
   `COUPLED_SUMO_TRACE=1` records a trial's (or `tools/traffic_check.py`'s) TraCI calls, which replay without CARLA, for such hunts.
 - netconvert writes OSM bus-only lanes as OpenDRIVE `restricted`, and SUMO's OpenDRIVE import closes those to
   everything, buses included; the vendored type map opens them to buses.
+- SUMO's OpenDRIVE type map opened parking lanes to every vehicle (at 5 km/h): on a one-way street the left parking
+  lane became a lane in the other direction that SUMO's cars could drive (2026-12-12 audit: NYC twin 71 of 254
+  one-ways, DelftCentre 25 parking-only contraflow edges). The vendored type map closes them (`disallow="all"`, the
+  lanes kept so no lane shape moves); nets built before get it when rebuilt (`mapbuild --sumo-net`).
 - Overpass `out geom(bbox)` returns `null` for the points of a way outside the box: split the way there.
 - GTFS line names need Unicode folding to match OSM (Tokyo writes `都０１（Ｔ０１）`, OSM `都01(T01)`), and the
   Mobility Database files some feeds under a wrong country or box (OVapi's gtfs-nl as AT; Sydney's box covers
