@@ -256,7 +256,7 @@ def test_redirect_and_hurry(monkeypatch):
         _tick(sim, 0.1 * k)
     assert sim.walkers[0].ctl.speed == pytest.approx(1.44)
     sim.redirect(0, [("to", [(0.0, 10.0)])])
-    _tick(sim, 20.0)
+    _tick(sim, 11.0)            # (the fake walker never moves: past 12 s it is stuck and goes, crowd_stuck)
     assert sim.walkers[0].ctl.direction.y > 0.9 and sim.walkers[0].ctl.speed == pytest.approx(1.0)
 
 
