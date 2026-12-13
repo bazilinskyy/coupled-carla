@@ -174,3 +174,48 @@ def test_crossing_over_a_cycle_path_lands_beyond_it():
     assert _width_at(new, "2", -1, 50) == 0                   # never on the carriageway side of it
     assert 0 < _width_at(new, "1", 1, 50) <= 2.0 - P.GAP_M + 0.01   # the verge, up to the cycle path
     assert _width_at(new, "2", 1, 20) == 0
+
+
+def test_landing_joins_the_pavement_beyond_the_verge():
+    # an untagged street with a zebra; 5.6 m beyond its left kerb lies the pavement of another street (tagged): the
+    # landing crosses the verge and joins it (0.3 m over), not a slab floating in the grass
+    other = _road("2", 0, 14.0, 0.0, 100, left=())                         # carriageway y 10.8 .. 14
+    text = _xodr(_road("1", 0, 0, 0.0, 100), other)
+    right_only = {"left": False, "right": True, "separate": set()}
+    plan, _ = P.plan(text, [(0, 0, 100, 0, NONE), (0, 12.4, 100, 12.4, right_only)], [],
+                     crossings=[_zebra(50.0, 0.0)])
+    new, _ = P.apply(text, plan)
+    assert _width_at(new, "2", -1, 50) == P.DEFAULT_M                      # y 8.8 .. 10.8
+    assert abs(_width_at(new, "1", 1, 50) - (8.8 - 3.2 + 0.3)) < 0.05
+    assert _width_at(new, "1", -1, 50) == P.REFUGE_M                       # nothing to join: a small refuge
+
+
+def _linked(road, pred=None, succ=None):
+    link = "".join(f'<{k} elementType="junction" elementId="{v}"/>' for k, v in (("predecessor", pred),
+                                                                              ("successor", succ)) if v)
+    return road.replace("<planView>", f"<link>{link}</link><planView>", 1)
+
+
+def test_junction_corner_joins_the_two_kerbs():
+    # a one-way street east into junction 5, a one-way street south out of it: their right kerbs' pavements are
+    # joined round the corner by a pavement road of its own (CARLA draws none in a junction)
+    import math
+    a = _linked(_road("1", -100, 0, 0.0, 100, left=()), succ="5")                       # kerb y -3.2, ends x 0
+    b = _linked(_road("2", 6.4, -6.4, -math.pi / 2, 100, left=()), pred="5")            # kerb x 3.2, from y -6.4
+    right_only = {"left": False, "right": True, "separate": set()}
+    osm = [(-100, -1.6, 0, -1.6, right_only), (4.8, -6.4, 4.8, -106.4, right_only)]
+    stats = {}
+    plan, rings = P.plan(_xodr(a, b), osm, [], stats=stats)
+    (pc,) = plan[P.PIECES]
+    assert pc["side"] == -1 and pc["w0"] == pc["w1"] == P.DEFAULT_M and "junction_corner" in stats
+    assert math.dist(pc["pa"], (0, -3.2)) < 0.05 and math.dist(pc["pb"], (3.2, -6.4)) < 0.05
+    new, n = P.apply(_xodr(a, b), plan)
+    assert n == 3 and new.count('name="pavement corner"') == 1
+    r = next(r for r in parse(new)[0] if r.id not in ("1", "2"))
+    x, y, _ = r.ref(r.length)
+    assert abs(x - 3.2) < 0.05 and abs(y + 6.4) < 0.05                    # the paramPoly3 ends on the other kerb
+    assert _width_at(new, r.id, -1, r.length / 2) == P.DEFAULT_M
+    # a cycle path round the same corner: no pavement over it
+    cyc = _road("3", -1.0, -4.0, -math.pi / 4, 8.0, left=(), right=("biking",), width=2.0)
+    plan, _ = P.plan(_xodr(a, b, cyc), osm, [])
+    assert not plan.get(P.PIECES)
