@@ -42,10 +42,12 @@ clips:
     local: true
     time: "2026-09-20 12:30"
     # the crossing is event-driven (crossgate.py): the pedestrian waits at the kerb until the AV yields. CARLA 1.0
-    # takes of 2026-12-13 (zebra placed 3.5 m down the street, AV starting 15 m further on): about I'M STOPPING
-    # 11.5 s, pedestrian off ~16.5 s, AV away ~20.5 s; the window shows the AV coming, the crossing and it driving on
+    # takes of 2026-12-13 (zebra placed 3.5 m down the street, AV starting 15 m further on): I'M STOPPING 11.5 s,
+    # GO AHEAD 16.6 s, pedestrian off 18.1 s (cue 16.3 s + 1.8 s reaction), AV away 22.0 s; the window shows the AV
+    # coming and the crossing, and ends as she reaches the far landing (after it a crowd cyclist behind her jumped
+    # 0.6 m and turned round, a SUMO hand-over, and the eHMI's change to DRIVING popped at the picture's edge)
     start_s: 7
-    duration_s: 16
+    duration_s: 14.9
     attributes: {bloom_intensity: 0.08}      # the eHMI's light lines bloom otherwise
     # over the pedestrian's shoulder, tilted down: the zebra she waits at and walks on fills the lower half (from
     # her eyes, looking at the AV, its bars lay under the lens: final3), the AV coming round the corner at the right
@@ -68,11 +70,13 @@ clips:
     kind: stations
     attributes: {exposure_compensation: 0.3, exposure_max_bright: 13, bloom_intensity: 0.08}   # interiors; eHMI bloom
     time: "2026-09-20 12:30"
-    start_s: 6
-    duration_s: 20
+    start_s: 7.5            # after 7.0 s, where the driver's cabin lighting stepped once (2026-12-13)
+    duration_s: 16.3        # to 23.8 s: the driver's car then turns right behind the AV, its rear corner over the kerb
     caption: {title: "Four people, one street", line: "Eindhoven  ·  four bot stations in one world"}
-    # the AV's roof eHMI pulses in its passenger's view by design: frame QA leaves pops and flicker out there
-    frame_qa: {ignore_regions: [{view: av_passenger, box: [0.33, 0.0, 0.67, 0.25]}]}
+    # the AV's roof eHMI pulses in its passenger's view by design: frame QA leaves pops and flicker out there; the
+    # same for its front light bar in the pedestrian's view while the AV slows and stands in front of her
+    frame_qa: {ignore_regions: [{view: av_passenger, box: [0.33, 0.0, 0.67, 0.25]},
+                                {view: pedestrian, box: [0.2, 0.6, 0.85, 0.95], t: [15, 23]}]}
     stations:
       layout: [2, 2]
       views:

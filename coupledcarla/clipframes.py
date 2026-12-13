@@ -388,10 +388,13 @@ def quiet(series, n, half=QUIET_HALF, gap=2):
 def ignore_mask(boxes, gshape):
     """Blocks (flat bool array) that overlap any of `boxes`: (x0, y0, x1, y1) as fractions of the picture's width and
     height (0..1). Pops and flicker are not judged there: an on-screen element whose changes are intended, such as
-    the eHMI light bar pulsing in an AV passenger's view (crossing_four_views, 2026-12-13)."""
+    the eHMI light bar pulsing in an AV passenger's view (crossing_four_views, 2026-12-13). A box may carry a trial
+    time window as two more values (x0, y0, x1, y1, t0, t1); ignore_mask leaves those out (find_problems applies
+    them frame by frame)."""
     gy, gx = gshape
     m = np.zeros((gy, gx), bool)
-    for x0, y0, x1, y1 in boxes or ():
+    for b in boxes or ():
+        x0, y0, x1, y1 = b[:4]
         c0, c1 = int(np.floor(max(0.0, x0) * gx)), int(np.ceil(min(1.0, x1) * gx))
         r0, r1 = int(np.floor(max(0.0, y0) * gy)), int(np.ceil(min(1.0, y1) * gy))
         m[r0:r1, c0:c1] = True
@@ -400,30 +403,40 @@ def ignore_mask(boxes, gshape):
 
 def find_problems(meas, fps=25.0, t0=0.0, frame_w=None, ignore=None):
     """The problems (dicts) in a clip's measures (measure()). Times are trial times (t0 = the first frame's).
-    ignore: boxes (ignore_mask) where pops and flicker are not judged; exposure and frozen frames still are."""
+    ignore: boxes (ignore_mask) where pops and flicker are not judged, a box with a window (x0, y0, x1, y1, t0, t1)
+    only between those trial times; exposure and frozen frames are judged everywhere."""
     n, gshape = meas["n"], meas["grid"]
     scale = (frame_w or meas["size"][0]) / meas["size"][0]
-    inner = _inner(gshape) & ~ignore_mask(ignore, gshape)
+    base = _inner(gshape) & ~ignore_mask([b for b in ignore or () if len(b) == 4], gshape)
+    timed = [(float(b[4]), float(b[5]), ignore_mask([b], gshape)) for b in ignore or () if len(b) == 6]
     res, pn = meas["res"], meas["pn"]
     probs = []
 
     def t_of(k):
         return round(t0 + k / fps, 3)
 
+    def inner_at(k):
+        """The blocks judged in frame k: the timed ignore boxes only while their window is open."""
+        m = base
+        for a, b, box in timed:
+            if a <= t0 + k / fps <= b:
+                m = m & ~box
+        return m
+
     # pops: a block of frame k not found in k-1 and k-2 but found in k+1 and k+2 appeared at k; one found in k-1 and
     # k-2 but not in k+1 and k+2 vanished at k+1; judged only where the motion of the side it is found on is smooth
     # (not an occlusion edge: the background uncovered behind a moving car is found on one side only, too)
     q_res = quiet(res[-1], n)
-    app = np.zeros((n + 1, len(inner)), bool)
-    van = np.zeros((n + 1, len(inner)), bool)
-    worst = np.zeros((n + 1, len(inner)), np.float32)
+    app = np.zeros((n + 1, len(base)), bool)
+    van = np.zeros((n + 1, len(base)), bool)
+    worst = np.zeros((n + 1, len(base)), np.float32)
     for k in range(2, n - 2):
         for before, after, edge, at, mask in (((-1, -2), (1, 2), meas["edge_n"][k], k, app),
                                               ((1, 2), (-1, -2), meas["edge_p"][k], k + 1, van)):
             r_not = np.minimum(res[before[0]][k], res[before[1]][k])
             r_keep = np.maximum(res[after[0]][k], res[after[1]][k])
             calm = np.nan_to_num(q_res[k], nan=99.0) < POP_QUIET
-            hit = inner & calm & (np.nan_to_num(edge, nan=99.0) <= POP_EDGE_PX) & (r_not > POP_RES) \
+            hit = inner_at(at) & calm & (np.nan_to_num(edge, nan=99.0) <= POP_EDGE_PX) & (r_not > POP_RES) \
                 & (r_keep < POP_KEEP_ABS + POP_KEEP * (r_not - POP_RES))
             hit = np.nan_to_num(hit, nan=False).astype(bool)
             mask[at] |= hit
@@ -456,6 +469,7 @@ def find_problems(meas, fps=25.0, t0=0.0, frame_w=None, ignore=None):
         small = np.minimum(np.abs(dm_p), np.abs(dm_n))
         smooth = (np.nan_to_num(meas["edge_p"][k], nan=99.0) <= FLICKER_EDGE_PX) & \
             (np.nan_to_num(meas["edge_n"][k], nan=99.0) <= FLICKER_EDGE_PX)
+        inner = inner_at(k)
         raw = inner & smooth & (np.sign(dm_p) == np.sign(dm_n)) & (small > FLICKER_DMEAN) \
             & (np.abs(meas["pn_dm"][k]) < 0.5 * small)
         raw = np.nan_to_num(raw, nan=False).astype(bool)
@@ -672,8 +686,9 @@ def main(argv=None):
     ap.add_argument("--keep", help="save the measures here (npz)")
     ap.add_argument("--measures", help="judge saved measures instead of the frames")
     ap.add_argument("--sheets", help="write contact sheets here")
-    ap.add_argument("--ignore", action="append", default=[], metavar="X0,Y0,X1,Y1",
-                    help="a box (fractions of the picture) where pops and flicker are not judged; repeatable")
+    ap.add_argument("--ignore", action="append", default=[], metavar="X0,Y0,X1,Y1[,T0,T1]",
+                    help="a box (fractions of the picture) where pops and flicker are not judged, optionally only "
+                         "between trial times T0 and T1; repeatable")
     a = ap.parse_args(argv)
     ignore = [[float(v) for v in b.split(",")] for b in a.ignore]
     if a.measures:

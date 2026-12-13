@@ -3898,8 +3898,10 @@ contact sheet per frame problem (frames k-2 .. k+2 with the region outlined, and
 is intended, a clip leaves that place out of the pop and flicker checks only: `frame_qa: {ignore_regions: [...]}`
 in `clips.yaml`, each a box `[x0, y0, x1, y1]` in fractions of the frame, or `{view: av_passenger, box: [...]}` in
 fractions of one station view, placed by the grid layout. The AV's roof eHMI pulsing in its passenger's view
-(`crossing_four_views`, `robotaxi_passenger`, `town10_four_views`) is the case it was made for; everything outside
-the boxes, and exposure and frozen frames everywhere, are judged as before.
+(`crossing_four_views`, `robotaxi_passenger`, `town10_four_views`) is the case it was made for. A view box may add
+`t: [t0, t1]` (trial seconds) to be left out only then: the AV's front light bar in the pedestrian's view while it
+stands in front of her (`crossing_four_views`). Everything outside the boxes, and exposure and frozen frames
+everywhere, are judged as before.
 
 The filmed car itself is checked too (2026-11-29: a clip passed QA with its car 29 m under the road for all 20 s): the
 QA fails a clip whose camera's car is underground, never moves, stands still for more than half the window

@@ -84,7 +84,8 @@ def ignore_regions(clip):
     {view: ROLE, box: [x0, y0, x1, y1]} with the box in fractions of that station view, placed by the clip's
     stations layout (the views fill the grid row by row, as make_videos.compose_grid): a box in the passenger's view
     stays right when the layout changes. Views fixed to a car suit it: the eHMI drawn on the car's roof sits at one
-    place in its passenger's picture."""
+    place in its passenger's picture. A dict entry may add t: [t0, t1] (trial seconds) to ignore its box only then:
+    the eHMI in a walker's view while the car stands in front of her; the box comes back as (x0, y0, x1, y1, t0, t1)."""
     out = []
     st = clip.get("stations") or {}
     cols, rows = st.get("layout") or [1, 1]
@@ -100,9 +101,15 @@ def ignore_regions(clip):
             out.append([(cx + x0) / cols, (cy + y0) / rows, (cx + x1) / cols, (cy + y1) / rows])
         else:
             out.append([float(v) for v in e])
+        if isinstance(e, dict) and e.get("t") is not None:
+            t = [float(v) for v in e["t"]]
+            if len(t) != 2 or t[0] >= t[1]:
+                raise ValueError(f"{clip['name']}: frame_qa ignore_regions t {e['t']} is not [t0, t1] with t0 < t1")
+            out[-1] += t
     for b in out:
-        if len(b) != 4 or not (0 <= b[0] < b[2] <= 1 and 0 <= b[1] < b[3] <= 1):
-            raise ValueError(f"{clip['name']}: frame_qa ignore_regions box {b} is not x0 < x1, y0 < y1 within 0..1")
+        if len(b) not in (4, 6) or not (0 <= b[0] < b[2] <= 1 and 0 <= b[1] < b[3] <= 1):
+            raise ValueError(f"{clip['name']}: frame_qa ignore_regions box {b[:4]} is not x0 < x1, y0 < y1 "
+                             f"within 0..1")
     return out
 
 
