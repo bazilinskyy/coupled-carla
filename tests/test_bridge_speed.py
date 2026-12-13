@@ -580,3 +580,33 @@ def test_a_placed_vehicle_takes_carla_s_road_height_only_near_sumo_s(mods):
         sim.road_z = lambda *a, z=road: z
         sim.place_vehicle(1, c.Transform(c.Location(0.0, 0.0, 2.50), c.Rotation(yaw=0.0)))
     assert sent == [pytest.approx(2.50), pytest.approx(2.51)]       # 5.7 m left; 2.55 reached at 1 cm a tick
+
+
+def test_bridge_view_focus_brings_far_vehicles_in(mods):
+    """A drone camera's ground (view_focus) brings SUMO vehicles far from the participants into CARLA."""
+    NS = types.SimpleNamespace
+    S = mods.sync.SimulationSynchronization
+    sync = S.__new__(S)
+    sync.radius, sync.view_radius = 250.0, 200.0
+    sync.view_focus = lambda: [NS(x=600.0, y=0.0)]
+    centres = [NS(x=0.0, y=0.0)]
+    views = sync._views()
+    assert sync._near_far(NS(x=650.0, y=0.0), centres, views) == (True, False)
+    assert sync._near_far(NS(x=650.0, y=0.0), centres, []) == (False, True)
+    assert sync._near_far(NS(x=840.0, y=0.0), centres, views) == (False, True)
+    assert sync._near_far(NS(x=100.0, y=0.0), centres, views) == (True, False)
+    sync.view_focus = None
+    assert sync._views() == []
+
+
+def test_view_vehicles_are_capped(mods):
+    """drones.view.max_vehicles: the views bring at most that many SUMO actors into CARLA."""
+    S = mods.sync.SimulationSynchronization
+    sync = S.__new__(S)
+    sync.sumo2carla_ids = {"a": 1, "b": 2, "c": 3}
+    sync.view_max, sync._view_ids = 2, {"a", "b", "gone"}
+    assert sync._view_full()                   # a and b count; gone left CARLA
+    sync.view_max = 3
+    assert not sync._view_full()
+    sync.view_max = 0
+    assert not sync._view_full()

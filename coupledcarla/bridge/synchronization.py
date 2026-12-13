@@ -89,6 +89,15 @@ class SimulationSynchronization(object):
         # cyclist about 3 ms), so this is what keeps a city-sized map real time.
         self.focus = focus
         self.radius = radius
+        # coupled-carla: what a drone pilot's camera sees from above reaches far beyond `radius` (run.py sets these
+        # for drone pilots: drones.view): a SUMO actor also exists in CARLA within view_radius of the points
+        # view_focus() returns (spread over the camera's ground footprint); these never hide departures or decide
+        # who moves with physics, which stay with focus()
+        self.view_focus = None
+        self.view_radius = 0.0
+        self.view_max = 0              # at most this many SUMO actors in CARLA for the views alone (0: no limit)
+        self._view_ids = set()         # SUMO ids in CARLA only for a view point (not near a participant)
+        self.view_capped = 0           # spawns the limit held back (summary)
         # coupled-carla: SUMO vehicles within animate_radius of a participant move with physics on, so wheels roll
         # and cyclists pedal (bridge/animate.py); velocity and poses give every SUMO vehicle's speed to the CARLA
         # side (CARLA reads 0 m/s for one placed with physics off): {carla id: (vx, vy)}, {carla id: (x, y, yaw,
@@ -200,6 +209,7 @@ class SimulationSynchronization(object):
         self._lod_tick += 1
         centres = self.focus() if (self.focus and self.radius) else None
         check = self._sumo_live if self._lod_tick % 5 == 0 else sumo_spawned_actors & self._sumo_live
+        views = self._views() if (centres is not None and check) else []
         for sumo_actor_id in list(check):
             pose = self.sumo.get_pose(sumo_actor_id)
             if pose is None:
@@ -209,9 +219,12 @@ class SimulationSynchronization(object):
             if centres is None:
                 near = far = None
             else:
-                d = min((((loc.x - c.x) ** 2 + (loc.y - c.y) ** 2) ** 0.5 for c in centres), default=1e9)
-                near, far = d <= self.radius, d > self.radius + 30.0
+                near, far = self._near_far(loc, centres, views)
             in_carla = sumo_actor_id in self.sumo2carla_ids
+            by_view = bool(views) and near and not self._near_far(loc, centres, None)[0]
+            if not in_carla and near and by_view and self._view_full():
+                self.view_capped = getattr(self, "view_capped", 0) + 1
+                continue
             if not in_carla and (centres is None or near):
                 if lod:   # everything about it now (traci fills the results at once, without a step)
                     self.sumo.subscribe(sumo_actor_id)
@@ -225,10 +238,13 @@ class SimulationSynchronization(object):
                 if carla_actor_id != INVALID_ACTOR_ID:
                     self.sumo2carla_ids[sumo_actor_id] = carla_actor_id
                     self._note_model(carla_actor_id, carla_blueprint)
+                    if by_view:
+                        self.__dict__.setdefault("_view_ids", set()).add(sumo_actor_id)
                 elif lod:
                     self.sumo.unsubscribe(sumo_actor_id)   # SUMO adds to a subscription: drop it first
                     self.sumo.subscribe_pose(sumo_actor_id)
             elif in_carla and far:
+                self.__dict__.get("_view_ids", set()).discard(sumo_actor_id)
                 self.carla.destroy_actor(self.sumo2carla_ids.pop(sumo_actor_id))
                 if lod:
                     self.sumo.unsubscribe(sumo_actor_id)
@@ -643,6 +659,41 @@ class SimulationSynchronization(object):
         self.hooks = getattr(self, "hooks", [])
         self.sumo_stepped = True
 
+    def _near_far(self, loc, centres, views=None):
+        """coupled-carla: (near, far) of a SUMO actor at loc for the level of detail: within radius of a focus
+        point (or view_radius of a view point) it comes into CARLA, beyond radius + 30 m of all (view_radius + 30 m)
+        it goes."""
+        d = min((((loc.x - c.x) ** 2 + (loc.y - c.y) ** 2) ** 0.5 for c in centres), default=1e9)
+        near, far = d <= self.radius, d > self.radius + 30.0
+        if views and not near:
+            vr = float(getattr(self, "view_radius", 0.0) or 0.0)
+            dv = min((((loc.x - c.x) ** 2 + (loc.y - c.y) ** 2) ** 0.5 for c in views), default=1e9)
+            near = dv <= vr
+            far = far and dv > vr + 30.0
+        return near, far
+
+    def _view_full(self):
+        """coupled-carla: whether the views' share of CARLA actors (drones.view.max_vehicles) is used up (ids that
+        left CARLA are no longer counted)."""
+        cap = int(getattr(self, "view_max", 0) or 0)
+        if cap <= 0:
+            return False
+        ids = getattr(self, "_view_ids", None)
+        if ids is None:
+            self._view_ids = ids = set()
+        ids &= set(self.sumo2carla_ids)
+        return len(ids) >= cap
+
+    def _views(self):
+        """coupled-carla: the view points of the level of detail (view_focus), [] without."""
+        focus = getattr(self, "view_focus", None)
+        if not (focus and getattr(self, "view_radius", 0.0)):
+            return []
+        try:
+            return list(focus() or [])
+        except Exception:  # noqa: BLE001 - the participants' radius alone
+            return []
+
     def _sumo_points(self, centres):
         off = BridgeHelper.offset
         return [(c.x + off[0], off[1] - c.y) for c in (centres or ())]
@@ -791,6 +842,7 @@ class SimulationSynchronization(object):
             return
         every = max(1, int(round(5.0 / self.ratio)))
         check = self._sumo_live if self._boundaries % every == 0 else self._new_sumo & self._sumo_live
+        views = self._views() if (centres is not None and check) else []
         for sumo_actor_id in sorted(check):
             pose = self.sumo.get_pose(sumo_actor_id)
             if pose is None:
@@ -800,8 +852,7 @@ class SimulationSynchronization(object):
             if centres is None:
                 near = far = None
             else:
-                d = min((((loc.x - c.x) ** 2 + (loc.y - c.y) ** 2) ** 0.5 for c in centres), default=1e9)
-                near, far = d <= self.radius, d > self.radius + 30.0
+                near, far = self._near_far(loc, centres, views)
             in_carla = sumo_actor_id in self.sumo2carla_ids
             if not in_carla and (centres is None or near):
                 self._spawn_in_carla(sumo_actor_id, carla_transform, lod)

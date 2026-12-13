@@ -341,6 +341,59 @@ def look_ahead(c, heading_deg, pitch_deg, agl, near_m=LOOK_NEAR_M, far_m=LOOK_FA
     return c[0] + d * math.cos(h), c[1] + d * math.sin(h)
 
 
+def view_settings(tc):
+    """drones.view (config.py) over its defaults: how far the traffic, the crowd and the parked cars reach in a
+    pilot's camera view."""
+    from .config import DEFAULTS
+    return {**DEFAULTS["drones"]["view"], **((tc.get("drones") or {}).get("view") or {})}
+
+
+def ground_range(agl, pitch_deg, vfov_deg, far_m, near_min_m=0.0):
+    """(near, far) horizontal distances of the ground a camera agl metres up, pitched pitch_deg (negative: down),
+    sees between its frame's bottom and top edges, clipped to far_m (a top edge at or above the horizon: far_m)."""
+    agl = max(0.5, float(agl))
+    lo, hi = pitch_deg - vfov_deg / 2.0, pitch_deg + vfov_deg / 2.0
+    near = agl / math.tan(math.radians(-lo)) if lo < -0.5 else far_m
+    far = agl / math.tan(math.radians(-hi)) if hi < -0.5 else far_m
+    near = max(near_min_m, min(near, far_m))
+    return near, max(near, min(far, far_m))
+
+
+def footprint_points(c, heading_deg, pitch_deg, agl, far_m, spacing_m, hfov_deg=90.0, aspect=16 / 9,
+                     margin_deg=0.0):
+    """CARLA (x, y) points spread over the ground a camera at c (x, y, ...) sees out to far_m (horizontal), heading
+    heading_deg (CARLA yaw), pitched pitch_deg, agl metres above the ground: rings spacing_m apart from the frame's
+    bottom edge outwards, each with points at most spacing_m apart across the horizontal field of view widened by
+    margin_deg on either side (so a turning camera finds the traffic there already). Discs of radius >= spacing_m /
+    sqrt(2) round these points cover the whole footprint. No occlusion by buildings: what the camera could see."""
+    vfov = math.degrees(2 * math.atan(math.tan(math.radians(hfov_deg / 2)) / aspect))
+    near, far = ground_range(agl, pitch_deg, vfov, far_m)
+    half = math.radians(hfov_deg / 2 + margin_deg)
+    out = []
+    n_r = max(1, int(math.ceil((far - near) / spacing_m)))
+    for k in range(n_r + 1):
+        r = near + (far - near) * k / n_r
+        n_a = max(1, int(math.ceil(2 * half * max(r, 1.0) / spacing_m)))
+        for j in range(n_a + 1):
+            a = math.radians(heading_deg) - half + 2 * half * j / n_a
+            out.append((c[0] + r * math.cos(a), c[1] + r * math.sin(a)))
+    return out
+
+
+def in_footprint(c, heading_deg, pitch_deg, agl, x, y, far_m, hfov_deg=90.0, aspect=16 / 9):
+    """Whether CARLA (x, y) on the ground is in the picture of the camera of footprint_points (no margin)."""
+    dx, dy = x - c[0], y - c[1]
+    d = math.hypot(dx, dy)
+    if d > far_m:
+        return False
+    vfov = math.degrees(2 * math.atan(math.tan(math.radians(hfov_deg / 2)) / aspect))
+    near, far = ground_range(agl, pitch_deg, vfov, far_m)
+    if d < near * 0.85:        # the frame's bottom edge is curved on the ground: a little nearer at its corners
+        return False
+    off = (math.degrees(math.atan2(dy, dx)) - heading_deg + 180.0) % 360.0 - 180.0
+    return abs(off) <= hfov_deg / 2
+
+
 class Pilot:
     """A participant's drone."""
 
@@ -1176,6 +1229,87 @@ class DroneWorld:
             pts = look_ahead(c, -math.degrees(yaw), p.gimbal, c[2] - self.road_z(c[0], c[1]), near_m, far_m)
             out.append(self.carla.Location(x=pts[0], y=pts[1], z=self.road_z(pts[0], pts[1])))
         return out
+
+    def _cameras(self):
+        """[(CARLA (x, y, z), heading deg, gimbal pitch deg, height above the street)] of the pilots' cameras now."""
+        out = []
+        for p in self.pilots:
+            try:
+                c = to_carla(self.fleet.pos[p.idx])
+                yaw = float(self.fleet.yaw()[p.idx])
+            except (IndexError, TypeError):
+                continue
+            if p.view == "los" and p.los is not None:      # from the pilot's eyes: a ground view, the radius covers it
+                continue
+            out.append((c, -math.degrees(yaw), p.gimbal, c[2] - self.road_z(c[0], c[1])))
+        return out
+
+    def view_points(self, far_m=None):
+        """carla.Locations spread over the ground each pilot's camera sees out to far_m (drones.view.far_m, the
+        traffic's reach): SUMO's vehicles appear in CARLA within drones.view.radius_m of these (run.py, the bridge's
+        view_focus), so a drone filming from 50 m shows the traffic of every street in its picture, not only of
+        those within the level-of-detail radius of the drone and of one look point (twin_drones, 2026-12-12: 8
+        moving motor vehicles in the picture of the 110 SUMO had there within 800 m). Cached per tick."""
+        vs = view_settings(self.tc)
+        far = float(far_m if far_m is not None else vs["far_m"])
+        key = (self.ticks, far)
+        cache = self.__dict__.setdefault("_view_cache", {})
+        if key in cache:
+            return cache[key]
+        spacing = float(vs["radius_m"]) * 1.35       # discs of radius_m round points this far apart cover the plane
+        out = []
+        for c, heading, pitch, agl in self._cameras():
+            z = c[2] - agl
+            for x, y in footprint_points(c, heading, pitch, agl, far, spacing, float(vs["fov_deg"]),
+                                         margin_deg=float(vs["margin_deg"])):
+                out.append(self.carla.Location(x=x, y=y, z=z))
+        cache.clear()
+        cache[key] = out
+        return out
+
+    def sees(self, x, y, far_m=None):
+        """Whether a pilot's camera has CARLA (x, y) on the ground in its picture within far_m (drones.view.far_m;
+        no occlusion): no SUMO trip starts or ends there (run.py's depart_block / arrive_block), so no car appears
+        or vanishes in the middle of a street the drone films."""
+        vs = view_settings(self.tc)
+        far = float(far_m if far_m is not None else vs["far_m"])
+        cams = self.__dict__.get("_cams_tick")
+        if cams is None or cams[0] != self.ticks:
+            cams = (self.ticks, self._cameras())
+            self._cams_tick = cams
+        return any(in_footprint(c, h, p, agl, x, y, far, float(vs["fov_deg"])) for c, h, p, agl in cams[1])
+
+    def path_view_points(self, step_m=60.0, far_m=None):
+        """(x, y) CARLA points over the ground the host-local bot pilots' cameras will see along their planned
+        flights out to far_m (drones.view.walkers_far_m): the crowd is planned there (run.py), so the walkers of
+        the streets in the picture are there, at the place's density, not only under the flight."""
+        vs = view_settings(self.tc)
+        far = float(far_m if far_m is not None else vs["walkers_far_m"])
+        spacing = 2.0 * float(((self.tc.get("traffic") or {}).get("walkers") or {}).get("radius_m", 120) or 120)
+        out = []
+        for p in self.pilots:
+            path = getattr(p.input, "path", None) if p.input is not None else None
+            if not path:
+                continue
+            pts = [(float(q[0]), -float(q[1]), float(q[2])) for q in path]    # BotPilot: (x, -y, z) -> CARLA
+            for (x0, y0, z0), (x1, y1, z1) in zip(pts, pts[1:]):
+                d = math.hypot(x1 - x0, y1 - y0)
+                if d <= 1.0:
+                    continue
+                heading = math.degrees(math.atan2(y1 - y0, x1 - x0))
+                n = max(1, int(d // step_m))
+                for k in range(n + 1):
+                    x, y, z = x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n, z0 + (z1 - z0) * k / n
+                    agl = z - self.road_z(x, y)
+                    if agl < 5.0:
+                        continue
+                    out += footprint_points((x, y, z), heading, p.gimbal, agl, far, spacing,
+                                            float(vs["fov_deg"]), margin_deg=0.0)
+        # one point per spacing-sized cell: the crowd crops its kerbs to radius_m round each point
+        cells = {}
+        for x, y in out:
+            cells.setdefault((int(x // spacing), int(y // spacing)), (x, y))
+        return list(cells.values())
 
     def path_points(self, step_m=60.0, look=True):
         """(x, y) CARLA points along the host-local bot pilots' planned flights (every step_m) and where their
