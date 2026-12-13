@@ -1500,3 +1500,13 @@ def test_a_crosser_pushed_off_its_band_heads_straight_back_onto_it():
     inside = heading_off_line(p.leg.width / 2.0 - 0.5)      # on its band: drifts back gently
     outside = heading_off_line(p.leg.width / 2.0 + 3.0)     # 3 m beyond its edge: straight back
     assert inside < 25.0 and outside > 45.0
+
+
+def test_waiting_spots_keep_back_from_the_carriageway():
+    # people wait at least half a metre back from the kerb edge; the spots keep SPOT_ROAD_M off every lane
+    assert S.SPOT_ROAD_M >= 0.5 + 0.5
+    # (in CARLA ok is make()'s spot_ok: SPOT_ROAD_M off every SUMO, OSM and OpenDRIVE carriageway lane; here the
+    # synthetic four-way's carriageways are |x| < 6 and |y| < 6)
+    site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False,
+                       ok=lambda x, y: min(abs(x), abs(y)) >= 6.0 + S.SPOT_ROAD_M)
+    assert site.slots and all(min(abs(c[0]), abs(c[1])) - 6.0 >= 0.5 for c in site.slots)

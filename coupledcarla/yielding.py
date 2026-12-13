@@ -38,6 +38,10 @@ CREEP_MPS = 1.5        # a vehicle held for walkers further ahead than STOP_GAP_
 CREEP_ROOM_M = 1.5     # ... (drivers roll forward through the last walkers of a crossing; a dead stop 10 m short
                        # left the walkers and the vehicle waiting for each other, 2026-12-03)
 MOVING_WALKER = 0.5    # m/s: a walker slower than this is where it is (no extrapolation: a waiting crowd shuffles)
+STILL_MPS = 0.2        # a walker slower than this ...
+STILL_S = 1.0          # ... for this long, standing off the carriageway (on the pavement or kerb), is in no car's way
+                       # (SumoYield.on_carriageway; 2026-12-13 twin_shibuya: the taxi, released on its green, stood
+                       # to the clip's end for the next walk's crowd waiting on the kerb beside its left turn)
 VELOCITY_S = 1.0       # a walker's velocity is extrapolated smoothed over this long (walker_velocity; 2026-12-12
                        # twin_shibuya: two pairs passing on the pavement sidestepped at 1.3 m/s towards the road, the
                        # taxi beside them predicted them in its lane 4 s on and stood 8 s for them)
@@ -177,13 +181,16 @@ class SumoYield:
         self._block = {}           # sumo id -> (since, path points, half width): standing for walkers in its path
         self._block_cid = {}       # sumo id -> its CARLA id (waiting())
         self._wvel = {}            # walker id -> its smoothed velocity (walker_velocity)
+        self._still = {}           # walker id -> since when it has stood (STILL_MPS)
+        self._road = {}            # walker id -> (x, y, on the carriageway there) while it stands
+        self.on_carriageway = None   # (x, y) CARLA -> whether on a carriageway (run.py: map.xodr's); None: everywhere
 
     def step(self, sync, world, walkers, dt=0.02):
         self._tick += 1
         self.t += dt
         if self._tick % self.every:
             return
-        wl, wvel = [], {}
+        wl, wvel, still, road = [], {}, {}, {}
         for w in walkers:
             try:
                 loc, vel = w.get_location(), w.get_velocity()
@@ -193,10 +200,22 @@ class SumoYield:
                 continue
             key = getattr(w, "id", None)
             vx, vy = vel.x, vel.y
+            if key is not None and self.on_carriageway is not None and math.hypot(vx, vy) < STILL_MPS:
+                still[key] = since = self._still.get(key, self.t)
+                if self.t - since >= STILL_S:       # standing: on the pavement or kerb, it is in nobody's way
+                    prev = self._road.get(key)
+                    if prev is None or (prev[0] - loc.x) ** 2 + (prev[1] - loc.y) ** 2 > 0.09:
+                        try:
+                            prev = (loc.x, loc.y, bool(self.on_carriageway(loc.x, loc.y)))
+                        except Exception:  # noqa: BLE001 - no answer: counted as on the road
+                            prev = (loc.x, loc.y, True)
+                    road[key] = prev
+                    if not prev[2]:
+                        continue
             if key is not None:
                 vx, vy = wvel[key] = walker_velocity(self._wvel.get(key), (vx, vy), dt * self.every)
             wl.append((loc.x, loc.y, vx, vy))
-        self._wvel = wvel
+        self._wvel, self._still, self._road = wvel, still, road
         poses = getattr(sync, "poses", {})
         grid = {}                  # walkers by 20 m cell: a crowd of hundreds (scramble.py) checked only near a car
         for w in wl:

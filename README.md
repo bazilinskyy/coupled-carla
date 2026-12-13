@@ -1929,6 +1929,9 @@ direction at once, both diagonals included.
   records every scramble walker's state, leg, distance to its far kerb and command (clip QA's `walker_stuck` says
   who, this says why). Cars extrapolate a walker's motion at its velocity smoothed over 1 s (`yielding.walker_velocity`): two pairs
   passing on Shibuya's pavement sidestepped towards the road at 1.3 m/s and the taxi beside them stood 8 s for them.
+  A walker standing still (under 0.2 m/s for 1 s) off the carriageway, on the pavement or kerb (CARLA's map.xodr
+  carriageway, else its driving lanes), holds no car: drivers turn past people waiting at the kerb edge; walkers on
+  the carriageway or moving towards it still do (`yielding.STILL_S`). Waiting spots keep 1.2 m off every lane.
   Measured kinematically (a four-way junction with 16 m roads, 360 walkers, two walk phases, seeds 2 and 7; walker
   centres sampled every 0.24 s; before = main of 2026-12-12, peds77 = its shared avoidance):
 

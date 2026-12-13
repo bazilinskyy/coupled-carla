@@ -754,6 +754,17 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             navw.go()
         cmap = world.get_map()
         sumo_yield = SumoYield()
+        try:      # walkers standing on the pavement or kerb hold no car (yielding.STILL_S): CARLA's carriageway
+            from .scramble import carriageway
+            road = carriageway(mdir)
+            if road is not None:
+                sumo_yield.on_carriageway = lambda x, y: road(x, -y, 0.0)
+            else:
+                drive = carla.LaneType.Driving
+                sumo_yield.on_carriageway = lambda x, y: cmap.get_waypoint(
+                    carla.Location(x=x, y=y, z=0.0), project_to_road=False, lane_type=drive) is not None
+        except Exception as err:  # noqa: BLE001 - a refinement: never fail the trial for it
+            log(f"yielding: every standing walker counts as in the way ({type(err).__name__}: {err})")
         box_guard = None
         try:      # nobody enters a scramble box it cannot leave (boxguard.py; lights pedsignals.py named scramble*)
             from . import boxguard

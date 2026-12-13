@@ -568,3 +568,34 @@ def test_a_car_released_on_its_green_still_waits_for_walkers_in_its_path(yieldin
     for _ in range(10):
         y.step(sync, None, [_walker(4.5, 6.0)])
     assert yielding.calls["speed"]["ego"] == -1 and not y.held
+
+
+def test_walkers_standing_on_the_kerb_beside_a_turn_do_not_hold_a_car(yielding):
+    # 2026-12-13 twin_shibuya: the taxi, released on its green, stood to the clip's end for the next walk's crowd
+    # waiting on the kerb beside its left turn. Standing (under STILL_MPS for STILL_S) off the carriageway: in no car's
+    # way; on the carriageway, or moving, still in it
+    sync = types.SimpleNamespace(sumo2carla_ids={"taxi": 70}, poses={70: (0.0, 0.0, 0.0, 0.0, 2.3, 0.9)})
+
+    def walker(i, x, y, vx=0.0, vy=0.0):
+        w = _walker(x, y, vx, vy)
+        w.id = i
+        return w
+    kerb_y = 1.2                                               # the carriageway ends 1.2 m beside the car's centre
+    y = yielding.SumoYield(every=1)
+    y.on_carriageway = lambda x, yy: abs(yy) < kerb_y
+    for _ in range(int(yielding.STILL_S / 0.02) + 5):         # on the kerb, 1.4 m off its centre line, 6 m ahead
+        y.step(sync, None, [walker(1, 8.5, 1.4)])
+    assert "taxi" not in y.held
+    y2 = yielding.SumoYield(every=1)
+    y2.on_carriageway = lambda x, yy: abs(yy) < kerb_y
+    for _ in range(int(yielding.STILL_S / 0.02) + 5):         # the same, standing on the carriageway's edge
+        y2.step(sync, None, [walker(2, 8.5, 1.0)])
+    assert "taxi" in y2.held
+    y3 = yielding.SumoYield(every=1)
+    y3.on_carriageway = lambda x, yy: abs(yy) < kerb_y
+    y3.step(sync, None, [walker(3, 8.5, 2.2, 0.0, -0.6)])       # stepping off the kerb towards its path
+    assert "taxi" in y3.held
+    y4 = yielding.SumoYield(every=1)                           # no carriageway known: every walker counts
+    for _ in range(int(yielding.STILL_S / 0.02) + 5):
+        y4.step(sync, None, [walker(4, 8.5, 1.4)])
+    assert "taxi" in y4.held
