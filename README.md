@@ -3038,8 +3038,9 @@ json's `about`). Wingbeats are capped at 8 Hz so they do not alias in 20-30 fps 
 - its flock's wander point, or a thermal circle for soaring gulls and storks;
 - its height band.
 
-It looks 1 and 2 s ahead in the roof and tree-top grid that the drones use, and climbs over what it would hit, so no
-bird flies through a building or a tree. Birds keep `drone_distance_m` from every drone and `camera_distance_m` from
+It looks 1, 2 and 3 s ahead in the roof and tree-top grid that the drones use and climbs over what it would hit; a
+wall too high to climb in time (a tower) it flies round, towards the lower side, so no bird flies through a building or
+a tree. Birds keep `drone_distance_m` from every drone and `camera_distance_m` from
 every camera and participant, so none crosses a lens. A flock that drifts out of sight (beyond `relocate_m` of
 everyone) moves to a new home round the participants, and only out of every camera's view, so no bird appears or
 vanishes in a picture. The biggest flock (`view_flocks`) keeps to where the main camera looks (the first film

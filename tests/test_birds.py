@@ -101,6 +101,21 @@ def test_birds_never_inside_a_building_and_keep_off_drones():
     assert min(mins) > 6.0
 
 
+def test_birds_fly_round_a_tower_they_cannot_climb():
+    # a 150 m tower 120 m east of pigeons flying east at 20-30 m (Shibuya's blocks): round it, not up its wall
+    obs = plan.Obstacles([square(160.0, 0.0, 30, 150.0)])
+    s = sim_with("pigeon", 12, obs, home=(40.0, 0.0), height_m=[20, 30])
+    s.flocks[0]["target"] = np.array([320.0, 0.0])
+    s.flocks[0]["home"] = np.array([320.0, 0.0])
+    s.v[:, :2] = [14.0, 0.0]
+    for _ in range(1500):            # 30 s
+        s.step(0.02)
+        top = s.top(s.p[:, 0], s.p[:, 1], 0.0)
+        assert np.all(~np.isfinite(top) | (s.p[:, 2] >= top + 1.0))
+    assert s.floor_hits <= 12        # at most a bird-tick each: the avoidance, not the floor, kept them out
+    assert np.median(s.p[:, 0]) > 200.0 and np.median(s.p[:, 2]) < 100.0     # past it, and not over its roof
+
+
 def test_flock_keeps_speed_height_and_separation():
     s = sim_with("starling", 30, height_m=[20, 30])
     for _ in range(1000):

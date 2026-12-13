@@ -14,8 +14,9 @@ How they fly (BirdSim, pure numpy): each bird keeps its cruising speed and steer
 neighbours, alignment and cohesion with its flock (Reynolds 1987, "Flocks, herds and schools", SIGGRAPH; weights per
 species: starlings and pigeons tight, gulls and storks loose), towards its flock's target (a wander point within the
 home, or a thermal circle for soaring gulls and storks) and back into its height band. Buildings and trees: it looks
-1 and 2 s ahead in the obstacle grid and climbs (and slows) where a roof or tree top is within its clearance, and it
-is never inside one (a hard floor above the grid, which only a failed avoidance reaches). Drones: every bird keeps
+1, 2 and 3 s ahead in the obstacle grid and climbs (and slows) where a roof or tree top is within its clearance; a
+wall too high to climb in time (a tower) it flies round, turning towards the lowest of four headings; it is never
+inside one (a hard floor above the grid, which only a failed avoidance reaches). Drones: every bird keeps
 birds.drone_distance_m from every drone (pilots and AI drones), and birds.camera_distance_m from every camera and
 participant, so none crosses a lens. Banking follows the turn rate, pitch the climb.
 
@@ -168,7 +169,7 @@ class BirdSim:
     """Boids for all flocks (CARLA x, y, z). flocks: plan_flocks' list plus "ground" (street z at the home) per
     flock; obs: the drones' obstacle grid (droneplan.Obstacles, model frame) or None."""
 
-    LOOK_S = (1.0, 2.0)
+    LOOK_S = (1.0, 2.0, 3.0)
 
     def __init__(self, flocks, data, cfg, obs=None, seed=7):
         self.data, self.cfg, self.obs = data, cfg, obs
@@ -248,8 +249,11 @@ class BirdSim:
             if not len(ix):
                 continue
             acc[ix] += self._flock_acc(fl, ix, dt)
-        # obstacles ahead: climb and slow where a roof or tree top is within the clearance
+        # obstacles ahead: climb and slow where a roof or tree top is within the clearance; a wall too high to
+        # climb in time (a tower: Shibuya's 50-220 m blocks) is flown round, towards the lower side
         clear = float(self.cfg["clearance_m"])
+        hs0 = np.linalg.norm(self.v[:, :2], axis=1)
+        steep = np.zeros(len(self.p), bool)
         for la in self.LOOK_S:
             q = self.p + self.v * la
             top = self.top(q[:, 0], q[:, 1], 4.0)
@@ -259,6 +263,10 @@ class BirdSim:
                 acc[hit, 2] += np.minimum(8.0, 1.5 * deficit[hit] / la + 2.0)
                 h = self.v[hit, :2]
                 acc[hit, :2] -= 0.4 * h / np.maximum(1e-6, np.linalg.norm(h, axis=1))[:, None]
+                wall = hit & ~steep & (deficit > 0.35 * hs0 * la)
+                if wall.any():             # the turn outweighs the pull towards a target beyond the wall
+                    acc[wall, :2] = 0.3 * acc[wall, :2] + self._round(wall, la, clear)
+                    steep |= wall
         # keep away from drones and cameras
         for x, y, z, r in avoid:
             d = self.p - np.array([x, y, z])
@@ -267,17 +275,19 @@ class BirdSim:
             if near.any():
                 k = np.clip((2.5 * r - n[near]) / (1.5 * r), 0, 1) ** 2 * 14.0
                 acc[near] += d[near] / np.maximum(1e-6, n[near])[:, None] * k[:, None]
-        # limits and integration
+        # limits and integration (harder turns, slower and steeper climbs when a wall is ahead)
         amax = np.array([6.0 if fl["sp"]["length_m"] < 0.4 else 4.0 for fl in self.flocks])[self.f_of]
+        amax = np.where(steep, amax * 1.6, amax)
         an = np.linalg.norm(acc, axis=1)
         acc *= np.minimum(1.0, amax / np.maximum(1e-6, an))[:, None]
         self.v += acc * dt
         hs = np.linalg.norm(self.v[:, :2], axis=1)
-        lo, hi = 0.7 * self.v0, 1.3 * self.v0
+        lo, hi = np.where(steep, 0.5, 0.7) * self.v0, 1.3 * self.v0
         s = np.clip(hs, lo, hi) / np.maximum(1e-6, hs)
         self.v[:, :2] *= s[:, None]
         hs = np.linalg.norm(self.v[:, :2], axis=1)
-        self.v[:, 2] = np.clip(self.v[:, 2], -0.35 * hs, 0.35 * hs)
+        vz = np.where(steep, 0.7, 0.35) * hs
+        self.v[:, 2] = np.clip(self.v[:, 2], -0.35 * hs, vz)
         self.p += self.v * dt
         # never inside a building or a tree, never under the street (+3 m)
         top = self.top(self.p[:, 0], self.p[:, 1], 1.0)
@@ -288,6 +298,27 @@ class BirdSim:
             self.floor_hits += int(low.sum())
             self.p[low, 2] = floor[low]
             self.v[low, 2] = np.maximum(self.v[low, 2], 0.0)
+
+    def _round(self, m, la, clear):
+        """Horizontal acceleration that turns the birds m towards the lowest of four headings (35 and 70 deg to
+        either side) la seconds ahead: round a wall they cannot climb in time."""
+        p, h = self.p[m], self.v[m, :2]
+        hn = np.maximum(1e-6, np.linalg.norm(h, axis=1))
+        u = h / hn[:, None]
+        best_d, best = None, None
+        for ang in (0.6, -0.6, 1.2, -1.2):
+            c, s_ = math.cos(ang), math.sin(ang)
+            d = np.stack([u[:, 0] * c - u[:, 1] * s_, u[:, 0] * s_ + u[:, 1] * c], axis=1)
+            q = p[:, :2] + d * (hn * la)[:, None]
+            t = self.top(q[:, 0], q[:, 1], 4.0)
+            dfc = np.where(np.isfinite(t), t + clear - p[:, 2], -1.0)
+            if best is None:
+                best_d, best = dfc, d
+            else:
+                better = dfc < best_d - 0.5
+                best_d = np.where(better, dfc, best_d)
+                best = np.where(better[:, None], d, best)
+        return 3.0 * (best * hn[:, None] - h)
 
     def _flock_acc(self, fl, ix, dt):
         sp = fl["sp"]
