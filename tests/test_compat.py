@@ -63,9 +63,11 @@ def test_walkers_are_stable():
     assert compat.blueprint(LIB10, "walker.pedestrian.*").id.startswith("walker.pedestrian.")
 
 
-def test_a_stand_in_walker_is_never_a_held_one():
+def test_a_stand_in_walker_is_never_a_held_one(monkeypatch):
     """walker.pedestrian.0001 (missing on CARLA 1.0) became the held 0110 on the TU/e eHMI clip, whose dark hair cards
     swept across its own eye camera; held walkers (data/walker_holds.json) are never a stand-in or a wildcard pick."""
+    from coupledcarla import walkerlooks
+    monkeypatch.setattr(walkerlooks, "_hold", {f"{k:04d}" for k in range(100, 112)})     # a held batch
     lib = Lib([BP(f"walker.pedestrian.{n:04d}") for n in (15, 16, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109,
                                                            110, 111)])
     picks = {compat.blueprint(lib, f"walker.pedestrian.{n:04d}").id for n in range(1, 60)}
@@ -73,6 +75,18 @@ def test_a_stand_in_walker_is_never_a_held_one():
     assert all(compat.blueprint(lib, "walker.pedestrian.*").id in picks | {"walker.pedestrian.0015", "walker.pedestrian.0016"}
                for _ in range(20))
     assert compat.blueprint(lib, "walker.pedestrian.0110").id == "walker.pedestrian.0110"    # asked for by name: kept
+
+
+def test_a_stand_in_walker_is_a_stock_one_even_when_nothing_is_held(monkeypatch):
+    """With the imported walkers no longer held (2026-12-13) a missing walker still gets a stock CARLA 1.0 stand-in, the
+    same one as before (the clips' participants keep their look)."""
+    from coupledcarla import walkerlooks
+    ids = (15, 16, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111)
+    lib = Lib([BP(f"walker.pedestrian.{n:04d}") for n in ids])
+    monkeypatch.setattr(walkerlooks, "_hold", set())
+    picks = {compat.blueprint(lib, f"walker.pedestrian.{n:04d}").id for n in range(1, 60)}
+    assert picks == {"walker.pedestrian.0015", "walker.pedestrian.0016"}
+    assert compat.blueprint(lib, "walker.pedestrian.0105").id == "walker.pedestrian.0105"    # asked for by name: kept
 
 
 def test_nothing_fits():
