@@ -3635,6 +3635,10 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   A SUMO-driven participant whose CARLA spawn lane runs a way no SUMO lane allows (the far side of a one-way street)
   starts on the nearest SUMO lane it may use instead of being left to CARLA's BasicAgent (lyon_night_rain: the
   BasicAgent drove 1.7 m over the kerb for 6 s, past a walker).
+  Crossing-crowd walkers moved without physics far from every viewer (`scramble.py`, level of detail) get physics
+  back only from rest and at least 0.7 m from every other walker and clear of vehicles; until then they stay moved
+  without physics where they are shown, and after 2 s they are slid at most 0.35 m to a clear spot (twin_shibuya:
+  physics switched on inside a queue neighbour threw walkers out at 15-23 km/h, one into a standing car).
 - **Pedestrians**: SUMO vehicles brake for every walker in or entering their path, using SUMO's own speeds (CARLA
   reads 0 m/s for a vehicle placed with physics off), comfortably when possible and as an emergency stop otherwise
   (`yielding.py`). Crowd walkers cross at signals only when the cars crossing them have red; OSM scramble crossings get

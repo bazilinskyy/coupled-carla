@@ -1165,3 +1165,47 @@ def test_a_walker_read_at_the_world_origin_keeps_its_place():
     assert math.hypot(p.pos[0] - 12.0, p.pos[1] - 7.0) < 1.0              # where the model had it
     model.step(1.08, {0: (12.5, 7.0)}, lambda s, lg: (False, 0.0), dt=0.08)
     assert p.pos == (12.5, 7.0)                                            # a real reading is taken
+
+
+def test_a_walker_leaving_the_lod_gets_physics_only_clear_of_others_and_from_rest():
+    # twin_shibuya 2026-12-13 (scramble77): walkers moved without physics drifted into their queue; physics switched
+    # on inside a neighbour threw them up and out at 15-23 km/h (10502 knocked 10495 into a standing car)
+    from coupledcarla import scramble as S
+    ns = types.SimpleNamespace
+    sent, queued = [], []
+
+    class Cmd:
+        @staticmethod
+        def SetSimulatePhysics(i, on):
+            return ("physics", i, on)
+
+        @staticmethod
+        def ApplyTransform(i, tf):
+            return ("tf", i, tf.location.x, tf.location.y, tf.location.z)
+
+    fake = ns(command=Cmd, WalkerControl=lambda **k: ("ctl", k),
+              Transform=lambda location, rotation: ns(location=location, rotation=rotation),
+              Location=lambda **k: ns(**k), Rotation=lambda **k: ns(**k))
+    actor = ns(id=5, get_location=lambda: ns(x=10.0, y=0.0, z=1.9),
+               get_transform=lambda: ns(location=ns(x=10.0, y=0.0, z=1.9), rotation=ns(yaw=0.0)))
+    cc = S.CrossingCrowd.__new__(S.CrossingCrowd)
+    cc.carla, cc.lod, cc._lod, cc._lod_since = fake, True, {0: 0.9}, {}
+    cc.send, cc.queue = (lambda a, c: sent.append(c)), queued.append
+    cc._ground = lambda x, y: 1.0
+    cc._unseen = lambda x, y: False                       # in sight: it should leave the LOD
+    views = [(0.0, 0.0, 0.0)]
+    stand = ("stand", None)
+    cc._pos_now = {0: (10.0, 0.0), 1: (10.4, 0.0)}        # a queue neighbour 0.4 m away
+    assert cc._far(0, actor, stand, (10.0, 0.0), views, 0.0, 0.08)        # waits, still without physics
+    assert not any(q[0] == "physics" for q in queued) and 0 in cc._lod
+    assert cc._far(0, actor, stand, (10.0, 0.0), views, 1.0, 0.08)
+    assert not cc._far(0, actor, stand, (10.0, 0.0), views, S.WAKE_WAIT_S + 0.1, 0.08)   # slid to a clear spot
+    tf = [q for q in queued if q[0] == "tf"][-1]
+    assert abs(tf[2] - 10.4) >= S.WAKE_CLEAR_M - 1e-9 and abs(tf[2] - 10.0) <= S.WAKE_NUDGE_M + 1e-9
+    assert queued[-1] == ("physics", 5, True) and 0 not in cc._lod
+    assert sent[-1] == ("ctl", {"speed": 0.0})                            # from rest
+    queued.clear()
+    cc._lod[0] = 0.9
+    cc._pos_now = {0: (10.0, 0.0), 1: (11.0, 0.0)}        # clear: physics at once, where it is
+    assert not cc._far(0, actor, stand, (10.0, 0.0), views, 9.0, 0.08)
+    assert queued[-1] == ("physics", 5, True) and not any(q[0] == "tf" for q in queued)
