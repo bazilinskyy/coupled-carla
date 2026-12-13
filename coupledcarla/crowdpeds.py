@@ -361,7 +361,7 @@ def kerb_segments(net, step=2.5, kerb_m=1.5, min_len=25.0, check_lanes=True, wal
     if check_lanes or walls is not None or water is not None or cycle:
         lanes = LaneIndex(net) if check_lanes else None
         out = clean_kerbs(out, lanes, walls, water=water, stats=stats, cycle=cycle)
-        link_corners(out, lanes, walls)
+        link_corners(out, lanes, walls, water)
     return out
 
 
@@ -658,12 +658,12 @@ KERB_OFF_M = 0.6      # a moved kerb point lies this far off every vehicle lane
 KERB_REACH_M = 8.0    # ... within this of where it was, across no driving lane
 
 
-def kerbs_off_lanes(segments, lanes, drive=None, walls=None, log=_log):
+def kerbs_off_lanes(segments, lanes, drive=None, walls=None, log=_log, water=None):
     """Moves the crowd's kerb points (segments, net x, y) that lie on one of CARLA's vehicle lanes (lanes: a
     walkerspace.RoadWall of map.xodr's VEHICLE_LANES, CARLA x, y = net x, -y), or on a strip between two of them (a
     pavement island between a cycle track and the road), to the nearest point KERB_OFF_M off every vehicle lane and
     off such strips, within KERB_REACH_M and across no driving lane (drive: a RoadWall of DRIVE_LANES), outside the
-    buildings (walls: (x, y) -> bool, net x, y). audit77 2026-12-13: kerb-crowd walkers walked along bike lanes for
+    buildings (walls: (x, y) -> bool, net x, y) and the water (water, the same). audit77 2026-12-13: kerb-crowd walkers walked along bike lanes for
     41 s in twin_drones and a parking lane in tue_campus_ehmi; at Eindhoven's (1119.5, -1156) the kerb lay on the
     pavement strip CARLA lays between the cycle track and the road, and six walkers were held there (the wall on
     both sides). Returns the set of net (x, y) of the points that could not be moved (in a junction's middle): route_of
@@ -701,7 +701,7 @@ def kerbs_off_lanes(segments, lanes, drive=None, walls=None, log=_log):
         if ok.any():
             ok[ok] = ~bad(Q[ok])[0]
         for m in np.nonzero(ok)[0]:
-            if walls is not None and walls(Q[m, 0], -Q[m, 1]):
+            if walls is not None and walls(Q[m, 0], -Q[m, 1]) or water is not None and water(Q[m, 0], -Q[m, 1]):
                 ok[m] = False
             elif drive is not None and runs_over(drive, p, Q[m]):
                 ok[m] = False
@@ -1250,15 +1250,17 @@ def _path_clear(pts, clear, step=1.0, skip=0.6):
     return True
 
 
-def link_corners(segments, lanes=None, walls=None):
+def link_corners(segments, lanes=None, walls=None, water=None):
     """Fills every walkable kerb end's corner_next cache with walks that stay off the road lanes and out of the
-    buildings: a walker going on round a corner never cuts across a road or through a block. (Junction areas do not
-    count: a node's shape covers its pavements and cycle lanes too, and the walk round a block corner touches it.)"""
-    if lanes is None and walls is None:
+    buildings and the water: a walker going on round a corner never cuts across a road, through a block or over a
+    canal (2026-12-13 delft_canal: a walk round a quay corner ran over the canal, and the walker fell 4 m). (Junction
+    areas do not count: a node's shape covers its pavements and cycle lanes too, and the walk round a block corner
+    touches it.)"""
+    if lanes is None and walls is None and water is None:
         return
 
     def clear(x, y):
-        return not (walls is not None and walls(x, y)) and not (
+        return not (walls is not None and walls(x, y)) and not (water is not None and water(x, y)) and not (
             lanes is not None and lanes.on_lane(x, y, 0.0, junctions=False))
     for k, s in enumerate(segments):
         s.__dict__["_corners"] = {}
@@ -1556,7 +1558,8 @@ def prepare(tc, mdir, geo_net, centres_xy, duration_s, night=False, log=_log, fe
     try:          # kerbs off CARLA's own vehicle lanes and lane islands (map.xodr: SUMO's lanes leave some out)
         road, drive = lane_walls(mdir)
         if road is not None:
-            kerb_off = kerbs_off_lanes(segs, road, drive, walls_of(mdir, margin=0.0), log)
+            kerb_off = kerbs_off_lanes(segs, road, drive, walls_of(mdir, margin=0.0), log, water=water)
+            link_corners(segs, LaneIndex(geo_net), walls_of(mdir), water)     # the corners of the moved kerb ends
     except Exception as err:  # noqa: BLE001 - a refinement: the kerbs as they were rather than no crowd
         log(f"crowd: kerbs not checked against map.xodr ({type(err).__name__}: {err})")
     if wst.get("cycle"):

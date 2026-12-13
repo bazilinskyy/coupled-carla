@@ -163,6 +163,9 @@ def test_corners_go_on_along_the_road_and_never_through_a_building():
     segs = _block()
     cp.link_corners(segs, None, lambda x, y: x > 200)                     # nothing in the way: the corner as before
     assert cp.corner_next(segs, 0, 0, segs[0].n - 1)[:3] == (1, 1, 0)
+    segs = _block()                                                       # a canal on the corner (delft_canal)
+    cp.link_corners(segs, None, None, lambda x, y: 44.0 <= x <= 46.0 and 6.0 <= y <= 9.0)
+    assert cp.corner_next(segs, 0, 0, segs[0].n - 1) is None
 
 
 def test_a_walker_crosses_ahead_rather_than_turning_back():
