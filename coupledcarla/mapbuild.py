@@ -425,11 +425,11 @@ def _xodr_hash(out):
     return levelxodr.map_signature(out)["hash"]
 
 
-def stamp_net(out, tracks=None, lht=False, smooth=True):
+def stamp_net(out, tracks=None, lht=False, smooth=True, buses=None):
     """Records which map.xodr (its signature: roads, lanes, geometry) map.net.xml was just built from, whether
     the OSM cycle tracks were added (tracks: cycletracks.add's summary, {} when there were none to add), for a
-    left-hand OpenDRIVE (lht) how its sides were read (lhtxodr.VERSION), and whether netsmooth smoothed it
-    (smooth: netsmooth.VERSION)."""
+    left-hand OpenDRIVE (lht) how its sides were read (lhtxodr.VERSION), whether netsmooth smoothed it
+    (smooth: netsmooth.VERSION) and the contraflow bus lanes (buses: buscontraflow.apply's summary)."""
     out = Path(out)
     try:
         from . import cycletracks, lhtxodr, netsmooth
@@ -441,6 +441,8 @@ def stamp_net(out, tracks=None, lht=False, smooth=True):
             stamp["lht"] = lhtxodr.VERSION
         if smooth:
             stamp["smooth"] = netsmooth.VERSION
+        from . import buscontraflow
+        stamp["bus_contraflow"] = buses if buses is not None else {"version": buscontraflow.VERSION}
     except (OSError, ValueError) as err:
         log(f"net stamp not written ({err})")
         return None
@@ -491,6 +493,10 @@ def net_status(out, cycle_tracks=False, smooth=False):
             from . import contraflow
             if ((stamp.get("cycle_tracks") or {}).get("contraflow") or {}).get("version") != contraflow.VERSION:
                 return False, "map.net.xml has no way back for bikes on one-way streets that let them (contraflow.py; its parking lanes are closed too)"
+        from . import buscontraflow
+        if (stamp.get("bus_contraflow") or {}).get("version") != buscontraflow.VERSION:
+            return False, ("map.net.xml has no bus lanes against the cars where one-way streets have them "
+                           "(buscontraflow.py)")
         if smooth:
             from . import netsmooth
             if stamp.get("smooth") != netsmooth.VERSION:
@@ -642,6 +648,18 @@ def sumo_net(out, guess_tls=True, internal_junctions=False, smooth=True, drop_ut
             except Exception as err:  # noqa: BLE001 - bikes may use those car lanes as before
                 log(f"side paths: car lanes left open to bikes ({type(err).__name__}: {err})")
                 tracks["sidepaths"] = {"version": sidepaths.VERSION, "error": type(err).__name__}   # not every run
+    buses = None    # buses both ways where a one-way street has a bus lane against the cars (buscontraflow.py)
+    try:
+        from . import buscontraflow
+        meta = json.loads((out / "meta.json").read_text()) if (out / "meta.json").exists() else {}
+        bbox = meta.get("bbox") or (_bbox_of(out / "geo.net.xml") if (out / "geo.net.xml").exists() else None)
+        if bbox:
+            buses = buscontraflow.apply(out, netconvert, extra, log, bbox=bbox,
+                                        lefthand=_lefthand(out / "map.net.xml"))
+    except Exception as err:  # noqa: BLE001 - one-way streets stay one-way for buses too
+        log(f"contraflow bus lanes: not added ({type(err).__name__}: {err})")
+        from . import buscontraflow
+        buses = {"version": buscontraflow.VERSION, "error": type(err).__name__}
     if smooth:      # no sideways jumps or kinks in SUMO's paths, slower sharp turns and bends (netsmooth.py)
         rules = None
         try:        # speeds of roads the OpenDRIVE leaves without one (junctionrules.py)
@@ -657,7 +675,7 @@ def sumo_net(out, guess_tls=True, internal_junctions=False, smooth=True, drop_ut
         except Exception as err:  # noqa: BLE001 - the net as netconvert made it still drives
             log(f"net smoothing failed ({err}); map.net.xml as netconvert made it")
     strip_geoid_file(out / "map.net.xml")
-    stamp_net(out, tracks, lht, smooth=smooth)      # a failed smoothing is not tried again before the next VERSION
+    stamp_net(out, tracks, lht, smooth=smooth, buses=buses)  # a failed smoothing is not tried again before the next VERSION
 
 
 def build_transit(cfg, out, meta):

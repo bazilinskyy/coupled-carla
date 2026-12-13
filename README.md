@@ -1666,6 +1666,22 @@ Trams and trains are left out (CARLA has no tram and the maps have no rails); a 
 re-enters the box runs as separate sections; GTFS frequencies are per line and hour, averaged over its
 directions.
 
+**Bus lanes against the cars** (`coupledcarla/buscontraflow.py`, each SUMO net build). A one-way street often has a
+bus lane the other way (OSM `oneway:bus=no`, `oneway:psv=no`, `busway:*=opposite_lane`, `lanes:bus:backward`), and a
+map's OpenDRIVE often keeps only the cars' direction: the Eindhoven twin's Vestdijk had its two car lanes north and no
+lane south, so the 11 lines that run south from the station matched 317 m of their 1.4 km, were cut there and never
+drove the Vestdijk. Each one-way car edge along such a way, or along an OSM bus route's own track running against
+the cars where buses have no edge of their own (OSM's routes are mapped where the buses run, its lane tags often are
+not), gets a bus-only edge back (`bcf_<edge>`, 3.2 m) beside its inner car lane, where the real lane lies, with its
+connections in and out; where the OpenDRIVE put a cycle track or sidewalk there instead (it drew the street without
+the bus lane's width) and the street has two car lanes or more, the buses take the inner car lane, closed to cars,
+its turns moved to the lane beside it. Neither the buses' nor the cars' network may lose an edge, else the net stays
+as it was. transit.json is rebuilt with the net. On the twin: 29 bus edges (1.5 km; 16 on the inner car lane, the
+Vestdijk's red two-way cycle path lying beside it), the southbound lines matched over 812 m of the 1.4 km (the rest
+is the bus station and beyond the box), 59.6 km of line in all (45.5 before); in a SUMO-only run all 93 line pieces
+drive through without a teleport. A bus line is shown as a plain minibus on CARLA 1.0 (its only bus carries the CARLA logo,
+`data/vehicle_liveries.json`).
+
 ## Standard CARLA maps
 
 Coupled CARLA also drives CARLA's own towns, which many CARLA users know: Town01-Town07 and Town10HD with their
@@ -3194,8 +3210,14 @@ ground a pilot's camera sees (its frustum on the ground, out to `drones.view.far
 is a focus of the level of detail too: SUMO vehicles within `radius_m` of points spread over that footprint come into
 CARLA ([`drones.footprint_points`](coupledcarla/drones.py)); parked cars fill the same ground to `parked_far_m` and
 along the bot's path; the crowd is planned over the footprint to `walkers_far_m`; and trips neither start nor end
-where the camera sees the street (`hide_far_m`), so nothing pops in. All of it follows the place's own demand (SUMO,
-CROWD), for any drone participant on any map:
+where the camera sees the street (`hide_far_m`), so nothing pops in. The crowd, the parked cars and the birds go along
+the part of a bot's flight the trial reaches (take-off, climb and speed to the trial's end, plus 10 s), so a short
+clip of a long flight keeps its walkers where it films. All of it follows the place's own demand (SUMO, CROWD), for
+any drone participant on any map. How much of it reads in the picture is the flight's doing: from 45-50 m with the
+gimbal 15 deg down the ground is 170-350 m away and road users are 5-15 px (the first `twin_drones` flight: the
+detector found about 1.5 cars and 1.5 people per frame); `twin_drones` now flies along the Vestdijk at 32-38 m with
+the gimbal 35 deg down, as a survey drone would (a car mid-picture is ~65 px), at the weekday evening peak (17:00:
+cars from the city's published figures, buses on the timetable, the sun of that hour):
 
 ```yaml
 drones:
@@ -3707,6 +3729,18 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   New York and London stay higher because a trial starts with empty streets and the inner counters fill in its
   first minutes. None open for Eindhoven (NDW's nearest site is 3.6 km away), Leuven (motorway loops only),
   Tokyo, Taipei (live feed only), São Paulo (PDF reports) or Sydney (needs a key).
+- **Published figures** (`coupledcarla/data/published_counts.json`, counts.py's `published` source, used where no
+  open feed covers the box). Many cities publish their streets' volumes only in documents: council notes,
+  zoning-plan and mobility reports, traffic-model tables. The file holds such figures, each with its document, page,
+  the value as published and how it was carried to the year (add a city by adding lines, no code). They are matched
+  and fitted like counters; the main roads they miss keep their class's typical flow. Eindhoven (2026-12-13): the
+  municipality's note on the District-E zoning plan (December 2020) gives the Vestdijktunnel 23,372, the Stationsweg
+  10,817 and (derived from its +13 % for 1,702 vehicles) the Vestdijk ~13,100 motor vehicles a day in 2030 from 2017
+  counts, Fellenoord 28,010 and the Prof. Dr. Dorgelolaan 17,210 in the BBMA model; back to 2026 at its 1 % a year,
+  the Vestdijk carries ~950 cars/h at 17:00 on a weekday, 2.4 times a tertiary road's typical flow (402). Checked and
+  not usable without an account or not near: NDW (Dexter needs an account; its open speed feed has no Eindhoven
+  sites), Fietstelweek (its download portal is gone), Rijkswaterstaat INWEVA (national roads only; none in the
+  centre's box, the A2/N2 is 3 km west), data.eindhoven.nl (no counts).
 - **Demand without counts.** `traffic.cars_per_hour: auto` derives the cars per hour from the map: lane-km by road
   class x the median daily flow per lane measured on the counted maps (primary 3,400, secondary and tertiary
   2,600, other 1,000 cars) x the hour's share / the mean trip length, capped at 5,000 cars/h (above that random
@@ -4919,7 +4953,9 @@ just as much; how to report bugs, propose features and run the tests: [CONTRIBUT
   Data), [DfT road traffic statistics](https://roadtraffic.dft.gov.uk) (OGL v3.0), [Métropole de Lyon
   Criter](https://data.grandlyon.com) (Licence Ouverte 2.0), [Intendencia de Montevideo](https://catalogodatos.gub.uy)
   (Licencia de Datos Abiertos de Uruguay), Auckland Transport traffic counts (CC BY 4.0), City of Portland PBOT
-  counts, VTrans AADT stations.
+  counts, VTrans AADT stations; figures cities publish in documents, each cited in
+  `coupledcarla/data/published_counts.json` (Eindhoven: Nota van zienswijzen bestemmingsplan Stationsplein Zuid
+  (District-E), Gemeente Eindhoven, 2020).
 - Bicycle counts: [Métropole de Lyon](https://data.grandlyon.com) comptages (ODbL), [NYC DOT Bicycle and
   Pedestrian Counts](https://data.cityofnewyork.us/d/ct66-47at) (NYC Open Data), [TfL Active Travel Counts
   Programme](https://cycling.data.tfl.gov.uk) (TfL Open Data), [AWV fietstellingen](https://opendata.apps.mow.vlaanderen.be/fietstellingen/)

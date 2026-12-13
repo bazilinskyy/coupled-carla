@@ -4,6 +4,7 @@ import importlib.util
 import json
 import math
 import random
+from types import SimpleNamespace as NS
 from pathlib import Path
 
 import numpy as np
@@ -242,6 +243,29 @@ def test_footprint_covers_what_the_camera_sees():
     assert not drones.in_footprint((0, 0, 50), 0.0, -15.0, 50.0, -100, 0, 700.0)    # behind
     assert not drones.in_footprint((0, 0, 50), 0.0, -15.0, 50.0, 20, 0, 700.0)      # under the frame
     assert not drones.in_footprint((0, 0, 50), 0.0, -15.0, 50.0, 800, 0, 700.0)     # beyond far
+
+
+def test_crowd_points_cover_only_the_flight_the_trial_reaches():
+    """flown_path: a bot pilot's planned path cut where it will be at the trial's end (take-off at start_s, climb,
+    speed), plus FLOWN_MARGIN_S; path_points / path_view_points use it, so a 46 s clip of a 120 s loop does not plan
+    its crowd over the half it never flies."""
+    bot = NS(path=[(0.0, 0.0, 40.0), (700.0, 0.0, 40.0), (700.0, -700.0, 40.0)], speed=7.0, start_s=4.0, max_climb=6.0)
+    w = drones.DroneWorld.__new__(drones.DroneWorld)
+    w.pilots = [NS(input=bot, gimbal=-35.0)]
+    w.road_z = lambda x, y: 0.0
+    w.tc = {"drones": {}, "traffic": {"walkers": {"radius_m": 120}}}
+    full = w.flown_path(w.pilots[0])
+    assert full == [(0.0, 0.0, 40.0), (700.0, 0.0, 40.0), (700.0, 700.0, 40.0)]       # CARLA y = -path y
+    cut = w.flown_path(w.pilots[0], until_s=60.0)
+    climb_s = 40.0 / (0.7 * 6.0)
+    x_end = 7.0 * (60.0 + w.FLOWN_MARGIN_S - 4.0 - climb_s)
+    assert len(cut) == 2 and abs(cut[-1][0] - x_end) < 1e-6 and cut[-1][1] == 0.0
+    assert w.flown_path(w.pilots[0], until_s=1.0) == [(0.0, 0.0, 40.0)]               # still on the ground
+    pts = w.path_points(until_s=60.0)
+    assert pts and max(x for x, _ in pts) <= x_end + 80.0 and max(y for _, y in pts) < 1.0
+    assert max(y for _, y in w.path_points()) > 600.0
+    seen = w.path_view_points(until_s=60.0, far_m=350.0)
+    assert seen and max(x for x, _ in seen) <= x_end + 350.0 + 1e-6
 
 
 def test_flock_homes_round_every_anchor():

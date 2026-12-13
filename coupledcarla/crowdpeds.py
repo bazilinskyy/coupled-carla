@@ -1317,8 +1317,10 @@ def prepare(tc, mdir, geo_net, centres_xy, duration_s, night=False, log=_log, fe
         if km > 0:          # a window without kerbs (a motorway): the whole corridor as before
             att_plan, plan_km = got, km
     count = wc.get("count", 0)
+    want = None
     if count == "auto":
-        count = int(round(min(params["max_count"], params["walkers_per_km"] * plan_km)))
+        want = params["walkers_per_km"] * plan_km
+        count = int(round(min(params["max_count"], want)))
     count = int(count)
     walkers, rate, jay = plan_calibrated(segs, att_plan, params, count, duration_s, int(wc.get("seed", 1)))
     stats = plan_stats(segs, walkers, duration_s)
@@ -1336,7 +1338,10 @@ def prepare(tc, mdir, geo_net, centres_xy, duration_s, night=False, log=_log, fe
         f"({stats['crosswalk']} marked, {stats['junction']} at junctions, {stats['midblock']} mid-block); "
         f"{len(pois)} places, {len(counts)} count sites"
         + (f"; planned on {plan_km:.2f} of {kerb_km:.2f} kerb-km (the drivers' windows), "
-           f"{stats['walkers_per_kerb_km']} walkers per kerb-km" if plan_km != kerb_km else ""))
+           f"{stats['walkers_per_kerb_km']} walkers per kerb-km" if plan_km != kerb_km else "")
+        + (f"; max_count {params['max_count']} caps it at {count / plan_km:.1f} walkers per kerb-km of the "
+           f"calibrated {params['walkers_per_km']:.1f} ({plan_km:.1f} kerb-km)" if want and want > count and plan_km
+           else ""))
     if want_att:        # the living city plans walks of its own on the same weights (livingcity.walk_from)
         return params, segs, walkers, stats, att
     return params, segs, walkers, stats
