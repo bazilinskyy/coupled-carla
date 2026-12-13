@@ -242,3 +242,68 @@ def test_the_bgt_overrules_osm_where_it_has_no_pavement():
     new, _ = P.apply(text, plan)
     assert 1 not in _widths(new)
     assert _width_at(new, "1", -1, 25) == 0.0 and _width_at(new, "1", -1, 80) == P.DEFAULT_M
+
+
+def _strips(text):
+    """[(road, sidewalk outline polygon)] of the moved pavements' roads of their own ("pavement strip")."""
+    import re
+    from coupledcarla.odroutline import lane_outlines
+    ids = set(re.findall(r'<road name="pavement strip"[^>]*\bid="([^"]+)"', text))
+    roads = [r for r in parse(text)[0] if r.id in ids]
+    return [(r, Polygon(ring).buffer(0)) for r in roads for ring in lane_outlines(r, {"sidewalk"}, step=1.0)]
+
+
+def test_a_pavement_on_a_parking_bay_moves_to_the_voetpad_beyond():
+    # OSM sidewalk=right, the BGT has a 2.5 m parking bay at the kerb and the voetpad beyond it: the pavement is laid
+    # on the voetpad, at its width, as a road of its own; the bay stays ground
+    text = _xodr(_road("1", 0, 0, 0.0, 100, left=()))
+    bay, vp = box(0, -5.7, 100, -3.2), box(0, -8.7, 100, -5.7)
+    trace = []
+    plan, rings = P.plan(text, [(0, 0, 100, 0, {"left": False, "right": True, "separate": set()})], [],
+                         voetpad=[vp], not_walked=[bay], trace=trace)
+    new, _ = P.apply(text, plan)
+    assert -1 not in _widths(new)
+    (road, g), = _strips(new)
+    assert g.area > 0.9 * 100 * 3.0 and g.intersection(vp).area > 0.97 * g.area
+    assert not g.intersects(box(0, -5.6, 100, -3.2))
+    assert {e["outcome"] for e in trace} == {"moved"} and all(e["src"] == "moved_bgt" for e in trace)
+
+
+def test_a_moved_pavement_is_joined_to_the_kerb_pavement_and_the_junction():
+    # the bay runs from x 30 to 70; before and after it the voetpad reaches the kerb: the moved pavement is joined to
+    # the kerb's pavement by a kerb extension at each end of the bay, so walkers can walk on
+    text = _xodr(_road("1", 0, 0, 0.0, 100, left=()))
+    vp = box(0, -8.7, 100, -3.2).difference(box(30, -5.7, 70, -3.2))
+    plan, _ = P.plan(text, [(0, 0, 100, 0, {"left": False, "right": True, "separate": set()})], [],
+                     voetpad=[vp], not_walked=[box(30, -5.7, 70, -3.2)])
+    new, _ = P.apply(text, plan)
+    (road, g), = _strips(new)
+    assert _width_at(new, "1", -1, 50) == 0.0 and _width_at(new, "1", -1, 10) == P.MAX_M
+    joins = [s for s in range(25, 76) if _width_at(new, "1", -1, s) > 5.0]
+    assert joins and min(joins) < 32 and max(joins) > 68         # an extension at each end of the bay
+    from coupledcarla.odroutline import lane_outlines
+    kerb = Polygon(lane_outlines(next(r for r in parse(new)[0] if r.id == "1"), {"sidewalk"}, step=0.5)[0]).buffer(0)
+    assert kerb.buffer(0.05).intersects(g)
+
+
+def test_a_moved_pavement_follows_the_footway_line_where_the_bgt_has_no_walkway():
+    # the BGT has a verge at the kerb and no walkway mapped beyond it; OSM's footway runs 6 m out (width=1.8): the
+    # pavement is laid on it, at that width
+    text = _xodr(_road("1", 0, 0, 0.0, 100, left=()))
+    plan, _ = P.plan(text, [(0, 0, 100, 0, {"left": False, "right": True, "separate": set()})],
+                     [(0, -9.2, 100, -9.2, 1.8)], not_walked=[box(0, -7.0, 100, -3.2)])
+    new, _ = P.apply(text, plan)
+    assert -1 not in _widths(new)
+    (road, g), = _strips(new)
+    assert g.bounds[1] == pytest.approx(-10.1, abs=0.15) and g.bounds[3] == pytest.approx(-8.3, abs=0.15)
+
+
+def test_a_pavement_with_nothing_walkable_beyond_is_dropped():
+    # a verge 8.8 m deep and the nearest voetpad 35 m out: nothing walkable in reach, no pavement anywhere
+    text = _xodr(_road("1", 0, 0, 0.0, 100, left=()))
+    trace = []
+    plan, _ = P.plan(text, [(0, 0, 100, 0, {"left": False, "right": True, "separate": set()})], [],
+                     voetpad=[box(0, -40, 100, -38)], not_walked=[box(0, -12, 100, -3.2)], trace=trace)
+    new, _ = P.apply(text, plan)
+    assert -1 not in _widths(new) and not _strips(new)
+    assert trace and {e["outcome"] for e in trace} == {"dropped"}
