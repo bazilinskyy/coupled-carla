@@ -510,7 +510,8 @@ def red_cycle_lanes(pl, cat, cmap, xodr, skip=()):
                     p = Point(x, y)
                     if any(skip[i].contains(p) for i in tree.query(p)):
                         continue        # a BGT cycle path already covered
-                pl.add("surface", name, x, y, tf.rotation.yaw, w if rows > 1 else lw, z=tf.location.z)
+                pl.add("surface", name, x, y, tf.rotation.yaw, w if rows > 1 else lw, z=tf.location.z,
+                       prov=("inferred", "cycle_lane"))
                 n += 1
             s += 5.7 * w
     return n
@@ -629,7 +630,7 @@ def red_cycle_paths(pl, cat, cmap, carla, geo, bgt_data, seg_m=12.0, max_w=3.0, 
                         spots = lay(w, rows, max(1, math.ceil(length / (6.0 * w) - 0.05))) or []
                     for cx_, cy_ in spots:
                         p = affinity.rotate(Point_(cx_, cy_), pa, origin=pc)
-                        pl.add("surface", name, p.x, p.y, pa, w, z=height(p.x, p.y))
+                        pl.add("surface", name, p.x, p.y, pa, w, z=height(p.x, p.y), prov=("register", "bgt_fietspad"))
                         n += 1
     return n, polys
 

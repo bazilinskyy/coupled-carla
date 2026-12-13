@@ -157,6 +157,20 @@ def _tree_layer(kind, tag):
 ROAD_MARKING_SOURCES = ("sumo_signals", "osm_turn_lanes", "lane_connections", "osm_crossing")
 
 
+def _red_applies(mc, sc, place):
+    """Red cycle-path strips (streetlook.red_cycle_*): generated maps in the Netherlands unless red_cycle is off (a
+    twin has its red in the level or keeps its strips until it is re-baked)."""
+    return (place or {}).get("iso3") == "NLD" and _on(sc, "red_cycle") and not mc.get("carla_level")
+
+
+def _red_infer(data, sources):
+    """0 when a file built before stamps has red strips (laid before they followed the path's shape), else up to
+    date."""
+    if any("_RedAsphalt" in str(m) for m in data.get("meshes") or ()):
+        return 0
+    return FEATURES["red_cycle_shape"]["version"]
+
+
 def _marks_applies(mc, sc, place):
     """Stop lines, lane arrows, block crossings (roadmarks.py): every built map with a SUMO net, unless the scenery's
     road_markings option is off (props only where the catalogue has the meshes: CARLA 1.0)."""
@@ -178,6 +192,17 @@ FEATURES = {
         "counts": ("marking_stop_line", "marking_arrow", "marking_crossing_blocks"),
         "needs": (),
         "applies": _marks_applies, "infer": _marks_infer,
+    },
+    "red_cycle_shape": {
+        "version": 1, "since": "2026-12-13", "kind": "layer",
+        "what": "red cycle-path strips that follow the path: a BGT cycle path's bends, forks and crossing pieces in "
+                "straight bits with narrower strips side by side, and narrower strips on a cycle lane's bends (no "
+                "wedges over verges; streetlook.red_cycle_paths, red_cycle_lanes)",
+        "sources": ("bgt_fietspad", "cycle_lane"), "replaces": (),
+        "replaces_items": (("streetlook", "_RedAsphalt"),),
+        "counts": ("surface_red_cycle",),
+        "needs": ("real/bgt.json",),
+        "applies": _red_applies, "infer": _red_infer,
     },
     "shark_teeth": {
         "version": 2, "since": "2026-12-12", "kind": "layer",
