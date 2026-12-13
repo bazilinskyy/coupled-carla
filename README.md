@@ -3042,7 +3042,9 @@ It looks 1 and 2 s ahead in the roof and tree-top grid that the drones use, and 
 bird flies through a building or a tree. Birds keep `drone_distance_m` from every drone and `camera_distance_m` from
 every camera and participant, so none crosses a lens. A flock that drifts out of sight (beyond `relocate_m` of
 everyone) moves to a new home round the participants, and only out of every camera's view, so no bird appears or
-vanishes in a picture.
+vanishes in a picture. The biggest flock (`view_flocks`) keeps to where the main camera looks (the first film
+camera, else a drone pilot's, else a participant's): when it is out of the picture, it flies (no jump) to a new home
+about 1.5 x `view_ahead_m` in front of the camera, so a travelling camera meets birds over the street ahead.
 
 **How they look.** The meshes are made by [`tools/bird_mesh.py`](tools/bird_mesh.py), each about 3k triangles with
 plumage in vertex colours (a gull's black wing tips, a pigeon's wing bars). Every bird is one moving prop. The
@@ -3070,6 +3072,8 @@ birds:
   max_birds: 80            # at most this many (one actor each)
   radius_m: 350            # flocks start within this of the participants
   relocate_m: 700          # a flock farther than this from everyone moves, out of view
+  view_flocks: 1           # this many flocks keep to where the main camera looks (0: all keep to their homes)
+  view_ahead_m: 70         # ... about 1.5 x this ahead of it
   clearance_m: 6           # above roofs and tree tops
   drone_distance_m: 15     # from every drone
   camera_distance_m: 6     # from every camera and participant

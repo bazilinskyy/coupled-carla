@@ -24,7 +24,10 @@ CARLA 1.0's own content has no bird), spawned as static.prop.mesh with a mass (M
 moved with ApplyTransform in the tick's batch. The wingbeat is in the material (world position offset): no cost on
 the host. A bird's size varies +-6 % through the actor's scale, which also sets its wingbeat phase. A flock that has
 drifted beyond birds.relocate_m of every participant and camera (a pigeon is under 1.5 px there) is moved to a new
-home ahead, out of every camera's view: no bird appears or vanishes in a picture.
+home ahead, out of every camera's view: no bird appears or vanishes in a picture. The birds.view_flocks biggest
+flocks keep to where the main camera looks: out of its picture or far from it, such a flock gets a new home
+birds.view_ahead_m in front of the camera and flies there (no jump), so a camera that travels meets birds over the
+street ahead instead of only far-off specks (twin_drones take 2, 2026-12-13: nearest bird in the picture 125 m, 5 px).
 
 Settings: the `birds` section (config.py). Off without the meshes on the server (0.9.16, a package cooked before
 them): logged once. birds.csv: every bird every log_every_s.
@@ -347,6 +350,14 @@ class BirdSim:
         pitch = np.degrees(np.arctan2(self.v[:, 2], np.maximum(1e-6, hs)))
         return self.p, yaw, pitch, self.roll
 
+    def rehome(self, fi, new_home, home_r=None):
+        """Flock fi gets a new home (CARLA x, y) and flies there itself: nothing jumps (birds.view_flocks)."""
+        fl = self.flocks[fi]
+        fl["home"] = np.array(new_home, float)
+        if home_r is not None:
+            fl["home_r"] = float(home_r)
+        self._new_target(fl)
+
     def move_flock(self, fi, new_home):
         """Moves flock fi (positions kept relative to its centroid) to a new home (CARLA x, y)."""
         fl = self.flocks[fi]
@@ -425,6 +436,10 @@ class BirdWorld:
         for f in flocks:
             f["ground"] = self._street_z(*f["home"])
         self.sim = BirdSim(flocks, self.data, self.cfg, obstacles, seed=int(self.cfg["seed"]))
+        # the biggest flocks keep to where the main camera looks (birds.view_flocks; follow_view)
+        k = max(0, int(self.cfg.get("view_flocks", 0) or 0))
+        self.view_ids = sorted(range(len(flocks)), key=lambda i: -flocks[i]["n"])[:k]
+        self.followed = 0
         self.plan = {"country": iso3, "month": month, "place_type": place_type, "activity": round(act, 2),
                      "weights": {k: round(v, 2) for k, v in sw.items()},
                      "flocks": [(f["species"], f["n"]) for f in flocks]}
@@ -501,6 +516,11 @@ class BirdWorld:
         self.sim.step(dt, av)
         if self.ticks % 100 == 1:
             self._relocate()
+        if self.view_ids and self.ticks % max(1, round(1.0 / dt)) == 1:
+            try:
+                self.follow_view(list(self.viewers() or []))
+            except Exception:  # noqa: BLE001
+                pass
         p, yaw, pitch, roll = self.sim.poses(dt)
         if self.queue is not None:
             carla = self.carla
@@ -528,7 +548,7 @@ class BirdWorld:
         far = float(self.cfg["relocate_m"])
         vx = np.array([[v[0], v[1]] for v in views])
         for fi, fl in enumerate(self.sim.flocks):
-            if not len(fl["idx"]):
+            if not len(fl["idx"]) or fi in getattr(self, "view_ids", ()):
                 continue
             cen = self.sim.p[fl["idx"]].mean(axis=0)
             if np.min(np.hypot(vx[:, 0] - cen[0], vx[:, 1] - cen[1])) <= far:
@@ -543,10 +563,41 @@ class BirdWorld:
                     self.moved += 1
                     break
 
+    def follow_view(self, views):
+        """birds.view_flocks: a followed flock out of the main camera's picture, or farther than 2.5 x view_ahead_m
+        from it, gets a new home 1.5 x view_ahead_m in front of it (unless its home is still ahead in the picture) and
+        flies there (BirdSim.rehome: no jump), so the camera meets birds over the street it looks along instead of
+        only far-off specks. The main camera: the first viewer
+        with a direction (film cameras come first, then drone pilots' cameras, then participants)."""
+        main = next((v for v in views if v[3] is not None and math.hypot(v[3][0], v[3][1]) > 0.2), None)
+        if main is None or self.sim is None:
+            return
+        ahead = float(self.cfg.get("view_ahead_m", 70.0))
+        fx, fy = main[3][0], main[3][1]
+        n = math.hypot(fx, fy)
+        fx, fy = fx / n, fy / n
+        lead = 1.5 * ahead                       # the camera comes towards them: longer in the picture
+        lx, ly = main[0] + fx * lead, main[1] + fy * lead
+        for fi in self.view_ids:
+            fl = self.sim.flocks[fi]
+            if not len(fl["idx"]):
+                continue
+            cen = self.sim.p[fl["idx"]].mean(axis=0)
+            near = math.hypot(cen[0] - main[0], cen[1] - main[1]) <= 2.5 * ahead
+            if near and seen_by(main, cen[0], cen[1], margin_deg=0.0):
+                continue
+            hd = math.hypot(fl["home"][0] - main[0], fl["home"][1] - main[1])
+            if 0.5 * ahead <= hd <= 3.0 * ahead and seen_by(main, fl["home"][0], fl["home"][1], margin_deg=0.0):
+                continue                         # on its way to a home still ahead
+            side = self.rng.uniform(-0.25, 0.25) * ahead         # not always dead ahead
+            self.sim.rehome(fi, (lx - fy * side, ly + fx * side), home_r=max(20.0, 0.4 * ahead))
+            self.followed += 1
+
     def summary(self):
         s = dict(self.summary_)
         if self.sim is not None:
-            s.update(flocks=len(self.sim.flocks), plan=self.plan, relocated=self.moved, floor_hits=self.sim.floor_hits)
+            s.update(flocks=len(self.sim.flocks), plan=self.plan, relocated=self.moved, floor_hits=self.sim.floor_hits,
+                     view_flocks=len(self.view_ids), rehomed_ahead=self.followed)
         return s
 
     def close(self):

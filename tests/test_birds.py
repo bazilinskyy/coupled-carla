@@ -128,6 +128,34 @@ def test_soaring_storks_circle():
     assert turned > 2 * math.pi            # at least one full circle in 30 s
 
 
+def test_view_flock_meets_a_travelling_camera_without_jumps():
+    # a camera flying east at 7 m/s, 40 m up; the pigeons start 220 m off to its side, buildings 30 m tall all round:
+    # the followed flock flies (never jumps) to the street ahead and is in the picture, near, most of the time after
+    obs = plan.Obstacles([square(x, y, 14, 30.0) for x in range(-400, 801, 40) for y in range(-200, 201, 40)])
+    s = sim_with("pigeon", 12, obs, home=(60.0, -220.0), height_m=[6, 30])
+    bw = birds.BirdWorld.__new__(birds.BirdWorld)
+    bw.sim, bw.cfg, bw.rng = s, cfg(view_ahead_m=70.0), random.Random(1)
+    bw.view_ids, bw.followed = [0], 0
+    seen, prev = [], s.p.copy()
+    for k in range(2000):            # 40 s
+        cam = (7.0 * k * 0.02, 0.0, 40.0, (1.0, 0.0, -0.3), 90.0)
+        if k % 50 == 1:
+            bw.follow_view([cam])
+        s.step(0.02, [(cam[0], cam[1], cam[2], 6.0)])
+        assert np.max(np.linalg.norm(s.p - prev, axis=1)) < 30.0 * 0.02 * 1.5      # flown, not moved
+        prev = s.p.copy()
+        top = s.top(s.p[:, 0], s.p[:, 1], 0.0)
+        assert np.all(~np.isfinite(top) | (s.p[:, 2] >= top + 1.0))
+        if k >= 1250:
+            c = s.p.mean(axis=0)
+            seen.append(birds.seen_by(cam, c[0], c[1], margin_deg=0.0) and math.hypot(c[0] - cam[0], c[1]) < 175)
+    assert bw.followed >= 1 and np.mean(seen) > 0.6
+    # without a viewer with a direction nothing changes
+    home = s.flocks[0]["home"].copy()
+    bw.follow_view([(0.0, 0.0, 2.0, None, 90.0)])
+    assert np.allclose(s.flocks[0]["home"], home)
+
+
 def test_relocated_flock_lands_out_of_view():
     view = (0.0, 0.0, 2.0, (1.0, 0.0, 0.0), 90.0)
     assert birds.seen_by(view, 100.0, 10.0)

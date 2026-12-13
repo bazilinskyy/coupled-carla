@@ -494,7 +494,12 @@ DEFAULTS = {
         "radius_m": 350.0,           # flocks live within this of the participants at the start
         "relocate_m": 700.0,         # a flock farther than this from every participant and camera moves to a new home
                                      # within radius_m of them, out of every camera's view
-        "clearance_m": 6.0,          # above roofs and tree tops they fly over (look-ahead 1 and 2 s)
+        "view_flocks": 1,            # this many flocks keep to where the main camera looks (the first film camera, else
+                                     # a drone pilot's, else a participant's): when out of its picture or far away, the
+                                     # flock flies (no jump) to a new home view_ahead_m in front of it; 0 = all flocks
+                                     # keep to their homes
+        "view_ahead_m": 70.0,        # ... that far ahead of the main camera (over the street it looks along)
+        "clearance_m": 6.0,         # above roofs and tree tops they fly over (look-ahead 1 and 2 s)
         "drone_distance_m": 15.0,    # birds keep at least this far from every drone
         "camera_distance_m": 6.0,    # ... and from every camera and participant (none crosses a lens)
         "log_every_s": 0.5,          # birds.csv
