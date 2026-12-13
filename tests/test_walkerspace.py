@@ -357,6 +357,22 @@ def test_kerb_points_off_bike_lanes_and_lane_islands():
     assert seg.walkable == [True, False]                       # ... all of that side: no kerb
 
 
+def test_fast_restricted_lanes_are_bus_lanes(tmp_path):
+    from coupledcarla import odroutline
+    lane = '<lane id="{}" type="{}" level="false"><width sOffset="0" a="{}" b="0" c="0" d="0"/>' \
+           '<speed sOffset="0" max="{}"/></lane>'
+    x = ('<OpenDRIVE><road id="7" length="30" junction="-1"><planView><geometry s="0" x="0" y="0" hdg="0" '
+         'length="30"><line/></geometry></planView><lanes><laneSection s="0"><left>'
+         + lane.format(1, "restricted", 3.2, 13.89) + '</left><right>' + lane.format(-1, "restricted", 2.0, 5.56)
+         + '</right></laneSection></lanes></road></OpenDRIVE>')
+    f = tmp_path / "map.xodr"
+    f.write_text(x)
+    roads, _ = odroutline.parse(str(f))
+    assert cp.bus_lanes(roads, f) == 1
+    assert [t for _l, t, _w in roads[0].sections[0][2][1]] == ["bus"]           # the 50 km/h one: a bus lane
+    assert [t for _l, t, _w in roads[0].sections[0][2][-1]] == ["restricted"]   # the 20 km/h one: a shared path
+
+
 def test_a_walker_with_no_way_on_turns_back_once():
     import types
     sim = types.SimpleNamespace(TURN_BACK_M=cp.CrowdSim.TURN_BACK_M, events=[])

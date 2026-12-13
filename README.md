@@ -2194,8 +2194,8 @@ facade pushed against it for the rest of the trial. Now, for every crowd on ever
   its side (`crowdpeds.round_way`), instead of waiting for it while it waits for them: the car then finishes crossing
   once its path has been clear for 1 s (yielding). A moving vehicle is still waited for.
 - *Walls, kerbs and remembered spots (2026-12-13).* The kerb crowd keeps its centre 0.6 m off CARLA's vehicle
-  lanes (map.xodr's driving, bus, parking, cycle and shoulder lanes; not netconvert's "restricted" lanes, mostly
-  shared foot and cycle paths): a walk that would take it closer is turned along the edge or waits. Its kerb
+  lanes (map.xodr's driving, bus, parking, cycle and shoulder lanes, and netconvert's "restricted" lanes at 30 km/h
+  or more, its bus-only lanes; the slower ones are shared foot and cycle paths): a walk that would take it closer is turned along the edge or waits. Its kerb
   points are checked against the same lanes when the
   crowd is planned (`crowdpeds.kerbs_off_lanes`): a point on a lane, or on a strip between two of them (the pavement
   strip CARLA lays between a cycle track and the road), moves to the nearest point 0.6 m off every lane within 8 m,

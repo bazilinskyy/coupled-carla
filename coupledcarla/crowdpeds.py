@@ -647,11 +647,14 @@ def walls_of(mdir, to_carla=None, margin=0.4):
 
 
 # lane types of map.xodr the kerb crowd keeps off unless it crosses (VEHICLE_LANES) and never walks across without a
-# crossing (DRIVE_LANES). Not "restricted": netconvert writes it for lanes no car may use that are neither footway nor
-# cycleway only, mostly shared foot and cycle paths (Eindhoven: 825 of them, 2 m wide at 20 km/h)
+# crossing (DRIVE_LANES). "restricted" only at RESTRICTED_BUS_MPS or faster: netconvert writes it for lanes no car may
+# use that are neither footway nor cycleway only: shared foot and cycle paths (Eindhoven centre: 408 of its 651, 2 m
+# wide at 10-20 km/h, and slow 3.2 m ones) and bus-only lanes (219, at 30-50 km/h; eindhoven_cyclist: a walker stood
+# on one in front of a bus)
 DRIVE_LANES = frozenset({"driving", "bidirectional", "bus", "taxi", "hov", "entry", "exit", "onRamp", "offRamp",
                          "connectingRamp", "slipLane", "tram", "rail", "roadWorks"})
 VEHICLE_LANES = DRIVE_LANES | {"parking", "biking", "shoulder", "stop"}
+RESTRICTED_BUS_MPS = 8.0
 KERB_ON_M = 0.3       # a kerb point within this of a vehicle lane is on it (kerbs_off_lanes) ...
 KERB_ISLAND_M = 3.0   # ... and one with a vehicle lane within this beyond it, away from its nearest one, on an island
 KERB_OFF_M = 0.6      # a moved kerb point lies this far off every vehicle lane
@@ -730,9 +733,35 @@ def kerbs_off_lanes(segments, lanes, drive=None, walls=None, log=_log, water=Non
 _LANE_WALLS = {}
 
 
+def bus_lanes(roads, xodr):
+    """Relabels map.xodr's "restricted" lanes at RESTRICTED_BUS_MPS or faster (its bus-only lanes) "bus" in roads
+    (odroutline.parse's, changed in place). The number relabelled."""
+    import xml.etree.ElementTree as ET
+    fast = set()
+    for road in ET.parse(str(xodr)).getroot().iter("road"):
+        lanes = road.find("lanes")
+        secs = sorted(lanes.findall("laneSection") if lanes is not None else [], key=lambda x: float(x.get("s", 0)))
+        for i, sec in enumerate(secs):
+            for side, sign in (("left", 1), ("right", -1)):
+                for ln in sec.findall(f"{side}/lane"):
+                    sp = ln.find("speed")
+                    if ln.get("type") == "restricted" and sp is not None and \
+                            float(sp.get("max", 0)) >= RESTRICTED_BUS_MPS:
+                        fast.add((road.get("id"), i, sign, abs(int(ln.get("id")))))
+    n = 0
+    for r in roads:
+        for i, (_s0, _s1, sides) in enumerate(r.sections):
+            for sign, lanes_ in sides.items():
+                for k, (lid, typ, w) in enumerate(lanes_):
+                    if typ == "restricted" and (r.id, i, sign, lid) in fast:
+                        lanes_[k] = (lid, "bus", w)
+                        n += 1
+    return n
+
+
 def lane_walls(mdir):
     """(VEHICLE_LANES, DRIVE_LANES) walkerspace.RoadWalls of the map's map.xodr (as scramble.carriageway, by lane
-    type; None, None without one), read once per map."""
+    type, and bus_lanes; None, None without one), read once per map."""
     key = str(mdir)
     if key not in _LANE_WALLS:
         xodr = Path(mdir) / "map.xodr"
@@ -742,6 +771,7 @@ def lane_walls(mdir):
             from shapely.geometry import Polygon
             from . import odroutline
             roads, _ = odroutline.parse(str(xodr))
+            bus_lanes(roads, xodr)
             out = []
             for types in (VEHICLE_LANES, DRIVE_LANES):
                 polys = [p for r in roads for p in odroutline.lane_outlines(r, types, 1.0)]
