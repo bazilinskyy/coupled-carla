@@ -549,3 +549,22 @@ def test_walkers_sidestepping_on_the_pavement_do_not_stop_a_car(yielding):
         t += 0.02
     assert "taxi" in y2.held
     assert yielding.walker_velocity(None, (1.0, 0.0), 0.04) == (1.0, 0.0)
+
+
+def test_a_car_released_on_its_green_still_waits_for_walkers_in_its_path(yielding):
+    # the driver's release at its green (setSpeed -1, sumodriver._stop_at_red) must not drive it into walkers still
+    # finishing their crossing in its path: the yielding hook holds it again at its next look and lets it go only
+    # once the path has been clear for CLEAR_S (2026-12-13 twin_shibuya, the taxi at Shibuya's east crossing)
+    sync = types.SimpleNamespace(sumo2carla_ids={"ego": 70}, poses={70: (0.0, 0.0, 0.0, 0.0, 2.3, 0.9)})
+    y = yielding.SumoYield(every=1)
+    y.step(sync, None, [_walker(4.5, 0.0)])                        # a walker 2.2 m in front of its bumper
+    assert "ego" in y.held and yielding.calls["speed"]["ego"] == 0.0
+    yielding.calls["speed"]["ego"] = -1.0                           # its light turns green: the driver lets go
+    y.step(sync, None, [_walker(4.5, 0.6)])                         # the walker still crossing in front of it
+    assert yielding.calls["speed"]["ego"] == 0.0 and "ego" in y.held
+    for _ in range(int(yielding.CLEAR_S / 0.02) - 5):              # walker across, but not clear for CLEAR_S yet
+        y.step(sync, None, [_walker(4.5, 6.0)])
+    assert yielding.calls["speed"]["ego"] != -1.0
+    for _ in range(10):
+        y.step(sync, None, [_walker(4.5, 6.0)])
+    assert yielding.calls["speed"]["ego"] == -1 and not y.held

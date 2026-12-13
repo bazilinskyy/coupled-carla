@@ -103,6 +103,7 @@ DENSITY_R_M = 1.5            # local density: walkers within this radius (a disc
 ARRIVE_NEAR_M = 3.0          # a crosser this close to its leg's end, no closer for TOSLOT_STALL_S, has arrived
 TAKEN_M, TAKEN_NEAR_M = 0.55, 1.3   # a waiting spot with someone else within TAKEN_M is taken: who is within
                              # TAKEN_NEAR_M of it waits there instead of pressing into them (_taken)
+BAND_SLACK_M = 0.5           # a crosser this far beyond its band's edge heads straight back onto it (_cross)
 HELD_S = 3.0                 # ... and a walker on its way out of a corner (or in) held up by its crowd waits this long
 APPROACH_JOIN_M = 12.0       # an approaching walker this near its kerb end, kept back by the crowd, joins it there
 TOSLOT_STALL_S = 4.0         # a walker no closer to its waiting spot for this long waits where it is
@@ -1558,7 +1559,13 @@ class CrossingModel:
         v *= weidmann(self.density(p))
         # towards its lane line, gently: the farther off it the farther ahead it aims (a walker from the end of the
         # waiting crowd drifts into its band over the crossing instead of cutting across the others at the kerb)
-        off = abs((p.pos[0] - a[0]) * uy - (p.pos[1] - a[1]) * ux)
+        sd = (p.pos[0] - a[0]) * uy - (p.pos[1] - a[1]) * ux       # left of its lane line (_leg_ends' normal)
+        off = abs(sd)
+        if abs(sd + p.lane) > p.leg.width / 2.0 + BAND_SLACK_M:
+            # pushed off its band (the crowd's counterflow): straight back onto it, not on a long slant past its edge
+            # (2026-12-13 twin_shibuya: crossers pushed 6 m east of Shibuya's east band aimed at its far end along a
+            # line through the taxi standing at the stop line beside the band, walked into its side and fell)
+            off = 0.0
         ahead = min(L, max(0.0, s) + LANE_AIM_M + LANE_DRIFT * off)
         return self._go(p, (a[0] + ux * ahead, a[1] + uy * ahead), v, grid)
 

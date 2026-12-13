@@ -1472,3 +1472,31 @@ def test_a_friend_kept_from_its_spot_beside_a_standing_leader_stands_where_it_is
     assert model._follower(p, None)[0] != "stand"
     model.t = S.TOSLOT_STALL_S + 0.5
     assert model._follower(p, None)[0] == "stand"
+
+
+def test_a_crosser_pushed_off_its_band_heads_straight_back_onto_it():
+    # 2026-12-13 twin_shibuya: crossers pushed 6 m off Shibuya's east band aimed at its far end along a line through
+    # the taxi standing at the stop line beside the band, walked into its side and fell
+    site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
+    sc = S.settings({})
+    units = [[{"kind": "commuter", "speed": 1.3, "run": 2.6, "react": 0.5, "leader": True}]]
+    model = S.CrossingModel([site], [units], {**sc, **TIMING}, {}, seed=1)
+    p = model.peds[0]
+    p.leg = next(lg for lg in site.legs if lg.kind == "side")
+    p.from_a, p.lane, p.state, p.kerb_t = True, 0.0, "cross", 10.0
+    a, b = model._leg_ends(p)
+    L = math.hypot(b[0] - a[0], b[1] - a[1])
+    ux, uy = (b[0] - a[0]) / L, (b[1] - a[1]) / L
+    nx, ny = uy, -ux
+
+    def heading_off_line(lateral):
+        p.pos = (a[0] + ux * 0.4 * L + nx * lateral, a[1] + uy * 0.4 * L + ny * lateral)
+        p.slot_prog = None
+        model._dgrid = S.Grid([(p.pos[0], p.pos[1], -1, p.i)], cell=S.DENSITY_R_M)
+        act = model._cross(p, 10.0, ("walk", 30.0), None)
+        assert act[0] == "go"
+        gx, gy = act[1][0] - p.pos[0], act[1][1] - p.pos[1]
+        return math.degrees(math.atan2(abs(gx * nx + gy * ny), gx * ux + gy * uy))   # angle towards the line
+    inside = heading_off_line(p.leg.width / 2.0 - 0.5)      # on its band: drifts back gently
+    outside = heading_off_line(p.leg.width / 2.0 + 3.0)     # 3 m beyond its edge: straight back
+    assert inside < 25.0 and outside > 45.0
