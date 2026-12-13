@@ -1522,7 +1522,10 @@ class CrossingModel:
             # no closer to its far kerb for TOSLOT_STALL_S (a corner's crowd in the way): it tries another line
             # through it (keep_lane: on its band's side, mostly) (2026-12-12 twin_shibuya: a diagonal crosser pushed 35 s
             # into the crowd at its corner on one line)
-            p.lane = keep_lane(p.leg.width / 2.0, self.keep_left, self.rng)
+            # (on its keep side always: a held crowd that redrew its lines over the whole band lost its lanes, the
+            # counterflow mixing again once peds77's walkers stopped pushing into those standing in front)
+            p.lane = math.copysign(abs(keep_lane(p.leg.width / 2.0, self.keep_left, self.rng)),
+                                   1.0 if self.keep_left else -1.0)
             for q in self.members.get(p.i, []):
                 q.lane = p.lane
             a, b = self._leg_ends(p)
