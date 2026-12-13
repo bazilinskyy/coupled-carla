@@ -111,6 +111,8 @@ def main():
     if cfg["traffic"].get("gap_acceptance", True):     # as the bridge does (run.py)
         from coupledcarla.gapaccept import GapAcceptance
         gaps = GapAcceptance(sumolib.net.readNet(net_file), traci, log=print)
+    from coupledcarla import contraflow     # as the bridge does: cars meeting an oncoming bike on a contraflow street
+    passing = contraflow.Passing.from_dir(map_dir, log=print)
     lanes, reds, entries, ambers = {}, [], 0, 0
     kinds, entries_by, reds_by = {}, {}, {}
     VAR = traci.constants.VAR_LANE_ID
@@ -119,6 +121,8 @@ def main():
         now = traci.simulation.getTime()
         if gaps is not None:
             gaps.step(now)
+        if passing is not None and round(now / a.step) % 5 == 2:
+            passing.step()
         for vid in traci.simulation.getDepartedIDList():
             traci.vehicle.subscribe(vid, [VAR])
             kinds[vid] = kind_of(traci.vehicle.getTypeID(vid))
