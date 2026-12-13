@@ -614,7 +614,7 @@ clips:
     when: midday
     agents: a pilot's camera drone (bot), delivery drones, a swarm and a patrol in the same world, out of view (0.9.16
       draws them as plain boxes)
-    notice: the pilot climbs over the twin's real roof shapes; delivery and swarm drones fly in the cruise band
+    notice: the pilot films the Vestdijk's buses, cars, bikes and people from 38 m, as a survey drone would
     experiment: experiments/eindhoven_drones.yaml
     time: "2026-09-22 13:00"      # a weekday's midday (traffic, buses, sun); unset meant 08:00
     # birds along the pilot's flight (homes within 150 m of its path; they keep 15 m from every drone), two flocks

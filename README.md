@@ -3154,8 +3154,13 @@ ground a pilot's camera sees (its frustum on the ground, out to `drones.view.far
 is a focus of the level of detail too: SUMO vehicles within `radius_m` of points spread over that footprint come into
 CARLA ([`drones.footprint_points`](coupledcarla/drones.py)); parked cars fill the same ground to `parked_far_m` and
 along the bot's path; the crowd is planned over the footprint to `walkers_far_m`; and trips neither start nor end
-where the camera sees the street (`hide_far_m`), so nothing pops in. All of it follows the place's own demand (SUMO,
-CROWD), for any drone participant on any map:
+where the camera sees the street (`hide_far_m`), so nothing pops in. The crowd, the parked cars and the birds go along
+the part of a bot's flight the trial reaches (take-off, climb and speed to the trial's end, plus 10 s), so a short
+clip of a long flight keeps its walkers where it films. All of it follows the place's own demand (SUMO, CROWD), for
+any drone participant on any map. How much of it reads in the picture is the flight's doing: from 45-50 m with the
+gimbal 15 deg down the ground is 170-350 m away and road users are 5-15 px (the first `twin_drones` flight: the
+detector found about 1.5 cars and 1.5 people per frame); `twin_drones` now flies along the Vestdijk at 35-38 m with
+the gimbal 35 deg down, as a survey drone would (a car mid-picture is ~65 px):
 
 ```yaml
 drones:
