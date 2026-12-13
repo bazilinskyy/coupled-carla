@@ -35,6 +35,7 @@ import carla
 import traci
 
 from . import egostart, levels
+from .drivers import ego_width, vehicle_class  # noqa: F401 - vehicle_class: also sumodriver.vehicle_class
 
 STUCK_S = 10.0      # standing this long where its route cannot go on from its lane: take another road
 
@@ -42,28 +43,6 @@ STUCK_S = 10.0      # standing this long where its route cannot go on from its l
 def sumo_xy(offset, x, y):
     """CARLA (x, y) -> SUMO net (x, y) (bridge_helper: CARLA = SUMO - offset, y flipped)."""
     return x + offset[0], offset[1] - y
-
-
-BIKE_WORDS = ("bicycle", "bike", "gazelle", "omafiets", "diamondback", "century")
-
-
-def vehicle_class(type_id):
-    """SUMO's vehicle class for a participant's blueprint: "bicycle" for a bike (CARLA's bicycles: vehicle.gazelle.
-    omafiets, vehicle.bh.crossbike, vehicle.diamondback.century; any id naming a bike), else "passenger". A bike on
-    `input: autopilot` rides as a SUMO cyclist: on the lanes bikes may use (cycle tracks, contraflow bike lanes, not
-    the motorway), routed for bicycles, at a cyclist's speed; a demo clip can follow a cyclist on a planned route."""
-    t = (type_id or "").lower()
-    return "bicycle" if any(w in t for w in BIKE_WORDS) or t.startswith("vehicle.bh.") else "passenger"
-
-
-def ego_width(vclass, body_w):
-    """The SUMO width of a participant's vehicle: its CARLA body (at most a car's 2.1 m), and a bike's with
-    drivers.BIKE_SIDE_M on each side like the traffic's cyclists, so cars pass it at the Dutch distance (the Delft
-    canal take, 2026-12-12: the ego bike had its bare 0.6 m body in SUMO and a car passed it at 0.18 m)."""
-    from .drivers import BIKE_SIDE_M, MAX_WIDTH
-    if vclass == "bicycle":
-        return min(MAX_WIDTH["bicycle"], body_w) + 2.0 * BIKE_SIDE_M
-    return min(MAX_WIDTH["passenger"], body_w)
 
 
 def lane_heading(lane, pos):

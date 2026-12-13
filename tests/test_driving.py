@@ -356,11 +356,12 @@ def test_drivable_lane_skips_a_dead_end():
 def test_a_bike_participant_rides_as_a_sumo_cyclist():
     """A participant on a bicycle blueprint gets SUMO's bicycle class: its start lane, via lanes and routes are the
     ones bikes may use (the contraflow bike lane of a one-way canal street, not the car lane), a car keeps passenger."""
-    sd = pytest.importorskip("coupledcarla.sumodriver")
+    from coupledcarla import drivers as dv
     for bp in ("vehicle.gazelle.omafiets", "vehicle.bh.crossbike", "vehicle.diamondback.century"):
-        assert sd.vehicle_class(bp) == "bicycle"
+        assert dv.vehicle_class(bp) == "bicycle"
     for bp in ("vehicle.tesla.model3", "vehicle.yamaha.yzf", "vehicle.vespa.zx125", "vehicle.kawasaki.ninja", ""):
-        assert sd.vehicle_class(bp) == "passenger"
+        assert dv.vehicle_class(bp) == "passenger"
+    sd = pytest.importorskip("coupledcarla.sumodriver")     # its lane picking (the module needs carla)
 
     class Lane(_Lane):
         def __init__(self, edge, shape, classes):
@@ -515,7 +516,6 @@ def test_a_standing_vehicle_on_a_junction_lane_keeps_sumos_heading():
 
 
 def test_a_bike_participant_keeps_the_cyclists_side_space_in_sumo():
-    from coupledcarla import sumodriver as sd
-    from coupledcarla.drivers import BIKE_SIDE_M
-    assert abs(sd.ego_width("bicycle", 0.62) - (0.62 + 2 * BIKE_SIDE_M)) < 1e-9     # cars pass it at a distance
-    assert abs(sd.ego_width("passenger", 1.9) - 1.9) < 1e-9 and sd.ego_width("passenger", 2.6) == 2.1
+    from coupledcarla.drivers import BIKE_SIDE_M, ego_width
+    assert abs(ego_width("bicycle", 0.62) - (0.62 + 2 * BIKE_SIDE_M)) < 1e-9     # cars pass it at a distance
+    assert abs(ego_width("passenger", 1.9) - 1.9) < 1e-9 and ego_width("passenger", 2.6) == 2.1

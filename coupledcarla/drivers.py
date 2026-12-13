@@ -84,6 +84,27 @@ def sizes(version="0.9.16"):
 BIKE_SIDE_M = 0.5
 
 
+BIKE_WORDS = ("bicycle", "bike", "gazelle", "omafiets", "diamondback", "century")
+
+
+def vehicle_class(type_id):
+    """SUMO's vehicle class for a participant's blueprint: "bicycle" for a bike (CARLA's bicycles: vehicle.gazelle.
+    omafiets, vehicle.bh.crossbike, vehicle.diamondback.century; any id naming a bike), else "passenger". A bike on
+    `input: autopilot` rides as a SUMO cyclist: on the lanes bikes may use (cycle tracks, contraflow bike lanes, not
+    the motorway), routed for bicycles, at a cyclist's speed; a demo clip can follow a cyclist on a planned route."""
+    t = (type_id or "").lower()
+    return "bicycle" if any(w in t for w in BIKE_WORDS) or t.startswith("vehicle.bh.") else "passenger"
+
+
+def ego_width(vclass, body_w):
+    """The SUMO width of a participant's vehicle: its CARLA body (at most a car's 2.1 m), and a bike's with
+    drivers.BIKE_SIDE_M on each side like the traffic's cyclists, so cars pass it at the Dutch distance (the Delft
+    canal take, 2026-12-12: the ego bike had its bare 0.6 m body in SUMO and a car passed it at 0.18 m)."""
+    if vclass == "bicycle":
+        return min(MAX_WIDTH["bicycle"], body_w) + 2.0 * BIKE_SIDE_M
+    return min(MAX_WIDTH["passenger"], body_w)
+
+
 def size_attrs(bp, vclass):
     """length/width/height attributes of a SUMO vType for a CARLA blueprint ("" when the size is unknown); a bike's
     width with BIKE_SIDE_M on each side (see the module doc)."""
