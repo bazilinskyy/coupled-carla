@@ -316,6 +316,13 @@ def is_held(bp_id, held=None):
     return bid in held or bid.rsplit(".", 1)[-1] in held
 
 
+def is_imported(bp_id):
+    """True for a walker coupled-carla imported itself (walker_looks.csv carla "cc": 0100-0111), not CARLA's stock."""
+    bid = str(bp_id)
+    return any(r["carla"] == "cc" and (r["blueprint"] == bid or r["blueprint"].rsplit(".", 1)[-1] == bid)
+               for r in catalogue())
+
+
 def allowed(bps, held=None):
     """The walker blueprints of bps that are not held (see the module doc); all of them when every one is held."""
     bps = list(bps)

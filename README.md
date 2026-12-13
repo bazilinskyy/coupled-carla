@@ -1313,8 +1313,8 @@ the four white men's outfits of CARLA 1.0 (0045, 0047, 0048) and the omafiets ri
   group's walker stands in (for at most 20 % of the view's walkers); a body, a colour or the presentation the view
   already has more of weigh less, and the outfit's warmth follows the season of the view (`walker_looks.csv`
   `colour`, `warmth`). Bikes are drawn alike (each brings its rider), none twice in a view, and their riders count
-  as people of the view. `--walker-hold none` also spawns the imported walkers 0100-0111 (fixed on win5090's editor
-  content since 2026-11-29; held by default), which Shibuya's crowds need (5 East Asian stock outfits).
+  as people of the view. The imported walkers 0100-0111 are no longer held (2026-12-13), so Shibuya's crowds have
+  their four extra East Asian outfits; `--walker-hold auto` (default) leaves out whatever `walker_holds.json` lists.
 - `tools/people_plan_check.py --round r73p` plans every view of a round without a server, the round-73 way against
   the current one (numbers, visible kerb, outfit repeats, colours, women, Clark-Evans spacing).
 
@@ -3956,21 +3956,30 @@ wheelchair attribute values in the docs. So:
   walkers). No South Asian woman, no East Asian or South Asian child.
 
 **Held walkers.** `coupledcarla/data/walker_holds.json` lists walkers no trial spawns for now, with or without
-looks (`traffic.walkers.hold: auto`, the default): the twelve imported walkers below, whose first render on the pkg45
-content (2026-11-28) showed dark fuzzy blobs above every head. Set `traffic.walkers.hold: none` on a server whose
-content has the fixed walkers (or list ids to hold instead), and remove the entries once every server in use has it.
+looks (`traffic.walkers.hold: auto`, the default); `traffic.walkers.hold: none` spawns them anyway, a list holds those
+ids instead. It is empty since 2026-12-13: the twelve imported walkers below, whose first render on the pkg45 content
+(2026-11-28) showed dark fuzzy blobs above every head, look right close up on win5090's editor content and on the
+pkg49 package (`tools/walker_lineup.py`, step 6 below; contact sheets in the pilot's round-77 lineup77 report).
+List a walker there again when its content is wrong on a server in use.
 A participant's walker that the server lacks (0.9.16's `walker.pedestrian.0001` on CARLA 1.0) gets a stand-in that is
 never a held one either (the TU/e eHMI clip's pedestrian had become 0110, whose dark hair cards swept across its own
 eye camera when it started walking; 2026-12-12); a walker named in the experiment is kept. The blobs were the donor blueprint's own groom (`BP_AfroG01_A_G3`'s
 afro puffs, kept by the duplicate in every `BP_CC_*`) plus opaque Rocketbox hair cards: `tools/ue_walker_hair.py`
 (an Unreal commandlet) removes such donor components and gives the cards a masked, two-sided material; the import
 (`ue_walker_export.py` register) now drops donor components itself.
+The Rocketbox meshes were also imported without a physics asset, and CARLA's tagger labels a skeletal mesh by the
+folder of its physics asset, so 0100 and 0102-0111 were tag 0 (unlabelled) in every semantic and instance camera
+instead of 12 (pedestrian). `tools/ue_walker_hair.py` now gives such a mesh the donor walker's physics asset (same
+`Skel_Pedestrian_G3` bones; register does it for new imports): win5090's editor content since 2026-12-12 (all twelve
+tag 12). The pkg49 package, built before, still labels those eleven 0 until the next package build; the realism score
+is not affected (it labels both images with its own segmenter), semantic ground truth from pkg49 is.
 Crowds also avoid putting the same blueprint (or the same face) side by side: a group's members and the last three
 walkers given at a crossing corner differ when the place's group has another walker (`Looks.choose(avoid=...)`).
 
 **Imported walkers (CARLA 1.0, 2026-11-28).** Twelve walkers fill the largest gaps, `walker.pedestrian.0100`-`0111`
-on a server whose content has them (lin5080's tree now; win5090's package after its next content rebuild; the sampler
-uses them wherever the blueprint library has them and does without elsewhere):
+on a server whose content has them (win5090's editor content and its Shipping package since pkg46; the sampler uses
+them wherever the blueprint library has them and does without elsewhere; a participant's missing walker still gets a
+stock stand-in, so clips keep their look):
 
 | Id | Source | Group (tag) | Presentation, clothing |
 |---|---|---|---|
@@ -4013,7 +4022,18 @@ How they were made (all scripts in `tools/`, rerunnable; assets never in git):
    at its height (adults 1.79-1.88 m, the girl 1.46 m), walks at the commanded 1.4 m/s under `WalkerControl`, and a
    `controller.ai.walker` takes it 12.6 m across Town10 (stock walkers: 11.2-12.6 m). Bone animation cannot be read
    on a `-nullrhi` server (stock walkers read 0 too); it rests on the shared-skeleton binding and the Blender renders
-   with CARLA's walk. A look in a CARLA render is still to come.
+   with CARLA's walk.
+6. `walker_lineup.py --port P --out DIR <ids> [--map Town10HD_Opt] [--ref 0015,0030,0048] [--profile Dashcam]` on a
+   rendering server: a close-up of each walker standing 3.5 m in front of a camera at eye height in daylight, front
+   and three-quarter back (hair cards and grooms show best from behind), on a walkable spot of the loaded level that
+   `cast_ray` finds clear (nothing between camera and walker, nothing overhead). `DIR/lineup_sheet.jpg` has one row per
+   walker (front, back, both heads enlarged); `DIR/lineup.json` the head test per view from the walker's own pixels
+   (a semantic camera beside each one; the change against the empty spot when they are untagged): head width over
+   the walker's height, height over its box, dark pixels round the head that are not tagged pedestrian, and the
+   semantic tag itself. Calibrated on the pkg45 package (all twelve imported walkers with the donor's afro puffs:
+   head width 0.173-0.189 of the height) against the fixed content (at most 0.142): flagged above 0.155. A flag
+   means: look at the sheet. `--rescore` repeats the test on a run's saved frames. Exit 3 when a view is flagged, 2
+   when a walker did not spawn.
 
 [MakeHuman](http://www.makehumancommunity.org) / MPFB 2 for Blender (CC0 models) could add East and South Asian
 children the same way; not done yet.

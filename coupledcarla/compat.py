@@ -93,6 +93,10 @@ def blueprint(lib, wanted, vclass=None, rng=None):
         # (walker.pedestrian.0001, missing on 1.0) became 0110, whose hair cards swept dark across its own eye
         # camera (frames 129-135, 2026-12-12)
         walkers = _not_held(sorted((bp for bp in lib.filter("walker.pedestrian.*")), key=lambda b: b.id))
+        # and a stock CARLA walker: the same stand-in on every 1.0 server, with or without the imported walkers
+        # (un-held 2026-12-13), and no Rocketbox hair cards in front of an embodied pedestrian's eye camera
+        from . import walkerlooks
+        walkers = [b for b in walkers if not walkerlooks.is_imported(b.id)] or walkers
         if walkers:
             pick = walkers[zlib.crc32(wanted.encode()) % len(walkers)]
     if pick is None and wanted.startswith("vehicle."):

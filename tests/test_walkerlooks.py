@@ -1,4 +1,5 @@
 """Walker appearance per place (coupledcarla/walkerlooks.py, data/walker_looks.csv, data/walker_demographics.yaml)."""
+import json
 import random
 from collections import Counter
 
@@ -349,24 +350,34 @@ def test_imported_walkers_join_the_stock_catalogue():
     assert not [e for e in on_stock_only if e["id"].endswith(("0100", "0105"))]  # absent where the server lacks them
 
 
-def test_held_walkers_are_never_spawned_unless_the_trial_lets_them():
-    """data/walker_holds.json holds the imported 0100-0111 (dark hair-card blobs on the pkg45 content): left out of
-    the looks' catalogue and of every uniform pick; traffic.walkers.hold none or a list overrides it."""
+def test_held_walkers_are_never_spawned_unless_the_trial_lets_them(tmp_path, monkeypatch):
+    """data/walker_holds.json is empty since 2026-12-13 (the imported 0100-0111 looked right close up on win5090's
+    editor content and pkg49, tools/walker_lineup.py). A held walker is left out of the looks' catalogue and of
+    every uniform pick; traffic.walkers.hold none or a list overrides the file."""
     rows = [r for r in wl.catalogue() if r["carla"] == "cc"]
     lib = _lib("1.0")
     for r in rows:
         lib.bps[r["blueprint"]] = _BP(r["blueprint"], r["carla_age"], r["carla_gender"])
+    assert wl.holds_from_file() == {}
+    wl._hold = wl.held_ids({})                                                   # auto: the file's (none)
+    assert len({w["id"] for w in wl.library_walkers(lib)}) == 37 + 12
+    f = tmp_path / "walker_holds.json"                                           # the mechanism, with a held batch
+    f.write_text(json.dumps({"held": {f"walker.pedestrian.{k:04d}": "test" for k in range(100, 112)}}))
+    monkeypatch.setattr(wl, "HOLDS", f)
     assert len(wl.holds_from_file()) == 12
-    wl._hold = wl.held_ids({})                                                   # auto: the file's
+    wl._hold = wl.held_ids({})
     ids = {w["id"] for w in wl.library_walkers(lib)}
     assert not [i for i in ids if i[-4:] in {f"{k:04d}" for k in range(100, 112)}] and len(ids) == 37
     rng = random.Random(1)
     picks = {wl.choose_blueprint(lib, rng).id for _ in range(400)}                # looks off: uniform, held out
     assert not [p for p in picks if p.endswith(("0100", "0104", "0111"))]
+    assert wl.held_ids({"traffic": {"walkers": {"hold": "none"}}}) == set()
     assert wl.held_ids({"traffic": {"walkers": {"hold": ["0105"]}}}) == {"0105"}
     wl._hold = {"0105"}
     assert wl.is_held("walker.pedestrian.0105") and not wl.is_held("walker.pedestrian.0100")
     assert len(wl.allowed(list(lib.bps.values()))) == 37 + 11
+    wl._hold = None
+    assert wl.is_imported("walker.pedestrian.0101") and wl.is_imported("0110") and not wl.is_imported("0015")
 
 
 def test_choose_avoids_the_neighbours_blueprints():
