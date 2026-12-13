@@ -1,0 +1,64 @@
+CARLA ue58-dev: lane marks of a map generated from OpenDRIVE take their <roadMark color>.
+
+CARLA 1.0's generator (MeshFactory::GenerateLaneMarkForRoad) paints every lane mark white and every centre-lane
+mark yellow, whatever the OpenDRIVE says. netconvert writes each direction of a street as a road of its own with
+its lanes on the right, so the centre lane's mark is the left edge of every carriageway, and generated Dutch maps got
+a solid yellow left edge line (rush77, eindhoven_centre on CARLA 1.0, 2026-12-12); Dutch, German, Spanish and
+Japanese edge and centre lines are white (yellow is for road works), the US paints that line yellow.
+
+coupled-carla now names each roadMark's colour by the map's country (roadmarks.mark_colours, run.load_world). This
+patch makes the generator use it: "white" -> the white material, "yellow" / "orange" -> the yellow one, at the lane
+section's start; "standard" or no colour keeps CARLA's default, so other OpenDRIVE files look as before.
+
+Apply in a CARLA ue58-dev tree (checked against 953987772 in win5090 C:\cc58\carla and ue58-dev 38b72cc52): git apply
+<this file>; then rebuild the editor and, for the
+packaged server, the package (win5090 task cc58-package). Not posted upstream.
+
+diff --git a/LibCarla/source/carla/road/MeshFactory.cpp b/LibCarla/source/carla/road/MeshFactory.cpp
+index cbbb553..f25cb1d 100644
+--- a/LibCarla/source/carla/road/MeshFactory.cpp
++++ b/LibCarla/source/carla/road/MeshFactory.cpp
+@@ -726,6 +726,28 @@ std::map<road::Lane::LaneType , std::vector<std::unique_ptr<Mesh>>> MeshFactory:
+     }
+   }
+ 
++  // coupled-carla: a lane mark takes the colour its OpenDRIVE <roadMark color> names ("white", or "yellow" /
++  // "orange" for the yellow material) at the lane section's start; "standard" or none keeps CARLA's default (the
++  // centre lane yellow, the other lanes white). The default paints every centre lane yellow, and netconvert writes
++  // each direction of a street as a road of its own, so the left edge of every carriageway came out yellow in
++  // countries whose edge and centre lines are white (the Netherlands, Germany, Japan...).
++  static std::string LaneMarkColour(
++      const road::LaneSection& lane_section,
++      const road::Lane& lane,
++      const char* fallback) {
++    const auto* mark = lane.GetInfo<carla::road::element::RoadInfoMarkRecord>(lane_section.GetDistance());
++    if (mark != nullptr) {
++      const std::string& colour = mark->GetColor();
++      if (colour == "yellow" || colour == "orange") {
++        return "yellow";
++      }
++      if (colour == "white") {
++        return "white";
++      }
++    }
++    return fallback;
++  }
++
+   void MeshFactory::GenerateLaneMarkForRoad(
+     const road::Road& road,
+     std::vector<std::unique_ptr<Mesh>>& inout,
+@@ -736,12 +758,12 @@ std::map<road::Lane::LaneType , std::vector<std::unique_ptr<Mesh>>> MeshFactory:
+         if (lane.first != 0) {
+           if(lane.second.GetType() == road::Lane::LaneType::Driving ){
+             GenerateLaneMarksForNotCenterLine(lane_section, lane.second, inout, outinfo);
+-            outinfo.push_back("white");
++            outinfo.push_back(LaneMarkColour(lane_section, lane.second, "white"));
+           }
+         } else {
+           if(lane.second.GetType() == road::Lane::LaneType::None ){
+             GenerateLaneMarksForCenterLine(road, lane_section, lane.second, inout, outinfo);
+-            outinfo.push_back("yellow");
++            outinfo.push_back(LaneMarkColour(lane_section, lane.second, "yellow"));
+           }
+         }
+       }

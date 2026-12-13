@@ -196,3 +196,46 @@ def test_parking_lanes_closed_in_sumo():
         t = {e.get("id"): e for e in ET.parse(data / f).getroot().iter("type")}
         assert t["parking"].get("disallow") == "all" and t["parking"].get("discard") != "true"
         assert "passenger" not in (t["driving"].get("disallow") or "")
+
+
+def _marked(rid, centre_colour="standard"):
+    """A netconvert road: centre lane and one right lane, each with a solid roadMark."""
+    return (f'<road name="" length="50" id="{rid}" junction="-1"><planView><geometry s="0" x="0" y="0" hdg="0" '
+            f'length="50"><line/></geometry></planView><lanes><laneSection s="0"><center><lane id="0" type="none">'
+            f'<roadMark sOffset="0" type="solid" weight="standard" color="{centre_colour}" width="0.13"/></lane>'
+            f'</center><right><lane id="-1" type="driving"><width sOffset="0" a="3.2" b="0" c="0" d="0"/>'
+            f'<roadMark sOffset="0" type="solid" weight="standard" color="standard" width="0.13"/></lane>'
+            f'<lane id="-2" type="driving"><width sOffset="0" a="3.2" b="0" c="0" d="0"/>'
+            f'<roadMark sOffset="0" type="broken"/></lane></right></laneSection></lanes></road>')
+
+
+def _colours(text):
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring(text)
+    return [(lane.get("id"), rm.get("color")) for lane in root.iter("lane") for rm in lane.findall("roadMark")]
+
+
+def test_mark_colours_white_in_the_netherlands_and_japan():
+    # rush77 (CARLA 1.0, eindhoven_centre): the generator painted the centre lane - netconvert's left edge - yellow
+    for iso3 in ("NLD", "DEU", "ESP", "JPN", None):
+        text, n = R.mark_colours(_xodr(_marked("1")), iso3)
+        assert n == 3 and _colours(text) == [("0", "white"), ("-1", "white"), ("-2", "white")]
+
+
+def test_mark_colours_yellow_left_edge_in_the_us():
+    text, n = R.mark_colours(_xodr(_marked("1"), _marked("2")), "USA")
+    assert n == 6 and _colours(text) == [("0", "yellow"), ("-1", "white"), ("-2", "white")] * 2
+
+
+def test_mark_colours_keep_named_colours():
+    text, n = R.mark_colours(_xodr(_marked("1", centre_colour="blue")), "NLD")
+    assert n == 2 and _colours(text)[0] == ("0", "blue")
+    again, n2 = R.mark_colours(text, "NLD")
+    assert n2 == 0 and again == text
+
+
+def test_mark_colour_patch_ships_with_the_repo():
+    from pathlib import Path
+    patch = Path(__file__).resolve().parents[1] / "unreal" / "patches" / "MeshFactory_LaneMarkColour.patch"
+    body = patch.read_text()
+    assert "LaneMarkColour(lane_section, lane.second, \"yellow\")" in body and "\r" not in body
