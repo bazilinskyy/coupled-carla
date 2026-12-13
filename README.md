@@ -773,7 +773,8 @@ Vienna-convention countries show the Dutch faces (the same design). **Grass blad
 lays them on the green ground squares within 8 m of a carriageway, off every lane and pavement (the dry mat where the
 map lies in a dry-summer or arid climate). They load only within the scenery's `near_radius_m` (80 m), so their
 cost stays bounded however much verge a map has; built maps get them before their next trial (scenery feature
-`grass_blades`). Options in `map.scenery`: `street_props`,
+`grass_blades`), each mat moved onto the map's own grass piece under it at its height and left out where that
+ground is paving (`sceneryfeatures.fit_grass`: the offline rebuild's green squares need not be the old file's). Options in `map.scenery`: `street_props`,
 `shark_teeth`, `red_cycle`, `road_wear`, `leaf_litter`, `roof_clutter`, `grass_blades` (all on). A server without the content spawns
 CARLA's props in their place; CARLA 0.9.16 keeps CARLA's props. At night the regional lamps light as themselves:
 `tools/ue_lamp_lights.py` makes a street-light blueprint per lamp (`/Game/CoupledCarla/Street/Lights/BP_CC_<...>`,
