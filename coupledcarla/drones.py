@@ -1279,19 +1279,52 @@ class DroneWorld:
             self._cams_tick = cams
         return any(in_footprint(c, h, p, agl, x, y, far, float(vs["fov_deg"])) for c, h, p, agl in cams[1])
 
-    def path_view_points(self, step_m=60.0, far_m=None):
+    FLOWN_MARGIN_S = 10.0     # path_points / path_view_points: the flight this long past the trial's end still counts
+
+    def flown_path(self, p, until_s=None):
+        """The CARLA (x, y, z) points of bot pilot p's planned path that it reaches by until_s (simulation seconds;
+        None: all of it), the last one cut where it will be then (plus FLOWN_MARGIN_S): it takes off at start_s,
+        climbs at most max_climb m/s and flies at speed. A clip ends long before a 120 s flight does (twin_drones:
+        at 46 s, half way round): the crowd planned over the rest of the flight was walkers nobody films, and
+        the crowd's max_count spread them thin over the streets in the picture."""
+        inp = p.input
+        path = getattr(inp, "path", None) if inp is not None else None
+        if not path:
+            return []
+        pts = [(float(q[0]), -float(q[1]), float(q[2])) for q in path]    # BotPilot: (x, -y, z) -> CARLA
+        if until_s is None:
+            return pts
+        speed = max(0.5, float(getattr(inp, "speed", 6.0) or 6.0))
+        climb = max(0.5, 0.7 * float(getattr(inp, "max_climb", 6.0) or 6.0))
+        left = float(until_s) + self.FLOWN_MARGIN_S - float(getattr(inp, "start_s", 0.0) or 0.0)
+        x0, y0 = pts[0][0], pts[0][1]
+        left -= max(0.0, pts[0][2] - self.road_z(x0, y0)) / climb       # the take-off to the first point
+        if left <= 0:
+            return pts[:1]
+        out = [pts[0]]
+        for a, b in zip(pts, pts[1:]):
+            dh = math.hypot(b[0] - a[0], b[1] - a[1])
+            t = max(dh / speed, abs(b[2] - a[2]) / climb)
+            if t <= left:
+                out.append(b)
+                left -= t
+                continue
+            k = left / t
+            out.append(tuple(a[i] + (b[i] - a[i]) * k for i in range(3)))
+            break
+        return out
+
+    def path_view_points(self, step_m=60.0, far_m=None, until_s=None):
         """(x, y) CARLA points over the ground the host-local bot pilots' cameras will see along their planned
-        flights out to far_m (drones.view.walkers_far_m): the crowd is planned there (run.py), so the walkers of
-        the streets in the picture are there, at the place's density, not only under the flight."""
+        flights (the part flown by until_s: flown_path) out to far_m (drones.view.walkers_far_m): the crowd is
+        planned there (run.py), so the walkers of the streets in the picture are there, at the place's density, not
+        only under the flight."""
         vs = view_settings(self.tc)
         far = float(far_m if far_m is not None else vs["walkers_far_m"])
         spacing = 2.0 * float(((self.tc.get("traffic") or {}).get("walkers") or {}).get("radius_m", 120) or 120)
         out = []
         for p in self.pilots:
-            path = getattr(p.input, "path", None) if p.input is not None else None
-            if not path:
-                continue
-            pts = [(float(q[0]), -float(q[1]), float(q[2])) for q in path]    # BotPilot: (x, -y, z) -> CARLA
+            pts = self.flown_path(p, until_s)
             for (x0, y0, z0), (x1, y1, z1) in zip(pts, pts[1:]):
                 d = math.hypot(x1 - x0, y1 - y0)
                 if d <= 1.0:
@@ -1311,15 +1344,15 @@ class DroneWorld:
             cells.setdefault((int(x // spacing), int(y // spacing)), (x, y))
         return list(cells.values())
 
-    def path_points(self, step_m=60.0, look=True):
-        """(x, y) CARLA points along the host-local bot pilots' planned flights (every step_m) and where their
-        cameras will look from there: the crowd is planned around them (run.py)."""
+    def path_points(self, step_m=60.0, look=True, until_s=None):
+        """(x, y) CARLA points along the host-local bot pilots' planned flights (every step_m; the part flown by
+        until_s: flown_path) and where their cameras will look from there: the crowd is planned around them
+        (run.py)."""
         out = []
         for p in self.pilots:
-            path = getattr(p.input, "path", None) if p.input is not None else None
-            if not path:
-                continue
-            pts = [(float(q[0]), -float(q[1]), float(q[2])) for q in path]    # BotPilot: (x, -y, z) -> CARLA
+            pts = self.flown_path(p, until_s)
+            if len(pts) == 1:
+                out.append(pts[0][:2])
             for (x0, y0, z0), (x1, y1, z1) in zip(pts, pts[1:]):
                 d = math.hypot(x1 - x0, y1 - y0)
                 n = max(1, int(d // step_m))

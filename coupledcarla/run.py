@@ -446,7 +446,7 @@ def start_birds(tc, world, client, mdir, out, log, wx, focus_actors, drone_world
             iso3 = None
         locs = [a.get_location() for a in focus_actors]
         if drone_world is not None:
-            locs += [carla.Location(x, y, 0.0) for x, y in drone_world.path_points(look=False)]
+            locs += [carla.Location(x, y, 0.0) for x, y in drone_world.path_points(look=False, until_s=duration)]
         centre = [(p.x, p.y) for p in locs] or [(0.0, 0.0)]       # homes round each participant and path point
         cmap = world.get_map()
 
@@ -663,7 +663,7 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                     pts += drone_world.view_points(far)
                     if "path" not in parked_path:
                         parked_path["path"] = [carla.Location(x, y, 0.0) for x, y in
-                                               drone_world.path_view_points(far_m=far)]
+                                               drone_world.path_view_points(far_m=far, until_s=duration)]
                     pts += parked_path["path"]
             return pts
         parked_path = {}
@@ -877,8 +877,8 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
         livingcity.apply_crowd_default(tc, livingcity.settings(tc), log)   # a living city has a crowd
         crowd_centres = [p.actor.get_location() for p in parts]
         if drone_world is not None:   # a bot pilot's crowd covers its flight and the ground its camera films
-            fly = drone_world.path_points()
-            seen_ = drone_world.path_view_points() if float(drones_view["walkers_far_m"] or 0) > 0 else []
+            fly = drone_world.path_points(until_s=duration)     # the part of the flights the trial reaches
+            seen_ = drone_world.path_view_points(until_s=duration) if float(drones_view["walkers_far_m"] or 0) > 0 else []
             if fly or seen_:
                 crowd_centres += [carla.Location(x, y, 0.0) for x, y in fly + seen_]
                 log(f"crowd: also along the drone flights and their camera views ({len(fly)} points"
