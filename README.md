@@ -3760,7 +3760,7 @@ traffic:
 one man in one checked shirt with braces (only the trousers' tint differs), `0026`/`0034` wear the same yellow puffer,
 `0025`/`0046` the same blue shirt and patched chinos, `0039`/`0040` one knitted dress, `0021`/`0045` one maroon bomber.
 `walker_looks.csv`'s `outfit` column groups them, and the sampler counts outfits, not blueprints: within a group and
-presentation every outfit weighs the same, a group's members and neighbours at a corner never share an outfit, a view
+presentation every outfit weighs the same, a group's members and neighbours at a corner share an outfit only when their presentation has no other, a view
 of still people shows each outfit once while it has another, and no adult outfit takes more than `outfit_share_max`
 (12 %, about three times the fair share of 1.0's 25 adult outfits) of a trial's crowd. Where the place's mix needs more
 of a group than its outfits give at 12 %, an outfit may take its even share of that group (at most 25 %): an outfit
