@@ -41,9 +41,10 @@ clips:
     experiment: experiments/eindhoven_crowd.yaml
     local: true
     time: "2026-09-20 12:30"
-    # the crossing is event-driven (crossgate.py): the pedestrian waits at the kerb until the AV yields; the window
-    # starts a few seconds before the AV's yielding eHMI and ends on the far side of the street
-    start_s: 6
+    # the crossing is event-driven (crossgate.py): the pedestrian waits at the kerb until the AV yields. CARLA 1.0
+    # take of 2026-12-13: AV I'M STOPPING 9.5 s, pedestrian steps off 11.7 s (reaction 1.8 s), across 18 s, AV
+    # GO AHEAD 17.9 s and away 18.5 s; the window shows the AV coming, the crossing and the AV driving on
+    start_s: 7
     duration_s: 14
     attributes: {bloom_intensity: 0.08}      # the eHMI's light lines bloom otherwise
     camera: {kind: follow, target: pedestrian, offset: [0.22, 0, 0.72], look_ahead_m: 6, look_up_m: 0.7,
