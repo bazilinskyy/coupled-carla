@@ -63,7 +63,7 @@ participants:
     kind: driver
     station: true
     vehicle: vehicle.lincoln.mkz_2020
-    spawn: {lat: 51.44164, lon: 5.48570, heading: 100}         # on Parklaan behind the AV
+    spawn: {lat: 51.4415673, lon: 5.4858191, heading: 110}    # in the AV's lane on Parklaan, 12 m behind it
 
 agents:
   - id: av1                          # the AV the passenger rides in
