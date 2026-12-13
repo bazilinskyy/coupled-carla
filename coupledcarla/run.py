@@ -127,6 +127,11 @@ def load_world(client, xodr, mc, slab=False, keep_lights=False):
         text, _ = roadmarks.crosswalks_for(Path(xodr).parent, text, mc, log=lambda m: print(m, flush=True))
     except Exception as err:  # noqa: BLE001 - the roads without painted crossings, as before
         print(f"[run] crosswalks not added ({type(err).__name__}: {err})", flush=True)
+    try:        # lane marks in the country's colours, not CARLA's yellow centre lane (netconvert: the left edge)
+        from . import roadmarks
+        text, _ = roadmarks.mark_colours_for(Path(xodr).parent, text, mc, log=lambda m: print(m, flush=True))
+    except Exception as err:  # noqa: BLE001 - CARLA's default colours, as before
+        print(f"[run] lane mark colours not set ({type(err).__name__}: {err})", flush=True)
     try:        # raised pavements where the map's OSM / BGT data have them: CARLA's sidewalk lanes (pavements.py)
         from . import pavements
         text, _ = pavements.pavements_for(Path(xodr).parent, text, mc, log=lambda m: print(m, flush=True),

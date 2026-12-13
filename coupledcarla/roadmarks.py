@@ -689,6 +689,74 @@ def add_to_scenery(pl, cat, cmap, carla, geo, mc, mdir, iso3, log=print, baked_c
 
 # --- world load (generated maps) -----------------------------------------------------------------------------------
 
+def _iso3_of(mdir, mc):
+    """The map's country (ISO 3166 alpha-3) from scenery.json's place or the config, None when unknown."""
+    try:
+        from .sceneryfeatures import place_of
+        mdir = Path(mdir)
+        data = json.loads((mdir / "scenery.json").read_text()) if (mdir / "scenery.json").exists() else {}
+        return (place_of(data, mc or {}, mdir) or {}).get("iso3")
+    except Exception:  # noqa: BLE001 - unknown country: the default style
+        return None
+
+
+# The line between opposing traffic and the left edge of a one-way or divided carriageway: yellow in these countries
+# (MUTCD 2009 §3A.05 in the US; Canada's MUTCDC, Mexico's NOM-034, Brazil's CTB, Argentina, Colombia, Norway's
+# N302, Finland, South Korea), white elsewhere (Vienna Convention practice: the Netherlands' RVV/CROW 207, Germany's
+# RMS, Spain's 8.2-IC, the UK's TSRGD, Japan's 標識令; yellow there is for road works, parking bans or no-passing).
+# Approximate.
+YELLOW_CENTRE = {"USA", "CAN", "MEX", "BRA", "ARG", "COL", "NOR", "FIN", "KOR"}
+_ROADMARK = re.compile(r"<roadMark\b[^>]*>")
+_CENTER = re.compile(r"<center>.*?</center>", re.S)
+_COLOR = re.compile(r'\scolor="([^"]*)"')
+
+
+def mark_colours(xodr_text, iso3):
+    """(text, marks named): the OpenDRIVE text with every roadMark whose colour is "standard" or missing named white,
+    and the centre lane's yellow where the country paints that line yellow (YELLOW_CENTRE). netconvert writes each
+    direction of a street as a road of its own with its lanes on the right, so a road's centre-lane mark is the line
+    between opposing traffic or a one-way carriageway's left edge. CARLA 1.0's generator paints every centre-lane mark
+    yellow; with unreal/patches/MeshFactory_LaneMarkColour.patch it paints the colour named here. Colours the text
+    names already stay."""
+    centre = "yellow" if (iso3 or "").upper() in YELLOW_CENTRE else "white"
+    n = 0
+
+    def namer(colour):
+        def sub(m):
+            nonlocal n
+            tag = m.group(0)
+            c = _COLOR.search(tag)
+            if c and c.group(1) not in ("standard", ""):
+                return tag
+            n += 1
+            if c:
+                return tag[:c.start(1)] + colour + tag[c.end(1):]
+            end = len(tag) - (2 if tag.endswith("/>") else 1)
+            return tag[:end].rstrip() + f' color="{colour}"' + tag[end:]
+        return sub
+
+    out, pos = [], 0
+    for m in _CENTER.finditer(xodr_text):
+        out.append(_ROADMARK.sub(namer("white"), xodr_text[pos:m.start()]))
+        out.append(_ROADMARK.sub(namer(centre), m.group(0)))
+        pos = m.end()
+    out.append(_ROADMARK.sub(namer("white"), xodr_text[pos:]))
+    return "".join(out), n
+
+
+def mark_colours_for(mdir, xodr_text, mc=None, log=print):
+    """run.load_world's step for a map generated from OSM: its lane marks in the country's colours (mark_colours).
+    Returns (text, marks named)."""
+    iso3 = _iso3_of(mdir, mc)
+    text, n = mark_colours(xodr_text, iso3)
+    if n:
+        line = "yellow" if (iso3 or "").upper() in YELLOW_CENTRE else "white"
+        log(f"[run] OpenDRIVE for CARLA: {n} lane marks coloured for {iso3 or 'an unknown country'} (edge lines "
+            f"white, the line between opposing traffic and one-way left edges {line}; needs the server's "
+            f"MeshFactory_LaneMarkColour patch)")
+    return text, n
+
+
 def crosswalks_for(mdir, xodr_text, mc=None, log=print):
     """run.load_world's step for a map generated from OSM: the OpenDRIVE text with crosswalk objects at the map's
     painted OSM zebra crossings (crosswalk_objects), so CARLA's generator draws their bars. Nothing for a text that
@@ -700,13 +768,7 @@ def crosswalks_for(mdir, xodr_text, mc=None, log=print):
         return xodr_text, 0
     if 'type="crosswalk"' in xodr_text or not (mdir / "map.osm").exists() or not (mdir / "geo.net.xml").exists():
         return xodr_text, 0
-    iso3 = None
-    try:
-        from .sceneryfeatures import place_of
-        data = json.loads((mdir / "scenery.json").read_text()) if (mdir / "scenery.json").exists() else {}
-        iso3 = (place_of(data, mc, mdir) or {}).get("iso3")
-    except Exception:  # noqa: BLE001 - unknown country: the default style
-        pass
+    iso3 = _iso3_of(mdir, mc)
     try:
         from .signalplan import _xy_of
         xy = _xy_of(mdir / "geo.net.xml")

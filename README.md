@@ -768,7 +768,17 @@ dashes as OSM's `crossing:markings` or the country's default says. Provenance `i
 `road_markings`). Measured (2026-12-12): eindhoven_centre 74 stop lines, 145 arrows (143 from OSM turn:lanes), 20
 crosswalk objects; EhvCentre twin 118 / 174 (156 OSM); TUeCampus 82 / 139; SalamancaPlaza 123 / 98; ShibuyaCrossing
 144 / 113. The meshes (`SM_CC_Any_StopLine30..60`, `SM_CC_Any_Arrow_*`) need the CARLA 1.0 content; CARLA 0.9.16 cannot
-load them. **Raised pavements on maps generated from OSM** (2026-12-12, `coupledcarla/pavements.py`; ehmi77: walkers
+load them. **Lane-mark colours by country** (2026-12-12, rush77's CARLA 1.0 still of eindhoven_centre: a solid
+yellow left edge): CARLA 1.0's generator paints every centre-lane mark yellow and netconvert makes that mark the
+left edge of each carriageway (each direction is a road of its own), so generated maps got US-style yellow left
+edges everywhere. `roadmarks.mark_colours` now names every roadMark's colour in the text CARLA gets: white, and
+the line between opposing traffic and a one-way carriageway's left edge yellow only where the country paints it
+so (`roadmarks.YELLOW_CENTRE`: the US (MUTCD 3A.05), Canada, Mexico, Brazil, Argentina, Colombia, Norway,
+Finland, South Korea; approximate). The Netherlands, Germany, Spain, the UK and Japan stay white (yellow there is
+for road works). The server must carry `unreal/patches/MeshFactory_LaneMarkColour.patch` to use the colour
+("standard" keeps CARLA's default, so other OpenDRIVE files look as before); a server without it still paints
+the left edge yellow. Baked twins take their colours from carla-digitaltwins' country profiles.
+**Raised pavements on maps generated from OSM** (2026-12-12, `coupledcarla/pavements.py`; ehmi77: walkers
 at the kerb looked sunk, the ground beside a generated road lying 0.15-0.5 m under it): each kerb of a road gets a
 CARLA sidewalk lane (drawn 0.1524 m above the road, walkers stand on it in CARLA 1.0) where the map's data say a
 pavement runs: the street's OSM `sidewalk=both|left|right` (2.0 m), a footway OSM maps beside the street (the pavement
@@ -2223,7 +2233,9 @@ What a pack cannot carry is code, so three things need a CARLA build of your own
 (`map.photoreal`, Google's Photorealistic 3D Tiles; without it the twin is shown as baked, and the log says so),
 the CarlaLight patch (`unreal/patches/`; without it lamps keep CARLA's default intensity instead of the
 register's lumens) and the water-terrain patch (`unreal/patches/OpenDriveGenerator_WaterTerrain.patch`; without it
-CARLA 1.0's generated terrain covers rivers and harbours, see [Scenery on CARLA 1.0](#scenery-on-carla-10-and-on-baked-levels)). Without the street pack, CARLA's own lamps stand in for the regional ones and the regional
+CARLA 1.0's generated terrain covers rivers and harbours, see [Scenery on CARLA 1.0](#scenery-on-carla-10-and-on-baked-levels))
+and the lane-mark colour patch (`unreal/patches/MeshFactory_LaneMarkColour.patch`; without it a generated map's
+carriageways get CARLA's yellow left edge line in every country). Without the street pack, CARLA's own lamps stand in for the regional ones and the regional
 furniture is left out (`blueprint.cc_nl_*`, the drones and `/Game/CoupledCarla` meshes do not spawn on the bare
 package).
 
