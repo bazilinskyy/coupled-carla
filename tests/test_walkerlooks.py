@@ -378,7 +378,11 @@ def test_choose_avoids_the_neighbours_blueprints():
     for _ in range(50):
         a = lk.choose("east_asian", rng=rng)
         b = lk.choose("east_asian", rng=rng, avoid={a, lk.mesh_of(a)})
-        assert b != a and lk.mesh_of(b) != lk.mesh_of(a)
+        assert b != a and lk.outfit_of(b) != lk.outfit_of(a)
+        # another face too where the presentation has one (CARLA 1.0 has one East Asian woman: the presentation
+        # is kept, in her other outfit, rather than a man drawn for her; 2026-12-13)
+        if lk.by_id[a]["presentation"] == "male":
+            assert lk.mesh_of(b) != lk.mesh_of(a) or lk.by_id[b]["presentation"] == "female"
 
 
 def test_avoiding_neighbours_does_not_hand_the_crowd_to_also_walkers():

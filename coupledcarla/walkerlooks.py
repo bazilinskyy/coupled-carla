@@ -634,15 +634,24 @@ class Looks:
         def clear(e):
             return e["id"] not in avoid and e.get("mesh") not in avoid and outfit(e) not in avoid_o
 
-        def fresh(cands, key=lambda c: c):
+        def fresh(cands):
+            """cands without the neighbours' walkers and outfits, per presentation: each presentation keeps its
+            share even when the neighbours wear all its outfits (Shibuya's East Asian women have 2 outfits: leaving
+            them out turned the twin's crowd 64 % male, 2026-12-13); it then repeats an outfit, not a blueprint."""
             if not avoid:
                 return cands
-            got = [c for c in cands if clear(key(c))]
-            got = got or [c for c in cands if key(c)["id"] not in avoid] or cands
-            # walkers tagged with the group first: with the neighbours' walkers left out, one that only "also" passes
-            # for the group (0101's hi-vis vest at the Shibuya scramble, 2026-11-29) must not take over the crowd
-            prim = [c for c in got if key(c)["group"] == group]
-            return prim or got
+            out = []
+            for p in dict.fromkeys(e["presentation"] for e, _ in cands):
+                cp = [c for c in cands if c[0]["presentation"] == p]
+                got = [c for c in cp if clear(c[0])] or \
+                    [c for c in cp if c[0]["id"] not in avoid and outfit(c[0]) not in avoid_o] or \
+                    [c for c in cp if c[0]["id"] not in avoid] or cp
+                # walkers tagged with the group first: with the neighbours' walkers left out, one that only "also"
+                # passes for the group (0101's hi-vis vest at the Shibuya scramble, 2026-11-29) must not take over
+                got = [c for c in got if c[0]["group"] == group] or got
+                tot, kept = sum(w for _, w in cp), sum(w for _, w in got)
+                out += [(e, w * tot / kept) for e, w in got] if kept > 0 else got
+            return out
 
         def done(e, grp):
             if balance and not child and not wheelchair:
@@ -652,16 +661,16 @@ class Looks:
             self.took(e["id"])
             return e["id"]
         if self.street.get("mix") is None:            # uniform
-            pool = fresh([e for e in self.entries if e["child"] == child and (not wheelchair or e["wheelchair"])])
-            return done([(e, 1.0) for e in pool], group) if pool else None
-        c = fresh(self.candidates(group, child, wheelchair), key=lambda c: c[0])
+            pool = fresh([(e, 1.0) for e in self.entries if e["child"] == child and (not wheelchair or e["wheelchair"])])
+            return done(pool, group) if pool else None
+        c = fresh(self.candidates(group, child, wheelchair))
         if c:
             return done(c, group)
         if child or wheelchair:
             return None
         self.gaps["group"][group] = self.gaps["group"].get(group, 0) + 1
         c = self.candidates("mixed_unclear") or [(e, e["weight"]) for e in self.entries if not e["child"]]
-        c = fresh(c, key=lambda c: c[0])
+        c = fresh(c)
         return done(c, "mixed_unclear") if c else None
 
     def mesh_of(self, bp_id):
