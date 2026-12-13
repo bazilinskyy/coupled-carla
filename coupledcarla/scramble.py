@@ -2650,8 +2650,9 @@ def _latlon(geo, x, y):
     return lat, lon
 
 
-def carriageway(mdir):
-    """A walkerspace.RoadWall of CARLA's own carriageway lanes (map.xodr: odroutline.CARRIAGEWAY), or None without a
+def carriageway(mdir, types=None):
+    """A walkerspace.RoadWall of CARLA's own carriageway lanes (map.xodr: odroutline.CARRIAGEWAY, or these lane
+    types), or None without a
     readable map.xodr: road(x, y, margin) whether OpenDRIVE x, y (CARLA x, -y) lies on, or within margin m of, one of
     them; road.wall() keeps the walkers off a crossing off them. SUMO's lanes leave
     out parts of CARLA's roads (junction areas, crosswalk ends, a road netconvert cut back): two of Shibuya's
@@ -2665,7 +2666,7 @@ def carriageway(mdir):
         from shapely.geometry import Polygon
         from . import odroutline
         from .walkerspace import RoadWall
-        polys, _ = odroutline.outlines(str(xodr), odroutline.CARRIAGEWAY)
+        polys, _ = odroutline.outlines(str(xodr), odroutline.CARRIAGEWAY if types is None else types)
         shapes = [shapely.make_valid(Polygon([q[:2] for q in p])) for p in polys if len(p) >= 3]
         return RoadWall(shapes, flip=True) if shapes else None
     except Exception:  # noqa: BLE001 - no OpenDRIVE test: SUMO's and the OSM net's lanes only

@@ -646,6 +646,79 @@ def walls_of(mdir, to_carla=None, margin=0.4):
     return near
 
 
+# lane types of map.xodr the kerb crowd keeps off unless it crosses (VEHICLE_LANES) and never walks across without a
+# crossing (DRIVE_LANES). Not "restricted": netconvert writes it for lanes no car may use that are neither footway nor
+# cycleway only, mostly shared foot and cycle paths (Eindhoven: 825 of them, 2 m wide at 20 km/h)
+DRIVE_LANES = frozenset({"driving", "bidirectional", "bus", "taxi", "hov", "entry", "exit", "onRamp", "offRamp",
+                         "connectingRamp", "slipLane", "tram", "rail", "roadWorks"})
+VEHICLE_LANES = DRIVE_LANES | {"parking", "biking", "shoulder", "stop"}
+KERB_ON_M = 0.3       # a kerb point within this of a vehicle lane is on it (kerbs_off_lanes) ...
+KERB_ISLAND_M = 3.0   # ... and one with a vehicle lane within this beyond it, away from its nearest one, on an island
+KERB_OFF_M = 0.6      # a moved kerb point lies this far off every vehicle lane
+KERB_REACH_M = 8.0    # ... within this of where it was, across no driving lane
+
+
+def kerbs_off_lanes(segments, lanes, drive=None, walls=None, log=_log):
+    """Moves the crowd's kerb points (segments, net x, y) that lie on one of CARLA's vehicle lanes (lanes: a
+    walkerspace.RoadWall of map.xodr's VEHICLE_LANES, CARLA x, y = net x, -y), or on a strip between two of them (a
+    pavement island between a cycle track and the road), to the nearest point KERB_OFF_M off every vehicle lane and
+    off such strips, within KERB_REACH_M and across no driving lane (drive: a RoadWall of DRIVE_LANES), outside the
+    buildings (walls: (x, y) -> bool, net x, y). audit77 2026-12-13: kerb-crowd walkers walked along bike lanes for
+    41 s in twin_drones and a parking lane in tue_campus_ehmi; at Eindhoven's (1119.5, -1156) the kerb lay on the
+    pavement strip CARLA lays between the cycle track and the road, and six walkers were held there (the wall on
+    both sides). Returns the set of (segment, side, i) that could not be moved (in a junction's middle): route_of
+    leaves them out of walks."""
+    import numpy as np
+    keys = [(si, side, i) for si, sg in enumerate(segments) for side in (0, 1) for i in range(len(sg.sides[side]))]
+    if not keys or lanes is None:
+        return set()
+    P = np.array([segments[si].sides[side][i] for si, side, i in keys], float) * np.array([1.0, -1.0])
+
+    def bad(Q):
+        d = lanes.distance(Q)
+        on = d[:, 0] < KERB_ON_M
+        isl = np.zeros(len(Q), bool)
+        for step in np.arange(0.5, KERB_ISLAND_M + 1e-6, 0.5):
+            idx = np.nonzero(~on & ~isl)[0]
+            if not len(idx):
+                break
+            far = Q[idx] + d[idx, 1:3] * step
+            isl[idx] |= lanes.distance(far)[:, 0] < 1e-9
+        return on | isl, d
+
+    b, _d = bad(P)
+    ang = np.radians(np.arange(0.0, 360.0, 22.5))
+    rad = np.arange(0.5, KERB_REACH_M + 1e-6, 0.5)
+    ring = np.array([(r * math.cos(a), r * math.sin(a)) for r in rad for a in ang])
+    moved, stuck = 0, set()
+    for j in np.nonzero(b)[0]:
+        p = P[j]
+        Q = p + ring
+        dq = lanes.distance(Q)[:, 0]
+        ok = dq >= KERB_OFF_M
+        if ok.any():
+            ok[ok] = ~bad(Q[ok])[0]
+        for m in np.nonzero(ok)[0]:
+            if walls is not None and walls(Q[m, 0], -Q[m, 1]):
+                ok[m] = False
+            elif drive is not None and drive.crosses(p, Q[m]):
+                ok[m] = False
+            else:
+                break          # the ring goes out by radius: the first good point is the nearest
+        good = np.nonzero(ok)[0]
+        si, side, i = keys[j]
+        if len(good):
+            q = Q[good[0]]
+            segments[si].sides[side][i] = (float(q[0]), float(-q[1]))
+            moved += 1
+        else:
+            stuck.add(keys[j])
+    if moved or stuck:
+        log(f"crowd: {moved} kerb points moved off vehicle lanes and lane islands, {len(stuck)} left out of the "
+            f"walks (no pavement within {KERB_REACH_M:.0f} m)")
+    return stuck
+
+
 def osm_crossings(osm_path):
     """[(lat, lon, signals)] of the OSM highway=crossing nodes in map.osm."""
     out = []
@@ -1531,12 +1604,14 @@ class CrowdSim:
     PARTICIPANT_RADIUS = 0.9   # a participant on foot (and its eye camera) as an obstacle: ~1.5 m centre to centre
     PARTICIPANT_CLEAR_M = 2.5  # nobody of the crowd appears closer than this to a participant on foot
 
-    def __init__(self, world, geo, segments, walkers, params, seed=1, log=_log, keep_clear=()):
+    def __init__(self, world, geo, segments, walkers, params, seed=1, log=_log, keep_clear=(), kerb_off=()):
         # participants on foot (run.py: pedestrians, scripted walkers): obstacles every walker keeps its distance from
         # (2026-12-12, eindhoven_pedestrian_ehmi: a crowd walker walked into the participant's eye camera and its
         # clothes filled the picture); keep_clear: their places at the start (no walker spawns there)
         self.participants = []
         self.keep_clear = [tuple(p) for p in keep_clear]
+        self.kerb_off = set(kerb_off)   # kerb points on a vehicle lane with no pavement near (kerbs_off_lanes): no walk
+        self.drive = None               # walkerspace.RoadWall of map.xodr's DRIVE_LANES: walks across it cross (make)
         self.send = None   # (actor, WalkerControl) -> None; the runner sends them with the tick's batch
         self.velocities = None   # {actor id: (vx, vy)}: SUMO vehicles' speeds (CARLA reads 0 m/s for them)
         self.signals = None      # pedsignals.PedSignals: at a signal, cross only when the cars crossing it have red
@@ -1626,8 +1701,8 @@ class CrowdSim:
         for leg in w["legs"]:
             if leg[0] == "walk":
                 step = 1 if leg[4] > leg[3] else -1
-                route.append(("walk", [self.xy(leg[1], leg[2], j) for j in range(leg[3] + step, leg[4] + step, step)],
-                              0.0, False))
+                js = [j for j in range(leg[3] + step, leg[4] + step, step) if (leg[1], leg[2], j) not in self.kerb_off]
+                route.append(("walk", [self.xy(leg[1], leg[2], j) for j in js], 0.0, False))
             elif leg[0] == "cross":
                 s = self.segments[leg[1]]
                 route.append(("cross", [self.xy(leg[1], leg[2], leg[3]), self.xy(leg[1], 1 - leg[2], leg[3])],
@@ -1848,7 +1923,7 @@ class CrowdSim:
             if self.on_walk is not None:
                 self.on_walk(k, actor, st)
 
-    def _check_stuck(self, k, actor, st, t, loc, after_s=20.0):
+    def _check_stuck(self, k, actor, st, t, loc, after_s=12.0):
         """A walker told to walk that has not moved 0.5 m in after_s: one crowd_stuck event (a wall, a prop, a car)."""
         mx, my, mt = st.get("moved") or (loc.x, loc.y, t)
         if (loc.x - mx) ** 2 + (loc.y - my) ** 2 > 0.25:
@@ -1893,6 +1968,7 @@ class CrowdSim:
             dx, dy = tx - loc.x, ty - loc.y
             d = math.hypot(dx, dy)
         st["crossing"] = lead["crossing"]
+        st["target"], st["tgt_road"] = lead.get("target"), lead.get("tgt_road")
         if lead["cmd"] <= 0.0 and d < 1.5:
             self._stand(k, actor, st, lead["standing"] or "group", send,
                         face=lead.get("face") if lead["standing"] == "stop" else None)
@@ -1928,7 +2004,7 @@ class CrowdSim:
 
     STALL_S = 3.0          # no closer to its next kerb point for this long: that point is passed (walkerspace)
     STALL_NEAR_M = 4.0
-    BLOCKED_S = 1.2        # told to walk but not moving for this long: something it cannot see is in the way
+    BLOCKED_S = 1.0        # told to walk but not moving for this long: something it cannot see is in the way
     KERB_WALL_M = 0.6      # walkers off a crossing keep their centre this far off CARLA's carriageway (RoadWall: a
     #                        walker on a corner's edge, 0.23 m from a passing car, 2026-12-13 twin_salamanca)
     HELD_R = 1.0           # walkers held (_feel) within this of one spot ...
@@ -1937,8 +2013,41 @@ class CrowdSim:
     #                        then on, and route points within HELD_SKIP_M of it are given up
     HELD_BODY = 0.3
     HELD_SKIP_M = 1.2
-    DETOUR_S = 1.2         # ... it then tries another way for this long
+    DETOUR_S = 1.0         # ... it then tries another way for this long
     DETOUR_DEG = (70.0, -70.0, 110.0, -110.0, 160.0)
+    DETOUR_TRIES = 3       # ... this many of them; then it turns back (_turn_back), once, else it stands and goes
+    #                        once unseen (audit77 2026-12-13: walkers held 20 s in clumps at the same corners)
+    TURN_BACK_M = 30.0     # the walk back: the route points it passed, this far at most, then it goes once unseen
+
+    def _across(self, k, actor, st, t, loc, tx, ty, d, vehicles, send):
+        """Whether walker k walks on to its walk's next point (tx, ty), d m away: when the straight walk there crosses
+        one of CARLA's driving lanes (a junction's mouth, a side street between two kerbs) it waits at the kerb for a
+        gap (and its light) as at a crossing, then crosses (crossing: no road wall, vehicles yield); one already on a
+        driving lane walks on at once. audit77 2026-12-13: kerb walks led walkers through junctions and along the
+        road, and the wall then held them at its edge."""
+        key = (st["leg"], st["pt"])
+        if st.get("across_key") != key:
+            st["across_key"], st["wait_from"] = key, None
+            try:
+                st["across"] = self.drive.crosses((loc.x, loc.y), (tx, ty))
+                if st["across"] and self.drive.on(loc.x, loc.y):
+                    st["across"], st["crossing"] = False, True
+            except Exception:  # noqa: BLE001 - a refinement: walked as before
+                st["across"] = False
+        if not st.get("across"):
+            return True
+        if st["wait_from"] is None:
+            st["wait_from"] = t
+        t_c = critical_gap(d, st["speed"], t - st["wait_from"])
+        light = self.signals.may_cross((loc.x, loc.y), (tx, ty), need_s=d / max(0.5, st["speed"]) + 2.0) \
+            if self.signals is not None else None
+        if light is False or not gap_ok((loc.x, loc.y), (tx, ty), vehicles, t_c, False):
+            self._stand(k, actor, st, "kerb", send)
+            return False
+        self.events.append(("crowd_crosses", f"{actor.id} across {d:.1f} m on its walk after "
+                                             f"{t - st['wait_from']:.1f} s{' on its light' if light else ''}"))
+        st["crossing"], st["across"], st["wait_from"] = True, False, None
+        return True
 
     def _feel(self, st, ex, ey, sp, t):
         """The direction walker st walks in place of (ex, ey): its own, unless it is blocked (told to walk, CARLA
@@ -1954,6 +2063,8 @@ class CrowdSim:
             if t < det[0]:
                 return _turn(ex, ey, det[1])
             st["detour"], st["detour_end"] = None, t
+            if st.get("detour_ok") is None:      # that way it did not move either: the next way at once
+                st["slow_t"] = t - self.BLOCKED_S
         if sp < 0.3 or st["cmd"] < 0.4 or math.hypot(*st["vel"]) > 0.25:
             st["slow_t"] = None
             if math.hypot(*st["vel"]) > 0.4 and t - (st.get("detour_end") or -1e9) > 4.0:
@@ -1972,7 +2083,7 @@ class CrowdSim:
             ang = ok
         else:
             i = st.get("detour_i", 0)
-            if i >= len(self.DETOUR_DEG):       # every way tried: it stands (no pushing on), leaves once unseen
+            if i >= min(self.DETOUR_TRIES, len(self.DETOUR_DEG)):   # no way on: it turns back or stands (_steer)
                 st["hopeless"] = True
                 return ex, ey
             ang = self.DETOUR_DEG[i] * (-1.0 if self.keep_left else 1.0)
@@ -1982,6 +2093,39 @@ class CrowdSim:
         self.detours += 1
         self._held_spot(st, ex, ey)
         return _turn(ex, ey, ang)
+
+    def _turn_back(self, k, actor, st):
+        """Walker k found no way on (_feel): it turns back, once, along the route points it passed (TURN_BACK_M at
+        most; 3 m back the way it came when it passed none), then goes once nobody sees it. True when it turned. A
+        group member stays with its leader."""
+        if st.get("turned") or st["follow"] is not None:
+            return False
+        back, x, y, walked = [], st["pos"][0], st["pos"][1], 0.0
+        for li in range(min(st["leg"], len(st["route"]) - 1), -1, -1):
+            kind, pts, _w, _m = st["route"][li]
+            if kind == "cross":                  # not back across a road
+                break
+            if kind not in ("walk", "stop"):
+                continue
+            n = st["pt"] if li == st["leg"] else len(pts)
+            for px, py in reversed(pts[:n]):
+                walked += math.hypot(px - x, py - y)
+                if walked > self.TURN_BACK_M:
+                    break
+                back.append((px, py))
+                x, y = px, py
+            if walked > self.TURN_BACK_M:
+                break
+        if not back:
+            hx, hy = st["heading"]
+            back = [(st["pos"][0] - 3.0 * hx, st["pos"][1] - 3.0 * hy)]
+        st["route"] = [("walk", back, 0.0, False), ("vanish", [], None, "turned")]
+        st["leg"], st["pt"], st["crossing"], st["best"] = 0, 0, False, None
+        st["turned"], st["hopeless"], st["detour"], st["detour_i"], st["detour_n"] = True, False, None, 0, 0
+        st["slow_t"], st["detour_ok"] = None, None
+        self.events.append(("crowd_turns", f"{actor.id} {st['tag']} found no way on at {st['pos'][0]:.1f}, "
+                                           f"{st['pos'][1]:.1f}: turns back"))
+        return True
 
     def _held_spot(self, st, ex, ey):
         """Remembers where walker st was held (just ahead of it, where whatever holds it stands); a spot HELD_N walkers
@@ -2072,6 +2216,8 @@ class CrowdSim:
         wants, self._wants = self._wants, []
         wants = [(k, a, *self._feel(self.state[k], ex, ey, sp, t), sp) for k, a, ex, ey, sp in wants]
         for k, a, *_ in wants:
+            if self.state[k].get("hopeless") and self.state[k]["alive"] and self._turn_back(k, a, self.state[k]):
+                continue
             if self.state[k].get("hopeless") and self.state[k]["alive"] and self.state[k].get("leaving") is None:
                 self.events.append(("crowd_blocked", f"{a.id} {self.state[k]['tag']} found no way on at "
                                                      f"{self.state[k]['pos'][0]:.1f}, {self.state[k]['pos'][1]:.1f}: "
@@ -2090,8 +2236,8 @@ class CrowdSim:
             if self.road is not None:     # off the carriageway unless crossing (walkerspace.RoadWall)
                 try:
                     out = self.road.wall(out, [self.state[k]["pos"] for k, *_ in wants],
-                                         [bool(self.state[k]["crossing"]) for k, *_ in wants],
-                                         margin=self.KERB_WALL_M, others=[o[:2] for o in others])
+                                         [self._wall_free(self.state[k]) for k, *_ in wants],
+                                         margin=self.KERB_WALL_M, others=[o[:2] for o in others], off=True)
                 except Exception:  # noqa: BLE001 - a refinement: never stop the crowd for it
                     pass
             for (k, actor, ex, ey, sp), ((dx, dy), speed) in zip(wants, out):
@@ -2116,6 +2262,16 @@ class CrowdSim:
             if cc is not None:
                 for aid, sp in (getattr(cc, "last_cmds", None) or {}).items():
                     w.write(f"{t:.2f};{aid};{sp:.2f};crossing\n")
+
+    @staticmethod
+    def _wall_free(st):
+        """Whether walker st may walk onto the vehicle lanes: crossing, or in its last 4 m to a point on or by one of
+        them (a car's door, a stop at the road's edge)."""
+        if st["crossing"]:
+            return True
+        tg = st.get("target")
+        return bool(st.get("tgt_road")) and tg is not None and math.hypot(tg[0] - st["pos"][0],
+                                                                          tg[1] - st["pos"][1]) < 4.0
 
     def _dead(self, k, actor, st):
         """Walker k was killed by a vehicle: it goes once nobody sees it go. Logged once, not on every tick it waits
@@ -2220,9 +2376,22 @@ class CrowdSim:
                         kind not in ("cross", "stop") and self.held_spots and self._near_spot(tx, ty)):
                     st["pt"] += 1
                     st["best"] = None
+                    if kind == "walk":            # a walk across a road (_across) is over at its point
+                        st["crossing"] = False
                     if st["pt"] >= len(pts) and kind != "stop":
                         st["leg"], st["pt"], st["crossing"] = st["leg"] + 1, 0, False
                     continue
+                if kind == "walk" and not st["crossing"] and self.drive is not None:
+                    if vehicles is None:
+                        vehicles = self._vehicles()
+                    if not self._across(k, actor, st, t, loc, tx, ty, d, vehicles, send):
+                        continue
+                if self.road is not None and st.get("target") != (tx, ty):
+                    st["target"] = (tx, ty)          # going onto a lane on purpose (a car's door): no wall (_steer)
+                    try:
+                        st["tgt_road"] = self.road.on(tx, ty, 1.0)
+                    except Exception:  # noqa: BLE001
+                        st["tgt_road"] = False
                 hit = blocker(loc.x + 0.7 * dx / d, loc.y + 0.7 * dy / d, self.poses, margin=CAR_KEEP_M)
                 if hit is not None and not blocked(loc.x, loc.y, self.poses, margin=0.0):
                     way = self._round(st, hit, loc, tx, ty, t)
@@ -2393,14 +2562,20 @@ def make_crowd(world, geo, tc, mdir, centres, night, duration_s, log=_log, parts
             clear.append((loc.x, loc.y))
         except (RuntimeError, AttributeError):
             pass
-    sim = CrowdSim(world, geo, segs, walkers, params, int(wc.get("seed", 1)), log, keep_clear=clear)
-    sim.participants = list(on_foot or ())
-    sim.keep_left = bool((tc.get("map") or {}).get("lefthand"))
-    try:          # walkers off a crossing never step onto CARLA's carriageway (walkerspace.RoadWall)
-        from .scramble import carriageway
-        sim.road = carriageway(mdir)
+    road = drive = None
+    kerb_off = set()
+    try:          # walkers off a crossing never step onto CARLA's vehicle lanes (walkerspace.RoadWall), and their
+        from .scramble import carriageway      # kerbs lie off them (kerbs_off_lanes)
+        road, drive = carriageway(mdir, VEHICLE_LANES), carriageway(mdir, DRIVE_LANES)
+        if road is not None:
+            kerb_off = kerbs_off_lanes(segs, road, drive, walls_of(mdir, margin=0.0), log)
     except Exception as err:  # noqa: BLE001 - a refinement: the crowd without it rather than none
         log(f"crowd: no road wall ({type(err).__name__}: {err})")
+    sim = CrowdSim(world, geo, segs, walkers, params, int(wc.get("seed", 1)), log, keep_clear=clear,
+                   kerb_off=kerb_off)
+    sim.participants = list(on_foot or ())
+    sim.keep_left = bool((tc.get("map") or {}).get("lefthand"))
+    sim.road, sim.drive = road, drive
     walkerlooks.report(sim.actors, log)
     sim.stats = stats
     sim.extend = extend

@@ -178,11 +178,12 @@ def test_a_blocked_walker_feels_its_way_round(monkeypatch):
     import types
     sim = types.SimpleNamespace(BLOCKED_S=cp.CrowdSim.BLOCKED_S, DETOUR_S=cp.CrowdSim.DETOUR_S,
                                 DETOUR_DEG=cp.CrowdSim.DETOUR_DEG, keep_left=False, detours=0,
+                                DETOUR_TRIES=cp.CrowdSim.DETOUR_TRIES,
                                 _held_spot=lambda st, ex, ey: None)
     feel = lambda st, t: cp.CrowdSim._feel(sim, st, 1.0, 0.0, 1.3, t)      # noqa: E731
     st = {"vel": (0.0, 0.0), "cmd": 1.3}
-    assert feel(st, 0.0) == (1.0, 0.0) and feel(st, 1.0) == (1.0, 0.0)      # not yet
-    d = feel(st, 1.3)                                                        # blocked: 70 deg off its way
+    assert feel(st, 0.0) == (1.0, 0.0) and feel(st, 0.9) == (1.0, 0.0)      # not yet
+    d = feel(st, 1.1)                                                        # blocked: 70 deg off its way
     assert abs(math.degrees(math.atan2(d[1], d[0])) - 70.0) < 1e-6 and sim.detours == 1
     st["vel"] = (0.3, 0.8)                                                   # that way it moves
     feel(st, 2.0)
@@ -212,13 +213,14 @@ def test_a_walker_with_no_way_on_stands_instead_of_pushing():
     import types
     sim = types.SimpleNamespace(BLOCKED_S=cp.CrowdSim.BLOCKED_S, DETOUR_S=cp.CrowdSim.DETOUR_S,
                                 DETOUR_DEG=cp.CrowdSim.DETOUR_DEG, keep_left=False, detours=0,
+                                DETOUR_TRIES=cp.CrowdSim.DETOUR_TRIES,
                                 _held_spot=lambda st, ex, ey: None)
     st = {"vel": (0.0, 0.0), "cmd": 1.3}
     t = 0.0
     while t < 60.0 and not st.get("hopeless"):
         cp.CrowdSim._feel(sim, st, 1.0, 0.0, 1.3, t)
         t += 0.1
-    assert st.get("hopeless") and sim.detours == len(cp.CrowdSim.DETOUR_DEG) and t < 15.0
+    assert st.get("hopeless") and sim.detours == cp.CrowdSim.DETOUR_TRIES and t < 5.0
 
 
 def test_walkers_off_a_crossing_never_step_onto_the_carriageway():
@@ -327,3 +329,46 @@ def test_a_spot_where_walkers_were_held_is_kept_off_by_everyone():
     (x, y), = sim._known_spots()
     assert abs(x - 10.4) < 1e-6 and cp.CrowdSim._near_spot(sim, 10.4, 5.5) and sim.events[0][0] == "crowd_held_spot"
     assert not cp.CrowdSim._near_spot(sim, 14.0, 5.0)
+
+
+def _lanes(boxes):
+    pytest.importorskip("shapely")
+    from shapely.geometry import box
+    return ws.RoadWall([box(*b) for b in boxes], flip=False)
+
+
+def test_kerb_points_off_bike_lanes_and_lane_islands():
+    # audit77 2026-12-13: kerb-crowd walkers walked along bike lanes (twin_drones, 41 s) and stood held on the pavement
+    # strip between a cycle track and the road (eindhoven_rush_hour). Net y = -CARLA y: lanes here in CARLA x, y.
+    # The road y 0..7, a strip y 7..8.5 (no lane), a cycle track y 8.5..11, the pavement beyond it
+    lanes = _lanes([(-50, 0, 50, 7), (-50, 8.5, 50, 11)])
+    drive = _lanes([(-50, 0, 50, 7)])
+    seg = cp.Segment(0, [(0.0, -7.7), (2.5, -9.5), (5.0, -14.0)], [(0.0, -3.5), (2.5, -3.5), (5.0, -3.5)])
+    stuck = cp.kerbs_off_lanes([seg], lanes, drive, None, log=lambda *a: None)
+    (x0, y0), (x1, y1), (x2, y2) = seg.sides[0]
+    assert -y0 >= 11.0 + cp.KERB_OFF_M - 1e-6 and -y0 < 11.0 + cp.KERB_OFF_M + 0.6   # off the strip, past the track
+    assert -y1 >= 11.0 + cp.KERB_OFF_M - 1e-6                                          # off the cycle track
+    assert (x2, y2) == (5.0, -14.0)                                                     # on the pavement: as it was
+    assert stuck == {(0, 1, 0), (0, 1, 1), (0, 1, 2)}       # in the road's middle: no way off it across no driving lane
+
+
+def test_walkers_on_a_vehicle_lane_walk_off_it_and_walks_across_a_road_are_seen():
+    lanes = _lanes([(-50, 0, 50, 7)])
+    (d, sp), = lanes.wall([((1.0, 0.0), 1.2)], [(0.0, 6.5)], off=True)
+    assert d[1] > 0.99 and sp == 1.2                         # 0.5 m in: straight out to the near edge
+    assert lanes.wall([((1.0, 0.0), 1.2)], [(0.0, 6.5)]) == [((1.0, 0.0), 1.2)]   # without off: as before
+    assert lanes.crosses((0.0, -2.0), (0.0, 9.0)) and not lanes.crosses((0.0, 8.0), (10.0, 9.0))
+
+
+def test_a_walker_with_no_way_on_turns_back_once():
+    import types
+    sim = types.SimpleNamespace(TURN_BACK_M=cp.CrowdSim.TURN_BACK_M, events=[])
+    st = {"pos": (10.0, 0.0), "heading": (1.0, 0.0), "follow": None, "leg": 1, "pt": 2, "tag": "crowd",
+          "route": [("cross", [(-10.0, -8.0), (-10.0, 0.0)], 8.0, True),
+                    ("walk", [(-5.0, 0.0), (0.0, 0.0), (5.0, 0.0), (15.0, 0.0)], 0.0, False)],
+          "crossing": False, "hopeless": True}
+    actor = types.SimpleNamespace(id=7)
+    assert cp.CrowdSim._turn_back(sim, 0, actor, st)
+    assert st["route"][0][1] == [(0.0, 0.0), (-5.0, 0.0)] and st["route"][1][0] == "vanish"   # not back across
+    assert not st["hopeless"] and sim.events[0][0] == "crowd_turns"
+    assert not cp.CrowdSim._turn_back(sim, 0, actor, st)     # once only: then it stands and goes once unseen
