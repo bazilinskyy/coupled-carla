@@ -2007,16 +2007,21 @@ direction at once, both diagonals included.
   A walker standing still (under 0.2 m/s for 1 s) off the carriageway, on the pavement or kerb (CARLA's map.xodr
   carriageway, else its driving lanes), holds no car: drivers turn past people waiting at the kerb edge; walkers on
   the carriageway or moving towards it still do (`yielding.STILL_S`). Waiting spots keep 1.2 m off every lane.
+  Pavement paths at a corner (to leave, to a waiting spot, between a corner's two kerb ends, which can lie 20 m apart
+  along its kerb) keep 1 m off SUMO's lanes and CARLA's map.xodr carriageway (0.4 m where a building stands closer):
+  walkers who have crossed walk on the pavement, not along the road's edge (`scramble.CrossingModel._paved`).
+  A walker touching a standing or oncoming body right in front (within 0.1 m beyond the bodies,
+  `walkerspace.TOUCH_M`, under the follow rule's 0.15 m) stops pushing on; one going its way ahead is followed.
   Measured kinematically (a four-way junction with 16 m roads, 360 walkers, two walk phases, seeds 2 and 7; walker
   centres sampled every 0.24 s; before = main of 2026-12-12, peds77 = its shared avoidance):
 
   | | main | peds77 | now |
   |---|---|---|---|
-  | crossing speed (leg / time), median m/s | 0.61-0.63 | 0.73-0.76 | 0.82-0.88 |
-  | progress along the leg, mean m/s | 0.54-0.56 | 0.66-0.69 | 0.77-0.82 |
-  | walkers on the road when the cars get green | 93-109 | 28-34 | 2-10 |
-  | pairs of walkers closer than 0.3 m (centres) | 21-25 | 60-62 | 22-73 |
-  | share of pairs within 1.5 m closer than 0.5 m | 0.0040-0.0045 | 0.0104-0.0105 | 0.0084-0.0093 |
+  | crossing speed (leg / time), median m/s | 0.61-0.63 | 0.73-0.76 | 0.85-0.86 |
+  | progress along the leg, mean m/s | 0.54-0.56 | 0.66-0.69 | 0.74-0.76 |
+  | walkers on the road when the cars get green | 93-109 | 28-34 | 3-17 |
+  | pairs of walkers closer than 0.3 m (centres) | 21-25 | 60-62 | 65-69 (six seeds: 42-180, median 66) |
+  | share of pairs within 1.5 m closer than 0.5 m | 0.0040-0.0045 | 0.0104-0.0105 | 0.0095-0.0117 |
 
   Still slower than Weidmann's relation at the same density (about 1.1 m/s at 0.5 per m2): the avoidance's
   sideways moves cost a fifth of the pace.

@@ -99,6 +99,8 @@ KEEP_SIDE_M = 4.0
 FOLLOW_M = 0.6              # a walker this close behind another (beyond their bodies) in its lane walks at its pace
 FOLLOW_GAP_M = 0.15         # ... it closes up to this far beyond the bodies (never nearer) ...
 FOLLOW_HEADWAY_S = 0.5      # ... at its pace + the gap left over this (scramble77, 2026-12-12)
+TOUCH_M = 0.1               # a standing or oncoming body this close beyond the bodies right in front: touching (no
+                            # pushing on into it); under FOLLOW_GAP_M, where the follow rule leaves a follower
 LOOK_M = 7.0                # neighbours farther than this are left out of a walker's step
 TURN_DEG_S = 120.0          # the walking direction turns at most this fast (Hicheur et al. 2005: ~90-120 deg/s)
 ACCEL, DECEL = 1.2, 2.0     # m/s2: speeding up, slowing down (a stop for a car or another walker is quicker)
@@ -199,7 +201,9 @@ def avoid(reqs, others, keep_left=False, progress=0.0, horizon_s=HORIZON_S, bloc
                 gap_f = d[front] * cosf[front] - Rb[front] - FOLLOW_GAP_M
                 np.minimum.at(slow, k[front], np.maximum(0.0, along_o[front] + gap_f / FOLLOW_HEADWAY_S))
             # touching a standing (or oncoming) body right in front: no pushing on into it
-            touch = (~member) & (cosf > 0.6) & (side_off < Rb) & (d * cosf < Rb + 0.25) & (along_o < 0.3)
+            # (a walker going its way ahead is the follow rule's, not a touch: with touch at 0.25 m and below
+            # 0.3 m/s, followers closed up to FOLLOW_GAP_M by the follow rule stood blocked behind slow leaders)
+            touch = (~member) & (cosf > 0.6) & (side_off < Rb) & (d * cosf < Rb + TOUCH_M) & (along_o <= 0.1)
             blocked[k[touch]] = True
     fwd = F[:, 0] * E[:, 0] + F[:, 1] * E[:, 1]
     if progress > 0:

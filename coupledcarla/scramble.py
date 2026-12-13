@@ -120,6 +120,7 @@ VIEW_M, VIEW_DEG = 90.0, 50.0
 TURN_DEG, TURN_SPEED = 25.0, 0.08        # a standing walker more than this off its facing creeps round
 TURN_MAX_S = 2.0             # ... for at most this long (a walker that does not come round stops pushing on)
 UPRIGHT_DEG = 8.0            # a walker tipped further than this (pitch or roll) is stood up again (crowdpeds.upright)
+ROAD_EDGE_M = 0.4            # ... or at least this far off CARLA's carriageway where a building stands closer
 ARM_LANE_M = 1.0             # pavement paths keep this far off the lanes SUMO drives (fix_arm; a truck checks its half
                              # width + 0.9 m: yielding.CORRIDOR_M)
 SPOT_ROAD_M = 1.2            # waiting spots keep this far off every lane and junction area (CARLA's kill distance
@@ -349,6 +350,7 @@ class Site:
         self.slots = []            # [(x, y, end k, row, along)]
         self.order = {}            # end k -> slot indices of its corner, best first for a walker crossing from it
         self.legs_from = {}        # corner -> legs starting there (both directions: (leg, from_a))
+        self.arm_fix = None        # (x, y) -> where a pavement point really lies, off the carriageway (make_site)
 
     def order_slots(self):
         """Each kerb end's waiting spots of its corner, best first: nearest it, kerb-side rows first; for a leg on
@@ -560,6 +562,7 @@ def make_site(kind, segments, centre, name="", reach=REACH_M, rows=4, carla=True
     for e in ends:
         e.corner = remap[e.corner]
     site = Site(kind, centre, ends, corners, legs, name)
+    site.arm_fix = arm_fix
     site.build_slots(rows, ok=ok)
     return site
 
@@ -1473,7 +1476,7 @@ class CrossingModel:
             if stg != "walk" and self.jay > 0 and self.rng.random() < self.jay:
                 p.red, p.red_at = True, t + self.rng.uniform(4.0, 12.0)
             if self._take_slot(p):
-                p.state, p.path, p.path_i = "toslot", [self._slot_xy(p)], 0
+                p.state, p.path, p.path_i = "toslot", self._paved(p, [self._slot_xy(p)]), 0
                 for q in self.members.get(p.i, []):
                     self._take_slot(q, near=self._slot_xy(p))
                 return ("stand", p.face)
@@ -1587,11 +1590,26 @@ class CrossingModel:
         if self.rng.random() >= LEAVE_SHARE and self._chain(p, dest, t):
             return ("stand", p.face)
         e = self.rng.choice(site.corners[dest.corner])
-        p.path = path_upto(e.arm, min(polyline_length(e.arm), self.rng.uniform(*LEAVE_M)))
+        p.path = self._paved(p, path_upto(e.arm, min(polyline_length(e.arm), self.rng.uniform(*LEAVE_M))))
         p.path_i, p.state, p.loiter = 0, "leave", dest.corner
         for q in self.members.get(p.i, []):
             q.state = "leave"
         return self._go(p, p.path[0], p.v0, None)
+
+    def _paved(self, p, pts):
+        """pts, preceded by the way to their first point on the pavement when the straight line there runs over the
+        carriageway: that line every metre, moved off it (Site.arm_fix). A corner's two kerb ends can lie 20 m apart
+        along its kerb (2026-12-13 twin_shibuya: walkers who had crossed to one walked to the other, to leave by its
+        pavement or to queue for the next leg there, in a straight line up to 1 m out on CARLA's road along the kerb,
+        in front of the taxi released on its green)."""
+        fix = self.sites[p.site].arm_fix
+        if fix is None or not pts:
+            return pts
+        line = fix_arm([tuple(p.pos[:2]), tuple(pts[0][:2])], lambda x, y: (x, y))[1:-1]
+        moved = [fix(x, y) for x, y in line]
+        if all(abs(a[0] - b[0]) + abs(a[1] - b[1]) < 1e-6 for a, b in zip(line, moved)):
+            return pts
+        return moved + list(pts)
 
     def _chain(self, p, dest, t):
         """p goes on across another leg of the corner it reached, at the next walk: to a waiting spot there."""
@@ -1609,7 +1627,7 @@ class CrossingModel:
         if not self._take_slot(p):
             return False
         self._reset(p)
-        p.state, p.path, p.path_i, p.wait_new = "toslot", [self._slot_xy(p)], 0, True
+        p.state, p.path, p.path_i, p.wait_new = "toslot", self._paved(p, [self._slot_xy(p)]), 0, True
         p.face = self._leg_yaw(p)
         for q in self.members.get(p.i, []):
             self._reset(q)
@@ -2396,6 +2414,26 @@ def carriageway(mdir):
 
     def near(x, y, margin=0.0):
         return len(tree.query(Point(x, y), predicate="dwithin", distance=margin)) > 0
+
+    def push(x, y, margin=0.0, tries=4):
+        """(x, y) moved off the carriageway to margin m beyond its edge, the nearest way out (unchanged when
+        farther already)."""
+        from shapely.ops import nearest_points, unary_union
+        for _ in range(tries):
+            p = Point(x, y)
+            hit = tree.query(p, predicate="dwithin", distance=margin)
+            if len(hit) == 0:
+                break
+            g = unary_union([shapes[i] for i in hit])
+            inside = g.contains(p)
+            q = nearest_points(g.boundary if inside else g, p)[0]
+            dx, dy = (q.x - x, q.y - y) if inside else (x - q.x, y - q.y)
+            n = math.hypot(dx, dy)
+            if n < 1e-6:
+                break
+            x, y = q.x + dx / n * (margin + 1e-3), q.y + dy / n * (margin + 1e-3)
+        return x, y
+    near.push = push
     return near
 
 
@@ -2428,13 +2466,18 @@ def make(sim, tc, mdir, geo, signals, centres_xy, log=_log):
             return False
         return drive is None or not drive[0].on_lane(x + drive[1][0], drive[1][1] - y, SPOT_ROAD_M)
 
-    def arm_fix(x, y):          # a pavement point inside a lane SUMO drives: moved off it, unless into a building
-        if drive is None:
-            return x, y
-        nx, ny = drive[0].push_off(x + drive[1][0], drive[1][1] - y, ARM_LANE_M)
-        nx, ny = nx - drive[1][0], drive[1][1] - ny
-        if (nx, ny) != (x, y) and walls is not None and walls(nx, -ny):
-            return x, y
+    def arm_fix(x, y):          # a pavement point inside a lane SUMO drives or on CARLA's carriageway (map.xodr):
+        nx, ny = x, y           # moved off it, unless into a building
+        if drive is not None:
+            nx, ny = drive[0].push_off(x + drive[1][0], drive[1][1] - y, ARM_LANE_M)
+            nx, ny = nx - drive[1][0], drive[1][1] - ny
+            if (nx, ny) != (x, y) and walls is not None and walls(nx, -ny):
+                nx, ny = x, y
+        if road is not None:    # (2026-12-13 twin_shibuya: walkers leaving a corner walked 14 m along the kerb line
+            for m in (ARM_LANE_M, ROAD_EDGE_M):    # on CARLA's road, SUMO having no lane there, in front of the taxi)
+                rx, ry = road.push(nx, -ny, m)
+                if (rx, -ry) == (nx, ny) or walls is None or not walls(rx, ry):
+                    return rx, -ry
         return nx, ny
     pois = []
     ext = getattr(sim, "extend", None) or {}

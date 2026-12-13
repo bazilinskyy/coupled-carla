@@ -1510,3 +1510,22 @@ def test_waiting_spots_keep_back_from_the_carriageway():
     site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False,
                        ok=lambda x, y: min(abs(x), abs(y)) >= 6.0 + S.SPOT_ROAD_M)
     assert site.slots and all(min(abs(c[0]), abs(c[1])) - 6.0 >= 0.5 for c in site.slots)
+
+
+def test_a_walk_between_a_corners_kerb_ends_keeps_to_the_pavement():
+    # 2026-12-13 twin_shibuya: a corner's two kerb ends lay 22 m apart along its kerb; walkers who had crossed to one
+    # walked to the other (to leave by its pavement, or to queue for the next leg) in a straight line up to 1 m out
+    # on CARLA's road, in front of the taxi released on its green. The road here reaches to y 3 for 5 < x < 15
+    import types
+
+    def fix(x, y):                                            # arm_fix: off the road
+        return (x, 3.0) if 5.0 < x < 15.0 and y < 3.0 else (x, y)
+    me = types.SimpleNamespace(sites=[types.SimpleNamespace(arm_fix=fix)])
+    p = types.SimpleNamespace(site=0, pos=(0.0, 1.5))
+    path = S.CrossingModel._paved(me, p, [(20.0, 1.5), (30.0, 3.0)])
+    assert path[-2:] == [(20.0, 1.5), (30.0, 3.0)]
+    assert len(path) > 10 and all(y >= 3.0 for x, y in path if 5.0 < x < 15.0)
+    p2 = types.SimpleNamespace(site=0, pos=(0.0, 4.0))
+    assert S.CrossingModel._paved(me, p2, [(20.0, 4.0)]) == [(20.0, 4.0)]   # on the pavement all the way: as it was
+    me.sites[0].arm_fix = None
+    assert S.CrossingModel._paved(me, p, [(20.0, 1.5)]) == [(20.0, 1.5)]
