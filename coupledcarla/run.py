@@ -424,7 +424,8 @@ def signal_region(tc, mdir, major):
         return None
 
 
-def start_birds(tc, world, client, mdir, out, log, wx, focus_actors, drone_world, film_of, parts, geo, queue):
+def start_birds(tc, world, client, mdir, out, log, wx, focus_actors, drone_world, film_of, parts, geo, queue,
+                duration=None):
     """The trial's flying birds (birds.py), or None (off, night without birds, no bird meshes on the server)."""
     from . import birds
     bc = birds.settings(tc)
@@ -999,7 +1000,7 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             ship_world.queue = queue
             ship_world.start()
         bird_world = start_birds(tc, world, client, mdir, out, log, wx, focus_actors, drone_world,
-                                 lambda: film, parts, geo, queue)
+                                 lambda: film, parts, geo, queue, duration=duration)
         if tc["logging"]["carla_recorder"]:
             recorder = client.start_recorder(f"coupledcarla_{tc['name']}_{stamp}_trial{trial_idx}.log", True)
         logger = TrialLogger(out, geo, tc["logging"], step)
