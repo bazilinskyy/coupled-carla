@@ -64,6 +64,8 @@ clips:
     start_s: 6
     duration_s: 20
     caption: {title: "Four people, one street", line: "Eindhoven  ·  four bot stations in one world"}
+    # the AV's roof eHMI pulses in its passenger's view by design: frame QA leaves pops and flicker out there
+    frame_qa: {ignore_regions: [{view: av_passenger, box: [0.33, 0.0, 0.67, 0.25]}]}
     stations:
       layout: [2, 2]
       views:
@@ -232,6 +234,8 @@ clips:
     start_s: 5
     duration_s: 18
     stations: {layout: [1, 1], views: [{role: av_passenger, label: AV passenger, own: av1}]}
+    # the AV's roof eHMI pulses in its passenger's view by design: frame QA leaves pops and flicker out there
+    frame_qa: {ignore_regions: [{view: av_passenger, box: [0.33, 0.0, 0.67, 0.25]}]}
     caption: true
     patch:
       participants:
@@ -317,6 +321,8 @@ clips:
     start_s: 4
     duration_s: 20
     caption: {title: "Four people in Town10", line: "CARLA Town10HD  ·  four bot stations in one world"}
+    # the AV's roof eHMI pulses in its passenger's view by design: frame QA leaves pops and flicker out there
+    frame_qa: {ignore_regions: [{view: av_passenger, box: [0.33, 0.0, 0.67, 0.25]}]}
     set:      # four cameras on a town level: no supersampling, keeps the server under 10 GB
       simulation: {capture: {supersample: 1}}
       traffic: {walkers: {count: 10, ai: {count: 20}}}
