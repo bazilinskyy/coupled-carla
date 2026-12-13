@@ -594,10 +594,21 @@ def approach_control(speed, gap, decel=APPROACH_DECEL, creep=APPROACH_CREEP):
 class ScriptedWalker:
     kind = "walker"
 
-    def __init__(self, world, geo, cfg):
+    def __init__(self, world, geo, cfg, log=print):
         self.cfg, self.id = cfg, cfg["id"]
         cmap = world.get_map()
-        pts = [ground(cmap, *geo.to_carla(lat, lon)) for lat, lon in cfg["path"]]
+        xy = [geo.to_carla(lat, lon) for lat, lon in cfg["path"]]
+        if len(xy) >= 2 and cfg.get("crossing", "auto") is not False:
+            # a first leg across a street goes on its placed crosswalk and landings, not the OSM node (crosswalks.py)
+            from . import crosswalks
+            try:
+                marks = cmap.get_crosswalks()
+            except (RuntimeError, AttributeError):
+                marks = []
+            spawn, _, rest = crosswalks.snap(marks, xy[0], xy[1:], cfg.get("crossing", "auto"), log=log, who=self.id)
+            if spawn is not None:
+                xy = [spawn[:2]] + list(rest)
+        pts = [ground(cmap, x, y) for x, y in xy]
         want = cfg.get("blueprint", "walker.pedestrian.*")
         bps = sorted(world.get_blueprint_library().filter(want), key=lambda b: b.id) if "*" in want else []
         if bps and want == "walker.pedestrian.*":      # the place's look (walkerlooks.py), fixed by the walker's id

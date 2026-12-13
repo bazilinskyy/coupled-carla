@@ -44,10 +44,11 @@ PART_KEYS = {"role", "kind", "station", "vehicle", "spawn", "input", "view", "wi
 KINDS = {"driver", "pedestrian", "av_passenger", "drone"}
 INPUTS = {"keyboard", "wheel", "autopilot", "bot", "gamepad", "rc", "myosuite"}
 SPAWN_KEYS = {"lat", "lon", "heading", "x", "y"}      # x, y: CARLA coordinates (towns.resolve_xy)
-BOT_KEYS = {"path", "start_s", "start", "speed", "look", "ehmi", "response", "sticks", "land", "absolute", "after_crash"}
+BOT_KEYS = {"path", "start_s", "start", "speed", "look", "crossing", "ehmi", "response", "sticks", "land", "absolute",
+            "after_crash"}
 AGENT_KEYS = {"id", "kind", "vehicle", "color", "route", "speed_kmh", "accel", "yield_to_pedestrians", "ehmi",
-              "ehmi_slots", "triggers", "at_end", "path", "speed", "start_s", "loop", "ehmi_design", "ehmi_placement",
-              "ehmi_offset", "yield_to_waiting", "ehmi_when_stopped"}
+              "ehmi_slots", "triggers", "at_end", "path", "speed", "start_s", "loop", "crossing", "ehmi_design",
+              "ehmi_placement", "ehmi_offset", "yield_to_waiting", "ehmi_when_stopped"}
 TRIGGER_KEYS = {"at", "at_m", "speed_kmh", "accel", "yield_s", "blinker", "ehmi", "takeover"}
 RESPONSE_KEYS = {"button", "slider", "slider_start", "slider_speed", "hidden", "press_threshold", "joystick"}
 EHMI_KEYS = {"states", "slots", "design", "placement", "render", "offset", "inside", "indicator"}
@@ -296,6 +297,8 @@ def check_trial_config(rep, tc, where, duration, geo_checks):
                     _check_start(rep, f"{pw} bot start", bot, ids, roles, states, kind)
                 if "response" in bot:
                     _schedule(rep, f"{pw} bot response", bot["response"], duration)
+                if "crossing" in bot and bot["crossing"] not in (True, False, "auto"):
+                    rep.error(f"{pw} bot crossing", "is auto, true or false (crosswalks.py)")
                 if bot.get("look") and bot["look"] not in ids + roles:
                     rep.warn(f"{pw} bot", f"look {bot['look']!r} is neither an agent nor a participant")
         if p.get("response") not in (None, False):
