@@ -646,6 +646,9 @@ def test_walkers_walking_along_the_pavement_beside_a_car_do_not_hold_it(yielding
     assert yielding.first_conflict((0.0, 0.0, 0.0, 0.0, 2.3, 0.9), 0.0, [(6.0, 1.45, 0.3, 0.0)]) is not None
     assert yielding.first_conflict((0.0, 0.0, 0.0, 0.0, 2.3, 0.9), 0.0, [(6.0, 1.45, 0.3, 0.0)], on_road=on) is None
     assert yielding.first_conflict((0.0, 0.0, 0.0, 0.0, 2.3, 0.9), 0.0, [(6.0, 1.0, 0.0, 0.0)], on_road=on) is not None
+    curb = lambda x, yy: abs(yy) < 1.0                         # a car cutting a corner: its own sweep over the kerb
+    pose = (0.0, 0.0, 0.0, 0.0, 2.3, 0.9)
+    assert yielding.first_conflict(pose, 0.0, [(6.0, 1.1, 0.0, 0.0)], on_road=curb) is not None
 
 
 def test_a_bike_participant_keeps_the_cyclists_side_space_in_sumo():

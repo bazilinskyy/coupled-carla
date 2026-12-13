@@ -1675,3 +1675,13 @@ def test_a_walker_moved_before_it_was_placed_keeps_to_the_ground():
     assert S.CrossingCrowd._height(me, 1.0, 2.0, 0.0, 7) == 16.0 and me.events  # the origin's height: the ground's
     me._ground = None
     assert S.CrossingCrowd._height(me, 1.0, 2.0, 0.0) == 0.0
+
+
+def test_a_walker_without_a_position_this_step_is_not_sent_out_of_a_keepout():
+    # 2026-12-13 twin_shibuya: a walker whose actor read the world origin (not placed yet) had no position, and the
+    # keep-out step crashed the trial at 105 s
+    import types
+    peds = [types.SimpleNamespace(vel=(0.0, 0.0)), types.SimpleNamespace(vel=(0.0, 0.0))]
+    cmds = {0: ("stand", None), 1: ("stand", None)}
+    out = S.step_out_of_the_way(cmds, {0: None, 1: (0.0, 0.0)}, peds, [], 0.0)
+    assert out[0] == ("stand", None)
