@@ -10,7 +10,12 @@ runs there:
   from, a pavement of DEFAULT_M;
 - a footway OSM maps beside the street (``highway=footway|path|pedestrian``, e.g. ``footway=sidewalk`` of a street
   tagged ``sidewalk=separate``): the pavement reaches from the kerb to that footway's far edge;
-- in the Netherlands, the BGT's voetpad (real/bgt.json): the pavement as wide as the voetpad that starts at the kerb.
+- in the Netherlands, the BGT's voetpad (real/bgt.json): the pavement as wide as the voetpad that starts at the kerb;
+- both ends of every mapped crossing: a landing that joins the nearest road edge, pavement or building within
+  LANDING_PROBE_M, else a small refuge of REFUGE_M;
+- junction corners (CARLA draws no pavement in a junction): two arms' kerb-end pavements joined round the corner by a
+  link-less road of one sidewalk lane along a cubic curve (_corner_pieces, _piece_xml), unless it would cover a
+  carriageway, cycle path, building or water.
 
 It ends where something else begins: another road (a cycle track, a footway road, the other carriageway), a building
 or water, less GAP_M; narrower than MIN_M it is left out. CARLA draws a sidewalk lane 0.1524 m above the road
@@ -29,7 +34,10 @@ MAX_M = 4.5         # wider pavements are squares or forecourts: the ground ther
 STEP_M = 3.0        # the width is measured every this many metres along the road
 GAP_M = 0.15        # kept free before another road, a building or water
 FOOT_REACH_M = 7.0  # a footway this far out from the kerb (its centre) can be the street's pavement
-LANDING_PROBE_M = 8.0   # a crossing's landing fills the verge up to the next road or building this close
+LANDING_PROBE_M = 8.0   # a crossing's landing joins the next road, pavement or building this close
+REFUGE_M = 1.5      # a landing with nothing to join within LANDING_PROBE_M: a small kerbed refuge this deep
+CORNER_MAX_M = 30.0     # junction corners: kerb ends at most this far apart are joined by a corner pavement
+CORNER_OVERLAP = 0.08   # a corner pavement may cover this share of its area of carriageway or cycle path, no more
 LANDING_REACH_M = 20.0  # a cycle path this far beside a street gets the landing of the street's crossings
 DEFAULT_CROSSING_M = 3.0    # a crossing's width along the road when OSM gives none (roadmarks.style)
 JUNCTION_REACH_M = 4.0  # a crossing node this far past a road's end is on that road's end (roadmarks)
@@ -40,7 +48,11 @@ ROADS = {"motorway", "trunk", "primary", "secondary", "tertiary", "unclassified"
          "service", "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link", "road"}
 NO_PAVEMENT = {"motorway", "motorway_link", "trunk", "trunk_link"}
 VOETPAD = {"voetpad", "voetgangersgebied", "voetpad op trap"}
-SOURCES = ("osm_sidewalk_tag", "osm_footway", "bgt_voetpad", "crossing_landing")     # provenance "inferred": what set the width
+SOURCES = ("osm_sidewalk_tag", "osm_footway", "bgt_voetpad", "crossing_landing", "junction_corner")  # provenance "inferred": what set the width
+TRAFFIC = {"driving", "parking", "biking", "bidirectional", "bus", "taxi", "hov", "restricted", "entry", "exit",
+           "onRamp", "offRamp", "slipLane"}
+
+PIECES = "__pieces__"   # plan's key for the pavement pieces of their own (junction corners)
 
 _SLABS = {}         # str(map dir) -> [(shapely Polygon in CARLA x, y, top z)] of the last world generated
 _PROV = {}          # str(map dir) -> the pavements' provenance (provenance_of)
@@ -216,23 +228,24 @@ def plan(xodr_text, roads_osm, feet, voetpad=(), walls=None, water=None, default
             free = min(free, _ray_hits(block_tree, blockers, ex, ey, nx, ny, free))
         return free
 
-    def landing_width(rid, ex, ey, nx, ny):
-        """How far a crossing's landing reaches out from the kerb: across the verge to the far edge of the pavement
-        beyond it (the voetpad, a footway) when there is one within LANDING_PROBE_M, else up to the next road or
-        building, else DEFAULT_M; never into another road, a building or water."""
+    laid, laid_own = [], []         # the pavements of the first pass, which a landing can join
+    laid_tree = None
+
+    def landing_width(rid, sign, ex, ey, nx, ny):
+        """How far a crossing's landing reaches out from the kerb: to the nearest walking surface it can join within
+        LANDING_PROBE_M (the edge of the next road, e.g. the cycle path beside the street; a pavement laid for another
+        kerb; a building's wall), so the crossing's end reads as one with it; with nothing there, REFUGE_M (a small
+        kerbed refuge). Never into another road, a building or water."""
         free = room(rid, ex, ey, nx, ny, LANDING_PROBE_M + GAP_M)
-        cand = [free - GAP_M] if free < LANDING_PROBE_M else []
-        if vp_tree is not None:
-            far = _ray_span(vp_tree, vp, ex, ey, nx, ny, start_max=LANDING_PROBE_M, reach=LANDING_PROBE_M)
-            if far > 0:
-                cand.append(far)
-        idx, px, py = seg_near(fa, ex + nx * LANDING_PROBE_M / 2, ey + ny * LANDING_PROBE_M / 2, -ny, nx,
-                               LANDING_PROBE_M / 2 + 0.01)
-        for i in idx:
-            d = (px[int(i)] - ex) * nx + (py[int(i)] - ey) * ny
-            if 0.5 <= d <= LANDING_PROBE_M - 1.0:
-                cand.append(d + 1.0)
-        return min(max(cand) if cand else default_m, free - GAP_M)
+        cand = [free - GAP_M] if free < LANDING_PROBE_M + GAP_M - 1e-6 else []
+        if laid_tree is not None:
+            ray = LineString([(ex + nx * 0.3, ey + ny * 0.3), (ex + nx * LANDING_PROBE_M, ey + ny * LANDING_PROBE_M)])
+            sub = [laid[int(k)] for k in laid_tree.query(ray)
+                   if laid_own[int(k)] != (rid, sign) and laid[int(k)].intersects(ray)]
+            if sub:
+                d = _ray_hits(STRtree(sub), sub, ex, ey, nx, ny, LANDING_PROBE_M)
+                cand.append(min(d + 0.3, free - GAP_M))
+        return min(cand) if cand else min(REFUGE_M, free - GAP_M)
 
     def kerb(r, s, s0, lanes, sign):
         x, y, h = r.ref(s)
@@ -241,7 +254,7 @@ def plan(xodr_text, roads_osm, feet, voetpad=(), walls=None, water=None, default
             t += sign * max(0.0, _eval_records(widths, s - s0))
         return x, y, h, t, x - math.sin(h) * t, y + math.cos(h) * t, -math.sin(h) * sign, math.cos(h) * sign
 
-    out, rings = {}, []
+    out, rings, kerbs = {}, [], []
     for r in roads:
         if r.junction not in ("-1", None, ""):
             continue
@@ -302,15 +315,39 @@ def plan(xodr_text, roads_osm, feet, voetpad=(), walls=None, water=None, default
                         if w > 0:       # a closed hole takes its neighbour's source
                             key = src or "osm_sidewalk_tag"
                             stats[key] = stats.get(key, 0.0) + w * STEP_M
-                lands = _landings(r, s0, s1, lanes, sign, drive, cr, ca, kerb, landing_width) if len(ca) else []
-                if lands:
-                    rows = _with_landings(rows, lands, s0, s1)
-                    if stats is not None:
-                        stats["crossing_landing"] = stats.get("crossing_landing", 0.0) + sum(
-                            (b - a) * w for a, b, w in lands)
+                kerbs.append((r, si, s0, s1, lanes, sign, drive, rows))
                 if any(w > 0 for _, w in rows):
-                    out.setdefault(r.id, {})[(si, sign)] = rows
-                    rings.extend(_outline(r, s0, lanes, sign, rows))
+                    for ring, _ in _outline(r, s0, lanes, sign, rows):
+                        g = Polygon(ring).buffer(0)
+                        if not g.is_empty:
+                            laid.append(g)
+                            laid_own.append((r.id, sign))
+    # second pass: the crossings' landings, joining what the first pass laid
+    laid_tree = STRtree(laid) if laid else None
+    for r, si, s0, s1, lanes, sign, drive, rows in kerbs:
+        lands = _landings(r, s0, s1, lanes, sign, drive, cr, ca, kerb, landing_width) if len(ca) else []
+        if lands:
+            rows = _with_landings(rows, lands, s0, s1)
+            if stats is not None:
+                stats["crossing_landing"] = stats.get("crossing_landing", 0.0) + sum((b - a) * w for a, b, w in lands)
+        if any(w > 0 for _, w in rows):
+            out.setdefault(r.id, {})[(si, sign)] = rows
+            rings.extend(_outline(r, s0, lanes, sign, rows))
+    # junction corners: the kerb ends of a junction's arms joined round the corner (pieces of their own)
+    traffic = []
+    for r in roads:
+        for ring in lane_outlines(r, TRAFFIC, step=1.0):
+            if len(ring) >= 3:
+                g = Polygon(ring).buffer(0)
+                if not g.is_empty:
+                    traffic.append(g)
+    pieces = _corner_pieces(roads, _road_links(xodr_text), out, kerb, traffic, blockers)
+    if pieces:
+        out[PIECES] = pieces
+        for pc in pieces:
+            rings.append((pc["ring"], pc["z"]))
+            if stats is not None:
+                stats["junction_corner"] = stats.get("junction_corner", 0.0) + pc["area"]
     return out, rings
 
 
@@ -351,7 +388,7 @@ def _landings(r, s0, s1, lanes, sign, drive, cr, ca, kerb, landing_width):
         if b - a < 0.5:
             continue
         *_, ex, ey, nx, ny = kerb(r, min(max(sc, s0), s1 - 0.01), s0, lanes, sign)
-        w = landing_width(r.id, ex, ey, nx, ny)
+        w = landing_width(r.id, sign, ex, ey, nx, ny)
         if w >= MIN_M:
             out.append((a, b, round(w, 2)))
     return out
@@ -375,6 +412,184 @@ def _with_landings(rows, lands, s0, s1, ramp=0.4):
             continue
         out.append((v, round(max(base, land), 2)))
     return out
+
+
+def _road_links(xodr_text):
+    """{road id: {"predecessor"|"successor": (elementType, elementId, contactPoint)}} of the roads' own links."""
+    import re
+    out = {}
+    for m in re.finditer(r"<road\b([^>]*)>(.*?)<planView", xodr_text, re.S):
+        rid = re.search(r'\bid="([^"]*)"', m.group(1))
+        if not rid:
+            continue
+        ends = {}
+        for kind in ("predecessor", "successor"):
+            k = re.search(rf"<{kind}\b([^>]*?)/?>", m.group(2))
+            if k:
+                a = dict(re.findall(r'(\w+)="([^"]*)"', k.group(1)))
+                ends[kind] = (a.get("elementType"), a.get("elementId"), a.get("contactPoint"))
+        out[rid.group(1)] = ends
+    return out
+
+
+def _hermite(pa, ta, pb, tb, n=40):
+    """[(x, y, ux, uy)] along the cubic Hermite curve from pa (tangent ta) to pb (tangent tb), unit tangents."""
+    pts = []
+    for k in range(n + 1):
+        t = k / n
+        h00, h10, h01, h11 = 2 * t ** 3 - 3 * t ** 2 + 1, t ** 3 - 2 * t ** 2 + t, -2 * t ** 3 + 3 * t ** 2, t ** 3 - t ** 2
+        x = h00 * pa[0] + h10 * ta[0] + h01 * pb[0] + h11 * tb[0]
+        y = h00 * pa[1] + h10 * ta[1] + h01 * pb[1] + h11 * tb[1]
+        d00, d10, d01, d11 = 6 * t ** 2 - 6 * t, 3 * t ** 2 - 4 * t + 1, -6 * t ** 2 + 6 * t, 3 * t ** 2 - 2 * t
+        dx = d00 * pa[0] + d10 * ta[0] + d01 * pb[0] + d11 * tb[0]
+        dy = d00 * pa[1] + d10 * ta[1] + d01 * pb[1] + d11 * tb[1]
+        dn = math.hypot(dx, dy) or 1.0
+        pts.append((x, y, dx / dn, dy / dn))
+    return pts
+
+
+def _corner_pieces(roads, links, lanes_plan, kerb, traffic, blockers):
+    """Pavement round a junction's corners, where its arms' kerbs both have a pavement at the junction: the kerb end
+    of one arm joined to the next arm's (the kerb a walker follows round the corner: same side, turning towards it,
+    or straight on where a road just continues), along a cubic curve tangent to both kerbs, as wide as the two
+    pavements there (linear between them). CARLA draws no pavement in a junction, so walkers waiting at a corner stood
+    on the ground under the road (round 3, t0/t24 of the Nachtegaallaan zebra). A corner that would cover more than
+    CORNER_OVERLAP of its area of any carriageway or cycle path (a cycle crossing round the corner, a side road's
+    mouth on a straight join), or a building or water, is left out. Returns [{"pa", "ta", "pb", "tb", "side", "w0",
+    "w1", "z0", "z1", "length", "ring", "z", "area"}] (OpenDRIVE x, y; side -1: the pavement right of the curve)."""
+    import numpy as np
+    from shapely.geometry import Polygon
+    from shapely.strtree import STRtree
+
+    ends = {}                       # junction id -> kerb ends [(road, s, sign, width, (x, y), t_in, n_out, z)]
+    for r in roads:
+        if r.junction not in ("-1", None, "") or r.id not in lanes_plan:
+            continue
+        lk = links.get(r.id, {})
+        for kind, at_end in (("predecessor", False), ("successor", True)):
+            el = lk.get(kind)
+            if not el or el[0] != "junction":
+                continue
+            se = r.length if at_end else 0.0
+            si = len(r.sections) - 1 if at_end else 0
+            s0, s1, sides = r.sections[si]
+            for sign in (-1, 1):
+                rows = lanes_plan[r.id].get((si, sign))
+                if not rows:
+                    continue
+                rs = [v for v, _ in rows]
+                if min(abs(v - se) for v in rs) > STEP_M + 0.6:
+                    continue            # the pavement stops short of the junction
+                w = float(np.interp(se, rs, [w for _, w in rows]))
+                if w < MIN_M:
+                    continue
+                lanes = sides.get(sign) or []
+                *_, ex, ey, nx, ny = kerb(r, min(max(se, s0), s1 - 1e-3), s0, lanes, sign)
+                h = r.ref(se)[2]
+                t_in = (math.cos(h), math.sin(h)) if at_end else (-math.cos(h), -math.sin(h))
+                ends.setdefault(el[1], []).append((r, se, sign, w, (ex, ey), t_in, (nx, ny), r.z(se)))
+    tree = STRtree(traffic) if traffic else None
+    btree = STRtree(list(blockers)) if blockers else None
+    blockers = list(blockers or [])
+
+    def cross(a, b):
+        return a[0] * b[1] - a[1] * b[0]
+    cands = []
+    for jid, es in ends.items():
+        for i, a in enumerate(es):
+            side_a = 1 if cross(a[5], a[6]) > 0 else -1
+            for j, b in enumerate(es):
+                if i == j or a[0].id == b[0].id:
+                    continue
+                t_out = (-b[5][0], -b[5][1])
+                side_b = 1 if cross(t_out, b[6]) > 0 else -1
+                if side_a != side_b:
+                    continue
+                pa, pb = a[4], b[4]
+                ch = (pb[0] - pa[0], pb[1] - pa[1])
+                dist = math.hypot(*ch)
+                if not (0.5 <= dist <= CORNER_MAX_M):
+                    continue
+                turn = math.atan2(cross(a[5], t_out), a[5][0] * t_out[0] + a[5][1] * t_out[1])
+                if abs(turn) > math.radians(165):
+                    continue
+                if abs(turn) < math.radians(15):
+                    if abs(cross(a[5], ch)) > 1.5:
+                        continue        # straight on, but the kerbs do not line up
+                elif (1 if turn > 0 else -1) != side_a:
+                    continue            # the kerb turns away from its pavement: the far side of the junction
+                if ch[0] * a[5][0] + ch[1] * a[5][1] < -0.5 or ch[0] * t_out[0] + ch[1] * t_out[1] < -0.5:
+                    continue
+                cands.append((dist, i, j, jid, a, b, t_out, side_a))
+    cands.sort(key=lambda c: c[0])
+    used, out = set(), []
+    for dist, i, j, jid, a, b, t_out, side in cands:
+        if (jid, i) in used or (jid, j) in used:
+            continue
+        k = 1.1 * dist
+        ta, tb = (a[5][0] * k, a[5][1] * k), (t_out[0] * k, t_out[1] * k)
+        curve = _hermite(a[4], ta, b[4], tb)
+        length = sum(math.dist(p[:2], q[:2]) for p, q in zip(curve, curve[1:]))
+        if length < 2.0:
+            continue                    # CARLA skips link-less roads under 2 m (Map.cpp IsOrphanSliverRoad)
+        best = None
+        for w0, w1 in ((a[3], b[3]), (MIN_M, MIN_M)):
+            edge_in, edge_out = [], []
+            for kk, (x, y, ux, uy) in enumerate(curve):
+                w = w0 + (w1 - w0) * kk / (len(curve) - 1)
+                nx, ny = -uy * side, ux * side
+                edge_in.append((x + nx * 0.05, y + ny * 0.05))
+                edge_out.append((x + nx * w, y + ny * w))
+            g = Polygon(edge_in + edge_out[::-1]).buffer(0)
+            if g.is_empty or g.area < 1.0:
+                continue
+            bad = 0.0
+            if tree is not None:
+                bad = max([g.intersection(traffic[int(q)]).area for q in tree.query(g)] or [0.0])
+            if btree is not None:
+                bad = max([bad] + [g.intersection(blockers[int(q)]).area * 10 for q in btree.query(g)])
+            if bad <= CORNER_OVERLAP * g.area:
+                best = (w0, w1, g)
+                break
+        if best is None:
+            continue
+        w0, w1, g = best
+        used.update({(jid, i), (jid, j)})
+        ring = list(g.exterior.coords) if g.geom_type == "Polygon" else list(max(g.geoms, key=lambda p: p.area).exterior.coords)
+        out.append({"pa": a[4], "ta": ta, "pb": b[4], "tb": tb, "side": side, "w0": round(w0, 2), "w1": round(w1, 2),
+                    "z0": a[7], "z1": b[7], "length": length, "ring": ring, "z": (a[7] + b[7]) / 2,
+                    "area": g.area, "between": (a[0].id, b[0].id)})
+    return out
+
+
+def _piece_xml(pc, rid):
+    """An OpenDRIVE road of its own carrying only the piece's sidewalk lane: a paramPoly3 (normalized) reference line
+    along the kerb curve, the elevation linear between the two ends, no links (CARLA meshes link-less roads of 2 m
+    and more; with no driving lane it is no road for traffic)."""
+    (xa, ya), (xb, yb) = pc["pa"], pc["pb"]
+    hdg = math.atan2(pc["ta"][1], pc["ta"][0])
+    c, s_ = math.cos(-hdg), math.sin(-hdg)
+
+    def loc(v):
+        return v[0] * c - v[1] * s_, v[0] * s_ + v[1] * c
+    d = loc((xb - xa, yb - ya))
+    ta, tb = loc(pc["ta"]), loc(pc["tb"])
+    # P(t) = P0 + T0 t + (3 D - 2 T0 - T1) t^2 + (-2 D + T0 + T1) t^3, local frame (u along hdg, v left)
+    bu, bv = ta
+    cu, cv = 3 * d[0] - 2 * ta[0] - tb[0], 3 * d[1] - 2 * ta[1] - tb[1]
+    du, dv = -2 * d[0] + ta[0] + tb[0], -2 * d[1] + ta[1] + tb[1]
+    L = pc["length"]
+    lane = (f'<lane id="{1 if pc["side"] > 0 else -1}" type="sidewalk" level="false"><link/>'
+            f'<width sOffset="0" a="{pc["w0"]:.3f}" b="{(pc["w1"] - pc["w0"]) / L:.5f}" c="0" d="0"/>'
+            f'<roadMark sOffset="0" type="none"/></lane>')
+    side = f"<left>{lane}</left>" if pc["side"] > 0 else f"<right>{lane}</right>"
+    return (f'<road name="pavement corner" length="{L:.3f}" id="{rid}" junction="-1"><link/>'
+            f'<planView><geometry s="0" x="{xa:.3f}" y="{ya:.3f}" hdg="{hdg:.6f}" length="{L:.3f}">'
+            f'<paramPoly3 aU="0" bU="{bu:.4f}" cU="{cu:.4f}" dU="{du:.4f}" aV="0" bV="{bv:.4f}" cV="{cv:.4f}" '
+            f'dV="{dv:.4f}" pRange="normalized"/></geometry></planView>'
+            f'<elevationProfile><elevation s="0" a="{pc["z0"]:.3f}" b="{(pc["z1"] - pc["z0"]) / L:.5f}" c="0" d="0"/>'
+            f'</elevationProfile><lanes><laneSection s="0">{side}<center><lane id="0" type="none" level="false">'
+            f'<roadMark sOffset="0" type="none"/></lane></center></laneSection></lanes><objects/><signals/></road>')
 
 
 def _clean(rows, min_run=2):
@@ -448,6 +663,7 @@ def apply(xodr_text, lanes_plan):
         return xodr_text, 0
     root = ET.fromstring(xodr_text.encode("utf-8"))
     n = 0
+    pieces = lanes_plan.get(PIECES) or []
     for road in root.findall("road"):
         rp = lanes_plan.get(road.get("id"))
         if not rp:
@@ -472,6 +688,14 @@ def apply(xodr_text, lanes_plan):
                 ET.SubElement(lane, "width", {"sOffset": f"{a_s:.3f}", "a": f"{a_w:.3f}",
                                               "b": f"{(b_w - a_w) / ds:.5f}", "c": "0", "d": "0"})
             ET.SubElement(lane, "roadMark", {"sOffset": "0", "type": "none"})
+            n += 1
+    if pieces:                      # roads of their own, after the last road (numeric ids: CARLA's RoadId)
+        ids = [int(r.get("id")) for r in root.findall("road") if str(r.get("id", "")).isdigit()]
+        nxt = max(ids or [0]) + 1
+        roads_ = root.findall("road")
+        at = list(root).index(roads_[-1]) + 1 if roads_ else len(root)
+        for k, pc in enumerate(pieces):
+            root.insert(at + k, ET.fromstring(_piece_xml(pc, nxt + k)))
             n += 1
     head = '<?xml version="1.0" encoding="UTF-8"?>\n' if xodr_text.lstrip().startswith("<?xml") else ""
     return head + ET.tostring(root, encoding="unicode"), n

@@ -740,7 +740,10 @@ the TU/e campus's anthracite post bins), flagpoles where OSM maps them, steel bo
 Amsterdam), rows of bike stands by capacity (the BGT's bike stands where the municipality registered them: a stand
 in a row of them, as Eindhoven's centre registers each hoop, is one hoop at its own spot turned along its row;
 `bgt.row_yaws`), shark-teeth give-way lines at the NDW register's B6 signs (on the lane of the traffic the sign
-faces, a cycle path's too, provenance `register`/`ndw_b6`) and at OSM's `highway=give_way` nodes (`inferred`), red asphalt on BGT cycle paths and cycle lanes, and grey concrete pavers
+faces, a cycle path's too, provenance `register`/`ndw_b6`) and at OSM's `highway=give_way` nodes (`inferred`), red asphalt on BGT cycle paths and cycle lanes (following their shape: a bend, fork or crossing piece over a verge
+is cut into straight bits with narrower strips side by side, and on a cycle lane's bend the strips narrow until they
+follow it within 8 degrees; round 3: one 3 x 18 m strip lay as a wedge across the verge at the Nachtegaallaan
+zebra), and grey concrete pavers
 on BGT open paving. **Red cycle paths are part of the road surface wherever the level can have them there**
 (2026-11-29; the overlay strips lay as big flat slabs at wrong angles across the carriageway of the Eindhoven twin
 and, from a drone, as a jagged staircase): a twin baked with carla-digitaltwins `tools/cycle_paths.py` has its BGT
@@ -807,20 +810,30 @@ at the kerb looked sunk, the ground beside a generated road lying 0.15-0.5 m und
 CARLA sidewalk lane (drawn 0.1524 m above the road, walkers stand on it in CARLA 1.0) where the map's data say a
 pavement runs: the street's OSM `sidewalk=both|left|right` (2.0 m), a footway OSM maps beside the street (the pavement
 reaches to its far edge), in the Netherlands the BGT voetpad that starts at the kerb (its width), and at both ends of
-every mapped crossing (2026-12-13: a crossing never ends in a verge; the landing reaches the voetpad or footway within
-8 m, else the next road, else 2 m, over the crossing's width plus 0.5 m each side). Where a cycle path runs beside
+every mapped crossing (2026-12-13: a crossing never ends in a verge). A landing is as deep as the crossing plus 0.5 m
+each side and joins the nearest walking surface within 8 m, so the crossing's end reads as one with it: the edge of
+the next road (the cycle path beside the street), a pavement laid for another kerb (0.3 m over it) or a building's
+wall; with nothing to join it is a small kerbed refuge of 1.5 m (round 3: a 2 m slab floated in the grass). **Junction
+corners** (round 3): CARLA draws no pavement in a junction, so walkers waiting at a corner stood on the ground under
+the road. Where two arms of a junction both have a pavement at their kerb's end, the two are joined round the corner
+(the kerb a walker follows: same side, turning towards it, or straight on where a street just continues past a side
+road) by a pavement road of its own: a link-less OpenDRIVE road with one sidewalk lane along a cubic curve tangent
+to both kerbs, as wide as the two pavements (linear between them), its elevation linear between the two road ends.
+A corner that would cover more than 8 % of its area of carriageway or cycle path (a cycle crossing round the corner,
+a side road's mouth) or any building or water is left out. Provenance `junction_corner`. Where a cycle path runs beside
 the street (the Dutch pavement | cycle path | verge | carriageway), the cycle path's outer side gets the pavement
 (from the same evidence and the crossings 2-20 m beside it) and the verge a landing up to the cycle path. It stops 0.15 m
 before another road (a cycle track, the other carriageway), a building or water, is left out where narrower than
 1.2 m, wider than 4.5 m is cut to that, and its edge is smoothed over 15 m. It goes into the text CARLA generates
 the world from, not into map.xodr or SUMO's net; scenery standing where a pavement now lies (lamps, trees, signs,
 furniture) is lifted onto it at spawn. Provenance `inferred`; the trial's provenance.json lists its m2 per source
-(`pavements`: `osm_sidewalk_tag`, `osm_footway`, `bgt_voetpad`, `crossing_landing`). eindhoven_centre (2026-12-13):
-621 sidewalk lanes, about 75,000 m2 of pavement (66 % sized by the BGT voetpad, 14 % OSM footways, 14 % OSM sidewalk
-tags, 5 % crossing landings; with the crosswalks 10-30 s at load). `map.scenery.pavements`: `auto` (default: CARLA 1.0 only, as walkers fall through CARLA
+(`pavements`: `osm_sidewalk_tag`, `osm_footway`, `bgt_voetpad`, `crossing_landing`, `junction_corner`).
+eindhoven_centre (2026-12-13, round 3): 784 sidewalk lanes of which 162 junction corners, about 76,000 m2 of pavement
+(66 % sized by the BGT voetpad, 14 % OSM footways, 14 % OSM sidewalk tags, 3 % crossing landings, 3 % corners; with
+the crosswalks 10-30 s at load). `map.scenery.pavements`: `auto` (default: CARLA 1.0 only, as walkers fall through CARLA
 0.9.16's generated sidewalks), `true`, `false`; a map with `map.sidewalks: true` keeps netconvert's, and a kerb that
-already has a sidewalk lane keeps it. Also measured (2026-12-13): tokyo_shibuya 550 lanes (77,000 m2), lyon 729 (123,000 m2). Junctions get none
-(the corners stay at road level, where people cross). Options in `map.scenery`: `street_props`, `shark_teeth`,
+already has a sidewalk lane keeps it. Also measured (2026-12-13, round 3): tokyo_shibuya 563 lanes (13 corners, 77,000 m2), lyon 973 (245 corners,
+126,000 m2). A junction's carriageway gets none (people cross there). Options in `map.scenery`: `street_props`, `shark_teeth`,
 `red_cycle`, `road_wear`, `leaf_litter`, `roof_clutter`, `road_markings` (all on), `pavements` (auto). A server without the content spawns
 CARLA's props in their place; CARLA 0.9.16 keeps CARLA's props. At night the regional lamps light as themselves:
 `tools/ue_lamp_lights.py` makes a street-light blueprint per lamp (`/Game/CoupledCarla/Street/Lights/BP_CC_<...>`,
