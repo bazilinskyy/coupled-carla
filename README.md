@@ -3765,21 +3765,26 @@ of still people shows each outfit once while it has another, and no adult outfit
 (12 %, about three times the fair share of 1.0's 25 adult outfits) of a trial's crowd. Where the place's mix needs more
 of a group than its outfits give at 12 %, an outfit may take its even share of that group (at most 25 %): an outfit
 that is full gives way to another of the same group and presentation, or one that also passes for the group, then
-to another group's walker of the same presentation by the place's mix. Twin Shibuya's crowd had been 45-54 % that one
-man in braces (Tokyo's 94 % East Asian on two women's outfits and the men's side all `AsiaM02`). Measured with
-`python tools/outfit_share.py <trial> --windows 91-101,129-137,177-189` (the share of the most common outfit among
-the walkers in the clip camera's view, each second) and offline with `--place tokyo_shibuya`:
+to another group's walker of the same presentation by the place's mix. Neighbour avoidance keeps each presentation's
+share: with all of a presentation's outfits on the neighbours it repeats an outfit rather than drawing the other sex.
+Twin Shibuya's crowd had been about half that one man in braces (Tokyo's 94 % East Asian on two women's outfits and
+the men's side all `AsiaM02`). Measured with `python tools/outfit_share.py <trial> --start S --duration 25` (the share
+of the most common outfit among the walkers within 60 m in the clip camera's view, each second, mean and maximum over
+the clip), on no-render trials of the clips (CARLA 1.0, lin5080 `-nullrhi`, 2026-12-13) and offline with
+`--place <place>` (25 random views of 25 walkers of a 400-walker crowd):
 
-| Crowd | most common outfit in view, before | after | East Asian looking, before / after |
-|---|---|---|---|
-| twin_shibuya, offline, stock walkers | 46 % (braces) | 27 % | 93 % / 82 % |
-| twin_shibuya, offline, with the held imported walkers | 27 % | 23 % | 93 % / 94 % |
-| Eindhoven, offline | 18 % | 19 % (most common outfit of the crowd 12 % -> 10 %) | |
+| Crowd | most common outfit in view, before | after | East Asian looking | women |
+|---|---|---|---|---|
+| twin_shibuya clip (trial) | 50 % mean, 54 % max (braces) | 25 %, 33 % (the two women's outfits at 22-24 % each) | 94 % -> 85 % | 44 % -> 52 % |
+| eindhoven_rush_hour clip (trial, ~7-15 walkers in view) | 22 %, 33 % | 17 %, 33 % (pooled 23 % -> 15 %) | | 60 % -> 44 % |
+| Shibuya, offline, stock walkers | 46 % (crowd: 46 %) | 28 % (crowd: 23 %) | 93 % -> 86 % | 50 % -> 47 % |
+| Shibuya, offline, imported walkers not held | 27 % (crowd: 23 %) | 23 % (crowd: 15 %) | 93 % -> 93 % | 49 % -> 48 % |
+| Eindhoven, offline | 18 % (crowd: 12 %) | 18 % (crowd: 11 %) | | 46 % -> 46 % |
 
-(Views of 25 walkers drawn at random from a 400-walker crowd; with 25 walkers a 10 % outfit still tops a view at
-~18 % by chance.) The East Asian men's side has one outfit of its own on stock CARLA 1.0; `0034`/`0035` (CARLA's
-`AsiaM01` body) also pass for `east_asian` and take part of it. The imported East Asian walkers `0100`-`0104` (held
-for now, below) would give Tokyo 9 East Asian outfits.
+With so few walkers in view, a 10 % outfit still tops a view of 25 at ~18 % by chance, and one of 7 at 14 %. East
+Asian looking counts the walkers that pass for East Asian too: on stock CARLA 1.0 the men's side has one outfit of its
+own, so `0034`/`0035` (CARLA's `AsiaM01` body, tagged `south_asian`, also passing for `east_asian`) take part of it.
+The imported East Asian walkers `0100`-`0104` (held for now, below) would give Tokyo 9 East Asian outfits.
 
 The trial log says which place and mix it used and the realised mix of the spawned crowd ("walker looks: ...").
 `python tools/walker_looks_check.py logs/<experiment>/<stamp>_trial0` counts every walker of a trial by group
