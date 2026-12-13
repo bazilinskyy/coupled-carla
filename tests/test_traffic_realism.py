@@ -492,8 +492,10 @@ def test_glide_slides_onto_the_target():
         pose, arrived = animate.glide(pose, (0.0, 0.0, 0.0, 0.0))
         zs.append(pose[2])
     assert arrived and max(a - b for a, b in zip([0.06] + zs, zs)) <= animate.GLIDE_DZ_M + 1e-9
-    pose, _ = animate.glide((0.0, 0.0, 1.0, 0.0), (0.0, 0.0, 0.0, 0.0))      # a metre off: back fast, as before
-    assert pose[2] == pytest.approx(1.0 - animate.GLIDE_M)
+    pose, _ = animate.glide((0.0, 0.0, 1.0, 0.0), (0.0, 0.0, 0.0, 0.0))      # a metre off: over CATCH_TICKS
+    assert pose[2] == pytest.approx(1.0 - 1.0 / animate.CATCH_TICKS)
+    pose, _ = animate.glide((0.0, 0.0, 5.0, 0.0), (0.0, 0.0, 0.0, 0.0))      # another level: at once
+    assert pose[2] == pytest.approx(0.0)
 
 
 def test_placed_only_drops_footprints_without_a_building_mesh(tmp_path):

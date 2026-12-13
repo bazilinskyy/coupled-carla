@@ -116,6 +116,20 @@ def drivable_lane(net, x, y, rng, yaw=None, vclass="passenger", radius=80.0, z=N
     return None
 
 
+def start_lane(net, x, y, yaw, rng, vclass="passenger", z=None):
+    """(lane, position, moved) of the SUMO driver's start: the lane nearest SUMO (x, y) running within 60 deg of the
+    spawn's yaw (25 m, then 60 m), or else (moved True) the nearest lane within 60 m the car may use, any heading,
+    that leads somewhere: CARLA's spawn lane may run a way SUMO's cars may not go (a contraflow bus lane, a one-way
+    street's other side), and CARLA's BasicAgent, left to drive there, went 1.7 m over the kerb for 6 s past a
+    walker (lyon_night_rain 2026-12-13). None: no lane at all."""
+    got = (pick_lane(net, x, y, yaw, vclass=vclass, z=z)
+           or pick_lane(net, x, y, yaw, vclass=vclass, radius=60.0, z=z))
+    if got is not None:
+        return got[0], got[1], False
+    alt = drivable_lane(net, x, y, rng, None, vclass=vclass, radius=60.0, z=z)
+    return (alt[0], alt[1], True) if alt is not None else None
+
+
 def has_u_turn(path):
     """Whether a path (sumolib edges) turns back onto the road it came on (an edge followed by the edge between the
     same two junctions the other way): at a dead end SUMO's turnaround lane swings round beyond the road's surface
@@ -203,11 +217,13 @@ class SumoDriver:
         z = tf.location.z         # SUMO's heights are CARLA's (same OpenDRIVE); a net without heights ranks as before
         self.vclass = vehicle_class(self.vehicle.type_id)
         vc = self.vclass
-        got = (pick_lane(net, x, y, tf.rotation.yaw, vclass=vc, z=z)
-               or pick_lane(net, x, y, tf.rotation.yaw, vclass=vc, radius=60.0, z=z))
+        got = start_lane(net, x, y, tf.rotation.yaw, self.rng, vclass=vc, z=z)
         if got is None:
             raise RuntimeError(f"{p['role']}: no SUMO lane near the spawn for the SUMO driver")
-        self.lane, self.pos = got
+        self.lane, self.pos, moved = got
+        if moved:
+            log(f"{p['role']}: no SUMO lane runs the spawn lane's way; starting on {self.lane.getID()} instead")
+            self._place_on_lane(offset)
         vias, legs = [], [(tf.location.x, tf.location.y)]
         for lat, lon in (p.get("route") or []) + ([[p["destination"]["lat"], p["destination"]["lon"]]]
                                                    if p.get("destination") else []):

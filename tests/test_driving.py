@@ -519,3 +519,22 @@ def test_a_bike_participant_keeps_the_cyclists_side_space_in_sumo():
     from coupledcarla.drivers import BIKE_SIDE_M, ego_width
     assert abs(ego_width("bicycle", 0.62) - (0.62 + 2 * BIKE_SIDE_M)) < 1e-9     # cars pass it at a distance
     assert abs(ego_width("passenger", 1.9) - 1.9) < 1e-9 and ego_width("passenger", 2.6) == 2.1
+
+
+def test_the_sumo_driver_starts_on_a_lane_it_may_use_when_its_spawn_lane_runs_the_other_way():
+    # lyon_night_rain 2026-12-13: CARLA's spawn lane ran against a one-way street (its other side a bus lane), no
+    # SUMO lane went that way, and CARLA's BasicAgent drove instead, 1.7 m over the kerb
+    sd = pytest.importorskip("coupledcarla.sumodriver")
+    import random
+    a, b = _Edge("a", to=(0, 0)), _Edge("b", to=(800, 0))
+    paths = {("a", "b"): [a, b]}
+    net = types.SimpleNamespace(getShortestPath=lambda f, t, vClass=None: (paths.get((f.getID(), t.getID())), 1.0),
+                                getEdges=lambda: [a, b])
+    west = _Lane(a, [(100.0, 3.0), (0.0, 3.0)])                        # the only lane, westwards
+    net.getNeighboringLanes = lambda x, y, r: [(west, 3.0)]
+    lane, pos, moved = sd.start_lane(net, 50.0, 0.0, 0.0, random.Random(1))   # spawned facing east
+    assert lane is west and moved
+    lane, pos, moved = sd.start_lane(net, 50.0, 0.0, 180.0, random.Random(1))
+    assert lane is west and not moved
+    net.getNeighboringLanes = lambda x, y, r: []
+    assert sd.start_lane(net, 50.0, 0.0, 0.0, random.Random(1)) is None

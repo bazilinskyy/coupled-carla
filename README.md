@@ -3624,7 +3624,17 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   as followed ones do (no longer at SUMO's net height, which steps at junctions: a car hopped 6 cm when the driver
   came near), their height changes by at most 1 cm per tick plus a 15 % grade of their move, and physics starts from
   the pose shown, not the target (a bus moved 0.11 m and rose 0.10 m in a tick). The clip QA reports such drops as `jump`
-  (a vehicle rising or sinking over 6 cm in one tick beyond what a 15 % grade explains).
+  (a vehicle rising or sinking over 6 cm in one tick beyond what a 15 % grade explains). A gliding vehicle's height
+  also follows that grade (up a steep street a car fell behind at 1 cm a tick and caught up 0.2 m at a time every
+  0.5 s, kigali_hills), a height gap of up to 2 m is caught up over half a second instead of in one tick (a scooter
+  rose 0.34 m where SUMO's lane height stepped, tokyo_shibuya), and between the 0.1 s checks of CARLA's road the
+  road's height above SUMO's is kept rather than the height itself (down an 18° ramp a taxi went in 0.3 m steps).
+  A followed car more than 0.5 m above CARLA's road under its SUMO pose, or rolled over 15°, is climbing a kerb, a
+  bank or a parked car: it is placed and slid back like one off its pose (kigali_hills: a car turning beside a steep
+  junction climbed its bank, rose 1.2 m, rolled 37° and fell back 1.4 m before the 3 m / 40° limits put it back).
+  A SUMO-driven participant whose CARLA spawn lane runs a way no SUMO lane allows (the far side of a one-way street)
+  starts on the nearest SUMO lane it may use instead of being left to CARLA's BasicAgent (lyon_night_rain: the
+  BasicAgent drove 1.7 m over the kerb for 6 s, past a walker).
 - **Pedestrians**: SUMO vehicles brake for every walker in or entering their path, using SUMO's own speeds (CARLA
   reads 0 m/s for a vehicle placed with physics off), comfortably when possible and as an emergency stop otherwise
   (`yielding.py`). Crowd walkers cross at signals only when the cars crossing them have red; OSM scramble crossings get
@@ -3795,7 +3805,9 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   of a junction whose roads let bikes through is joined to it, so tracks meet the roads at junctions and crossings
   and SUMO's bikes and cars see each other there; netconvert keeps every existing connection of the net (TUeCampus:
   1,096 of 1,096) and guesses the new edges' own. Heights come from the nearest road lane (a track runs beside its
-  road), so the bridge draws the bikes on the ground. TUeCampus: 297 tracks, 14.9 km, joined at 41 junctions; lanes
+  road), so the bridge draws the bikes on the ground. A two-way track's directions ride 0.6 m either side of its
+  centre line, each keeping to the traffic's side (on the one line, oncoming bikes passed 3-9 cm apart, Delft
+  2026-12-13). TUeCampus: 297 tracks, 14.9 km, joined at 41 junctions; lanes
   for bikes only 3 -> 484. A net built without them is rebuilt once at the next trial (its build stamp,
   `net_source.json`). The Dutch BGT's cycle paths are surfaces (red asphalt in the scenery), not centre lines, so
   they are not added; OSM maps the Dutch separate cycle paths as their own ways. The bike window and the cycling

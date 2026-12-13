@@ -20,6 +20,10 @@ FOLLOW_S = 0.3        # time constant of the position and heading correction (s)
 MAX_CORRECTION = 3.0  # m/s at most added to SUMO's velocity for the position error
 TELEPORT_M = 1.2      # farther off than this: put back with a transform
 TELEPORT_DEG = 25.0
+CLIMB_M = 0.5         # higher than this above CARLA's road under its SUMO pose (up a kerb, a bank, a parked car) ...
+CLIMB_ROLL_DEG = 15.0 # ... or rolled more than this (no road is banked so): placed and slid back (follow's "climbing";
+#                       kigali_hills 2026-12-13: a car turning at 16 km/h climbed the bank beside a steep junction,
+#                       rose 1.2 m and rolled 37 deg before the 3 m / 40 deg limits put it back, 1.5 m bob, in view)
 THROTTLE = 0.3        # while moving: the bike's pedalling (and a car's drive wheels)
 MAX_STEER_DEG = 60.0  # steer 1.0 as a front-wheel angle (CARLA cars: 60-70 deg)
 UNSTABLE_TELEPORTS = 2        # this many put-backs within UNSTABLE_TICKS: placed with physics off instead ...
@@ -46,7 +50,8 @@ def follow(target, current, speed, yaw_rate_deg, wheelbase, vz=0.0, dz=None, til
     (gravity keeps it on the road); dz: SUMO's height less the actor's (given only where the net's heights match
     CARLA's roads, levels.py), tilt: the actor's (pitch, roll). Off by more than levels.LEVEL_M in height (on
     another level of a stacked road, or knocked up onto something) or tipped beyond levels.MAX_TILT_DEG it is put
-    back too. Returns {"teleport": bool, "why": reason or None, "velocity": (vx, vy, vz), "angular_z": deg/s,
+    back too; higher than CLIMB_M above the road or rolled beyond CLIMB_ROLL_DEG it is "climbing" (the bridge places it
+    and slides it back). Returns {"teleport": bool, "why": reason or None, "velocity": (vx, vy, vz), "angular_z": deg/s,
     "throttle", "steer", "brake"}.
     """
     from coupledcarla import levels  # pylint: disable=import-outside-toplevel
@@ -55,7 +60,9 @@ def follow(target, current, speed, yaw_rate_deg, wheelbase, vz=0.0, dz=None, til
     eyaw = wrap_deg(target[2] - current[2])
     why = "position" if err > TELEPORT_M else "heading" if abs(eyaw) > TELEPORT_DEG else \
         "level" if (dz is not None and abs(dz) > levels.LEVEL_M) else \
-        "tipped" if (tilt is not None and levels.tipped(*tilt)) else None
+        "tipped" if (tilt is not None and levels.tipped(*tilt)) else \
+        "climbing" if ((dz is not None and dz < -CLIMB_M) or
+                       (tilt is not None and levels.tipped(0.0, tilt[1], CLIMB_ROLL_DEG))) else None
     teleport = why is not None
     yaw = math.radians(target[2])
     k = min(1.0, MAX_CORRECTION / (err / FOLLOW_S)) if err > 1e-6 else 0.0
@@ -813,7 +820,7 @@ def standing_lane_yaw(yaw, lane, tangent, chord=None):
 
 GLIDE_M = 0.2       # a vehicle off its pose slides back at most this far per tick (10 m/s at 50 Hz) ...
 GLIDE_DEG = 4.0     # ... and turns at most this much per tick
-GLIDE_DZ_FAR_M = 0.3   # (more than this off in height: step_m a tick, as before)
+GLIDE_DZ_FAR_M = 0.3   # (a shown pose within this height of physics' start hands over from there; PLACED_ROAD_DZ_M)
 GLIDE_DZ_M = 0.01   # ... and rises or sinks at most this much per tick (0.5 m/s): a car that settled on its wheels with
 #                     physics stood 5-7 cm off SUMO's height and dropped onto it in one tick, in view (twin_tue_campus)
 
@@ -828,28 +835,42 @@ PLACED_ROAD_DZ_M = GLIDE_DZ_FAR_M   # a placed vehicle takes CARLA's road height
 #                     3.2 m apart: bikes jumped between them every 3 s, eindhoven_rush_hour 2026-12-13) and SUMO's stays
 
 
-def placed_z(prev, target, step_dz=GLIDE_DZ_M, grade=PLACED_GRADE, far=GLIDE_DZ_FAR_M):
+HEIGHT_FAR_M = 2.0   # a shown height more than this off its target (another level, a new spawn spot) is taken at once;
+#                     nearer, it is caught up over at least CATCH_TICKS (height_step): 0.3-0.7 m snaps showed as jumps
+#                     (tokyo_shibuya 2026-12-13: a scooter rose 0.34 m in one tick where SUMO's lane height stepped)
+CATCH_TICKS = 25
+
+
+def height_step(dz, move, step_dz=GLIDE_DZ_M, grade=PLACED_GRADE):
+    """The most a shown height may change this tick towards a target dz away, the ground moved `move` m: step_dz +
+    grade x move (a slope), or a CATCH_TICKS share of a larger gap; the whole gap beyond HEIGHT_FAR_M."""
+    if abs(dz) > HEIGHT_FAR_M:
+        return abs(dz)
+    return max(step_dz + grade * move, abs(dz) / CATCH_TICKS)
+
+
+def placed_z(prev, target, step_dz=GLIDE_DZ_M, grade=PLACED_GRADE):
     """The height to show a placed vehicle at this tick: target (x, y, z) reached from the last shown prev (x, y, z)
-    rising or sinking at most step_dz + grade x the ground distance moved; a jump of more than `far` (another level,
-    a new spawn spot) is taken at once. prev None: the target's."""
+    at most height_step a tick; a jump of more than HEIGHT_FAR_M (another level, a new spawn spot) is taken at once.
+    prev None: the target's."""
     if prev is None:
         return target[2]
     dz = target[2] - prev[2]
-    if abs(dz) > far:
-        return target[2]
-    lim = step_dz + grade * math.hypot(target[0] - prev[0], target[1] - prev[1])
+    lim = height_step(dz, math.hypot(target[0] - prev[0], target[1] - prev[1]), step_dz, grade)
     return prev[2] + max(-lim, min(lim, dz))
 
 
-def glide(shown, target, step_m=GLIDE_M, step_deg=GLIDE_DEG, step_dz=GLIDE_DZ_M):
+def glide(shown, target, step_m=GLIDE_M, step_deg=GLIDE_DEG, step_dz=GLIDE_DZ_M, grade=PLACED_GRADE):
     """One tick of sliding a shown pose (x, y, z, yaw) onto a target pose: (new pose, arrived). The height moves at
-    most step_dz a tick (a vertical snap shows as a bounce), the ground position at most step_m."""
+    most step_dz + grade x the ground moved this tick (a vertical snap shows as a bounce; without the grade a car
+    gliding up a 14 % street fell behind its rising target and caught up 0.2 m at a time, every 0.5 s: kigali_hills
+    2026-12-13), the ground position at most step_m."""
     dx, dy, dz = target[0] - shown[0], target[1] - shown[1], target[2] - shown[2]
     d = math.hypot(dx, dy)
     dyaw = wrap_deg(target[3] - shown[3])
-    if d <= step_m and abs(dyaw) <= step_deg and abs(dz) <= step_dz:
-        return tuple(target), True
     k = min(1.0, step_m / d) if d > 0 else 1.0
+    vz = height_step(dz, d * k, step_dz, grade)     # far off in height (knocked up, a SUMO height step): over
+    if d <= step_m and abs(dyaw) <= step_deg and abs(dz) <= vz:      # CATCH_TICKS, not 0.2 m a tick (a bounce)
+        return tuple(target), True
     yaw = shown[3] + max(-step_deg, min(step_deg, dyaw))
-    vz = step_dz if abs(dz) <= GLIDE_DZ_FAR_M else step_m       # far off in height (knocked up, another level):
-    return (shown[0] + dx * k, shown[1] + dy * k, shown[2] + max(-vz, min(vz, dz)), yaw), False    # back as before
+    return (shown[0] + dx * k, shown[1] + dy * k, shown[2] + max(-vz, min(vz, dz)), yaw), False

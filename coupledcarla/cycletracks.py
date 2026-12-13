@@ -25,10 +25,12 @@ import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-VERSION = 2           # of the patch (net_source.json "cycle_tracks"): a net built before gets them on its next check
-                      # (2: + keep_bikes_on_bike_lanes, cycle77 2026-12-12)
+VERSION = 3           # of the patch (net_source.json "cycle_tracks"): a net built before gets them on its next check
+                      # (2: + keep_bikes_on_bike_lanes, cycle77 2026-12-12; 3: two-way tracks one side per direction)
 SPEED = 6.0           # m/s on the tracks (cyclists ride at their own pace below it, drivermix.py)
 WIDTH = 2.0           # m per direction
+TWO_WAY_SIDE_M = 0.6  # a two-way track's directions ride this far right of its centre line: on one line, oncoming
+                      # bikes passed 3-9 cm apart in CARLA (Delft's cyc_46 / -cyc_46, audit77 2026-12-13)
 JOIN_M = 14.0         # an end of a track this near a junction is joined to it
 MIN_EDGE_M = 3.0
 
@@ -185,8 +187,10 @@ class _Grid:
         return best[0]
 
 
-def plain(nodes, edges, junctions, lane_pts, join_m=JOIN_M):
-    """Plain-XML text of the new nodes and edges: ends joined to nearby junctions, heights from the lanes."""
+def plain(nodes, edges, junctions, lane_pts, join_m=JOIN_M, lefthand=False):
+    """Plain-XML text of the new nodes and edges: ends joined to nearby junctions, heights from the lanes; a two-way
+    track's directions TWO_WAY_SIDE_M to their right of its line (lefthand: to their left)."""
+    side = -TWO_WAY_SIDE_M if lefthand else TWO_WAY_SIDE_M
     jgrid = _Grid([(x, y, z, jid) for jid, (x, y, z) in junctions.items()])
     lgrid = _Grid(lane_pts, cell=10.0)
     deg = {}
@@ -216,12 +220,14 @@ def plain(nodes, edges, junctions, lane_pts, join_m=JOIN_M):
         fa, fb = rename.get(a, a), rename.get(b, b)
         if fa == fb:
             continue
-        shape = " ".join(f"{x:.2f},{y:.2f},{z_at(x, y):.2f}" for x, y in pts)
+        def shape_of(line):
+            return " ".join(f"{x:.2f},{y:.2f},{z_at(x, y):.2f}" for x, y in line)
         attrs = f'numLanes="1" speed="{SPEED}" width="{WIDTH}" allow="bicycle" priority="1" spreadType="center"'
-        edg.append(f'  <edge id="cyc_{k}" from="{fa}" to="{fb}" {attrs} shape="{shape}"/>')
+        fwd = offset_line(pts, side) if two else pts       # each direction on its own side of the line
+        edg.append(f'  <edge id="cyc_{k}" from="{fa}" to="{fb}" {attrs} shape="{shape_of(fwd)}"/>')
         if two:
-            rshape = " ".join(reversed(shape.split()))
-            edg.append(f'  <edge id="-cyc_{k}" from="{fb}" to="{fa}" {attrs} shape="{rshape}"/>')
+            back = offset_line(list(reversed(pts)), side)
+            edg.append(f'  <edge id="-cyc_{k}" from="{fb}" to="{fa}" {attrs} shape="{shape_of(back)}"/>')
         k += 1
     edg.append('</edges>')
     return "\n".join(nod) + "\n", "\n".join(edg) + "\n", {"edges": k, "joined": len(used),
@@ -245,7 +251,8 @@ def add(out, bbox, netconvert, extra_args=(), log=print):
     if not edges:
         return None
     junctions, lane_pts = _net_info(net_path)
-    nod, edg, s = plain(nodes, edges, junctions, lane_pts)
+    head = net_path.read_text(errors="replace")[:4000]
+    nod, edg, s = plain(nodes, edges, junctions, lane_pts, lefthand='lefthand="true"' in head)
     (out / "cycletracks.nod.xml").write_text(nod)
     (out / "cycletracks.edg.xml").write_text(edg)
     tmp = out / "map.net.cycletracks.xml"
