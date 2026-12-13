@@ -26,7 +26,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 VERSION = 3           # of the patch (net_source.json "cycle_tracks"): a net built before gets them on its next check
-                      # (2: + keep_bikes_on_bike_lanes, cycle77 2026-12-12; 3: two-way tracks one side per direction)
+                      # (2: + keep_bikes_on_bike_lanes, cycle77 2026-12-12; 3: two-way tracks one side per direction; "all" in lane permissions)
 SPEED = 6.0           # m/s on the tracks (cyclists ride at their own pace below it, drivermix.py)
 WIDTH = 2.0           # m per direction
 TWO_WAY_SIDE_M = 0.6  # a two-way track's directions ride this far right of its centre line: on one line, oncoming
@@ -157,8 +157,7 @@ def _net_info(net_path):
     for _, el in ET.iterparse(str(net_path)):
         if el.tag == "edge" and el.get("function") != "internal":
             for ln in el.findall("lane"):
-                allow, disallow = ln.get("allow"), ln.get("disallow") or ""
-                ok = ("bicycle" in allow.split()) if allow else ("bicycle" not in disallow.split())
+                ok = _lane_allows(ln.attrib, "bicycle")
                 pts = [tuple(float(v) for v in p.split(",")) for p in (ln.get("shape") or "").split()]
                 lane_pts += [p for p in pts if len(p) == 3]
                 if ok:
@@ -268,8 +267,13 @@ def add(out, bbox, netconvert, extra_args=(), log=print):
 # --- bikes keep to their bike lane (cycle77, 2026-12-12) ------------------------------------------------------------
 
 def _lane_allows(lane, vclass):
-    allow, disallow = lane.get("allow"), lane.get("disallow") or ""
-    return (vclass in allow.split()) if allow else (vclass not in disallow.split())
+    """Whether a plain-XML lane (attributes) lets vclass in; "all" counts in allow and in disallow (a lane with
+    disallow="all" was taken as open to bikes and patched to disallow="all bicycle", which netconvert refuses:
+    "Unknown vehicle class 'all'", birds77 2026-12-13)."""
+    allow, disallow = lane.get("allow"), (lane.get("disallow") or "").split()
+    if allow:
+        return vclass in allow.split() or "all" in allow.split()
+    return vclass not in disallow and "all" not in disallow
 
 
 def bike_lane_plan(net_path, stats_only=False):
@@ -336,7 +340,9 @@ def bike_lane_plan(net_path, stats_only=False):
             patch[eid] = []
             for l in lanes:
                 if idx(l) in cars:
-                    if l.get("allow"):
+                    if l.get("allow") and "all" in l["allow"].split():
+                        new = ("disallow", "bicycle")            # everything but bikes
+                    elif l.get("allow"):
                         new = ("allow", " ".join(v for v in l["allow"].split() if v != "bicycle"))
                     else:
                         new = ("disallow", " ".join((l.get("disallow") or "").split() + ["bicycle"]))
