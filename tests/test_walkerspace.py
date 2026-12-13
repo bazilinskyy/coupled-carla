@@ -357,12 +357,6 @@ def test_kerb_points_off_bike_lanes_and_lane_islands():
     assert seg.walkable == [True, False]                       # ... all of that side: no kerb
 
 
-def test_a_walk_runs_over_a_lane():
-    lanes = _lanes([(-50, 0, 50, 7)])
-    assert cp.runs_over(lanes, (0.0, -2.0), (0.0, 9.0)) and not cp.runs_over(lanes, (0.0, 8.0), (10.0, 9.0))
-    assert not cp.runs_over(lanes, (0.0, -0.5), (1.0, 0.1), 0.5)        # 0.17 m over its edge: no crossing
-
-
 def test_a_walker_with_no_way_on_turns_back_once():
     import types
     sim = types.SimpleNamespace(TURN_BACK_M=cp.CrowdSim.TURN_BACK_M, events=[])

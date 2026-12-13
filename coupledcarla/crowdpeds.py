@@ -703,7 +703,7 @@ def kerbs_off_lanes(segments, lanes, drive=None, walls=None, log=_log, water=Non
         for m in np.nonzero(ok)[0]:
             if walls is not None and walls(Q[m, 0], -Q[m, 1]) or water is not None and water(Q[m, 0], -Q[m, 1]):
                 ok[m] = False
-            elif drive is not None and runs_over(drive, p, Q[m]):
+            elif drive is not None and drive.crossed(p, Q[m]) > 0.0:
                 ok[m] = False
             else:
                 break          # the ring goes out by radius: the first good point is the nearest
@@ -750,18 +750,6 @@ def lane_walls(mdir):
             walls = tuple(out)
         _LANE_WALLS[key] = walls
     return _LANE_WALLS[key]
-
-
-def runs_over(wall, a, b, more_m=0.0):
-    """Whether the straight walk from CARLA a to b runs over the RoadWall's lanes (for more than more_m metres)."""
-    from shapely.geometry import LineString
-    from shapely.ops import unary_union
-    f = -1.0 if wall.flip else 1.0
-    ln = LineString([(a[0], f * a[1]), (b[0], f * b[1])])
-    hit = wall.tree.query(ln, predicate="intersects")
-    if len(hit) == 0:
-        return False
-    return more_m <= 0.0 or ln.intersection(unary_union([wall.shapes[i] for i in hit])).length > more_m
 
 
 def osm_crossings(osm_path):
@@ -2089,7 +2077,7 @@ class CrowdSim:
         if st.get("across_key") != key:
             st["across_key"], st["wait_from"] = key, None
             try:
-                st["across"] = runs_over(self.road, (loc.x, loc.y), (tx, ty), self.ACROSS_M)
+                st["across"] = self.road.crossed((loc.x, loc.y), (tx, ty)) > self.ACROSS_M
                 if st["across"] and self.road.on(loc.x, loc.y):
                     st["across"], st["crossing"] = False, True
             except Exception:  # noqa: BLE001 - a refinement: walked as before
