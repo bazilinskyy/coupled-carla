@@ -24,7 +24,9 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-VERSION = 7           # of the smoothing (net_source.json "smooth"): a net smoothed before is rebuilt on its next check
+from . import drivermix
+
+VERSION = 8           # of the smoothing (net_source.json "smooth"): a net smoothed before is rebuilt on its next check
                       # (mapbuild.net_status). 2 (2026-12-05): junction lanes from the OpenDRIVE (mapbuild.
                       # JUNCTION_SHAPES, ease_shape), the others redrawn as arcs (arc_handle). 3 (2026-12-05):
                       # junction lanes joined to their lanes (join_junction_lanes). 4 (2026-12-05): every junction
@@ -33,7 +35,8 @@ VERSION = 7           # of the smoothing (net_source.json "smooth"): a net smoot
                       # (junctionrules.py). 6 (2026-12-06): a lane running on past the start of the lane after its
                       # junction is trimmed back to it (join_junction_lanes "overshoot"). 7 (2026-12-13): a lane
                       # running on past its edge's end over another road's lane is cut back to that end, and the
-                      # junction lanes leaving it are redrawn (overrun_cut; the Eindhoven rush-hour crash)
+                      # junction lanes leaving it are redrawn (overrun_cut; the Eindhoven rush-hour crash). 8
+                      # (2026-12-13): bikes keep to the turn speeds of junction lanes (bike_turn_speeds)
 TURN_ACC = 3.0        # m/s^2: --junctions.limit-turn-speed (netconvert's default 5.5)
 SHIFT_M = 1.6         # sideways more than this (half a lane) within a junction ...
 SHIFT_SLOPE = 0.25    # ... and more than this per metre along it: a sharp lane shift
@@ -46,6 +49,9 @@ CURVE_ACC = 3.0       # m/s^2: a lane's speed is cut to sqrt(CURVE_ACC * its tig
 CURVE_WINDOW = 6.0    # m: the radius over this much of the lane's shape
 CURVE_MIN_SPEED = 4.0 # m/s
 JUNCTION_WINDOW = 4.0 # m: a junction lane's radius over this much of its shape (as for the redrawn ones)
+BIKE_SPEED_FACTOR = drivermix.BIKE_SPEED_FACTOR   # every bike's speedFactor (its own top speed sets its pace) ...
+BIKE_TOP = drivermix.EBIKE_KMH[3] / 3.6   # ... up to at most this: turns slower than this get a bike speed limit
+BIKE_TURN_MIN = 3.0   # m/s: a bike's turn speed is never set below this
 NET_ARGS = ["--junctions.limit-turn-speed", f"{TURN_ACC:g}"]       # turnarounds: turnarounds() below
 KINK_DEG = 8.0        # a junction lane with a corner sharper than this (at its ends or inside) is redrawn
 BEZIER_STEP = 1.0     # m between the points of a redrawn junction lane
@@ -869,6 +875,57 @@ def slow_bends(net_path):
             if v is not None:
                 ln.set("speed", f"{v:.2f}")
                 n += 1
-    if n:
+    b = bike_turn_speeds(tree.getroot())
+    if n or b:
         tree.write(net_path, encoding="UTF-8", xml_declaration=True)
     return n
+
+
+def _bikes_allowed(ln):
+    allow, disallow = (ln.get("allow") or "").split(), (ln.get("disallow") or "").split()
+    if allow:
+        return "bicycle" in allow or "all" in allow
+    return "bicycle" not in disallow and "all" not in disallow
+
+
+def bike_turn_speeds(root, a=TURN_ACC, factor=BIKE_SPEED_FACTOR, top=BIKE_TOP, least=BIKE_TURN_MIN):
+    """Junction lanes that bikes may use and that turn slower than a bike's top speed allows get the bike class a
+    speed limit of their turn speed / factor (an edge type with a <restriction>, SUMO's speed per vehicle class), so
+    a bike, which drivermix gives speedFactor `factor`, takes the turn at its lane's speed: with the factor on the
+    car's limit a bike took junction 1202 of the TU/e twin at 5.6 m/s on a 7.5 m radius (4.1 m/s^2), and its CARLA
+    bike swung 2.2 m wide and swerved back at 6.9 m/s^2, in view (twin_tue_campus 2026-12-13). In place; returns
+    the junction edges given such a type."""
+    import xml.etree.ElementTree as ET
+    speeds = {}
+    for edge in root.iter("edge"):
+        if edge.get("function") != "internal" or (edge.get("type") or "").startswith("cc_bike_turn_"):
+            continue
+        vs = []
+        for ln in edge.iter("lane"):
+            if not _bikes_allowed(ln):
+                continue
+            shape = [q[:2] for q in _parse_shape(ln.get("shape", ""))]
+            r = min_radius(shape, window=JUNCTION_WINDOW)
+            v = float(ln.get("speed", 99))
+            if r is not None:
+                v = min(v, math.sqrt(a * r))
+            vs.append(max(least, v))
+        if vs and min(vs) < top:
+            speeds[edge] = round(min(vs) / factor, 1)
+    if not speeds:
+        return 0
+    have = {t.get("id") for t in root.findall("type")}
+    kids = list(root)
+    at = next((i for i, el in enumerate(kids) if el.tag not in ("location", "type")), len(kids))
+    for v in sorted(set(speeds.values()), reverse=True):
+        tid = f"cc_bike_turn_{v:.1f}"
+        if tid in have:
+            continue
+        t = ET.Element("type", {"id": tid})
+        ET.SubElement(t, "restriction", {"vClass": "bicycle", "speed": f"{v:.2f}"})
+        t.tail = "\n\n    "
+        root.insert(at, t)
+        at += 1
+    for edge, v in speeds.items():
+        edge.set("type", f"cc_bike_turn_{v:.1f}")
+    return len(speeds)

@@ -35,6 +35,8 @@ EBIKE_SHARE = 0.27
 BIKE_KMH = (16.7, 3.0, 10.0, 24.0)      # mean, sd, min, max (km/h): ordinary bikes
 EBIKE_KMH = (18.7, 3.0, 12.0, 25.0)     # pedelecs (assisted up to 25 km/h)
 RED_RUNNER_SHARE = 0.24
+BIKE_SPEED_FACTOR = 1.5     # each bike's speedFactor: its own top speed, not the road's limit, sets its pace (turns:
+#                             netsmooth.bike_turn_speeds gives junction lanes a bike limit of their turn speed / this)
 RED_RUNNER = {"jmDriveAfterRedTime": "300", "jmDriveRedSpeed": "2.0"}
 # (distribution, a, b, lo, hi): normal(mean a, sd b) or lognormal(median a, sigma b), cut to [lo, hi]
 DRAWS = {
@@ -108,7 +110,7 @@ def apply(vid, vclass, seed=42, traci_mod=None, red_running=True):
             v.setParameter(vid, f"laneChangeModel.{k}", str(p[k]))
     if kind == "bike":
         v.setMaxSpeed(vid, p["max_speed"])
-        v.setSpeedFactor(vid, 1.5)          # the bike's own top speed, not the road's limit, sets its pace
+        v.setSpeedFactor(vid, BIKE_SPEED_FACTOR)    # the bike's own top speed, not the road's limit, sets its pace
         try:                                # inserted faster than its own top speed: start at that, not brake
             if v.getSpeed(vid) > p["max_speed"]:
                 v.setPreviousSpeed(vid, p["max_speed"])
