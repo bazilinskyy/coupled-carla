@@ -349,7 +349,8 @@ def test_kerb_points_off_bike_lanes_and_lane_islands():
     assert -y0 >= 11.0 + cp.KERB_OFF_M - 1e-6 and -y0 < 11.0 + cp.KERB_OFF_M + 0.6   # off the strip, past the track
     assert -y1 >= 11.0 + cp.KERB_OFF_M - 1e-6                                          # off the cycle track
     assert (x2, y2) == (5.0, -14.0)                                                     # on the pavement: as it was
-    assert stuck == {(0, 1, 0), (0, 1, 1), (0, 1, 2)}       # in the road's middle: no way off it across no driving lane
+    assert stuck == {(0.0, -3.5), (2.5, -3.5), (5.0, -3.5)}  # in the road's middle: no way off across no driving lane
+    assert seg.walkable == [True, False]                       # ... all of that side: no kerb
 
 
 def test_walkers_on_a_vehicle_lane_walk_off_it_and_walks_across_a_road_are_seen():
@@ -372,3 +373,24 @@ def test_a_walker_with_no_way_on_turns_back_once():
     assert st["route"][0][1] == [(0.0, 0.0), (-5.0, 0.0)] and st["route"][1][0] == "vanish"   # not back across
     assert not st["hopeless"] and sim.events[0][0] == "crowd_turns"
     assert not cp.CrowdSim._turn_back(sim, 0, actor, st)     # once only: then it stands and goes once unseen
+
+
+def test_a_walk_over_a_lane_waits_for_a_gap_then_crosses():
+    # audit77 2026-12-13: kerb walks led walkers across a junction's mouth and a corner of cycle tracks, and the wall
+    # held them at the edge: a walk over a vehicle lane is a crossing now, after a gap
+    import types
+    lanes = _lanes([(-50, 0, 50, 7)])
+    stands = []
+    sim = types.SimpleNamespace(road=lanes, ACROSS_M=cp.CrowdSim.ACROSS_M, signals=None, events=[],
+                                _stand=lambda k, a, st, kind, send: stands.append(kind))
+    st = {"leg": 0, "pt": 1, "wait_from": None, "speed": 1.3, "crossing": False}
+    loc = types.SimpleNamespace(x=0.0, y=-1.5)
+    actor = types.SimpleNamespace(id=9)
+    car = [(-30.0, 3.5, 10.0, 0.0)]                          # 3 s off, driving at the walk's line
+    assert not cp.CrowdSim._across(sim, 0, actor, st, 0.0, loc, 0.0, 8.5, 10.0, car, None)
+    assert stands == ["kerb"] and not st["crossing"]
+    assert cp.CrowdSim._across(sim, 0, actor, st, 1.0, loc, 0.0, 8.5, 10.0, [], None)
+    assert st["crossing"] and sim.events[-1][0] == "crowd_crosses"
+    st2 = {"leg": 0, "pt": 1, "wait_from": None, "speed": 1.3, "crossing": False}
+    assert cp.CrowdSim._across(sim, 0, actor, st2, 0.0, loc, 10.0, -1.4, 10.0, car, None)   # along the kerb: walks
+    assert not st2["crossing"]

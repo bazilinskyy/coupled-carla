@@ -666,10 +666,12 @@ def kerbs_off_lanes(segments, lanes, drive=None, walls=None, log=_log):
     buildings (walls: (x, y) -> bool, net x, y). audit77 2026-12-13: kerb-crowd walkers walked along bike lanes for
     41 s in twin_drones and a parking lane in tue_campus_ehmi; at Eindhoven's (1119.5, -1156) the kerb lay on the
     pavement strip CARLA lays between the cycle track and the road, and six walkers were held there (the wall on
-    both sides). Returns the set of (segment, side, i) that could not be moved (in a junction's middle): route_of
-    leaves them out of walks."""
+    both sides). Returns the set of net (x, y) of the points that could not be moved (in a junction's middle): route_of
+    leaves them out of walks; a side with KERB_BAD_SHARE of its points left so is no kerb (walkable False: a dual
+    carriageway's median, 3-5 m wide between its two roads on the TU/e twin)."""
     import numpy as np
-    keys = [(si, side, i) for si, sg in enumerate(segments) for side in (0, 1) for i in range(len(sg.sides[side]))]
+    keys = [(si, side, i) for si, sg in enumerate(segments) for side in (0, 1) if sg.walkable[side]
+            for i in range(len(sg.sides[side]))]      # not the kerbs clean_kerbs found on a carriageway
     if not keys or lanes is None:
         return set()
     P = np.array([segments[si].sides[side][i] for si, side, i in keys], float) * np.array([1.0, -1.0])
@@ -713,10 +715,29 @@ def kerbs_off_lanes(segments, lanes, drive=None, walls=None, log=_log):
             moved += 1
         else:
             stuck.add(keys[j])
+    per = {}
+    for si, side, _i in stuck:
+        per[(si, side)] = per.get((si, side), 0) + 1
+    gone = [k for k, n in per.items() if n >= KERB_BAD_SHARE * len(segments[k[0]].sides[k[1]])]
+    for si, side in gone:
+        segments[si].walkable[side] = False
     if moved or stuck:
         log(f"crowd: {moved} kerb points moved off vehicle lanes and lane islands, {len(stuck)} left out of the "
-            f"walks (no pavement within {KERB_REACH_M:.0f} m)")
-    return stuck
+            f"walks (no pavement within {KERB_REACH_M:.0f} m), {len(gone)} kerb sides no kerb")
+    return {tuple(segments[si].sides[side][i]) for si, side, i in stuck}
+
+
+_LANE_WALLS = {}
+
+
+def lane_walls(mdir):
+    """(VEHICLE_LANES, DRIVE_LANES) walkerspace.RoadWalls of the map's map.xodr (scramble.carriageway; None, None
+    without one), read once per map."""
+    key = str(mdir)
+    if key not in _LANE_WALLS:
+        from .scramble import carriageway
+        _LANE_WALLS[key] = (carriageway(mdir, VEHICLE_LANES), carriageway(mdir, DRIVE_LANES))
+    return _LANE_WALLS[key]
 
 
 def osm_crossings(osm_path):
@@ -1507,6 +1528,13 @@ def prepare(tc, mdir, geo_net, centres_xy, duration_s, night=False, log=_log, fe
     water, wst = water_of(mdir), {}
     cycle = cycle_of(mdir, geo_net, log) if wc.get("off_cycle_paths", True) else None
     segs = kerb_segments(geo_net, walls=walls_of(mdir), water=water, stats=wst, cycle=cycle)
+    kerb_off = set()
+    try:          # kerbs off CARLA's own vehicle lanes and lane islands (map.xodr: SUMO's lanes leave some out)
+        road, drive = lane_walls(mdir)
+        if road is not None:
+            kerb_off = kerbs_off_lanes(segs, road, drive, walls_of(mdir, margin=0.0), log)
+    except Exception as err:  # noqa: BLE001 - a refinement: the kerbs as they were rather than no crowd
+        log(f"crowd: kerbs not checked against map.xodr ({type(err).__name__}: {err})")
     if wst.get("cycle"):
         log(f"crowd: {wst['cycle']} kerb samples on cycle paths ({cycle.sources}): {wst.get('cycle_moved', 0)} "
             f"moved off them, {wst.get('cycle_left', 0)} left out")
@@ -1554,6 +1582,7 @@ def prepare(tc, mdir, geo_net, centres_xy, duration_s, night=False, log=_log, fe
     walkers, rate, jay = plan_calibrated(segs, att_plan, params, count, duration_s, int(wc.get("seed", 1)))
     stats = plan_stats(segs, walkers, duration_s)
     stats["rate_used"], stats["jaywalk_used"] = round(rate, 3), round(jay, 4)
+    stats["kerb_off"] = kerb_off      # kerb points left on a lane (kerbs_off_lanes): CrowdSim leaves them out of walks
     stats.update({"kerb_km": round(kerb_km, 2), "plan_kerb_km": round(plan_km, 2),
                   "walkers_per_kerb_km": round(count / plan_km, 2) if plan_km else None, "segments": len(segs), "osm_crossings": len(xings),
                   "xodr_crossings": len(crossings_xy or []) if not xings else 0, "crossings_snapped": n_x, "segments_with_crossing": sum(1 for s in segs if s.crossings),
@@ -1610,8 +1639,8 @@ class CrowdSim:
         # clothes filled the picture); keep_clear: their places at the start (no walker spawns there)
         self.participants = []
         self.keep_clear = [tuple(p) for p in keep_clear]
-        self.kerb_off = set(kerb_off)   # kerb points on a vehicle lane with no pavement near (kerbs_off_lanes): no walk
-        self.drive = None               # walkerspace.RoadWall of map.xodr's DRIVE_LANES: walks across it cross (make)
+        self.kerb_off = set(kerb_off)   # net (x, y) of kerb points left on a lane (kerbs_off_lanes): out of walks
+        self.drive = None               # walkerspace.RoadWall of map.xodr's DRIVE_LANES (make)
         self.send = None   # (actor, WalkerControl) -> None; the runner sends them with the tick's batch
         self.velocities = None   # {actor id: (vx, vy)}: SUMO vehicles' speeds (CARLA reads 0 m/s for them)
         self.signals = None      # pedsignals.PedSignals: at a signal, cross only when the cars crossing it have red
@@ -1701,7 +1730,8 @@ class CrowdSim:
         for leg in w["legs"]:
             if leg[0] == "walk":
                 step = 1 if leg[4] > leg[3] else -1
-                js = [j for j in range(leg[3] + step, leg[4] + step, step) if (leg[1], leg[2], j) not in self.kerb_off]
+                side = self.segments[leg[1]].sides[leg[2]]
+                js = [j for j in range(leg[3] + step, leg[4] + step, step) if tuple(side[j]) not in self.kerb_off]
                 route.append(("walk", [self.xy(leg[1], leg[2], j) for j in js], 0.0, False))
             elif leg[0] == "cross":
                 s = self.segments[leg[1]]
@@ -2017,20 +2047,22 @@ class CrowdSim:
     DETOUR_DEG = (70.0, -70.0, 110.0, -110.0, 160.0)
     DETOUR_TRIES = 3       # ... this many of them; then it turns back (_turn_back), once, else it stands and goes
     #                        once unseen (audit77 2026-12-13: walkers held 20 s in clumps at the same corners)
+    ACROSS_M = 0.5         # a walk over a vehicle lane for more than this is a crossing (_across)
     TURN_BACK_M = 30.0     # the walk back: the route points it passed, this far at most, then it goes once unseen
 
     def _across(self, k, actor, st, t, loc, tx, ty, d, vehicles, send):
         """Whether walker k walks on to its walk's next point (tx, ty), d m away: when the straight walk there crosses
-        one of CARLA's driving lanes (a junction's mouth, a side street between two kerbs) it waits at the kerb for a
-        gap (and its light) as at a crossing, then crosses (crossing: no road wall, vehicles yield); one already on a
-        driving lane walks on at once. audit77 2026-12-13: kerb walks led walkers through junctions and along the
-        road, and the wall then held them at its edge."""
+        one of CARLA's vehicle lanes (a junction's mouth, a side street between two kerbs, a cycle track) it waits at
+        the kerb for a gap (and its light) as at a crossing, then crosses (crossing: no road wall, vehicles and bikes
+        yield); one already on a vehicle lane walks on at once. audit77 2026-12-13: kerb walks led walkers through
+        junctions and along the road, and the wall then held them at its edge (at an Eindhoven corner of cycle
+        tracks a walker skipped route point after route point for 40 s)."""
         key = (st["leg"], st["pt"])
         if st.get("across_key") != key:
             st["across_key"], st["wait_from"] = key, None
             try:
-                st["across"] = self.drive.crosses((loc.x, loc.y), (tx, ty))
-                if st["across"] and self.drive.on(loc.x, loc.y):
+                st["across"] = self.road.crosses((loc.x, loc.y), (tx, ty), self.ACROSS_M)
+                if st["across"] and self.road.on(loc.x, loc.y):
                     st["across"], st["crossing"] = False, True
             except Exception:  # noqa: BLE001 - a refinement: walked as before
                 st["across"] = False
@@ -2381,7 +2413,7 @@ class CrowdSim:
                     if st["pt"] >= len(pts) and kind != "stop":
                         st["leg"], st["pt"], st["crossing"] = st["leg"] + 1, 0, False
                     continue
-                if kind == "walk" and not st["crossing"] and self.drive is not None:
+                if kind == "walk" and not st["crossing"] and self.road is not None:
                     if vehicles is None:
                         vehicles = self._vehicles()
                     if not self._across(k, actor, st, t, loc, tx, ty, d, vehicles, send):
@@ -2563,16 +2595,12 @@ def make_crowd(world, geo, tc, mdir, centres, night, duration_s, log=_log, parts
         except (RuntimeError, AttributeError):
             pass
     road = drive = None
-    kerb_off = set()
-    try:          # walkers off a crossing never step onto CARLA's vehicle lanes (walkerspace.RoadWall), and their
-        from .scramble import carriageway      # kerbs lie off them (kerbs_off_lanes)
-        road, drive = carriageway(mdir, VEHICLE_LANES), carriageway(mdir, DRIVE_LANES)
-        if road is not None:
-            kerb_off = kerbs_off_lanes(segs, road, drive, walls_of(mdir, margin=0.0), log)
+    try:          # walkers off a crossing never step onto CARLA's vehicle lanes (walkerspace.RoadWall)
+        road, drive = lane_walls(mdir)
     except Exception as err:  # noqa: BLE001 - a refinement: the crowd without it rather than none
         log(f"crowd: no road wall ({type(err).__name__}: {err})")
     sim = CrowdSim(world, geo, segs, walkers, params, int(wc.get("seed", 1)), log, keep_clear=clear,
-                   kerb_off=kerb_off)
+                   kerb_off=stats.get("kerb_off", ()))
     sim.participants = list(on_foot or ())
     sim.keep_left = bool((tc.get("map") or {}).get("lefthand"))
     sim.road, sim.drive = road, drive
