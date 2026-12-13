@@ -26,7 +26,7 @@ texture"): every other car road is asphalt of a kind (asphalt_style: by road cla
 tools/ue_asphalt.py's MI_Surface_asphalt* (world-space scanned asphalt with macro variation, repair patches, wheel
 tracks, rain) draws those lanes in it; without them the lanes keep the server's RoadMaterial. Maps built before
 need no rebuild: run.py adds the asphalt materials to the OpenDRIVE text it sends the server (carla_text), from a
-per-map cache road_styles.json (map.xodr's size and time; ``map.asphalt_surfaces: false`` turns it off).
+per-map cache road_styles.json (map.xodr's size and time; only with ``map.asphalt_surfaces: true``, off by default since r77ga).
 """
 from __future__ import annotations
 
@@ -192,8 +192,9 @@ def write_materials(xodr: Path, styles: dict, out: Path | None = None, bike: str
     return n
 
 
-def annotate(mdir, region=None, log=print, red_cycle=False) -> dict:
-    """Paved lanes in maps/<map>/map.xodr from its map.osm. Returns {style: roads}."""
+def annotate(mdir, region=None, log=print, red_cycle=False, asphalt=False) -> dict:
+    """Paved lanes in maps/<map>/map.xodr from its map.osm (and the asphalt kinds with ``asphalt``,
+    map.asphalt_surfaces). Returns {style: roads}."""
     import carla
     from .geo import Geo
     mdir = Path(mdir)
@@ -207,6 +208,8 @@ def annotate(mdir, region=None, log=print, red_cycle=False) -> dict:
         region = map_region(cmap, geo)
     roads = osm_roads(osm, geo, region)
     styles = road_styles(xodr, cmap, Classifier(roads))
+    if not asphalt:
+        styles = {k: v for k, v in styles.items() if v not in ASPHALT}
     # red cycle lanes in the surface only when asked (map.red_cycle_surface): a server whose content lacks
     # MI_Surface_red_asphalt still names those sections RoadSurface_red_asphalt but draws them as asphalt, and the
     # scenery would then leave its red strips out (packages before the twin-look2 content, 2026-11-29)

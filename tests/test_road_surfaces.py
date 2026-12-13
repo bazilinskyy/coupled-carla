@@ -115,3 +115,11 @@ def test_ue_asphalt_variants_match_the_lane_kinds():
     assert abs(int(m[0].astype(int).mean()) - int(m[-1].astype(int).mean())) < 60      # tiles (no edge seam)
     import numpy as np
     assert ua.linear_luma(np.full((2, 2, 3), 255, np.uint8)) == 1.0
+
+
+def test_asphalt_kinds_are_opt_in():
+    # r77ga against r77gb (2026-12-13): the asphalt material was pale and glossy, so map.asphalt_surfaces is off
+    import inspect
+    from coupledcarla import config
+    assert config.DEFAULTS["map"]["asphalt_surfaces"] is False
+    assert inspect.signature(rs.annotate).parameters["asphalt"].default is False

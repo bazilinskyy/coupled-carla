@@ -749,13 +749,15 @@ cycle paths and OpenDRIVE biking lanes cut into its own surface meshes, flush, a
 built before the re-bake: `scenery.red_in_surface` reads the server's OpenDRIVE). Generated maps get
 `<material surface="red_asphalt">` on their Dutch biking lanes with `map.red_cycle_surface: true` (off until the
 server's content has `MI_Surface_red_asphalt`, `tools/ue_paving.py`). Elsewhere the strips stay as a fallback, now
-turned with each piece of a path, at most 3 m wide and only where they lie within it. **Generated maps' carriageways are real asphalt** (CARLA 1.0, 2026-12-12, realism round 77;
-Pavlo: the road "has no real texture"): CARLA 1.0 draws every lane without an OpenDRIVE `<material>` with one flat
-grey. Now each driving, parking and bidirectional lane without one gets `<material surface="asphalt">`,
+turned with each piece of a path, at most 3 m wide and only where they lie within it. **Asphalt kinds on generated maps' carriageways (opt-in, `map.asphalt_surfaces: true`)** (CARLA 1.0,
+2026-12-12, realism round 77; Pavlo: the road "has no real texture"). Off by default: in round r77ga against r77gb
+(the same views without it) the material came out pale, glossy and too smooth next to CARLA's own Town15 asphalt
+(cracks, grit), its repair patches pale blotches; it needs a matt roughness and darker patches before it is turned
+on. With it on, each driving, parking and bidirectional lane without one gets `<material surface="asphalt">`,
 `asphalt_porous` (Dutch roads from secondary up: ZOAB, darker and open) or `asphalt_worn` (living streets,
 service roads, tracks, and OSM `smoothness` bad or worse) from its OSM road class and country (`road_surfaces.asphalt_style`;
 the lanes' roads from `map.osm` and `geo.net.xml`, cached in `road_styles.json`), when the world is loaded (the
-server's OpenDRIVE text; maps need no rebuild, `map.asphalt_surfaces: false` turns it off) and in new maps'
+server's OpenDRIVE text; maps need no rebuild) and in new maps'
 `map.xodr` at build time. Clinker and setts stay where OSM or the BGT say so. The materials are
 `tools/ue_asphalt.py`'s (`/Game/CoupledCarla/Paving/M_CoupledAsphalt`, `MI_Surface_asphalt{,_porous,_worn}`:
 ambientCG Asphalt031, CC0, in world space with two samples mixed by a 61 m macro noise, repair patches, two wheel

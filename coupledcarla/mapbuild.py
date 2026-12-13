@@ -862,7 +862,8 @@ def build(cfg, force=False, scenery_only=False, transit_only=False, refetch=Fals
     if mc.get("road_surfaces", True):       # brick and sett lanes as OpenDRIVE lane materials (road_surfaces.py)
         try:
             from . import road_surfaces
-            road_surfaces.annotate(out, log=log, red_cycle=bool(mc.get("red_cycle_surface", False)))
+            road_surfaces.annotate(out, log=log, red_cycle=bool(mc.get("red_cycle_surface", False)),
+                                    asphalt=bool(mc.get("asphalt_surfaces", False)))
         except Exception as err:  # noqa: BLE001 - plain asphalt lanes still drive
             log(f"road surfaces not set ({type(err).__name__}: {err})")
     meta = {"name": mc["name"], "lefthand": bool(mc.get("lefthand")), "buildings": 0, "bbox": mc["bbox"],

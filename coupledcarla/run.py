@@ -117,7 +117,7 @@ def load_world(client, xodr, mc, slab=False, keep_lights=False):
     except (OSError, ValueError):
         pass
     text, n = placement.carla_xodr(Path(xodr).read_text(encoding="utf-8"), keep_lights, water)
-    if mc.get("asphalt_surfaces", True):      # asphalt kinds with a real texture (road_surfaces.carla_text)
+    if mc.get("asphalt_surfaces", False):      # asphalt kinds with a real texture (road_surfaces.carla_text)
         from . import road_surfaces
         text = road_surfaces.carla_text(text, Path(xodr).parent, log=lambda m: print(f"[run] {m}", flush=True))
     if water:
