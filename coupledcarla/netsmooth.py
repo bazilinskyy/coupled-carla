@@ -268,6 +268,8 @@ def bezier(p0, d0, p3, d1, step=BEZIER_STEP, handle=1.0 / 3.0):
     p2 = (p3[0] - d1[0] * c, p3[1] - d1[1] * c)
     n = max(2, int(math.ceil(3.0 * c / step)) + 1)
     z0, z3 = (p0[2] if len(p0) > 2 else None), (p3[2] if len(p3) > 2 else None)
+    if z0 is None or z3 is None:    # one end without a height (a shape mixing 3D and 2D points): the other end's
+        z0 = z3 = z0 if z0 is not None else z3      # (DelftCentre 2026-12-13: TypeError, and no lane was smoothed)
     out = []
     for i in range(n + 1):
         u = i / n

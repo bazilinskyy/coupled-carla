@@ -946,3 +946,12 @@ def test_bikes_get_the_turn_speed_of_junction_lanes():
     assert list(root).index(t) == 1                            # before the edges: SUMO builds lanes as it reads
     assert root.find("edge[@id=':j_1']").get("type") is None and root.find("edge[@id=':j_2']").get("type") is None
     assert netsmooth.bike_turn_speeds(root) == 0 and len(root.findall("type")) == 1      # once
+
+
+def test_bezier_between_a_3d_and_a_2d_point():
+    """DelftCentre (2026-12-13): a junction lane's shape mixed 3D and 2D points, bezier() subtracted None from a
+    height, and the whole net went unsmoothed. An end without a height takes the other's."""
+    from coupledcarla.netsmooth import bezier
+    pts = bezier((0.0, 0.0, 1.5), (1.0, 0.0), (10.0, 5.0), (0.0, 1.0))
+    assert all(len(p) == 3 and abs(p[2] - 1.5) < 1e-9 for p in pts)
+    assert bezier((0.0, 0.0), (1.0, 0.0), (10.0, 5.0), (0.0, 1.0))[-1] == (10.0, 5.0)
