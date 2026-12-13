@@ -10,15 +10,21 @@ coupled-carla now names each roadMark's colour by the map's country (roadmarks.m
 patch makes the generator use it: "white" -> the white material, "yellow" / "orange" -> the yellow one, at the lane
 section's start; "standard" or no colour keeps CARLA's default, so other OpenDRIVE files look as before.
 
+Second part (rebake77, 2026-12-13; cause found by render5080): the generator pushed a colour tag for every lane but
+a mesh only when the lane has marks, and OpenDriveGenerator pairs tags with meshes by one shared index, so each lane
+without marks shifted the colours of every mark after it. The roads are walked in std::unordered_map order, which
+differs between MSVC and libstdc++, so win5090 and lin5080 painted yellow in different places. A colour tag is now
+pushed once per mesh actually added: every mark keeps its own colour on every OS, and maps that mix white and yellow
+(US) come out right.
+
 Apply in a CARLA ue58-dev tree (checked against 953987772 in win5090 C:\cc58\carla and ue58-dev 38b72cc52): git apply
 <this file>; then rebuild the editor and, for the
 packaged server, the package (win5090 task cc58-package). Not posted upstream.
 
 diff --git a/LibCarla/source/carla/road/MeshFactory.cpp b/LibCarla/source/carla/road/MeshFactory.cpp
-index cbbb553..f25cb1d 100644
 --- a/LibCarla/source/carla/road/MeshFactory.cpp
 +++ b/LibCarla/source/carla/road/MeshFactory.cpp
-@@ -726,6 +726,28 @@ std::map<road::Lane::LaneType , std::vector<std::unique_ptr<Mesh>>> MeshFactory:
+@@ -726,6 +726,28 @@
      }
    }
  
@@ -47,18 +53,28 @@ index cbbb553..f25cb1d 100644
    void MeshFactory::GenerateLaneMarkForRoad(
      const road::Road& road,
      std::vector<std::unique_ptr<Mesh>>& inout,
-@@ -736,12 +758,12 @@ std::map<road::Lane::LaneType , std::vector<std::unique_ptr<Mesh>>> MeshFactory:
+@@ -735,13 +757,22 @@
+       for (auto&& lane : lane_section.GetLanes()) {
          if (lane.first != 0) {
            if(lane.second.GetType() == road::Lane::LaneType::Driving ){
++            // one colour tag per mesh actually added: OpenDriveGenerator pairs tags and meshes by one shared
++            // index, and a lane without marks adds no mesh (a tag pushed anyway shifted every later mark's colour,
++            // in std::unordered_map road order, so differently on MSVC and libstdc++)
++            const size_t meshes_before = inout.size();
              GenerateLaneMarksForNotCenterLine(lane_section, lane.second, inout, outinfo);
 -            outinfo.push_back("white");
-+            outinfo.push_back(LaneMarkColour(lane_section, lane.second, "white"));
++            for (size_t k = meshes_before; k < inout.size(); ++k) {
++              outinfo.push_back(LaneMarkColour(lane_section, lane.second, "white"));
++            }
            }
          } else {
            if(lane.second.GetType() == road::Lane::LaneType::None ){
++            const size_t meshes_before = inout.size();
              GenerateLaneMarksForCenterLine(road, lane_section, lane.second, inout, outinfo);
 -            outinfo.push_back("yellow");
-+            outinfo.push_back(LaneMarkColour(lane_section, lane.second, "yellow"));
++            for (size_t k = meshes_before; k < inout.size(); ++k) {
++              outinfo.push_back(LaneMarkColour(lane_section, lane.second, "yellow"));
++            }
            }
          }
        }
