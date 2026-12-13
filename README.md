@@ -2188,20 +2188,36 @@ facade pushed against it for the rest of the trial. Now, for every crowd on ever
   crosses at the crossing ahead rather than turning back to one just behind. A route point that brings no progress for
   3 s (within 4 m; 6 s further off) or that is passed is given up. A walker that CARLA holds while it is told to walk
   (a bench, an A-board, a building's corner: things the crowd does not see) feels its way round (`crowdpeds._feel`:
-  70, 110, 160 deg off its way for 1.2 s each); when no way works it stands and leaves once nobody sees it. Crossing
+  70 deg either side, then 110, for 1 s each); when no way works it turns back (below). Crossing
   walkers no longer start on top of each other at a short arm's end. A walker kept 1.5 s by a vehicle standing in its
   way (one that stopped for it on the crossing) walks round it, by the end that gives the shorter walk and 1.3 m off
   its side (`crowdpeds.round_way`), instead of waiting for it while it waits for them: the car then finishes crossing
   once its path has been clear for 1 s (yielding). A moving vehicle is still waited for.
-- *Walls and remembered spots (2026-12-13).* The kerb crowd keeps its centre 0.6 m off CARLA's carriageway (a
-  walker on a corner's edge was 0.23 m from a passing car). A spot where two walkers were held by something the
-  crowd cannot see (a bench, an A-board, a facade standing out of its footprint: in twin_salamanca CARLA held three
-  walkers at one facade's corner in every take, 0.4 m outside its footprint) becomes a body every walker steers
-  round, and route points within 1.2 m of it are given up (`crowd_held_spot` in the events). The footprints are
-  no wall for the crowd: 11-50% of the kerb crowd's positions lie within 0.25 m of one on most maps (outlines reach
-  over the pavement), and walking them as walls left 12 of 120 walkers on eindhoven_centre. A crossing-crowd walker told to walk that CARLA holds for 1.2 s tries
-  the kerb crowd's five other ways; after all of them one going to its waiting spot takes the nearest other free
-  spot (none: it waits where it is), one on its way in or out gives that path point up, a group member waits 3 s
+- *Walls, kerbs and remembered spots (2026-12-13).* The kerb crowd keeps its centre 0.6 m off CARLA's vehicle
+  lanes (map.xodr's driving, bus, parking, cycle and shoulder lanes; not netconvert's "restricted" lanes, mostly
+  shared foot and cycle paths): a walk that would take it closer is turned along the edge or waits, and a walker
+  that is on such a lane walks off it the nearest way. Its kerb points are checked against the same lanes when the
+  crowd is planned (`crowdpeds.kerbs_off_lanes`): a point on a lane, or on a strip between two of them (the pavement
+  strip CARLA lays between a cycle track and the road), moves to the nearest point 0.6 m off every lane within 8 m,
+  across no driving lane and outside buildings; points that cannot are left out of walks, and a kerb side with 30 %
+  of its points so (a dual carriageway's median) is no kerb (audit77: walkers walked along bike lanes in twin_drones
+  for 41 s and a parking lane in tue_campus_ehmi, and six stood held on Eindhoven's new strip at (1119.5, -1156)).
+  A walk whose straight way runs over a vehicle lane for more than 0.5 m (a junction's mouth, a side street, a
+  corner of cycle tracks) is a crossing: the walker waits at the kerb for a gap and its light, then crosses
+  (`crowd_crosses ... across`). A walker going to a point on a lane (a car's door) is free of the wall in its last
+  4 m. A walker that CARLA holds (moving under 0.3 m in 1 s while told to walk: by distance, as a held capsule
+  jitters 2 cm a tick) tries three other ways for 1 s each, the next at once when one fails, then turns back once
+  along the points it passed (`crowd_turns`) and goes once unseen at its end; one still held stands and goes once
+  unseen, and one that has not moved 0.5 m in 12 s goes too (audit77: crowd walkers held 20 s in clumps at the same
+  corners were the most common problem of the demo clips, 43 blocking items in 11). A spot where two walkers were
+  held by something the crowd cannot see (a bench, an A-board, a facade standing out of its footprint: in
+  twin_salamanca CARLA held three walkers at one facade's corner in every take, 0.4 m outside its footprint)
+  becomes a body every walker steers round, and route points within 1.2 m of it are given up (`crowd_held_spot` in
+  the events). The footprints are no wall for the crowd: 11-50% of the kerb crowd's positions lie within 0.25 m of
+  one on most maps (outlines reach over the pavement), and walking them as walls left 12 of 120 walkers on
+  eindhoven_centre. A crossing-crowd walker told to walk that CARLA holds for 1.2 s tries the kerb crowd's five
+  other ways; after all of them one going to its waiting spot takes the nearest other free spot (none: it waits
+  where it is), one on its way in or out gives that path point up, a group member waits 3 s
   (`scramble.CrossingModel._held`, `crossing_held` events; a walker walked 23 s into something on twin_shibuya, and
   walkers walked on the spot 6-13 s at the scramble's corners).
 - *Logs and checks.* `walker_intents.csv` (every 0.5 s: what each crowd walker was told). Clip QA (`clip_check`)
