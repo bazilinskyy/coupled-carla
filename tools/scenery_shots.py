@@ -195,7 +195,8 @@ def main():
                 parked.update([at])
             car = None
             if wp is not None:
-                vbp = lib.find("vehicle.lincoln.mkz_2020")
+                from coupledcarla import compat
+                vbp = compat.blueprint(lib, "vehicle.lincoln.mkz_2020")     # vehicle.lincoln.mkz on CARLA 1.0
                 if vbp.has_attribute("color"):
                     vbp.set_attribute("color", "52,58,66")
                 t = wp.transform
@@ -206,7 +207,7 @@ def main():
                     nxt = wp.next(10.0 * (k + 1))
                     if not nxt:
                         break
-                    bp2 = lib.find(AHEAD[k % len(AHEAD)])
+                    bp2 = compat.blueprint(lib, AHEAD[k % len(AHEAD)])
                     if bp2.has_attribute("color"):
                         bp2.set_attribute("color", AHEAD_COLOURS[k % len(AHEAD_COLOURS)])
                     t2 = nxt[0].transform
