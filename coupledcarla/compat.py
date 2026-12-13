@@ -70,17 +70,24 @@ def blueprint(lib, wanted, vclass=None, rng=None):
     """The blueprint named `wanted` on this server, or its closest stand-in, or None.
 
     `wanted` may be a pattern (walker.pedestrian.*). Stand-ins come from ALIASES, then from blueprints of the
-    same `base_type` as the SUMO class, then from the same number of wheels. Walkers missing on 1.0 map to a
+    same `base_type` as the SUMO class, then from the same number of wheels; a logo-liveried model (liveries.py)
+    is never returned: its plain stand-ins take its place. Walkers missing on 1.0 map to a
     fixed (per name) walker that exists, so a participant keeps the same look across trials.
     """
+    from . import liveries
     ids = _ids(lib)
-    if wanted in ids:
+    if wanted in ids and not liveries.is_blocked(wanted):
         return ids[wanted]
     if "*" in wanted:
-        found = _not_held(list(lib.filter(wanted)))
+        found = [b for b in _not_held(list(lib.filter(wanted))) if not liveries.is_blocked(b.id)]
         if found:
             return (rng or random).choice(found)
-    pick = next((ids[c] for c in ALIASES.get(wanted, []) if c in ids and _not_held([ids[c]]) == [ids[c]]), None)
+    # a logo-liveried model (liveries.py: CARLA 1.0's CARLA-lettered Fuso bus, the CarlaCola lorry) gives way to its
+    # plain stand-ins, wanted itself or as an alias
+    named = ([wanted] if wanted.startswith("vehicle.") else []) + ALIASES.get(wanted, [])
+    pick = next((ids[c] for c in liveries.expand(named) if c in ids and _not_held([ids[c]]) == [ids[c]]), None)
+    if pick is None:      # no plain stand-in on this server: the liveried model rather than another kind of vehicle
+        pick = next((ids[c] for c in named if c in ids), None)
     if pick is None and wanted.startswith("walker."):
         # never a held walker (walkerlooks: data/walker_holds.json) as the stand-in: tue_campus_ehmi's pedestrian
         # (walker.pedestrian.0001, missing on 1.0) became 0110, whose hair cards swept dark across its own eye
@@ -90,9 +97,14 @@ def blueprint(lib, wanted, vclass=None, rng=None):
             pick = walkers[zlib.crc32(wanted.encode()) % len(walkers)]
     if pick is None and wanted.startswith("vehicle."):
         vclass = vclass or "passenger"
-        vehicles = sorted(lib.filter("vehicle.*"), key=lambda b: b.id)
+        every = sorted(lib.filter("vehicle.*"), key=lambda b: b.id)
+        vehicles = [b for b in every if not liveries.is_blocked(b.id)]
         kinds = CLASSES.get(vclass, ["car"])
-        same = [bp for bp in vehicles if _base_type(bp) in kinds]
+        same = []
+        for kind in kinds:       # the class's own kind first; a liveried one only when it is the kind's only model
+            same = [bp for bp in vehicles if _base_type(bp) == kind] or [bp for bp in every if _base_type(bp) == kind]
+            if same:
+                break
         if not same:
             wheels = WHEELS.get(vclass, 4)
             same = [bp for bp in vehicles if bp.has_attribute("number_of_wheels")

@@ -3570,12 +3570,22 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   SUVs, pickups, sedans; Africa: SUVs, pickups and minibuses), the taxis and their livery colour, the motorcycles
   and scooters (Vespas in Asia and southern Europe, Harleys in the US, commuter bikes for Kigali's moto-taxis), the
   vans, lorries and service vehicles. On CARLA 1.0 every one becomes the closest model that drives there
-  (`crowdtraffic.for_server`: the Sprinter, the Carla-Cola lorry, the fire engine, the ambulance, the police
-  Charger, the four motorcycles). A taxi model that is also a private car is its own SUMO type (`<model>#taxi`) and
+  (`crowdtraffic.for_server`: the Sprinter, the fire engine, the ambulance, the police Charger, the four
+  motorcycles). A taxi model that is also a private car is its own SUMO type (`<model>#taxi`) and
   gets the livery colour. The demo clips' own cars are chosen to show the range: a Tesla in Eindhoven, a Mini in
   Salamanca, a dark blue Tokyo taxi in Shibuya, a Prius in Eindhoven's rush hour, a yellow cab in New York (with
   service vehicles turned up to 3% to show them), a Seat in Chernihiv, a Patrol in Kigali, a C3 in Lyon, a Charger
   and an Impala in the CARLA towns.
+- **No logo liveries** (`coupledcarla/liveries.py`, `data/vehicle_liveries.json`, `traffic.liveries: block`, the
+  default; `allow` spawns them, or list blueprint ids to block instead). CARLA paints some models as adverts for
+  itself: CARLA 1.0's Mitsubishi Fuso Rosa minibus carries a large CARLA logo along its left side (seen in
+  twin_shibuya and eindhoven_rush_hour, 2026-12-13), and the 1.0 and 0.9 lorries the CarlaCola script, a parody of a
+  real drink brand. No real street has them and no brands are shown, so every way a model is chosen (the SUMO
+  bridge, `compat.blueprint`'s stand-ins, `crowdtraffic.for_server`'s place mix, the living city's delivery vans)
+  skips a listed model for its plain stand-in. The Fuso's colour attribute only tints its body (one bodywork texture
+  holds the lettering), and CARLA 1.0 has no other bus or lorry, so on 1.0 bus lines run as a plain white passenger
+  minibus (the Mercedes Sprinter with side windows, as small-bus services use; the SUMO bus is sized as it) and
+  lorries as plain vans. A server without the stand-in keeps the listed model rather than a vehicle of another kind.
 - **Warm-up** (`coupledcarla/warmup.py`, `traffic.warmup_s: auto` = 600 s). SUMO used to start empty: trips entered
   from t = 0 and took minutes to reach the middle of the map, so the first minute of every trial had almost no
   traffic (the Eindhoven drone clip, filmed at 25-45 s: 11 cars and 6 bikes on the whole twin at 30 s, none in
@@ -3743,7 +3753,33 @@ traffic:
       mix: null              # or your own {group: share}, e.g. {east_asian: 0.8, white: 0.2}
       family_same_group: 0.9
       also_weight: 0.25
+      outfit_share_max: 0.12 # an adult outfit's largest share of the crowd (null: no cap); see "Varied outfits"
 ```
+
+**Varied outfits** (2026-12-13). CARLA 1.0 numbers near-copies as separate walkers: `0036`, `0037` and `0038` are
+one man in one checked shirt with braces (only the trousers' tint differs), `0026`/`0034` wear the same yellow puffer,
+`0025`/`0046` the same blue shirt and patched chinos, `0039`/`0040` one knitted dress, `0021`/`0045` one maroon bomber.
+`walker_looks.csv`'s `outfit` column groups them, and the sampler counts outfits, not blueprints: within a group and
+presentation every outfit weighs the same, a group's members and neighbours at a corner never share an outfit, a view
+of still people shows each outfit once while it has another, and no adult outfit takes more than `outfit_share_max`
+(12 %, about three times the fair share of 1.0's 25 adult outfits) of a trial's crowd. Where the place's mix needs more
+of a group than its outfits give at 12 %, an outfit may take its even share of that group (at most 25 %): an outfit
+that is full gives way to another of the same group and presentation, or one that also passes for the group, then
+to another group's walker of the same presentation by the place's mix. Twin Shibuya's crowd had been 45-54 % that one
+man in braces (Tokyo's 94 % East Asian on two women's outfits and the men's side all `AsiaM02`). Measured with
+`python tools/outfit_share.py <trial> --windows 91-101,129-137,177-189` (the share of the most common outfit among
+the walkers in the clip camera's view, each second) and offline with `--place tokyo_shibuya`:
+
+| Crowd | most common outfit in view, before | after | East Asian looking, before / after |
+|---|---|---|---|
+| twin_shibuya, offline, stock walkers | 46 % (braces) | 27 % | 93 % / 82 % |
+| twin_shibuya, offline, with the held imported walkers | 27 % | 23 % | 93 % / 94 % |
+| Eindhoven, offline | 18 % | 19 % (most common outfit of the crowd 12 % -> 10 %) | |
+
+(Views of 25 walkers drawn at random from a 400-walker crowd; with 25 walkers a 10 % outfit still tops a view at
+~18 % by chance.) The East Asian men's side has one outfit of its own on stock CARLA 1.0; `0034`/`0035` (CARLA's
+`AsiaM01` body) also pass for `east_asian` and take part of it. The imported East Asian walkers `0100`-`0104` (held
+for now, below) would give Tokyo 9 East Asian outfits.
 
 The trial log says which place and mix it used and the realised mix of the spawned crowd ("walker looks: ...").
 `python tools/walker_looks_check.py logs/<experiment>/<stamp>_trial0` counts every walker of a trial by group
@@ -3789,8 +3825,8 @@ table on 2026-11-28; the others are rounded and should be checked before being q
 Latin American walkers can use a wheelchair. 0.9.16 adds 14 first-generation white walkers (8 children) and has no
 wheelchair attribute values in the docs. So:
 
-- Tokyo's 94 % `east_asian` are 5 blueprints, two faces (a woman in 2 outfits, a man in 3): each appears in ~1 of
-  5 walkers. There is no East Asian child (children of Tokyo families walk as adults) and no East Asian wheelchair
+- Tokyo's 94 % `east_asian` are 5 blueprints, two faces, 3 outfits (a woman in 2, a man in one checked shirt with
+  braces whose 3 blueprints differ only in the trousers' tint): without the outfit cap that man was ~45 % of the crowd. There is no East Asian child (children of Tokyo families walk as adults) and no East Asian wheelchair
   user.
 - No walker reads clearly as Middle Eastern / North African: Eindhoven's, Amsterdam's and Lyon's 10-12 % `mena`
   are stood in for by walkers that also pass for it (the South Asian, Latin American and two light-skinned

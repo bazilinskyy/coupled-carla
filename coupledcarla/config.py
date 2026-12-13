@@ -326,6 +326,9 @@ DEFAULTS = {
         "bike_types": {"vehicle.gazelle.omafiets": 4, "vehicle.bh.crossbike": 1,
                        "vehicle.diamondback.century": 1},
         "bus_type": "vehicle.mitsubishi.fusorosa",
+        "liveries": "block",         # logo-liveried models (CARLA 1.0's CARLA-lettered Fuso bus, the CarlaCola
+                                     # lorries: data/vehicle_liveries.json) give way to plain stand-ins (liveries.py);
+                                     # "allow": spawn them; or a list of blueprint ids to block instead
         "walkers": {                 # the pedestrian crowd near the participants (coupledcarla/crowdpeds.py)
             "count": 0,              # walkers, or "auto": walkers_per_km x the kerb length within radius_m, scaled by
                                      # CROWD's pedestrians per minute of the place against the world's (and at night)
@@ -348,6 +351,8 @@ DEFAULTS = {
                                      # false: any walker blueprint
                 "enabled": True, "place": "auto", "mix": None, "family_same_group": 0.9, "also_weight": 0.25,
                 "seed": None,
+                "outfit_share_max": 0.12,    # an adult outfit's largest share of the crowd (data/walker_looks.csv
+                                             # `outfit`: near-copies count as one); null: no cap
             },
             "window": {              # the crowd where a driver sees it (coupledcarla/crowdwindow.py): walkers at
                                      # walkers_per_km along the drivers' routes, those left behind reappear ahead

@@ -1,0 +1,66 @@
+"""Logo-liveried vehicles stay out of traffic (coupledcarla/liveries.py, data/vehicle_liveries.json)."""
+import pytest
+
+from coupledcarla import compat, crowdtraffic as ct, drivers, liveries
+from tests.test_compat import BP, Lib
+
+LIB10 = Lib([BP("vehicle.lincoln.mkz", base_type="car", number_of_wheels=4),
+             BP("vehicle.fuso.mitsubishi", base_type="bus", number_of_wheels=4),
+             BP("vehicle.carlacola.actors", base_type="truck", number_of_wheels=4),
+             BP("vehicle.firetruck.actors", base_type="truck", number_of_wheels=4),
+             BP("vehicle.sprinter.mercedes", base_type="van", number_of_wheels=4)])
+
+
+@pytest.fixture(autouse=True)
+def _default():
+    liveries.setup(None)
+    yield
+    liveries.setup(None)
+
+
+def test_the_file_names_the_carla_bus_and_the_carlacola_lorry():
+    t = liveries.table()
+    assert {"vehicle.fuso.mitsubishi", "vehicle.carlacola.actors", "vehicle.carlamotors.carlacola"} <= set(t)
+    assert all(e["why"] and e["plain"] for e in t.values())
+    assert not [p for e in t.values() for p in e["plain"] if p in t]        # stand-ins are plain themselves
+
+
+def test_blocked_models_give_way_to_their_plain_stand_ins():
+    # wanted by name, through an alias (a 0.9 name), or as a class stand-in: never the liveried model
+    assert compat.blueprint(LIB10, "vehicle.fuso.mitsubishi").id == "vehicle.sprinter.mercedes"
+    assert compat.blueprint(LIB10, "vehicle.mitsubishi.fusorosa", "bus").id == "vehicle.sprinter.mercedes"
+    assert compat.blueprint(LIB10, "vehicle.carlamotors.european_hgv", "truck").id == "vehicle.sprinter.mercedes"
+    assert compat.blueprint(LIB10, "vehicle.carlamotors.carlacola", "delivery").id == "vehicle.sprinter.mercedes"
+    assert compat.blueprint(LIB10, "vehicle.*").id != "vehicle.fuso.mitsubishi"
+    assert compat.blueprint(LIB10, "vehicle.lincoln.mkz").id == "vehicle.lincoln.mkz"
+
+
+def test_without_a_plain_stand_in_the_liveried_model_rather_than_a_car():
+    lib = Lib([b for b in LIB10 if b.id != "vehicle.sprinter.mercedes"])
+    assert compat.blueprint(lib, "vehicle.mitsubishi.fusorosa").id == "vehicle.fuso.mitsubishi"
+    assert compat.blueprint(lib, "vehicle.nonexistent.coach", "bus").id == "vehicle.fuso.mitsubishi"
+
+
+def test_allow_and_an_own_list():
+    liveries.setup({"traffic": {"liveries": "allow"}})
+    assert compat.blueprint(LIB10, "vehicle.mitsubishi.fusorosa").id == "vehicle.fuso.mitsubishi"
+    assert ct.for_server("vehicle.carlamotors.european_hgv", 1) == "vehicle.carlacola.actors"
+    liveries.setup({"traffic": {"liveries": ["vehicle.lincoln.mkz"]}})
+    assert liveries.is_blocked("vehicle.lincoln.mkz") and not liveries.is_blocked("vehicle.fuso.mitsubishi")
+
+
+def test_the_sumo_bus_is_sized_as_the_model_the_server_shows():
+    model = ct.for_server("vehicle.mitsubishi.fusorosa", 1)
+    xml = drivers.bus("vehicle.mitsubishi.fusorosa", "EIDM", model)
+    s = drivers.sizes("1.0")["vehicle.sprinter.mercedes"]
+    assert 'id="vehicle.mitsubishi.fusorosa"' in xml and 'vClass="bus"' in xml
+    assert f'length="{s["length"]:.2f}"' in xml
+    assert drivers.bus("vehicle.mitsubishi.fusorosa", "EIDM") != xml          # 0.9: its own size, as before
+
+
+def test_place_mixes_on_carla_10_have_no_liveried_models():
+    for region, reg in ct.vehicles_table()["regions"].items():
+        pv = ct.place_vehicles(reg["countries"][0] if reg.get("countries") else None)
+        for table in ("lorries", "vans", "service", "motorcycles"):
+            for bp in pv.get(table) or {}:
+                assert not liveries.is_blocked(ct.for_server(bp, 1)), (region, table, bp)

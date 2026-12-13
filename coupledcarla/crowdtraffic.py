@@ -221,14 +221,13 @@ def place_vehicles(iso3, lat=None, lon=None):
 
 
 def for_server(bp, major):
-    """A 0.9.16 blueprint name as the server of CARLA `major` names it (compat.ALIASES' first that drives)."""
+    """A 0.9.16 blueprint name as the server of CARLA `major` names it (compat.ALIASES' first that drives); a
+    logo-liveried model (liveries.py) gives way to its plain stand-in."""
+    from . import compat, drivers, liveries
     if major < 1:
-        return bp
-    from . import compat, drivers
+        return next(iter(liveries.expand([bp])), bp)
     sizes = drivers.sizes("1.0")
-    if bp in sizes and sizes[bp].get("drives", True):
-        return bp
-    for c in compat.ALIASES.get(bp, []):
+    for c in liveries.expand([bp] + compat.ALIASES.get(bp, [])):
         if c in sizes and sizes[c].get("drives", True):
             return c
     return bp

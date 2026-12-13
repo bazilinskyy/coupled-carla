@@ -1,0 +1,15 @@
+{"about": "Vehicle blueprints kept out of traffic because their livery carries a logo or brand lettering (coupledcarla/liveries.py; the project's rule: no real brands, no adverts). 'plain': the stand-ins, closest first, used where the blocked model would have driven (the first one the server has). traffic.liveries: block (default) | allow | [blueprint ids to block instead]. Checked from CARLA's own catalogue stills (Docs/img/catalogue/vehicles) and the 1.0 content on win5090 (2026-12-13, outfits77).",
+ "blocked": {
+  "vehicle.fuso.mitsubishi": {
+   "carla": "1.0",
+   "why": "large CARLA lettering and logo along its left side (twin_shibuya 2026-12-13); its bodywork material (MI_MitsubishiFusoRosa_Bodywork) uses one diffuse texture with the lettering, and the colour attribute only tints Base Color, so no colour gives a plain bus. CARLA 1.0 has no other bus: a bus line is shown by a plain passenger minibus (Mercedes Sprinter with side windows, as small-bus services use)",
+   "plain": ["vehicle.sprinter.mercedes"]},
+  "vehicle.carlacola.actors": {
+   "carla": "1.0",
+   "why": "CarlaCola script across its box body, a parody of a real soft-drink brand's lettering; CARLA 1.0's only lorry, so lorries are shown as plain vans",
+   "plain": ["vehicle.sprinter.mercedes"]},
+  "vehicle.carlamotors.carlacola": {
+   "carla": "0.9",
+   "why": "the same CarlaCola lettering on CARLA 0.9's box truck (by its name and the 0.9 catalogue; not rendered here)",
+   "plain": ["vehicle.carlamotors.european_hgv", "vehicle.mercedes.sprinter"]}
+ }}

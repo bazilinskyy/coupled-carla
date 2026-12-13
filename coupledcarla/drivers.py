@@ -162,9 +162,11 @@ def bike(bp, cf, probability):
             f'{size_attrs(bp, "bicycle")}').rstrip() + "/>"
 
 
-def bus(bp, cf):
+def bus(bp, cf, model=None):
+    """The bus type; model: the blueprint the server shows it as, when another (its size; liveries.py: CARLA 1.0's
+    logo-liveried Fuso gives way to a plain minibus)."""
     return (f'<vType id="{bp}" vClass="bus" carFollowModel="{cf}" {attrs(BUS)} '
-            f'{size_attrs(bp, "bus")}').rstrip() + "/>"
+            f'{size_attrs(model or bp, "bus")}').rstrip() + "/>"
 
 
 RED_RUNNER = "#red"     # suffix of a bike type whose riders ride on through red (drivermix.py); the bridge strips it

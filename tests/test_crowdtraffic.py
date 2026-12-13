@@ -104,7 +104,9 @@ def test_mix_types_weights_and_classes():
 def test_server_names_on_carla_10():
     # CARLA 1.0's models that drive stand in for 0.9.16 names
     assert ct.for_server("vehicle.mercedes.sprinter", 1) == "vehicle.sprinter.mercedes"
-    assert ct.for_server("vehicle.carlamotors.european_hgv", 1) == "vehicle.carlacola.actors"
+    # CARLA 1.0's only lorry carries the CarlaCola script (data/vehicle_liveries.json): a plain van instead
+    assert ct.for_server("vehicle.carlamotors.european_hgv", 1) == "vehicle.sprinter.mercedes"
+    assert ct.for_server("vehicle.mitsubishi.fusorosa", 1) == "vehicle.sprinter.mercedes"
     assert ct.for_server("vehicle.toyota.prius", 1) == "vehicle.kia.niro"
     assert ct.for_server("vehicle.vespa.zx125", 1) == "vehicle.vespa.zx125"
     assert ct.for_server("vehicle.toyota.prius", 0) == "vehicle.toyota.prius"
