@@ -76,7 +76,7 @@ the drivable road network, cycleways in red, the participant in red and SUMO tra
 - [Maps](#cities): [19 cities](#cities), [real-world scenery, terrain and weather](#real-world-scenery-terrain-and-weather), [parked cars](#parked-cars), [night and rain](#night-and-rain), [scenery on CARLA 1.0](#scenery-on-carla-10-and-on-baked-levels), [public transport](#public-transport), [standard CARLA maps](#standard-carla-maps)
 - [Experiments](#experiment-files): [experiment files](#experiment-files), [participants, inputs and views](#participants-inputs-and-views), [coupled experiments](#coupled-experiments-phase-2), [the Eindhoven crossing](#running-the-eindhoven-crossing), [study tools](#study-tools), [simulated humans](#simulated-humans-optional), [session dashboard](#session-dashboard), [VR stations](docs/lab_guide.md#vr-stations), [sound, in-car displays and eHMIs](#sound-in-car-displays-and-designed-ehmis), [drones](#drones), [ships](#ships)
 - [CARLA 1.0 and the digital twin](#phase-3-carla-10-and-the-eindhoven-digital-twin): [running on CARLA 1.0](#running-on-carla-10), [the Eindhoven twin](#the-eindhoven-digital-twin)
-- [Ships](#ships): [the ship model](#how-a-ship-moves), [how ships look](#how-a-ship-looks), [real ship traffic (AIS)](#real-ship-traffic-an-ais-recording), [a twin of the port of Rotterdam](#a-twin-of-the-port-of-rotterdam-planning) · [Drones](#drones) · [Birds](#birds)
+- [Ships](#ships): [the ship model](#how-a-ship-moves), [how ships look](#how-a-ship-looks), [real ship traffic (AIS)](#real-ship-traffic-an-ais-recording), [a twin of the port of Rotterdam](#a-twin-of-the-port-of-rotterdam) · [Drones](#drones) · [Birds](#birds)
 - [Traffic](#traffic) · [Who the pedestrians are](#who-the-pedestrians-are) · [Traffic lights](#traffic-lights)
 - [Data](#logging-and-data): [logging](#logging-and-data), [analysis](#analysis), [trial viewer](#trial-viewer)
 - [Performance](#performance) · [coupled-sim features](#coupled-sim-features-in-coupled-carla) · [Known limits](#known-limits) · [Roadmap](#roadmap)
@@ -3584,14 +3584,17 @@ python tools/ais_traffic.py fit ais/rotterdam_port --gate maassluis --from 2026-
     --out ais/traffic_port_maassluis.json --figure docs/img/ais_traffic_maassluis
 ```
 
-### A twin of the port of Rotterdam (planning)
+### A twin of the port of Rotterdam
 
 The next step is a 1:1 twin of the port of Rotterdam, from the North Sea to the city: the Maasmond, the Nieuwe
 Waterweg, Europoort, the Maasvlakte, the Botlek and the river up to Waalhaven, with its roads, terminals, quays and
 cranes, real ship traffic on its real channels, and people on shore and on board. The area is about 40 x 27 km,
 roughly 15 times the Eindhoven city twin, so it is built as tiles of the city twin's size, the first being the
 Maasmond (Hoek van Holland and the port entrance). The plan, the data and the checks a tile must pass are in
-[docs/rotterdam_port.md](docs/rotterdam_port.md).
+[docs/rotterdam_port.md](docs/rotterdam_port.md). The first two twins are baked (2026-12-14): `HoekVanHollandPort` on
+the station map's square and `MaassluisPort` on the Maassluis riverfront, each a 1.4 km square with 3DBAG buildings and
+its tile's water (`python -m coupledcarla.mapmaker "51.9755, 4.1250" --twin --size medium --port-tile
+~/port-twin/maasmond`; docs/rotterdam_port.md, "The first port twins").
 
 [`tools/port_tile_data.py`](tools/port_tile_data.py) pulls a tile's open data and reports what each source covers;
 [`tools/port_tile_figure.py`](tools/port_tile_figure.py) draws it. For the Maasmond tile (67 km², 2026-12-03):

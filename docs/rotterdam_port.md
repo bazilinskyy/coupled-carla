@@ -1,7 +1,8 @@
 # A twin of the port of Rotterdam (plan)
 
 Status: plan, 2026-12-03 (Shadab). Tile 1's open data pulled and checked, its water layer and port-object catalogue made
-(below), tile 2's likewise (2026-12-05); nothing exported or baked yet. Builds on the ships work (`docs/ships.md`), the AIS recording
+(below), tile 2's likewise (2026-12-05); the first two twins exported and baked on 2026-12-14 (below, "The first port
+twins"). Builds on the ships work (`docs/ships.md`), the AIS recording
 (README, *Real ship traffic*) and Pavlo's twin pipeline (carla-digitaltwins, branch `citytwin`/`campus-landmarks`).
 
 ## Goal
@@ -267,6 +268,28 @@ waypoint once past it. The clip `hoek_van_holland_traffic` (experiments/videos/s
 win5090, 6.8 MB, QA clean for the ships; re-rendered with the station camera at 25 m and the crane at 40-70 m, both with
 40 deg lenses, after the first take had the feeder behind the terminal's roofs and as a speck from the crane) shows the fleet of hour 11 UTC, seed 38: the feeder outbound 360-400 m off
 the station, the product tanker coming in from the west. Next: refit on the full week after 9 December.
+
+## The first port twins (2026-12-14)
+
+Two baked CARLA 1.0 levels, made with the map maker's `--twin` and its new `--port-tile` (twinmodel's `--water-tile`:
+the tile's water bodies and its measured and estimated beds go into the export):
+
+| Level | Square (1.4 km) | Buildings | Water | Bake (lin5080) | Experiment |
+|---|---|---|---|---|---|
+| `HoekVanHollandPort` | the generated map's box (51.9755, 4.1250), tile 1 | 2,025 from 3DBAG | 7 bodies, 116.6 ha | 16 chunks, 844 actors, 14 min | `experiments/places/hoek_van_holland_port_twin.yaml` |
+| `MaassluisPort` | the Maassluis riverfront (51.9160, 4.2500), tile 2 | 3,292 from 3DBAG | 26 bodies, 84.5 ha | 16 chunks, 1,252 actors, 16 min | `experiments/places/maassluis_port_twin.yaml` |
+
+Both with AHN terrain, the PDOK aerial photo, Dutch signs (NDW) and timetabled buses, and copied into win5090's
+editor content (sign_check: 0 problems). The level is `HoekVanHollandPort`, not `HoekVanHolland`: that name holds the
+generated map's far ring assets. Test drive on Hoek van Holland's (60 s headless, from the station): 27 SUMO vehicles
+round the driver, 0 collisions, the driver at 20-22 km/h; on Maassluis' (from the streets north of the harbour): 17
+SUMO vehicles, 0 collisions, 13-29 km/h along the quays. A random start had put the first drive on a dead end at the
+box's edge, so both experiments start the driver in town.
+
+Found on the way (carla-digitaltwins, a patch for Pavlo: Shadab has no push access): 3DBAG's API answers a tile with
+no buildings (open water) without its "metadata" block, and the provider's KeyError dropped 3DBAG for the whole box
+(the twin fell back to Overture); one 502 from the API did the same. Pages without features now end a tile's fetch and
+server errors are retried. The ship clips still run on the generated map; moving them onto the baked level is next.
 
 ## Ships: the port's fairways (2026-12-14)
 

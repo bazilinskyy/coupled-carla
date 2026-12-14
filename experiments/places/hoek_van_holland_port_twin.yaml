@@ -1,0 +1,44 @@
+# hoek_van_holland_port, Netherlands as a baked CARLA 1.0 level: the carla-digitaltwins twin HoekVanHollandPort
+# (a 1.4 km square around 51.97550, 4.12500; made by coupledcarla.mapmaker --twin on 2026-12-14).
+# Roads from OpenStreetMap with lane markings, kerbs and sidewalks; terrain ahn_wcs; aerial photo pdok_luchtfoto;
+# 2025 real buildings from 3dbag with facade styles. Credits: ATTRIBUTION.md next to the level.
+# Needs a CARLA 1.0 server that has the level (baked into its source tree, or a cooked package or content pack holding it; see README, "A twin of any place").
+# Drive it:  python -m coupledcarla.run experiments/places/hoek_van_holland_port_twin.yaml
+name: hoek_van_holland_port_twin
+city:
+  name: hoek_van_holland_port
+  country: Netherlands
+  continent: Europe
+  size: small
+  population: 10212
+  lat: 51.9755
+  lon: 4.125
+  drive: right
+  country_code: NL
+map:
+  opendrive: twins/HoekVanHollandPort.xodr
+  carla_level: HoekVanHollandPort
+  bbox:
+  - 51.96921
+  - 4.11479
+  - 51.98179
+  - 4.13521
+  lefthand: false
+server:
+  quality: Epic
+simulation:
+  step: 0.02
+  weather: CloudyNoon
+traffic:
+  cars_per_hour: 900
+  bikes_per_hour: auto
+  buses_per_hour: 4
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+  spawn: {lat: 51.97660, lon: 4.12702, heading: 340}   # by the station, as the ship clips' driver (a random spawn
+                                                        # put the first test drive on a dead end at the box's south edge)
+trials:
+- duration_s: 300
