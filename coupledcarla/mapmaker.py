@@ -1256,6 +1256,9 @@ def main(argv=None):
     ap.add_argument("--build", metavar="EXPERIMENT", help="build an experiment file written before")
     ap.add_argument("--twin", action="store_true",
                     help="make a baked CARLA 1.0 digital twin instead (needs the toolchain: docs/make_a_map.md)")
+    ap.add_argument("--port-tile", metavar="DIR",
+                    help="with --twin: a port twin tile (tools/port_tile_data.py, tools/port_water.py) whose water, "
+                         "measured and estimated beds go into the twin's export (twinmodel's --water-tile)")
     ap.add_argument("--realistic", action="store_true",
                     help="the digital twin plus Google's photorealistic tiles over it and live data (your own key)")
     ap.add_argument("--web", action="store_true", help="open the map maker page in the browser")
@@ -1301,6 +1304,8 @@ def main(argv=None):
                     say(f"Note: {st['why']}. {st['how']}")
             p = plan(query, size=args.size, name=args.name, pedestrians=args.pedestrians, found=found, twin=args.twin,
                      realistic=args.realistic)
+            if args.port_tile:
+                p["port_tile"] = args.port_tile
             emit({"step": "place", "title": TITLES["place"], "state": "done",
                   "text": f"{p['place']['full']}", "at": 0.0})
             say(f"    {p['drive']}-hand traffic ({p['country'] or 'country unknown'}); {TOWN_WORDS[p['town']]} "

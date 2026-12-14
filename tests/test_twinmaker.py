@@ -97,6 +97,9 @@ def test_command(tmp_path, proj):
     assert "--clearance-max-walk" not in cmd and "--clearance-max-road" not in cmd     # the twin's default: 0
     lim = tm.command(dict(cfg, clearance_max_walk=2, clearance_max_road=0), p, "X")
     assert lim[lim.index("--clearance-max-walk") + 1] == "2" and "--clearance-max-road" not in lim
+    assert "--water-tile" not in cmd
+    port = tm.command(cfg, dict(p, port_tile="~/port-twin/maasmond"), "X")     # a port tile's water in the export
+    assert port[port.index("--water-tile") + 1].endswith("port-twin/maasmond") and "~" not in port[port.index("--water-tile") + 1]
 
 
 def test_progress_lines():

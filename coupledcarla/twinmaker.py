@@ -143,6 +143,8 @@ def command(cfg, p, name, force=False):
     for key, flag in (("clearance_max_road", "--clearance-max-road"), ("clearance_max_walk", "--clearance-max-walk")):
         if cfg.get(key) not in (None, "", 0):
             cmd += [flag, str(int(cfg[key]))]
+    if p.get("port_tile"):      # a port twin tile's water (tools/port_water.py): its bodies and beds in the export
+        cmd += ["--water-tile", str(Path(p["port_tile"]).expanduser())]
     if force:
         cmd.append("--force")
     return cmd
