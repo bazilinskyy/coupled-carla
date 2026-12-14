@@ -1,0 +1,43 @@
+# maassluis_port, Netherlands as a baked CARLA 1.0 level: the carla-digitaltwins twin MaassluisPort
+# (a 1.4 km square around 51.91600, 4.25000; made by coupledcarla.mapmaker --twin on 2026-12-14).
+# Roads from OpenStreetMap with lane markings, kerbs and sidewalks; terrain ahn_wcs; aerial photo pdok_luchtfoto;
+# 3292 real buildings from 3dbag with facade styles. Credits: ATTRIBUTION.md next to the level.
+# Needs a CARLA 1.0 server that has the level (baked into its source tree, or a cooked package or content pack holding it; see README, "A twin of any place").
+# Drive it:  python -m coupledcarla.run experiments/places/maassluis_port_twin.yaml
+name: maassluis_port_twin
+city:
+  name: maassluis_port
+  country: Netherlands
+  continent: Europe
+  size: small
+  population: 33567
+  lat: 51.916
+  lon: 4.25
+  drive: right
+  country_code: NL
+map:
+  opendrive: twins/MaassluisPort.xodr
+  carla_level: MaassluisPort
+  bbox:
+  - 51.90971
+  - 4.23981
+  - 51.92229
+  - 4.26019
+  lefthand: false
+server:
+  quality: Epic
+simulation:
+  step: 0.02
+  weather: CloudyNoon
+traffic:
+  cars_per_hour: 900
+  bikes_per_hour: auto
+  buses_per_hour: 4
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+  spawn: {lat: 51.92000, lon: 4.24900}   # in Maassluis' streets north of the river (the box's centre is on it)
+trials:
+- duration_s: 300
