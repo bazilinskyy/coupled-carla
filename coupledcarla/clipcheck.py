@@ -274,8 +274,17 @@ def pop_distance(row, sizes):
     return min(VIEW_M, POP_M * max(1.0, length / POP_REF_LEN))
 
 
-def in_view(cam, x, y, fov_deg, view_m=VIEW_M, margin_deg=10.0):
-    """Whether (x, y) lies within the camera's horizontal field of view and view_m. cam: (t, x, y, z, yaw, pitch)."""
+ASPECT = 16.0 / 9.0       # the clips' frames
+V_MARGIN_DEG = 3.0        # beyond the frame's top or bottom edge by more than this: out of the picture
+BODY_TOP_M = 2.0          # a body's top above its logged z (a walker, a bike, a car): seen while that is in the frame
+
+
+def in_view(cam, x, y, fov_deg, view_m=VIEW_M, margin_deg=10.0, z=None):
+    """Whether (x, y) lies within the camera's horizontal field of view and view_m. cam: (t, x, y, z, yaw, pitch).
+    z (the body's logged height): also within the frame vertically, its top (z + BODY_TOP_M) not under the bottom
+    edge and its foot not over the top one (V_MARGIN_DEG): a camera 18 m up and 3.4 deg down sees the ground only from
+    about 38 m out, and walkers and bikes leaving the traffic 23 m from its foot blocked the Hoek van Holland station
+    clip as "vanishing in view" (2026-12-14)."""
     dx, dy = x - cam[1], y - cam[2]
     d = math.hypot(dx, dy)
     if d > view_m:
@@ -283,7 +292,14 @@ def in_view(cam, x, y, fov_deg, view_m=VIEW_M, margin_deg=10.0):
     if d < 3.0:
         return True
     off = abs((math.degrees(math.atan2(dy, dx)) - cam[4] + 180.0) % 360.0 - 180.0)
-    return off <= fov_deg / 2.0 + margin_deg
+    if off > fov_deg / 2.0 + margin_deg:
+        return False
+    if z is None or len(cam) < 6:
+        return True
+    half_v = math.degrees(math.atan(math.tan(math.radians(fov_deg / 2.0)) / ASPECT))
+    top = math.degrees(math.atan2(z + BODY_TOP_M - cam[3], d))
+    foot = math.degrees(math.atan2(z - cam[3], d))
+    return top >= cam[5] - half_v - V_MARGIN_DEG and foot <= cam[5] + half_v + V_MARGIN_DEG
 
 
 def savgol_residual(values):
@@ -625,10 +641,10 @@ def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=()
         i = min(max(0, bisect.bisect_left(cam_t, t)), len(cam_rows) - 1)
         return cam_rows[i] if abs(cam_rows[i][0] - t) < 0.1 else None
 
-    def visible(t, x, y):
+    def visible(t, x, y, z=None):
         c = cam_at(t)
         if c is not None:
-            return in_view(c, x, y, fov)
+            return in_view(c, x, y, fov, z=z)
         if camera and cam_rows:
             return False       # outside the camera's recorded span
         rows = frames.get(t) or {}
@@ -701,10 +717,10 @@ def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=()
     gap = 0.5
     for t, t_e, key, what in _episodes(over, gap):
         r = frames[t][key[0]]
-        rep.add("overlap", t, t_e, what, visible=visible(t, r["x"], r["y"]))
+        rep.add("overlap", t, t_e, what, visible=visible(t, r["x"], r["y"], r.get("z")))
     for t, t_e, key, what in _episodes(contact, gap):
         r = frames[t][key[0]]
-        rep.add("overlap", t, t_e, what, visible=visible(t, r["x"], r["y"]))
+        rep.add("overlap", t, t_e, what, visible=visible(t, r["x"], r["y"], r.get("z")))
     for t, t_e, key, what in _episodes(inside, gap):
         r = frames[t][key]
         c = cam_at(t)
@@ -796,7 +812,7 @@ def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=()
                 visible=visible(t, x, y))
     for t, aid, (how, r, pop_m) in pops:
         rep.add("jump", t, t, f"{r['kind']} {aid} ({r['type']}) {how} {pop_m:.0f} m or closer to the camera",
-                visible=visible(t, r["x"], r["y"]))
+                visible=visible(t, r["x"], r["y"], r.get("z")))
     rep.metrics["participants"] = parts
 
     # conflicts between road users (near misses), sampled every CONFLICT_SAMPLE_S

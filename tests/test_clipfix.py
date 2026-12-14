@@ -676,3 +676,16 @@ def test_fpv_lens_sits_ahead_of_its_own_rotor_discs():
                     x, z = cx + af.rotor_radius * math.cos(b), 0.05 * af.size
                     worst = max(worst, x * math.cos(tilt) + z * math.sin(abs(tilt)))
         assert ahead > worst, (af.name, ahead, worst)
+
+
+def test_in_view_knows_the_frame_s_bottom_edge():
+    """A camera 18 m up, 3.4 deg down, 70 deg wide (the Hoek van Holland station clip, 2026-12-14) does not see the
+    ground under it: walkers and bikes leaving 23 m from its foot were counted as vanishing in view."""
+    from coupledcarla import clipcheck as cc
+    cam = (0.0, 0.0, 0.0, 25.0, 0.0, -3.4)                     # t, x, y, z (18 m over ground at z 7), yaw, pitch
+    assert cc.in_view(cam, 23.0, 0.0, 70.0)                     # without a height: as before
+    assert not cc.in_view(cam, 23.0, 0.0, 70.0, z=7.0)          # under the bottom edge
+    assert cc.in_view(cam, 60.0, 0.0, 70.0, z=7.0)              # far enough out to be in the picture
+    assert not cc.in_view(cam, 40.0, 60.0, 70.0, z=7.0)         # beside it: as before
+    low = (0.0, 0.0, 0.0, 9.0, 0.0, -2.0)                       # 2 m up: the same walker is in view
+    assert cc.in_view(low, 23.0, 0.0, 70.0, z=7.0)
