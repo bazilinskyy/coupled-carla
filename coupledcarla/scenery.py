@@ -851,8 +851,47 @@ def place_port_objects(tile, pl, cat, water_level, base, box_xy, log=print):
     return dict(n)
 
 
+PORT_LEVEL_REACH_M = 150.0    # map.scenery.port_tile on a baked level: its rocks and objects this far past the map's box
+
+
+def place_port_on_level(mdir, sc, mc, geo, pl, cat, ms, base, log=print):
+    """map.scenery.port_tile on a baked level (map.carla_level, a carla-digitaltwins twin): the level has its own
+    water and the dams in its terrain (TwinModel's water step, AHN), but none of the port's harbour things, which the
+    ground scenery of a generated map brings: the dams' rubble flanks (place_port_structures without the cubes) and
+    the buoys, tanks, cranes, container stacks and fixed lights (place_port_objects), within the map's box and
+    PORT_LEVEL_REACH_M around it, at the level's water level (the largest body's, from its OpenDRIVE: levelwater).
+    Returns the counts, {} without a tile."""
+    from . import levelwater, porttile
+    try:
+        tile = porttile.PortTile(sc["port_tile"])
+    except Exception as err:  # noqa: BLE001 - the level stands without them
+        log(f"scenery: map.scenery.port_tile {sc['port_tile']}: {err}; no harbour things on the level")
+        return {}
+    s_, w_, n_, e_ = mc["bbox"]
+    corners = [geo.to_carla(a, b) for a, b in ((s_, w_), (s_, e_), (n_, w_), (n_, e_))]
+    mx0, mx1 = min(c[0] for c in corners), max(c[0] for c in corners)
+    my0, my1 = min(c[1] for c in corners), max(c[1] for c in corners)
+    r = float(sc.get("port_level_reach_m", PORT_LEVEL_REACH_M))
+    box_xy = (mx0 - r, my0 - r, mx1 + r, my1 + r)
+    tile.bind(geo.to_latlon, box_xy)
+    bodies = levelwater.of_mapdir(mdir)
+
+    def area(b):
+        return sum(abs(sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(rg, rg[1:] + rg[:1]))) / 2
+                   for rg in b["rings"])
+    level = (max(bodies, key=area)["level"] - base) if bodies else -base
+    counts = {}
+    if sc.get("port_structures", True) and sc.get("port_rocks", True):
+        counts.update(place_port_structures(tile, geo, pl, cat, ms, level, base, box_xy, (mx0, my0, mx1, my1), log,
+                                            blocks=False))
+    if sc.get("port_objects", True):
+        counts.update(place_port_objects(tile, pl, cat, level, base, box_xy, log))
+    log(f"scenery: port tile on the baked level: water level {level + base:.2f} m, {r:.0f} m round the map's box")
+    return counts
+
+
 def place_port_structures(tile, geo, pl, cat, ms, water_level, base, box_xy, map_box=None, log=print,
-                          sc_rocks=True, land=None):
+                          sc_rocks=True, land=None, blocks=True):
     """The port tile's breakwaters, groynes and piers (porttile.py) as rows of cubes (PORT_BLOCK, uniformly scaled:
     CARLA scales a static mesh prop uniformly) as wide as each piece of the structure, their tops at its crest (AHN,
     else CREST_ABOVE_WATER_M of its kind over the water), reaching down under the water; with a concrete square on
@@ -860,7 +899,8 @@ def place_port_structures(tile, geo, pl, cat, ms, water_level, base, box_xy, map
     sides (porttile.rock_flank; sc_rocks=False leaves them out). Cubes standing on a lane are left out; piers only
     within PORT_PIER_REACH_M of the map's box (x0, y0, x1, y1). Kind "harbour": loaded all trial; the rocks
     HARBOUR_NEAR (by cell). land: [(x, y, T)] the land squares laid (the map's grid and the tile's): a rock that falls
-    on one is moved out to its edge (porttile.push_out), or left out if it stays on land ROCK_PUSH_M out."""
+    on one is moved out to its edge (porttile.push_out), or left out if it stays on land ROCK_PUSH_M out.
+    blocks=False: the rocks only (a baked level has the dams in its own terrain: place_port_on_level)."""
     import random
     from shapely.geometry import box as shp_box
     from .porttile import (CREST_ABOVE_WATER_M, ROCK_H_M, ROCK_OVER_CREST, block_row, push_out, rock_flank,
@@ -895,7 +935,7 @@ def place_port_structures(tile, geo, pl, cat, ms, water_level, base, box_xy, map
         n[f"{kind}_{'ahn' if crest is not None else 'assumed'}"] += 1
         z_top = (crest - base) if crest is not None else water_level + CREST_ABOVE_WATER_M[kind]
         for rect in structure_rects(st["poly"]):
-            for x, y, e, yaw in block_row(rect):
+            for x, y, e, yaw in (block_row(rect) if blocks else ()):
                 if pl.on_lane(x, y, z_top) or pl.on_lane(x, y, 0.0):
                     n["blocks_on_lane"] += 1
                     continue
@@ -2185,6 +2225,9 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
         pl.counts["settled"] = moved
         log(f"scenery: {moved} objects stood on the ground tiles (mean shift {total / max(1, moved):.2f} m)")
 
+    if mc.get("carla_level") and sc.get("port_tile"):    # the port's harbour things on a baked twin's water
+        pl.counts.update({f"port_{k}": v for k, v in place_port_on_level(mdir, sc, mc, geo, pl, cat, ms, base,
+                                                                         log).items()})
     if sc.get("parked", True):      # parked cars at the kerbs and on car parks (parking.py, parked.json)
         from . import parking
         try:
