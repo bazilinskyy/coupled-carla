@@ -24,6 +24,10 @@ map:
   - 51.98179
   - 4.13521
   lefthand: false
+  # the port twin tile (tools/port_tile_data.py + tools/port_water.py, out of git): on a baked level its dams' rubble
+  # flanks and the buoys, tanks, cranes, stacks and lights (scenery.place_port_on_level); the water is the level's own
+  scenery:
+    port_tile: ~/port-twin/maasmond
 server:
   quality: Epic
 simulation:

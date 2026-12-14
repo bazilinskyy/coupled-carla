@@ -302,3 +302,56 @@ def test_flank_rocks_on_a_land_square_go_to_its_edge(tmp_path):
     assert n["rocks_pushed"] > 0 and len(moved) == len(bare)
     assert min(abs(y - cy) for x, y in moved) >= 20 - 1e-6                    # all at or past its edge
     assert max(abs(y - cy) for x, y in moved) <= 21
+
+
+def test_a_baked_level_gets_the_rocks_and_objects_but_no_cubes(tmp_path):
+    """map.scenery.port_tile on a baked twin (map.carla_level, 2026-12-14): the level has its water and the dams in
+    its own terrain, so only the dams' rubble flanks and the port objects are added, at the level's water level."""
+    from types import SimpleNamespace
+
+    from coupledcarla import scenery
+    tile_dir = tmp_path / "tile"
+    tile_dir.mkdir()
+    _, to_carla = make_tile(tile_dir)
+    (tile_dir / "port_objects.json").write_text(json.dumps({"marks": [{"id": "B1", "kind": "buoy", "x": 61000.0,
+                                                                       "y": 445600.0}]}))
+    (tile_dir / "port_meshes.json").write_text(json.dumps({"uses": {"B1": "SM_CCPort_Buoy_Can_Red"}}))
+    from pyproj import Transformer
+    to_ll = Transformer.from_crs("EPSG:28992", "EPSG:4326", always_xy=True).transform
+
+    def to_latlon(x, y):
+        lon, lat = to_ll(x + 61000.0, 446000.0 - y)
+        return lat, lon
+    geo = SimpleNamespace(to_carla=to_carla, to_latlon=to_latlon)
+    mdir = tmp_path / "map"
+    mdir.mkdir()
+    (mdir / "map.xodr").write_text('<OpenDRIVE><userData code="twinWater">\n'
+                                   'w0 0.4 -900,0 900,0 900,900 -900,900\nw1 3.0 0,-10 10,-10 10,-5\n'
+                                   '</userData></OpenDRIVE>')
+    added = []
+
+    class Pl:
+        def add(self, kind, mesh, x, y, yaw, scale, **kw):
+            added.append((kind, mesh, kw.get("z")))
+
+        def on_lane(self, *a):
+            return False
+
+    class Cat:
+        by_name = {"SM_Rock01_A": 1}
+
+        def __contains__(self, name):
+            return name in ("SideWalkCube", "SM_Rock01_A", "SM_CCPort_Buoy_Can_Red")
+
+        def size(self, name):
+            return (1.0, 1.0, 1.0) if name == "SideWalkCube" else (3.0, 3.0, 3.0)
+
+    ll = [to_latlon(-700, -700), to_latlon(700, 700)]
+    mc = {"bbox": [min(p[0] for p in ll), min(p[1] for p in ll), max(p[0] for p in ll), max(p[1] for p in ll)]}
+    n = scenery.place_port_on_level(mdir, {"port_tile": str(tile_dir)}, mc, geo, Pl(), Cat(),
+                                    SimpleNamespace(PAVING="SideWalkCube", GROUND_MESH={}), 0.0, log=lambda m: None)
+    kinds = {k for k, *_ in added}
+    assert n["rocks"] > 0 and n.get("buoy") == 1 and not n.get("blocks")
+    assert "harbour" not in {k for k, m, z in added if m == "SideWalkCube"} and kinds <= {scenery.HARBOUR_NEAR}
+    buoy = [z for k, m, z in added if m == "SM_CCPort_Buoy_Can_Red"]
+    assert buoy == [pytest.approx(0.4)]                          # the largest body's level, not the pond's 3.0
