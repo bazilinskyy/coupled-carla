@@ -44,6 +44,11 @@ CORRIDORS = {
         (51.885, 4.30, 51.91, 4.50),     # Nieuwe Maas: Vlaardingen, Schiedam, Waalhaven, Rotterdam
         (51.94, 4.00, 51.965, 4.15),     # Calandkanaal and Beerkanaal: Europoort
     ],
+    # the sea approach (Maasgeul / Eurogeul) and the Maasmond between the Noorderdam and the Maasvlakte, which the
+    # port's corridor left out (2026-12-14): where the ships enter and leave the port
+    "maasmond_approach": [
+        (51.965, 3.95, 52.02, 4.12),
+    ],
 }
 
 
