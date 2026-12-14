@@ -52,8 +52,9 @@ CARLA 0.9.16 and 1.0.
 
 **Ships** sail in the same worlds: tankers, container ships, ferries, barges, tugs and cruise ships, each moved by a
 ship-manoeuvring model (MMG, with current, wind and waves) and drawn as a mesh made from its dimensions, seen by the
-people on shore. Their traffic comes from real AIS records of the place (a week recorded at Hoek van Holland), and a
-twin of the port of Rotterdam is being planned (see [Ships](#ships)).
+people on shore. Their traffic comes from real AIS records of the place (a week recorded at Hoek van Holland, and a
+week along the port's fairways), and the first two tiles of a twin of the port of Rotterdam are baked: Hoek van
+Holland and the Maassluis riverfront (see [Ships](#ships)).
 
 <table>
 <tr>
@@ -534,7 +535,7 @@ sun of a real place and time. Everything is fetched once at map build time and c
 | Road signs (NL) | [NDW Verkeersborden](https://docs.ndw.nu/en/data-uitwisseling/interface-beschrijvingen/verkeersborden-api/), the national traffic sign register (CC0); sign faces: the RVV drawings on [Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:Diagrams_of_road_signs_of_the_Netherlands) (public domain / CC0, 13 CC BY-SA 4.0) | every official sign at its position, facing the traffic it governs, plates stacked on posts: CARLA's own stop, give-way and no-entry meshes; on CARLA 1.0 every other sign with its Dutch face on a plate of its shape (248 designs; Eindhoven: 779 of 955 plates), else a blank plate; OSM signs of the same kind within 8 m are dropped |
 | Shared bikes and scooters | [GBFS](https://gbfs.org) feeds from [MobilityData's systems catalogue](https://github.com/MobilityData/gbfs/blob/master/systems.csv) (CC BY 3.0), TfL BikePoint, Taipei's YouBike | the bikes at each dock and free-floating bikes, scooters and mopeds where they stand (CARLA's road bike and Vespa meshes); a trial at `time: now` takes a fresh snapshot (9 maps have a system) |
 | Tree heights | [Meta/WRI 1 m canopy height map](https://registry.opendata.aws/dataforgood-fb-forests/) (Tolan et al. 2024) | the size of trees without a mapped height (OSM nodes and rows, park planting), corrected against Eindhoven's register |
-| City registers | Eindhoven's open data ([bomen](https://data.eindhoven.nl/explore/dataset/bomen/): 127,911 trees with species and height class; [openbare verlichting](https://data.eindhoven.nl/explore/dataset/data-openbare-verlichting/): 58,507 lights with mast, arm, lamp, wattage and lumens); NYC's [2015 Street Tree Census](https://data.cityofnewyork.us/d/uvpi-gqnh); opt-in ([tree registers](#scenery)): Amsterdam ([Bomenbestand](https://api.data.amsterdam.nl/v1/bomen/), data.amsterdam.nl terms), New York ([Forestry Tree Points](https://data.cityofnewyork.us/d/hn5i-inap), NYC Open Data terms), Helsinki ([Puurekisteri](https://hri.fi/data/en_GB/dataset/helsingin-kaupungin-puurekisteri), CC BY 4.0), Lyon ([arbres d'alignement](https://data.grandlyon.com/), Licence Ouverte 2.0), Tokyo ([街路樹](https://www.opendata.metro.tokyo.lg.jp/), CC BY 4.0) | every public tree and street light where the city lists them (OSM trees within 3 m of one are dropped; register lamps replace OSM and guessed ones; lights on walls, under canopies, on span wires or in the paving get no pole; [night lights](#night-and-rain)) |
+| City registers | Eindhoven's open data ([bomen](https://data.eindhoven.nl/explore/dataset/bomen/): 127,911 trees with species and height class; [openbare verlichting](https://data.eindhoven.nl/explore/dataset/data-openbare-verlichting/): 58,507 lights with mast, arm, lamp, wattage and lumens); NYC's [2015 Street Tree Census](https://data.cityofnewyork.us/d/uvpi-gqnh); opt-in ([tree registers](#real-world-scenery-terrain-and-weather)): Amsterdam ([Bomenbestand](https://api.data.amsterdam.nl/v1/bomen/), data.amsterdam.nl terms), New York ([Forestry Tree Points](https://data.cityofnewyork.us/d/hn5i-inap), NYC Open Data terms), Helsinki ([Puurekisteri](https://hri.fi/data/en_GB/dataset/helsingin-kaupungin-puurekisteri), CC BY 4.0), Lyon ([arbres d'alignement](https://data.grandlyon.com/), Licence Ouverte 2.0), Tokyo ([街路樹](https://www.opendata.metro.tokyo.lg.jp/), CC BY 4.0) | every public tree and street light where the city lists them (OSM trees within 3 m of one are dropped; register lamps replace OSM and guessed ones; lights on walls, under canopies, on span wires or in the paving get no pole; [night lights](#night-and-rain)) |
 | Weather | [Open-Meteo](https://open-meteo.com) forecast and ERA5 archive (back to 1940) | clouds, rain, wet roads, wind and fog of that hour |
 | Sun | computed (NOAA solar position) | the sun's altitude and direction for the place and local time; headlights on after dark ([night and rain](#night-and-rain)) |
 
@@ -3594,7 +3595,16 @@ Maasmond (Hoek van Holland and the port entrance). The plan, the data and the ch
 [docs/rotterdam_port.md](docs/rotterdam_port.md). The first two twins are baked (2026-12-14): `HoekVanHollandPort` on
 the station map's square and `MaassluisPort` on the Maassluis riverfront, each a 1.4 km square with 3DBAG buildings and
 its tile's water (`python -m coupledcarla.mapmaker "51.9755, 4.1250" --twin --size medium --port-tile
-~/port-twin/maasmond`; docs/rotterdam_port.md, "The first port twins").
+~/port-twin/maasmond`; docs/rotterdam_port.md, "The first port twins"). Ship traffic for the port's fairways (Maassluis,
+Vlaardingen, the Beerkanaal) is fitted on a week of AIS ([Real ship traffic](#real-ship-traffic-an-ais-recording),
+"The port's fairways"). From the test drives (60 s on each, win5090):
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/img/port_twin_hoek_van_holland.jpg" alt="Driving through Hoek van Holland in the HoekVanHollandPort twin: brick houses, a red cycle path, the river behind"><br><sub><b>HoekVanHollandPort</b>: by the station, 2,025 3DBAG buildings, the river behind; 27 SUMO vehicles round the driver, 0 collisions</sub></td>
+<td width="50%" valign="top"><img src="docs/img/port_twin_maassluis.jpg" alt="Driving along a quay in the MaassluisPort twin: brick fronts, parked bikes, the harbour"><br><sub><b>MaassluisPort</b>: along the harbour quays, 3,292 3DBAG buildings, 26 water bodies of tile 2; 17 SUMO vehicles, 0 collisions</sub></td>
+</tr>
+</table>
 
 [`tools/port_tile_data.py`](tools/port_tile_data.py) pulls a tile's open data and reports what each source covers;
 [`tools/port_tile_figure.py`](tools/port_tile_figure.py) draws it. For the Maasmond tile (67 km², 2026-12-03):
@@ -4335,7 +4345,13 @@ every one-tick jump of a SUMO vehicle in `frames.csv` beside SUMO's own track (`
 step, and says whether SUMO moved or only the step into CARLA did. It found a car and three bikes in the Hoek van
 Holland replay turned round by 150-170° in one tick just onto a junction lane: crawling at 0.1 m/s, SUMO's front
 drifted 0.6 m backwards against its heading and the smoothed body took that for its direction of travel; below 0.5
-m/s it no longer does (2026-12-05).
+m/s it no longer does (2026-12-05). A clip cut between cameras (`edit: cut`) is checked one shot at a time, each camera
+over the part of the window it is on screen (2026-12-14; checked as one take, every cut was a pop and an exposure step,
+a calm shot between moving ones counted as frozen, and the whole window was judged by the first camera). "In view" also
+means inside the frame's top and bottom edges where a body's height is known: a camera 18 m up and a few degrees down
+does not see the ground under it. The realism guard is applied to every film camera: once CARLA's own street furniture
+was switched off, the Hoek van Holland station camera (10 m up) showed 46 % sky, 21 % grass and 17 % road, an empty
+world to the guard, and was raised (18 m and a 70° lens; 25 m and 55° for the replay).
 
 **What the renderer does between frames** (`coupledcarla/clipframes.py`, run by `make_videos.py` on the frames it
 encodes and by `tools/clip_check.py <clip> --frames [--sheets DIR]`; numpy and Pillow, no CARLA): the logs cannot
