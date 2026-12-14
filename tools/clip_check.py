@@ -83,7 +83,9 @@ def frame_qa(clip, frames_dir, sheets=None, log=None):
     sheets of the problems into `sheets` (blocking ones first)."""
     from coupledcarla import clipframes
     n = int(round(float(clip["duration_s"]) * float(clip["fps"])))
-    rep = clipframes.check_frames(frames_dir, n=n, fps=float(clip["fps"]), t0=float(clip["start_s"]))
+    cams = [] if clip.get("camera") else (clip.get("cameras") or [])
+    cuts = clipframes.cut_starts(n, len(cams)) if clip.get("edit") == "cut" and len(cams) > 1 else None
+    rep = clipframes.check_frames(frames_dir, n=n, fps=float(clip["fps"]), t0=float(clip["start_s"]), cuts=cuts)
     for line in clipframes.summary_lines(clip["name"], rep):
         (log or print)(line)
     if sheets and rep["problems"]:
@@ -101,8 +103,34 @@ def check_clip(clip, work, root=ROOT):
     if not (trial / "frames.csv").exists():
         return None, f"no frames.csv in {trial}"
     t0 = film_start(trial, clip["start_s"]) if clip["kind"] == "film" else float(clip["start_s"])
-    rep = clipcheck.check_trial(trial, t0, t0 + float(clip["duration_s"]), map_dir=map_dir_of(trial, root),
-                                **clip_args(clip))
+    dur = float(clip["duration_s"])
+    cams = [] if clip.get("camera") else (clip.get("cameras") or [])
+    if clip["kind"] == "film" and clip.get("edit") == "cut" and len(cams) > 1:
+        # a clip cut between cameras: each camera over the share of the window it is on screen (make_videos'
+        # cut_frames). Checked by the first camera alone, two bikes and a walker that left the road traffic 21 m
+        # under the station camera at 81-84 s blocked the Hoek van Holland traffic clip while the crane was showing
+        # (2026-12-14)
+        args = clip_args(clip)
+        parts = []
+        for i, cam in enumerate(cams):
+            a, b = t0 + dur * i / len(cams), t0 + dur * (i + 1) / len(cams)
+            r = clipcheck.check_trial(trial, a, b, map_dir=map_dir_of(trial, root),
+                                      **dict(args, camera=cam.get("name", "main")))
+            for q in r["problems"]:
+                q.setdefault("camera", cam.get("name", "main"))
+            parts.append(r)
+        counts = {}
+        for r in parts:
+            for k, v in (r.get("counts_in_window") or {}).items():
+                counts[k] = counts.get(k, 0) + v
+        rep = {"window": [t0, t0 + dur], "ok": all(r["ok"] for r in parts),
+               "blocking": sum(r["blocking"] for r in parts), "counts_in_window": counts,
+               "metrics": dict(parts[0]["metrics"],
+                               by_camera={c.get("name", "main"): r["metrics"] for c, r in zip(cams, parts)}),
+               "problems": sorted((q for r in parts for q in r["problems"]), key=lambda q: q.get("t", 0.0)),
+               "cameras": [c.get("name", "main") for c in cams]}
+    else:
+        rep = clipcheck.check_trial(trial, t0, t0 + dur, map_dir=map_dir_of(trial, root), **clip_args(clip))
     rep["trial"] = str(trial)
     add_frame_numbers(rep, t0, float(clip.get("fps", 25)))
     return rep, trial

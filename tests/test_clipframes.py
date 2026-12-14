@@ -177,3 +177,40 @@ def test_log_problems_get_frame_numbers_and_the_frames_folder():
     cut = {"name": "x", "kind": "film", "edit": "cut", "cameras": [{"name": "a"}, {"name": "b"}]}
     assert clip_check.frames_dir_of(cut, "/w", "/t") == Path("/w/x/cut")
     assert clip_check.frames_dir_of({"name": "x", "kind": "stations"}, "/w", "/t") == Path("/w/x/composite")
+
+
+def test_a_cut_clip_is_checked_shot_by_shot(tmp_path):
+    """A clip cut between three cameras (make_videos edit: cut): checked as one, each cut was a pop and an exposure
+    step and the calm middle shot (a still view between panning ones) counted as frozen frames (the Hoek van Holland
+    traffic and breakwater clips, 2026-12-14). With the cuts each shot is checked on its own: no problems."""
+    n = 60
+    a = _clip(tmp_path, n=n, name="a")
+    world = _texture(7, W, H) * 0.7                                     # another camera: darker, and still
+    c = _clip(tmp_path, n=n, pan=3, name="c")
+    out = tmp_path / "cut"
+    out.mkdir()
+    cuts = cf.cut_starts(n, 3)
+    assert cuts == [20, 40]
+    for k in range(n):
+        if k < cuts[0]:
+            Image.open(a / f"{k:06d}.jpg").save(out / f"{k:06d}.jpg", quality=95)
+        elif k < cuts[1]:
+            rgb = np.repeat(np.clip(world, 0, 255).astype(np.uint8)[..., None], 3, axis=2)
+            Image.fromarray(rgb).save(out / f"{k:06d}.jpg", quality=95)
+        else:
+            Image.open(c / f"{k:06d}.jpg").save(out / f"{k:06d}.jpg", quality=95)
+    whole = cf.check_frames(out, fps=25.0)
+    assert not whole["ok"] and {p["frame"] for p in whole["problems"] if p["blocking"]} & {20, 21, 40, 41}
+    shots = cf.check_frames(out, fps=25.0, t0=5.0, cuts=cuts)
+    assert shots["ok"], cf.summary_lines("cut", shots)
+    assert shots["metrics"]["frames"] == n and shots["metrics"]["shots"] == 3
+    # a real exposure jump inside a shot is still found, at its own frame and time
+    def edit(k, fr):
+        if k >= 50:
+            fr *= 1.12
+    c2 = _clip(tmp_path, n=n, pan=3, edits=edit, name="c2")
+    for k in range(cuts[1], n):
+        Image.open(c2 / f"{k:06d}.jpg").save(out / f"{k:06d}.jpg", quality=95)
+    rep = cf.check_frames(out, fps=25.0, t0=5.0, cuts=cuts)
+    ex = _checks(rep, "exposure")
+    assert [p["frame"] for p in ex] == [50] and ex[0]["t"] == pytest.approx(5.0 + 50 / 25.0)

@@ -532,12 +532,49 @@ def default_workers():
     return max(1, min(8, (os.cpu_count() or 2) // 2))
 
 
-def check_frames(folder, n=None, fps=25.0, t0=0.0, log=None, keep=None, workers=None):
+def cut_starts(n, m):
+    """The first frame of each camera after the first in a clip of n frames cut between m cameras (make_videos'
+    cut_frames: frame k shows camera min(k * m // n, m - 1))."""
+    return [-(-i * n // m) for i in range(1, m)]
+
+
+def check_frames(folder, n=None, fps=25.0, t0=0.0, log=None, keep=None, workers=None, cuts=None):
     """The frame QA of one clip's frames: {"ok", "blocking", "counts", "metrics", "problems"} (problems as
     find_problems). keep: a path to save the measures (npz) for re-judging without decoding the frames again;
-    workers: processes (default half the cores, at most 8)."""
+    workers: processes (default half the cores, at most 8). cuts: the frames where another camera's shot begins
+    (cut_starts): each shot is checked on its own. Checked as one, every cut was a pop and an exposure step, and a
+    calm shot (a distant ship over still water) between moving ones counted as frozen frames (the Hoek van Holland
+    traffic and breakwater clips, 2026-12-14)."""
     from PIL import Image
     paths = frame_paths(folder, n)
+    bounds = sorted({c for c in (cuts or []) if 0 < c < len(paths)})
+    if bounds:
+        edges = [0] + bounds + [len(paths)]
+        parts = []
+        for a, b in zip(edges, edges[1:]):
+            sub = _check_paths(paths[a:b], fps=fps, t0=t0 + a / fps, log=log, workers=workers)
+            for p in sub["problems"]:
+                p["frame"] += a
+            parts.append(sub)
+        probs = sorted((p for r in parts for p in r["problems"]), key=lambda p: (p["frame"], p["check"]))
+        counts = {}
+        for r in parts:
+            for k, v in r["counts"].items():
+                counts[k] = counts.get(k, 0) + v
+        ms = [r["metrics"] for r in parts]
+        met = {"frames": len(paths), "shots": len(parts)}
+        for key in ("gain_max_abs", "gain_p99_abs"):
+            vals = [m[key] for m in ms if m.get(key) is not None]
+            met[key] = max(vals) if vals else None
+        vals = [m["diff_min"] for m in ms if m.get("diff_min") is not None]
+        met["diff_min"] = min(vals) if vals else None
+        blocking = sum(r["blocking"] for r in parts)
+        return {"ok": blocking == 0, "blocking": blocking, "counts": counts, "metrics": met, "problems": probs}
+    return _check_paths(paths, fps=fps, t0=t0, log=log, keep=keep, workers=workers)
+
+
+def _check_paths(paths, fps=25.0, t0=0.0, log=None, keep=None, workers=None):
+    from PIL import Image
     if len(paths) < 5:
         return {"ok": True, "blocking": 0, "counts": {}, "metrics": {"frames": len(paths)}, "problems": [],
                 "skipped": "fewer than 5 frames"}
