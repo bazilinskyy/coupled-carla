@@ -3553,6 +3553,36 @@ python tools/ais_traffic.py fleet ais/traffic_nieuwe_waterweg.json --hour 13 --m
     --bbox 51.96921 4.11479 51.98179 4.13521 --out ais/hoek_van_holland_traffic.yaml
 ```
 
+**The port's fairways (14 December 2026).** A second anonymous recording (5 to 12 December, `tools/ais_record.py
+--corridor rotterdam_port`: three boxes along the Nieuwe Waterweg and the Nieuwe Maas to Waalhaven and over Europoort's
+canals, 96 km2) gives the traffic further into the port. `tools/ais_stats.py` has gates there, each placed across the
+channel where the recorded tracks pass (the banks from the port tile's water layer where it covers them), and the
+traffic model is fitted at each, 167 hours from 5 December 08:00 UTC:
+
+| Gate | In | Out | An hour each way | Paths in / out |
+|---|---|---|---|---|
+| `maassluis`: the Nieuwe Waterweg at Maassluis | 614 | 494 | 3.7 / 3.0 | 612 / 492 |
+| `vlaardingen`: the Nieuwe Maas at Vlaardingen | 382 | 389 | 2.3 / 2.3 | 233 / 234 |
+| `beerkanaal`: the Beerkanaal (Europoort) | 213 | 209 | 1.3 / 1.3 | 87 / 107 |
+
+At Maassluis the tracks are joined across gaps where the chord lies on tile 2's water (`--water`), as at Hoek van
+Holland: without it the same week counts 217 in and 197 out there. Vlaardingen and the Beerkanaal lie outside both
+tiles' water layers, so their tracks are not joined and their counts are lower bounds, as all of these are (the
+anonymous feed is thinned, more so with three boxes on one connection). Maassluis matches the week at Hoek van
+Holland (3.4 and 3.2 an hour): the ships that enter the Nieuwe Waterweg sail on past Maassluis. The Calandkanaal's
+gate lies at the edge of the recorded boxes (36 crossings in the week) and is not fitted. Not covered: the sea
+approach and the Maasmond, which the recording's boxes leave out (the 100 km2 cap). Figures (clickable):
+
+[![Generated ship traffic at Maassluis against the AIS recording](docs/img/ais_traffic_maassluis.png)](https://htmlpreview.github.io/?https://github.com/bazilinskyy/coupled-carla/blob/main/docs/img/ais_traffic_maassluis.html)
+[![Generated ship traffic at Vlaardingen against the AIS recording](docs/img/ais_traffic_vlaardingen.png)](https://htmlpreview.github.io/?https://github.com/bazilinskyy/coupled-carla/blob/main/docs/img/ais_traffic_vlaardingen.html)
+[![Generated ship traffic in the Beerkanaal against the AIS recording](docs/img/ais_traffic_beerkanaal.png)](https://htmlpreview.github.io/?https://github.com/bazilinskyy/coupled-carla/blob/main/docs/img/ais_traffic_beerkanaal.html)
+
+```bash
+python tools/ais_traffic.py fit ais/rotterdam_port --gate maassluis --from 2026-12-05T08:00:00Z \
+    --to 2026-12-12T07:00:00Z --bbox 51.88 3.99 51.97 4.51 --water ~/port-twin/nieuwe_waterweg/water_5m.npz \
+    --out ais/traffic_port_maassluis.json --figure docs/img/ais_traffic_maassluis
+```
+
 ### A twin of the port of Rotterdam (planning)
 
 The next step is a 1:1 twin of the port of Rotterdam, from the North Sea to the city: the Maasmond, the Nieuwe

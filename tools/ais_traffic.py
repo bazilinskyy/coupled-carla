@@ -385,7 +385,7 @@ def main(argv=None):
                               "mean_per_hour": round(m["crossings"] / max(model["hours"], 1e-9), 2)}
                           for d, m in model["directions"].items()}))
         if a.figure:
-            figure(model, a.figure, title=f"Generated ship traffic at the {a.gate.replace('_', ' ').title()} vs the "
+            figure(model, a.figure, title=f"Generated ship traffic on {st.PLACES.get(a.gate, a.gate)} vs the "
                                           f"AIS recording, {t0:%Y-%m-%d %H:%M} to {t1:%Y-%m-%d %H:%M} UTC "
                                           f"({model['hours']:.0f} h; AIS via Open Waters: aisstream.io, AISHub, "
                                           "volunteers)")
