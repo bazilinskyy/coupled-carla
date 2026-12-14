@@ -267,6 +267,19 @@ win5090, 6.8 MB, QA clean for the ships; re-rendered with the station camera at 
 40 deg lenses, after the first take had the feeder behind the terminal's roofs and as a speck from the crane) shows the fleet of hour 11 UTC, seed 38: the feeder outbound 360-400 m off
 the station, the product tanker coming in from the west. Next: refit on the full week after 9 December.
 
+## Ships: the port's fairways (2026-12-14)
+
+The corridor recording (5 Dec 08:15 to 12 Dec 08:15 CET, 2,274,856 events; `tools/ais_record.py --corridor
+rotterdam_port`, kept on the mini and in `ais/rotterdam_port`, out of git) fitted at three new gates of
+`tools/ais_stats.py` (167 h from 5 Dec 08:00 UTC): Maassluis 614 in / 494 out (3.7 / 3.0 an hour; tracks joined across
+gaps on tile 2's water, 217 / 197 without), Vlaardingen 382 / 389 (2.3 / 2.3), the Beerkanaal 213 / 209 (1.3 / 1.3).
+Where the gates were placed: across the channel at the recorded tracks' 5-95 % spread; at Maassluis between tile 2's
+banks (51.9087-51.9150 N at 4.25 E), which keeps out the moored ships of Maassluis' harbour that most fixes there come
+from. Vlaardingen and the Beerkanaal have no tile water layer: their counts are lower bounds. The Calandkanaal gate
+lies at the boxes' edge (36 crossings in the week, not fitted); the sea approach and the Maasmond are outside the
+boxes. Maassluis agrees with the Hoek van Holland week (3.4 / 3.2 an hour). Figures and commands: README, "The port's
+fairways"; models `ais/traffic_port_<gate>.json`, statistics `ais/stats_port_<gate>.json` (out of git).
+
 ## Tile 1: breakwaters, piers and the land around the map (2026-12-04)
 
 The first traffic clip showed flat grey slabs across the channel: beyond the map's 1.4 km box the scenery carried the

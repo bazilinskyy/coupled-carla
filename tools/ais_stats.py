@@ -26,7 +26,17 @@ import ais_tracks as at   # noqa: E402
 GATES = {   # (first end (lat, lon), second end), across the channel; `in` = crossing towards the port
     "nieuwe_waterweg": ((51.9772, 4.1250), (51.9705, 4.1250)),     # at Hoek van Holland, north bank to the south dam
     "calandkanaal": ((51.9655, 4.0950), (51.9590, 4.0950)),       # the canal's mouth (Europoort)
+    # the port's fairways in the corridor recording (tools/ais_record.py --corridor rotterdam_port), 2026-12-14: placed
+    # across the channel where the recorded tracks pass, the banks from the tile's water layer where it covers them
+    "maassluis": ((51.9150, 4.2500), (51.9087, 4.2500)),          # the Nieuwe Waterweg at Maassluis (tile 2's banks;
+                                                                   # the moored ships of its harbour to the north kept out)
+    "vlaardingen": ((51.8985, 4.3400), (51.8890, 4.3400)),        # the Nieuwe Maas at Vlaardingen
+    "beerkanaal": ((51.9500, 4.0920), (51.9500, 4.0580)),         # the Beerkanaal (Europoort), east end first: `in` =
+                                                                   # southwards, into the port
 }
+PLACES = {"nieuwe_waterweg": "the Nieuwe Waterweg at Hoek van Holland", "calandkanaal": "the Calandkanaal",
+          "maassluis": "the Nieuwe Waterweg at Maassluis", "vlaardingen": "the Nieuwe Maas at Vlaardingen",
+          "beerkanaal": "the Beerkanaal"}
 
 
 def _xy(lat, lon, lat0):
@@ -159,8 +169,8 @@ def main(argv=None):
                                                                                "sog_kn", "lateral_m")} for d in summ}},
                      indent=1))
     if a.figure:
-        figure(cx, summ, a.gate, glen, a.figure, f"Ships crossing the {a.gate.replace('_', ' ').title()} at Hoek van "
-                                                  f"Holland, {t0:%Y-%m-%d %H:%M} to {t1:%Y-%m-%d %H:%M} UTC ({hours:.0f} h; "
+        figure(cx, summ, a.gate, glen, a.figure, f"Ships crossing {PLACES.get(a.gate, a.gate)}, "
+                                                  f"{t0:%Y-%m-%d %H:%M} to {t1:%Y-%m-%d %H:%M} UTC ({hours:.0f} h; "
                                                   "AIS via Open Waters: aisstream.io, AISHub, volunteers)")
     return 0
 

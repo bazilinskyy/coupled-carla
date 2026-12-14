@@ -103,3 +103,15 @@ def test_a_fleet_is_valid_timed_at_the_gate_and_on_the_map():
         assert t_gate + tr.path_length(e["route"][k:]) / v > 0 and e["start_s"] < 1800.0
     assert any("advance_s" in e for e in fl)          # some ships are already under way at the start
     assert tr.fleet(model, 14.0, 1800.0, seed=3, bbox=box, scale=3.0) == fl          # a seed gives the same fleet
+
+
+def test_port_gates_count_crossings_into_the_port_as_in():
+    """The corridor recording's gates (2026-12-14): every gate's `in` is towards the port: east on the river
+    (Maassluis, Vlaardingen), south into the Beerkanaal; a place name for each figure's title."""
+    st = tr.st
+    for name, (lat, lon_w, lon_e) in {"maassluis": (51.912, 4.245, 4.255), "vlaardingen": (51.894, 4.335, 4.345)}.items():
+        track = [[0.0, lat, lon_w, None, 10.0], [60.0, lat, lon_e, None, 10.0]]
+        assert [p[2] for p in st.gate_passes(track, st.GATES[name])] == ["in"], name
+    track = [[0.0, 51.955, 4.075, None, 8.0], [60.0, 51.945, 4.075, None, 8.0]]   # sailing south down the Beerkanaal
+    assert [p[2] for p in st.gate_passes(track, st.GATES["beerkanaal"])] == ["in"]
+    assert all(g in st.PLACES for g in st.GATES)
