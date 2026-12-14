@@ -88,7 +88,9 @@ clips:
       # 10 m up just north of the station's roundabout: the roundabout and the Stationsweg 34-43 m in front (in the
       # frame's lower part with the 90 deg lens tilted down), 18 of 24 channel points clear, no tree crown in the frame
       # (try 4 from 14 m at 51.97604, 4.12800 had a branch on the left and the roads under the frame's edge)
-      - {name: station, kind: tripod, at: {lat: 51.97620, lon: 4.12780, height_m: 10}, fov: 90,
+      # 18 m up with a 70 deg lens (was 10 m, 90 deg: 46 % sky, 21 % grass and 17 % road once CARLA's own street
+      # furniture was off, an "empty world" to the realism guard; 2026-12-14, scenery_shots st18f70)
+      - {name: station, kind: tripod, at: {lat: 51.97620, lon: 4.12780, height_m: 18}, fov: 70,
          look: {lat: 51.97350, lon: 4.12720, height_m: 0}}
       # by the Stena Line terminal south of the roundabout, 3 m up, a longer lens on the passing ships
       - {name: terminal, kind: tripod, at: {lat: 51.97548, lon: 4.12640, height_m: 3}, fov: 55,
@@ -115,7 +117,9 @@ clips:
     edit: cut                  # 8 s from each camera: station, terminal, crane
     cameras:
       # aimed at where TRANQUILO is during each camera's 8 s (ships.csv of the first render, 2026-12-03)
-      - {name: station, kind: tripod, at: {lat: 51.97620, lon: 4.12780, height_m: 10}, fov: 75,
+      # 25 m up with a 55 deg lens (was 10 m, 75 deg: an "empty world" to the realism guard without CARLA's own
+      # street furniture, 84 %; 2026-12-14, scenery_shots rp25f55)
+      - {name: station, kind: tripod, at: {lat: 51.97620, lon: 4.12780, height_m: 25}, fov: 55,
          look: {lat: 51.97134, lon: 4.12590, height_m: 4}}
       - {name: terminal, kind: tripod, at: {lat: 51.97548, lon: 4.12640, height_m: 3}, fov: 45,
          look: {lat: 51.97121, lon: 4.12618, height_m: 6}}
