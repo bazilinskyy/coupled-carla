@@ -281,10 +281,10 @@ participant hears (`--record-audio`), outside cameras what can be heard where th
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/hoek_van_holland_replay.mp4"><img src="docs/img/videos/hoek_van_holland_replay.jpg" alt="Real ships at Hoek van Holland, replayed from AIS"></a><br>🇳🇱&nbsp;<b>Real ships at Hoek van Holland, replayed from AIS</b><br><sub>Hoek van Holland Haven, Netherlands, CARLA 1.0 · cameras over the roundabout, by the Stena terminal, on a crane · 24 s, 11.4 MB<br>the ships that were there at 14:31 CET on 3 December 2026, each on its recorded AIS track (the feeder Tranquilo passing the terminal), with the station's road traffic</sub></td>
-<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/hoek_van_holland_traffic.mp4"><img src="docs/img/videos/hoek_van_holland_traffic.jpg" alt="Generated ship traffic at Hoek van Holland, from the AIS statistics"></a><br>🇳🇱&nbsp;<b>Generated ship traffic at Hoek van Holland, from the AIS statistics</b><br><sub>Hoek van Holland Haven, Netherlands, CARLA 1.0 · cameras over the roundabout, by the Stena terminal, on a crane · 24 s, 6.9 MB<br>ships drawn from the traffic model of the AIS recording (<code>tools/ais_traffic.py</code>, 11:00 UTC, seed 38) and sailed by the ship model: a feeder outbound, a product tanker inbound</sub></td>
+<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/hoek_van_holland_traffic.mp4"><img src="docs/img/videos/hoek_van_holland_traffic.jpg" alt="Generated ship traffic at Hoek van Holland, from the AIS statistics"></a><br>🇳🇱&nbsp;<b>Generated ship traffic at Hoek van Holland, from the AIS statistics</b><br><sub>Hoek van Holland Haven, Netherlands, CARLA 1.0 · cameras over the roundabout, by the Stena terminal, on a crane · 24 s, 5.8 MB<br>ships drawn from the traffic model of the AIS week (<code>tools/ais_traffic.py</code>, 11:00 UTC, seed 112) and sailed by the ship model: a product tanker inbound past the station, a feeder outbound already out at sea</sub></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/hoek_van_holland_breakwater.mp4"><img src="docs/img/videos/hoek_van_holland_breakwater.jpg" alt="The breakwater at Hoek van Holland, its rubble flanks"></a><br>🇳🇱&nbsp;<b>The breakwater at Hoek van Holland, its rubble flanks</b><br><sub>Nieuwe Waterweg, Netherlands, CARLA 1.0 · tripod cameras on the water by the dam's head, at its landward end and in the air · 24 s, 10.7 MB<br>the port tile's dam with CARLA's rocks along its flanks at the waterline and at its head (<code>rock_flank</code> and <code>push_out</code> in <code>coupledcarla/porttile.py</code>), and the tanker clip's ships passing</sub></td>
+<td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/hoek_van_holland_breakwater.mp4"><img src="docs/img/videos/hoek_van_holland_breakwater.jpg" alt="The breakwater at Hoek van Holland, its rubble flanks"></a><br>🇳🇱&nbsp;<b>The breakwater at Hoek van Holland, its rubble flanks</b><br><sub>Nieuwe Waterweg, Netherlands, CARLA 1.0 · tripod cameras on the water by the dam's head, at its landward end and in the air · 24 s, 10.6 MB<br>the port tile's dam with CARLA's rocks along its flanks at the waterline and at its head (<code>rock_flank</code> and <code>push_out</code> in <code>coupledcarla/porttile.py</code>), and the tanker clip's ships passing</sub></td>
 <td width="50%" valign="top"></td>
 </tr>
 </table>
@@ -3540,8 +3540,9 @@ one or two, the hourly rates are steadier: 2.1 to 4.7 an hour inbound and 1.5 to
 inbound 25 % in the draft); ro-pax ferries went from 2 % to 4 %. Across 40 drawn fleets for the station map (seeds 1 to 40, ten minutes from 13:00
 UTC, 84 ships) every ship reached the end of its route, at most 61 m off its path (median 14 m), and passed the
 gate within 5 s of its drawn time when sailed again from the fleet file's rounded speed and start. The clip
-*Generated ship traffic at Hoek van Holland* still shows the fleet drawn from the 38-hour model: the same hour and
-seed on the week's model give a ro-pax ferry and a feeder that enter the map after the clip's window.
+*Generated ship traffic at Hoek van Holland* was re-rendered on the week's model on 14 December 2026: seed 38 at 11:00 now draws
+ships that enter after the clip's window, so the clip uses seed 112, whose product tanker crosses the station's gate as the window opens
+(60 s), the feeder outbound already past it.
 
 [![Generated ship traffic against the AIS recording: crossings per hour of day, minutes between ships and the paths the generator draws from](docs/img/ais_traffic.png)](https://htmlpreview.github.io/?https://github.com/bazilinskyy/coupled-carla/blob/main/docs/img/ais_traffic.html)
 

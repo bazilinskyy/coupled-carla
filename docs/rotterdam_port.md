@@ -254,9 +254,10 @@ ship sailed again from the fleet entry as written (speed to 0.1 kn, start to 0.1
 their ends, at most 61 m off the path (median 14 m), at the gate within 4.5 s. The same check on the 38-hour model:
 110 ships, 60 m (median 15 m), 5.6 s. The clip's own call (`--hour 11 --minutes 5 --seed 38`) now draws a ro-pax
 inbound from 162 s and a feeder outbound from 233 s, after the clip's window (60-84 s); the 38-hour model gave a
-feeder under way and a tanker from 14 s. The published clip still shows the 38-hour fleet (kept as
-`ais/hoek_van_holland_traffic.38h.yaml`, the model as `ais/traffic_nieuwe_waterweg.38h.json`); a re-render needs a
-seed or hour whose ships are in view in the window.
+feeder under way and a tanker from 14 s (kept as `ais/hoek_van_holland_traffic.38h.yaml`, the model as
+`ais/traffic_nieuwe_waterweg.38h.json`). Re-rendered on 2026-12-14 with seed 112 (seeds 1-120 scanned for an early
+ship each way; 112's tanker crosses the gate at 60.1 s, as the window opens): QA clean, 5.8 MB, without CARLA's own
+street furniture.
 
 Learned on the way (both fixed in `coupledcarla/shipmodel.py`): the tug spun on the spot under the autopilot: at
 C_b B/L 0.21 it lies beyond Kijima's fitted range (to about 0.16), where N'_rr turns positive and the rudder's inflow
