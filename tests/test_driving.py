@@ -515,6 +515,139 @@ def test_a_standing_vehicle_on_a_junction_lane_keeps_sumos_heading():
     assert A.standing_lane_yaw(5.0, None, 0.0) is None
 
 
+def test_arrival_release_times_a_car_to_its_red():
+    from coupledcarla import egostart as sd
+    # 105 m from standstill at 2.6 / 3.4 m/s2 up to 13.9 m/s: 5.3 s up, 28.4 m braking 4.1 s, the rest cruising
+    t = sd.drive_time(105.0, 13.9, 2.6, 3.4)
+    assert t == pytest.approx(13.9 / 2.6 + (105 - 13.9 ** 2 / 5.2 - 13.9 ** 2 / 6.8) / 13.9 + 13.9 / 3.4)
+    short = sd.drive_time(10.0, 13.9, 2.6, 3.4)            # never reaches the lanes' speed
+    vp = math.sqrt(2 * 10.0 * 2.6 * 3.4 / 6.0)
+    assert short == pytest.approx(vp / 2.6 + vp / 3.4)
+    assert sd.drive_time(0.0, 13.9, 2.6, 3.4) == 0.0
+    # Shibuya's declared programme (link 0 on the east-west stage): walk 37, flash 10, clear 4, EW 44 + 3 amber + 3,
+    # NS 33 + 3 + 3; at t = 0 the walk has run 11 s (offset 129: it ends at 26 s)
+    phases = [(37, "r"), (10, "r"), (4, "r"), (44, "G"), (3, "y"), (3, "r"), (33, "r"), (3, "r"), (3, "r")]
+    on = sd.red_onsets(phases, 0, 26.0, 0.0, [0], horizon=300)
+    assert on == [87.0, 227.0]                              # after the amber of each east-west green
+    assert sd.red_onsets(phases, 0, 26.0, 0.0, [], horizon=300) == []
+    rel = sd.arrival_release(on, t, 3.0, 0.0)
+    assert rel[1] == 87.0 and rel[0] == pytest.approx(90.0 - t)
+    assert sd.arrival_release(on, t, 3.0, 80.0)[1] == 227.0     # too late for the first: the next red
+    assert sd.arrival_release(on, t, 3.0, 1000.0) is None
+
+
+def test_stop_hold_keeps_a_car_still_at_its_red():
+    from coupledcarla import egostart as sd
+    # SUMO rolled the Shibuya taxi on at 0.13 m/s for 3.5 s after its stop (2026-12-12): held from the stop instead
+    assert sd.stop_hold("r", 0.5, 0.13, False) == "hold"
+    assert sd.stop_hold("r", 0.5, 0.13, True) is None          # held: stays held while red
+    assert sd.stop_hold("y", 1.0, 0.0, False) == "hold"
+    assert sd.stop_hold("G", 0.2, 0.0, True) == "release"      # its green: drives on
+    assert sd.stop_hold("g", 0.2, 0.0, False) is None
+    assert sd.stop_hold("r", 5.8, 0.14, False) == "hold"       # SUMO's stop before the light's position
+    assert sd.stop_hold("r", 5.8, 0.14, False, leader=True) is None   # in a queue: closes up
+    assert sd.stop_hold("r", 12.0, 0.0, False) is None         # stopped further back: car-following
+    assert sd.stop_hold("r", 0.5, 4.0, False) is None          # still braking towards the line
+    assert sd.stop_hold(None, None, 0.0, True) == "release"    # past the light (or none ahead)
+
+
+def test_walkers_sidestepping_on_the_pavement_do_not_stop_a_car(yielding):
+    # 2026-12-12 twin_shibuya: two pairs passing on the pavement sidestepped at 1.3 m/s towards the road; the taxi
+    # beside them predicted them 4 s on in its lane and stood 8 s. Their velocity is smoothed over VELOCITY_S
+    sync = types.SimpleNamespace(sumo2carla_ids={"taxi": 70}, poses={70: (0.0, 0.0, 0.0, 6.0, 2.3, 0.9)})
+
+    def walker(i, x, y, vx, vy):
+        w = _walker(x, y, vx, vy)
+        w.id = i
+        return w
+    y = yielding.SumoYield(every=1)
+    t = 0.0
+    while t < 4.0:                     # 3.6 m beside its lane, walking along it, then sidestepping 0.4 s each way
+        vy = 0.0 if t < 1.0 else (-1.3 if int(t / 0.4) % 2 == 0 else 1.3)
+        y.step(sync, None, [walker(5, 14.0, 3.6, 1.0, vy)])
+        assert "taxi" not in y.held, t
+        t += 0.02
+    y2 = yielding.SumoYield(every=1)
+    t = 0.0
+    while t < 1.5 and "taxi" not in y2.held:    # one heading for the road at the same place: held within 1.5 s
+        y2.step(sync, None, [walker(6, 14.0, 3.6, 0.0, -1.3)])
+        t += 0.02
+    assert "taxi" in y2.held
+    assert yielding.walker_velocity(None, (1.0, 0.0), 0.04) == (1.0, 0.0)
+
+
+def test_a_car_released_on_its_green_still_waits_for_walkers_in_its_path(yielding):
+    # the driver's release at its green (setSpeed -1, sumodriver._stop_at_red) must not drive it into walkers still
+    # finishing their crossing in its path: the yielding hook holds it again at its next look and lets it go only
+    # once the path has been clear for CLEAR_S (2026-12-13 twin_shibuya, the taxi at Shibuya's east crossing)
+    sync = types.SimpleNamespace(sumo2carla_ids={"ego": 70}, poses={70: (0.0, 0.0, 0.0, 0.0, 2.3, 0.9)})
+    y = yielding.SumoYield(every=1)
+    y.step(sync, None, [_walker(4.5, 0.0)])                        # a walker 2.2 m in front of its bumper
+    assert "ego" in y.held and yielding.calls["speed"]["ego"] == 0.0
+    yielding.calls["speed"]["ego"] = -1.0                           # its light turns green: the driver lets go
+    y.step(sync, None, [_walker(4.5, 0.6)])                         # the walker still crossing in front of it
+    assert yielding.calls["speed"]["ego"] == 0.0 and "ego" in y.held
+    for _ in range(int(yielding.CLEAR_S / 0.02) - 5):              # walker across, but not clear for CLEAR_S yet
+        y.step(sync, None, [_walker(4.5, 6.0)])
+    assert yielding.calls["speed"]["ego"] != -1.0
+    for _ in range(10):
+        y.step(sync, None, [_walker(4.5, 6.0)])
+    assert yielding.calls["speed"]["ego"] == -1 and not y.held
+
+
+def test_walkers_standing_on_the_kerb_beside_a_turn_do_not_hold_a_car(yielding):
+    # 2026-12-13 twin_shibuya: the taxi, released on its green, stood to the clip's end for the next walk's crowd
+    # waiting on the kerb beside its left turn. Off the carriageway and not on it within ONTO_S: in no car's way;
+    # on the carriageway, or stepping onto it, still in it
+    sync = types.SimpleNamespace(sumo2carla_ids={"taxi": 70}, poses={70: (0.0, 0.0, 0.0, 0.0, 2.3, 0.9)})
+
+    def walker(i, x, y, vx=0.0, vy=0.0):
+        w = _walker(x, y, vx, vy)
+        w.id = i
+        return w
+    kerb_y = 1.2                                               # the carriageway ends 1.2 m beside the car's centre
+    y = yielding.SumoYield(every=1)
+    y.on_carriageway = lambda x, yy: abs(yy) < kerb_y
+    for _ in range(10):                                        # on the kerb, 1.4 m off its centre line, 6 m ahead
+        y.step(sync, None, [walker(1, 8.5, 1.4)])
+    assert "taxi" not in y.held
+    y2 = yielding.SumoYield(every=1)
+    y2.on_carriageway = lambda x, yy: abs(yy) < kerb_y
+    for _ in range(10):                                        # the same, standing on the carriageway's edge
+        y2.step(sync, None, [walker(2, 8.5, 1.0)])
+    assert "taxi" in y2.held
+    y3 = yielding.SumoYield(every=1)
+    y3.on_carriageway = lambda x, yy: abs(yy) < kerb_y
+    y3.step(sync, None, [walker(3, 8.5, 1.7, 0.0, -0.8)])       # stepping off the kerb towards its path
+    assert "taxi" in y3.held
+    y4 = yielding.SumoYield(every=1)                           # no carriageway known: every walker counts
+    for _ in range(10):
+        y4.step(sync, None, [walker(4, 8.5, 1.4)])
+    assert "taxi" in y4.held
+
+
+def test_walkers_walking_along_the_pavement_beside_a_car_do_not_hold_it(yielding):
+    # 2026-12-13 twin_shibuya: the taxi's corridor (half its width + CORRIDOR_M) reached 0.6-0.9 m onto the
+    # pavement beside its kerb lane; people walking along the kerb at 0.5-1.6 m/s held it through its whole green.
+    # The corridor ends at the carriageway's edge
+    sync = types.SimpleNamespace(sumo2carla_ids={"taxi": 70}, poses={70: (0.0, 0.0, 0.0, 0.0, 2.3, 0.9)})
+
+    def walker(i, x, y, vx=0.0, vy=0.0):
+        w = _walker(x, y, vx, vy)
+        w.id = i
+        return w
+    kerb_y = 1.2
+    y = yielding.SumoYield(every=1)
+    y.on_carriageway = lambda x, yy: abs(yy) < kerb_y
+    for k in range(60):                                        # along the kerb, 1.5 m off the car's centre line
+        y.step(sync, None, [walker(1, 4.0 + 1.3 * 0.02 * k, 1.5, 1.3, -0.05), walker(2, 9.0, 1.35, -1.0, 0.0)])
+    assert "taxi" not in y.held
+    on = lambda x, yy: abs(yy) < kerb_y                        # first_conflict: the same walker, with and without
+    assert yielding.first_conflict((0.0, 0.0, 0.0, 0.0, 2.3, 0.9), 0.0, [(6.0, 1.45, 0.3, 0.0)]) is not None
+    assert yielding.first_conflict((0.0, 0.0, 0.0, 0.0, 2.3, 0.9), 0.0, [(6.0, 1.45, 0.3, 0.0)], on_road=on) is None
+    assert yielding.first_conflict((0.0, 0.0, 0.0, 0.0, 2.3, 0.9), 0.0, [(6.0, 1.0, 0.0, 0.0)], on_road=on) is not None
+
+
 def test_a_bike_participant_keeps_the_cyclists_side_space_in_sumo():
     from coupledcarla.drivers import BIKE_SIDE_M, ego_width
     assert abs(ego_width("bicycle", 0.62) - (0.62 + 2 * BIKE_SIDE_M)) < 1e-9     # cars pass it at a distance

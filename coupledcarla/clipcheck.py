@@ -564,12 +564,15 @@ def interactions(samples, sizes, max_width, pass_gap=None, pass_rel=PASS_REL, tt
     return out
 
 
-def ego_problems(series, t0, t1, around=None, z_road=None, max_still_share=MAX_STILL_SHARE, events=()):
+def ego_problems(series, t0, t1, around=None, z_road=None, max_still_share=MAX_STILL_SHARE, events=(), spans=None):
     """[(check t, t_end, what)] for one filmed participant car: series [(t, row)] (rows with x, y, z); around(t) ->
     the heights of the other vehicles and people within 40 m at t (or []); z_road: its height when on its road in
     the trial (the highest quarter of its logged heights), for when nobody is around; events [(t, name)] of its
-    runner events."""
+    runner events; spans [(t0, t1)]: a clip with jump cuts shows only these (standing and moving are judged there)."""
     s = [(t, r) for t, r in series if t0 - 1e-6 <= t <= t1 + 1e-6]
+    if spans:
+        s = [(t, r) for t, r in s if any(a - 1e-6 <= t <= b + 1e-6 for a, b in spans)]
+        t1 = t0 + sum(b - a for a, b in spans)        # the shown seconds (for the messages)
     out = []
     if not s:
         return out
@@ -595,7 +598,8 @@ def ego_problems(series, t0, t1, around=None, z_road=None, max_still_share=MAX_S
         dt = (s[-1][0] - s[0][0]) / max(1, len(s) - 1) or 0.02
         k = max(1, int(round(0.25 / dt)))
         still = [s[i][0] for i in range(k, len(s) - k)
-                 if math.hypot(s[i + k][1]["x"] - s[i - k][1]["x"], s[i + k][1]["y"] - s[i - k][1]["y"])
+                 if s[i + k][0] - s[i - k][0] < 2 * k * dt + 0.5       # not across a cut
+                 and math.hypot(s[i + k][1]["x"] - s[i - k][1]["x"], s[i + k][1]["y"] - s[i - k][1]["y"])
                  < STILL_SPEED * 2 * k * dt and not at_light(s[i][1])]
         share = len(still) / max(1, len(s) - 2 * k)
         if still and share > max_still_share:
@@ -608,13 +612,14 @@ def ego_problems(series, t0, t1, around=None, z_road=None, max_still_share=MAX_S
 
 
 def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=(), sizes=None, every=2,
-                margin_s=1.0, max_still_share=MAX_STILL_SHARE, lanes=None):
+                margin_s=1.0, max_still_share=MAX_STILL_SHARE, lanes=None, spans=None):
     """The QA report (Report.as_dict()) of one trial's camera window t0..t1 (trial time).
 
     camera: the film camera's name (film/<camera>/camera.csv) or None (stations: viewers are the participants' roles
     whose surroundings are seen); fov: the camera's horizontal fov (default: from config.yaml); map_dir: for
     buildings.json and map.xodr (default: maps/<name> next to the trial's repo); every: check bodies on every n-th
-    tick; lanes: outside(x, y, z) for the kerb check (default: lane_probe() of map_dir's map.xodr)."""
+    tick; lanes: outside(x, y, z) for the kerb check (default: lane_probe() of map_dir's map.xodr); spans: the
+    shown parts of a clip with jump cuts (the participant's standing share is judged on them)."""
     from . import drivers
     trial = Path(trial)
     if sizes is None:       # CARLA 1.0's blueprints too (ue4.bmw.grandtourer, kia.niro ...): before, a 1.0 clip's
@@ -881,7 +886,8 @@ def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=()
                 return []
             return [r["z"] for o, r in frames[t].items() if o != aid and r["kind"] != "participant"
                     and r["type"].startswith(GROUND_TYPES) and abs(r["x"] - me["x"]) < 40 and abs(r["y"] - me["y"]) < 40 and r["z"] > -1000]
-        for t, t_e, what in ego_problems(s_, t0, t1, around, z_road, max_still_share, ev.get(str(aid), ())):
+        for t, t_e, what in ego_problems(s_, t0, t1, around, z_road, max_still_share, ev.get(str(aid), ()),
+                                         spans):
             rep.add("ego", t, t_e, what, visible=True, blocking=True)
 
     # over the kerb: a moving car's body outside the map's driving lanes (the followed car; others in view)
@@ -957,24 +963,38 @@ def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=()
     rep.metrics["sumo"] = {"teleports_total": len(tele), "teleports_near_window": n_tele_win,
                            "collisions_total": n_coll if coll.exists() else None}
 
+    # walkers: stuck (told to walk, going nowhere: a wall, a knot of walkers) and walking through each other
+    try:
+        walker_check(rep, trial, lo, hi, cam_rows, fov, visible)
+    except Exception as err:  # noqa: BLE001 - the clip's other checks stand
+        rep.metrics["walkers"] = {"error": f"{type(err).__name__}: {err}"}
+
     # camera jitter at the clip's frame times
     if cam_rows:
         fps = float(film.get("fps", 25.0))
         grid = [c for c in cam_rows if t0 - 1e-6 <= c[0] <= t1 + 1e-6 and
                 abs((c[0] - t0) * fps - round((c[0] - t0) * fps)) < 0.25]
+        # a clip with jump cuts: each shown stretch is smoothed on its own (a cut is no shake)
+        pieces = ([[g for g in grid if a - 1e-6 <= g[0] <= b + 1e-6] for a, b in spans] if spans else [grid])
+        pieces = [pc for pc in pieces if len(pc) >= 9]
+        grid = [g for pc in pieces for g in pc]
         if len(grid) >= 9:
-            res = {}
-            for i, name in ((1, "x"), (2, "y"), (3, "z"), (4, "yaw"), (5, "pitch")):
-                vals = unwrap([g[i] for g in grid]) if i >= 4 else [g[i] for g in grid]
-                res[name] = savgol_residual(vals)
+            res = {k: [] for k in ("x", "y", "z", "yaw", "pitch")}
+            core_k = []
+            for pc in pieces:
+                core_k += list(range(len(res["x"]) + 3, len(res["x"]) + len(pc) - 3))
+                for i, name in ((1, "x"), (2, "y"), (3, "z"), (4, "yaw"), (5, "pitch")):
+                    vals = unwrap([g[i] for g in pc]) if i >= 4 else [g[i] for g in pc]
+                    res[name] += list(savgol_residual(vals))
             pos_r = [math.sqrt(res["x"][k] ** 2 + res["y"][k] ** 2 + res["z"][k] ** 2) for k in range(len(grid))]
             ang_r = [max(abs(res["yaw"][k]), abs(res["pitch"][k])) for k in range(len(grid))]
-            core = slice(3, len(grid) - 3)
+            core = core_k
             rms = lambda v: math.sqrt(sum(x * x for x in v) / len(v)) if v else 0.0   # noqa: E731
+            pos_c, ang_c = [pos_r[k] for k in core], [ang_r[k] for k in core]
             rep.metrics["camera_jitter"] = {
-                "frames": len(grid), "pos_rms_cm": round(100 * rms(pos_r[core]), 2),
-                "pos_max_cm": round(100 * max(pos_r[core]), 2), "ang_rms_deg": round(rms(ang_r[core]), 3),
-                "ang_max_deg": round(max(ang_r[core]), 3),
+                "frames": len(grid), "pos_rms_cm": round(100 * rms(pos_c), 2),
+                "pos_max_cm": round(100 * max(pos_c, default=0.0), 2), "ang_rms_deg": round(rms(ang_c), 3),
+                "ang_max_deg": round(max(ang_c, default=0.0), 3),
                 "frames_over": sum(1 for p, a in zip(pos_r, ang_r) if p > JITTER_M or a > JITTER_DEG)}  # at 0.15
             kinds = {c.get("name", "main"): c.get("kind") for c in
                      ([film["camera"]] if film.get("camera") else []) + list(film.get("cameras") or [])}
@@ -1055,6 +1075,39 @@ def lens_intrusions(frames, times, cam_at, fov, eye_role=None, every=1, viewers=
                 if d < LENS_M or (front and d < FILL_M):
                     hits.append((t, aid, (d, front, f"{r['role'] or r['kind']} {aid} ({r['type']})")))
     return hits, nearest
+
+
+STUCK_BLOCK_S = 6.0        # a walker stuck this long in view blocks a clip ...
+STUCK_BLOCK_N = 3          # ... and so do this many stuck in view at all
+OVERLAP_BLOCK_N = 2        # walkers' bodies interpenetrating in view this often (episodes) block a clip
+
+
+def walker_check(rep, trial, lo, hi, cam_rows, fov, visible):
+    """Clip QA of the walkers (walkerspace.py): "walker_stuck" for a walker told to walk that gets nowhere for
+    walkerspace.STUCK_S (its command from walker_intents.csv, else CARLA's reported velocity), blocking when one in
+    view lasts STUCK_BLOCK_S or STUCK_BLOCK_N are in view; "walker_overlap" for two walkers' bodies interpenetrating
+    (body ellipses), blocking from OVERLAP_BLOCK_N episodes in view. Metrics under rep.metrics["walkers"]."""
+    from . import walkerspace as ws
+    samples = ws.read_walkers(Path(trial) / "frames.csv", lo, hi)
+    if not samples:
+        return
+    cam = list(cam_rows) or None
+    st = ws.stuck(samples, cam=cam, fov=fov, intents=ws.read_intents(Path(trial) / "walker_intents.csv"))
+    m = ws.measure(samples, cam=cam, fov=fov)
+    seen_stuck = [r for r in st["stuck_list"] if r[5]]
+    for t0_, dur, aid, x, y, seen in st["stuck_list"]:
+        vis = bool(seen) if cam else visible(t0_, x, y)
+        rep.add("walker_stuck", t0_, t0_ + dur, f"walker {aid} told to walk but stuck at {x:.1f}, {y:.1f} for "
+                f"{dur:.1f} s", visible=vis,
+                blocking=vis and (dur >= STUCK_BLOCK_S or len(seen_stuck) >= STUCK_BLOCK_N))
+    over_view = m.get("view_overlap_episodes", 0) if cam else 0
+    for t0_, dur, a, b in m["worst_overlaps"]:
+        rep.add("walker_overlap", t0_, t0_ + dur, f"walkers {a} and {b} walk through each other ({dur:.1f} s)",
+                visible=over_view > 0, blocking=over_view >= OVERLAP_BLOCK_N)
+    rep.metrics["walkers"] = {k: m.get(k) for k in (
+        "walker_min", "view_walker_min", "overlap_episodes", "view_overlap_episodes", "contact_s_per_walker_min",
+        "nn_moving_p05", "group_pair_d_p50", "slide_share", "sudden_turns_per_walker_min", "uturns")}
+    rep.metrics["walkers"].update({k: st[k] for k in ("stuck_walkers", "view_stuck_walkers", "stuck_s")})
 
 
 def _xy_at(s, t):

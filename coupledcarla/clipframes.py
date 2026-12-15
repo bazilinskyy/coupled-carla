@@ -569,23 +569,27 @@ def cut_starts(n, m):
     return [-(-i * n // m) for i in range(1, m)]
 
 
-def check_frames(folder, n=None, fps=25.0, t0=0.0, log=None, keep=None, workers=None, cuts=None, ignore=None):
+def check_frames(folder, n=None, fps=25.0, t0=0.0, log=None, keep=None, workers=None, cuts=None, ignore=None,
+                 segments=None):
     """The frame QA of one clip's frames: {"ok", "blocking", "counts", "metrics", "problems"} (problems as
     find_problems). keep: a path to save the measures (npz) for re-judging without decoding the frames again;
-    workers: processes (default half the cores, at most 8). cuts: the frames where another camera's shot begins
-    (cut_starts): each shot is checked on its own. Checked as one, every cut was a pop and an exposure step, and a
-    calm shot (a distant ship over still water) between moving ones counted as frozen frames (the Hoek van Holland
-    traffic and breakwater clips, 2026-12-14). ignore: boxes where pops and flicker are not judged (ignore_mask)."""
-    from PIL import Image
+    workers: processes (default half the cores, at most 8); ignore: boxes where pops and flicker are not judged
+    (ignore_mask). A clip edited from pieces is judged piece by piece, the problems keeping the clip's frame numbers:
+    segments: [(first frame, frames, trial time of its first frame)] of a clip with jump cuts (film.segment_frames);
+    cuts: the frames where another camera's shot begins (cut_starts), the time running on. Checked as one, every cut
+    was a pop and an exposure step, and a calm shot (a distant ship over still water) between moving ones counted as
+    frozen frames (the Hoek van Holland traffic and breakwater clips, 2026-12-14)."""
     paths = frame_paths(folder, n)
-    bounds = sorted({c for c in (cuts or []) if 0 < c < len(paths)})
-    if bounds:
+    if not segments:
+        bounds = sorted({c for c in (cuts or []) if 0 < c < len(paths)})
         edges = [0] + bounds + [len(paths)]
+        segments = [(a, b - a, t0 + a / fps) for a, b in zip(edges, edges[1:])]
+    if len(segments) > 1:
         parts = []
-        for a, b in zip(edges, edges[1:]):
-            sub = _check_paths(paths[a:b], fps=fps, t0=t0 + a / fps, log=log, workers=workers, ignore=ignore)
+        for k0, m, ts in segments:
+            sub = _check_paths(paths[k0:k0 + m], fps=fps, t0=ts, log=log, workers=workers, ignore=ignore)
             for p in sub["problems"]:
-                p["frame"] += a
+                p["frame"] += k0
             parts.append(sub)
         probs = sorted((p for r in parts for p in r["problems"]), key=lambda p: (p["frame"], p["check"]))
         counts = {}
@@ -593,7 +597,7 @@ def check_frames(folder, n=None, fps=25.0, t0=0.0, log=None, keep=None, workers=
             for k, v in r["counts"].items():
                 counts[k] = counts.get(k, 0) + v
         ms = [r["metrics"] for r in parts]
-        met = {"frames": len(paths), "shots": len(parts)}
+        met = {"frames": len(paths), "shots": len(parts), "segments": ms}
         for key in ("gain_max_abs", "gain_p99_abs"):
             vals = [m[key] for m in ms if m.get(key) is not None]
             met[key] = max(vals) if vals else None

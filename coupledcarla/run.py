@@ -939,7 +939,7 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             crowd_centres += [carla.Location(x, y, 0.0) for x, y in extra]
             log(f"crowd: also along the drivers' routes ahead ({len(extra)} points, {reach:.0f} m at most)")
         crowd = crowdpeds.make_crowd(world, geo, tc, mdir, crowd_centres, wx["night"], duration, log,
-                                     parts=parts if wcfg["enabled"] else None)
+                                     parts=parts if wcfg["enabled"] else None, on_foot=walkers_all)
         wai = (tc["traffic"].get("walkers") or {}).get("ai") or {}
         if int(wai.get("count") or 0) > 0 and tc["map"].get("carla_level"):   # CARLA's AI walkers (navigation mesh)
             navw = towns.NavWalkers(client, world, wai, [p.actor.get_location() for p in parts], log,
@@ -950,6 +950,17 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             navw.go()
         cmap = world.get_map()
         sumo_yield = SumoYield()
+        try:      # walkers on the pavement, not stepping off it, hold no car (yielding.ONTO_S): CARLA's carriageway
+            from .scramble import carriageway
+            road = carriageway(mdir)
+            if road is not None:
+                sumo_yield.on_carriageway = lambda x, y: road(x, -y, 0.0)
+            else:
+                drive = carla.LaneType.Driving
+                sumo_yield.on_carriageway = lambda x, y: cmap.get_waypoint(
+                    carla.Location(x=x, y=y, z=0.0), project_to_road=False, lane_type=drive) is not None
+        except Exception as err:  # noqa: BLE001 - a refinement: never fail the trial for it
+            log(f"yielding: every standing walker counts as in the way ({type(err).__name__}: {err})")
         box_guard = None
         try:      # nobody enters a scramble box it cannot leave (boxguard.py; lights pedsignals.py named scramble*)
             from . import boxguard
