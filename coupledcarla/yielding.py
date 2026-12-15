@@ -104,6 +104,22 @@ def along(polylines, pos, length, step=1.0):
     return pts
 
 
+FIT_MAX_M = 2.5        # a lane path whose start lies farther than this from the vehicle's front is left as it is
+
+
+def fit_path(path, x, y, yaw_deg, half_length):
+    """path ([(s, x, y)] along the lane's centre line from the front bumper) moved to start at the vehicle's own front
+    bumper: SUMO's sublane model keeps a bike to its lane's right, 0.9 m off the centre line on Shibuya's 3.25 m
+    junction lane :1465_10_0, so a walker queued at the corner 0.4 m from the bike's own line was 1.5 m from that
+    centre line, out of its sweep, and the bike rode into it and stood there 9 s (crowd78 twin_shibuya 2026-12-15)."""
+    fx = x + half_length * math.cos(math.radians(yaw_deg))
+    fy = y + half_length * math.sin(math.radians(yaw_deg))
+    dx, dy = fx - path[0][1], fy - path[0][2]
+    if dx * dx + dy * dy > FIT_MAX_M * FIT_MAX_M or dx * dx + dy * dy < 1e-6:
+        return path
+    return [(s, px + dx, py + dy) for s, px, py in path]
+
+
 def first_conflict(pose, yaw_rate_deg, walkers, path=None, on_road=None):
     """Distance (m, from the front bumper) to the first walker in the vehicle's path, or None.
 
@@ -260,6 +276,8 @@ class SumoYield:
                     self._release(sid)
                 continue
             path = self._lane_path(sid, look_ahead(speed)) if speed < SLOW_PATH_MPS else None
+            if path:
+                path = fit_path(path, x, y, yaw, pose[4])
             d = first_conflict(pose, rate, near, path, on_road)
             if d is not None and (speed < 0.1 or sid in self.held):
                 # held (creeping, slowing) counts as standing: a truck edging up and stopping by turns restarted

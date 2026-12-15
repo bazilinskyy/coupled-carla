@@ -170,6 +170,20 @@ def test_a_standing_vehicle_checks_along_its_lanes(yielding):
     assert yielding.first_conflict(pose, 0.0, [(9.0, 3.0, 0.0, 0.0)], path=bend) is not None   # on its way
 
 
+def test_a_bike_off_its_lanes_centre_checks_its_own_line(yielding):
+    # crowd78 twin_shibuya 2026-12-15: SUMO's sublane model kept bike11 0.9 m right of its junction lane's centre
+    # line; a walker queued 0.4 m from the bike's own line was 1.5 m from that centre line: out of the path, ridden into
+    pose = (0.0, -0.9, 0.0, 1.0, 0.9, 0.35)                        # 1 m/s along +x, 0.9 m right of the centre line
+    centre = yielding.along([[(0.9, 0.0), (20.0, 0.0)]], 0.0, 6.0)
+    walker = [(3.0, -1.3, 0.0, 0.0)]                               # 0.4 m right of the bike's own line, standing
+    assert yielding.first_conflict(pose, 0.0, walker, path=centre) is None          # the centre line misses it
+    fitted = yielding.fit_path(centre, *pose[:3], pose[4])
+    assert fitted[0][1:] == pytest.approx((0.9, -0.9)) and [p[0] for p in fitted] == [p[0] for p in centre]
+    assert yielding.first_conflict(pose, 0.0, walker, path=fitted) is not None
+    far = yielding.fit_path(centre, 0.0, -5.0, 0.0, 0.9)                            # lanes not read right: as is
+    assert far == centre
+
+
 def test_keepout_after_a_standoff(yielding):
     sy = yielding.SumoYield()
     pts = [(0.0, 0.0, 0.0), (1.0, 1.0, 0.0)]
