@@ -1339,9 +1339,19 @@ def test_a_walker_leaving_the_lod_gets_physics_only_clear_of_others_and_from_res
     assert cc._far(0, actor, stand, (10.0, 0.0), views, 0.0, 0.08)        # waits, still without physics
     assert not any(q[0] == "physics" for q in queued) and 0 in cc._lod
     assert cc._far(0, actor, stand, (10.0, 0.0), views, 1.0, 0.08)
-    assert not cc._far(0, actor, stand, (10.0, 0.0), views, S.WAKE_WAIT_S + 0.1, 0.08)   # slid to a clear spot
+    # slid to a clear spot at a walking pace, without physics (put there in one tick, walkers queued at the corners
+    # jumped 0.35 m in view: crowd78 twin_shibuya_scramble, 2026-12-15)
+    at, t, n = (10.0, 0.0), S.WAKE_WAIT_S + 0.1, 0
+    while cc._far(0, actor, stand, at, views, t, 0.08):
+        tf = [q for q in queued if q[0] == "tf"][-1]
+        assert math.hypot(tf[2] - at[0], tf[3] - at[1]) <= S.WAKE_SLIDE_MPS * 0.08 + 1e-9
+        assert not any(q[0] == "physics" for q in queued)
+        at, t, n = (tf[2], tf[3]), t + 0.08, n + 1
+        assert n < 20
+    assert n >= 2
     tf = [q for q in queued if q[0] == "tf"][-1]
     assert abs(tf[2] - 10.4) >= S.WAKE_CLEAR_M - 1e-9 and abs(tf[2] - 10.0) <= S.WAKE_NUDGE_M + 1e-9
+    assert math.hypot(tf[2] - at[0], tf[3] - at[1]) <= S.WAKE_SLIDE_MPS * 0.08 + 1e-9
     assert queued[-1] == ("physics", 5, True) and 0 not in cc._lod
     assert sent[-1] == ("ctl", {"speed": 0.0})                            # from rest
     queued.clear()

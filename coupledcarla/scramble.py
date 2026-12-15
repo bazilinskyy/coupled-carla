@@ -165,7 +165,9 @@ WAKE_CLEAR_M = 0.7           # a walker leaving the LOD gets physics only this c
                              # 2026-12-13: 10502 launched by itself, knocked 10495 into a standing car); until then it
                              # stays moved without physics where it is shown ...
 WAKE_WAIT_S = 2.0            # ... for at most this long, then slid to the nearest clear spot within WAKE_NUDGE_M
-WAKE_NUDGE_M = 0.35          # (none there: it waits on, still without physics)
+WAKE_NUDGE_M = 0.35          # (none there: it waits on, still without physics) ...
+WAKE_SLIDE_MPS = 0.8         # ... at this pace: put there in one tick, 30 walkers queued at the corners jumped 0.35 m
+                             # in view as the clip began (crowd78 twin_shibuya_scramble, 2026-12-15)
 
 STALL_S, STALL_NEAR_M = 3.0, 4.0     # a path point no closer for this long within this distance counts as reached
 # a walker told to walk (HELD_MPS or faster) that CARLA holds where it is (no farther than HELD_MOVE_M for HELD_BLOCK_S:
@@ -2331,9 +2333,20 @@ class CrossingCrowd:
             self._lod_since.pop(i, None)
             if i in self._lod:
                 spot = self._wake_spot(i, p, t) if p is not None else None
+                if p is not None and spot is not None and spot != p:
+                    d, step = math.hypot(spot[0] - p[0], spot[1] - p[1]), WAKE_SLIDE_MPS * max(dt, 1e-3)
+                    if d > step:                 # on its way there, still without physics
+                        self.__dict__.setdefault("_wake_aim", {})[i] = spot
+                        x, y = p[0] + (spot[0] - p[0]) * step / d, p[1] + (spot[1] - p[1]) * step / d
+                        tf = a.get_transform()
+                        self._transform(a, carla.Transform(carla.Location(x=x, y=y, z=tf.location.z), tf.rotation))
+                        if self._pos_now is not None:
+                            self._pos_now[i] = (x, y)
+                        return True
                 if p is None or spot is not None:
                     del self._lod[i]
                     self.__dict__.setdefault("_wake", {}).pop(i, None)
+                    self.__dict__.setdefault("_wake_aim", {}).pop(i, None)
                     # moved without physics at the nearest lane's height it can lie off the pavement (twin_shibuya
                     # 2026-12-05: 0.6 m under it, among walkers waiting at a corner): stood on the surface under it
                     # first, or physics pushed it out of the ground in view (0.38 m sideways, then 0.6 m up)
@@ -2354,6 +2367,7 @@ class CrossingCrowd:
                 return False
         else:
             self.__dict__.setdefault("_wake", {}).pop(i, None)
+            self.__dict__.setdefault("_wake_aim", {}).pop(i, None)
         if far and i not in self._lod:
             since = self._lod_since.setdefault(i, t)
             if t - since < LOD_HOLD_S:
@@ -2408,6 +2422,9 @@ class CrossingCrowd:
             return True
         if clear(*p):
             return p
+        aim = self.__dict__.setdefault("_wake_aim", {}).get(i)       # the spot it slides to (_far), while still clear
+        if aim is not None and clear(*aim):
+            return aim
         waiting = self.__dict__.setdefault("_wake", {})
         since = waiting.setdefault(i, t)
         if t - since < WAKE_WAIT_S:
