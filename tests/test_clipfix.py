@@ -136,6 +136,17 @@ def test_qa_passes_a_car_that_drives_on_its_road(tmp_path):
 
 
 
+def test_qa_fails_a_trial_that_ended_before_the_window(tmp_path):
+    # 2026-12-15: a trial that crashed 2 s in passed clip QA with nothing to judge in its 91-189 s window
+    _trial(tmp_path, lambda t: (8.0 * t, 0.0, 16.4))                        # logged up to 9.98 s
+    rep = clipcheck.check_trial(tmp_path, 2.0, 9.0, camera=None, viewers=("driver",), fov=90.0, every=1)
+    assert not [p for p in rep["problems"] if p["check"] == "trial"]
+    late = clipcheck.check_trial(tmp_path, 8.0, 15.0, camera=None, viewers=("driver",), fov=90.0, every=1)
+    assert not late["ok"] and [p for p in late["problems"] if p["check"] == "trial" and p["blocking"]]
+    gone = clipcheck.check_trial(tmp_path, 20.0, 25.0, camera=None, viewers=("driver",), fov=90.0, every=1)
+    assert not gone["ok"] and "logged nothing" in " ".join(p["what"] for p in gone["problems"])
+
+
 def test_qa_bodies_on_different_levels_do_not_touch(tmp_path):
     # Shibuya 2026-12-06: a bus on the expressway 16 m above read as "0.05 m" from a van below; the car catching up
     # drives through the driver's car only when both are on one level

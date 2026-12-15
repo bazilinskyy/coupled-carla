@@ -186,9 +186,16 @@ class BoxGuard:
             f"({', '.join(ids)})")
         return cls(entries, exits, keep, log, inner)
 
-    def _room(self, traci, edge):
-        """The free metres at the exit's start on its fullest lane that cars use (which lane a car's link leads to
-        is not known here: the safe side; a footway or bike lane is skipped)."""
+    def _room(self, traci, edge, lane=None):
+        """The free metres at the exit's start: on `lane` (the exit lane the vehicle's link leads to, _exit_lane),
+        else on its fullest lane that cars use (the safe side; a footway or bike lane is skipped)."""
+        if lane is not None:
+            try:
+                vs = [(traci.vehicle.getLanePosition(v), traci.vehicle.getLength(v))
+                      for v in traci.lane.getLastStepVehicleIDs(lane)]
+                return exit_room(vs, traci.lane.getLength(lane))
+            except traci.TraCIException:
+                pass
         least = None
         for i in range(traci.edge.getLaneNumber(edge)):
             ln = f"{edge}_{i}"
@@ -200,22 +207,47 @@ class BoxGuard:
             least = r if least is None else min(least, r)
         return least if least is not None else 1e9
 
+    @staticmethod
+    def _exit_lane(traci, v, ex):
+        """The lane of exit ex that vehicle v's links lead to (its current lane's link through the box), or None. A
+        taxi turning left from Shibuya's east approach was held through its green for a queue on exit 3's straight-on
+        lane, its own left-turn lane empty (2026-12-13, scramble77 film 9)."""
+        try:
+            for lk in traci.vehicle.getNextLinks(v)[:3]:
+                ln = lk[0]
+                if isinstance(ln, str) and ln.rsplit("_", 1)[0] == ex:
+                    return ln
+        except (traci.TraCIException, AttributeError, TypeError, IndexError):
+            pass
+        return None
+
     def _crossing(self, traci):
         """{exit: metres} the vehicles still inside the box (on its internal lanes) will take on each exit: their
-        lengths + GAP_M. A bus let in behind another still crossing the box found 'room' on an empty exit, and both
-        stood in the box through the walk when the first stopped for walkers (2026-12-04, Shibuya: pt32_0, pt30_0)."""
+        lengths + GAP_M; also keyed by the exit lane their internal lane leads to where known. A bus let in behind
+        another still crossing the box found 'room' on an empty exit, and both stood in the box through the walk when
+        the first stopped for walkers (2026-12-04, Shibuya: pt32_0, pt30_0)."""
         out = {}
         for ln in self.inner:
             try:
                 vids = traci.lane.getLastStepVehicleIDs(ln)
             except traci.TraCIException:
                 continue
+            to = None
+            if vids:
+                try:
+                    links = traci.lane.getLinks(ln)
+                    to = links[0][0] if links else None
+                except (traci.TraCIException, AttributeError, IndexError):
+                    to = None
             for v in vids:
                 try:
                     route, idx = traci.vehicle.getRoute(v), traci.vehicle.getRouteIndex(v)
                     ex = next((e for e in route[idx + 1:idx + 6] if e in self.exits), None)
                     if ex is not None:
-                        out[ex] = out.get(ex, 0.0) + traci.vehicle.getLength(v) + GAP_M
+                        m = traci.vehicle.getLength(v) + GAP_M
+                        out[ex] = out.get(ex, 0.0) + m
+                        lane = to if isinstance(to, str) and to.rsplit("_", 1)[0] == ex else (ex, None)
+                        out[lane] = out.get(lane, 0.0) + m
                 except traci.TraCIException:
                     continue
         return out
@@ -240,8 +272,13 @@ class BoxGuard:
                     ex = next((e for e in route[idx + 1:idx + 6] if e in self.exits), None)
                     if ex is None:
                         continue
-                    if ex not in rooms:
-                        rooms[ex] = max(0.0, self._room(traci, ex) - crossing.get(ex, 0.0))
+                    lane = self._exit_lane(traci, v, ex)
+                    key = lane or ex          # the room on its own exit lane when known, else the exit's fullest
+                    if key not in rooms:
+                        taken = crossing.get(ex, 0.0) if lane is None else \
+                            crossing.get(lane, 0.0) + crossing.get((ex, None), 0.0)
+                        rooms[key] = max(0.0, self._room(traci, ex, lane) - taken)
+                    if ex + "#len" not in rooms:
                         rooms[ex + "#len"] = traci.lane.getLength(f"{ex}_0")
                     seen.add(v)
                     tls = traci.vehicle.getNextTLS(v)
@@ -268,7 +305,7 @@ class BoxGuard:
                     # (2026-11-29: a car that entered behind a crawling queue stood 6 m into the exit)
                     need = min(EXIT_CLEAR_M + 2.0 * (traci.vehicle.getLength(v) + GAP_M), rooms[ex + "#len"] - 0.5)
                     late = light in "Gg" and self._late(traci, v, ex, tls[0] if tls else None)
-                    if rooms[ex] < need or late:
+                    if rooms[key] < need or late:
                         speed = traci.vehicle.getSpeed(v)
                         if v in self.held:
                             how = keep_held(dist, speed)
@@ -285,9 +322,9 @@ class BoxGuard:
                             self.keep.add(v)
                             self.events.append(("box_hold", f"{v} {dist:.1f} m before the box, "
                                                 + ("too late to clear it before its light ends" if late else
-                                                   f"exit {ex} full ({rooms[ex]:.1f} m free)")))
+                                                   f"exit {key} full ({rooms[key]:.1f} m free)")))
                     elif v in self.held and light in "Gg":     # released on a green only (see above)
-                        self._release(traci, v, f"room on {ex}")
+                        self._release(traci, v, f"room on {key}")
                 except traci.TraCIException:
                     self.held.pop(v, None)
                     self.keep.discard(v)

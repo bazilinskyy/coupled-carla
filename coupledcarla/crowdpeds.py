@@ -2429,6 +2429,11 @@ class CrowdSim:
                     st["stop_until"], st["face"] = None, None
                     st["leg"], st["pt"] = st["leg"] + 1, 0
                     continue
+                if kind != "stop" and st["pt"] >= len(pts):
+                    # an empty leg: every kerb point of a walk along a side was moved off the vehicle lanes
+                    # (kerb_off), and twin_shibuya crashed 2 s in on pts[0] (2026-12-15)
+                    st["leg"], st["pt"], st["crossing"] = st["leg"] + 1, 0, False
+                    continue
                 if t < st["back_until"]:          # a step back from the kerb (reactions.py)
                     hx, hy = st["heading"]
                     send(actor, carla.WalkerControl(direction=carla.Vector3D(-hx, -hy, 0.0), speed=0.8))

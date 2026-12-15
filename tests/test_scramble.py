@@ -727,13 +727,48 @@ def test_boxguard_counts_vehicles_still_crossing_the_box(monkeypatch):
     monkeypatch.setitem(sys.modules, "traci", fake)
     monkeypatch.setattr(BG.BoxGuard, "_late", lambda *a: False)
     g = BG.BoxGuard(["in_0"], ["out"], log=lambda *a: None, inner=[":j_0_0"])
-    assert g._crossing(fake) == {"out": pytest.approx(12.0 + BG.GAP_M)}
+    assert g._crossing(fake)["out"] == pytest.approx(12.0 + BG.GAP_M)
     g.step()                      # 50 m free - 13.5 m taken by bus1 < 12 + 2 x 13.5 needed: bus2 waits
     assert ("slowDown", "bus2") in calls and "bus2" in g.held
     calls.clear()
     inbox["vids"] = []            # bus1 has left the box onto a long exit: room
     g.step()
     assert "bus2" not in g.held
+
+
+def test_boxguard_judges_room_on_the_exit_lane_a_vehicle_will_take(monkeypatch):
+    # 2026-12-13, scramble77 film 9: the taxi turning left from Shibuya's east approach was held through its green
+    # for a queue on exit 3's straight-on lane; its own left-turn lane was empty
+    import sys
+    import types
+    from coupledcarla import boxguard as BG
+    calls = []
+    lanes = {"in_0": ["taxi"], "in_1": ["van"], "out_0": [], "out_1": ["q1", "q2"]}
+    pos = {"taxi": 35.0, "van": 35.0, "q1": 12.0, "q2": 20.0}
+    nxt = {"taxi": "out_0", "van": "out_1"}
+    fake = types.ModuleType("traci")
+    fake.TraCIException = type("TraCIException", (Exception,), {})
+    fake.lane = types.SimpleNamespace(getLength=lambda ln: 40.0, getLastStepVehicleIDs=lambda ln: lanes.get(ln, []),
+                                      getAllowed=lambda ln: [], getLinks=lambda ln: [])
+    fake.edge = types.SimpleNamespace(getLaneNumber=lambda e: 2)
+    fake.trafficlight = types.SimpleNamespace()
+    fake.vehicle = types.SimpleNamespace(
+        getLanePosition=lambda v: pos[v], getRoute=lambda v: ["in", "out", "on"], getRouteIndex=lambda v: 0,
+        getNextTLS=lambda v: [("scramble0", 0, 5.0, "G")], getSpeed=lambda v: 4.0, getLength=lambda v: 4.5,
+        getNextLinks=lambda v: [(nxt[v], True, True, False, ":j_0_0", "G", "s", 10.0)],
+        setSpeed=lambda v, sp: calls.append(("setSpeed", v, sp)),
+        slowDown=lambda v, sp, d: calls.append(("slowDown", v)))
+    monkeypatch.setitem(sys.modules, "traci", fake)
+    monkeypatch.setattr(BG.BoxGuard, "_late", lambda *a: False)
+    g = BG.BoxGuard(["in_0", "in_1"], ["out"], log=lambda *a: None)
+    g.step()
+    assert "taxi" not in g.held                   # its lane: 40 m free
+    assert "van" in g.held and ("slowDown", "van") in calls       # the queue's lane: 7.5 m free
+    assert any("exit out_1 full" in e[1] for e in g.events)
+    del fake.vehicle.getNextLinks                  # links unknown: the exit's fullest lane, as before
+    g2 = BG.BoxGuard(["in_0"], ["out"], log=lambda *a: None)
+    g2.step()
+    assert "taxi" in g2.held
 
 
 def test_box_lanes_entries_and_exits():

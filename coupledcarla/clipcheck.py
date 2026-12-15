@@ -647,6 +647,11 @@ def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=()
     lo, hi = t0 - margin_s, t1 + margin_s
     frames = read_frames(trial / "frames.csv", lo, hi)
     times = sorted(frames)
+    if not times or times[-1] < t1 - 0.5:
+        # a trial that ended before the window did (it crashed 2 s in) passed with nothing to judge (2026-12-15)
+        rep.add("trial", times[-1] if times else t0, t1,
+                f"the trial's log ends at {times[-1]:.1f} s, before the window's end" if times else
+                "the trial logged nothing in the window", blocking=True)
     cam_rows = []
     cam_path = trial / "film" / (camera or "main") / "camera.csv"
     if camera and cam_path.exists():
