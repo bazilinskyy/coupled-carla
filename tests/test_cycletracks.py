@@ -65,3 +65,22 @@ def test_road_width():
     assert C.road_width({"lanes": "3"}) == pytest.approx(9.6)
     assert C.road_width({"oneway": "yes"}) == pytest.approx(3.2)
     assert C.road_width({}) == pytest.approx(6.4)
+
+
+def test_a_two_way_track_has_each_direction_on_its_own_side():
+    # audit77 2026-12-13: Delft's cyc_46 / -cyc_46 shared one centre line, so oncoming bikes passed 3-9 cm apart
+    import re
+    nodes = {"cyc_n0": (0.0, 0.0), "cyc_n1": (100.0, 0.0)}
+    two = [("cyc_n0", "cyc_n1", [(0.0, 0.0), (50.0, 0.0), (100.0, 0.0)], True)]
+    one = [("cyc_n0", "cyc_n1", [(0.0, 0.0), (50.0, 0.0), (100.0, 0.0)], False)]
+
+    def ys(edg, eid):
+        shape = re.search(rf'id="{re.escape(eid)}" [^>]*shape="([^"]*)"', edg).group(1)
+        return {round(float(p.split(",")[1]), 2) for p in shape.split()}
+    _, edg, _ = C.plain(nodes, two, {}, [])
+    assert ys(edg, "cyc_0") == {-C.TWO_WAY_SIDE_M}          # eastwards: south of the line (its right)
+    assert ys(edg, "-cyc_0") == {C.TWO_WAY_SIDE_M}          # westwards: north
+    _, edg1, _ = C.plain(nodes, one, {}, [])
+    assert ys(edg1, "cyc_0") == {0.0}                        # one-way: on the line
+    _, edgl, _ = C.plain(nodes, two, {}, [], lefthand=True)
+    assert ys(edgl, "cyc_0") == {C.TWO_WAY_SIDE_M}           # left-hand traffic: keep left

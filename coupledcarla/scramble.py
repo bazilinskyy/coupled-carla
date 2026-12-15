@@ -122,6 +122,13 @@ FLOOR_UP_M, FLOOR_DOWN_M = 2.0, 3.0  # leaving the LOD a walker is stood on the 
 FLOOR_TOL_M = 0.1            # ... when it is more than this off it
 LOD_FLOOR_S = 0.5            # a walker moved in the LOD finds the surface under it this often (unseen, so a height
                              # change does not show; leaving the LOD it is then on it already)
+WAKE_CLEAR_M = 0.7           # a walker leaving the LOD gets physics only this clear of every other walker (centres)
+                             # and clear of vehicles' boxes: moved without physics it had drifted into its queue, and
+                             # physics switched on inside a neighbour threw it up and out at 15-23 km/h (twin_shibuya
+                             # 2026-12-13: 10502 launched by itself, knocked 10495 into a standing car); until then it
+                             # stays moved without physics where it is shown ...
+WAKE_WAIT_S = 2.0            # ... for at most this long, then slid to the nearest clear spot within WAKE_NUDGE_M
+WAKE_NUDGE_M = 0.35          # (none there: it waits on, still without physics)
 REJOIN_M = 12.0              # a group member this far from its leader's side (left behind: the leader was moved
                              # while it walked without physics) rejoins it at once where nobody sees either spot
 DEAD_RETIP_S = 3.0           # a walker that tips over again this soon after being stood up, twice, is dead: replaced
@@ -1649,6 +1656,7 @@ class CrossingCrowd:
         zones = self.keepout() if self.keepout is not None else None
         if zones:      # a vehicle has stood a while for the walkers in its path: those who wait there step out
             cmds = step_out_of_the_way(cmds, pos, self.model.peds, zones, t, self._blocked, self.model.obstacles or ())
+        self._pos_now = pos
         for i, c in cmds.items():
             a = self.actors[i]
             if a is None:
@@ -1715,16 +1723,31 @@ class CrossingCrowd:
         if not far:
             self._lod_since.pop(i, None)
             if i in self._lod:
-                del self._lod[i]
-                # moved without physics at the nearest lane's height it can lie off the pavement (twin_shibuya
-                # 2026-12-05: 0.6 m under it, among walkers waiting at a corner): stood on the surface under it first,
-                # or physics pushed it out of the ground in view (0.38 m sideways, then 0.6 m up)
-                fix = self._on_floor(a, p)
-                if fix is not None:
-                    self._transform(a, fix)
-                self._command(carla.command.SetSimulatePhysics(a.id, True), lambda: a.set_simulate_physics(True))
-            return False
-        if i not in self._lod:
+                spot = self._wake_spot(i, p, t) if p is not None else None
+                if p is None or spot is not None:
+                    del self._lod[i]
+                    self.__dict__.setdefault("_wake", {}).pop(i, None)
+                    # moved without physics at the nearest lane's height it can lie off the pavement (twin_shibuya
+                    # 2026-12-05: 0.6 m under it, among walkers waiting at a corner): stood on the surface under it
+                    # first, or physics pushed it out of the ground in view (0.38 m sideways, then 0.6 m up)
+                    fix = self._on_floor(a, spot)
+                    if fix is None and spot is not None and spot != p:
+                        tf = a.get_transform()
+                        fix = carla.Transform(carla.Location(x=spot[0], y=spot[1], z=tf.location.z), tf.rotation)
+                    if fix is not None:
+                        self._transform(a, fix)
+                        if self._pos_now is not None:
+                            self._pos_now[i] = (fix.location.x, fix.location.y)
+                    # from rest: no velocity left over from before it was moved without physics
+                    (self.send or (lambda actor, ctl: actor.apply_control(ctl)))(a, carla.WalkerControl(speed=0.0))
+                    self._command(carla.command.SetSimulatePhysics(a.id, True), lambda: a.set_simulate_physics(True))
+                    return False
+                # not clear yet: moved on without physics from where it is shown (below), as in the LOD
+            else:
+                return False
+        else:
+            self.__dict__.setdefault("_wake", {}).pop(i, None)
+        if far and i not in self._lod:
             since = self._lod_since.setdefault(i, t)
             if t - since < LOD_HOLD_S:
                 return False
@@ -1751,6 +1774,36 @@ class CrossingCrowd:
         self._transform(a, carla.Transform(carla.Location(x=x, y=y, z=z),
                                            carla.Rotation(yaw=math.degrees(math.atan2(dy, dx)))))
         return True
+
+    _pos_now = None       # this crowd step's walker positions {i: (x, y)} (step), for _wake_spot
+
+    def _wake_spot(self, i, p, t):
+        """Where walker i, leaving the LOD at p, may get physics now: p when no other walker is within WAKE_CLEAR_M
+        and no vehicle's box is near; after WAKE_WAIT_S of waiting the nearest such spot within WAKE_NUDGE_M; else
+        None (it waits on without physics)."""
+        others = [q for j, q in (self._pos_now or {}).items() if j != i and q is not None]
+        poses = getattr(self, "poses", None)
+
+        def clear(x, y):
+            if any((x - q[0]) ** 2 + (y - q[1]) ** 2 < WAKE_CLEAR_M * WAKE_CLEAR_M for q in others):
+                return False
+            if poses:
+                from .crowdpeds import blocked
+                if blocked(x, y, poses, margin=0.3):
+                    return False
+            return True
+        if clear(*p):
+            return p
+        waiting = self.__dict__.setdefault("_wake", {})
+        since = waiting.setdefault(i, t)
+        if t - since < WAKE_WAIT_S:
+            return None
+        for r in (WAKE_NUDGE_M / 2, WAKE_NUDGE_M):
+            for k in range(8):
+                x, y = p[0] + r * math.cos(k * math.pi / 4), p[1] + r * math.sin(k * math.pi / 4)
+                if clear(x, y):
+                    return (x, y)
+        return None
 
     def _floor(self, x, y, z):
         """The height of the surface under a walker whose centre is at (x, y, z): a vertical ray, geo.pick_ground
