@@ -1992,9 +1992,12 @@ direction at once, both diagonals included.
   of the junction's own) are green wherever the streams feeding them are and stay green after them until a car that
   entered on amber is through ("inner-clear"). Before the scramble's walk every approach is red for "box-clear"
   (the box's span plus a car at 6 m/s: 8 s at Shibuya) while the inner streams drive out; the walkers wait for it.
-  A vehicle whose exit beyond the box has no room for it and one more car beyond the crosswalk stops at the entry
-  stop line on its green (`boxguard.py`; SUMO keeps a junction clear only within one node, and 1465's own stop line
-  for the south approach lies on the crosswalk); a car at an entry stop line on red is held there (SUMO let a car
+  A vehicle whose exit lane beyond the box (the lane its link leads to, less the vehicles still crossing the box to
+  it) has no room for it and one more car beyond the crosswalk stops at the entry stop line on its green
+  (`boxguard.py`; SUMO keeps a junction clear only within one node, and 1465's own stop line for the south approach
+  lies on the crosswalk); the guard also watches the 40 m before a short entry lane, through the junction before it
+  (Shibuya's -272_1 is 0.2 m long behind a 27 m internal lane of junction 1466), and holds a car still before that
+  junction at its stop line; a car at an entry stop line on red is held there (SUMO let a car
   standing at its stop offset drive into the box on red after half a minute); nobody departs inside the box or on
   an exit's first 12 m. SUMO's time-to-teleport is 2.5 x the longest cycle, and at a scramble net a vehicle that
   waited too long is taken off instead (SUMO put such cars onto the next edge: into the box, during the walk).
