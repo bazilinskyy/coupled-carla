@@ -1918,6 +1918,34 @@ def test_a_walker_moved_before_it_was_placed_keeps_to_the_ground():
     assert S.CrossingCrowd._height(me, 1.0, 2.0, 0.0) == 0.0
 
 
+def test_new_waiters_keep_off_the_landing_of_a_band_still_being_crossed():
+    # crowd78 twin_shibuya 2026-12-15: walkers arriving after the walk packed the north-east corner in front of the
+    # diagonal's zebra (32 within 3 m); its last crossers stood on the road 4-11 s into the cars' green, in front of
+    # the taxi. While crossers walk towards a band end, the spots within LANDING_M of it go to nobody new
+    site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
+    units = [[{"kind": "commuter", "speed": 1.3, "run": 2.6, "react": 0.7, "leader": True}] for _ in range(6)]
+    model = S.CrossingModel([site], [units], {**S.settings({}), **TIMING}, {}, seed=1)
+    waiter, crosser = model.peds[0], model.peds[1]
+    for q in model.peds:
+        model._free_slot(q)
+        q.state = "approach"
+    assert model._choose_leg(waiter, 0) and model._take_slot(waiter)
+    best = model._slot_xy(waiter)
+    lg = waiter.leg
+    a, b = lg.ends()
+    land = a if waiter.end is lg.a else b                           # the waiter's own band end at its corner
+    assert math.hypot(best[0] - land[0], best[1] - land[1]) < S.LANDING_M    # nobody crossing: in front of the zebra
+    crosser.leg, crosser.state = lg, "cross"
+    crosser.from_a = waiter.end is not lg.a                          # walking towards the waiter's corner
+    model.t += 0.1
+    assert model._take_slot(waiter)
+    x, y = model._slot_xy(waiter)
+    assert math.hypot(x - land[0], y - land[1]) >= S.LANDING_M          # a step back from it
+    crosser.state = "leave"                                           # arrived: the landing is free again
+    model.t += 0.1
+    assert model._take_slot(waiter) and model._slot_xy(waiter) == best
+
+
 def test_a_walker_carla_holds_tries_other_ways_then_takes_another_spot():
     # 2026-12-13: at the scramble's corners walkers walked on the spot 6-13 s toward their spots, and a walker on
     # twin_shibuya walked 23 s into something the crowd does not know; told to walk and held, it tries other ways

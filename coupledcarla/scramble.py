@@ -135,6 +135,10 @@ ARM_LANE_M = 1.0             # pavement paths keep this far off the lanes SUMO d
 SPOT_ROAD_M = 1.2            # waiting spots keep this far off every lane and junction area (CARLA's kill distance
                              # from a passing car's side is about 0.85 m from a walker's centre)
 SLOT_GAP = 0.85              # waiting spots of different kerb ends (a corner's two arms) keep this far apart
+LANDING_M = 2.5              # waiting spots this near the end of a band that crossers are still walking towards are
+                             # not handed out: new waiters packed in front of the zebra kept the last crossers of
+                             # the diagonal on the road 4-11 s into the cars' green, in front of the taxi (crowd78
+                             # twin_shibuya 2026-12-15: 32 walkers within 3 m of the north-east corner's band end)
 STEP_ASIDE = 0.8             # m/s: a walker in front of a standing vehicle steps out of its path this fast
 FRONT_CLEAR_M = 0.7          # ... and crosses in front of it only this far ahead of its bumper (steer_many)
 BLOCKED_MPS = 0.35           # m/s: a walker told to walk but moving slower than this is blocked (keepout)
@@ -1077,13 +1081,36 @@ class CrossingModel:
             self.owner[p.site].pop(p.slot, None)
             p.slot = None
 
+    def _landings(self, k):
+        """[(x, y)]: the ends of site k's bands that crossers are walking towards now (LANDING_M), once per step."""
+        memo = self.__dict__.setdefault("_landing_memo", {})
+        hit = memo.get(k)
+        if hit is not None and hit[0] == self.t:
+            return hit[1]
+        pts = set()
+        for q in self.peds:
+            if q.site == k and q.state in ("cross", "photo") and q.leg is not None:
+                a, b = q.leg.ends()
+                pts.add(b if q.from_a else a)
+        out = sorted(pts)
+        memo[k] = (self.t, out)
+        return out
+
     def _take_slot(self, p, near=None):
-        """The free waiting spot of p's corner best for its leg (near a point: the nearest one to it)."""
+        """The free waiting spot of p's corner best for its leg (near a point: the nearest one to it), none within
+        LANDING_M of a band end crossers are walking towards (while there is another)."""
         site = self.sites[p.site]
         own = self.owner[p.site]
         self._free_slot(p)
         order = site.order.get((p.end.k, p.leg.k)) if p.leg is not None else None
         order = order if order is not None else site.order.get(p.end.k, ())
+        lands = self._landings(p.site)
+        if lands:
+            def clear(i):
+                x, y = site.slots[i][0], site.slots[i][1]
+                return all((x - a) ** 2 + (y - b) ** 2 >= LANDING_M * LANDING_M for a, b in lands)
+            kept = [i for i in order if i not in own and clear(i)]
+            order = kept or order
         if near is None:
             for i in order:
                 if i not in own:
