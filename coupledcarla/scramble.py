@@ -922,8 +922,8 @@ def step_out_of_the_way(cmds, pos, peds, zones, t=0.0, blocked=None, discs=()):
         else:
             blocked.pop(i, None)
         walking = c[0] == "walk" and c[2] > 0.2 and not (slow and t - since >= BLOCKED_S)
-        if c[0] == "teleport" or walking or i not in pos:
-            continue
+        if c[0] == "teleport" or walking or pos.get(i) is None:
+            continue                    # (None: not readable this step, or not placed yet)
         way = keep_out_step(pos[i], zones)
         if way is None:
             continue

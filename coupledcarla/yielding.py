@@ -21,15 +21,17 @@ clip). Now:
 - it waits until its path has been clear for CLEAR_S (a walker leaving the look-ahead for a moment did not start
   it again: the stop/go flicker of README's lessons) and then drives on;
 - with the carriageway known (SumoYield.on_carriageway: map.xodr's), only walkers on it, or on it within ONTO_S at
-  their velocity, count, and the corridor ends at its edge: a walker on the pavement, walking along it or standing
-  at the kerb, holds no car (2026-12-13 twin_shibuya: the taxi's corridor reached 0.6-0.9 m onto the pavement
-  beside its kerb lane, and people walking along the kerb held it through its whole green).
+  their velocity, count, and the corridor beyond the vehicle's own sweep ends at its edge: a walker on the pavement,
+  walking along it or standing at the kerb, holds no car unless the vehicle itself would pass over it (2026-12-13
+  twin_shibuya: the taxi's corridor reached 0.6-0.9 m onto the pavement beside its kerb lane, and people walking along
+  the kerb held it through its whole green).
 """
 import math
 
 import traci
 
 CORRIDOR_M = 0.9       # beyond the vehicle's half width, each side
+BODY_M = 0.3           # ... of which this much (its own sweep) counts off the carriageway too (first_conflict)
 STOP_GAP_M = 2.5       # stop this far before the walker
 COMFORT = 2.0          # m/s^2: the gentlest deceleration used for a walker ahead
 EMERGENCY = 8.0        # m/s^2: the hardest (cars; SUMO's own emergencyDecel caps it per type)
@@ -107,22 +109,32 @@ def first_conflict(pose, yaw_rate_deg, walkers, path=None, on_road=None):
 
     pose: (x, y, yaw_deg, speed, half_length, half_width) in CARLA coordinates; walkers: [(x, y, vx, vy)];
     path: [(s, x, y)] from the front bumper (its lanes ahead, along()), else an arc at the turn rate.
-    on_road: (x, y) -> whether on the carriageway, or None: the corridor ends at its edge (a walker in it counts
-    only on the carriageway; SumoYield.step passes only walkers on it or stepping onto it within ONTO_S, whose
-    predicted way across the corridor counts wherever it ends).
+    on_road: (x, y) -> whether on the carriageway, or None: the corridor beyond the vehicle's own sweep (half its
+    width + BODY_M) ends at the carriageway's edge, and only walkers on it or stepping onto it within ONTO_S are
+    extrapolated (their way across the corridor counts wherever it ends). A walker in the vehicle's own sweep counts
+    wherever it stands: a car cutting a corner passes over the kerb (2026-12-13 twin_shibuya: a car turning at the
+    north-west corner drove into a walker standing 0.4 m off the carriageway).
     """
     x, y, yaw, speed, hl, hw = pose
     reach = look_ahead(speed)
     near = [w for w in walkers if (w[0] - x) ** 2 + (w[1] - y) ** 2 <= (reach + hl + 6.0) ** 2]
     if not near:
         return None
-    half = hw + CORRIDOR_M
+    half, body = hw + CORRIDOR_M, hw + BODY_M
+    if on_road is not None:      # (x, y, vx, vy, on the carriageway, on it or stepping onto it within ONTO_S)
+        near = [(wx, wy, vx, vy, r, r or on_road(wx + vx * ONTO_S, wy + vy * ONTO_S))
+                for wx, wy, vx, vy in near for r in (on_road(wx, wy),)]
+    else:
+        near = [(wx, wy, vx, vy, True, True) for wx, wy, vx, vy in near]
     pts = [p for p in path if p[0] <= reach + 1e-9] if path else path_points(x, y, yaw, yaw_rate_deg, speed, hl, reach)
     for s, px, py in pts:
         t = s / max(speed, 1.0)
-        for wx, wy, vx, vy in near:
-            if (wx - px) ** 2 + (wy - py) ** 2 <= (half - 0.3) ** 2 and (on_road is None or on_road(wx, wy)):
+        for wx, wy, vx, vy, on, onto in near:
+            d2 = (wx - px) ** 2 + (wy - py) ** 2
+            if d2 <= body * body or on and d2 <= (half - 0.3) ** 2:
                 return s                                                  # in the corridor now
+            if not onto:
+                continue                                                  # on the pavement, not stepping off it
             tp = min(t, PREDICT_S)
             qx, qy = wx + vx * tp, wy + vy * tp
             if (qx - px) ** 2 + (qy - py) ** 2 <= half * half and math.hypot(vx, vy) > MOVING_WALKER:
@@ -225,9 +237,6 @@ class SumoYield:
             vx, vy = vel.x, vel.y
             if key is not None:
                 vx, vy = wvel[key] = walker_velocity(self._wvel.get(key), (vx, vy), dt * self.every)
-            if on_road is not None and not on_road(loc.x, loc.y) and \
-                    not on_road(loc.x + vx * ONTO_S, loc.y + vy * ONTO_S):
-                continue                # on the pavement, not stepping off it: in nobody's way
             wl.append((loc.x, loc.y, vx, vy))
         self._wvel = wvel
         poses = getattr(sync, "poses", {})

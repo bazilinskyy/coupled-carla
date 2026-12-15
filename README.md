@@ -2124,10 +2124,11 @@ direction at once, both diagonals included.
   passing on Shibuya's pavement sidestepped towards the road at 1.3 m/s and the taxi beside them stood 8 s for them.
   A walker off the carriageway (CARLA's map.xodr carriageway, else its driving lanes) that will not be on it within
   1 s at its velocity holds no car, standing at the kerb or walking along the pavement, and a car's corridor ends at
-  the carriageway's edge: drivers drive past people on the pavement; walkers on the carriageway or stepping onto it
-  still hold them (`yielding.ONTO_S`; Shibuya's taxi, in the lane beside the kerb, had a corridor reaching 0.6-0.9 m
-  onto the pavement, and people walking along the kerb held it through its whole green). Waiting spots keep 1.2 m off
-  every lane.
+  the carriageway's edge beyond its own sweep (half its width + 0.3 m: a car cutting a corner over the kerb still
+  stops for whoever stands there): drivers drive past people on the pavement; walkers on the carriageway or stepping
+  onto it still hold them (`yielding.ONTO_S`; Shibuya's taxi, in the lane beside the kerb, had a corridor reaching
+  0.6-0.9 m onto the pavement, and people walking along the kerb held it through its whole green). Waiting spots keep
+  1.2 m off every lane.
   Pavement paths at a corner (to leave, to a waiting spot, between a corner's two kerb ends, which can lie 20 m apart
   along its kerb) keep 1 m off SUMO's lanes and CARLA's map.xodr carriageway (0.4 m where a building stands closer):
   walkers who have crossed walk on the pavement by points every metre, not along the road's edge round a corner's
