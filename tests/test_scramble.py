@@ -970,6 +970,36 @@ def test_neighbour_lights_run_in_step_with_the_scramble():
     assert progs[1]["cycle"] == 100.0
 
 
+def test_a_light_past_a_short_exit_is_green_before_the_scramble_lets_its_platoon_go():
+    # 2026-12-13 scramble77 film 9: Shibuya's tls1479, 34 m past the scramble's exit 3, turned green for it 8 s after
+    # the scramble's east-west green (the best fit for the platoons alone); the queue left on the exit stood there and
+    # the box guard held the scramble's green traffic. Its green now starts early enough to empty that queue first
+    from coupledcarla import junctions as J
+
+    def ph(d, st, name):
+        return {"duration": d, "state": st, "name": name, "minDur": None, "maxDur": None}
+    scr = {"id": "scramble0", "cycle": 100.0, "offset": 0.0, "type": "static",
+           "links": [{"k": 0, "from": "a_0", "to": "b_0", "speed": 10.0}],
+           "phases": [ph(20.0, "G", "fc01"), ph(3.0, "y", "amber"), ph(77.0, "r", "scramble")]}
+    after = {"id": "after", "type": "static", "offset": 0.0, "cycle": 100.0,
+             "links": [{"k": 0, "from": "b_0", "to": "d_0", "speed": 10.0}, {"k": 1, "from": "z_0", "to": "y_0"}],
+             "phases": [ph(30.0, "Gr", "fc01"), ph(3.0, "yr", "amber"), ph(64.0, "rG", "fc02"),
+                        ph(3.0, "ry", "amber")]}
+    net = J.Net()
+    for ln, length in (("a_0", 50.0), ("b_0", 30.0), ("d_0", 40.0), ("y_0", 10.0), ("z_0", 10.0)):
+        net.lanes[ln] = {"edge": ln[0], "length": length, "speed": 10.0}
+    msgs = []
+    progs = [scr, after]
+    assert P.coordinate(progs, 1, net, log=msgs.append) == 1
+    q = progs[1]
+    green = P._green_at(q, 0)
+    lag = 30.0 / (P.COORD_SPEED * 10.0) + P.COORD_START_S                 # the platoon reaches its line
+    drain = 30.0 / P.COORD_CAR_M * P.COORD_HEADWAY_S                       # the queue on the exit leaves
+    for t in [lag - drain + 0.5 * i for i in range(int(drain / 0.5) + 1)]:
+        assert green[int(round((t - q["offset"]) / 0.5)) % len(green)], (q["offset"], t)
+    assert any("1 short exit link(s) cleared at 100 %" in m for m in msgs)
+
+
 def test_teleport_after_follows_the_longest_cycle(tmp_path):
     f = tmp_path / "n.net.xml"
     f.write_text('<net><tlLogic id="a" type="static" programID="0" offset="0"><phase duration="60" state="G"/>'

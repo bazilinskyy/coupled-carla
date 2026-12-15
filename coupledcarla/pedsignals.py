@@ -762,6 +762,9 @@ COORD_STEP_S = 0.5          # the offsets tried and the time grid of the scoring
 COORD_SPEED = 0.8           # platoons travel at this share of the lanes' speed limit ...
 COORD_START_S = 2.0
 COORD_MIN_SHARE = 0.9   # a coordinated light keeps at least this share of its own cycle (capacity)         # ... after this start-up time
+COORD_QUEUE_M = 60.0    # a stream out of the scramble onto a link this short (to the next light's stop line) ...
+COORD_CAR_M = 7.0       # ... holds a queue of one car per this many metres, ...
+COORD_HEADWAY_S = 2.0   # ... which leaves at this headway once its light turns green
 
 
 def rescale(prog, total):
@@ -857,10 +860,14 @@ def coordinate(progs, n_scr, net, log=print):
                 for goal, d in _reach(net, lk["to"], s_in, stops).items():
                     pairs.append(("in", lk["k"], s_in[goal], d / max(1.0, COORD_SPEED * lk.get("speed", 13.89))
                                   + COORD_START_S))
+            short = []                # (P link, S link, travel s, metres) of out-streams onto short links
             for to_lane, k in s_out.items():
                 for goal, d in _reach(net, to_lane, p_from, stops).items():
                     sp = (net.lanes.get(to_lane) or {}).get("speed", 13.89)
-                    pairs.append(("out", p_from[goal], k, d / max(1.0, COORD_SPEED * sp) + COORD_START_S))
+                    tt = d / max(1.0, COORD_SPEED * sp) + COORD_START_S
+                    pairs.append(("out", p_from[goal], k, tt))
+                    if d <= COORD_QUEUE_M:
+                        short.append((p_from[goal], k, tt, d))
             if not pairs:
                 continue
             own = float(P.get("cycle") or sum(float(p["duration"]) for p in P["phases"]))
@@ -891,13 +898,31 @@ def coordinate(progs, n_scr, net, log=print):
                                 tot += 1
                                 hit += pg[a][(t + lag - off_steps) % nT]
                 return hit / tot if tot else 0.0
+            onsets = {b: [t for t in range(nC) if sg[b][t] and not sg[b][t - 1]] for _a, b, _t, _d in short}
+
+            def clears(off_steps):
+                """The share of the scramble's green onsets at which each short out-link's light has been green long
+                enough to empty the queue left on it (one car per COORD_CAR_M at COORD_HEADWAY_S) before the
+                scramble's platoon arrives. Scored on platoons alone, Shibuya's tls1479 turned green for exit 3's
+                straight-on lane 8 s after the scramble's east-west green: the queue left on the 34 m exit stood
+                there and the box guard held the scramble's green traffic (2026-12-13, scramble77 film 9)."""
+                hit = tot = 0
+                for a, b, tt, d in short:
+                    lag = int(round(tt / st))
+                    need = int(round(d / COORD_CAR_M * COORD_HEADWAY_S / st))
+                    for t0 in onsets[b]:
+                        tot += 1
+                        hit += all(pg[a][(t0 + lag - j - off_steps) % nT] for j in range(need + 1))
+                return hit / tot if tot else 1.0
             before = score(0) if abs(T - own) < 0.05 else None
-            best = max(range(nT), key=score)
+            best = max(range(nT), key=lambda o: (round(clears(o), 3), score(o)))
             Q["offset"] = round(best * st, 1)
             progs[pi] = Q
             n += 1
             log(f"signals: {P['id']} in step with {S['id']}: cycle {own:g} -> {T:g} s, offset {Q['offset']:g} s, "
                 f"{len(pairs)} streams, {100 * score(best):.0f} % on green"
+                + (f", {len(short)} short exit link(s) cleared at {100 * clears(best):.0f} % of the greens"
+                   if short else "")
                 + (f" (was {100 * before:.0f} %)" if before is not None else ""))
     return n
 
@@ -1068,10 +1093,11 @@ def prepare(map_dir, net_file, work, log=print, cfg=None):
     return None, "scramble.add.xml"
 
 
-SCRAMBLE_VERSION = 5       # 2: signalised two-edge nodes in the crossing join its controller (2026-11-29)
+SCRAMBLE_VERSION = 6       # 2: signalised two-edge nodes in the crossing join its controller (2026-11-29)
                            # 3: strict stages, inner-clear, box-clear before the all-pedestrian phase (2026-11-29)
                            # 4: the lights around a scramble junction in step with it (coordinate, 2026-12-01)
                            # 5: ... keeping at least COORD_MIN_SHARE of their own cycle (2026-12-01)
+                           # 6: ... and short exit links emptied before the scramble's platoon (2026-12-15)
                            # declared programmes (signalprogrammes.py, 2026-12-05) are in the key by their hash
 
 
