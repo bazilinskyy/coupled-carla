@@ -78,14 +78,50 @@ def frames_dir_of(clip, work, trial):
     return Path(trial) / "film" / cam.get("name", "main")
 
 
+def ignore_regions(clip):
+    """The clip's frame_qa: ignore_regions as boxes (x0, y0, x1, y1) in fractions of the whole frame: where frame QA
+    does not judge pops and flicker (clipframes.ignore_mask). Each entry is a box of the whole frame, or
+    {view: ROLE, box: [x0, y0, x1, y1]} with the box in fractions of that station view, placed by the clip's
+    stations layout (the views fill the grid row by row, as make_videos.compose_grid): a box in the passenger's view
+    stays right when the layout changes. Views fixed to a car suit it: the eHMI drawn on the car's roof sits at one
+    place in its passenger's picture. A dict entry may add t: [t0, t1] (trial seconds) to ignore its box only then:
+    the eHMI in a walker's view while the car stands in front of her; the box comes back as (x0, y0, x1, y1, t0, t1)."""
+    out = []
+    st = clip.get("stations") or {}
+    cols, rows = st.get("layout") or [1, 1]
+    roles = [v.get("role") for v in st.get("views") or []]
+    for e in (clip.get("frame_qa") or {}).get("ignore_regions") or []:
+        if isinstance(e, dict):
+            if e.get("view") not in roles:
+                raise ValueError(f"{clip['name']}: frame_qa ignore_regions names view {e.get('view')!r}, "
+                                 f"not one of {roles}")
+            i = roles.index(e["view"])
+            cx, cy = i % cols, i // cols
+            x0, y0, x1, y1 = (float(v) for v in e["box"])
+            out.append([(cx + x0) / cols, (cy + y0) / rows, (cx + x1) / cols, (cy + y1) / rows])
+        else:
+            out.append([float(v) for v in e])
+        if isinstance(e, dict) and e.get("t") is not None:
+            t = [float(v) for v in e["t"]]
+            if len(t) != 2 or t[0] >= t[1]:
+                raise ValueError(f"{clip['name']}: frame_qa ignore_regions t {e['t']} is not [t0, t1] with t0 < t1")
+            out[-1] += t
+    for b in out:
+        if len(b) not in (4, 6) or not (0 <= b[0] < b[2] <= 1 and 0 <= b[1] < b[3] <= 1):
+            raise ValueError(f"{clip['name']}: frame_qa ignore_regions box {b[:4]} is not x0 < x1, y0 < y1 "
+                             f"within 0..1")
+    return out
+
+
 def frame_qa(clip, frames_dir, sheets=None, log=None):
-    """The frame QA (clipframes.check_frames) of a clip's frames, with trial times from the clip's start; contact
-    sheets of the problems into `sheets` (blocking ones first)."""
+    """The frame QA (clipframes.check_frames) of a clip's frames, with trial times from the clip's start, leaving out
+    the clip's ignore_regions; contact sheets of the problems into `sheets` (blocking ones first)."""
     from coupledcarla import clipframes
     n = int(round(float(clip["duration_s"]) * float(clip["fps"])))
     cams = [] if clip.get("camera") else (clip.get("cameras") or [])
     cuts = clipframes.cut_starts(n, len(cams)) if clip.get("edit") == "cut" and len(cams) > 1 else None
-    rep = clipframes.check_frames(frames_dir, n=n, fps=float(clip["fps"]), t0=float(clip["start_s"]), cuts=cuts)
+    rep = clipframes.check_frames(frames_dir, n=n, fps=float(clip["fps"]), t0=float(clip["start_s"]), cuts=cuts,
+                                  ignore=ignore_regions(clip))
     for line in clipframes.summary_lines(clip["name"], rep):
         (log or print)(line)
     if sheets and rep["problems"]:

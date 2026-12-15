@@ -27,7 +27,8 @@ Camera kinds (`camera.kind`):
 Targets: a participant's role, an agent's id, or `bike`, `bus`, `car`, `walker`, `type:<part of a blueprint id>`: the
 nearest such moving actor to `near` ({lat, lon}) or the first participant when the camera starts (picked again if it
 leaves the world). A follow camera can keep its eyes on another actor or point (`look_at`, blended with straight
-ahead by `look_weight`), as a pedestrian watching an approaching car.
+ahead by `look_weight`), as a pedestrian watching an approaching car; one behind its target (offset forward < -0.5)
+keeps the target within `keep_in_view` (0.75) of half its fov while doing so (0 or false: off).
 
 A camera on a vehicle (attach, follow) starts only once that vehicle is on its road and drives (egostart.py;
 `start_moving: false`: on its road and moved once is enough):
@@ -110,6 +111,26 @@ def look_rotation(frm, to):
     """(pitch, yaw) in degrees, CARLA's convention, for a camera at frm looking at to (x, y, z)."""
     dx, dy, dz = to[0] - frm[0], to[1] - frm[1], to[2] - frm[2]
     return math.degrees(math.atan2(dz, math.hypot(dx, dy))), math.degrees(math.atan2(dy, dx))
+
+
+KEEP_IN_VIEW = 0.75      # follow cameras behind their target with look_at: the target within this share of half the fov
+
+
+def keep_in_view(pos, look, target, fov_deg, share=KEEP_IN_VIEW):
+    """The look point turned (yaw only) just enough that `target` stays within `share` of half the horizontal fov:
+    an over-the-shoulder camera whose eyes follow a car lost the walker it follows once the car was beside her
+    (eindhoven_pedestrian_ehmi, 2026-12-13: out of the picture for her last 2 s on the zebra)."""
+    pitch, yaw = look_rotation(pos, look)
+    _, y_t = look_rotation(pos, target)
+    off = (y_t - yaw + 180.0) % 360.0 - 180.0
+    lim = 0.5 * fov_deg * share
+    if abs(off) <= lim:
+        return look
+    yaw = y_t - math.copysign(lim, off)
+    d = math.dist(pos, look)
+    return (pos[0] + d * math.cos(math.radians(yaw)) * math.cos(math.radians(pitch)),
+            pos[1] + d * math.sin(math.radians(yaw)) * math.cos(math.radians(pitch)),
+            pos[2] + d * math.sin(math.radians(pitch)))
 
 
 def ease(u):
@@ -644,6 +665,9 @@ class Rig:
                     look = (pos[0] + d * math.cos(math.radians(yaw)) * math.cos(math.radians(pitch)),
                             pos[1] + d * math.sin(math.radians(yaw)) * math.cos(math.radians(pitch)),
                             pos[2] + d * math.sin(math.radians(pitch)))
+                share = c.get("keep_in_view", KEEP_IN_VIEW)
+                if fwd < -0.5 and share:      # over the target's shoulder: the eyes on the car must not lose her
+                    look = keep_in_view(pos, look, loc, float(c.get("fov", self.film.fc["fov"])), float(share))
         else:
             return None
         pitch, yaw = look_rotation(pos, look)

@@ -39,24 +39,37 @@ clips:
 
   - name: eindhoven_pedestrian_ehmi
     title: Crossing in front of an automated car
-    place: Eindhoven, east of the station
+    place: Eindhoven, zebra on Nachtegaallaan
     role: pedestrian
     when: midday
-    agents: the AV with its eHMI (front, roof, road, eyes), an oncoming AI car, a pedestrian crowd, SUMO traffic
-    notice: the AV slows, shows I'M STOPPING, then GO AHEAD; its eyes follow the pedestrian
+    agents: the AV with its eHMI (front, roof, road, eyes), an AI car, a pedestrian crowd, SUMO traffic and cyclists
+    notice: the AV turns in, shows I'M STOPPING and slows; the pedestrian steps onto the zebra only then (reaction
+      time after the eHMI and the braking); GO AHEAD while it stands; cyclists on the red cycle path beyond
     experiment: experiments/eindhoven_crowd.yaml
     local: true
     time: "2026-09-20 12:30"
-    start_s: 11
-    duration_s: 9.5          # the walker steps off at 12 s, crosses in front of the yielding AV and reaches the far
-    # pavement at 20 s; later the view is the wall of the house there
+    # the crossing is event-driven (crossgate.py): the pedestrian waits at the kerb until the AV yields. CARLA 1.0
+    # takes of 2026-12-13 (zebra placed 3.5 m down the street, AV starting 15 m further on): I'M STOPPING 11.5 s,
+    # GO AHEAD 16.6 s, pedestrian off 18.1 s (cue 16.3 s + 1.8 s reaction), AV away 22.0 s; the window shows the AV
+    # coming and the crossing, and ends as she reaches the far landing (after it a crowd cyclist behind her jumped
+    # 0.6 m and turned round, a SUMO hand-over, and the eHMI's change to DRIVING popped at the picture's edge).
+    # Ends at 21.2 s: in film 4 (2026-12-13) a crowd walker passed 0.9 m in front of the lens at 21.3-21.8 s
+    start_s: 7
+    duration_s: 14.2
     attributes: {bloom_intensity: 0.08}      # the eHMI's light lines bloom otherwise
-    camera: {kind: follow, target: pedestrian, offset: [0.22, 0, 0.72], look_ahead_m: 6, look_up_m: 0.7,
-             smooth_s: 0.4, look_at: av1, look_weight: 0.8, look_smooth_s: 0.4, look_max_m: 160, fov: 80}
+    # over the pedestrian's shoulder, tilted down: the zebra she waits at and walks on fills the lower half (from
+    # her eyes, looking at the AV, its bars lay under the lens: final3), the AV coming round the corner at the right
+    camera: {kind: follow, target: pedestrian, offset: [-1.4, 0.35, 0.95], look_ahead_m: 6, look_up_m: 0.3,
+             pitch_offset: -10, smooth_s: 0.4, look_at: av1, look_weight: 0.55, look_smooth_s: 0.4,
+             look_max_m: 160, fov: 80}
+    patch:      # the driver behind the AV follows it (automation) instead of the bot's random autopilot
+      participants:
+        driver: {automation: {route: [[51.4415657, 5.4860000], [51.441575, 5.48640], [51.441600, 5.48712], [51.44100, 5.48725], [51.44040, 5.48724]],
+                              speed_kmh: 30}}
 
   - name: crossing_four_views
     title: Four people, one street
-    place: Eindhoven, east of the station
+    place: Eindhoven, zebra on Nachtegaallaan
     role: pedestrian, AV passenger, driver, drone pilot (four bot stations)
     when: midday
     agents: the AV with its eHMI and in-car displays, a driver behind it, a drone above, a crowd, SUMO traffic
@@ -65,9 +78,15 @@ clips:
     kind: stations
     attributes: {exposure_compensation: 0.3, exposure_max_bright: 13, bloom_intensity: 0.08}   # interiors; eHMI bloom
     time: "2026-09-20 12:30"
-    start_s: 6
-    duration_s: 20
+    start_s: 7.5            # after 7.0 s, where the driver's cabin lighting stepped once (2026-12-13)
+    duration_s: 16.3        # to 23.8 s: the driver's car then turns right behind the AV, its rear corner over the kerb
     caption: {title: "Four people, one street", line: "Eindhoven  ·  four bot stations in one world"}
+    # the AV's roof eHMI pulses in its passenger's view by design: frame QA leaves pops and flicker out there; the
+    # same for its front light bar in the pedestrian's view while the AV slows and stands in front of her, and the
+    # steering wheel in the driver's view, which turns with the car (film 4, 2026-12-13: a pop at 14.06 s there)
+    frame_qa: {ignore_regions: [{view: av_passenger, box: [0.33, 0.0, 0.67, 0.25]},
+                                {view: pedestrian, box: [0.2, 0.6, 0.85, 0.95], t: [15, 23]},
+                                {view: driver, box: [0.3, 0.6, 0.7, 0.95]}]}
     stations:
       layout: [2, 2]
       views:
@@ -79,27 +98,32 @@ clips:
       traffic: {walkers: {count: 30, radius_m: 120}}
       sound: {record: false}
       participants:
-        - role: pedestrian
+        - role: pedestrian           # waits at the zebra until the AV yields (eHMI + braking, crossgate.py)
           kind: pedestrian
           station: true
-          spawn: {lat: 51.4428727, lon: 5.4889750, heading: 165}
-          bot: {path: [[51.4427501, 5.4890203]], start_s: 12, speed: 1.4, look: av1}
+          spawn: {lat: 51.441506, lon: 5.4873401, heading: 270}
+          bot: {path: [[51.441506, 5.4872134]], speed: 1.4, look: av1,
+                start: {of: av1, ehmi: [yielding, go], reaction_s: [1.5, 0.3], max_wait_s: 40}}
         - role: av_passenger
           kind: av_passenger
           station: true
           agent: av1
-          bot: {ehmi: [[13, yielding], [16, go], [21, driving]]}
+          bot: {ehmi: auto}
           displays:
             centre: centre_screen
             hud: hud_speed
             messages:
-              - {at: 10, seconds: 4, display: centre, text: "Pedestrian crossing ahead", color: "#FFD60A"}
+              - {at: 4, seconds: 4, display: centre, text: "Pedestrian crossing ahead", color: "#FFD60A"}
         - role: driver
           kind: driver
           station: true
           vehicle: vehicle.lincoln.mkz_2020
-          spawn: {lat: 51.4431683, lon: 5.4913458, heading: 255}
+          spawn: {lat: 51.4415657, lon: 5.4860000, heading: 85}    # in the AV's lane, 15 m behind it
           displays: {cluster: true, hud: hud_speed}
+          # follows the AV along its route (automation, no take-over request): the bot's random autopilot turned
+          # off Parklaan onto a verge and stood there (2026-12-13)
+          automation: {route: [[51.4415657, 5.4860000], [51.441575, 5.48640], [51.441600, 5.48712], [51.44100, 5.48725], [51.44040, 5.48724]],
+                       speed_kmh: 30}
         - role: pilot
           kind: drone
           station: true
@@ -107,8 +131,8 @@ clips:
           mode: position
           view: fpv
           gimbal_pitch_deg: -36
-          spawn: {lat: 51.44305, lon: 5.49020, heading: 255}     # over the street east of the crossing, facing it
-          bot: {path: [[51.44305, 5.49020, 22], [51.44293, 5.48945, 22]], speed: 4, start_s: 0, land: false}
+          spawn: {lat: 51.44090, lon: 5.48740, heading: 355}     # over Nachtegaallaan south of the zebra, facing it
+          bot: {path: [[51.44090, 5.48740, 22], [51.44115, 5.48736, 22]], speed: 2, start_s: 0, land: false}
 
   - name: eindhoven_cyclist
     title: Riding with Dutch cyclists
@@ -280,6 +304,8 @@ clips:
     start_s: 5
     duration_s: 18
     stations: {layout: [1, 1], views: [{role: av_passenger, label: AV passenger, own: av1}]}
+    # the AV's roof eHMI pulses in its passenger's view by design: frame QA leaves pops and flicker out there
+    frame_qa: {ignore_regions: [{view: av_passenger, box: [0.33, 0.0, 0.67, 0.25]}]}
     caption: true
     patch:
       participants:
@@ -365,6 +391,8 @@ clips:
     start_s: 4
     duration_s: 20
     caption: {title: "Four people in Town10", line: "CARLA Town10HD  ·  four bot stations in one world"}
+    # the AV's roof eHMI pulses in its passenger's view by design: frame QA leaves pops and flicker out there
+    frame_qa: {ignore_regions: [{view: av_passenger, box: [0.33, 0.0, 0.67, 0.25]}]}
     set:      # four cameras on a town level: no supersampling, keeps the server under 10 GB
       simulation: {capture: {supersample: 1}}
       traffic: {walkers: {count: 10, ai: {count: 20}}}
