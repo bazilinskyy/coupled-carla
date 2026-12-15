@@ -1360,6 +1360,62 @@ def test_a_walker_moved_without_physics_turns_at_a_human_rate():
     assert S.turn_towards(None, 0.0, 0.05, 0.08) == pytest.approx(90.0)
 
 
+def test_a_walker_wedged_in_the_map_slides_back_and_walks_on():
+    # crowd78 twin_shibuya 2026-12-15: crosser 10964 pushed at 3-9 km/h against something at the west crosswalk's
+    # end for 38 s in view, within 1 cm, while the crowd walked past it (crossers never give way)
+    from coupledcarla import scramble as S
+    ns = types.SimpleNamespace
+    queued = []
+
+    class Cmd:
+        @staticmethod
+        def SetSimulatePhysics(i, on):
+            return ("physics", i, on)
+
+        @staticmethod
+        def ApplyTransform(i, tf):
+            return ("tf", i, tf.location.x, tf.location.y)
+
+    fake = ns(command=Cmd, WalkerControl=lambda **k: ("ctl", k),
+              Transform=lambda location, rotation: ns(location=location, rotation=rotation),
+              Location=lambda **k: ns(**k), Rotation=lambda **k: ns(**k))
+    at = [(5.0, 0.0)]
+    actor = ns(id=7, get_location=lambda: ns(x=at[0][0], y=at[0][1], z=1.0),
+               get_transform=lambda: ns(location=ns(x=at[0][0], y=at[0][1], z=1.0), rotation=ns(yaw=0.0)))
+    cc = S.CrossingCrowd.__new__(S.CrossingCrowd)
+    cc.carla, cc.lod, cc._lod, cc._lod_since, cc.events = fake, True, {}, {}, []
+    cc.send, cc.queue = (lambda a, c: None), queued.append
+    cc._ground = lambda x, y: 0.1
+    cc._unseen = lambda x, y: False
+    walk = ("walk", (1.0, 0.0), 1.2)
+    views = [(0.0, 0.0, 0.0)]
+    t = 0.0
+    while t < S.PIN_S - 0.1:                                       # pushing, not moving: not yet
+        cc._pos_now = {0: at[0]}
+        assert not cc._unpin(0, actor, walk, at[0], t)
+        at[0] = (5.0 + (0.01 if int(t * 10) % 2 else 0.0), 0.0)    # a held capsule's jitter
+        t += 0.1
+    t = S.PIN_S + 0.2
+    assert cc._unpin(0, actor, walk, at[0], t) and 0 in cc._lod and ("physics", 7, False) in queued
+    assert cc.events[-1][0] == "crossing_unpinned"
+    start, n = at[0], 0
+    while True:                                                    # back the way it came, at a walking pace
+        cc._pos_now = {0: at[0]}
+        moved_on = cc._far(0, actor, walk, at[0], views, t, 0.08)
+        tf = [q for q in queued if q[0] == "tf"]
+        if tf:
+            assert math.hypot(tf[-1][2] - at[0][0], tf[-1][3] - at[0][1]) <= S.WAKE_SLIDE_MPS * 0.08 + 1e-9
+            at[0] = (tf[-1][2], tf[-1][3])
+        queued[:] = [q for q in queued if q[0] == "physics"]
+        t, n = t + 0.08, n + 1
+        if not moved_on:
+            break
+        assert n < 40
+    assert at[0][0] == pytest.approx(start[0] - S.PIN_BACK_M, abs=0.05) and 0 not in cc._lod
+    assert queued[-1] == ("physics", 7, True)
+    assert not cc._unpin(0, actor, ("stand", None), at[0], t)                      # standing on purpose: nothing
+
+
 def test_two_walkers_waiting_in_view_for_each_other_step_apart():
     # crowd78 twin_shibuya_scramble 2026-12-15: 11795 and 11796, 0.45 m apart, both in view without physics and each
     # waiting for the other to clear (_wake_spot), walked through each other on the spot for 4 s, turning back and

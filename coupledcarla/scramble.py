@@ -172,6 +172,11 @@ WAKE_WAIT_S = 2.0            # ... for at most this long, then slid to the neare
 WAKE_NUDGE_M = 0.35          # (none there: it waits on, still without physics) ...
 WAKE_SLIDE_MPS = 0.8         # ... at this pace: put there in one tick, 30 walkers queued at the corners jumped 0.35 m
                              # in view as the clip began (crowd78 twin_shibuya_scramble, 2026-12-15)
+PIN_S, PIN_M = 4.0, 0.05     # a walker told to walk (PIN_MPS or faster) that moves less than PIN_M in PIN_S is wedged
+PIN_MPS = 0.5                # in the map (crossers never give way: _give_way): physics off, it slides PIN_BACK_M back
+PIN_BACK_M = 0.6             # the way it came at WAKE_SLIDE_MPS and gets physics back there (_wake_spot). twin_shibuya
+                             # crowd78 2026-12-15: 10964 pushed at 3-9 km/h against something at the west crosswalk's
+                             # end for 38 s in view, within 1 cm, while the crowd walked past it
 TURN_DPS = 180.0             # a walker moved without physics turns at most this fast (deg/s) and keeps its heading
 TURN_MIN_M = 0.01            # ... when it moves less than this in a tick
 
@@ -2295,6 +2300,7 @@ class CrossingCrowd:
             if a is None:
                 continue
             try:
+                self._unpin(i, a, c, pos.get(i), t)
                 if self._far(i, a, c, pos.get(i), views, t, dt):
                     continue
                 if c[0] == "walk":
@@ -2389,6 +2395,7 @@ class CrossingCrowd:
                     del self._lod[i]
                     self.__dict__.setdefault("_wake", {}).pop(i, None)
                     self.__dict__.setdefault("_wake_aim", {}).pop(i, None)
+                    self.__dict__.setdefault("_unpinning", set()).discard(i)
                     # moved without physics at the nearest lane's height it can lie off the pavement (twin_shibuya
                     # 2026-12-05: 0.6 m under it, among walkers waiting at a corner): stood on the surface under it
                     # first, or physics pushed it out of the ground in view (0.38 m sideways, then 0.6 m up)
@@ -2481,6 +2488,37 @@ class CrossingCrowd:
             sx, sy = sx + vx / n * step, sy + vy / n * step
         return sx, sy
 
+    def _unpin(self, i, a, c, p, t):
+        """Walker i, told to walk (c) and at p: wedged when it has moved under PIN_M in PIN_S; then moved without
+        physics (as in the LOD) to slide PIN_BACK_M back the way it came and get physics back there (_far)."""
+        pins = self.__dict__.setdefault("_pins", {})
+        if p is None or c[0] != "walk" or float(c[2]) < PIN_MPS or i in self._lod:
+            pins.pop(i, None)
+            return False
+        ref = pins.get(i)
+        if ref is None or math.hypot(p[0] - ref[0], p[1] - ref[1]) > PIN_M:
+            pins[i] = (p[0], p[1], t)
+            return False
+        if t - ref[2] < PIN_S:
+            return False
+        pins.pop(i, None)
+        carla = self.carla
+        dx, dy = c[1]
+        try:
+            z = a.get_location().z
+        except RuntimeError:
+            return False
+        self._lod[i] = z - self._ground(*p) if self._ground is not None else None
+        self.__dict__.setdefault("_wake_aim", {})[i] = (p[0] - dx * PIN_BACK_M, p[1] - dy * PIN_BACK_M)
+        self.__dict__.setdefault("_wake", {})[i] = t - WAKE_WAIT_S
+        self.__dict__.setdefault("_unpinning", set()).add(i)
+        (self.send or (lambda actor, ctl: actor.apply_control(ctl)))(a, carla.WalkerControl(speed=0.0))
+        self._command(carla.command.SetSimulatePhysics(a.id, False), lambda: a.set_simulate_physics(False))
+        self.unpinned = getattr(self, "unpinned", 0) + 1
+        self.events.append(("crossing_unpinned", f"walker {i} wedged at {p[0]:.1f}, {p[1]:.1f} for {PIN_S:.0f} s: "
+                                                 f"slides {PIN_BACK_M:.1f} m back"))
+        return True
+
     _pos_now = None       # this crowd step's walker positions {i: (x, y)} (step), for _wake_spot
 
     def _wake_spot(self, i, p, t):
@@ -2498,9 +2536,13 @@ class CrossingCrowd:
                 if blocked(x, y, poses, margin=0.3):
                     return False
             return True
+        aim = self.__dict__.setdefault("_wake_aim", {}).get(i)       # the spot it slides to (_far), while still clear
+        if i in self.__dict__.setdefault("_unpinning", set()):        # wedged (_unpin): its spot back first
+            if aim is not None and clear(*aim):
+                return aim
+            self._unpinning.discard(i)
         if clear(*p):
             return p
-        aim = self.__dict__.setdefault("_wake_aim", {}).get(i)       # the spot it slides to (_far), while still clear
         if aim is not None and clear(*aim):
             return aim
         waiting = self.__dict__.setdefault("_wake", {})
