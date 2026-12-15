@@ -52,6 +52,48 @@ def box_lanes(net, tls_ids):
     return sorted(ins - reached), sorted(exits - through)
 
 
+def feeder_lanes(net, entries, reach=APPROACH_M):
+    """{lane id: metres from its end to its entry lane's stop line} for the lanes (internal ones of other junctions
+    included) within reach upstream of entry lanes shorter than reach. Shibuya's -272_1 is about 1 m long behind a
+    27 m internal lane of the junction before it: a car crept along that lane, unseen by the guard (it looked at
+    the entry lanes only), into the box 7 s before the walk and stood there through it (2026-12-13, scramble77
+    film 9, car153#1)."""
+    out, entry_ids = {}, set(entries)
+    for eid in entries:
+        try:
+            todo = [(net.getLane(eid), 0.0)]
+        except (KeyError, AttributeError):
+            continue
+        while todo:
+            lane, off = todo.pop()
+            start = off + lane.getLength()                 # its start's distance from the stop line
+            if start >= reach:
+                continue
+            for src in lane.getIncoming():
+                if src.getID() in entry_ids:
+                    continue
+                for c in src.getOutgoing():
+                    if c.getToLane().getID() != lane.getID():
+                        continue
+                    via = c.getViaLaneID()
+                    o = start
+                    if via:
+                        try:
+                            vl = net.getLane(via)
+                        except (KeyError, AttributeError):
+                            vl = None
+                        if vl is not None:
+                            if via not in out or out[via] > o:
+                                out[via] = o
+                            o += vl.getLength()
+                    if o >= reach:
+                        continue
+                    if src.getID() not in out or out[src.getID()] > o:
+                        out[src.getID()] = o
+                        todo.append((src, o))
+    return out
+
+
 def box_via_lanes(net, tls_ids):
     """The internal (via) lanes of the lights' links: the box's own lanes, where a vehicle that has passed the line
     drives to its exit."""
@@ -165,8 +207,9 @@ def stopping_ok(dist, speed, decel=DECEL):
 class BoxGuard:
     """Runner hook: step() every few ticks with TraCI; events [(name, detail)] for the log."""
 
-    def __init__(self, entries, exits, keep=None, log=print, inner=()):
+    def __init__(self, entries, exits, keep=None, log=print, inner=(), feeders=None):
         self.entries, self.exits = list(entries), set(exits)
+        self.feeders = dict(feeders or {})   # feeder_lanes: lanes before short entry lanes, watched too
         self.inner = list(inner)         # the box's internal lanes (box_via_lanes): who is still crossing it
         self.held = {}                   # vehicle -> exit edge it waits for
         self.keep = keep if keep is not None else set()      # yielding.SumoYield.keep: do not release these
@@ -182,9 +225,10 @@ class BoxGuard:
         if not entries or not exits:
             return None
         inner = box_via_lanes(net, ids)
-        log(f"box guard: {len(entries)} entry lanes, {len(exits)} exits, {len(inner)} inner lanes of the scramble box "
-            f"({', '.join(ids)})")
-        return cls(entries, exits, keep, log, inner)
+        feeders = feeder_lanes(net, entries)
+        log(f"box guard: {len(entries)} entry lanes, {len(exits)} exits, {len(inner)} inner lanes of the scramble box, "
+            f"{len(feeders)} lanes before short entries ({', '.join(ids)})")
+        return cls(entries, exits, keep, log, inner, feeders)
 
     def _room(self, traci, edge, lane=None):
         """The free metres at the exit's start: on `lane` (the exit lane the vehicle's link leads to, _exit_lane),
@@ -257,31 +301,45 @@ class BoxGuard:
         seen = set()
         rooms = {}
         crossing = self._crossing(traci) if self.inner else {}
-        for lane in self.entries:
+        for lane in self.entries + list(self.feeders):
+            feeder = lane in self.feeders
             try:
                 L = traci.lane.getLength(lane)
                 vids = traci.lane.getLastStepVehicleIDs(lane)
             except traci.TraCIException:
                 continue
             for v in vids:
+                if v in seen:
+                    continue
                 try:
-                    dist = L - traci.vehicle.getLanePosition(v)
+                    stop = L - traci.vehicle.getLanePosition(v)     # to where it can stand: its lane's end
+                    dist = stop + self.feeders.get(lane, 0.0)       # to the box's stop line
                     if dist > APPROACH_M:
                         continue
                     route, idx = traci.vehicle.getRoute(v), traci.vehicle.getRouteIndex(v)
                     ex = next((e for e in route[idx + 1:idx + 6] if e in self.exits), None)
                     if ex is None:
                         continue
-                    lane = self._exit_lane(traci, v, ex)
-                    key = lane or ex          # the room on its own exit lane when known, else the exit's fullest
+                    # where it stands when held: before another junction at that one's line (its lane's end), else
+                    # (on that junction's internal lane, or on the entry) at the box's line
+                    hold_d = stop if feeder and not lane.startswith(":") else dist
+                    xl = self._exit_lane(traci, v, ex)
+                    key = xl or ex            # the room on its own exit lane when known, else the exit's fullest
                     if key not in rooms:
-                        taken = crossing.get(ex, 0.0) if lane is None else \
-                            crossing.get(lane, 0.0) + crossing.get((ex, None), 0.0)
-                        rooms[key] = max(0.0, self._room(traci, ex, lane) - taken)
+                        taken = crossing.get(ex, 0.0) if xl is None else \
+                            crossing.get(xl, 0.0) + crossing.get((ex, None), 0.0)
+                        rooms[key] = max(0.0, self._room(traci, ex, xl) - taken)
                     if ex + "#len" not in rooms:
                         rooms[ex + "#len"] = traci.lane.getLength(f"{ex}_0")
                     seen.add(v)
                     tls = traci.vehicle.getNextTLS(v)
+                    if feeder:                          # the box's light, not the junction's before it
+                        tls = [x for x in tls if str(x[0]).startswith("scramble")][:1]
+                        if not tls or float(tls[0][2]) > APPROACH_M:
+                            seen.discard(v)
+                            continue
+                        dist = float(tls[0][2])         # TraCI's own distance to it, whichever entry it takes
+                        hold_d = stop if not lane.startswith(":") else dist
                     light = tls[0][3] if tls else "G"
                     if light in "rRs" and dist < RED_HOLD_M:
                         # a car standing at the stop line (SUMO's stopOffset, stoplines.py) drove into the box on
@@ -308,7 +366,7 @@ class BoxGuard:
                     if rooms[key] < need or late:
                         speed = traci.vehicle.getSpeed(v)
                         if v in self.held:
-                            how = keep_held(dist, speed)
+                            how = keep_held(hold_d, speed)
                             if how is None:
                                 traci.vehicle.setSpeed(v, 0.0)
                             else:
@@ -316,8 +374,8 @@ class BoxGuard:
                             continue
                         # only on its green: a vehicle stopped by us on amber kept SUMO's go-ahead and drove on
                         # through the red when released (2026-11-29)
-                        if light in "Gg" and stopping_ok(dist, speed):
-                            traci.vehicle.slowDown(v, 0.0, max(0.5, 2.0 * max(0.0, dist - 0.5) / max(speed, 0.5)))
+                        if light in "Gg" and stopping_ok(hold_d, speed):
+                            traci.vehicle.slowDown(v, 0.0, max(0.5, 2.0 * max(0.0, hold_d - 0.5) / max(speed, 0.5)))
                             self.held[v] = ex
                             self.keep.add(v)
                             self.events.append(("box_hold", f"{v} {dist:.1f} m before the box, "

@@ -771,6 +771,70 @@ def test_boxguard_judges_room_on_the_exit_lane_a_vehicle_will_take(monkeypatch):
     assert "taxi" in g2.held
 
 
+def test_boxguard_watches_the_lanes_before_a_short_entry(monkeypatch):
+    # 2026-12-13, scramble77 film 9: Shibuya's entry -272_1 is about 1 m long behind a 27 m internal lane of the
+    # junction before it; car153#1 crept along that lane into the box 7 s before the walk, unseen by the guard
+    import sys
+    import types
+    from coupledcarla import boxguard as BG
+
+    class C:
+        def __init__(self, to, via):
+            self.to, self.via = to, via
+
+        def getToLane(self):
+            return self.to
+
+        def getViaLaneID(self):
+            return self.via
+
+    class L:
+        def __init__(self, i, length):
+            self.i, self.length, self.inc, self.out = i, length, [], []
+
+        def getID(self):
+            return self.i
+
+        def getLength(self):
+            return self.length
+
+        def getIncoming(self):
+            return self.inc
+
+        def getOutgoing(self):
+            return self.out
+    e, via, f, g = L("e_0", 1.0), L(":u_0_0", 27.0), L("f_0", 30.0), L("g_0", 50.0)
+    f.out, e.inc = [C(e, ":u_0_0")], [f]
+    g.out, f.inc = [C(f, "")], [g]
+    net = types.SimpleNamespace(getLane=lambda i: {"e_0": e, ":u_0_0": via, "f_0": f, "g_0": g}[i])
+    assert BG.feeder_lanes(net, ["e_0"]) == {":u_0_0": 1.0, "f_0": 28.0}      # f_0 starts 58 m back: g_0 not
+    calls = []
+    lanes = {"e_0": [], ":u_0_0": ["creeper"], "f_0": ["early"], "out_0": []}
+    pos = {"creeper": 10.0, "early": 20.0}
+    tls = {"creeper": [("scramble0", 0, 18.0, "G")],
+           "early": [("tls_u", 1, 10.0, "G"), ("scramble0", 0, 38.0, "G")]}
+    fake = types.ModuleType("traci")
+    fake.TraCIException = type("TraCIException", (Exception,), {})
+    fake.lane = types.SimpleNamespace(getLength=lambda ln: {"e_0": 1.0, ":u_0_0": 27.0, "f_0": 30.0}.get(ln, 60.0),
+                                      getLastStepVehicleIDs=lambda ln: lanes.get(ln, []), getAllowed=lambda ln: [])
+    fake.edge = types.SimpleNamespace(getLaneNumber=lambda e: 1)
+    fake.trafficlight = types.SimpleNamespace()
+    fake.vehicle = types.SimpleNamespace(
+        getLanePosition=lambda v: pos[v], getRoute=lambda v: ["f", "e", "out"], getRouteIndex=lambda v: 0,
+        getNextTLS=lambda v: tls[v], getSpeed=lambda v: 1.5, getLength=lambda v: 4.0,
+        setSpeed=lambda v, sp: calls.append(("setSpeed", v, sp)),
+        slowDown=lambda v, sp, d: calls.append(("slowDown", v, d)))
+    monkeypatch.setitem(sys.modules, "traci", fake)
+    monkeypatch.setattr(BG.BoxGuard, "_late", lambda *a: True)            # cannot clear the box before its red
+    g_ = BG.BoxGuard(["e_0"], ["out"], log=lambda *a: None, feeders=BG.feeder_lanes(net, ["e_0"]))
+    g_.step()
+    assert "creeper" in g_.held and "early" in g_.held
+    held = [e for e in g_.events if e[0] == "box_hold"]
+    assert any("creeper 18.0 m" in e[1] for e in held) and any("early 38.0 m" in e[1] for e in held)
+    d = {c[1]: c[2] for c in calls if c[0] == "slowDown"}
+    assert d["early"] == pytest.approx(2.0 * 9.5 / 1.5)              # to the junction's line before, 10 m on
+
+
 def test_box_lanes_entries_and_exits():
     from coupledcarla import boxguard as BG
 
