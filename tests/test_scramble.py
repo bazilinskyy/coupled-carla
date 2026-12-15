@@ -657,7 +657,8 @@ def test_boxguard_holds_a_vehicle_that_cannot_clear_the_box_before_its_light_end
     assert BG.time_to_cover(35.0, 0.0, 2.0, 10.0) == pytest.approx(5.0 + 1.0)   # 25 m to reach 10 m/s, then 1 s
     states, durations = ["Gr", "Gr", "yr", "rr", "rG"], [10.0, 5.0, 3.0, 2.0, 20.0]
     assert BG.green_left(states, durations, 0, 4.0, 0) == (9.0, 3.0)            # 4 s of this phase, 5 of the next
-    assert BG.green_left(states, durations, 2, 1.0, 0) == (0.0, 0.0)            # on amber: not green
+    assert BG.green_left(states, durations, 2, 1.0, 0) == (0.0, 1.0)            # on amber: the amber left
+    assert BG.green_left(states, durations, 3, 1.0, 0) == (0.0, 0.0)            # red
     assert BG.green_left(["G"], [30.0], 0, 7.0, 0)[0] >= 1e8                    # never ends
     # 40 m to leave the box at 3.8 m/s with 1.3 s of green and 3 s of amber left: held; early in its green: let go
     assert BG.too_late(40.0, 3.8, 2.6, 13.9, 1.3, 3.0)
@@ -702,6 +703,50 @@ def test_boxguard_keeps_braking_a_held_vehicle_on_red(monkeypatch):
     st["pos"], st["speed"] = 23.0, 0.3            # at the line: stands
     g.step()
     assert calls == [("setSpeed", "bus", 0.0)] and not g.events
+
+
+def test_boxguard_stops_a_late_vehicle_on_amber_and_keeps_it_through_the_red(monkeypatch):
+    # crowd78 250 s drive 2026-12-15: car6977 reached Shibuya's box 0.4 s before its red at 4.6 m/s (5 m to stop at
+    # 2 m/s^2), needed 4.6 s across it and drove on 1.2 s into the walk: stopped on amber when it comfortably can,
+    # braked to the line through the red however far back it is, let go on green
+    import sys
+    import types
+    from coupledcarla import boxguard as BG
+    calls = []
+    st = {"light": "y", "pos": 10.0, "speed": 4.6}
+    fake = types.ModuleType("traci")
+    fake.TraCIException = type("TraCIException", (Exception,), {})
+    fake.lane = types.SimpleNamespace(getLength=lambda ln: 30.0 if ln == "in_0" else 60.0,
+                                      getLastStepVehicleIDs=lambda ln: ["car"] if ln == "in_0" else [],
+                                      getAllowed=lambda ln: [])
+    fake.edge = types.SimpleNamespace(getLaneNumber=lambda e: 1)
+    fake.vehicle = types.SimpleNamespace(
+        getLanePosition=lambda v: st["pos"], getRoute=lambda v: ["in", ":j", "out"], getRouteIndex=lambda v: 0,
+        getNextTLS=lambda v: [("scramble0", 0, 30.0 - st["pos"], st["light"])], getSpeed=lambda v: st["speed"],
+        getLength=lambda v: 4.5,
+        setSpeed=lambda v, sp: calls.append(("setSpeed", v, sp)),
+        slowDown=lambda v, sp, d: calls.append(("slowDown", v, round(d, 2))))
+    monkeypatch.setitem(sys.modules, "traci", fake)
+    monkeypatch.setattr(BG.BoxGuard, "_late", lambda self, traci, v, ex, tls: tls is not None and tls[3] in "yY")
+    g = BG.BoxGuard(["in_0"], ["out"], log=lambda *a: None)
+    g.step()                                                     # amber, 20 m out: stops
+    assert "car" in g.held and calls and calls[-1][0] == "slowDown"
+    assert any(e[0] == "box_hold" and "too late" in e[1] for e in g.events)
+    calls.clear()
+    st.update(light="r", pos=14.0, speed=2.0)                    # red, still 16 m back (not within RED_HOLD_M)
+    g.step()
+    assert calls == [("slowDown", "car", round(BG.keep_held(16.0, 2.0), 2))] and "car" in g.held
+    calls.clear()
+    st.update(pos=29.5, speed=0.0)                               # at the line: stands
+    g.step()
+    assert calls == [("setSpeed", "car", 0.0)] and "car" in g.held
+    st["light"] = "G"                                            # its green, room on its exit: let go
+    g.step()
+    assert "car" not in g.held and g.events[-1][0] == "box_release"
+    st.update(light="y", pos=27.0, speed=10.0)                   # 3 m out at 10 m/s on amber: cannot stop, goes on
+    calls.clear()
+    g.step()
+    assert "car" not in g.held and not calls
 
 
 def test_boxguard_counts_vehicles_still_crossing_the_box(monkeypatch):

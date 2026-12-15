@@ -163,9 +163,20 @@ def time_to_cover(d, speed, accel, vmax):
 
 def green_left(states, durations, phase, left, link):
     """(seconds of green left for link, seconds of amber after it) in a light's programme: states, durations its
-    phases, phase the current one with left seconds to go. A link not green now has 0 green left."""
+    phases, phase the current one with left seconds to go. A link not green now has 0 green left; on its amber, the
+    amber left."""
     n = len(states)
-    if not n or link >= len(states[phase]) or states[phase][link] not in "Gg":
+    if not n or link >= len(states[phase]):
+        return 0.0, 0.0
+    if states[phase][link] in "yY":
+        amber, k = max(0.0, left), (phase + 1) % n
+        for _ in range(n - 1):
+            if link >= len(states[k]) or states[k][link] not in "yY":
+                break
+            amber += durations[k]
+            k = (k + 1) % n
+        return 0.0, amber
+    if states[phase][link] not in "Gg":
         return 0.0, 0.0
     green, k = max(0.0, left), phase
     for _ in range(n - 1):
@@ -341,15 +352,15 @@ class BoxGuard:
                         dist = float(tls[0][2])         # TraCI's own distance to it, whichever entry it takes
                         hold_d = stop if not lane.startswith(":") else dist
                     light = tls[0][3] if tls else "G"
-                    if light in "rRs" and dist < RED_HOLD_M:
+                    if light in "rRs" and (dist < RED_HOLD_M or v in self.held):
                         # a car standing at the stop line (SUMO's stopOffset, stoplines.py) drove into the box on
                         # red now and then after waiting (2026-11-29, Shibuya's west approach in the walk): held
                         speed = traci.vehicle.getSpeed(v)
                         if v in self.held:
-                            # one held already (its exit full) and still rolling keeps braking to the line: left
-                            # alone on red, its slowDown ran out and it crept past SUMO's set-back line, where SUMO
-                            # let it through on red into the walk (2026-12-04, Shibuya, pt30_0 at 0.5 m/s)
-                            how = keep_held(dist, speed)
+                            # one held already (its exit full, or stopped on amber) keeps braking to the line, however
+                            # far back: left alone on red, its slowDown ran out and it crept past SUMO's set-back line,
+                            # where SUMO let it through on red into the walk (2026-12-04, Shibuya, pt30_0 at 0.5 m/s)
+                            how = keep_held(hold_d, speed)
                             if how is None:
                                 traci.vehicle.setSpeed(v, 0.0)
                             else:
@@ -362,7 +373,9 @@ class BoxGuard:
                     # room for itself and one more car beyond the crosswalk: a queue that is still moving closes up
                     # (2026-11-29: a car that entered behind a crawling queue stood 6 m into the exit)
                     need = min(EXIT_CLEAR_M + 2.0 * (traci.vehicle.getLength(v) + GAP_M), rooms[ex + "#len"] - 0.5)
-                    late = light in "Gg" and self._late(traci, v, ex, tls[0] if tls else None)
+                    # on its amber too: car6977 reached Shibuya's box 0.4 s before its red at 4.6 m/s (5 m to stop
+                    # at 2 m/s^2), needed 4.6 s across it and drove on 1.2 s into the walk (crowd78, 250 s drive)
+                    late = light in "GgyY" and self._late(traci, v, ex, tls[0] if tls else None)
                     if rooms[key] < need or late:
                         speed = traci.vehicle.getSpeed(v)
                         if v in self.held:
@@ -372,9 +385,10 @@ class BoxGuard:
                             else:
                                 traci.vehicle.slowDown(v, 0.0, how)
                             continue
-                        # only on its green: a vehicle stopped by us on amber kept SUMO's go-ahead and drove on
-                        # through the red when released (2026-11-29)
-                        if light in "Gg" and stopping_ok(hold_d, speed):
+                        # on its green or amber when it can stop comfortably; held through the red that follows
+                        # (above) and let go only on green: a vehicle stopped by us on amber and released on red kept
+                        # SUMO's go-ahead and drove on through it (2026-11-29)
+                        if light in "GgyY" and stopping_ok(hold_d, speed):
                             traci.vehicle.slowDown(v, 0.0, max(0.5, 2.0 * max(0.0, hold_d - 0.5) / max(speed, 0.5)))
                             self.held[v] = ex
                             self.keep.add(v)
