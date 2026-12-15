@@ -168,6 +168,8 @@ WAKE_WAIT_S = 2.0            # ... for at most this long, then slid to the neare
 WAKE_NUDGE_M = 0.35          # (none there: it waits on, still without physics) ...
 WAKE_SLIDE_MPS = 0.8         # ... at this pace: put there in one tick, 30 walkers queued at the corners jumped 0.35 m
                              # in view as the clip began (crowd78 twin_shibuya_scramble, 2026-12-15)
+TURN_DPS = 180.0             # a walker moved without physics turns at most this fast (deg/s) and keeps its heading
+TURN_MIN_M = 0.01            # ... when it moves less than this in a tick
 
 STALL_S, STALL_NEAR_M = 3.0, 4.0     # a path point no closer for this long within this distance counts as reached
 # a walker told to walk (HELD_MPS or faster) that CARLA holds where it is (no farther than HELD_MOVE_M for HELD_BLOCK_S:
@@ -1985,6 +1987,19 @@ def phase_row(rec):
 
 # --- the CARLA side ---------------------------------------------------------------------------------------------------
 
+def turn_towards(yaw0, sx, sy, dt):
+    """The heading (deg) of a walker moved by (sx, sy) in dt s without physics: towards its step at TURN_DPS at most
+    from yaw0; yaw0 when it moves less than TURN_MIN_M (a heading from a step of millimetres is noise)."""
+    if math.hypot(sx, sy) < TURN_MIN_M:
+        return yaw0 if yaw0 is not None else 0.0
+    want = math.degrees(math.atan2(sy, sx))
+    if yaw0 is None:
+        return want
+    d = (want - yaw0 + 180.0) % 360.0 - 180.0
+    lim = TURN_DPS * max(dt, 1e-3)
+    return yaw0 + max(-lim, min(lim, d))
+
+
 class CrossingCrowd:
     """Spawns the model's walkers (and the bicycles pushed beside them) and moves them with WalkerControl through
     the trial's batch. crowdpeds.CrowdSim owns it (sim.crossings) and steps it with its own walkers."""
@@ -2376,10 +2391,16 @@ class CrossingCrowd:
             self._lod[i] = z - self._ground(*p) if self._ground is not None else None
             (self.send or (lambda actor, ctl: actor.apply_control(ctl)))(a, carla.WalkerControl(speed=0.0))
             self._command(carla.command.SetSimulatePhysics(a.id, False), lambda: a.set_simulate_physics(False))
-        if c[0] != "walk":
+        if c[0] != "walk" and far:
             return True
-        (dx, dy), sp = c[1], float(c[2])
-        x, y = p[0] + dx * sp * dt, p[1] + dy * sp * dt
+        (dx, dy), sp = (c[1], float(c[2])) if c[0] == "walk" else ((0.0, 0.0), 0.0)
+        sx, sy = dx * sp * dt, dy * sp * dt
+        if not far:
+            # in view and waiting for room to get physics back (_wake_spot): it does not walk into the walkers too
+            # near it and steps away from them; two walkers waiting for each other 0.45 m apart walked through each
+            # other on the spot for 4 s, turning back and forth (crowd78 twin_shibuya_scramble 2026-12-15)
+            sx, sy = self._part(i, p, sx, sy, dt)
+        x, y = p[0] + sx, p[1] + sy
         poses = getattr(self, "poses", None)
         if poses:
             from .crowdpeds import blocked
@@ -2399,9 +2420,39 @@ class CrossingCrowd:
                 z = f + WALKER_HALF_M + 0.02
                 if self._ground is not None:
                     self._lod[i] = z - self._ground(x, y)
+        try:
+            yaw0 = a.get_transform().rotation.yaw
+        except (AttributeError, RuntimeError):
+            yaw0 = None
         self._transform(a, carla.Transform(carla.Location(x=x, y=y, z=z),
-                                           carla.Rotation(yaw=math.degrees(math.atan2(dy, dx)))))
+                                           carla.Rotation(yaw=turn_towards(yaw0, sx, sy, dt))))
+        if self._pos_now is not None:
+            self._pos_now[i] = (x, y)
         return True
+
+    def _part(self, i, p, sx, sy, dt):
+        """Walker i's step (sx, sy) without physics, waiting in view at p for room: no part of it towards a walker
+        within WAKE_CLEAR_M, plus a step away from those (WAKE_SLIDE_MPS at most, less as they get clear)."""
+        vx = vy = 0.0
+        for j, q in (self._pos_now or {}).items():
+            if j == i or q is None:
+                continue
+            ox, oy = p[0] - q[0], p[1] - q[1]
+            d = math.hypot(ox, oy)
+            if d >= WAKE_CLEAR_M:
+                continue
+            if d < 1e-6:                                  # on the same spot: apart by index
+                ox, oy, d = math.cos(i), math.sin(i), 1.0
+            ux, uy = ox / d, oy / d                       # away from it
+            towards = -(sx * ux + sy * uy)
+            if towards > 0:
+                sx, sy = sx + towards * ux, sy + towards * uy
+            vx, vy = vx + ux * (WAKE_CLEAR_M - d), vy + uy * (WAKE_CLEAR_M - d)
+        n = math.hypot(vx, vy)
+        if n > 1e-6:
+            step = min(WAKE_SLIDE_MPS * dt, n)
+            sx, sy = sx + vx / n * step, sy + vy / n * step
+        return sx, sy
 
     _pos_now = None       # this crowd step's walker positions {i: (x, y)} (step), for _wake_spot
 

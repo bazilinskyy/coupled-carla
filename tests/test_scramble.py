@@ -1307,6 +1307,64 @@ def test_a_walker_read_at_the_world_origin_keeps_its_place():
     assert p.pos == (12.5, 7.0)                                            # a real reading is taken
 
 
+def test_a_walker_moved_without_physics_turns_at_a_human_rate():
+    from coupledcarla import scramble as S
+    assert S.turn_towards(0.0, 0.0, 0.001, 0.08) == 0.0                   # millimetres: its heading kept
+    assert S.turn_towards(10.0, -0.05, 0.0, 0.08) == pytest.approx(10.0 + S.TURN_DPS * 0.08)   # about-turn: limited
+    assert S.turn_towards(170.0, -0.05, -0.001, 0.08) == pytest.approx(181.15, abs=0.1)   # the short way round
+    assert S.turn_towards(None, 0.0, 0.05, 0.08) == pytest.approx(90.0)
+
+
+def test_two_walkers_waiting_in_view_for_each_other_step_apart():
+    # crowd78 twin_shibuya_scramble 2026-12-15: 11795 and 11796, 0.45 m apart, both in view without physics and each
+    # waiting for the other to clear (_wake_spot), walked through each other on the spot for 4 s, turning back and
+    # forth every 0.2 s; they now step apart, never into each other, and get physics back
+    from coupledcarla import scramble as S
+    ns = types.SimpleNamespace
+    queued = []
+
+    class Cmd:
+        @staticmethod
+        def SetSimulatePhysics(i, on):
+            return ("physics", i, on)
+
+        @staticmethod
+        def ApplyTransform(i, tf):
+            return ("tf", i, tf.location.x, tf.location.y)
+
+    fake = ns(command=Cmd, WalkerControl=lambda **k: ("ctl", k),
+              Transform=lambda location, rotation: ns(location=location, rotation=rotation),
+              Location=lambda **k: ns(**k), Rotation=lambda **k: ns(**k))
+    where = {0: (0.0, 0.0), 1: (0.45, 0.0)}
+
+    def actor(i):
+        return ns(id=10 + i, get_location=lambda: ns(x=where[i][0], y=where[i][1], z=1.0),
+                  get_transform=lambda: ns(location=ns(x=where[i][0], y=where[i][1], z=1.0), rotation=ns(yaw=0.0)))
+    cc = S.CrossingCrowd.__new__(S.CrossingCrowd)
+    cc.carla, cc.lod, cc._lod, cc._lod_since = fake, True, {0: 0.0, 1: 0.0}, {}
+    cc.send, cc.queue = (lambda a, c: None), queued.append
+    cc._ground = lambda x, y: 1.0
+    cc._unseen = lambda x, y: False
+    acts = {0: actor(0), 1: actor(1)}
+    walk = {0: ("walk", (1.0, 0.0), 1.0), 1: ("walk", (-1.0, 0.0), 1.0)}     # told to walk into each other
+    t = 0.0
+    for _ in range(40):
+        cc._pos_now = dict(where)
+        for i in (0, 1):
+            if i in cc._lod:
+                cc._far(i, acts[i], walk[i], where[i], [(0.0, 0.0, 0.0)], t, 0.08)
+            for q in queued:
+                if q[0] == "tf" and q[1] == 10 + i:
+                    where[i] = (q[2], q[3])
+            queued[:] = [q for q in queued if q[0] == "physics"]
+        assert where[1][0] - where[0][0] >= 0.45 - 1e-9                   # never closer
+        t += 0.08
+        if not cc._lod:
+            break
+    assert not cc._lod and where[1][0] - where[0][0] >= S.WAKE_CLEAR_M - 1e-9
+    assert t < 2.0                                                         # apart within a second or so
+
+
 def test_a_walker_leaving_the_lod_gets_physics_only_clear_of_others_and_from_rest():
     # twin_shibuya 2026-12-13 (scramble77): walkers moved without physics drifted into their queue; physics switched
     # on inside a neighbour threw them up and out at 15-23 km/h (10502 knocked 10495 into a standing car)
