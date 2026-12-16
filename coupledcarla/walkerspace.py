@@ -102,6 +102,8 @@ KEEP_SIDE_M = 4.0
 FOLLOW_M = 0.6              # a walker this close behind another (beyond their bodies) in its lane walks at its pace
 FOLLOW_GAP_M = 0.15         # ... it closes up to this far beyond the bodies (never nearer) ...
 FOLLOW_HEADWAY_S = 0.5      # ... at its pace + the gap left over this (scramble77, 2026-12-12)
+CONTACT_M = 0.05            # bodies (radii) this close count as touching: avoid lets a walker close on one no faster
+                            # than it moves off
 LOOK_M = 7.0                # neighbours farther than this are left out of a walker's step
 TURN_DEG_S = 120.0          # the walking direction turns at most this fast (Hicheur et al. 2005: ~90-120 deg/s)
 ACCEL, DECEL = 1.2, 2.0     # m/s2: speeding up, slowing down (a stop for a car or another walker is quicker)
@@ -208,6 +210,9 @@ def avoid(reqs, others, keep_left=False, progress=0.0, horizon_s=HORIZON_S, bloc
             # touching a standing (or oncoming) body right in front: no pushing on into it
             touch = (member_touch | ~member) & (cosf > 0.6) & (side_off < Rb) & (d * cosf < Rb + 0.25) & (along_o < 0.3)
             blocked[k[touch]] = True
+            near = (member_touch | ~member) & (d < Rb + CONTACT_M)
+            kc, nx, ny = k[near], -x[near] / d[near], -y[near] / d[near]       # unit vectors towards the bodies
+            away = np.maximum(0.0, O[m[near], 2] * nx + O[m[near], 3] * ny)     # how fast each moves off
     fwd = F[:, 0] * E[:, 0] + F[:, 1] * E[:, 1]
     if progress > 0:
         F += E * np.maximum(0.0, np.where(blocked, 0.0, progress) * v0 - fwd)[:, None]
@@ -215,6 +220,17 @@ def avoid(reqs, others, keep_left=False, progress=0.0, horizon_s=HORIZON_S, bloc
         F -= E * np.minimum(0.0, fwd)[:, None]
     fwd = F[:, 0] * E[:, 0] + F[:, 1] * E[:, 1]
     F -= E * np.where(blocked, np.maximum(0.0, fwd), 0.0)[:, None]
+    if len(O) and len(k) and len(kc):
+        # at a body (CONTACT_M off it): never closing on it faster than it moves off, whichever way it lies. The
+        # block above holds only one right in front; at an angle, the push round it and progress walked walkers
+        # into bodies standing without physics (crowd78 twin_shibuya 2026-12-15: four pairs 0.22-0.39 m apart)
+        for _ in range(2):
+            for j in range(len(kc)):
+                i = kc[j]
+                over = F[i, 0] * nx[j] + F[i, 1] * ny[j] - away[j]
+                if over > 0.0:
+                    F[i, 0] -= over * nx[j]
+                    F[i, 1] -= over * ny[j]
     if blocked_out is not None:
         blocked_out[:] = [bool(b_) for b_ in blocked]
     nF = np.hypot(F[:, 0], F[:, 1])

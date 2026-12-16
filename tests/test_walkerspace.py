@@ -415,3 +415,26 @@ def test_a_walk_over_a_lane_waits_for_a_gap_then_crosses():
     st2 = {"leg": 0, "pt": 1, "wait_from": None, "speed": 1.3, "crossing": False}
     assert cp.CrowdSim._across(sim, 0, actor, st2, 0.0, loc, 10.0, -1.4, 10.0, car, None)   # along the kerb: walks
     assert not st2["crossing"]
+
+
+def test_a_walker_never_closes_on_a_body_it_touches_at_an_angle():
+    # crowd78 twin_shibuya 2026-12-15: leavers pushed by the crowd into walkers standing without physics at an
+    # angle (the block held only bodies right in front) stood 0.22-0.39 m from them
+    import math
+    from coupledcarla import walkerspace as ws
+    me = (0.0, 0.0, 1.0, 0.0, 1.3, -1, 0.25, 0.35)
+    for ang in (20.0, 35.0, 50.0, 70.0):                 # a standing body ahead at an angle, touching
+        a = math.radians(ang)
+        d = 0.5 + ws.CONTACT_M / 2
+        ox, oy = d * math.cos(a), d * math.sin(a)
+        for pusher in ((-0.55, -0.2), (-0.3, -0.5), (0.0, -0.56)):     # and one at its other side
+            for prog in (0.0, 0.2, 0.35):
+                (dx, dy), v = ws.avoid([me], [(0.0, 0.0, 0.0, 0.0, -1, 0.25), (ox, oy, 0.0, 0.0, -1, 0.25),
+                                              (pusher[0], pusher[1], 0.0, 0.0, -1, 0.25)], progress=prog)[0]
+                assert v * (dx * ox + dy * oy) / d <= 1e-9, (ang, pusher, prog)      # no step towards it
+    # one walking off ahead is followed, touching or not
+    (dx, dy), v = ws.avoid([me], [(0.0, 0.0, 0.0, 0.0, -1, 0.25), (0.52, 0.0, 1.3, 0.0, -1, 0.25)], progress=0.2)[0]
+    assert v * dx > 0.1
+    # nobody near: straight on at its pace
+    (dx, dy), v = ws.avoid([me], [(0.0, 0.0, 0.0, 0.0, -1, 0.25)], progress=0.2)[0]
+    assert dx == 1.0 and v == 1.3
