@@ -1,0 +1,45 @@
+# Generated ship traffic at Maassluis on the baked port twin MaassluisPort (tile 2, 2026-12-14): ships drawn from the
+# traffic model of the port's corridor recording at the Maassluis gate (tools/ais_traffic.py, gate maassluis) and
+# sailed by the MMG model (coupledcarla/ships.py), seen from the town's quays. The model and the fleet stay out of git:
+#   python tools/ais_traffic.py fit ais/rotterdam_port --gate maassluis --from 2026-12-05T08:00:00Z \
+#       --to 2026-12-12T07:00:00Z --bbox 51.88 3.99 51.97 4.51 --water ~/port-twin/nieuwe_waterweg/water_5m.npz \
+#       --out ais/traffic_port_maassluis.json
+#   python tools/ais_traffic.py fleet ais/traffic_port_maassluis.json --hour 11 --minutes 5 --seed 34 \
+#       --bbox 51.90971 4.23981 51.92229 4.26019 --out ais/maassluis_traffic.yaml
+# Needs the level MaassluisPort in the server (C:\cc58\carla; pkg51 on). Credits: AIS via Open Waters (aisstream.io,
+# AISHub, volunteer receivers).
+# Run it:  python -m coupledcarla.run experiments/maassluis_ships.yaml --input autopilot --headless
+name: maassluis_ships
+city:
+  name: maassluis
+  country: Netherlands
+  continent: Europe
+  size: small
+  population: 33000
+  lat: 51.916
+  lon: 4.25
+  drive: right
+  country_code: NL
+map:
+  name: maassluis_port_twin
+  opendrive: twins/MaassluisPort.xodr
+  carla_level: MaassluisPort
+  bbox: [51.90971, 4.23981, 51.92229, 4.26019]
+  lefthand: false
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: 300
+  buses_per_hour: 6
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+  spawn: {lat: 51.92000, lon: 4.24900}
+ships:
+  visual: auto
+  fleet_file: ais/maassluis_traffic.yaml  # tools/ais_traffic.py's output (not in git)
+  environment:
+    wind_mps: auto
+trials:
+- duration_s: 120
