@@ -169,6 +169,10 @@ clips:
       container ship of the tanker clip passing
     notice: the port tile's structures and rocks (map.scenery.port_tile); needs CARLA 1.0 with the ship assets and the
       water-terrain patch
+    # on the generated map, not the twin: past the twin's 1.4 km square its water ends in the far ring's flat green sea,
+    # a straight seam across the drone's shot (2026-12-16)
+    set:
+      map: {name: hoek_van_holland, opendrive: null, carla_level: null}
     experiment: experiments/hoek_van_holland_ships.yaml
     time: "2026-06-17 12:30"
     start_s: 90
