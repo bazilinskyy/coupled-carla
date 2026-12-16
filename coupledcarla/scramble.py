@@ -170,6 +170,9 @@ WAKE_CLEAR_M = 0.7           # a walker leaving the LOD gets physics only this c
                              # stays moved without physics where it is shown ...
 WAKE_WAIT_S = 2.0            # ... for at most this long, then slid to the nearest clear spot within WAKE_NUDGE_M
 WAKE_NUDGE_M = 0.35          # (none there: it waits on, still without physics) ...
+WAKE_MIN_M = 0.5             # after WAKE_WAIT_S it needs only this (bodies this far apart do not interpenetrate): in a
+                             # dense crowd 0.7 m never came, and walkers with physics walked into the one waiting
+                             # without it (crowd78 twin_shibuya 2026-12-15: 10966 into 11243, 0.38 m apart, 5.6 s)
 WAKE_SLIDE_MPS = 0.8         # ... at this pace: put there in one tick, 30 walkers queued at the corners jumped 0.35 m
                              # in view as the clip began (crowd78 twin_shibuya_scramble, 2026-12-15)
 PIN_S, PIN_M = 4.0, 0.05     # a walker told to walk (PIN_MPS or faster) that moves less than PIN_M in PIN_S is wedged
@@ -2523,13 +2526,13 @@ class CrossingCrowd:
 
     def _wake_spot(self, i, p, t):
         """Where walker i, leaving the LOD at p, may get physics now: p when no other walker is within WAKE_CLEAR_M
-        and no vehicle's box is near; after WAKE_WAIT_S of waiting the nearest such spot within WAKE_NUDGE_M; else
-        None (it waits on without physics)."""
+        and no vehicle's box is near; after WAKE_WAIT_S of waiting, with WAKE_MIN_M, p or the nearest such spot within
+        WAKE_NUDGE_M; else None (it waits on without physics)."""
         others = [q for j, q in (self._pos_now or {}).items() if j != i and q is not None]
         poses = getattr(self, "poses", None)
 
-        def clear(x, y):
-            if any((x - q[0]) ** 2 + (y - q[1]) ** 2 < WAKE_CLEAR_M * WAKE_CLEAR_M for q in others):
+        def clear(x, y, r=WAKE_CLEAR_M):
+            if any((x - q[0]) ** 2 + (y - q[1]) ** 2 < r * r for q in others):
                 return False
             if poses:
                 from .crowdpeds import blocked
@@ -2538,21 +2541,23 @@ class CrossingCrowd:
             return True
         aim = self.__dict__.setdefault("_wake_aim", {}).get(i)       # the spot it slides to (_far), while still clear
         if i in self.__dict__.setdefault("_unpinning", set()):        # wedged (_unpin): its spot back first
-            if aim is not None and clear(*aim):
+            if aim is not None and clear(*aim, WAKE_MIN_M):
                 return aim
             self._unpinning.discard(i)
         if clear(*p):
             return p
-        if aim is not None and clear(*aim):
+        if aim is not None and clear(*aim, WAKE_MIN_M):
             return aim
         waiting = self.__dict__.setdefault("_wake", {})
         since = waiting.setdefault(i, t)
         if t - since < WAKE_WAIT_S:
             return None
+        if clear(*p, WAKE_MIN_M):
+            return p
         for r in (WAKE_NUDGE_M / 2, WAKE_NUDGE_M):
             for k in range(8):
                 x, y = p[0] + r * math.cos(k * math.pi / 4), p[1] + r * math.sin(k * math.pi / 4)
-                if clear(x, y):
+                if clear(x, y, WAKE_MIN_M):
                     return (x, y)
         return None
 

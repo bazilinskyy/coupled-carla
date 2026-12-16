@@ -1365,6 +1365,19 @@ def test_a_walker_moved_without_physics_turns_at_a_human_rate():
     assert S.turn_towards(None, 0.0, 0.05, 0.08) == pytest.approx(90.0)
 
 
+def test_a_walker_waiting_in_a_dense_crowd_gets_physics_back_once_its_body_is_clear():
+    # crowd78 twin_shibuya 2026-12-15: in a dense crowd 0.7 m never came; 11243 waited without physics and 10966
+    # walked into it (0.38 m apart, 5.6 s). After WAKE_WAIT_S, WAKE_MIN_M is enough
+    from coupledcarla import scramble as S
+    cc = S.CrossingCrowd.__new__(S.CrossingCrowd)
+    ring = [(0.55 * math.cos(k * math.pi / 3), 0.55 * math.sin(k * math.pi / 3)) for k in range(6)]
+    cc._pos_now = {0: (0.0, 0.0), **{k + 1: q for k, q in enumerate(ring)}}
+    assert cc._wake_spot(0, (0.0, 0.0), 0.0) is None                             # 0.55 m all round: waits
+    assert cc._wake_spot(0, (0.0, 0.0), S.WAKE_WAIT_S + 0.1) == (0.0, 0.0)      # its body is clear: here
+    cc._pos_now[7] = (0.3, 0.0)                                                  # one 0.3 m away: not yet
+    assert cc._wake_spot(0, (0.0, 0.0), S.WAKE_WAIT_S + 0.2) != (0.0, 0.0)
+
+
 def test_a_walker_wedged_in_the_map_slides_back_and_walks_on():
     # crowd78 twin_shibuya 2026-12-15: crosser 10964 pushed at 3-9 km/h against something at the west crosswalk's
     # end for 38 s in view, within 1 cm, while the crowd walked past it (crossers never give way)
@@ -1467,7 +1480,7 @@ def test_two_walkers_waiting_in_view_for_each_other_step_apart():
         t += 0.08
         if not cc._lod:
             break
-    assert not cc._lod and where[1][0] - where[0][0] >= S.WAKE_CLEAR_M - 1e-9
+    assert not cc._lod and where[1][0] - where[0][0] >= S.WAKE_MIN_M - 1e-9
     assert t < 2.0                                                         # apart within a second or so
 
 
@@ -1514,7 +1527,7 @@ def test_a_walker_leaving_the_lod_gets_physics_only_clear_of_others_and_from_res
         assert n < 20
     assert n >= 2
     tf = [q for q in queued if q[0] == "tf"][-1]
-    assert abs(tf[2] - 10.4) >= S.WAKE_CLEAR_M - 1e-9 and abs(tf[2] - 10.0) <= S.WAKE_NUDGE_M + 1e-9
+    assert abs(tf[2] - 10.4) >= S.WAKE_MIN_M - 1e-9 and abs(tf[2] - 10.0) <= S.WAKE_NUDGE_M + 1e-9
     assert math.hypot(tf[2] - at[0], tf[3] - at[1]) <= S.WAKE_SLIDE_MPS * 0.08 + 1e-9
     assert queued[-1] == ("physics", 5, True) and 0 not in cc._lod
     assert sent[-1] == ("ctl", {"speed": 0.0})                            # from rest
