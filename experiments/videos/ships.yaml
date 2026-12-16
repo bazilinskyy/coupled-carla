@@ -11,6 +11,11 @@ defaults:
                exposure_compensation: -0.7, exposure_max_bright: 15}
   # soft daylight (the sun stands where it did at the clip's time); a clip's own weather replaces it
   weather: {cloudiness: 20, precipitation: 0, precipitation_deposits: 0, wetness: 0, wind_intensity: 10, fog_density: 0}
+  # on the baked port twin HoekVanHollandPort (2026-12-14: the same square as maps/hoek_van_holland, with 3DBAG
+  # buildings, the level's own water and the far ring; the port tile's rocks, buoys and lights from
+  # experiments/places/hoek_van_holland_port_twin.yaml); needs the level in the server (C:\cc58\carla, pkg51 on)
+  set:
+    map: {name: hoek_van_holland_port_twin, opendrive: twins/HoekVanHollandPort.xodr, carla_level: HoekVanHollandPort}
 
 clips:
   - name: hoek_van_holland_ships
@@ -178,3 +183,27 @@ clips:
          look: {lat: 51.97280, lon: 4.11400, height_m: 0}}
       - {name: drone, kind: tripod, at: {lat: 51.97000, lon: 4.11600, height_m: 40},
          look: {lat: 51.97250, lon: 4.11600, height_m: 0}}
+
+  - name: maassluis_traffic
+    title: A tanker passes Maassluis, from the port's AIS
+    place: the Nieuwe Waterweg at Maassluis, Netherlands
+    role: someone on the quay (tripod cameras); the driver on autopilot in town
+    when: midday
+    agents: a product tanker inbound, drawn from the traffic model of the port's corridor recording at the Maassluis
+      gate (tools/ais_traffic.py, seed 34) and sailed by the ship model, on the baked port twin MaassluisPort
+    notice: needs ais/maassluis_traffic.yaml from tools/ais_traffic.py (see experiments/maassluis_ships.yaml) and the
+      level MaassluisPort; AIS via Open Waters (aisstream.io, AISHub, volunteer receivers)
+    experiment: experiments/maassluis_ships.yaml
+    time: "2026-12-04 12:00"
+    start_s: 60                 # the tanker crosses the Maassluis gate (4.25 E) at 72 s
+    duration_s: 24
+    edit: cut                  # 8 s from each camera: quay, bank, air
+    set:
+      map: {name: maassluis_port_twin, opendrive: twins/MaassluisPort.xodr, carla_level: MaassluisPort}
+    cameras:
+      - {name: quay, kind: tripod, at: {lat: 51.91500, lon: 4.25100, height_m: 12}, fov: 55,
+         look: {lat: 51.91080, lon: 4.24950, height_m: 3}}
+      - {name: bank, kind: tripod, at: {lat: 51.91250, lon: 4.25600, height_m: 4}, fov: 50,
+         look: {lat: 51.91120, lon: 4.24900, height_m: 4}}
+      - {name: air, kind: tripod, at: {lat: 51.91750, lon: 4.24400, height_m: 70}, fov: 50,
+         look: {lat: 51.91050, lon: 4.25050, height_m: 0}}
