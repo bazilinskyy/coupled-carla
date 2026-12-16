@@ -1892,6 +1892,7 @@ class CrowdSim:
         """Walker k walks these legs (see route_of) from now on instead of the rest of its route."""
         st = self.state[k]
         st["route"] = self.route_of({"legs": legs})
+        st["gave_up"] = set()
         st["leg"], st["pt"], st["crossing"], st["wait_from"], st["stop_until"] = 0, 0, False, None, None
 
     def remove(self, k, reason="", occluder=None, force=False):
@@ -2200,7 +2201,12 @@ class CrowdSim:
             if kind not in ("walk", "stop"):
                 continue
             n = st["pt"] if li == st["leg"] else len(pts)
-            for px, py in reversed(pts[:n]):
+            for j in range(n - 1, -1, -1):
+                if (li, j) in st.get("gave_up", ()):
+                    # one it gave up, never reached: back to it it walked into the same wall (twin_salamanca
+                    # 2026-12-16, 8089: in a pocket of the facade 11 s more after turning back)
+                    continue
+                px, py = pts[j]
                 walked += math.hypot(px - x, py - y)
                 if walked > self.TURN_BACK_M:
                     break
@@ -2212,6 +2218,7 @@ class CrowdSim:
             hx, hy = st["heading"]
             back = [(st["pos"][0] - 3.0 * hx, st["pos"][1] - 3.0 * hy)]
         st["route"] = [("walk", back, 0.0, False), ("vanish", [], None, "turned")]
+        st["gave_up"] = set()
         st["leg"], st["pt"], st["crossing"], st["best"] = 0, 0, False, None
         st["turned"], st["hopeless"], st["detour"], st["detour_i"], st["detour_n"] = True, False, None, 0, 0
         st["feel_ref"], st["detour_ok"] = None, None
@@ -2253,6 +2260,7 @@ class CrowdSim:
         if (d < self.STALL_NEAR_M and t - best[1] > self.STALL_S) or t - best[1] > 2 * self.STALL_S:
             self.events.append(("crowd_skip", f"{self.actors[self.state.index(st)].id} gave up a route point "
                                               f"{d:.1f} m away after {t - best[1]:.0f} s"))
+            st.setdefault("gave_up", set()).add((st["leg"], st["pt"]))      # never walked back to (_turn_back)
             return True
         if st["pt"] + 1 < len(pts):
             nx, ny = pts[st["pt"] + 1]

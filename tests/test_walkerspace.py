@@ -387,6 +387,13 @@ def test_a_walker_with_no_way_on_turns_back_once():
     assert st["route"][0][1] == [(0.0, 0.0), (-5.0, 0.0)] and st["route"][1][0] == "vanish"   # not back across
     assert not st["hopeless"] and sim.events[0][0] == "crowd_turns"
     assert not cp.CrowdSim._turn_back(sim, 0, actor, st)     # once only: then it stands and goes once unseen
+    # the route points it gave up (never reached: a facade's pocket) are not walked back to (twin_salamanca
+    # 2026-12-16, 8089 stood 11 s more after turning back)
+    st.update(turned=False, leg=1, pt=3, gave_up={(1, 2)},
+              route=[("walk", [(-5.0, 0.0), (0.0, 0.0), (5.0, 3.0), (15.0, 0.0)], 0.0, False)])
+    st["route"].insert(0, ("cross", [(-10.0, -8.0), (-10.0, 0.0)], 8.0, True))
+    assert cp.CrowdSim._turn_back(sim, 0, actor, st)
+    assert st["route"][0][1] == [(0.0, 0.0), (-5.0, 0.0)]
 
 
 def test_a_walk_over_a_lane_waits_for_a_gap_then_crosses():
