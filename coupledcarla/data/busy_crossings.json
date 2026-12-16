@@ -5,6 +5,8 @@
    "per_cycle": 1500, "per_cycle_peak": 3000, "per_day_weekday": 260000, "per_day_holiday": 390000,
    "cycle_s": 120, "walk_s": [40, 50],
    "source": "Wikipedia, Shibuya Crossing (1,000-2,000 people per green, up to 3,000 per green light every 2 minutes; 2014 survey: 260,000 a weekday, 390,000 on non-working days); LIVE JAPAN, Shibuya Scramble Crossing (the green averages about 40-50 s)",
-   "urls": ["https://en.wikipedia.org/wiki/Shibuya_Crossing", "https://livejapan.com/en/in-shibuya/article-a0002128"]}
+   "urls": ["https://en.wikipedia.org/wiki/Shibuya_Crossing", "https://livejapan.com/en/in-shibuya/article-a0002128"],
+   "band_m": {"side": 7.0, "diagonal": 10.0},
+   "band_source": "GSI aerial photo (maps.gsi.go.jp, seamless photo), read 2026-12-12 for the twin's zebras: four side crossings and one painted diagonal (also OSM way 754454449); the diagonal band about 10 m wide, the north side about 9.8 m, the west, east and south sides 6-7 m (side: about their mean). The crowd spreads over a painted leg's band (scramble.py); an unpainted diagonal keeps LEG_WIDTH"}
  ]
 }

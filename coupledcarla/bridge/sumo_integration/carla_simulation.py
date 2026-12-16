@@ -19,6 +19,9 @@ import carla  # pylint: disable=import-error
 
 from .constants import INVALID_ACTOR_ID, SPAWN_OFFSET_Z
 
+ROAD_RECHECK_M = 0.3   # coupled-carla: road_z asks CARLA again when SUMO's height moved this much since its check
+
+
 def _lifted(transform, dz=0.15):
     """coupled-carla: a transform a little above the road, so a vehicle with physics on lands on its wheels."""
     return carla.Transform(transform.location + carla.Location(z=dz), transform.rotation)
@@ -59,7 +62,7 @@ class CarlaSimulation(object):
         self._shown = {}                 # coupled-carla: vehicle -> last frame it was placed on its pose (physics off)
         self.check_level = False   # coupled-carla: SUMO's heights match CARLA's roads: keep cars on their level (levels.py)
         self.level_teleports = 0   # coupled-carla: put back for being off their level or tipped (levels.py)
-        self._road_z = {}          # coupled-carla: vehicle -> (frame, CARLA road height under its SUMO pose)
+        self._road_z = {}          # coupled-carla: vehicle -> (frame, CARLA road height above its SUMO pose)
         self._placed = {}          # coupled-carla: vehicle -> (x, y, z) it was last placed at (place_vehicle)
 
         # Set traffic lights.
@@ -209,14 +212,18 @@ class CarlaSimulation(object):
     def road_z(self, vehicle_id, transform, frame):
         """coupled-carla: the height of CARLA's driving lane under a SUMO pose, on SUMO's level (asked at SUMO's
         height: levels are >= 5 m apart, netconvert's heights are off by up to ~3 m at junctions), refreshed every
-        levels.CHECK_TICKS ticks per vehicle; None without the height check or off every lane."""
+        levels.CHECK_TICKS ticks per vehicle; None without the height check or off every lane. Between checks the
+        road's height above SUMO's is kept, not the height itself: a car on a steep ramp moves 0.8 m in 5 ticks, and
+        a kept height made its target a saw tooth that a placed car followed in 0.3 m steps every 0.1 s
+        (tokyo_shibuya 2026-12-13, a taxi down an 18 deg ramp). SUMO's height moving more than ROAD_RECHECK_M since
+        the check (netconvert's heights step at junctions) asks again at once."""
         from coupledcarla import levels  # pylint: disable=import-outside-toplevel
         if not getattr(self, 'check_level', False):
             return None
-        got = self._road_z.get(vehicle_id)
-        if got is not None and frame - got[0] < levels.CHECK_TICKS:
-            return got[1]
         loc = transform.location
+        got = self._road_z.get(vehicle_id)
+        if got is not None and frame - got[0] < levels.CHECK_TICKS and abs(loc.z - got[2]) <= ROAD_RECHECK_M:
+            return None if got[1] is None else loc.z + got[1]
         try:
             if getattr(self, '_cmap', None) is None:       # once: get_map() fetches the whole OpenDRIVE
                 self._cmap = self.world.get_map()
@@ -226,7 +233,7 @@ class CarlaSimulation(object):
         z = levels.road_height(wp, loc)
         if z is not None:
             z += self.lane_lift(loc)
-        self._road_z[vehicle_id] = (frame, z)
+        self._road_z[vehicle_id] = (frame, None if z is None else z - loc.z, loc.z)
         return z
 
     def lane_lift(self, loc):
@@ -317,10 +324,10 @@ class CarlaSimulation(object):
                                tilt=(now.rotation.pitch, now.rotation.roll))
             if f["why"] in ("level", "tipped"):
                 self.level_teleports += 1
-            if f["teleport"] and f["why"] in ("position", "heading"):
+            if f["teleport"] and f["why"] in ("position", "heading", "climbing"):
                 # held back by something (a kerb, a pole, another body) or off its heading: placed with physics off
                 # for a while and slid back onto its SUMO pose over a few ticks, not put back in one jump (buses and
-                # bikes jumped 1.2 m in view: Eindhoven rush hour, Tokyo)
+                # bikes jumped 1.2 m in view: Eindhoven rush hour, Tokyo); or up a kerb or a bank beside its lane
                 self._teleports[vehicle_id] = self._teleports.get(vehicle_id, []) + [frame]
                 self._unstable[vehicle_id] = frame + animate.UNSTABLE_PAUSE_TICKS
                 return self.place_vehicle(vehicle_id, transform, lights)
@@ -361,6 +368,7 @@ class CarlaSimulation(object):
             if snap is not None:
                 t = snap.get_transform()
                 self._glide[vehicle_id] = (t.location.x, t.location.y, t.location.z, t.rotation.yaw)
+                self.__dict__.setdefault('_glide_tilt', {})[vehicle_id] = (t.rotation.pitch, t.rotation.roll)
         elif vehicle_id not in self._glide:
             loc = transform.location
             z = animate.placed_z(self.__dict__.setdefault('_placed', {}).get(vehicle_id), (loc.x, loc.y, loc.z))
@@ -370,12 +378,20 @@ class CarlaSimulation(object):
         if g is not None:
             loc, rot = transform.location, transform.rotation
             pose, done = animate.glide(g, (loc.x, loc.y, loc.z, rot.yaw))
-            if done:
+            # pitch and roll too turn from the shown ones at most GLIDE_DEG a tick: from a car's physics pose onto
+            # SUMO's they snapped 5 -> 16 deg in one tick on a steep junction (kigali_hills 2026-12-13)
+            tilts = self.__dict__.setdefault('_glide_tilt', {})
+            tilt = tilts.get(vehicle_id, (rot.pitch, rot.roll))
+            tilt = tuple(a + max(-animate.GLIDE_DEG, min(animate.GLIDE_DEG, animate.wrap_deg(b - a)))
+                         for a, b in zip(tilt, (rot.pitch, rot.roll)))
+            if done and all(abs(animate.wrap_deg(b - a)) < 1e-6 for a, b in zip(tilt, (rot.pitch, rot.roll))):
                 self._glide.pop(vehicle_id, None)
+                tilts.pop(vehicle_id, None)
             else:
                 self._glide[vehicle_id] = pose
+                tilts[vehicle_id] = tilt
                 transform = carla.Transform(carla.Location(pose[0], pose[1], pose[2]),
-                                            carla.Rotation(rot.pitch, pose[3], rot.roll))
+                                            carla.Rotation(tilt[0], pose[3], tilt[1]))
         self.__dict__.setdefault('_placed', {})[vehicle_id] = (transform.location.x, transform.location.y,
                                                              transform.location.z)
         return self.synchronize_vehicle(vehicle_id, transform, lights)

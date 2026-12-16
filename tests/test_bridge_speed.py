@@ -538,7 +538,10 @@ def test_a_placed_vehicle_changes_height_gradually():
     from coupledcarla.bridge import animate
     assert animate.placed_z(None, (0.0, 0.0, 5.0)) == 5.0
     assert animate.placed_z((0.0, 0.0, 4.50), (0.0, 0.0, 4.56)) == pytest.approx(4.51)          # standing: 1 cm a tick
-    assert animate.placed_z((0.0, 0.0, 5.38), (0.1, 0.0, 5.85)) == 5.85                         # another level: at once
+    # a SUMO height step of 0.47 m: caught up over CATCH_TICKS, not in one tick (tokyo_shibuya 2026-12-13: 0.34 m)
+    assert animate.placed_z((0.0, 0.0, 5.38), (0.1, 0.0, 5.85)) == pytest.approx(5.38 + max(0.01 + 0.15 * 0.1, 0.47 / animate.CATCH_TICKS))
+    assert animate.placed_z((0.0, 0.0, 5.38), (0.0, 0.0, 6.38)) == pytest.approx(5.38 + 1.0 / animate.CATCH_TICKS)
+    assert animate.placed_z((0.0, 0.0, 5.38), (0.1, 0.0, 10.9)) == 10.9                         # another level: at once
     assert animate.placed_z((0.0, 0.0, 5.0), (0.3, 0.0, 5.2)) == pytest.approx(5.0 + 0.01 + 0.15 * 0.3)
     assert animate.placed_z((0.0, 0.0, 5.0), (0.3, 0.0, 5.03)) == pytest.approx(5.03)            # a slope: kept
 
@@ -610,3 +613,67 @@ def test_view_vehicles_are_capped(mods):
     assert not sync._view_full()
     sync.view_max = 0
     assert not sync._view_full()
+
+
+def test_a_glide_up_a_steep_street_keeps_up_without_steps():
+    # kigali_hills 2026-12-13: a car gliding back onto its pose up a 14 % street fell behind its rising target at 1 cm
+    # a tick and caught up 0.2 m at a time, every 0.5 s, in view
+    from coupledcarla.bridge import animate
+    shown = (0.0, 0.0, 0.0, 0.0)
+    worst = 0.0
+    for i in range(1, 150):
+        target = (0.5 + 0.125 * i, 0.0, 0.14 * (0.5 + 0.125 * i) - 0.1, 0.0)    # 6 m/s up 14 %, 0.5 m and 0.1 m off
+        pose, done = animate.glide(shown, target)
+        worst = max(worst, abs(pose[2] - shown[2]))
+        shown = pose
+        if done:
+            break
+    assert done and worst < 0.06
+
+
+def test_road_height_between_checks_follows_sumos_slope(mods, monkeypatch):
+    # tokyo_shibuya 2026-12-13: the road height under a car was kept for CHECK_TICKS; down an 18 deg ramp the car
+    # moved 0.8 m meanwhile, and its target became a saw tooth it followed in 0.3 m steps every 0.1 s
+    from coupledcarla import levels
+    cs = mods.cs
+    monkeypatch.setattr(mods.carla, "LaneType", types.SimpleNamespace(Driving=1, Any=0), raising=False)
+    sim = object.__new__(cs.CarlaSimulation)
+    sim.check_level, sim._road_z, sim._lane_heights = True, {}, {}
+    asked = []
+
+    class Map:
+        def get_waypoint(self, loc, project_to_road=True, lane_type=None):
+            asked.append(loc.z)
+            return types.SimpleNamespace(transform=types.SimpleNamespace(
+                location=types.SimpleNamespace(x=loc.x, y=loc.y, z=loc.z + 0.05)))     # 5 cm above SUMO's
+    sim._cmap = Map()
+
+    def tf(x, z):
+        return types.SimpleNamespace(location=types.SimpleNamespace(x=x, y=0.0, z=z))
+    assert sim.road_z(1, tf(0.0, 10.0), 0) == pytest.approx(10.05)
+    for k in range(1, levels.CHECK_TICKS):
+        assert sim.road_z(1, tf(0.16 * k, 10.0 - 0.05 * k), k) == pytest.approx(10.05 - 0.05 * k)
+    assert len(asked) == 1
+    # SUMO's height steps 1 m at a junction (netconvert's): CARLA is asked again, not the step carried along
+    assert sim.road_z(1, tf(0.8, 11.0), 1) == pytest.approx(11.05)
+    assert len(asked) == 2
+
+
+def test_a_vehicle_leaving_physics_turns_its_pitch_and_roll_gradually(mods, monkeypatch):
+    # kigali_hills 2026-12-13: a car put from physics onto its SUMO pose on a steep junction snapped from 5 to 16 deg
+    # pitch and -1 to -11 deg roll in one tick, in view
+    cs, c = mods.cs, mods.carla
+    from coupledcarla.bridge import animate
+    monkeypatch.setattr(c.command, "SetSimulatePhysics", lambda i, on: ("physics", i, on), raising=False)
+    sent = []
+    shown = c.Transform(c.Location(0.0, 0.0, 1.0), c.Rotation(pitch=5.0, yaw=0.0, roll=-1.0))
+    sim = object.__new__(cs.CarlaSimulation)
+    sim._pending, sim._physics, sim._glide, sim._lights = [], {1}, {}, {}
+    sim.snapshot = types.SimpleNamespace(find=lambda i: types.SimpleNamespace(get_transform=lambda: shown))
+    sim.road_z = lambda *a: None
+    sim.synchronize_vehicle = lambda i, tf, lights=None: sent.append((tf.rotation.pitch, tf.rotation.roll)) or True
+    target = c.Transform(c.Location(0.1, 0.0, 1.0), c.Rotation(pitch=16.0, yaw=0.0, roll=-11.0))
+    for _ in range(6):
+        sim.place_vehicle(1, target)
+    assert sent[0] == (pytest.approx(5.0 + animate.GLIDE_DEG), pytest.approx(-1.0 - animate.GLIDE_DEG))
+    assert sent[-1] == (pytest.approx(16.0), pytest.approx(-11.0)) and 1 not in sim._glide

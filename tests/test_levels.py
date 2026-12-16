@@ -100,7 +100,10 @@ def test_follow_puts_a_car_back_onto_its_level_or_upright():
     assert not f["teleport"] and f["why"] is None
     f = animate.follow(**base, dz=-5.6)                  # knocked 5.6 m up over the street (Shibuya, CARLA 1.0)
     assert f["teleport"] and f["why"] == "level"
-    assert not animate.follow(**base, dz=-1.0)["teleport"]
+    assert not animate.follow(**base, dz=-0.3)["teleport"]           # a kerb or a cached height on a slope
+    assert animate.follow(**base, dz=-1.0)["why"] == "climbing"       # up a bank (kigali_hills 2026-12-13)
+    assert animate.follow(**base, tilt=(3.0, -20.0))["why"] == "climbing"
+    assert not animate.follow(**base, tilt=(12.0, 4.0))["teleport"]   # a steep street, no roll
     f = animate.follow(**base, tilt=(23.0, 55.0))
     assert f["teleport"] and f["why"] == "tipped"
     assert animate.follow(**dict(base, current=(0.0, 0.0, 0.0)))["why"] == "position"

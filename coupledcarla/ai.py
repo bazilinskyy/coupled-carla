@@ -198,6 +198,7 @@ class ScriptedCar:
         import agents.navigation.basic_agent as basic_agent
         self.cfg, self.id = cfg, cfg["id"]
         self.world, cmap = world, world.get_map()
+        self._cmap = cmap
         pts = [carla.Location(*geo.to_carla(lat, lon)) for lat, lon in cfg["route"]]
         start = cmap.get_waypoint(pts[0], project_to_road=True, lane_type=carla.LaneType.Driving)
         bp = compat.find(world, cfg.get("vehicle", "vehicle.tesla.model3"), "passenger")
@@ -240,6 +241,10 @@ class ScriptedCar:
             self.triggers.append([idx, dict(trg), False])
         self.progress = 0
         self.events = []                                 # (name, detail) for the log, drained by the runner
+        # pedestrians waiting at the kerb to cross (gated bots, crossgate.py): the runner sets them each tick; with
+        # yield_to_waiting (default on with yield_to_pedestrians) the car yields to one beside its route ahead, as
+        # at a zebra, before it steps off (it steps off once the car shows it yields)
+        self.waiting = []
 
     def _index_at_m(self, metres):
         acc = 0.0
@@ -283,7 +288,10 @@ class ScriptedCar:
         # speed profile: ramp the target speed at the configured acceleration
         step_kmh = self.accel * 3.6 * dt
         self.target += max(-step_kmh * 2, min(step_kmh, self.desired - self.target))
-        self.agent.set_target_speed(max(0.0, self.target))
+        # never faster than the bends ahead allow (the steering is held to STEER_LAT_ACC): at the trigger's 18 km/h
+        # the AV could not make the right turn into Nachtegaallaan and ran 9 m wide over the pavement (2026-12-13)
+        bends = curve_speed(self.plan, self.progress)
+        self.agent.set_target_speed(max(0.0, min(self.target, 3.6 * bends)))
         ctl = self.agent.run_step()
         ctl.steer = self._human_steer(ctl.steer, speed, dt)
         stop, reason = False, None
@@ -303,8 +311,20 @@ class ScriptedCar:
             seen, seen_fwd = None, None
             for w in walkers:
                 fwd, side = _rel(tf, w.get_location())
-                if 0.5 < fwd < reach and abs(side) < width and (seen_fwd is None or fwd < seen_fwd):
+                if 0.5 < fwd < reach and abs(side) < width and (seen_fwd is None or fwd < seen_fwd) \
+                        and not self._standing_off_road(w):
                     seen, seen_fwd = w, fwd
+            if seen is None and self.waiting and self.cfg.get("yield_to_waiting", True):
+                # once yielding to a waiting pedestrian, keep to it while it waits beside the route ahead: the reach
+                # shrinks with speed, and the car lost the pedestrian as it slowed and drove on (stop-go every
+                # second, eindhoven_pedestrian_ehmi 2026-12-12)
+                wait = self._waiting_ahead(speed, hold=(self.braking_for or "").startswith("pedestrian waiting"))
+                if wait is not None:
+                    seen, seen_fwd = wait
+                    self.clear_since = None
+                    stop, reason = True, f"pedestrian waiting {seen.id}"
+                    stop_gap = seen_fwd - ext_x - WAIT_STOP_M     # the front a little short of the crossing line
+                    seen = None
             if seen is not None:
                 self.clear_since = None
                 stop, reason = True, f"pedestrian {seen.id}"
@@ -318,13 +338,22 @@ class ScriptedCar:
             if self.light[1] < 4.0 + speed * 1.0 + speed ** 2 / (2 * 3.5):
                 stop, reason = True, f"light {self.light[0]} {self.light[2]}"
         if stop:
-            if stop_gap is not None and speed > 0.3:
+            if stop_gap is not None and (reason or "").startswith("pedestrian waiting"):
+                # a steady, visible slow-down to rest at the line (a pedestrian reads yielding from it too)
+                th, br = approach_control(speed, stop_gap, ceiling=bends)
+                ctl = carla.VehicleControl(throttle=th, brake=br, steer=ctl.steer)   # it may be in its turn
+            elif stop_gap is not None and speed > 0.3:
                 # brake just enough to stop at the gap (comfortable), harder when it gets short
+                # at or past the gap: brake now; the clamp to 0.5 m made the need look small at walking pace and the
+                # AV coasted at 3 km/h for 8 s onto the zebra its pedestrian waited at (crossing_four_views 2026-12-13)
                 need = speed ** 2 / (2 * max(0.5, stop_gap))
-                brake = 0.0 if need < 0.8 else min(1.0, 0.08 + need / 7.0)
-                ctl = carla.VehicleControl(throttle=0.0, brake=brake)
+                brake = (min(1.0, 0.3 + speed / 6.0) if stop_gap < 0.5 else
+                         0.0 if need < 0.8 else min(1.0, 0.08 + need / 7.0))
+                ctl = carla.VehicleControl(throttle=0.0, brake=brake, steer=ctl.steer)
             else:
-                ctl = carla.VehicleControl(throttle=0.0, brake=min(1.0, 0.25 + speed / 12.0) if speed > 0.3 else 1.0)
+                # keep steering: a car braking in a turn went straight on past it (no steer in the control, 2026-12-12)
+                ctl = carla.VehicleControl(throttle=0.0, brake=min(1.0, 0.25 + speed / 12.0) if speed > 0.3 else 1.0,
+                                           steer=ctl.steer if speed > 0.3 else 0.0)
             self.target = min(self.target, speed * 3.6)
         if reason != self.braking_for:
             if reason:
@@ -333,11 +362,60 @@ class ScriptedCar:
                 self.events.append(("agent_goes", f"{self.id}"))
             self.braking_for = reason
         if self.ehmi_mode == "auto":
-            self.set_ehmi("yielding" if (reason or "").startswith("pedestrian") else "driving", "auto")
+            yielding = (reason or "").startswith("pedestrian")
+            state = "yielding" if yielding else "driving"
+            if yielding and speed < 0.3 and self.cfg.get("ehmi_when_stopped"):
+                state = self.cfg["ehmi_when_stopped"]     # e.g. go: standing for the pedestrian (crossgate.py)
+            self.set_ehmi(state, "auto")
         if self.agent.done() and self.cfg.get("at_end", "stop") == "stop":
             ctl = carla.VehicleControl(throttle=0.0, brake=1.0)
         self.apply(ctl)
         return ctl
+
+    def _standing_off_road(self, walker):
+        """A walker standing still on no driving lane (a pavement, a crossing's landing) is not in the car's path:
+        the AV yielding round a corner held for its pedestrian standing on the far landing after crossing, 3.2 m
+        beside its angled bonnet, to the end of the trial (2026-12-13). A waiting crosser is in self.waiting."""
+        cmap = getattr(self, "_cmap", None)
+        if cmap is None:
+            return False
+        try:
+            v = walker.get_velocity()
+            if math.hypot(v.x, v.y) > 0.3:
+                return False
+            return cmap.get_waypoint(walker.get_location(), project_to_road=False,
+                                     lane_type=carla.LaneType.Driving) is None
+        except RuntimeError:
+            return False
+
+    def _waiting_ahead(self, speed, hold=False):
+        """(walker, metres along the route to it) for the nearest waiting pedestrian beside the route ahead, or None.
+        Measured along the planned route, not straight ahead, so that a pedestrian at a zebra just round a corner is
+        seen before the car has turned (Nachtegaallaan's zebra lies 13 m into the street from Parklaan). Reach: a
+        comfortable stop (WAIT_DECEL) from this speed plus WAIT_REACH_M; beside: within WAIT_SIDE_M of the route."""
+        reach = WAIT_REACH_M + speed * 1.0 + speed ** 2 / (2 * WAIT_DECEL) + (WAIT_HOLD_M if hold else 0.0)
+        loc = self.vehicle.get_location()
+        best = None
+        for w in self.waiting:
+            try:
+                wl = w.get_location()
+            except RuntimeError:
+                continue
+            along, prev, near = 0.0, loc, None
+            for i in range(self.progress, len(self.plan)):
+                p = self.plan[i][0].transform.location
+                along += math.hypot(p.x - prev.x, p.y - prev.y)
+                prev = p
+                if along > reach + WAIT_SIDE_M:
+                    break
+                side = math.hypot(wl.x - p.x, wl.y - p.y)
+                if side < WAIT_SIDE_M and (near is None or side < near[0]):
+                    near = (side, along)          # the route's point abreast of the pedestrian
+                elif near is not None and side > near[0] + 1.0:
+                    break
+            if near is not None and 1.0 < near[1] <= reach and (best is None or near[1] < best[1]):
+                best = (w, near[1])
+        return best
 
     def _human_steer(self, steer, speed, dt):
         """The planner's steering within what a driver does: a front-wheel angle for at most STEER_LAT_ACC lateral
@@ -363,12 +441,35 @@ class ScriptedCar:
 class PathWalker:
     """Follows a list of carla.Locations with WalkerControl; used by ScriptedWalker and pedestrian bots."""
 
-    def __init__(self, walker, points, speed=1.4, start_s=0.0, loop=False):
+    def __init__(self, walker, points, speed=1.4, start_s=0.0, loop=False, gate=None, watch=None):
         self.walker, self.points, self.speed = walker, points, speed
         self.apply = walker.apply_control   # the runner sends it with the tick's batch instead (run.py)
         self.start_s, self.loop, self.i, self.done = start_s, loop, 0, False
+        # gate (crossgate.CrossingGate): the walker waits at the kerb until the vehicle it watches yields (its eHMI
+        # and motion) plus a reaction time, instead of starting at start_s; watch() -> (eHMI state, speed m/s)
+        self.gate, self.watch = gate, watch
+
+    @property
+    def waiting(self):
+        """Standing at the kerb, wanting to cross (a gated bot before its start): cars that yield to waiting
+        pedestrians (ScriptedCar yield_to_waiting) stop for it."""
+        return self.gate is not None and self.gate.waiting and not self.done
+
+    @property
+    def at_crossing(self):
+        """Waiting at the kerb or crossing after its gate opened, until it reaches the end of its path: a car that
+        yielded to it keeps yielding while it crosses (a pedestrian on a zebra round the corner is not straight
+        ahead of a car still on the road before it; the AV drove on 0.8 s after the pedestrian stepped off)."""
+        return self.gate is not None and not self.done and (self.gate.waiting or self.gate.open)
 
     def step(self, t):
+        if self.gate is not None and not self.gate.open:
+            state, speed = self.watch() if self.watch is not None else (None, None)
+            if not self.gate.update(t, state, speed):
+                self.apply(carla.WalkerControl(speed=0.0))
+                self._hist = None
+                return
+            self.start_s = min(self.start_s, t)
         if self.done or t < self.start_s or not self.points:
             self.apply(carla.WalkerControl(speed=0.0))
             self._hist = None
@@ -444,18 +545,100 @@ class PathWalker:
 
 STEER_LAT_ACC = 3.5  # ScriptedCar: m/s^2 of lateral acceleration its steering allows at speed ...
 STEER_RATE = 0.8     # ... and steer units per second it turns the wheel (about 55 deg/s at the front wheels)
+CURVE_LAT_ACC = 2.6   # m/s^2: a scripted car takes bends at most this hard (below STEER_LAT_ACC, so it can steer them)
+CURVE_DECEL = 2.0     # m/s^2: ... slowing for them this gently beforehand
+CURVE_AHEAD_M = 40.0  # ... looking this far along its route
+CURVE_SPAN_M = 6.0    # ... measuring each bend's heading change over this length
+
+
+def curve_speed(plan, start, lat_acc=CURVE_LAT_ACC, decel=CURVE_DECEL, ahead=CURVE_AHEAD_M, span=CURVE_SPAN_M):
+    """The highest speed (m/s) a car at plan[start] may have so that it can slow down (decel) to take every bend in the
+    next `ahead` metres at most `lat_acc` sideways: per point, the curvature from the heading change over `span` m
+    of route, v = sqrt(lat_acc / curvature), plus what slowing over the distance to it allows. inf on straight road."""
+    locs = [w.transform.location for w, _ in plan[start:]]
+    if len(locs) < 3:
+        return math.inf
+    try:
+        yaws = [w.transform.rotation.yaw for w, _ in plan[start:]]
+    except AttributeError:      # a plan of bare locations (tests' stand-ins): the heading of each step
+        yaws = [math.degrees(math.atan2(b.y - a.y, b.x - a.x)) for a, b in zip(locs, locs[1:])]
+        yaws.append(yaws[-1])
+    pts = [(p.x, p.y, yaw) for p, yaw in zip(locs, yaws)]
+    dist = [0.0]
+    for a, b in zip(pts, pts[1:]):
+        dist.append(dist[-1] + math.hypot(b[0] - a[0], b[1] - a[1]))
+    best, j = math.inf, 0
+    for i in range(len(pts)):
+        if dist[i] > ahead:
+            break
+        while j < len(pts) - 1 and dist[j] - dist[i] < span:
+            j += 1
+        ds = dist[j] - dist[i]
+        if ds < 1.0:
+            break
+        dyaw = abs((pts[j][2] - pts[i][2] + 180.0) % 360.0 - 180.0)
+        k = math.radians(dyaw) / ds
+        if k > 1e-4:
+            best = min(best, math.sqrt(lat_acc / k + 2.0 * decel * dist[i]))
+    return best
+
+
+WAIT_REACH_M = 10.0  # ScriptedCar: a waiting pedestrian is yielded to within a comfortable stop + this ...
+WAIT_DECEL = 2.0     # ... at this deceleration (m/s^2) along its route ...
+WAIT_SIDE_M = 5.5    # ... when it stands this close to the route (a kerb beside one or two lanes)
+WAIT_STOP_M = 2.5    # the car's front comes to rest this far short of the line the pedestrian will cross on
 STUCK_S = 0.6        # PathWalker: no headway for this long while walking ...
 STEP_MAX_M = 0.8     # ... and a road surface ahead at most this much above its feet: lifted onto it ...
 CLIMB_S = 0.6        # ... over this long
+WAIT_HOLD_M = 25.0   # while yielding to it, the reach grows by this (it shrinks with speed)
+APPROACH_DECEL = 1.5  # m/s^2: the speed profile a car yielding to a waiting pedestrian follows to its stop line
+APPROACH_CREEP = 2.0  # m/s: a car that came to rest short of its line creeps up to it at most this fast
+
+
+def approach_control(speed, gap, decel=APPROACH_DECEL, creep=APPROACH_CREEP, ceiling=math.inf):
+    """(throttle, brake) that bring a car at `speed` (m/s) to rest `gap` metres ahead along a steady slow-down at
+    `decel`: above the reference speed sqrt(2 decel gap) braked by what a stop in the gap needs, on it braked lightly
+    (it follows the profile down), below it rolling on (no throttle, no brake) until the profile meets it, or crept
+    towards the line (at most `creep`) when it came to rest short of it; held still at the line. Coasting whenever
+    the need was under 0.8 m/s^2 (before 2026-12-12) made the car crawl, stop metres short and slow too weakly for a
+    pedestrian to read (crossgate's deceleration cue). ceiling (m/s): never faster than this (the bends ahead,
+    curve_speed): a car yielding to a pedestrian at a zebra round a corner rolled into the turn at 15 km/h and ran
+    wide, as the slow-down to the line alone let it keep its speed (2026-12-13)."""
+    gap = max(0.0, gap)
+    if speed < 0.3 and gap < 0.5:
+        return 0.0, 1.0
+    ref = math.sqrt(2.0 * decel * gap)
+    if speed > ceiling + 0.2 and ceiling < ref:
+        return 0.0, min(0.6, 0.25 + 0.2 * (speed - ceiling))
+    ref = min(ref, ceiling)
+    if speed > ref + 0.2:
+        need = speed * speed / (2.0 * max(0.1, gap))
+        return 0.0, min(1.0, 0.1 + need / 7.0)
+    if speed >= ref - 0.4:
+        return 0.0, 0.1 + 0.15 * (speed - ref + 0.4) / 0.6
+    if speed < min(creep, ref) - 0.4:
+        return 0.3, 0.0
+    return 0.0, 0.0
 
 
 class ScriptedWalker:
     kind = "walker"
 
-    def __init__(self, world, geo, cfg):
+    def __init__(self, world, geo, cfg, log=print):
         self.cfg, self.id = cfg, cfg["id"]
         cmap = world.get_map()
-        pts = [ground(cmap, *geo.to_carla(lat, lon)) for lat, lon in cfg["path"]]
+        xy = [geo.to_carla(lat, lon) for lat, lon in cfg["path"]]
+        if len(xy) >= 2 and cfg.get("crossing", "auto") is not False:
+            # a first leg across a street goes on its placed crosswalk and landings, not the OSM node (crosswalks.py)
+            from . import crosswalks
+            try:
+                marks = cmap.get_crosswalks()
+            except (RuntimeError, AttributeError):
+                marks = []
+            spawn, _, rest = crosswalks.snap(marks, xy[0], xy[1:], cfg.get("crossing", "auto"), log=log, who=self.id)
+            if spawn is not None:
+                xy = [spawn[:2]] + list(rest)
+        pts = [ground(cmap, x, y) for x, y in xy]
         want = cfg.get("blueprint", "walker.pedestrian.*")
         bps = sorted(world.get_blueprint_library().filter(want), key=lambda b: b.id) if "*" in want else []
         if bps and want == "walker.pedestrian.*":      # the place's look (walkerlooks.py), fixed by the walker's id

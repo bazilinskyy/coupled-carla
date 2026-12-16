@@ -5,6 +5,11 @@ step of the segment's exit. On OSM-derived OpenDRIVE that walk can branch away f
 the first successor) and then never ends: it ran out of memory on the Eindhoven map. Here the walk is capped at
 a few times the straight-line length of the segment, and a segment whose walk does not reach its exit keeps
 only the steps taken so far.
+
+CARLA's planner also adds the loose ends of the map (a lane that ends without a successor) as graph edges with no
+direction vectors (net_vector None), and its turn decision takes every other edge leaving a node into np.cross: a
+route that turns at a node where such a dead end leaves crashed ("At least one array has zero dimension"; the AV's
+right turn from Parklaan into Nachtegaallaan, eindhoven_centre, 2026-12-12). Those edges get their vectors here.
 """
 import math
 import os
@@ -50,6 +55,19 @@ class SafeGlobalRoutePlanner(GlobalRoutePlanner):
                     continue
                 seg["path"].append(nxt[0])
             self._topology.append(seg)
+
+
+    def _find_loose_ends(self):
+        super()._find_loose_ends()
+        for _, _, e in self._graph.edges(data=True):
+            if e.get("net_vector") is None and e.get("entry_waypoint") is not None and e.get("exit_waypoint") is not None:
+                a, b = e["entry_waypoint"].transform, e["exit_waypoint"].transform
+                f, g = a.rotation.get_forward_vector(), b.rotation.get_forward_vector()
+                d = np.array([b.location.x - a.location.x, b.location.y - a.location.y, b.location.z - a.location.z])
+                n = float(np.linalg.norm(d))
+                e["net_vector"] = list(d / n) if n > 1e-6 else [g.x, g.y, g.z]
+                e["entry_vector"] = np.array([f.x, f.y, f.z])
+                e["exit_vector"] = np.array([g.x, g.y, g.z])
 
 
 def route(world_map, start, end, resolution=2.0, planner=None):

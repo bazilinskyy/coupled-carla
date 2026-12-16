@@ -548,3 +548,21 @@ def test_dress_keeps_the_riders_outfits_out_and_repeats_none():
         assert len(ids) == len(plan) and all(ids)
         assert "walker.pedestrian.0048" not in ids          # the omafiets' rider wears 0048's jacket
         assert view.repeats() <= 1
+
+
+def test_people_in_a_still_never_overlap_and_standing_groups_face_each_other():
+    s = sites_of(street(400.0))
+    m = SP.in_view(s["xy"], (0.0, 0.0), 0.0, 90.0)
+    for seed in range(6):
+        plan = SP.plan_walkers(s, m, 40, random.Random(seed))
+        for i, a in enumerate(plan):
+            for b in plan[i + 1:]:
+                d = math.hypot(a["x"] - b["x"], a["y"] - b["y"])
+                assert d >= (0.55 if a["unit"] == b["unit"] else SP.PERSON_GAP_M) - 1e-6
+    spots = SP.member_spots(0.0, 5.0, (0.0, 1.0), (1.0, 0.0), 0.0, 3, True, random.Random(1))
+    cx = sum(p[0] for p in spots) / 3
+    cy = sum(p[1] for p in spots) / 3
+    for x, y, yaw in spots:                  # each faces the circle's centre (within the jitter)
+        want = math.degrees(math.atan2(cy - y, cx - x))
+        assert abs((yaw - want + 180) % 360 - 180) < 25.0
+        assert y >= 5.0 - 1e-6               # none on the road side of the leader's kerb spot

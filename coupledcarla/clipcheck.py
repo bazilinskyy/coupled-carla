@@ -43,7 +43,14 @@ participant for station clips):
               (lane_probe; not checked without the carla package). The followed car blocks, others in view are
               reported. 2026-12-05: twin_shibuya's taxi cut a sharp left turn 1.2-1.5 m over the corner pavement
               and passed QA
-Metrics: the participants' max lateral acceleration and yaw rate in the window, the minimum clearance between a bus
+  lens        another road user at the camera: a walker's body (a vertical capsule of WALKER_R around its
+              axis, from its feet to above its head) or a vehicle's box within LENS_M of the film camera (or of a
+              walking viewer's eyes in a station clip), or in view in front of it closer than FILL_M (its body then
+              fills a large part of the frame). Always blocks in the window. The camera's own walker and the car
+              it rides in are left out. 2026-12-12: in eindhoven_pedestrian_ehmi a crowd walker walked through the
+              participant's eye camera at 4 s and its clothes filled the whole picture
+Metrics: the participants' max lateral acceleration and yaw rate in the window, the closest road user to the camera
+(lens: metres from the lens to the nearest body, when and who), the minimum clearance between a bus
 and another vehicle body, the camera jitter (RMS and max residual), counts per check.
 
 What the renderer did between frames (pops, flicker, exposure jumps, frozen frames) is judged from the frames
@@ -101,6 +108,12 @@ CONFLICT_SAMPLE_S = 0.04
 # velocities from the positions VEL_BASE_S apart: a walker's animation moves its root in steps (a walker shifting its
 # feet beside a standing Mini at Shibuya jumped 0.12 m in one 0.02 s tick, "21 km/h", logged speed 2.3 km/h)
 VEL_BASE_S = 0.2
+LENS_M = 0.5            # another road user's body this close to the camera's lens: it is in the lens
+FILL_M = 1.0            # ... or in view in front of it this close: its body fills much of the frame
+WALKER_R = 0.3          # a walker's body (clothed, Fruin's ellipse ~0.6 m wide) as a capsule radius
+WALKER_FEET_DZ = -1.0   # a CARLA walker's feet and the top of its head relative to its actor origin (m)
+WALKER_HEAD_DZ = 0.95
+EYE_DZ = 0.72           # a walking viewer's eyes above its actor origin (station clips; film eye cameras log theirs)
 LEVEL_DZ_M = 3.0         # road users further apart in height are on different levels
 UNDER_M = 5.0           # the ego this far below what is around it is underground
 STILL_MIN_M = 5.0       # the ego covering less than this in the window never moves
@@ -551,12 +564,15 @@ def interactions(samples, sizes, max_width, pass_gap=None, pass_rel=PASS_REL, tt
     return out
 
 
-def ego_problems(series, t0, t1, around=None, z_road=None, max_still_share=MAX_STILL_SHARE, events=()):
+def ego_problems(series, t0, t1, around=None, z_road=None, max_still_share=MAX_STILL_SHARE, events=(), spans=None):
     """[(check t, t_end, what)] for one filmed participant car: series [(t, row)] (rows with x, y, z); around(t) ->
     the heights of the other vehicles and people within 40 m at t (or []); z_road: its height when on its road in
     the trial (the highest quarter of its logged heights), for when nobody is around; events [(t, name)] of its
-    runner events."""
+    runner events; spans [(t0, t1)]: a clip with jump cuts shows only these (standing and moving are judged there)."""
     s = [(t, r) for t, r in series if t0 - 1e-6 <= t <= t1 + 1e-6]
+    if spans:
+        s = [(t, r) for t, r in s if any(a - 1e-6 <= t <= b + 1e-6 for a, b in spans)]
+        t1 = t0 + sum(b - a for a, b in spans)        # the shown seconds (for the messages)
     out = []
     if not s:
         return out
@@ -582,7 +598,8 @@ def ego_problems(series, t0, t1, around=None, z_road=None, max_still_share=MAX_S
         dt = (s[-1][0] - s[0][0]) / max(1, len(s) - 1) or 0.02
         k = max(1, int(round(0.25 / dt)))
         still = [s[i][0] for i in range(k, len(s) - k)
-                 if math.hypot(s[i + k][1]["x"] - s[i - k][1]["x"], s[i + k][1]["y"] - s[i - k][1]["y"])
+                 if s[i + k][0] - s[i - k][0] < 2 * k * dt + 0.5       # not across a cut
+                 and math.hypot(s[i + k][1]["x"] - s[i - k][1]["x"], s[i + k][1]["y"] - s[i - k][1]["y"])
                  < STILL_SPEED * 2 * k * dt and not at_light(s[i][1])]
         share = len(still) / max(1, len(s) - 2 * k)
         if still and share > max_still_share:
@@ -595,13 +612,14 @@ def ego_problems(series, t0, t1, around=None, z_road=None, max_still_share=MAX_S
 
 
 def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=(), sizes=None, every=2,
-                margin_s=1.0, max_still_share=MAX_STILL_SHARE, lanes=None):
+                margin_s=1.0, max_still_share=MAX_STILL_SHARE, lanes=None, spans=None):
     """The QA report (Report.as_dict()) of one trial's camera window t0..t1 (trial time).
 
     camera: the film camera's name (film/<camera>/camera.csv) or None (stations: viewers are the participants' roles
     whose surroundings are seen); fov: the camera's horizontal fov (default: from config.yaml); map_dir: for
     buildings.json and map.xodr (default: maps/<name> next to the trial's repo); every: check bodies on every n-th
-    tick; lanes: outside(x, y, z) for the kerb check (default: lane_probe() of map_dir's map.xodr)."""
+    tick; lanes: outside(x, y, z) for the kerb check (default: lane_probe() of map_dir's map.xodr); spans: the
+    shown parts of a clip with jump cuts (the participant's standing share is judged on them)."""
     from . import drivers
     trial = Path(trial)
     if sizes is None:       # CARLA 1.0's blueprints too (ue4.bmw.grandtourer, kia.niro ...): before, a 1.0 clip's
@@ -629,6 +647,11 @@ def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=()
     lo, hi = t0 - margin_s, t1 + margin_s
     frames = read_frames(trial / "frames.csv", lo, hi)
     times = sorted(frames)
+    if not times or times[-1] < t1 - 0.5:
+        # a trial that ended before the window did (it crashed 2 s in) passed with nothing to judge (2026-12-15)
+        rep.add("trial", times[-1] if times else t0, t1,
+                f"the trial's log ends at {times[-1]:.1f} s, before the window's end" if times else
+                "the trial logged nothing in the window", blocking=True)
     cam_rows = []
     cam_path = trial / "film" / (camera or "main") / "camera.csv"
     if camera and cam_path.exists():
@@ -727,6 +750,15 @@ def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=()
         near = c is None or math.hypot(r["x"] - c[1], r["y"] - c[2]) <= BUILDING_VIEW_M
         rep.add("building", t, t_e, what, visible=visible(t, r["x"], r["y"]) and near)
     rep.metrics["large_vehicle_min_clearance"] = clear
+
+    # the lens: another road user at the camera (or filling the frame right in front of it)
+    lens_hits, nearest = lens_intrusions(frames, times, cam_at, fov, eye_role, every, viewers if camera is None
+                                         else (), sizes, t0, t1, targets=_rides_in(film, camera))
+    for t, t_e, aid, (d, front, what) in _episodes(lens_hits, 0.3, lambda q: -q[0]):
+        how = (f"{d:.2f} m from the lens" if not front or d < LENS_M else f"{d:.2f} m in front of the lens, "
+               "filling the frame")
+        rep.add("lens", t, t_e, f"{what} {how}", visible=True, blocking=True)
+    rep.metrics["lens"] = nearest
 
     # motion: swerves, heading and position jumps, pop-ins
     series = {}
@@ -859,7 +891,8 @@ def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=()
                 return []
             return [r["z"] for o, r in frames[t].items() if o != aid and r["kind"] != "participant"
                     and r["type"].startswith(GROUND_TYPES) and abs(r["x"] - me["x"]) < 40 and abs(r["y"] - me["y"]) < 40 and r["z"] > -1000]
-        for t, t_e, what in ego_problems(s_, t0, t1, around, z_road, max_still_share, ev.get(str(aid), ())):
+        for t, t_e, what in ego_problems(s_, t0, t1, around, z_road, max_still_share, ev.get(str(aid), ()),
+                                         spans):
             rep.add("ego", t, t_e, what, visible=True, blocking=True)
 
     # over the kerb: a moving car's body outside the map's driving lanes (the followed car; others in view)
@@ -935,24 +968,38 @@ def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=()
     rep.metrics["sumo"] = {"teleports_total": len(tele), "teleports_near_window": n_tele_win,
                            "collisions_total": n_coll if coll.exists() else None}
 
+    # walkers: stuck (told to walk, going nowhere: a wall, a knot of walkers) and walking through each other
+    try:
+        walker_check(rep, trial, lo, hi, cam_rows, fov, visible)
+    except Exception as err:  # noqa: BLE001 - the clip's other checks stand
+        rep.metrics["walkers"] = {"error": f"{type(err).__name__}: {err}"}
+
     # camera jitter at the clip's frame times
     if cam_rows:
         fps = float(film.get("fps", 25.0))
         grid = [c for c in cam_rows if t0 - 1e-6 <= c[0] <= t1 + 1e-6 and
                 abs((c[0] - t0) * fps - round((c[0] - t0) * fps)) < 0.25]
+        # a clip with jump cuts: each shown stretch is smoothed on its own (a cut is no shake)
+        pieces = ([[g for g in grid if a - 1e-6 <= g[0] <= b + 1e-6] for a, b in spans] if spans else [grid])
+        pieces = [pc for pc in pieces if len(pc) >= 9]
+        grid = [g for pc in pieces for g in pc]
         if len(grid) >= 9:
-            res = {}
-            for i, name in ((1, "x"), (2, "y"), (3, "z"), (4, "yaw"), (5, "pitch")):
-                vals = unwrap([g[i] for g in grid]) if i >= 4 else [g[i] for g in grid]
-                res[name] = savgol_residual(vals)
+            res = {k: [] for k in ("x", "y", "z", "yaw", "pitch")}
+            core_k = []
+            for pc in pieces:
+                core_k += list(range(len(res["x"]) + 3, len(res["x"]) + len(pc) - 3))
+                for i, name in ((1, "x"), (2, "y"), (3, "z"), (4, "yaw"), (5, "pitch")):
+                    vals = unwrap([g[i] for g in pc]) if i >= 4 else [g[i] for g in pc]
+                    res[name] += list(savgol_residual(vals))
             pos_r = [math.sqrt(res["x"][k] ** 2 + res["y"][k] ** 2 + res["z"][k] ** 2) for k in range(len(grid))]
             ang_r = [max(abs(res["yaw"][k]), abs(res["pitch"][k])) for k in range(len(grid))]
-            core = slice(3, len(grid) - 3)
+            core = core_k
             rms = lambda v: math.sqrt(sum(x * x for x in v) / len(v)) if v else 0.0   # noqa: E731
+            pos_c, ang_c = [pos_r[k] for k in core], [ang_r[k] for k in core]
             rep.metrics["camera_jitter"] = {
-                "frames": len(grid), "pos_rms_cm": round(100 * rms(pos_r[core]), 2),
-                "pos_max_cm": round(100 * max(pos_r[core]), 2), "ang_rms_deg": round(rms(ang_r[core]), 3),
-                "ang_max_deg": round(max(ang_r[core]), 3),
+                "frames": len(grid), "pos_rms_cm": round(100 * rms(pos_c), 2),
+                "pos_max_cm": round(100 * max(pos_c, default=0.0), 2), "ang_rms_deg": round(rms(ang_c), 3),
+                "ang_max_deg": round(max(ang_c, default=0.0), 3),
                 "frames_over": sum(1 for p, a in zip(pos_r, ang_r) if p > JITTER_M or a > JITTER_DEG)}  # at 0.15
             kinds = {c.get("name", "main"): c.get("kind") for c in
                      ([film["camera"]] if film.get("camera") else []) + list(film.get("cameras") or [])}
@@ -964,6 +1011,108 @@ def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=()
                 rep.add("jitter", t, t_e, f"camera shakes: {100 * p:.1f} cm, {a:.2f} deg off a smooth path",
                         visible=True)
     return rep.as_dict()
+
+
+def _rides_in(film, camera):
+    """Roles whose vehicle the camera rides in or on (attach cameras, and follow cameras within 1.5 m of their
+    target): their own box is not an intrusion."""
+    out = set()
+    for c in ([film["camera"]] if film.get("camera") else []) + list(film.get("cameras") or []):
+        off = c.get("offset") or [0, 0, 0]
+        if c.get("name", "main") == camera and c.get("target") and (
+                c.get("kind") == "attach" or sum(float(v) ** 2 for v in off) ** 0.5 <= 1.5):
+            out.add(c["target"])
+    return out
+
+
+def point_box_distance(px, py, box):
+    """Horizontal distance from (px, py) to an oriented box (x, y, yaw, half length, half width); 0 inside."""
+    x, y, yaw, hx, hy = box
+    c, s_ = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+    dx, dy = px - x, py - y
+    u, v = dx * c + dy * s_, -dx * s_ + dy * c
+    return math.hypot(max(0.0, abs(u) - hx), max(0.0, abs(v) - hy))
+
+
+def lens_intrusions(frames, times, cam_at, fov, eye_role=None, every=1, viewers=(), sizes=None, t0=None, t1=None,
+                    targets=()):
+    """[(t, actor id, (distance m, in front, what))] for road users at a camera (see the `lens` check) and the
+    nearest approach in the window {"min_m", "t", "actor", "type"}. Cameras: the film camera's pose (cam_at(t) ->
+    (t, x, y, z, yaw, pitch)), else the eyes of the walking viewers (station clips)."""
+    sizes = sizes or {}
+    from . import drivers
+    hits, nearest = [], {"min_m": None}
+    for i, t in enumerate(times):
+        if every > 1 and i % every:
+            continue
+        rows = frames[t]
+        cams = []
+        c = cam_at(t)
+        if c is not None:
+            cams.append((c[1], c[2], c[3], c[4], None))
+        else:
+            for aid, r in rows.items():
+                if r["kind"] == "participant" and r["role"] in viewers and r["type"].startswith("walker."):
+                    cams.append((r["x"], r["y"], r["z"] + EYE_DZ, r["yaw"], aid))
+        for cx, cy, cz, cyaw, own in cams:
+            for aid, r in rows.items():
+                if aid == own or r["role"] and (r["role"] == eye_role or r["role"] in targets) or r["z"] < -10.0:
+                    continue
+                if abs(r["x"] - cx) > 6 or abs(r["y"] - cy) > 6:
+                    continue
+                if r["type"].startswith("walker."):
+                    if not r["z"] + WALKER_FEET_DZ - WALKER_R <= cz <= r["z"] + WALKER_HEAD_DZ + WALKER_R:
+                        continue
+                    d = max(0.0, math.hypot(r["x"] - cx, r["y"] - cy) - WALKER_R)
+                elif r["type"].startswith("vehicle."):
+                    b = box_of(r, sizes, drivers.MAX_WIDTH)
+                    if b is None or not r["z"] - 0.5 <= cz <= r["z"] + 2.5:
+                        continue
+                    d = point_box_distance(cx, cy, b)
+                else:
+                    continue
+                dx, dy = r["x"] - cx, r["y"] - cy
+                off = abs((math.degrees(math.atan2(dy, dx)) - cyaw + 180.0) % 360.0 - 180.0)
+                reach = math.degrees(math.atan2(WALKER_R, max(0.05, math.hypot(dx, dy))))   # its body's half width
+                front = off <= fov / 2.0 + reach
+                if (t0 is None or t0 <= t <= t1) and (nearest["min_m"] is None or d < nearest["min_m"]):
+                    nearest = {"min_m": round(d, 2), "t": t, "actor": aid, "type": r["type"]}
+                if d < LENS_M or (front and d < FILL_M):
+                    hits.append((t, aid, (d, front, f"{r['role'] or r['kind']} {aid} ({r['type']})")))
+    return hits, nearest
+
+
+STUCK_BLOCK_S = 6.0        # a walker stuck this long in view blocks a clip ...
+STUCK_BLOCK_N = 3          # ... and so do this many stuck in view at all
+OVERLAP_BLOCK_N = 2        # walkers' bodies interpenetrating in view this often (episodes) block a clip
+
+
+def walker_check(rep, trial, lo, hi, cam_rows, fov, visible):
+    """Clip QA of the walkers (walkerspace.py): "walker_stuck" for a walker told to walk that gets nowhere for
+    walkerspace.STUCK_S (its command from walker_intents.csv, else CARLA's reported velocity), blocking when one in
+    view lasts STUCK_BLOCK_S or STUCK_BLOCK_N are in view; "walker_overlap" for two walkers' bodies interpenetrating
+    (body ellipses), blocking from OVERLAP_BLOCK_N episodes in view. Metrics under rep.metrics["walkers"]."""
+    from . import walkerspace as ws
+    samples = ws.read_walkers(Path(trial) / "frames.csv", lo, hi)
+    if not samples:
+        return
+    cam = list(cam_rows) or None
+    st = ws.stuck(samples, cam=cam, fov=fov, intents=ws.read_intents(Path(trial) / "walker_intents.csv"))
+    m = ws.measure(samples, cam=cam, fov=fov)
+    seen_stuck = [r for r in st["stuck_list"] if r[5]]
+    for t0_, dur, aid, x, y, seen in st["stuck_list"]:
+        vis = bool(seen) if cam else visible(t0_, x, y)
+        rep.add("walker_stuck", t0_, t0_ + dur, f"walker {aid} told to walk but stuck at {x:.1f}, {y:.1f} for "
+                f"{dur:.1f} s", visible=vis,
+                blocking=vis and (dur >= STUCK_BLOCK_S or len(seen_stuck) >= STUCK_BLOCK_N))
+    over_view = m.get("view_overlap_episodes", 0) if cam else 0
+    for t0_, dur, a, b in m["worst_overlaps"]:
+        rep.add("walker_overlap", t0_, t0_ + dur, f"walkers {a} and {b} walk through each other ({dur:.1f} s)",
+                visible=over_view > 0, blocking=over_view >= OVERLAP_BLOCK_N)
+    rep.metrics["walkers"] = {k: m.get(k) for k in (
+        "walker_min", "view_walker_min", "overlap_episodes", "view_overlap_episodes", "contact_s_per_walker_min",
+        "nn_moving_p05", "group_pair_d_p50", "slide_share", "sudden_turns_per_walker_min", "uturns")}
+    rep.metrics["walkers"].update({k: st[k] for k in ("stuck_walkers", "view_stuck_walkers", "stuck_s")})
 
 
 def _xy_at(s, t):
@@ -1025,6 +1174,9 @@ def summary_lines(name, rep):
         f_, a_ = k.get("followed_max_m"), k.get("max_m")
         lines.append("  kerb: followed car up to " + ("-" if f_ is None else f"{f_:.2f} m") + " outside the driving "
                      "lanes, any car in view " + ("-" if a_ is None else f"{a_:.2f} m"))
+    ln = m.get("lens") or {}
+    if ln.get("min_m") is not None:
+        lines.append(f"  lens: nearest road user {ln['min_m']:.2f} m from the camera at {ln['t']:.1f} s ({ln['type']})")
     s = m.get("sumo") or {}
     lines.append(f"  SUMO: {s.get('teleports_total', 0)} teleports ({s.get('teleports_near_window', 0)} near the window), "
                  f"collisions {s.get('collisions_total')}")

@@ -98,6 +98,8 @@ def test_plan_crosses_where_and_as_often_as_asked():
     for w in walkers[:30]:
         side, i = w["side"], w["i"]
         for leg in w["legs"]:
+            if leg[0] == "stop":         # a moment's pause before walking back from a dead end
+                continue
             assert leg[2] == side and leg[3] == i
             if leg[0] == "walk":
                 i = leg[4]
@@ -430,8 +432,12 @@ def test_group_member_waits_for_a_car_in_its_way(monkeypatch):
         sim.poses = {7: (member.loc.x + 2.0, member.loc.y, 90.0, 0.0, 2.3, 0.9)} if car else {}
         sim.step(0.1)
         assert (member.ctl.speed == 0.0) == waits, (car, member.ctl.speed)
-        if not waits:
-            assert member.ctl.speed > 1.3 and math.isclose(abs(member.ctl.direction.x), 1.0, abs_tol=0.2)
+        if not waits:            # it hurries after its group (speeding up as walkerspace.smooth lets it)
+            assert sim.state[1]["cmd"] > 0.0 and math.isclose(abs(member.ctl.direction.x), 1.0, abs_tol=0.2)
+            for k in range(20):
+                member.loc = _V(lead.loc.x - 6.0, lead.loc.y, lead.loc.z)
+                sim.step(0.2 + 0.08 * k)
+            assert member.ctl.speed > 1.3
 
 
 def test_kerbs_on_another_carriageway_are_not_walkable():
@@ -532,6 +538,27 @@ def test_a_walker_that_keeps_tipping_over_is_logged_dead_once(monkeypatch):
     for i in range(60):                              # lying in a car, tipped over on every tick
         sim.step(i * 0.1)
     assert [e[0] for e in sim.events] == ["crowd_dead"]
+
+
+def test_a_walker_in_front_of_a_standing_car_walks_round_it_instead_of_waiting():
+    # twin_shibuya 2026-12-13: a car stopped on Shibuya's east crossing for a walker crossing on red and stood there
+    # 80 s, the crowd walkers in front of it waiting for it to go while it waited for them
+    import types
+    car = (0.0, 0.0, 0.0, 0.0, 2.2, 0.9)                     # standing, facing +x, 4.4 m long
+    poses = {7: car}
+    assert cp.blocker(2.8, -1.3, poses, margin=cp.CAR_KEEP_M) == car
+    assert cp.blocker(2.8, -3.0, poses, margin=cp.CAR_KEEP_M) is None
+    way = cp.round_way(2.8, -2.0, 2.8, 10.0, car)            # crossing its path just in front of its bumper
+    assert way[0] > 0.9                                       # round its front (the shorter way), not its rear
+    way = cp.round_way(-1.5, -2.0, -1.5, 10.0, car)          # beside its rear half: round its rear
+    assert way[0] < -0.9
+    sim = types.SimpleNamespace()
+    st = {}
+    loc = types.SimpleNamespace(x=2.8, y=-2.0)
+    assert cp.CrowdSim._round(sim, st, car, loc, 2.8, 10.0, 0.0) is None          # waits a moment first
+    assert cp.CrowdSim._round(sim, st, car, loc, 2.8, 10.0, cp.ROUND_AFTER_S + 0.1) is not None
+    moving = (0.0, 0.0, 0.0, 2.0, 2.2, 0.9)
+    assert cp.CrowdSim._round(sim, {}, moving, loc, 2.8, 10.0, 99.0) is None      # a moving car: waited for
 
 
 def test_kerbs_on_a_cycle_path_move_off_it_onto_the_footway():
