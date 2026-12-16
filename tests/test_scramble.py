@@ -1061,6 +1061,29 @@ def test_teleport_after_follows_the_longest_cycle(tmp_path):
     assert P.teleport_after(f) == 120
 
 
+def test_a_walker_that_cannot_step_out_one_way_tries_the_other_then_its_own():
+    # crowd78 twin_shibuya 2026-12-17: three walkers stepping out of a car's path at the west crossing's landing
+    # pushed into the crowd for 7-15 s
+    import types
+    ped = types.SimpleNamespace(vel=(0.0, 0.0))
+    cmds = {0: ("stand", None)}
+    pos = {0: (1.0, 5.0)}
+    zones = [([(float(k), 0.0, float(k)) for k in range(9)], 2.15)]
+    tries = {}
+
+    def way(t):
+        return S.step_out_of_the_way(cmds, pos, [ped], zones, t, {}, (), tries)[0]
+    assert way(10.0)[1] == pytest.approx((1.0, 0.0))                         # its side first
+    assert way(10.0 + S.STEP_OUT_TRY_S + 0.1)[1] == pytest.approx((-1.0, 0.0))  # not out: the other side
+    assert way(10.0 + 2 * S.STEP_OUT_TRY_S + 0.1) == cmds[0]                  # neither: its own way a while
+    assert way(10.0 + 3 * S.STEP_OUT_TRY_S + 0.1)[1] == pytest.approx((1.0, 0.0))   # then again
+    ped.vel = (0.8, 0.0)                                                     # getting out: afresh
+    way(20.0)
+    ped.vel = (0.0, 0.0)
+    assert way(20.0 + S.STEP_OUT_TRY_S - 0.1)[1] == pytest.approx((1.0, 0.0))
+    assert S.step_out_of_the_way({}, pos, [ped], zones, 30.0, {}, (), tries) == {} and not tries   # gone
+
+
 def test_a_walker_blocked_in_a_waiting_vehicles_path_steps_out_too():
     # a crosser told to walk but stuck against a car's discs, the car waiting for it: neither moved for a whole walk
     # (2026-12-02, Shibuya: 4 cars in the box, walkers stuck on the east crossing). Blocked counts as standing

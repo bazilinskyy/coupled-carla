@@ -143,6 +143,7 @@ STEP_ASIDE = 0.8             # m/s: a walker in front of a standing vehicle step
 FRONT_CLEAR_M = 0.7          # ... and crosses in front of it only this far ahead of its bumper (steer_many)
 BLOCKED_MPS = 0.35           # m/s: a walker told to walk but moving slower than this is blocked (keepout)
 BLOCKED_S = 2.0              # s: ... for this long
+STEP_OUT_TRY_S = 3.0         # s: a walker not getting out of a keepout one way tries the other (step_out_of_the_way)
 STEP_AHEAD_M = 1.0           # a step aside must leave this far clear of every vehicle
 TOWARDS_M = 1.5              # ... and not head towards a vehicle's disc closer than its radius + this
 TOWARDS_COS = 0.3            # (cosine of the angle between the step and the way to the disc)
@@ -922,15 +923,19 @@ def step_clear(p, way, discs):
     return True
 
 
-def step_out_of_the_way(cmds, pos, peds, zones, t=0.0, blocked=None, discs=()):
+def step_out_of_the_way(cmds, pos, peds, zones, t=0.0, blocked=None, discs=(), tries=None):
     """cmds with the walkers in the zones (keep_out_step) stepping out of them: those standing, and those told to
     walk but not getting anywhere for BLOCKED_S (slower than BLOCKED_MPS: a crosser steering round a car's discs
     stood against it while the car waited for it; 2026-12-02, Shibuya: 4 cars in the box through a whole walk,
     walkers stuck on the east crossing 30-50 s). blocked {i: since} is kept by the caller. A step that would lead
     into or towards a vehicle's disc (discs, car_discs; step_clear) is not taken: the steering's way round stays (5
-    walkers passed through a standing truck when every slow crosser in the walk was sent aside, 2026-12-02)."""
+    walkers passed through a standing truck when every slow crosser in the walk was sent aside, 2026-12-02). One that
+    does not get out (slower than BLOCKED_MPS) for STEP_OUT_TRY_S tries the other side, then its own way for as long,
+    then again; tries {i: since} is kept by the caller (crowd78 twin_shibuya 2026-12-17: three walkers stepping out
+    of a car's path at the west crossing's landing pushed into the crowd for 7-15 s)."""
     out = dict(cmds)
     blocked = {} if blocked is None else blocked
+    tries = {} if tries is None else tries
     for i, c in cmds.items():
         slow = c[0] == "walk" and c[2] > 0.2 and math.hypot(*peds[i].vel) <= BLOCKED_MPS
         if slow:
@@ -942,10 +947,20 @@ def step_out_of_the_way(cmds, pos, peds, zones, t=0.0, blocked=None, discs=()):
             continue                    # (None: not readable this step, or not placed yet)
         way = keep_out_step(pos[i], zones)
         if way is None:
+            tries.pop(i, None)
             continue
+        if math.hypot(*peds[i].vel) > BLOCKED_MPS:      # getting out (or on its way): the tries start afresh
+            tries[i] = t
+        stage = int((t - tries.setdefault(i, t)) // STEP_OUT_TRY_S) % 3
+        if stage == 2:                                  # neither side: its own way a while
+            continue
+        if stage == 1:
+            way = (-way[0], -way[1])
         if not step_clear(pos[i], way, discs):
             continue
         out[i] = ("walk", way, STEP_ASIDE)
+    for i in [i for i in tries if i not in cmds]:
+        del tries[i]
     return out
 
 
@@ -2296,7 +2311,8 @@ class CrossingCrowd:
         cmds = self.model.step(t, pos, self._signal, self.vehicles, hidden, views[:1], dt)
         zones = self.keepout() if self.keepout is not None else None
         if zones:      # a vehicle has stood a while for the walkers in its path: those who wait there step out
-            cmds = step_out_of_the_way(cmds, pos, self.model.peds, zones, t, self._blocked, self.model.obstacles or ())
+            cmds = step_out_of_the_way(cmds, pos, self.model.peds, zones, t, self._blocked, self.model.obstacles or (),
+                                       self.__dict__.setdefault("_step_tries", {}))
         self._pos_now = pos
         for i, c in cmds.items():
             a = self.actors[i]
