@@ -210,6 +210,24 @@ def test_creeping_by_turns_keeps_the_standoff_clock(yielding):
     assert "truck" in y.held and y.keepout()
 
 
+def test_a_vehicle_standing_at_its_red_asks_the_walkers_out_of_its_path_only_on_its_green(yielding):
+    # the ego at Shibuya's red, 6 m before the line, sent the corner's waiting crowd stepping out of its path into
+    # each other for 13 s (crowd78 twin_shibuya 2026-12-16): it waits for its light; a clock started only on its
+    # green left the ego standing through the whole cut
+    light = {"state": "r"}
+    yielding.traci.vehicle.getNextTLS = lambda sid: [("scramble0", 3, 6.0, light["state"])]
+    sync = types.SimpleNamespace(sumo2carla_ids={"ego": 70}, poses={70: (0.0, 0.0, 0.0, 0.0, 2.2, 0.9)})
+    y = yielding.SumoYield(every=1)
+    t = 0.0
+    while t < yielding.STANDOFF_S + 1.0:
+        y.step(sync, None, [_walker(5.5, 0.0)])
+        t += 0.02
+    assert not y.keepout() and not y.waiting()
+    light["state"] = "G"               # its green, the walkers still there: asked out at once (its clock ran on)
+    y.step(sync, None, [_walker(5.5, 0.0)])
+    assert y.keepout() and y.waiting() == {70}
+
+
 def test_creep_speed(yielding):
     # drivers roll forward through the last walkers of a crossing; a dead stop 10 m short left the walkers and the
     # vehicle waiting for each other (2026-12-03, Shibuya)

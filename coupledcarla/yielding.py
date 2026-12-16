@@ -200,6 +200,22 @@ def braking(speed, dist, decel=3.4, emergency=EMERGENCY):
     return min(a, emergency), a > decel
 
 
+LIGHT_HOLD_M = 30.0   # a vehicle whose next light, this near, is red or amber waits for it: the walkers in its path
+                      # are asked out of it only when it turns green (its standoff clock runs meanwhile)
+
+
+def held_by_light(traci, sid, reach=LIGHT_HOLD_M):
+    """Whether SUMO vehicle sid stands for a red or amber light within reach: then the walkers in its path are not
+    asked out of it yet (keepout). The ego at Shibuya's red, 6 m before the line, sent the
+    corner's waiting crowd stepping out of its path into each other for 13 s (crowd78 twin_shibuya 2026-12-16)."""
+    try:
+        for tl in traci.vehicle.getNextTLS(sid)[:1]:
+            return float(tl[2]) <= reach and str(tl[3]) in "rRyYu"
+    except Exception:  # noqa: BLE001 - TraCI's error, or a stand-in without lights
+        return False
+    return False
+
+
 class SumoYield:
     """Runner hook: step(sync, world, walkers) every tick; events [(name, detail)] for the log."""
 
@@ -215,6 +231,7 @@ class SumoYield:
         self._paths = {}           # sumo id -> ((lane, position), path along its lanes): a standing vehicle's stays
         self._block = {}           # sumo id -> (since, path points, half width): standing for walkers in its path
         self._block_cid = {}       # sumo id -> its CARLA id (waiting())
+        self._at_light = set()     # sumo ids among them held by a red or amber light now (held_by_light): not asked out
         self._wvel = {}            # walker id -> its smoothed velocity (walker_velocity)
         self._onroad = {}          # (x, y) in ONROAD_CELL_M cells -> on the carriageway there (on_road())
         self.on_carriageway = None   # (x, y) CARLA -> whether on a carriageway (run.py: map.xodr's); None: everywhere
@@ -287,8 +304,15 @@ class SumoYield:
                 since = self._block.get(sid, (self.t,))[0]
                 self._block[sid] = (since, pts, pose[5] + CORRIDOR_M)
                 self._block_cid[sid] = cid
+                # at its red the clock runs (the walkers are asked out the moment it turns green: a clock started
+                # then left the ego standing through the whole cut), but nobody is asked out yet (held_by_light)
+                if held_by_light(traci, sid):
+                    self._at_light.add(sid)
+                else:
+                    self._at_light.discard(sid)
             else:
                 self._block.pop(sid, None)
+                self._at_light.discard(sid)
             if d is None:
                 if sid in self.held:
                     if self.t - self.held[sid] >= CLEAR_S:
@@ -390,16 +414,18 @@ class SumoYield:
         self.hard.discard(sid)
         self.creeping.discard(sid)
         self._block.pop(sid, None)
+        self._at_light.discard(sid)
 
     def waiting(self):
         """CARLA ids of the vehicles that have stood STANDOFF_S or longer for walkers in their path (keepout): the
         crossings' crowd goes round their rear (scramble.car_discs)."""
         return {self._block_cid[sid] for sid, (since, _p, _h) in self._block.items()
-                if self.t - since >= STANDOFF_S and sid in self._block_cid}
+                if self.t - since >= STANDOFF_S and sid in self._block_cid and sid not in self._at_light}
 
     def keepout(self):
         """[(path points [(s, x, y)], half width)] ahead of the vehicles that have stood STANDOFF_S or longer for walkers
         in their path: the crossings' crowd steps out of them (scramble.keep_out_step). Walkers waiting at a kerb
         that SUMO's path across a junction cuts held a bus for 200 s at Shibuya, waiting while it waited for them
         (2026-12-01)."""
-        return [(pts, half) for since, pts, half in self._block.values() if self.t - since >= STANDOFF_S]
+        return [(pts, half) for sid, (since, pts, half) in self._block.items()
+                if self.t - since >= STANDOFF_S and sid not in self._at_light]
