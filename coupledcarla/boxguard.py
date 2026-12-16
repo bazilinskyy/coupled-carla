@@ -79,19 +79,30 @@ def feeder_lanes(net, entries, reach=APPROACH_M):
                     o = start
                     if via:
                         try:
-                            vl = net.getLane(via)
+                            n = net.getLane(via).getLength()
                         except (KeyError, AttributeError):
-                            vl = None
-                        if vl is not None:
-                            if via not in out or out[via] > o:
-                                out[via] = o
-                            o += vl.getLength()
+                            # a net read without internal lanes (the runner's: sumolib's default): the gap the
+                            # internal lane spans. Until 2026-12-16 such a lane was dropped and the guard never saw
+                            # car6977 crawl along Shibuya's :1466_3_0 and enter the box on amber (crowd78 drive)
+                            n = _gap(src, lane)
+                        if via not in out or out[via] > o:
+                            out[via] = o
+                        o += n
                     if o >= reach:
                         continue
                     if src.getID() not in out or out[src.getID()] > o:
                         out[src.getID()] = o
                         todo.append((src, o))
     return out
+
+
+def _gap(src, to):
+    """The straight distance from lane src's end to lane to's start (0 when their shapes are not known)."""
+    try:
+        a, b = src.getShape()[-1], to.getShape()[0]
+        return math.hypot(b[0] - a[0], b[1] - a[1])
+    except (AttributeError, IndexError, TypeError):
+        return 0.0
 
 
 def box_via_lanes(net, tls_ids):

@@ -853,6 +853,11 @@ def test_boxguard_watches_the_lanes_before_a_short_entry(monkeypatch):
     g.out, f.inc = [C(f, "")], [g]
     net = types.SimpleNamespace(getLane=lambda i: {"e_0": e, ":u_0_0": via, "f_0": f, "g_0": g}[i])
     assert BG.feeder_lanes(net, ["e_0"]) == {":u_0_0": 1.0, "f_0": 28.0}      # f_0 starts 58 m back: g_0 not
+    # the runner reads its net without internal lanes (sumolib's default): the via lane is known by its id only, and
+    # it was dropped, so the guard never saw car6977 crawl along Shibuya's :1466_3_0 (crowd78 drive, 2026-12-16)
+    f.getShape, e.getShape = (lambda: [(-30.0, 0.0), (0.0, 0.0)]), (lambda: [(25.0, 0.0), (26.0, 0.0)])
+    bare = types.SimpleNamespace(getLane=lambda i: {"e_0": e, "f_0": f, "g_0": g}[i])
+    assert BG.feeder_lanes(bare, ["e_0"]) == {":u_0_0": 1.0, "f_0": 26.0}
     calls = []
     lanes = {"e_0": [], ":u_0_0": ["creeper"], "f_0": ["early"], "out_0": []}
     pos = {"creeper": 10.0, "early": 20.0}
