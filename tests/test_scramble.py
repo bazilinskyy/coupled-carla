@@ -1378,6 +1378,19 @@ def test_a_walker_waiting_in_a_dense_crowd_gets_physics_back_once_its_body_is_cl
     assert cc._wake_spot(0, (0.0, 0.0), S.WAKE_WAIT_S + 0.2) != (0.0, 0.0)
 
 
+def test_a_walker_waiting_for_room_in_view_follows_a_queue_moving_off():
+    # crowd78 twin_shibuya 2026-12-16: 11088 waited without physics at a corner as the walk began, told to walk, and
+    # stood still 9 s: every step towards the walkers within 0.7 m was cut, the one ahead walking off included
+    from coupledcarla import scramble as S
+    cc = S.CrossingCrowd.__new__(S.CrossingCrowd)
+    cc._pos_now = {0: (0.0, 0.0), 1: (0.6, 0.0)}                  # 0.6 m ahead: not touching
+    sx, sy = cc._part(0, (0.0, 0.0), 0.1, 0.0, 0.08)
+    assert sx > 0.0
+    cc._pos_now = {0: (0.0, 0.0), 1: (0.45, 0.0)}                 # touching: no step into it
+    sx, sy = cc._part(0, (0.0, 0.0), 0.1, 0.0, 0.08)
+    assert sx <= 0.0
+
+
 def test_a_walker_wedged_in_the_map_slides_back_and_walks_on():
     # crowd78 twin_shibuya 2026-12-15: crosser 10964 pushed at 3-9 km/h against something at the west crosswalk's
     # end for 38 s in view, within 1 cm, while the crowd walked past it (crossers never give way)
@@ -1481,7 +1494,7 @@ def test_two_walkers_waiting_in_view_for_each_other_step_apart():
         if not cc._lod:
             break
     assert not cc._lod and where[1][0] - where[0][0] >= S.WAKE_MIN_M - 1e-9
-    assert t < 2.0                                                         # apart within a second or so
+    assert t < 2.5                     # apart within two seconds or so (they may close to touching first: _part)
 
 
 def test_a_walker_leaving_the_lod_gets_physics_only_clear_of_others_and_from_rest():

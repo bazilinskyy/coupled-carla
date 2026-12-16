@@ -2469,7 +2469,9 @@ class CrossingCrowd:
 
     def _part(self, i, p, sx, sy, dt):
         """Walker i's step (sx, sy) without physics, waiting in view at p for room: no part of it towards a walker
-        within WAKE_CLEAR_M, plus a step away from those (WAKE_SLIDE_MPS at most, less as they get clear)."""
+        within WAKE_MIN_M (touching), plus a step away from those within WAKE_CLEAR_M (WAKE_SLIDE_MPS at most, less
+        as they get clear). Cut within WAKE_CLEAR_M, a walker in a queue moving off at a corner stood still, told
+        to walk, for 9 s (crowd78 twin_shibuya 2026-12-16, 11088)."""
         vx = vy = 0.0
         for j, q in (self._pos_now or {}).items():
             if j == i or q is None:
@@ -2482,7 +2484,7 @@ class CrossingCrowd:
                 ox, oy, d = math.cos(i), math.sin(i), 1.0
             ux, uy = ox / d, oy / d                       # away from it
             towards = -(sx * ux + sy * uy)
-            if towards > 0:
+            if towards > 0 and d < WAKE_MIN_M:
                 sx, sy = sx + towards * ux, sy + towards * uy
             vx, vy = vx + ux * (WAKE_CLEAR_M - d), vy + uy * (WAKE_CLEAR_M - d)
         n = math.hypot(vx, vy)
