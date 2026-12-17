@@ -40,6 +40,7 @@ CLEAR_S = 1.0          # the path must be clear this long before the vehicle dri
 NEAR_M = 70.0          # vehicles farther than this from every walker are not checked
 SLOW_PATH_MPS = 2.0    # a vehicle slower than this checks along its SUMO lanes ahead instead of an arc
 STANDOFF_S = 5.0       # a vehicle standing this long for walkers in its path asks them out of it (keepout)
+STANDOFF_LOG_S = 20.0  # ... and one standing this long is logged with who holds it (sumo_standoff)
 CREEP_MPS = 1.5        # a vehicle held for walkers further ahead than STOP_GAP_M + CREEP_ROOM_M edges up at this ...
 CREEP_ROOM_M = 1.5     # ... (drivers roll forward through the last walkers of a crossing; a dead stop 10 m short
                        # left the walkers and the vehicle waiting for each other, 2026-12-03)
@@ -232,6 +233,7 @@ class SumoYield:
         self._block = {}           # sumo id -> (since, path points, half width): standing for walkers in its path
         self._block_cid = {}       # sumo id -> its CARLA id (waiting())
         self._at_light = set()     # sumo ids among them held by a red or amber light now (held_by_light): not asked out
+        self._told = set()         # sumo ids whose stand has been logged (sumo_standoff)
         self._wvel = {}            # walker id -> its smoothed velocity (walker_velocity)
         self._onroad = {}          # (x, y) in ONROAD_CELL_M cells -> on the carriageway there (on_road())
         self.on_carriageway = None   # (x, y) CARLA -> whether on a carriageway (run.py: map.xodr's); None: everywhere
@@ -310,9 +312,13 @@ class SumoYield:
                     self._at_light.add(sid)
                 else:
                     self._at_light.discard(sid)
+                if self.t - since >= STANDOFF_LOG_S and sid not in self._told:
+                    self._told.add(sid)            # once per stand: who holds it, and whether it is asked out
+                    self.events.append(("sumo_standoff", self._standoff_note(sid, cid, since, d, pts, near)))
             else:
                 self._block.pop(sid, None)
                 self._at_light.discard(sid)
+                self._told.discard(sid)
             if d is None:
                 if sid in self.held:
                     if self.t - self.held[sid] >= CLEAR_S:
@@ -415,6 +421,21 @@ class SumoYield:
         self.creeping.discard(sid)
         self._block.pop(sid, None)
         self._at_light.discard(sid)
+        self._told.discard(sid)
+
+    def _standoff_note(self, sid, cid, since, d, pts, near):
+        """The sumo_standoff event's text: how long the vehicle has stood, the walker nearest its path where it is
+        held (d m ahead), whether it is held by its light (then nobody is asked out) and its lane."""
+        px, py = min(pts, key=lambda q: abs(q[0] - d))[1:] if pts else (0.0, 0.0)
+        w = min(near, key=lambda q: (q[0] - px) ** 2 + (q[1] - py) ** 2) if near else None
+        try:
+            lane = traci.vehicle.getLaneID(sid)
+        except Exception:  # noqa: BLE001 - only a note
+            lane = "?"
+        who = f"walker at {w[0]:.1f}, {w[1]:.1f} ({math.hypot(w[0] - px, w[1] - py):.1f} m off its path)" \
+            if w is not None else "no walker"
+        return (f"{sid} (carla {cid}) on {lane} stood {self.t - since:.0f} s for {who} {d:.1f} m ahead; "
+                f"at its light: {sid in self._at_light}")
 
     def waiting(self):
         """CARLA ids of the vehicles that have stood STANDOFF_S or longer for walkers in their path (keepout): the

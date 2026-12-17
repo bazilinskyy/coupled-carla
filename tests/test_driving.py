@@ -228,6 +228,24 @@ def test_a_vehicle_standing_at_its_red_asks_the_walkers_out_of_its_path_only_on_
     assert y.keepout() and y.waiting() == {70}
 
 
+def test_a_vehicle_standing_long_for_walkers_is_logged_with_who_holds_it(yielding):
+    # crowd79 twin_shibuya 2026-12-17: a bike stood 34-56 s in Shibuya's junction for two walkers waiting on its path,
+    # who were never asked out of it; the log could not say why. At STANDOFF_LOG_S it is logged once per stand
+    yielding.traci.vehicle.getNextTLS = lambda sid: []
+    yielding.traci.vehicle.getLaneID = lambda sid: ":1465_10_0"
+    sync = types.SimpleNamespace(sumo2carla_ids={"bike11": 70}, poses={70: (0.0, 0.0, 0.0, 0.0, 0.9, 0.35)})
+    y = yielding.SumoYield(every=1)
+    t = 0.0
+    while t < yielding.STANDOFF_LOG_S + 0.5:
+        y.step(sync, None, [_walker(2.5, 0.2)])
+        t += 0.02
+    notes = [m for n, m in y.events if n == "sumo_standoff"]
+    assert len(notes) == 1 and "bike11" in notes[0] and ":1465_10_0" in notes[0] and "2.5, 0.2" in notes[0]
+    assert "at its light: False" in notes[0]
+    y.step(sync, None, [_walker(2.5, 9.0)])                  # it goes: the next stand is logged again
+    assert "bike11" not in y._told
+
+
 def test_creep_speed(yielding):
     # drivers roll forward through the last walkers of a crossing; a dead stop 10 m short left the walkers and the
     # vehicle waiting for each other (2026-12-03, Shibuya)
