@@ -2381,10 +2381,57 @@ class CrowdSim:
             self.events.append(("crowd_dead", f"{actor.id} {st['tag']} killed by a vehicle: removed once unseen"))
         self.remove(k, "dead")
 
+    def _kills(self, t):
+        """Walkers CARLA killed (scramble.kill_suspects: its own rule; CARLA 1.0 answers a dead walker's controls
+        Success, so dead_ids never had them): a suspect out of sight is dead at once, one in view once it stands
+        still for DEAD_STILL_S told to walk; moving, it was missed. The dead join dead_ids (removed once unseen)."""
+        from .scramble import DEAD_MOVE_MPS, DEAD_STILL_MPS, DEAD_STILL_S, PIN_MPS, kill_suspects
+        last = getattr(self, "_kill_t", None)
+        self._kill_t = t
+        sus, still = self.__dict__.setdefault("_suspect", {}), self.__dict__.setdefault("_still", {})
+        wants = {w[0]: w[4] for w in (getattr(self, "_wants", None) or ())}
+        pos = {k: st["pos"] for k, st in enumerate(self.state) if st["alive"] and st.get("pos") is not None}
+        for k, (vid, d, sp) in kill_suspects(pos, self.poses, (t - last) if last is not None else 0.05).items():
+            sus.setdefault(k, (t, vid, d, sp))
+        for k in list(sus):
+            st, actor = self.state[k], self.actors[k]
+            aid = getattr(actor, "id", None)
+            if not st["alive"] or aid is None or aid in self.dead_ids:
+                sus.pop(k, None)
+                still.pop(k, None)
+                continue
+            x, y = st["pos"]
+            try:
+                dead = self.hidden is not None and bool(self.hidden(x, y, None))
+            except Exception:  # noqa: BLE001 - not known: by its stillness below
+                dead = False
+            if not dead:
+                try:
+                    v = actor.get_velocity()
+                    moving = math.hypot(v.x, v.y)
+                except (RuntimeError, AttributeError):
+                    continue
+                if moving > DEAD_MOVE_MPS:
+                    sus.pop(k, None)
+                    still.pop(k, None)
+                    continue
+                if moving < DEAD_STILL_MPS and wants.get(k, 0.0) >= PIN_MPS:
+                    dead = t - still.setdefault(k, t) >= DEAD_STILL_S
+                else:
+                    still.pop(k, None)
+            if dead:
+                t0, vid, d, sp = sus.pop(k)
+                still.pop(k, None)
+                self.dead_ids.add(aid)
+                self.events.append(("crowd_killed", f"{aid} {st['tag']} at {x:.1f}, {y:.1f}: vehicle {vid} passed "
+                                                    f"{d:.2f} m from it at {sp:.1f} m/s at {t0:.1f} s"))
+
     def step(self, t):
         carla = self.carla
         send = self.send or (lambda actor, ctl: actor.apply_control(ctl))
         vehicles = None
+        if self.poses is not None:
+            self._kills(t)
         self._wants = []
         for k, (actor, st) in enumerate(zip(self.actors, self.state)):
             if not st["alive"]:

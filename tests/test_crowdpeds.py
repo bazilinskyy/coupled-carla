@@ -588,3 +588,31 @@ def test_kerbs_on_a_cycle_path_move_off_it_onto_the_footway():
              if s.id == "7")
     assert st.get("cycle_left", 0) > 0
     assert not s.walkable[max((0, 1), key=lambda k: s.sides[k][10][1])]
+
+
+def test_a_street_walker_killed_by_a_passing_car_is_found():
+    """CARLA 1.0 kills a walker a moving car passes within capsule + 50 cm and answers its controls Success
+    (2026-12-17): CrowdSim._kills finds it from that rule; out of sight it is dead at once, in view once it stands
+    still told to walk; one that walks on was not killed."""
+    import types
+    ns = types.SimpleNamespace
+    vel = {}
+    sim = cp.CrowdSim.__new__(cp.CrowdSim)
+    sim.actors = [ns(id=200 + k, get_velocity=lambda k=k: ns(x=vel.get(k, 0.0), y=0.0, z=0.0)) for k in range(4)]
+    sim.state = [{"alive": True, "pos": p, "tag": f"w{k}"} for k, p in
+                 enumerate([(1.6, 0.0), (-1.6, 0.0), (1.5, 0.6), (6.0, 0.0)])]
+    sim.poses = {7: (0.0, 0.0, 90.0, 3.0, 1.9, 0.85)}
+    sim.dead_ids, sim.events = set(), []
+    seen = {(1.6, 0.0), (1.5, 0.6)}
+    sim.hidden = lambda x, y, occ: (x, y) not in seen
+    vel[2] = 1.1                                              # walks on
+    sim._wants = [(0, None, 1.0, 0.0, 1.3), (2, None, 1.0, 0.0, 1.3)]
+    sim._kills(65.5)
+    assert sim.dead_ids == {201}                              # out of sight: dead at once
+    assert set(sim._suspect) == {0} and "vehicle 7" in sim.events[0][1]
+    sim.poses = {}
+    sim._kills(65.6)
+    sim._kills(66.3)
+    assert 200 not in sim.dead_ids
+    sim._kills(66.7)
+    assert 200 in sim.dead_ids and not sim._suspect          # stood still 1 s told to walk: dead
