@@ -125,3 +125,44 @@ def test_pattern_catches_the_old_forms():
                 "cmap.get_waypoint(loc, project_to_road=True)",
                 "cmap.get_waypoint(carla.Location(x=x, y=y), project_to_road=False, lane_type=t)"):
         assert not ZLESS.search(src), src
+
+
+class Poles:
+    """A level with round fixtures [(x, y, radius, label)]: a horizontal ray hits one where it enters it (a ray that
+    starts inside a mesh misses it, as CARLA's does)."""
+
+    def __init__(self, carla, poles):
+        self.carla, self.poles = carla, poles
+
+    def cast_ray(self, a, b):
+        out = []
+        dx, dy = b.x - a.x, b.y - a.y
+        n2 = dx * dx + dy * dy
+        for px, py, r, label in self.poles:
+            if (a.x - px) ** 2 + (a.y - py) ** 2 <= r * r:
+                continue
+            t = max(0.0, min(1.0, ((px - a.x) * dx + (py - a.y) * dy) / n2))
+            if math.hypot(a.x + dx * t - px, a.y + dy * t - py) <= r:
+                out.append(types.SimpleNamespace(location=self.carla.Location(a.x + dx * t, a.y + dy * t, a.z),
+                                                 label=f"CityObjectLabel.{label}"))
+        return out
+
+
+def test_a_fixture_within_reach_of_a_spot_is_found(fake_carla):
+    """A waiting spot 0.24 m from a traffic light's pole (twin_shibuya 2026-12-17: the walker queued there stood
+    against it through the whole walk) is not clear; poles out of reach, the ground, people and cars do not count."""
+    from coupledcarla.geo import prop_near
+
+    def near(*poles, x=0.0, y=0.0):
+        return prop_near(Poles(fake_carla, list(poles)), x, y, 15.2, 0.45)
+    assert near((0.0, -0.34, 0.1, "TrafficLight"))                   # the Shibuya spot: its surface 0.24 m away
+    assert near((0.0, 0.0, 0.1, "Poles"))                            # right under the spot
+    a = math.radians(10.0)                                           # between two of the rays
+    assert near((0.4 * math.cos(a), 0.4 * math.sin(a), 0.08, "TrafficSigns"))
+    assert near((0.42, 0.0, 0.1, "Static"))                          # one ray starts inside it: the other side's finds it
+    assert near((10.3, 4.0, 0.1, "Poles"), x=10.0, y=4.0)
+    assert not near((0.0, -0.6, 0.1, "TrafficLight"))                # out of reach
+    assert not near()
+    for label in ("Pedestrians", "Car", "Bus", "Sidewalks", "Roads", "Terrain"):
+        assert not near((0.2, 0.0, 0.15, label)), label
+    assert not prop_near(types.SimpleNamespace(), 0.0, 0.0, 15.2, 0.45)     # no cast_ray: nothing found

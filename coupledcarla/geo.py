@@ -99,6 +99,37 @@ def level_ground(world, cmap, x, y, reach=GROUND_REACH):
     return z0, "lane", z0
 
 
+# CityObjectLabel names a fixture check (prop_near) passes: the ground and what moves on it (road users, people)
+PROP_PASS = GROUND_LABELS | frozenset({"pedestrians", "rider", "car", "truck", "bus", "train", "motorcycle", "bicycle",
+                                       "vehicles", "sky", "water", "none", "any"})
+PROP_HEIGHTS = (0.4, 1.0)   # m over the ground: a bollard's or bench's height and a walker's chest
+PROP_DIRS = 8               # rays across the disc (22.5 degrees apart: a 0.1 m pole 0.4 m out is crossed by one)
+
+
+def prop_near(world, x, y, z, r, heights=PROP_HEIGHTS, dirs=PROP_DIRS):
+    """Whether a fixture (a pole, sign, bollard, bench, wall: any cast_ray hit that is neither ground nor a road user,
+    PROP_PASS) stands within r of (x, y) at a walker's height over the ground at z: rays across the disc through its
+    centre in `dirs` directions, alternately from either side (a ray that starts inside a mesh misses it), at each
+    of `heights` over z. False without cast_ray. A Shibuya waiting spot lay 0.24 m from a traffic light's pole: the
+    walker queued there was pressed against it and stood through the whole walk, slid back and wedged again
+    (twin_shibuya 2026-12-17, three runs)."""
+    import carla
+    for h in heights:
+        for k in range(dirs):
+            a = math.pi * k / dirs
+            ux, uy = math.cos(a) * r, math.sin(a) * r
+            if k % 2:
+                ux, uy = -ux, -uy
+            try:
+                hits = world.cast_ray(carla.Location(x=x - ux, y=y - uy, z=z + h),
+                                      carla.Location(x=x + ux, y=y + uy, z=z + h))
+            except (AttributeError, RuntimeError):      # an older server without cast_ray
+                return False
+            if any(hit_label(q) not in PROP_PASS for q in hits or ()):
+                return True
+    return False
+
+
 OVERHEAD_REACH = 30.0     # m above the ground that overhead() looks for a surface over the camera
 # labels of the things that may hang over a street camera without hiding it (crowns, lamp arms, signs, wires)
 OVERHEAD_IGNORE = frozenset({"vegetation", "poles", "pole", "trafficsigns", "trafficsign", "trafficlight",

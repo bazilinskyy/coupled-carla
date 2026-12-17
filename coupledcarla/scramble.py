@@ -135,6 +135,8 @@ ARM_LANE_M = 1.0             # pavement paths keep this far off the lanes SUMO d
                              # width + 0.9 m: yielding.CORRIDOR_M)
 SPOT_ROAD_M = 1.2            # waiting spots keep this far off every lane and junction area (CARLA's kill distance
                              # from a passing car's side is about 0.85 m from a walker's centre)
+SLOT_PROP_M = 0.45          # waiting spots keep this far (centre) off a pole, sign, bollard or bench (geo.prop_near):
+                             # a walker's body is about 0.3 m round, and one queued against a pole never got away
 SLOT_GAP = 0.85              # waiting spots of different kerb ends (a corner's two arms) keep this far apart
 LANDING_M = 2.5              # waiting spots this near the end of a band that crossers are still walking towards are
                              # not handed out: new waiters packed in front of the zebra kept the last crossers of
@@ -2937,13 +2939,31 @@ def make(sim, tc, mdir, geo, signals, centres_xy, log=_log):
 
     road = getattr(sim, "road", None) or carriageway(mdir)
 
-    def spot_ok(x, y):          # CARLA x, y -> net x, -y: not on a lane, not in or against a building, not in water
-        if lanes.on_lane(x, -y, SPOT_ROAD_M) or (walls is not None and walls(x, -y)) or (
+    world, props = getattr(sim, "world", None), {"map": None, "dropped": 0}
+
+    def clear_of_props(x, y):   # no pole, sign, bollard or bench within SLOT_PROP_M in CARLA's level (geo.prop_near)
+        if world is None or not hasattr(world, "cast_ray"):
+            return True
+        from .geo import level_ground, prop_near
+        try:
+            if props["map"] is None:
+                props["map"] = world.get_map()
+            z = level_ground(world, props["map"], x, y)[0]
+            near = prop_near(world, x, y, z, SLOT_PROP_M)
+        except (AttributeError, RuntimeError):
+            return True
+        props["dropped"] += bool(near)
+        return not near
+
+    def spot_ok(x, y):          # CARLA x, y -> net x, -y: not on a lane, not in or against a building, not in water,
+        if lanes.on_lane(x, -y, SPOT_ROAD_M) or (walls is not None and walls(x, -y)) or (    # not against a pole
                 water is not None and water(x, -y)):
             return False
         if road is not None and road(x, -y, SPOT_ROAD_M):
             return False
-        return drive is None or not drive[0].on_lane(x + drive[1][0], drive[1][1] - y, SPOT_ROAD_M)
+        if drive is not None and drive[0].on_lane(x + drive[1][0], drive[1][1] - y, SPOT_ROAD_M):
+            return False
+        return clear_of_props(x, y)
 
     def arm_fix(x, y):          # a pavement point inside a lane SUMO drives or on CARLA's carriageway (map.xodr):
         nx, ny = x, y           # moved off it, unless into a building
@@ -2964,6 +2984,9 @@ def make(sim, tc, mdir, geo, signals, centres_xy, log=_log):
         pois.append((x, -y, w))
     sites = find_sites(tc, mdir, geo, signals, segs, centres_xy, sim.params, pois, log, spot_ok=spot_ok,
                        arm_fix=arm_fix)
+    if props["dropped"]:
+        log(f"crossings: {props['dropped']} waiting spots left out: a pole, sign or other fixture within "
+            f"{SLOT_PROP_M:.2f} m")
     sites = [s for s in sites if s.target > 0]
     if not sites:
         log("crossings: no busy or scramble crossing near the participants")
