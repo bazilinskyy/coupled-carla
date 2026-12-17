@@ -31,6 +31,9 @@ the Acer_Saccharum_*_Autumn ones) and the red Japanese maples; during the colour
 deciduous trees take one of them. There is no snow in either CARLA (WeatherParameters has no snow or frost field
 in 0.9.16 or 1.0), and the ground tiles cannot change colour at run time.
 
+The woods just outside a baked twin (carla-digitaltwins' far ring) are part of the level: its bake puts them there
+green, in autumn colour and bare, in the same places, and far_trees shows the ones of the trial's season.
+
 Lamps. CARLA 1.0's street lamp blueprints (BP_StreetLight06_A is the scenery's SM_StreetLight06_A mesh with a spot
 light and a CarlaLight, BP_StreetLight03 the park lamp's) are not in the blueprint library, but a content pack can
 list them (data/carla_packs/CoupledCarla: Content/Config/BlueprintParameters.json, loaded by the server started
@@ -44,6 +47,7 @@ Content/Carla/Config/Lights/Defaults.json).
 """
 import json
 import math
+import re
 import time
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -430,6 +434,48 @@ def for_trial(cfg, mdir, world, log=log):
     info.update(bare=season["bare"], sun_altitude=round(sun, 2), lamp_lights=bool(season.get("lights")),
                 lights_radius_m=season["lights_radius_m"])
     return season, info
+
+
+FAR_TREES = re.compile(r"^FRTREES_(green|autumn|bare)_(\d+)(_|$)")     # actor names of carla-digitaltwins' bake_far_ring.py
+
+
+def far_tree_groups(looks, state, progress=0.0):
+    """Which tree actors of a twin's far ring to show: {(look, group): shown}. ``looks``: the (look, group) there are.
+    Each group is one look at a time; in autumn a growing share of the groups turns (AUTUMN_PEAK, as the scenery's)."""
+    looks = set(looks)
+    groups = sorted({g for _, g in looks})
+    turned = round(AUTUMN_PEAK * min(1.0, max(0.0, progress)) * len(groups)) if state == "autumn" else 0
+    out = {}
+    for i, g in enumerate(groups):
+        want = "bare" if state == "bare" else "autumn" if i < turned else "green"
+        if (want, g) not in looks:          # a ring without that look keeps its green trees
+            want = "green"
+        out.update({(k, n): k == want for k, n in looks if n == g})
+    return out
+
+
+def far_trees(world, season, log=log):
+    """Show the trial's season in the woods around a baked twin (environment objects: one per tree actor, see
+    FAR_TREES). Returns {"looks": ..., "shown": ...}, or None for a level without them."""
+    import carla
+    ids = defaultdict(list)
+    for o in world.get_environment_objects(carla.CityObjectLabel.Other):
+        m = FAR_TREES.match(o.name)
+        if m:
+            ids[m.group(1), int(m.group(2))].append(o.id)
+    if not ids:
+        return None
+    show = far_tree_groups(ids, season["state"] if season.get("bare") != "keep" else
+                           season["state"].replace("bare", "leaf"), season.get("progress", 0.0))
+    for on in (False, True):
+        pick = {i for k, v in show.items() if v is on for i in ids[k]}
+        if pick:
+            world.enable_environment_objects(pick, on)
+    shown = defaultdict(int)
+    for (look, _), v in show.items():
+        shown[look] += v
+    log("woods around the twin: " + ", ".join(f"{n} {k}" for k, n in sorted(shown.items()) if n) + " tree groups shown")
+    return {"looks": sorted({k for k, _ in ids}), "shown": dict(shown)}
 
 
 def light_blueprints(world, log=log):

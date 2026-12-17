@@ -1,0 +1,43 @@
+# europoort_port, Netherlands as a baked CARLA 1.0 level: the carla-digitaltwins twin EuropoortPort
+# (a 1.4 km square around 51.95300, 4.07500; made by coupledcarla.mapmaker --twin on 2026-12-16).
+# Roads from OpenStreetMap with lane markings, kerbs and sidewalks; terrain ahn_wcs; aerial photo pdok_luchtfoto;
+# 33 real buildings from 3dbag with facade styles. Credits: ATTRIBUTION.md next to the level.
+# Needs a CARLA 1.0 server that has the level (baked into its source tree, or a cooked package or content pack holding it; see README, "A twin of any place").
+# Drive it:  python -m coupledcarla.run experiments/places/europoort_port_twin.yaml
+name: europoort_port_twin
+city:
+  name: europoort_port
+  country: Netherlands
+  continent: Europe
+  size: medium
+  population: 664311
+  lat: 51.953
+  lon: 4.075
+  drive: right
+  country_code: NL
+map:
+  opendrive: twins/EuropoortPort.xodr
+  carla_level: EuropoortPort
+  bbox:
+  - 51.94671
+  - 4.0648
+  - 51.95929
+  - 4.0852
+  lefthand: false
+server:
+  quality: Epic
+simulation:
+  step: 0.02
+  weather: CloudyNoon
+traffic:
+  cars_per_hour: 400        # an industrial port area with few streets
+  bikes_per_hour: auto
+  buses_per_hour: 2
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+  spawn: {lat: 51.95340, lon: 4.07432}   # on an inner road of the port area
+trials:
+- duration_s: 300
