@@ -2147,3 +2147,35 @@ def test_a_walker_without_a_position_this_step_is_not_sent_out_of_a_keepout():
     cmds = {0: ("stand", None), 1: ("stand", None)}
     out = S.step_out_of_the_way(cmds, {0: None, 1: (0.0, 0.0)}, peds, [], 0.0)
     assert out[0] == ("stand", None)
+
+
+def test_a_queueing_walker_on_the_road_held_from_the_pavement_by_the_crowd_waits_a_while_and_tries_again():
+    # crowd79 twin_shibuya 2026-12-17: a walker standing on the road at the north-west corner pushed 10 s at the crowd
+    # waiting there for the walk, on its way back onto the pavement. Held there (no closer for OFF_STALL_S) it stands
+    # with them for HELD_S, then tries again; off the road it has nothing to do
+    pytest.importorskip("shapely")
+    import types
+    from shapely.geometry import box
+    from coupledcarla.walkerspace import RoadWall
+    me = types.SimpleNamespace(road=RoadWall([box(-50, -20, 50, 0)], flip=False))
+    for name in ("_off_road", "_blocked_on_the_way"):
+        setattr(me, name, getattr(S.CrossingModel, name).__get__(me))
+    me._go = lambda p, tgt, v, grid: ("go", tgt, v)
+    p = S.Ped(1, 0, 0, {"kind": "adult", "speed": 1.3, "run": 2.0, "react": 1.0})
+    p.pos, p.face = (3.0, -0.8), (0.0, 1.0)
+    step = S.CrossingModel._step_off_road
+    t, acts = 0.0, []
+    while t < S.OFF_STALL_S + S.HELD_S + 1.0:                 # the crowd keeps it where it is
+        acts.append((t, step(me, p, t, None)[0]))
+        t += 0.1
+    pushed = [a for a in acts if a[1] == "go"]
+    stood = [a for a in acts if a[1] == "stand"]
+    assert pushed[0][0] == 0.0 and stood and stood[0][0] <= S.OFF_STALL_S + 0.15
+    assert len(stood) * 0.1 >= S.HELD_S - 0.15                 # stands with the crowd ...
+    assert acts[-1][1] == "go"                                 # ... and tries again
+    p.pos = (3.0, 0.2)                                         # at the kerb's edge: nothing to do
+    assert step(me, p, t, None) is None and p._off_wait is None
+    p.pos, p._off_wait, p.slot_prog = (3.0, -0.8), None, None
+    for k in range(40):                                        # it gets on: it walks off without a pause
+        p.pos = (3.0, -2.5 + 0.05 * k)                         # (to within WALL_DEEP_M of the kerb)
+        assert step(me, p, k * 0.1, None)[0] == "go"

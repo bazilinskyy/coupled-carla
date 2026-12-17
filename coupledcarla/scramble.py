@@ -109,6 +109,7 @@ BAND_SLACK_M = 0.5           # a crosser this far beyond its band's edge heads s
 HELD_S = 3.0                 # ... and a walker on its way out of a corner (or in) held up by its crowd waits this long
 APPROACH_JOIN_M = 12.0       # an approaching walker this near its kerb end, kept back by the crowd, joins it there
 TOSLOT_STALL_S = 4.0         # a walker no closer to its waiting spot for this long waits where it is
+OFF_STALL_S = 2.0            # ... and one on the road no closer to the pavement for this long waits a while
 PACE_N = 8                   # with this many crossers on the road, a walker judges whether it can make it ...
 PACE_MIN = 0.4               # ... at their median share of their own pace (at least this)
 LANE_AIM_M = 3.0             # a crosser aims this far ahead along its lane line ...
@@ -1008,7 +1009,7 @@ class Ped:
                  "bike", "pos", "vel", "state", "end", "slot", "leg", "from_a", "lane", "start_at", "kerb_t",
                  "path", "path_i", "photo_until", "photo_done", "red", "red_at", "arrived_t", "face", "ran",
                  "started_in", "hidden_tries", "queued_t", "tag", "loiter", "wait_new", "retry_t", "prog", "slot_prog",
-                 "held_until", "_offroad", "_sidex", "stuck", "det", "det_ok")
+                 "held_until", "_offroad", "_off_wait", "_sidex", "stuck", "det", "det_ok")
 
     def __init__(self, i, site, unit, m):
         self.i, self.site, self.unit = i, site, unit
@@ -1028,6 +1029,7 @@ class Ped:
         self.held_until = None       # a walker on its way out or in, held up by a crowd: waits till then (_leader)
         self.prog = None             # (best distance to its next path point, since when, which point): _stalled
         self._offroad = None         # (where, its way off the carriageway or None): CrossingModel._off_road
+        self._off_wait = None        # held from the pavement by the waiting crowd: stands till then (_step_off_road)
         self._sidex = None           # (path, point index, whether that stretch crosses a side street): _side_street
         self.stuck = None            # (x, y, t): where and since when told to walk without getting on (_held)
         self.det = None              # (DETOUR_DEG index, until, how many tried): the other way it tries now (_held)
@@ -1604,10 +1606,7 @@ class CrossingModel:
                     return self._cross(p, t, st, grid)
             else:
                 p.start_at = None
-            off = self._off_road(p, 0.0, WALL_DEEP_M)
-            if off is not None:          # standing on the carriageway (pushed out, thrown by physics): off it first
-                return self._go(p, off, p.v0 * 0.8, grid)
-            return ("stand", p.face)
+            return self._step_off_road(p, t, grid) or ("stand", p.face)
         if p.state in ("cross", "photo"):
             return self._cross(p, t, st, grid)
         return ("stand", None)
@@ -1673,7 +1672,26 @@ class CrossingModel:
         r2 = TAKEN_M * TAKEN_M
         return any(q[3] != p.i and (q[0] - tgt[0]) ** 2 + (q[1] - tgt[1]) ** 2 <= r2 for q in g.near(*tgt))
 
-    def _blocked_on_the_way(self, p, t, target=None):
+    def _step_off_road(self, p, t, grid):
+        """A queueing walker standing on the carriageway (pushed out, thrown by physics) walks off it first; while
+        the crowd waiting there stands between it and the pavement (no closer for OFF_STALL_S) it stands at the
+        kerb's edge with them for HELD_S and tries again (crowd79 twin_shibuya 2026-12-17: a walker pushed 10 s
+        into the crowd waiting at the north-west corner for the walk). None: not on the road."""
+        off = self._off_road(p, 0.0, WALL_DEEP_M)
+        if off is None:
+            p._off_wait = None
+            return None
+        w = p._off_wait
+        if w is not None:
+            if t < w:
+                return ("stand", p.face)
+            p._off_wait, p.slot_prog = None, None
+        elif self._blocked_on_the_way(p, t, off, OFF_STALL_S):
+            p._off_wait = t + HELD_S
+            return ("stand", p.face)
+        return self._go(p, off, p.v0 * 0.8, grid)
+
+    def _blocked_on_the_way(self, p, t, target=None, stall=TOSLOT_STALL_S):
         """On its way to a waiting spot (target, else its path's point), no closer to it for TOSLOT_STALL_S however
         far it is (2026-12-12 twin_shibuya: a walker pushed 31 s at a corner's dense waiting crowd towards a spot
         inside it)."""
@@ -1685,7 +1703,7 @@ class CrossingModel:
         if best is None or best[0] != (tx, ty) or d < best[1] - 0.3:
             p.slot_prog = ((tx, ty), d, t)
             return False
-        return t - best[2] > TOSLOT_STALL_S
+        return t - best[2] > stall
 
     def _free_start(self, xy, me):
         """Whether no other walker stands within START_GAP_M of xy (a start, a re-plan: never on top of another)."""
@@ -1913,9 +1931,9 @@ class CrossingModel:
             p.held_until = None
         if L.state in ("queue", "toslot"):          # waits beside its leader: its own spot, else next to it
             p.state = "queue"
-            off = self._off_road(p, 0.0, WALL_DEEP_M)
+            off = self._step_off_road(p, self.t, grid)
             if off is not None:                     # never along the carriageway to it: onto the pavement first
-                return self._go(p, off, p.v0 * 0.8, grid)
+                return off if off[0] == "go" else ("stand", L.face)
             tgt = self._slot_xy(p) if p.slot is not None else self._offset_xy(p, L)
             if self.road is not None and p.slot is None:
                 try:                                # beside a leader at the kerb's edge: not out on the road
