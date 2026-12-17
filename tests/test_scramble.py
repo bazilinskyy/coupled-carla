@@ -2258,3 +2258,23 @@ def test_a_walker_killed_by_a_passing_car_is_found_and_replaced_unseen():
     cc.poses = {7: (0.0, 0.0, 90.0, 3.0, 1.9, 0.85)}
     cc._kills(pos, 70.0, 0.04)
     assert cc.dead_ids == {100, 101, 102}              # walker 3, 5 m off, is no suspect
+
+
+def test_walkers_go_round_a_pole_in_their_way():
+    """A walker heading straight at a pole (fixture_discs) goes round it, passing about FIX_KEEP_M off it, instead of
+    standing against it (twin_shibuya 2026-12-17: walkers to their spots stood against the SE corner's traffic light
+    pole, 4 s and more, in every run)."""
+    import numpy as np
+    from coupledcarla import scramble as S
+    pole = S.fixture_discs([(0.0, 0.0, 0.12)])
+    p, goal, closest = np.array([-4.0, 0.02]), (4.0, 0.0), 9.0
+    for _ in range(200):
+        out = S.steer_many([((p[0], p[1]), goal, 1.3, 0.0, 1, False)], [(p[0], p[1], 0.0, 0.0, 1, 0.25)],
+                           obstacles=pole)
+        (dx, dy), sp = out[0]
+        p = p + np.array([dx, dy]) * sp * 0.08
+        closest = min(closest, math.hypot(p[0], p[1]))
+        if p[0] > 3.5:
+            break
+    assert p[0] > 3.5, p                              # got past it
+    assert 0.12 + 0.15 < closest < 0.12 + 0.9         # round it, close: not a vehicle's berth

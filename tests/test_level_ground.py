@@ -166,3 +166,40 @@ def test_a_fixture_within_reach_of_a_spot_is_found(fake_carla):
     for label in ("Pedestrians", "Car", "Bus", "Sidewalks", "Roads", "Terrain"):
         assert not near((0.2, 0.0, 0.15, label)), label
     assert not prop_near(types.SimpleNamespace(), 0.0, 0.0, 15.2, 0.45)     # no cast_ray: nothing found
+
+
+class Shapes(Poles):
+    """Poles plus axis-aligned boxes [(x0, y0, x1, y1, label)] (a facade): a ray hits each where it enters it."""
+
+    def __init__(self, carla, poles, boxes=()):
+        super().__init__(carla, poles)
+        self.boxes = list(boxes)
+
+    def cast_ray(self, a, b):
+        out = super().cast_ray(a, b)
+        for x0, y0, x1, y1, label in self.boxes:
+            if x0 <= a.x <= x1 and y0 <= a.y <= y1:
+                continue
+            for k in range(1, 401):              # march along the ray: the entry point
+                t = k / 400.0
+                x, y = a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t
+                if x0 <= x <= x1 and y0 <= y <= y1:
+                    out.append(types.SimpleNamespace(location=self.carla.Location(x, y, a.z),
+                                                     label=f"CityObjectLabel.{label}"))
+                    break
+        return out
+
+
+def test_fixtures_finds_poles_and_leaves_facades_out(fake_carla):
+    """The poles at Shibuya's corners that walkers walked into (twin_shibuya 2026-12-17) are found as small discs;
+    a facade is no fixture (the walls keep walkers off it); people and cars are not either."""
+    from coupledcarla.geo import fixtures
+    world = Shapes(fake_carla, [(17.4, -13.9, 0.12, "TrafficLight"), (10.6, 14.45, 0.1, "Poles"),
+                                (3.0, 3.0, 0.3, "Pedestrians"), (-4.0, 6.0, 0.25, "Vegetation")],
+                   [(-10.0, 10.0, 10.0, 14.0, "Buildings")])
+    got = sorted(fixtures(world, -12.0, -16.0, 20.0, 16.0, 15.2))
+    assert len(got) == 3, got
+    for (x, y, r), (ex, ey, er) in zip(got, sorted([(-4.0, 6.0, 0.25), (10.6, 14.45, 0.1), (17.4, -13.9, 0.12)])):
+        assert x == pytest.approx(ex, abs=0.06) and y == pytest.approx(ey, abs=0.06)
+        assert er - 0.02 <= r <= er + 0.15
+    assert fixtures(types.SimpleNamespace(), 0.0, 0.0, 5.0, 5.0, 15.2) == []

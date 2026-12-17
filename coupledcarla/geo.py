@@ -130,6 +130,82 @@ def prop_near(world, x, y, z, r, heights=PROP_HEIGHTS, dirs=PROP_DIRS):
     return False
 
 
+FIXTURE_STEP_M = 0.1       # scan lines this far apart (fixtures()): Shibuya's NE traffic light pole is 0.14 by 0.1 m,
+                           # and lines 0.25 m apart went past it
+FIXTURE_HEIGHTS = (0.6,)   # m over the ground: a bollard's height; poles, signs and trunks reach it too
+FIXTURE_MAX_M = 1.2        # a cluster of hits wider than this is a facade, fence or hedge, not something to walk round
+
+
+def fixtures(world, x0, y0, x1, y1, z, step=FIXTURE_STEP_M, heights=FIXTURE_HEIGHTS, max_m=FIXTURE_MAX_M):
+    """[(x, y, radius)]: the poles, signs, bollards, trunks and other small fixtures in the box (x0, y0)-(x1, y1) at a
+    walker's height over ground z, from horizontal cast_ray lines across the box every `step` m in all four
+    directions (a ray hits a mesh only where it enters it, so the four sides of a pole are found; it stops at its
+    first blocking hit: trace() goes on past each); hits that are
+    not ground nor a road user (PROP_PASS), clustered (cells 1.2 step wide), each cluster no wider than max_m. [] without
+    cast_ray. Walkers steered round vehicles and each other only walked into Shibuya's traffic light poles at the
+    corners and stood against them (twin_shibuya 2026-12-17, the SE and NE corners, every run)."""
+    import carla
+    pts = []
+    nx, ny = int((x1 - x0) / step) + 1, int((y1 - y0) / step) + 1
+
+    def trace(ax, ay, bx, by, zz):
+        """All hits from (ax, ay) to (bx, by): a ray ends at its first blocking hit (a facade, a pole), so the next
+        one starts just past it (from inside a mesh a ray does not hit it)."""
+        L = math.hypot(bx - ax, by - ay)
+        ux, uy = (bx - ax) / L, (by - ay) / L
+        s0 = 0.0
+        for _ in range(200):
+            hits = world.cast_ray(carla.Location(x=ax + ux * s0, y=ay + uy * s0, z=zz),
+                                  carla.Location(x=bx, y=by, z=zz)) or ()
+            far = s0
+            for q in hits:
+                far = max(far, (q.location.x - ax) * ux + (q.location.y - ay) * uy)
+                if hit_label(q) not in PROP_PASS:
+                    pts.append((q.location.x, q.location.y))
+            if not hits or far + 0.02 >= L:
+                return
+            s0 = far + 0.02
+    try:
+        for h in heights:
+            zz = z + h
+            for k in range(ny):
+                y = y0 + k * step
+                trace(x0, y, x1, y, zz)
+                trace(x1, y, x0, y, zz)
+            for k in range(nx):
+                x = x0 + k * step
+                trace(x, y0, x, y1, zz)
+                trace(x, y1, x, y0, zz)
+    except (AttributeError, RuntimeError):      # an older server without cast_ray
+        return []
+    cell = step * 1.2           # wider than the scan step: a facade's hits line up in touching cells
+    cells = {}
+    for p in pts:
+        cells.setdefault((int(math.floor(p[0] / cell)), int(math.floor(p[1] / cell))), []).append(p)
+    seen, out = set(), []
+    for c0 in cells:
+        if c0 in seen:
+            continue
+        group, todo = [], [c0]
+        seen.add(c0)
+        while todo:
+            c = todo.pop()
+            group += cells[c]
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    n = (c[0] + dx, c[1] + dy)
+                    if n in cells and n not in seen:
+                        seen.add(n)
+                        todo.append(n)
+        xs, ys = [p[0] for p in group], [p[1] for p in group]
+        if max(xs) - min(xs) > max_m or max(ys) - min(ys) > max_m:
+            continue
+        cx, cy = (max(xs) + min(xs)) / 2.0, (max(ys) + min(ys)) / 2.0
+        r = max(math.hypot(p[0] - cx, p[1] - cy) for p in group)
+        out.append((cx, cy, max(r, 0.05) + 0.06))      # the hits lie short of the widest point between scan lines
+    return out
+
+
 OVERHEAD_REACH = 30.0     # m above the ground that overhead() looks for a surface over the camera
 # labels of the things that may hang over a street camera without hiding it (crowns, lamp arms, signs, wires)
 OVERHEAD_IGNORE = frozenset({"vegetation", "poles", "pole", "trafficsigns", "trafficsign", "trafficlight",

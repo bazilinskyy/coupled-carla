@@ -156,6 +156,7 @@ CAR_CLEAR_M = 0.8            # nobody appears (teleport, re-plan) closer than th
 CAR_KEEP_M = 0.9             # a walker keeps this far off a vehicle's side: CARLA 1.0 kills a walker (it falls and
                              # stays down) when a vehicle moving 0.5 m/s or more comes within its capsule + 50 cm
                              # (WalkerBase.cpp CheckVehicleImpact; 7 walkers beside creeping cars, 2026-11-29)
+FIX_KEEP_M = 0.3             # ... and this far off a pole, sign or bollard (fixture_discs): they go round it, close
 # Level of detail: a walking walker costs the server ~0.11 ms a tick (CARLA 1.0 character movement: 400 walking 45 ms,
 # lin5080 -nullrhi, 2026-12-03), one with physics off moved by a transform at each crowd step (every 4th tick) ~0.03
 # ms. Walkers nobody sees and farther than LOD_M from every viewer for LOD_HOLD_S are moved that way (they slide, not
@@ -859,6 +860,13 @@ def steer_many(reqs, others, keep_left=False, a=0.9, b=0.3, obstacles=(), road=N
                 # never cleared, and it stood there through two walks (2026-12-04, pt32_0)
                 sgn = np.where(B[mr, 10] > 0.0, -1.0, sgn)
                 out = 0.2 + 0.8 * np.clip((CAR_KEEP_M - gap[k, m][rnd]) / 0.3, 0.0, 1.0)
+                # a round fixture (no axis: fixture_discs): round it sideways, on the side the walker is on; along
+                # a pole's "length" it walked straight into it
+                tx, ty = -rh[rnd, 1], rh[rnd, 0]
+                ts = np.where(tx * E[kr, 0] + ty * E[kr, 1] < 0.0, -1.0, 1.0)
+                pole = (ax == 0.0) & (ay == 0.0)
+                ax, ay = np.where(pole, tx * ts, ax), np.where(pole, ty * ts, ay)
+                sgn = np.where(pole, 1.0, sgn)
                 np.add.at(aside, kr, np.stack([ax * sgn + rh[rnd, 0] * out, ay * sgn + rh[rnd, 1] * out], axis=1))
             if front.any():
                 kf, mf = k[front], m[front]
@@ -986,6 +994,13 @@ def step_out_of_the_way(cmds, pos, peds, zones, t=0.0, blocked=None, discs=(), t
     return out
 
 
+def fixture_discs(fx):
+    """geo.fixtures [(x, y, radius)] as steer_many obstacles: standing discs walkers go round (CAR_KEEP_M is a
+    vehicle's keep distance: the radius takes off the difference, so they pass FIX_KEEP_M off the fixture). No axis
+    (0, 0): round, walkers step round it sideways (steer_many), not along a body's length."""
+    return [(x, y, r + FIX_KEEP_M - CAR_KEEP_M, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, r, 0.0) for x, y, r in fx]
+
+
 def box_gap(px, py, x, y, yaw, hl, hw):
     """Distance from (px, py) to a vehicle's box (centre x, y, heading yaw in degrees, half length and width); 0 inside."""
     c, s_ = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
@@ -1109,6 +1124,7 @@ class CrossingModel:
         self.jay = float(params.get("jaywalk_share", 0.0) or 0.0)
         self.t = 0.0
         self.obstacles = []          # [(x, y, radius, hx, hy)]: vehicles near the sites this step (car_discs)
+        self.fixtures = []           # poles, signs, bollards near the sites as standing discs (fixture_discs)
         self._vlist = None
         self._hidden = None
         self.extra_others = ()       # the kerb crowd's walkers [(x, y, vx, vy, group, radius)] (crowdpeds.CrowdSim)
@@ -1378,7 +1394,7 @@ class CrossingModel:
         out = steer_many([(self.peds[i].pos, self._detour(self.peds[i], c[1]), c[2], c[3], self._gid(self.peds[i]),
                            self.peds[i].lead is None and bool(self.members.get(i)))
                           for i, c in go], others,
-                         self.keep_left, obstacles=self.obstacles, road=self.road,
+                         self.keep_left, obstacles=list(self.obstacles) + list(self.fixtures), road=self.road,
                          exempt=[self._on_crossing(self.peds[i]) for i, _c in go])
         for (i, _c), res in zip(go, out):
             cmds[i] = ("walk", res[0], res[1])
@@ -2201,6 +2217,7 @@ class CrossingCrowd:
                 zcache[key] = z if z is not None else 0.0
             return zcache[key]
         self._ground, self._lib = ground, lib
+        self._find_fixtures(refs)
         n, ids = 0, []
         looks = None
         try:          # who they are: the place's street mix (walkerlooks.py); tourists from its visitors' mix
@@ -2432,6 +2449,23 @@ class CrossingCrowd:
         self.events.extend(self.model.events)
         self.model.events.clear()
         self._write()
+
+    def _find_fixtures(self, refs):
+        """The poles, signs and bollards round each site (geo.fixtures over its waiting spots and kerb ends, at the
+        site's height) for the model's steering."""
+        from .geo import fixtures
+        if not hasattr(self.world, "cast_ray"):
+            return
+        found = []
+        for st in self.model.sites:
+            pts = [e.p for e in st.ends] + [(sl[0], sl[1]) for sl in st.slots]
+            if not pts or not refs:
+                continue
+            z = min(refs, key=lambda r: (r[0] - st.centre[0]) ** 2 + (r[1] - st.centre[1]) ** 2)[2]
+            xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+            found += fixtures(self.world, min(xs) - 3.0, min(ys) - 3.0, max(xs) + 3.0, max(ys) + 3.0, z)
+        self.model.fixtures = fixture_discs(found)
+        self.log(f"crossings: {len(found)} poles, signs and other fixtures round the sites: walkers go round them")
 
     def _kills(self, pos, t, dt):
         """Walkers CARLA killed, found from its own rule (kill_suspects): CARLA 1.0 answers a dead walker's controls
