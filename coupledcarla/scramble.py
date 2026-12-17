@@ -179,6 +179,14 @@ WAKE_MIN_M = 0.5             # after WAKE_WAIT_S it needs only this (bodies this
                              # without it (crowd78 twin_shibuya 2026-12-15: 10966 into 11243, 0.38 m apart, 5.6 s)
 WAKE_SLIDE_MPS = 0.8         # ... at this pace: put there in one tick, 30 walkers queued at the corners jumped 0.35 m
                              # in view as the clip began (crowd78 twin_shibuya_scramble, 2026-12-15)
+KILL_MPS = 0.5               # CARLA 1.0 kills a walker (WalkerBase.CheckVehicleImpact: it stops for good and its controls
+KILL_REACH_M = 0.95          # are still answered Success) when a vehicle moving this fast passes its body this near its
+                             # centre: capsule ~0.35 m + VehicleSensorMargin 0.5 m, + 0.1 for our box against the mesh.
+                             # Undetected, a walker killed by a car turning past the kerb at 65 s stood in its queue
+                             # spot through the whole walk (twin_shibuya 2026-12-17, walker 10950, five runs)
+DEAD_STILL_S = 1.0           # a suspect in view (kill_suspects) is dead once it stays this long without moving while told
+DEAD_STILL_MPS = 0.02        # to walk with physics on (CARLA's velocity under this); moving faster than DEAD_MOVE_MPS it
+DEAD_MOVE_MPS = 0.1          # was not killed
 PIN_S, PIN_M = 4.0, 0.05     # a walker told to walk (PIN_MPS or faster) that moves less than PIN_M in PIN_S is wedged
 PIN_MPS = 0.5                # in the map (crossers never give way: _give_way): physics off, it slides PIN_BACK_M back
 PIN_BACK_M = 0.6             # the way it came at WAKE_SLIDE_MPS and gets physics back there (_wake_spot). twin_shibuya
@@ -975,6 +983,40 @@ def step_out_of_the_way(cmds, pos, peds, zones, t=0.0, blocked=None, discs=(), t
         out[i] = ("walk", way, STEP_ASIDE)
     for i in [i for i in tries if i not in cmds]:
         del tries[i]
+    return out
+
+
+def box_gap(px, py, x, y, yaw, hl, hw):
+    """Distance from (px, py) to a vehicle's box (centre x, y, heading yaw in degrees, half length and width); 0 inside."""
+    c, s_ = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+    dx, dy = px - x, py - y
+    return math.hypot(max(abs(dx * c + dy * s_) - hl, 0.0), max(abs(-dx * s_ + dy * c) - hw, 0.0))
+
+
+def kill_suspects(pos, poses, dt, reach=KILL_REACH_M, min_mps=KILL_MPS):
+    """{walker i: (vehicle id, gap m, speed)} for the walkers at pos {i: (x, y) or None} that a vehicle of poses (the
+    bridge's {id: (x, y, yaw, speed, half length, half width)}) moving at min_mps or faster passes within reach of
+    with its box, now or over the next 1.25 dt (CARLA's own check looks ahead along the vehicle's path)."""
+    cell = 4.0
+    grid = {}
+    for i, p in pos.items():
+        if p is not None:
+            grid.setdefault((int(p[0] // cell), int(p[1] // cell)), []).append(i)
+    out = {}
+    for vid, (x, y, yaw, sp, hl, hw) in (poses or {}).items():
+        if abs(sp) < min_mps:
+            continue
+        ahead = sp * 1.25 * max(dt, 1e-3)
+        c, s_ = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+        at = [(x + c * ahead * k / 2.0, y + s_ * ahead * k / 2.0) for k in range(3)]
+        r = hl + reach + abs(ahead)
+        for gx in range(int((x - r) // cell), int((x + r) // cell) + 1):
+            for gy in range(int((y - r) // cell), int((y + r) // cell) + 1):
+                for i in grid.get((gx, gy), ()):
+                    px, py = pos[i]
+                    d = min(box_gap(px, py, ax, ay, yaw, hl, hw) for ax, ay in at)
+                    if d <= reach and (i not in out or d < out[i][1]):
+                        out[i] = (vid, d, abs(sp))
     return out
 
 
@@ -2115,6 +2157,8 @@ class CrossingCrowd:
         self._lod = {}                   # walker -> its height above the ground while moved without physics
         self._lod_since = {}             # walker -> time it was first far and unseen
         self.dead_ids = set()            # actor ids whose controls came back "dead" (CrowdSim passes the bridge's)
+        self._suspect = {}               # walker -> (time a vehicle passed within KILL_REACH_M, vehicle, gap, speed)
+        self._still = {}                 # suspect -> time it began to stand still told to walk with physics on
 
     def start(self, on_spawn=None):
         carla = self.carla
@@ -2338,6 +2382,7 @@ class CrossingCrowd:
 
         def hidden(x, y):        # a walker appears or vanishes only unseen, and never in or against a vehicle
             return self._unseen(x, y)
+        self._kills(pos, t, dt)
         self.model.obstacles = car_discs(self.poses, [s.centre for s in self.model.sites],
                                          waiting=self.waiting() if self.waiting is not None else ())
         cmds = self.model.step(t, pos, self._signal, self.vehicles, hidden, views[:1], dt)
@@ -2387,6 +2432,43 @@ class CrossingCrowd:
         self.events.extend(self.model.events)
         self.model.events.clear()
         self._write()
+
+    def _kills(self, pos, t, dt):
+        """Walkers CARLA killed, found from its own rule (kill_suspects): CARLA 1.0 answers a dead walker's controls
+        Success, so the bridge's dead_actors never saw them. A suspect without physics (LOD) or out of sight is dead
+        (one replaced by mistake starts again unseen); one in view only once it stands still for DEAD_STILL_S told
+        to walk with physics on; moving it was missed. The dead join dead_ids: replaced once nobody sees them."""
+        for i, (vid, d, sp) in kill_suspects(pos, self.poses, dt).items():
+            if i not in self._suspect:
+                self._suspect[i] = (t, vid, d, sp)
+        for i in list(self._suspect):
+            a, p = self.actors[i], pos.get(i)
+            if a is None or p is None or a.id in self.dead_ids:
+                self._suspect.pop(i, None)
+                self._still.pop(i, None)
+                continue
+            t0, vid, d, sp = self._suspect[i]
+            dead = i in self._lod or self._unseen(*p)
+            if not dead:
+                try:
+                    v = a.get_velocity()
+                    moving = math.hypot(v.x, v.y)
+                except (RuntimeError, AttributeError):
+                    continue
+                if moving > DEAD_MOVE_MPS:
+                    self._suspect.pop(i, None)
+                    self._still.pop(i, None)
+                    continue
+                if moving < DEAD_STILL_MPS and getattr(self, "last_cmds", {}).get(a.id, 0.0) >= PIN_MPS:
+                    dead = t - self._still.setdefault(i, t) >= DEAD_STILL_S
+                else:
+                    self._still.pop(i, None)
+            if dead:
+                self._suspect.pop(i, None)
+                self._still.pop(i, None)
+                self.dead_ids.add(a.id)
+                self.events.append(("crossing_killed", f"walker {i} at {p[0]:.1f}, {p[1]:.1f}: vehicle {vid} passed "
+                                                       f"{d:.2f} m from it at {sp:.1f} m/s at {t0:.1f} s"))
 
     def _teleport(self, i, a, c, pos):
         """Walker i to (c[1], c[2]) facing c[3], its group with it (to the places the model gave them). pos (this

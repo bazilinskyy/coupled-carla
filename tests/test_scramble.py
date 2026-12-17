@@ -2205,3 +2205,56 @@ def test_a_queueing_walker_on_the_road_held_from_the_pavement_by_the_crowd_waits
     for k in range(40):                                        # it gets on: it walks off without a pause
         p.pos = (3.0, -2.5 + 0.05 * k)                         # (to within WALL_DEEP_M of the kerb)
         assert step(me, p, k * 0.1, None)[0] == "go"
+
+
+def test_kill_suspects_mirror_carlas_walker_kill_rule():
+    """CARLA 1.0 kills a walker when a vehicle moving 0.5 m/s or faster passes its body within capsule + 50 cm of the
+    walker's centre (and then answers its controls Success): kill_suspects finds the walkers that rule hits."""
+    from coupledcarla import scramble as S
+    car = {7: (0.0, 0.0, 90.0, 3.0, 1.9, 0.85)}             # heading north (+y), 3 m/s
+    pos = {1: (1.6, 0.0), 2: (2.2, 0.0), 3: (0.0, 2.5), 4: (0.0, 3.4), 5: None, 6: (-1.7, -1.5)}
+    got = S.kill_suspects(pos, car, 0.04)
+    assert set(got) == {1, 3, 6}
+    assert got[1][0] == 7 and got[1][1] == pytest.approx(0.75) and got[1][2] == pytest.approx(3.0)
+    assert got[3][1] == pytest.approx(0.6 - 0.15, abs=0.01)  # 0.6 m ahead of its front, which moves on 0.15 m
+    assert S.kill_suspects(pos, {7: (0.0, 0.0, 90.0, 0.3, 1.9, 0.85)}, 0.04) == {}     # creeping: no kill
+    assert S.kill_suspects(pos, None, 0.04) == {}
+    assert S.box_gap(5.0, 0.0, 0.0, 0.0, 0.0, 2.0, 1.0) == pytest.approx(3.0)
+    assert S.box_gap(0.5, 0.2, 0.0, 0.0, 30.0, 2.0, 1.0) == 0.0
+
+
+def test_a_walker_killed_by_a_passing_car_is_found_and_replaced_unseen():
+    """twin_shibuya 2026-12-17: a car turning out of the junction passed walker 10950 0.9 m off at 65 s; CARLA killed
+    it but answered its controls Success, and it stood in its queue spot through the whole walk. _kills: a suspect
+    without physics or out of sight is dead at once; in view only once it stands still told to walk; moving, no."""
+    from coupledcarla import scramble as S
+    ns = types.SimpleNamespace
+    vel = {}
+
+    def actor(aid):
+        return ns(id=aid, get_velocity=lambda: ns(x=vel.get(aid, 0.0), y=0.0, z=0.0))
+    cc = S.CrossingCrowd.__new__(S.CrossingCrowd)
+    cc.actors = [actor(100), actor(101), actor(102), actor(103)]
+    cc.poses = {7: (0.0, 0.0, 90.0, 3.0, 1.9, 0.85)}
+    cc.dead_ids, cc.events, cc._suspect, cc._still, cc._lod = set(), [], {}, {}, {0: 0.0}
+    cc.last_cmds = {101: 1.3, 102: 1.3, 103: 0.0}
+    seen = {(1.6, 0.0)}
+    cc._unseen = lambda x, y: (x, y) not in seen
+    pos = {0: (-1.6, 0.0), 1: (1.6, 0.0), 2: (1.5, 0.5), 3: (5.0, 0.0)}
+    seen |= {(1.5, 0.5)}
+    vel[102] = 1.2                                     # walker 2 walks on: CARLA did not kill it
+    cc._kills(pos, 65.5, 0.04)
+    assert cc.dead_ids == {100}                        # without physics (LOD): dead at once
+    assert set(cc._suspect) == {1} and any("vehicle 7" in e[1] for e in cc.events)
+    cc.poses = {}                                      # the car has gone; walker 1 stands, told to walk
+    cc._kills(pos, 65.6, 0.04)
+    cc._kills(pos, 66.4, 0.04)
+    assert 101 not in cc.dead_ids
+    cc._kills(pos, 66.7, 0.04)
+    assert 101 in cc.dead_ids and not cc._suspect
+    # out of sight: dead at once (a wrong one starts again unseen); a far walker is never a suspect
+    cc.dead_ids.clear()
+    seen.clear()
+    cc.poses = {7: (0.0, 0.0, 90.0, 3.0, 1.9, 0.85)}
+    cc._kills(pos, 70.0, 0.04)
+    assert cc.dead_ids == {100, 101, 102}              # walker 3, 5 m off, is no suspect
