@@ -42,6 +42,7 @@ SLOW_PATH_MPS = 2.0    # a vehicle slower than this checks along its SUMO lanes 
 STANDOFF_S = 5.0       # a vehicle standing this long for walkers in its path asks them out of it (keepout)
 STANDOFF_LOG_S = 20.0  # ... and one standing this long is logged with who holds it (sumo_standoff)
 CREEP_MPS = 1.5        # a vehicle held for walkers further ahead than STOP_GAP_M + CREEP_ROOM_M edges up at this ...
+PARTICIPANT_PREFIX = "ego_"   # SUMO ids of the participants' cars (sumodriver.SumoDriver.attach: ego_<role>)
 CREEP_ROOM_M = 1.5     # ... (drivers roll forward through the last walkers of a crossing; a dead stop 10 m short
                        # left the walkers and the vehicle waiting for each other, 2026-12-03)
 MOVING_WALKER = 0.5    # m/s: a walker slower than this is where it is (no extrapolation: a waiting crowd shuffles)
@@ -398,8 +399,19 @@ class SumoYield:
 
     def _command(self, sid, speed, decel, period):
         """Slows from speed at decel over the period until the next check (slowDown spreads it over the steps; a
-        setSpeed would take the whole drop in the first step: 16 m/s^2 for 8 every two ticks); standing: holds."""
+        setSpeed would take the whole drop in the first step: 16 m/s^2 for 8 every two ticks); standing: holds.
+        From SUMO's own speed when lower: a participant's CARLA car drives a smoothed copy of its SUMO car
+        (sumodriver.py) and lags it, so a target below the CARLA speed lay above SUMO's and the car hardly slowed
+        (crowd79 twin_shibuya 2026-12-17: the ego at 21 km/h slowed 0.25 m/s^2 for two walkers standing in its path
+        and drove into them at 14 km/h). Participants only (sumodriver's ids, ego_<role>): SUMO's own cars, whose
+        CARLA copies follow them, braked on a stricter target each check; a van emergency-stopped inside Shibuya's
+        box at the walk and stood there through it (crowd78 c86 2026-12-17)."""
         try:
+            if str(sid).startswith(PARTICIPANT_PREFIX):
+                try:
+                    speed = min(speed, float(traci.vehicle.getSpeed(sid)))
+                except (traci.TraCIException, AttributeError, TypeError, ValueError):
+                    pass
             target = max(0.0, speed - decel * period)
             if speed < 0.1 or target <= 0.0:
                 traci.vehicle.setSpeed(sid, 0.0)

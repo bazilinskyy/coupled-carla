@@ -249,6 +249,21 @@ def test_a_vehicle_standing_long_for_walkers_is_logged_with_who_holds_it(yieldin
     assert "bike11" not in y._told
 
 
+def test_a_participant_lagging_its_sumo_car_is_slowed_from_sumos_speed(yielding):
+    # crowd79 twin_shibuya 2026-12-17: the ego's CARLA car (a smoothed copy of its SUMO car) ran 0.1 m/s faster than
+    # SUMO's; each slow-down from the CARLA speed lay above SUMO's and the ego slowed 0.25 m/s^2 into two walkers
+    y = yielding.SumoYield(every=2)
+    yielding.traci.vehicle.getSpeed = lambda sid: 5.81
+    y._command("ego_driver", 5.9, yielding.COMFORT, 0.04)
+    assert yielding.calls["speed"]["ego_driver"] == pytest.approx(5.81 - yielding.COMFORT * 0.04)
+    yielding.traci.vehicle.getSpeed = lambda sid: 7.0                 # SUMO's faster: from the CARLA speed as before
+    y._command("ego_driver", 5.9, yielding.COMFORT, 0.04)
+    assert yielding.calls["speed"]["ego_driver"] == pytest.approx(5.9 - yielding.COMFORT * 0.04)
+    yielding.traci.vehicle.getSpeed = lambda sid: 5.81                # SUMO's own car: from the speed given, as before
+    y._command("car6197", 5.9, yielding.COMFORT, 0.04)
+    assert yielding.calls["speed"]["car6197"] == pytest.approx(5.9 - yielding.COMFORT * 0.04)
+
+
 def test_creep_speed(yielding):
     # drivers roll forward through the last walkers of a crossing; a dead stop 10 m short left the walkers and the
     # vehicle waiting for each other (2026-12-03, Shibuya)
