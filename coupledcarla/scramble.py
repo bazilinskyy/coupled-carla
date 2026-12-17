@@ -763,7 +763,8 @@ def steer(px, py, gx, gy, v0, neighbours, keep_left=False, spacing=SPACING_M, a=
 
 
 def steer_many(reqs, others, keep_left=False, a=0.9, b=0.3, obstacles=(), road=None, exempt=()):
-    """steer() for many walkers at once (numpy): reqs [((x, y), (gx, gy), v0, spacing[, group])], others [(x, y, vx,
+    """steer() for many walkers at once (numpy): reqs [((x, y), (gx, gy), v0, spacing[, group[, leads]])] (leads: it
+    leads its group, whose bodies then never stop it dead: walkerspace.avoid's member_block), others [(x, y, vx,
     vy[, group, radius])] (the
     walker itself among them: skipped at distance 0); obstacles [(x, y, radius[, hx, hy, standing, ...])]: car_discs
     (a walker keeps CAR_KEEP_M off their edge; (hx, hy) is the heading of a standing vehicle's front disc, else (0, 0)).
@@ -802,7 +803,8 @@ def steer_many(reqs, others, keep_left=False, a=0.9, b=0.3, obstacles=(), road=N
     held = []
     res = avoid([(P[i, 0], P[i, 1], E[i, 0], E[i, 1], v0[i], gids[i], 0.25, max(0.1, sp[i] - 0.5))
                  for i in range(len(P))], O6.tolist(), keep_left=keep_left, progress=AVOID_PROGRESS,
-                blocked_out=held, member_touch=True)
+                blocked_out=held, member_touch=True,
+                member_block=[not (len(r) > 5 and r[5]) for r in reqs])
     held = np.array(held, bool).reshape(-1)
     F = np.array([[d[0] * v, d[1] * v] for d, v in res], float).reshape(-1, 2)
     slow = np.array([v for _d, v in res], float)
@@ -1328,7 +1330,8 @@ class CrossingModel:
             return
         others = [(p.pos[0], p.pos[1], p.vel[0], p.vel[1], self._gid(p), 0.25)
                   for p in self.peds if p.state != "gone"] + list(self.extra_others or ())
-        out = steer_many([(self.peds[i].pos, self._detour(self.peds[i], c[1]), c[2], c[3], self._gid(self.peds[i]))
+        out = steer_many([(self.peds[i].pos, self._detour(self.peds[i], c[1]), c[2], c[3], self._gid(self.peds[i]),
+                           self.peds[i].lead is None and bool(self.members.get(i)))
                           for i, c in go], others,
                          self.keep_left, obstacles=self.obstacles, road=self.road,
                          exempt=[self._on_crossing(self.peds[i]) for i, _c in go])

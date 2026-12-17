@@ -304,6 +304,17 @@ def test_group_members_do_not_push_into_each_other_in_the_crossing_crowd():
     assert d[0] * sp > 0.1
 
 
+def test_a_group_leader_goes_round_its_follower_standing_against_it():
+    # a leader stood mid-crossing 75 s against its follower standing beside it, each waiting for the other (crowd79
+    # 2026-12-17): member_block False lets the leader go round it, never closing on its body
+    me, mate = (0.0, 0.0, 1.0, 0.0, 1.3, 7, 0.25, 0.2), (0.5, 0.1, 0.0, 0.0, 7, 0.25)
+    (d, sp), = ws.avoid([me], [mate], progress=0.3, member_touch=True)
+    assert d[0] * sp <= 1e-9                                         # a follower (anyone of the group): no way on
+    (d, sp), = ws.avoid([me], [mate], progress=0.3, member_touch=True, member_block=[False])
+    assert d[0] * sp > 0.05 and d[1] < 0.0                           # the leader: on, round it
+    assert d[0] * 0.5 + d[1] * 0.1 <= 1e-6                           # and not into its body
+
+
 def test_close_bodies_push_hard_enough_to_stay_apart_in_a_dense_counterflow():
     # 2026-12-13 kexp: the push of 0.6 m/s capped at 2.5 let a dense crowd's bodies into each other (here: the closest
     # approach of 24 walkers in two flows through each other, median of five seeds 0.20 m before, 0.34 m now)

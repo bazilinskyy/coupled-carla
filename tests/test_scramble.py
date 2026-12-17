@@ -294,6 +294,18 @@ def run_model(seconds=250.0, n=110, dt=0.12, signal=scramble_signal, kind="scram
     return model, log
 
 
+def test_nobody_crosses_long_past_the_walk_over_many_seeds():
+    # a group's leader and follower stood mid-crossing against each other, each waiting for the other, in 12 of 24
+    # seeds (4-50 s past the cars' green; CI's floats found one in the seed below): now none over 4 s, a few over 0
+    over, n = [], 0
+    for seed in range(1, 9):
+        model, _log = run_model(seed=seed)
+        n += len(model.crossings)
+        over += [c["t_end"] - (math.floor(c["t_start"] / 120.0) + 1) * 120.0 for c in model.crossings]
+        assert not any(c["stuck"] for c in model.crossings), seed
+    assert max(over) < 4.0 and sum(o > 0 for o in over) <= 0.02 * n
+
+
 def test_model_waves_on_the_scramble_phase_only():
     model, log = run_model()
     assert len(model.phases) >= 2

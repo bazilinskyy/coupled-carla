@@ -115,7 +115,7 @@ def radius_of(type_id):
 
 
 def avoid(reqs, others, keep_left=False, progress=0.0, horizon_s=HORIZON_S, blocked_out=None,
-          member_touch=False):
+          member_touch=False, member_block=None):
     """One avoidance step for many walkers at once (numpy). reqs [(x, y, ex, ey, v0, group, radius, personal)]: a
     walker's position, the unit direction it wants to walk, its speed, its group id (-1: alone), its body radius and
     the personal space it keeps beyond the bodies (None: PERSONAL_M); others [(x, y, vx, vy, group, radius)]: every
@@ -132,7 +132,12 @@ def avoid(reqs, others, keep_left=False, progress=0.0, horizon_s=HORIZON_S, bloc
     them for 15 s). blocked_out: a list, filled with whether each walker is so blocked. member_touch: that holds for
     a body of the walker's own group too (the crossing crowd: a follower whose place swung round its leader walked
     through it, pushed on by progress; 2026-12-13 kexp: half its pairs under 0.3 m were group members). Not for the
-    kerb crowd: its leaders and followers then hold each other up (4-13% gave up in the offline check)."""
+    kerb crowd: its leaders and followers then hold each other up (4-13% gave up in the offline check).
+    member_block: per walker, whether a touching body of its own group right in front stops it (default:
+    member_touch); False for a group's leader, which goes round its followers instead (it never closes on them: the
+    contact rule holds): a leader stood mid-crossing 75 s against its follower standing beside it, each waiting for
+    the other (crowd79 2026-12-17, test_model_waves_on_the_scramble_phase_only's seeds: 12 of 24 had a crosser 4-50 s
+    past the cars' green)."""
     import numpy as np
     if not reqs:
         return []
@@ -208,7 +213,8 @@ def avoid(reqs, others, keep_left=False, progress=0.0, horizon_s=HORIZON_S, bloc
                 gap_f = d[front] * cosf[front] - Rb[front] - FOLLOW_GAP_M
                 np.minimum.at(slow, k[front], np.maximum(0.0, along_o[front] + gap_f / FOLLOW_HEADWAY_S))
             # touching a standing (or oncoming) body right in front: no pushing on into it
-            touch = (member_touch | ~member) & (cosf > 0.6) & (side_off < Rb) & (d * cosf < Rb + 0.25) & (along_o < 0.3)
+            mb = member_touch if member_block is None else np.asarray(member_block, bool)[k]
+            touch = (mb | ~member) & (cosf > 0.6) & (side_off < Rb) & (d * cosf < Rb + 0.25) & (along_o < 0.3)
             blocked[k[touch]] = True
             near = (member_touch | ~member) & (d < Rb + CONTACT_M)
             kc, nx, ny = k[near], -x[near] / d[near], -y[near] / d[near]       # unit vectors towards the bodies
