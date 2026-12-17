@@ -867,6 +867,11 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
         if has_scenery:
             t_s = time.time()
             seas, seas_info = season.for_trial(tc, mdir, world, log)   # leaf state; lamps lit on 1.0 at night
+            if tc["map"].get("carla_level"):
+                try:        # only a look: a server without these objects still runs the trial
+                    seas_info["far_trees"] = season.far_trees(world, seas, log)
+                except Exception as e:
+                    log(f"woods around the twin keep their baked look: {e}")
             (out / "season.json").write_text(json.dumps(seas_info, indent=2))
             scenery = Scenery(client, world, mdir, tc["simulation"].get("scenery") or {}, log,
                               on_spawn=lambda ids: carla_sim._kinds.update({i: False for i in ids}), season=seas)

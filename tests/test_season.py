@@ -439,3 +439,40 @@ def test_scenery_adopt_replaces_only_what_the_leaf_state_changes(monkeypatch, tm
         ["SM_Maple01_L_A", "SM_StreetLight06_A", "SM_StreetLight06_A"]
     same = scenery.Scenery(client, world, tmp_path, {"radius_m": 0}, lambda m: None)
     assert same.adopt(back) == (3, 0, 0)        # the same state again: nothing spawned or destroyed
+
+
+ALL_LOOKS = [(k, g) for k in ("green", "autumn", "bare") for g in range(5)]
+
+
+def _shown(looks, *a):
+    return sorted(k for k, v in season.far_tree_groups(looks, *a).items() if v)
+
+
+def test_far_woods_show_one_look_per_group():
+    assert _shown(ALL_LOOKS, "leaf") == [("green", g) for g in range(5)]
+    assert _shown(ALL_LOOKS, "bare") == [("bare", g) for g in range(5)]
+    assert _shown(ALL_LOOKS, "autumn", 0.0) == _shown(ALL_LOOKS, "leaf")
+    half = _shown(ALL_LOOKS, "autumn", 1.0)
+    assert sorted(g for _, g in half) == list(range(5)) and 3 <= sum(k == "autumn" for k, _ in half) <= 4
+    pines = [("green", g) for g in range(5)]                  # evergreen: the green ones stay
+    assert _shown(pines, "bare") == pines
+
+
+def test_far_trees_switch_the_marker_objects(monkeypatch):
+    monkeypatch.setitem(sys.modules, "carla", SimpleNamespace(CityObjectLabel=SimpleNamespace(Other=1)))
+    objs = [SimpleNamespace(id=n, name=f"FRTREES_{k}_{g}_68a1_SM_0") for n, (k, g) in enumerate(ALL_LOOKS)]
+    calls = {}
+
+    class World:
+        def get_environment_objects(self, label):
+            return objs + [SimpleNamespace(id=99, name="SM_Bench_SM_0")]
+
+        def enable_environment_objects(self, ids, on):
+            calls[on] = set(ids)
+
+    info = season.far_trees(World(), {"state": "bare", "bare": "small"}, log=lambda m: None)
+    assert calls[True] == set(range(10, 15)) and calls[False] == set(range(10)) and info["shown"]["bare"] == 5
+    season.far_trees(World(), {"state": "bare", "bare": "keep"}, log=lambda m: None)
+    assert calls[True] == set(range(5))                       # scenery.bare "keep": in leaf
+    objs.clear()
+    assert season.far_trees(World(), {"state": "bare"}, log=lambda m: None) is None

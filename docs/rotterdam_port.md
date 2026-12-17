@@ -289,7 +289,10 @@ box's edge, so both experiments start the driver in town.
 Found on the way (carla-digitaltwins, a patch for Pavlo: Shadab has no push access): 3DBAG's API answers a tile with
 no buildings (open water) without its "metadata" block, and the provider's KeyError dropped 3DBAG for the whole box
 (the twin fell back to Overture); one 502 from the API did the same. Pages without features now end a tile's fetch and
-server errors are retried. The ship clips still run on the generated map; moving them onto the baked level is next.
+server errors are retried. The seven
+ship clips are filmed on these twins (2026-12-17). Past the twin's square the far ring carries on: open water with the
+twin's own material, and real trees in the woods within 1.2 km, which `season.far_trees` shows green, in autumn colour or
+bare by the trial's date.
 
 ## Ships: the port's fairways (2026-12-14)
 
