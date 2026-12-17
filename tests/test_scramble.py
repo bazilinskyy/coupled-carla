@@ -971,6 +971,20 @@ def test_walkers_step_out_of_a_waiting_vehicles_path():
     assert S.keep_out_step((0.0, 20.0), zones) is None                # beyond its end
 
 
+def test_a_bystander_on_the_pavement_beside_a_waiting_bikes_path_is_not_sent_out_of_it():
+    # the corner's waiting crowd 1.7-1.9 m off a crossbike's line through Shibuya's junction stepped into itself for
+    # 10 s while one walker 0.8 m off it held the bike (crowd79 twin_shibuya 2026-12-17): off the carriageway only
+    # the vehicle's own sweep counts, as it does for what holds it (yielding.first_conflict)
+    path = [(float(k), 0.0, float(k)) for k in range(9)]
+    hw = 0.35
+    zones = [(path, hw + 0.9 - 0.3, hw + 0.3, lambda x, y: x < 0.5)]     # carriageway: x < 0.5
+    assert S.keep_out_step((1.3, 4.0), zones) is None                 # on the pavement, beside its sweep
+    assert S.keep_out_step((0.6, 4.0), zones) == pytest.approx((1.0, 0.0))   # in its sweep: out
+    assert S.keep_out_step((-1.1, 4.0), zones) == pytest.approx((-1.0, 0.0))  # on the road, in its corridor
+    assert S.keep_out_step((-1.6, 4.0), zones) is None
+    assert S.keep_out_step((1.3, 4.0), [(path, 1.25)]) is not None    # no carriageway known: as before
+
+
 def test_neighbour_lights_run_in_step_with_the_scramble():
     # Shibuya 2026-11-30: the light before the scramble ran 78 s beside its 131.5 s; a car it let go met the
     # scramble's red at random. Its direct neighbours take the scramble's cycle (or a part) and a green-wave offset;

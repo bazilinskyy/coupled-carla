@@ -191,7 +191,10 @@ def test_keepout_after_a_standoff(yielding):
     sy.t = 3.0
     assert sy.keepout() == []                                         # not long enough yet
     sy.t = yielding.STANDOFF_S + 0.1
-    assert sy.keepout() == [(pts, 2.15)]
+    assert sy.keepout() == [(pts, pytest.approx(1.85), pytest.approx(1.55), None)]   # as wide as what holds it
+    sy.on_carriageway = lambda x, y: y < 0.5
+    (z,) = sy.keepout()
+    assert z[3] is not None and z[3](0.0, 0.0) and not z[3](0.0, 1.0)
     sy._release("bus")
     assert sy.keepout() == []
 

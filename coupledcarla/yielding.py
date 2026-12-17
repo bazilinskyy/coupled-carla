@@ -447,6 +447,10 @@ class SumoYield:
         """[(path points [(s, x, y)], half width)] ahead of the vehicles that have stood STANDOFF_S or longer for walkers
         in their path: the crossings' crowd steps out of them (scramble.keep_out_step). Walkers waiting at a kerb
         that SUMO's path across a junction cuts held a bus for 200 s at Shibuya, waiting while it waited for them
-        (2026-12-01)."""
-        return [(pts, half) for sid, (since, pts, half) in self._block.items()
+        (2026-12-01). Each zone is as wide as what holds the vehicle (first_conflict): half its width + CORRIDOR_M -
+        0.3 on the carriageway, + BODY_M off it, with on_road (or None: everywhere on it) to tell which: the corner's
+        waiting crowd 1.7-1.9 m off a crossbike's line through the junction was sent stepping into itself for 10 s
+        while one walker 0.8 m off it held the bike (crowd79 twin_shibuya 2026-12-17)."""
+        on = self.on_road if self.on_carriageway is not None else None
+        return [(pts, half - 0.3, half - CORRIDOR_M + BODY_M, on) for sid, (since, pts, half) in self._block.items()
                 if self.t - since >= STANDOFF_S and sid not in self._at_light]

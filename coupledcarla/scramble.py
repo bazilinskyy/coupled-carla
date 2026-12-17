@@ -882,11 +882,19 @@ def steer_many(reqs, others, keep_left=False, a=0.9, b=0.3, obstacles=(), road=N
 
 
 def keep_out_step(p, zones, margin=0.3):
-    """(dx, dy): the way out of the nearest zone p stands in, or None. zones [(points [(s, x, y)], half width)]: the
-    paths ahead of vehicles that have stood a while for the walkers in them (yielding.SumoYield.keepout); a walker
-    within half width + margin of a path's point steps away from the path, square to it."""
+    """(dx, dy): the way out of the nearest zone p stands in, or None. zones [(points [(s, x, y)], half width[, half
+    width off the carriageway, on_road])]: the paths ahead of vehicles that have stood a while for the walkers in them
+    (yielding.SumoYield.keepout); a walker within half width (off the carriageway by on_road: the narrower one) +
+    margin of a path's point steps away from the path, square to it."""
     best = None
-    for pts, half in zones or ():
+    for z in zones or ():
+        pts, half = z[0], z[1]
+        if len(z) > 3 and z[3] is not None:
+            try:
+                if not z[3](p[0], p[1]):
+                    half = z[2]
+            except Exception:  # noqa: BLE001 - no answer: on the carriageway
+                pass
         for j, (_s, x, y) in enumerate(pts):
             d = math.hypot(p[0] - x, p[1] - y)
             if d <= half + margin and (best is None or d < best[0]):
@@ -2083,7 +2091,7 @@ class CrossingCrowd:
         self.queue = None                # a carla.command -> None (the tick's batch)
         self.viewers = None              # () -> [actors]: participants and cameras
         self.hidden = None               # (x, y, occluder) -> bool (living city; run.py), else livingcity.unseen
-        self.keepout = None              # () -> [(path points, half width)] (yielding.SumoYield.keepout; run.py)
+        self.keepout = None              # () -> [(path points, half width, ...)] (yielding.SumoYield.keepout; run.py)
         self.waiting = None              # () -> CARLA ids of vehicles waiting for walkers (yielding.SumoYield.waiting)
         self._views, self._views_t, self.t_now = [], None, 0.0
         self.vehicles = None             # () -> [(x, y, vx, vy)]
