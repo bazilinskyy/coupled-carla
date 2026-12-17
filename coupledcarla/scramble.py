@@ -772,7 +772,8 @@ def steer_many(reqs, others, keep_left=False, a=0.9, b=0.3, obstacles=(), road=N
     front of a standing vehicle: that vehicle waits for it
     (yielding.SumoYield), so it steps aside out of the vehicle's path at STEP_ASIDE speed (2026-12-01: a bus stood in
     Shibuya's box for 200 s with the crowd frozen at its front bumper). road (walkerspace.RoadWall): the walkers not
-    exempt (on a crossing) keep off the carriageway. Returns [((dx, dy), speed)]."""
+    exempt (on a crossing) keep off the carriageway, even its edge beside a vehicle (obstacles). Returns
+    [((dx, dy), speed)]."""
     try:
         import numpy as np
     except ImportError:          # the same, one by one
@@ -879,7 +880,7 @@ def steer_many(reqs, others, keep_left=False, a=0.9, b=0.3, obstacles=(), road=N
         speed[step] = np.minimum(np.minimum(STEP_ASIDE, v0[step]), slow[step])
     out = [((float(dx), float(dy)), float(s)) for (dx, dy), s in zip(dirs, speed)]
     if road is not None:
-        out = road.wall(out, P, exempt, others=[o[:2] for o in others])
+        out = road.wall(out, P, exempt, others=[o[:2] for o in others], cars=[o[:3] for o in obstacles])
     return out
 
 

@@ -294,6 +294,28 @@ def test_a_walker_off_a_crossing_already_on_the_road_walks_to_the_pavement():
     assert abs(road.crossed((0.0, -5.0), (0.0, 5.0)) - 5.0) < 1e-6 and road.crossed((0.0, 1.0), (5.0, 1.0)) == 0.0
 
 
+def test_a_walker_along_the_kerb_edge_beside_a_vehicle_walks_off_the_road():
+    # crowd78 twin_shibuya 2026-12-17: two friends from the diagonal walked 10 m along the kerb lane's edge, 0.4 m out
+    # (under WALL_DEEP_M: "at the kerb's edge", left alone), past the taxi at the stop line and held it from its green
+    pytest.importorskip("shapely")
+    from shapely.geometry import box
+    road = ws.RoadWall([box(-50, -20, 50, 0)], flip=False)
+    edge = [(0.0, -0.4)]
+    assert road.wall([((1.0, 0.0), 1.2)], edge)[0] == ((1.0, 0.0), 1.2)                 # no car: as it was
+    far = [(20.0, -1.6, 0.95)]
+    assert road.wall([((1.0, 0.0), 1.2)], edge, cars=far)[0] == ((1.0, 0.0), 1.2)       # a car far off: as it was
+    car = [(3.0, -1.6, 0.95)]                                                           # its front disc 3 m on
+    (dx, dy), sp = road.wall([((1.0, 0.0), 1.2)], edge, cars=car)[0]
+    assert dy >= ws.WALL_OFF - 1e-9 and dx > 0.0 and abs(sp - 1.2) < 1e-9               # off it, going on
+    assert road.wall([((1.0, 0.0), 1.2)], edge, exempt=[True], cars=car)[0] == ((1.0, 0.0), 1.2)   # crossing
+    assert road.wall([((1.0, 0.0), 0.0)], edge, cars=car)[0] == ((1.0, 0.0), 0.0)       # standing at the edge
+    p = edge[0]
+    for _ in range(40):
+        (dx, dy), sp = road.wall([((1.0, 0.0), 1.2)], [p], cars=car)[0]
+        p = (p[0] + dx * sp * 0.08, p[1] + dy * sp * 0.08)
+    assert p[1] >= -1e-6                                                                # off the road
+
+
 def test_group_members_do_not_push_into_each_other_in_the_crossing_crowd():
     # 2026-12-13 kexp: half the crossing crowd's pairs under 0.3 m were a follower pushed through its own leader by
     # the dense crowd's progress share; member_touch (steer_many) stops that, the kerb crowd keeps its formations

@@ -253,6 +253,7 @@ WALL_WAIT = 0.2             # what is left of a walk along the wall below this s
 WALL_ROOM_M = 0.5           # ... and one turned along it waits rather than come closer than this to another walker
 WALL_DEEP_M = 0.5           # ... when it is at least this far onto it (one at the kerb's edge walks as it was)
 WALL_OFF = 0.6              # a walker on the carriageway (not crossing) walks at least this share of its walk off it
+WALL_CAR_M = 4.0            # ... one at the kerb's edge too, when a vehicle's body is this close (it needs the lane's edge)
 
 
 class RoadWall:
@@ -340,7 +341,7 @@ class RoadWall:
             out[:, 2] = -out[:, 2]
         return out
 
-    def wall(self, walks, pos, exempt=(), margin=WALL_M, look=WALL_LOOK_M, others=None):
+    def wall(self, walks, pos, exempt=(), margin=WALL_M, look=WALL_LOOK_M, others=None, cars=None):
         """walks [((dx, dy), speed)] of walkers at pos [(x, y)] (CARLA), with those exempt (on a crossing) left as
         they are: a walk that would bring a walker within margin m of the carriageway, closer than it is, turned
         along the edge (what heads in taken out), slowed by as much, or stopped below WALL_WAIT of its speed.
@@ -350,7 +351,10 @@ class RoadWall:
         one pocket and stood 0.1-0.3 m apart, centre to centre, for 10 s).
         A walker already on the carriageway heads for the nearest point WALL_M off it, at least WALL_OFF of its walk
         that way, the avoidance's sidestep kept (2026-12-13 twin_shibuya: a group member walked 16 m along the road to its leader, the wall
-        letting it, and held the taxi on its green)."""
+        letting it, and held the taxi on its green). One at the kerb's edge (under WALL_DEEP_M onto it) walks as it
+        was, unless a vehicle's body is within WALL_CAR_M of it: cars [(x, y, radius)] (car_discs; CARLA). Two friends
+        landing from the diagonal walked 10 m along the kerb lane's edge, 0.4 m out, to their spots past the taxi
+        standing at the stop line, and held it from its green to the clip's end (crowd78 twin_shibuya 2026-12-17)."""
         import numpy as np
         if not walks:
             return walks
@@ -371,6 +375,7 @@ class RoadWall:
         if not hit.any() and not inside.any():
             return walks
         out = list(walks)
+        C = None if cars is None or not len(cars) else np.asarray([c[:3] for c in cars], float).reshape(-1, 3)
         for j in np.nonzero(inside)[0]:         # on the road: off it the nearest way first
             i = k[j]
             try:
@@ -379,8 +384,9 @@ class RoadWall:
                 continue
             ex, ey = ox - P[i, 0], oy - P[i, 1]
             r = math.hypot(ex, ey)
-            if r - margin < WALL_DEEP_M:
-                continue                        # at the kerb's edge: as it was (the crowd waits there)
+            if r - margin < WALL_DEEP_M and not (C is not None and (np.hypot(C[:, 0] - P[i, 0], C[:, 1] - P[i, 1])
+                                                                 - C[:, 2] < WALL_CAR_M).any()):
+                continue                        # at the kerb's edge: as it was (the crowd waits there), no car by it
             nx, ny = ex / r, ey / r
             dx, dy = D[i]
             a = dx * nx + dy * ny
