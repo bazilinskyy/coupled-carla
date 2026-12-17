@@ -2308,3 +2308,29 @@ def test_a_friends_spot_beside_its_waiting_leader_on_a_pole_is_moved_clear_of_it
     model.fixtures, p.pos = [], (sx - 1.0, sy)
     c = model._follower(p, None)
     assert c[0] == "go" and c[1] == pytest.approx((sx, sy))   # no pole: its own spot beside the leader
+
+
+def test_a_walker_standing_at_the_kerb_steps_back_from_a_car_turning_close():
+    """People at a corner step back from a car turning close by; CARLA 1.0 kills a walker a moving car passes within
+    capsule + 50 cm (twin_shibuya 2026-12-17: walker 10950 at its queue spot, a car 0.9 m off at 65 s). step_back:
+    a standing walker a moving car will pass within BACK_M of steps away from it; crossers, walking walkers, far ones
+    and walkers beside a standing car keep their commands."""
+    import types
+    from coupledcarla import scramble as S
+    ns = types.SimpleNamespace
+    peds = [ns(state="queue"), ns(state="queue"), ns(state="cross"), ns(state="toslot"), ns(state="queue")]
+    pos = {0: (1.9, 0.0), 1: (4.0, 0.0), 2: (1.6, 0.0), 3: (-1.8, 0.0), 4: (1.0, 4.0)}
+    car = {7: (0.0, -1.0, 90.0, 3.0, 1.9, 0.85)}               # heading north (+y) at 3 m/s
+    cmds = {0: ("stand", None), 1: ("stand", None), 2: ("stand", None), 3: ("walk", (1.0, 0.0), 1.2),
+            4: ("stand", 90.0)}
+    out = S.step_back(dict(cmds), pos, peds, car)
+    assert out[0][0] == "walk" and out[0][1][0] > 0.9 and out[0][2] == S.BACK_MPS     # 1.05 m off its side: away
+    assert out[4][0] == "walk" and out[4][1][1] > 0.5        # 1 s ahead the car's front reaches it: away, ahead
+    assert out[1] == cmds[1] and out[2] == cmds[2] and out[3] == cmds[3]
+    assert S.step_back(dict(cmds), pos, peds, {7: (0.0, -1.0, 90.0, 0.2, 1.9, 0.85)}) == cmds   # standing car
+    g, u = S.box_away(0.0, 3.0, 0.0, 0.0, 90.0, 2.0, 1.0)
+    assert g == pytest.approx(1.0) and u[1] == pytest.approx(1.0)
+    behind = {**pos, 5: (2.5, 0.1)}                             # someone stands 0.6 m behind walker 0: it stays
+    peds.append(ns(state="queue"))
+    out = S.step_back({**cmds, 5: ("stand", None)}, behind, peds, car)
+    assert out[0] == cmds[0] and out[4][0] == "walk"

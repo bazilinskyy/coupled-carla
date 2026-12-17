@@ -186,6 +186,10 @@ KILL_REACH_M = 0.95          # are still answered Success) when a vehicle moving
                              # centre: capsule ~0.35 m + VehicleSensorMargin 0.5 m, + 0.1 for our box against the mesh.
                              # Undetected, a walker killed by a car turning past the kerb at 65 s stood in its queue
                              # spot through the whole walk (twin_shibuya 2026-12-17, walker 10950, five runs)
+BACK_M = 1.2                 # a standing walker (queueing, waiting at a corner) a moving vehicle's box will pass this
+BACK_AHEAD_S = (0.0, 0.5, 1.0)   # near (now or this far ahead on its heading) steps away from it (step_back): the
+BACK_MPS = 1.0               # turning car that killed walker 10950 passed its queue spot 0.9 m off at 65 s
+BACK_ROOM_M, BACK_SIDE_M = 0.8, 0.5   # ... if nobody stands that close behind it on its way back (_room_behind)
 DEAD_STILL_S = 1.0           # a suspect in view (kill_suspects) is dead once it stays this long without moving while told
 DEAD_STILL_MPS = 0.02        # to walk with physics on (CARLA's velocity under this); moving faster than DEAD_MOVE_MPS it
 DEAD_MOVE_MPS = 0.1          # was not killed
@@ -1007,6 +1011,65 @@ def box_gap(px, py, x, y, yaw, hl, hw):
     c, s_ = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
     dx, dy = px - x, py - y
     return math.hypot(max(abs(dx * c + dy * s_) - hl, 0.0), max(abs(-dx * s_ + dy * c) - hw, 0.0))
+
+
+def box_away(px, py, x, y, yaw, hl, hw):
+    """(gap, (ux, uy)): the distance from (px, py) to a vehicle's box and the unit direction from the box's nearest
+    point to it (from the centre when inside)."""
+    c, s_ = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+    dx, dy = px - x, py - y
+    u, w = dx * c + dy * s_, -dx * s_ + dy * c
+    cu, cw = max(-hl, min(hl, u)), max(-hw, min(hw, w))
+    ex, ey = u - cu, w - cw
+    gap = math.hypot(ex, ey)
+    if gap < 1e-6:
+        ex, ey = (u, w) if math.hypot(u, w) > 1e-6 else (0.0, 1.0)
+    n = math.hypot(ex, ey)
+    lx, ly = ex / n, ey / n
+    return gap, (lx * c - ly * s_, lx * s_ + ly * c)
+
+
+def step_back(cmds, pos, peds, poses, reach=BACK_M, ahead=BACK_AHEAD_S, speed=BACK_MPS, min_mps=KILL_MPS):
+    """A walker standing off the crossing (cmd "stand"; not crossing its leg) that a vehicle moving min_mps or faster
+    will pass within reach of with its box (now or `ahead` s on along its heading) steps away from it at speed this
+    step: people at a corner step back from a car turning close by; CARLA 1.0 kills a walker one passes within
+    capsule + 50 cm (KILL_REACH_M). Returns cmds (changed in place)."""
+    moving = [v for v in (poses or {}).values() if abs(v[3]) >= min_mps]
+    if not moving:
+        return cmds
+    for i, c in cmds.items():
+        if c[0] != "stand" or peds[i].state in ("cross", "photo") or pos.get(i) is None:
+            continue
+        px, py = pos[i]
+        best = None
+        for x, y, yaw, sp, hl, hw in moving:
+            if abs(px - x) > hl + reach + abs(sp) * ahead[-1] or abs(py - y) > hl + reach + abs(sp) * ahead[-1]:
+                continue
+            cy_, sy_ = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+            for a in ahead:
+                g, u = box_away(px, py, x + cy_ * sp * a, y + sy_ * sp * a, yaw, hl, hw)
+                if g < reach and (best is None or g < best[0]):
+                    best = (g, u)
+        if best is not None and _room_behind(i, pos, best[1]):
+            cmds[i] = ("walk", best[1], speed)
+    return cmds
+
+
+def _room_behind(i, pos, u, room=None, side=None):
+    """Nobody stands within BACK_ROOM_M of walker i in direction u and within BACK_SIDE_M of that line: it can step
+    back there without walking into them (the step is not steered round others; c92 2026-12-17: walkers stepping
+    back into the crowd waiting behind them walked through it, 7 overlaps in two runs)."""
+    room = BACK_ROOM_M if room is None else room
+    side = BACK_SIDE_M if side is None else side
+    px, py = pos[i]
+    for j, q in pos.items():
+        if j == i or q is None:
+            continue
+        dx, dy = q[0] - px, q[1] - py
+        a = dx * u[0] + dy * u[1]
+        if 0.0 < a < room and abs(dx * u[1] - dy * u[0]) < side:
+            return False
+    return True
 
 
 def kill_suspects(pos, poses, dt, reach=KILL_REACH_M, min_mps=KILL_MPS):
@@ -2425,6 +2488,7 @@ class CrossingCrowd:
         if zones:      # a vehicle has stood a while for the walkers in its path: those who wait there step out
             cmds = step_out_of_the_way(cmds, pos, self.model.peds, zones, t, self._blocked, self.model.obstacles or (),
                                        self.__dict__.setdefault("_step_tries", {}))
+        cmds = step_back(cmds, pos, self.model.peds, self.poses)
         self._pos_now = pos
         for i, c in cmds.items():
             a = self.actors[i]
