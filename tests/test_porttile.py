@@ -355,3 +355,14 @@ def test_a_baked_level_gets_the_rocks_and_objects_but_no_cubes(tmp_path):
     assert "harbour" not in {k for k, m, z in added if m == "SideWalkCube"} and kinds <= {scenery.HARBOUR_NEAR}
     buoy = [z for k, m, z in added if m == "SM_CCPort_Buoy_Can_Red"]
     assert buoy == [pytest.approx(0.4)]                          # the largest body's level, not the pond's 3.0
+
+
+def test_port_tile_boxes_are_named_once():
+    # a dict literal keeps the last of two equal keys without a word: "nieuwe_waterweg" was there twice (2026-12-18)
+    import ast
+    from pathlib import Path
+    src = (Path(__file__).parents[1] / "tools" / "port_tile_data.py").read_text()
+    for node in ast.walk(ast.parse(src)):
+        if isinstance(node, ast.Dict):
+            keys = [k.value for k in node.keys if isinstance(k, ast.Constant)]
+            assert len(keys) == len(set(keys)), (node.lineno, sorted(k for k in set(keys) if keys.count(k) > 1))
