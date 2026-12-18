@@ -206,6 +206,75 @@ def fixtures(world, x0, y0, x1, y1, z, step=FIXTURE_STEP_M, heights=FIXTURE_HEIG
     return out
 
 
+DROP_M = 0.35              # a fall in the ground this deep or deeper is one a CARLA walker does not climb back out of
+                           # (twin_shibuya 2026-12-17: one stepped 0.48 m down off the S corner's pavement into a
+                           # sunken patch of bare terrain and pushed against its side for 7 s)
+DROP_STEP_M = 0.25         # drops() samples the ground this far apart
+DROP_REACH_M = 3.0         # ... and looks for it this far above and below the site's height (none: a hole)
+
+
+def ground_tops(world, cells, x0, y0, step, z, reach=DROP_REACH_M):
+    """{(i, j): z of the ground surface at (x0 + i step, y0 + j step) nearest z (pick_ground), or None (no ground
+    within reach: a hole)} for the grid cells given, from vertical cast_rays."""
+    import carla
+    out = {}
+    for i, j in cells:
+        x, y = x0 + i * step, y0 + j * step
+        hits = world.cast_ray(carla.Location(x=x, y=y, z=z + reach), carla.Location(x=x, y=y, z=z - reach)) or ()
+        out[(i, j)] = pick_ground([(h.location.z, hit_label(h)) for h in hits], z)
+    return out
+
+
+def drops(world, pts, z, around=3.0, step=DROP_STEP_M, drop=DROP_M, reach=DROP_REACH_M):
+    """[(x, y)]: ground points within `around` m of pts [(x, y)] that lie `drop` m or more below a neighbouring
+    point (4 ways, `step` apart): the low side of a fall a walker steps down and cannot climb back up (a sunken
+    patch, a stairwell, a hole in a baked pavement; no ground within reach counts as a hole). [] without cast_ray."""
+    if not pts:
+        return []
+    x0 = min(p[0] for p in pts) - around - step
+    y0 = min(p[1] for p in pts) - around - step
+    n = int(math.ceil(around / step))
+    near = set()
+    for px, py in pts:
+        ci, cj = int(round((px - x0) / step)), int(round((py - y0) / step))
+        for di in range(-n, n + 1):
+            for dj in range(-n, n + 1):
+                if (di * di + dj * dj) * step * step <= around * around:
+                    near.add((ci + di, cj + dj))
+    want = set(near)
+    for i, j in near:
+        want.update(((i + 1, j), (i - 1, j), (i, j + 1), (i, j - 1)))
+    try:
+        top = ground_tops(world, sorted(want), x0, y0, step, z, reach)
+    except (AttributeError, RuntimeError):      # an older server without cast_ray
+        return []
+    out = []
+    for i, j in sorted(near):
+        lo = top.get((i, j))
+        lo = z - reach if lo is None else lo
+        if any(top.get(c) is not None and top[c] - lo >= drop
+               for c in ((i + 1, j), (i - 1, j), (i, j + 1), (i, j - 1))):
+            out.append((x0 + i * step, y0 + j * step))
+    return out
+
+
+def drop_near(world, x, y, z, r, drop=DROP_M, dirs=8, reach=DROP_REACH_M):
+    """Whether the ground within r of (x, y) (its centre and `dirs` points on the circle) lies `drop` m or more below
+    z, or is missing: a waiting spot at the edge of a fall. False without cast_ray."""
+    import carla
+    for k in range(dirs + 1):
+        a = 2.0 * math.pi * k / dirs
+        px, py = (x, y) if k == dirs else (x + r * math.cos(a), y + r * math.sin(a))
+        try:
+            hits = world.cast_ray(carla.Location(x=px, y=py, z=z + reach), carla.Location(x=px, y=py, z=z - reach))
+        except (AttributeError, RuntimeError):
+            return False
+        g = pick_ground([(h.location.z, hit_label(h)) for h in hits or ()], z)
+        if g is None or z - g >= drop:
+            return True
+    return False
+
+
 OVERHEAD_REACH = 30.0     # m above the ground that overhead() looks for a surface over the camera
 # labels of the things that may hang over a street camera without hiding it (crowns, lamp arms, signs, wires)
 OVERHEAD_IGNORE = frozenset({"vegetation", "poles", "pole", "trafficsigns", "trafficsign", "trafficlight",

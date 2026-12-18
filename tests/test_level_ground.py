@@ -203,3 +203,52 @@ def test_fixtures_finds_poles_and_leaves_facades_out(fake_carla):
         assert x == pytest.approx(ex, abs=0.06) and y == pytest.approx(ey, abs=0.06)
         assert er - 0.02 <= r <= er + 0.15
     assert fixtures(types.SimpleNamespace(), 0.0, 0.0, 5.0, 5.0, 15.2) == []
+
+
+class Pit:
+    """A pavement at 15.26 with a sunken patch of terrain at 14.76 for x < 0 (Shibuya's S corner, 2026-12-17), a
+    hole with no ground at all in the box (x0, y0, x1, y1) and a kerb (road 0.13 m lower) for y > 5; vertical rays
+    only, each hit labelled as CARLA would."""
+
+    def __init__(self, carla, hole=(20.0, 20.0, 21.0, 21.0)):
+        self.carla, self.hole = carla, hole
+
+    def cast_ray(self, a, b):
+        x, y = a.x, a.y
+        if self.hole[0] <= x <= self.hole[2] and self.hole[1] <= y <= self.hole[3]:
+            return []
+        if x < 0.0:
+            z, label = 14.76, "Terrain"
+        elif y > 5.0:
+            z, label = 15.13, "Roads"
+        else:
+            z, label = 15.26, "Sidewalks"
+        hits = [(17.1, "None"), (z, label), (z - 0.4, "Terrain")]
+        return [types.SimpleNamespace(location=self.carla.Location(x, y, hz), label=f"CityObjectLabel.{lb}")
+                for hz, lb in hits if min(a.z, b.z) <= hz <= max(a.z, b.z)]
+
+
+def test_drops_finds_the_edge_of_a_sunken_patch_and_not_a_kerb(fake_carla):
+    """The low side of the 0.5 m fall off Shibuya's S corner pavement (twin_shibuya 2026-12-17: a walker stepped into
+    the sunken patch and pushed 7 s against its side) is found along its edge; a 0.13 m kerb is no fall; a hole
+    with no ground is one."""
+    from coupledcarla.geo import DROP_STEP_M, drops
+    world = Pit(fake_carla)
+    got = drops(world, [(1.0, 0.0)], 15.26, around=2.0)
+    assert got
+    assert all(-DROP_STEP_M - 1e-6 <= x < 0.0 for x, y in got)       # the row just inside the patch
+    assert {round(y, 2) for x, y in got} >= {round(-1.0 + 0.25 * k, 2) for k in range(9)}
+    assert drops(world, [(2.5, 5.0)], 15.26, around=1.5) == []        # across the kerb: no fall
+    holed = drops(Pit(fake_carla, hole=(2.0, -0.5, 2.6, 0.5)), [(3.0, 0.0)], 15.26, around=1.5)
+    assert holed and all(2.0 - 1e-6 <= x <= 2.6 + 1e-6 for x, y in holed)
+    assert drops(types.SimpleNamespace(), [(0.0, 0.0)], 15.2) == []
+    assert drops(world, [], 15.2) == []
+
+
+def test_a_waiting_spot_at_the_edge_of_a_fall_is_found(fake_carla):
+    from coupledcarla.geo import drop_near
+    world = Pit(fake_carla)
+    assert drop_near(world, 0.3, 0.0, 15.26, 0.5)            # 0.3 m from the edge
+    assert not drop_near(world, 0.8, 0.0, 15.26, 0.5)
+    assert not drop_near(world, 2.0, 5.2, 15.13, 0.5)        # on the road beside the kerb (the pavement is higher)
+    assert not drop_near(types.SimpleNamespace(), 0.0, 0.0, 15.2, 0.5)

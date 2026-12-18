@@ -137,6 +137,7 @@ SPOT_ROAD_M = 1.2            # waiting spots keep this far off every lane and ju
                              # from a passing car's side is about 0.85 m from a walker's centre)
 SLOT_PROP_M = 0.45          # waiting spots keep this far (centre) off a pole, sign, bollard or bench (geo.prop_near):
                              # a walker's body is about 0.3 m round, and one queued against a pole never got away
+SLOT_DROP_M = 0.5            # ... and this far off the edge of a fall in the ground (geo.drop_near)
 SLOT_GAP = 0.85              # waiting spots of different kerb ends (a corner's two arms) keep this far apart
 LANDING_M = 2.5              # waiting spots this near the end of a band that crossers are still walking towards are
                              # not handed out: new waiters packed in front of the zebra kept the last crossers of
@@ -2558,10 +2559,10 @@ class CrossingCrowd:
     def _find_fixtures(self, refs):
         """The poles, signs and bollards round each site (geo.fixtures over its waiting spots and kerb ends, at the
         site's height) for the model's steering."""
-        from .geo import fixtures
+        from .geo import DROP_STEP_M, drops, fixtures
         if not hasattr(self.world, "cast_ray"):
             return
-        found = []
+        found, rims = [], []
         for st in self.model.sites:
             pts = [e.p for e in st.ends] + [(sl[0], sl[1]) for sl in st.slots]
             if not pts or not refs:
@@ -2569,8 +2570,13 @@ class CrossingCrowd:
             z = min(refs, key=lambda r: (r[0] - st.centre[0]) ** 2 + (r[1] - st.centre[1]) ** 2)[2]
             xs, ys = [p[0] for p in pts], [p[1] for p in pts]
             found += fixtures(self.world, min(xs) - 3.0, min(ys) - 3.0, max(xs) + 3.0, max(ys) + 3.0, z)
-        self.model.fixtures = fixture_discs(found)
-        self.log(f"crossings: {len(found)} poles, signs and other fixtures round the sites: walkers go round them")
+            # the low side of every fall in the ground near its spots and kerb ends: kept off like a fixture
+            # (2026-12-17 twin_shibuya: walkers queueing along the S corner's pavement edge were pushed over it,
+            # 0.48 m down into a sunken patch, and could not climb back)
+            rims += [(x, y, DROP_STEP_M * 0.6) for x, y in drops(self.world, pts, z)]
+        self.model.fixtures = fixture_discs(found + rims)
+        self.log(f"crossings: {len(found)} poles, signs and other fixtures and {len(rims)} points at the edge of a fall "
+                 f"in the ground round the sites: walkers go round them")
 
     def _kills(self, pos, t, dt):
         """Walkers CARLA killed, found from its own rule (kill_suspects): CARLA 1.0 answers a dead walker's controls
@@ -3163,18 +3169,20 @@ def make(sim, tc, mdir, geo, signals, centres_xy, log=_log):
     world, props = getattr(sim, "world", None), {"map": None, "dropped": 0}
 
     def clear_of_props(x, y):   # no pole, sign, bollard or bench within SLOT_PROP_M in CARLA's level (geo.prop_near)
-        if world is None or not hasattr(world, "cast_ray"):
+        if world is None or not hasattr(world, "cast_ray"):    # and no fall in the ground within SLOT_DROP_M
             return True
-        from .geo import level_ground, prop_near
+        from .geo import drop_near, level_ground, prop_near
         try:
             if props["map"] is None:
                 props["map"] = world.get_map()
             z = level_ground(world, props["map"], x, y)[0]
             near = prop_near(world, x, y, z, SLOT_PROP_M)
+            fall = not near and drop_near(world, x, y, z, SLOT_DROP_M)
         except (AttributeError, RuntimeError):
             return True
         props["dropped"] += bool(near)
-        return not near
+        props["falls"] = props.get("falls", 0) + bool(fall)
+        return not near and not fall
 
     def spot_ok(x, y):          # CARLA x, y -> net x, -y: not on a lane, not in or against a building, not in water,
         if lanes.on_lane(x, -y, SPOT_ROAD_M) or (walls is not None and walls(x, -y)) or (    # not against a pole
@@ -3208,6 +3216,8 @@ def make(sim, tc, mdir, geo, signals, centres_xy, log=_log):
     if props["dropped"]:
         log(f"crossings: {props['dropped']} waiting spots left out: a pole, sign or other fixture within "
             f"{SLOT_PROP_M:.2f} m")
+    if props.get("falls"):
+        log(f"crossings: {props['falls']} waiting spots left out: a fall in the ground within {SLOT_DROP_M:.2f} m")
     sites = [s for s in sites if s.target > 0]
     if not sites:
         log("crossings: no busy or scramble crossing near the participants")
