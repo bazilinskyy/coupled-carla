@@ -1,0 +1,19 @@
+diff --git a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/Actor/CarlaActor.cpp b/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/Actor/CarlaActor.cpp
+--- a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/Actor/CarlaActor.cpp
++++ b/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/Actor/CarlaActor.cpp
+@@ -1750,6 +1750,15 @@
+     {
+       return ECarlaServerResponse::NotAWalker;
+     }
++    // A walker a vehicle killed (AWalkerBase::Kill: it lies down and stops moving) answers WalkerDead, as
++    // SetWalkerState does, instead of taking the control and answering Success: the client then knows it is dead
++    // (coupled-carla 2026-12-17: crowd walkers killed by cars turning close by stood frozen, their controls answered
++    // Success).
++    auto * Walker = Cast<AWalkerBase>(Pawn);
++    if (Walker && !Walker->bAlive)
++    {
++      return ECarlaServerResponse::WalkerDead;
++    }
+     auto Controller = Cast<AWalkerController>(Pawn->GetController());
+     if (Controller == nullptr)
+     {

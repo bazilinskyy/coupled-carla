@@ -2252,7 +2252,11 @@ walkers lying flat on the road and twelve inside a car. Causes, each generic, an
   crossing crowd's steering, the crowd's look-ahead) and wait 1.2 m off every lane and junction area (turning cars
   cut across a junction's corner: `crowdpeds.LaneIndex` includes the net's junction shapes). A walker whose control
   comes back "Walker is already dead" (the bridge reads the tick batch's replies) or that tips over again twice
-  within 3 s of being stood up is replaced at once (crossing crowds) or removed (crowd). Nobody appears (re-plan,
+  within 3 s of being stood up is replaced at once (crossing crowds) or removed (crowd). Stock CARLA 1.0 answers a
+  dead walker's control with Success (only `SetWalkerState` checks): the server needs
+  [`unreal/patches/WalkerActor_DeadControl.patch`](unreal/patches/WalkerActor_DeadControl.patch) for that reply.
+  Without it the crowds find the killed from CARLA's own rule (`scramble.kill_suspects`: a vehicle at 0.5 m/s or more
+  passed within 0.95 m) once they stand still while told to walk. Nobody appears (re-plan,
   replacement) within 0.8 m of a vehicle, and no SUMO trip starts within 8 m of a walker (a Mini inserted on the
   scramble's corner had killed 15 waiting walkers).
 - *Pops and jumps in the film.* Walkers re-planned or replaced 75-88 m away jumped in an orbiting film camera's
