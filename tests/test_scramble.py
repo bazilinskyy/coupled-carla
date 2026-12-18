@@ -1718,6 +1718,10 @@ def test_crossers_judge_and_hurry_by_the_crowds_real_pace():
     assert model._can_make(p, remaining)
     model.pace[p.site] = 0.5                                  # the crowd on the road gets on at half its pace
     assert not model._can_make(p, remaining)
+    p.wave = True                                             # it waited at the kerb when the walk began: goes
+    assert model._can_make(p, remaining)                      # with the wave at its own pace
+    assert not model._can_make(p, L / (1.2 * 1.3) * 0.8)      # not when even that is too slow
+    p.wave = False
     p.vel = ((b[0] - a[0]) / L * 0.65, (b[1] - a[1]) / L * 0.65)
     assert model._progress(p) == pytest.approx(0.5, abs=1e-6)
 

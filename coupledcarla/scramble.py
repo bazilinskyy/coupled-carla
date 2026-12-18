@@ -1147,7 +1147,7 @@ class Ped:
                  "bike", "pos", "vel", "state", "end", "slot", "leg", "from_a", "lane", "start_at", "kerb_t",
                  "path", "path_i", "photo_until", "photo_done", "red", "red_at", "arrived_t", "face", "ran",
                  "started_in", "hidden_tries", "queued_t", "tag", "loiter", "wait_new", "retry_t", "prog", "slot_prog",
-                 "held_until", "_offroad", "_off_wait", "_sidex", "stuck", "det", "det_ok")
+                 "held_until", "_offroad", "_off_wait", "_sidex", "stuck", "det", "det_ok", "wave")
 
     def __init__(self, i, site, unit, m):
         self.i, self.site, self.unit = i, site, unit
@@ -1163,6 +1163,7 @@ class Ped:
         self.photo_done, self.red, self.red_at, self.arrived_t = False, False, None, None
         self.face, self.ran, self.started_in, self.hidden_tries, self.queued_t = None, False, None, 0, None
         self.tag, self.loiter, self.wait_new, self.retry_t = "", False, False, 0.0
+        self.wave = False            # waiting at the kerb when its walk began: starts with the wave (_can_make)
         self.slot_prog = None
         self.held_until = None       # a walker on its way out or in, held up by a crowd: waits till then (_leader)
         self.prog = None             # (best distance to its next path point, since when, which point): _stalled
@@ -1629,7 +1630,7 @@ class CrossingModel:
                                "diagonal": 0, "in_view_max": 0, "in_view_sum": 0, "in_view_n": 0,
                                "late_runners": 0, "red": 0}
             for p in queued:                               # the wave: the front first, the start ripples back
-                p.wait_new = False
+                p.wait_new, p.wave = False, True
                 if p.lead is not None:
                     continue
                 sl = site.slots[p.slot] if p.slot is not None else (0, 0, 0, ROWS_BEHIND, ARM_M)
@@ -1668,11 +1669,16 @@ class CrossingModel:
 
     def _can_make(self, p, remaining):
         """Whether p, starting now, gets across before the cars' green at a brisk pace (1.2 x its own, at most its
-        run): who cannot does not start (the slowest of a group sets its pace)."""
+        run): who cannot does not start (the slowest of a group sets its pace). Who came later judges by the pace
+        the crowd on the road moves now (a dense box is slower); who waited at the kerb when the walk began starts
+        with the wave at its own pace: the wave just setting off reads as a slow crowd (2026-12-18 twin_shibuya: a
+        pair at the back of the W corner's 38 m diagonal read the crowd at half its pace, never started, and stood
+        through every walk while the crossers squeezed past it, four of them stuck there)."""
         a, b = self._leg_ends(p)
         dist = math.hypot(b[0] - p.pos[0], b[1] - p.pos[1])
         v = min(min(q.vmax for q in self.group(p)), 1.2 * min(q.v0 for q in self.group(p)))
-        v *= self.pace.get(p.site, 1.0)     # at the pace the crowd on the road moves now (a dense box is slower)
+        if not (p.lead or p).wave:
+            v *= self.pace.get(p.site, 1.0)
         return dist / max(0.3, v) <= remaining - 1.5
 
     def _cross_start(self, p, t, why="walk"):
@@ -1680,6 +1686,7 @@ class CrossingModel:
         for q in group:
             self._free_slot(q)
             q.state, q.start_at, q.kerb_t, q.started_in, q.face = "cross", None, None, why, None
+            q.wave = False
         rec = self.phase.get(self.key(p.site, p.leg))
         if why == "red":
             self.events.append(("crossing_red", f"walker {p.i} ({p.kind}) starts across a {p.leg.kind} leg on red "
@@ -1745,7 +1752,7 @@ class CrossingModel:
                     self._cross_start(p, t, "red")
                     return self._cross(p, t, st, grid)
             else:
-                p.start_at = None
+                p.start_at, p.wave = None, False
             return self._step_off_road(p, t, grid) or ("stand", p.face)
         if p.state in ("cross", "photo"):
             return self._cross(p, t, st, grid)
