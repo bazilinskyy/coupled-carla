@@ -459,20 +459,26 @@ def test_far_woods_show_one_look_per_group():
 
 
 def test_far_trees_switch_the_marker_objects(monkeypatch):
-    monkeypatch.setitem(sys.modules, "carla", SimpleNamespace(CityObjectLabel=SimpleNamespace(Other=1)))
+    monkeypatch.setitem(sys.modules, "carla", SimpleNamespace(CityObjectLabel=SimpleNamespace(Other=1, Vegetation=9)))
     objs = [SimpleNamespace(id=n, name=f"FRTREES_{k}_{g}_68a1_SM_0") for n, (k, g) in enumerate(ALL_LOOKS)]
+    canopy = [SimpleNamespace(id=100 + n, name=f"FRTREES_{k}_{n}_c{n}_68a1_SM_0") for n, k in
+              enumerate(("green", "bare"))]           # the far canopy's looks, labelled Vegetation
     calls = {}
 
     class World:
         def get_environment_objects(self, label):
+            if label == 9:
+                return canopy + [SimpleNamespace(id=98, name="SM_Tree_SM_0")]
             return objs + [SimpleNamespace(id=99, name="SM_Bench_SM_0")]
 
         def enable_environment_objects(self, ids, on):
             calls[on] = set(ids)
 
     info = season.far_trees(World(), {"state": "bare", "bare": "small"}, log=lambda m: None)
-    assert calls[True] == set(range(10, 15)) and calls[False] == set(range(10)) and info["shown"]["bare"] == 5
+    assert calls[True] == set(range(10, 15)) | {101} and calls[False] == set(range(10)) | {100}
+    assert info["shown"]["bare"] == 5
     season.far_trees(World(), {"state": "bare", "bare": "keep"}, log=lambda m: None)
-    assert calls[True] == set(range(5))                       # scenery.bare "keep": in leaf
+    assert calls[True] == set(range(5)) | {100}               # scenery.bare "keep": in leaf
     objs.clear()
+    canopy.clear()
     assert season.far_trees(World(), {"state": "bare"}, log=lambda m: None) is None
