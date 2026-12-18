@@ -157,6 +157,7 @@ CAR_KEEP_M = 0.9             # a walker keeps this far off a vehicle's side: CAR
                              # stays down) when a vehicle moving 0.5 m/s or more comes within its capsule + 50 cm
                              # (WalkerBase.cpp CheckVehicleImpact; 7 walkers beside creeping cars, 2026-11-29)
 FIX_KEEP_M = 0.3             # ... and this far off a pole, sign or bollard (fixture_discs): they go round it, close
+FIX_BODY_M = 0.25            # ... from the walker's centre: a body more (spots beside a leader: _off_fixtures)
 # Level of detail: a walking walker costs the server ~0.11 ms a tick (CARLA 1.0 character movement: 400 walking 45 ms,
 # lin5080 -nullrhi, 2026-12-03), one with physics off moved by a transform at each crowd step (every 4th tick) ~0.03
 # ms. Walkers nobody sees and farther than LOD_M from every viewer for LOD_HOLD_S are moved that way (they slide, not
@@ -2013,6 +2014,7 @@ class CrossingModel:
                         tgt = self.road.off(tgt[0], tgt[1], SPOT_ROAD_M)
                 except Exception:  # noqa: BLE001 - as it was
                     pass
+            tgt = self._off_fixtures(tgt)
             if math.hypot(tgt[0] - p.pos[0], tgt[1] - p.pos[1]) < 0.5 or self._taken(p, tgt) or \
                     self._blocked_on_the_way(p, self.t, tgt):
                 return ("stand", L.face)              # there, or kept from its spot by the crowd: waits here
@@ -2051,6 +2053,22 @@ class CrossingModel:
             yaw = math.radians(L.face if L.face is not None else 0.0)
             return math.cos(yaw), math.sin(yaw)
         return hx / n, hy / n
+
+    def _off_fixtures(self, tgt):
+        """A spot beside a leader closer to a pole, sign or bollard than walkers keep from one (its fixture disc:
+        FIX_KEEP_M beyond its edge, plus a body): moved straight out from it to that distance, where the walker can
+        stand (2026-12-17 twin_shibuya: a friend whose spot beside its waiting leader fell on the SE corner's pole
+        crept round the pole at 0.1-0.4 m/s for 9 s and never got there)."""
+        x, y = float(tgt[0]), float(tgt[1])
+        for o in self.fixtures:
+            fx, fy, r = o[0], o[1], o[9]
+            need = r + FIX_KEEP_M + FIX_BODY_M
+            dx, dy = x - fx, y - fy
+            d = math.hypot(dx, dy)
+            if d < need:
+                ux, uy = (dx / d, dy / d) if d > 1e-6 else (1.0, 0.0)
+                x, y = fx + ux * need, fy + uy * need
+        return x, y
 
     def _offset_xy(self, p, L):
         hx, hy = self._heading(L)

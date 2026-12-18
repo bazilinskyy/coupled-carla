@@ -2278,3 +2278,33 @@ def test_walkers_go_round_a_pole_in_their_way():
             break
     assert p[0] > 3.5, p                              # got past it
     assert 0.12 + 0.15 < closest < 0.12 + 0.9         # round it, close: not a vehicle's berth
+
+
+def test_a_friends_spot_beside_its_waiting_leader_on_a_pole_is_moved_clear_of_it():
+    """A spot beside a waiting leader that falls on a pole (fixture_discs) is moved out of the pole's keep distance,
+    where the friend can stand (2026-12-17 twin_shibuya: a friend crept round the SE corner's pole at 0.1-0.4 m/s
+    for 9 s, its spot beside its leader on the pole)."""
+    site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
+    sc = S.settings({})
+    units = [[{"kind": "commuter", "speed": 1.3, "run": 2.6, "react": 0.5, "leader": True},
+              {"kind": "commuter", "speed": 1.3, "run": 2.6, "react": 0.5, "leader": False}]]
+    model = S.CrossingModel([site], [units], {**sc, **TIMING}, {}, seed=1)
+    L = next(q for q in model.peds if q.lead is None)
+    p = next(q for q in model.peds if q.lead is L)
+    L.state, L.pos, L.vel, L.face = "queue", (0.0, 0.0), (0.0, 0.0), 0.0
+    p.slot, p.held_until = None, None
+    sx, sy = model._offset_xy(p, L)
+    pole = (sx + 0.1, sy, 0.12)
+    model.fixtures = S.fixture_discs([pole])
+    need = pole[2] + S.FIX_KEEP_M + S.FIX_BODY_M
+    p.pos, model.t = (sx - 3.0, sy), 0.0
+    c = model._follower(p, None)
+    assert c[0] == "go"
+    tx, ty = c[1]
+    assert math.hypot(tx - pole[0], ty - pole[1]) == pytest.approx(need)
+    assert tx < pole[0]                                    # out on the side it was on, not through the pole
+    p.pos = (tx + 0.2, ty)                                 # there (within 0.5 m): it stands
+    assert model._follower(p, None)[0] == "stand"
+    model.fixtures, p.pos = [], (sx - 1.0, sy)
+    c = model._follower(p, None)
+    assert c[0] == "go" and c[1] == pytest.approx((sx, sy))   # no pole: its own spot beside the leader
