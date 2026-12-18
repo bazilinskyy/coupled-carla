@@ -227,8 +227,11 @@ def ground_tops(world, cells, x0, y0, step, z, reach=DROP_REACH_M):
 
 def drops(world, pts, z, around=3.0, step=DROP_STEP_M, drop=DROP_M, reach=DROP_REACH_M):
     """[(x, y)]: ground points within `around` m of pts [(x, y)] that lie `drop` m or more below a neighbouring
-    point (4 ways, `step` apart): the low side of a fall a walker steps down and cannot climb back up (a sunken
-    patch, a stairwell, a hole in a baked pavement; no ground within reach counts as a hole). [] without cast_ray."""
+    point (4 ways, `step` apart) and as far below the walking level (the median ground under pts): the low side of a
+    fall a walker steps down and cannot climb back up (a sunken patch, a stairwell, a hole in a baked pavement; no
+    ground within reach counts as a hole). The pavement at the foot of a raised planter, step or wall is no fall
+    (twin_shibuya 2026-12-18: the W corner's pavement round a raised planter was fenced off as one, and four walkers
+    stood stuck there). [] without cast_ray."""
     if not pts:
         return []
     x0 = min(p[0] for p in pts) - around - step
@@ -248,11 +251,14 @@ def drops(world, pts, z, around=3.0, step=DROP_STEP_M, drop=DROP_M, reach=DROP_R
         top = ground_tops(world, sorted(want), x0, y0, step, z, reach)
     except (AttributeError, RuntimeError):      # an older server without cast_ray
         return []
+    under = sorted(t for t in (top.get((int(round((px - x0) / step)), int(round((py - y0) / step))))
+                               for px, py in pts) if t is not None)
+    level = under[len(under) // 2] if under else z
     out = []
     for i, j in sorted(near):
         lo = top.get((i, j))
         lo = z - reach if lo is None else lo
-        if any(top.get(c) is not None and top[c] - lo >= drop
+        if level - lo >= drop and any(top.get(c) is not None and top[c] - lo >= drop
                for c in ((i + 1, j), (i - 1, j), (i, j + 1), (i, j - 1))):
             out.append((x0 + i * step, y0 + j * step))
     return out

@@ -210,14 +210,16 @@ class Pit:
     hole with no ground at all in the box (x0, y0, x1, y1) and a kerb (road 0.13 m lower) for y > 5; vertical rays
     only, each hit labelled as CARLA would."""
 
-    def __init__(self, carla, hole=(20.0, 20.0, 21.0, 21.0)):
-        self.carla, self.hole = carla, hole
+    def __init__(self, carla, hole=(20.0, 20.0, 21.0, 21.0), planter=(30.0, 30.0, 31.0, 31.0)):
+        self.carla, self.hole, self.planter = carla, hole, planter
 
     def cast_ray(self, a, b):
         x, y = a.x, a.y
         if self.hole[0] <= x <= self.hole[2] and self.hole[1] <= y <= self.hole[3]:
             return []
-        if x < 0.0:
+        if self.planter[0] <= x <= self.planter[2] and self.planter[1] <= y <= self.planter[3]:
+            z, label = 15.86, "Terrain"                   # a raised planter, 0.6 m over the pavement
+        elif x < 0.0:
             z, label = 14.76, "Terrain"
         elif y > 5.0:
             z, label = 15.13, "Roads"
@@ -241,6 +243,8 @@ def test_drops_finds_the_edge_of_a_sunken_patch_and_not_a_kerb(fake_carla):
     assert drops(world, [(2.5, 5.0)], 15.26, around=1.5) == []        # across the kerb: no fall
     holed = drops(Pit(fake_carla, hole=(2.0, -0.5, 2.6, 0.5)), [(3.0, 0.0)], 15.26, around=1.5)
     assert holed and all(2.0 - 1e-6 <= x <= 2.6 + 1e-6 for x, y in holed)
+    # the pavement round a raised planter (the W corner, 2026-12-18) is no fall
+    assert drops(Pit(fake_carla, planter=(3.0, -0.5, 3.6, 0.5)), [(2.5, 0.0), (4.2, 0.0)], 15.26, around=1.2) == []
     assert drops(types.SimpleNamespace(), [(0.0, 0.0)], 15.2) == []
     assert drops(world, [], 15.2) == []
 
