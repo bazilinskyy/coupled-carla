@@ -145,7 +145,8 @@ def test_automation_and_response_settings(tmp_path):
 
 
 @pytest.mark.parametrize("path", sorted((ROOT / "experiments").glob("*.yaml")) +
-                         sorted((ROOT / "experiments" / "cities").glob("*.yaml")))
+                         sorted((ROOT / "experiments" / "cities").glob("*.yaml")) +
+                         sorted((ROOT / "experiments" / "places").glob("*.yaml")))
 def test_the_shipped_experiments_pass(path):
     if path.name == "cities.yaml":
         pytest.skip("the city catalogue, not an experiment")

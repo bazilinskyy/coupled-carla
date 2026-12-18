@@ -459,10 +459,15 @@ def far_trees(world, season, log=log):
     FAR_TREES). Returns {"looks": ..., "shown": ...}, or None for a level without them."""
     import carla
     ids = defaultdict(list)
-    for o in world.get_environment_objects(carla.CityObjectLabel.Other):
-        m = FAR_TREES.match(o.name)
-        if m:
-            ids[m.group(1), int(m.group(2))].append(o.id)
+    seen = set()
+    # the trees' marker objects are labelled Other; the far canopy's looks (FRTREES_<look>_<group>_c<i>_..., since
+    # 2026-12-18) are Vegetation by their mesh folder
+    for label in (carla.CityObjectLabel.Other, carla.CityObjectLabel.Vegetation):
+        for o in world.get_environment_objects(label):
+            m = FAR_TREES.match(o.name)
+            if m and o.id not in seen:
+                seen.add(o.id)
+                ids[m.group(1), int(m.group(2))].append(o.id)
     if not ids:
         return None
     show = far_tree_groups(ids, season["state"] if season.get("bare") != "keep" else

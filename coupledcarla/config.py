@@ -69,6 +69,9 @@ DEFAULTS = {
             "leaf_litter": "auto",       # leaves under deciduous street trees, shown only in autumn trials
             "roof_clutter": "auto",      # AC units, bulkheads, vents on flat measured roofs: "auto" on baked
                                          # twins (map.carla_level) only; true: also over CARLA's building meshes
+            "port_tile": None,           # a port twin tile's folder (tools/port_tile_data.py, out of git): its water
+                                         # and land past the map's edge, its dams, buoys, tanks, cranes, container
+                                         # stacks and lights (scenery.py, porttile.py); None: none
         },
         "asphalt_surfaces": False,   # generated maps on CARLA 1.0: car lanes in tools/ue_asphalt.py's asphalt by road class (off: too glossy and pale in r77ga, 2026-12-13)
                                      # and country (road_surfaces.py, tools/ue_asphalt.py; false: the server's
