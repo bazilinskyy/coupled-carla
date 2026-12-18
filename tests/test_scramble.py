@@ -1316,6 +1316,34 @@ def test_a_group_member_left_far_behind_rejoins_its_leader_unseen():
                       dt=0.1)[member.i][0] == "walk"             # a few metres behind: catches up walking
 
 
+def test_a_friend_rejoining_its_leader_unseen_is_not_put_down_on_another_walker():
+    """2026-12-18 c93: a friend moved beside its leader (left far behind, unseen) was put 5 cm from a walker queueing
+    on that spot and stood inside it for 4.2 s. _free_spot: its spot when free, else the nearest place round it at
+    least REJOIN_CLEAR_M from everybody; none: it is not moved."""
+    model, lead, member = _group_model()
+    model._new_approach(lead, progress=0.5)
+    lead.vel = (0.0, 0.0)
+    tx, ty = model._offset_xy(member, lead)
+    member.pos = (-45.0, 7.0)
+    assert model._free_spot(member, tx, ty) == (tx, ty)                 # free: its own spot
+    stranger = types.SimpleNamespace(pos=(tx + 0.05, ty), state="queue", lead=None, i=99)
+    model.peds.append(stranger)
+    x, y = model._free_spot(member, tx, ty)
+    assert math.hypot(x - stranger.pos[0], y - stranger.pos[1]) >= S.REJOIN_CLEAR_M - 1e-9
+    assert math.hypot(x - lead.pos[0], y - lead.pos[1]) >= S.REJOIN_GROUP_M - 1e-9
+    assert math.hypot(x - tx, y - ty) <= max(S.REJOIN_RINGS_M) + 1e-9   # near its side
+    crowd = [types.SimpleNamespace(pos=(tx + dx * 0.5, ty + dy * 0.5), state="queue", lead=None, i=100 + k)
+             for k, (dx, dy) in enumerate((a, b) for a in range(-4, 5) for b in range(-4, 5))]
+    model.peds.extend(crowd)
+    assert model._free_spot(member, tx, ty) is None                     # packed: not put down there
+    model._hidden, model.t = (lambda x, y: True), 10.0
+    assert model._follower(member, None)[0] != "teleport"
+    model.peds = [q for q in model.peds if q not in crowd]
+    cmd = model._follower(member, None)
+    assert cmd[0] == "teleport"
+    assert math.hypot(cmd[1] - stranger.pos[0], cmd[2] - stranger.pos[1]) >= S.REJOIN_CLEAR_M - 1e-9
+
+
 def test_a_teleported_leaders_group_stays_with_it_when_moved_without_physics():
     # the members of a group far from every viewer are moved by a transform (_far, level of detail); after their
     # leader's teleport the same step moved them on from their old places, so they stayed behind (Shibuya 2026-12-05)

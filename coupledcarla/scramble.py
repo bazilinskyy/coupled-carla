@@ -212,6 +212,9 @@ DETOUR_DEG = (70.0, -70.0, 110.0, -110.0, 160.0)     # to the right first (to th
 START_GAP_M = 0.9            # a walker starts (or reappears) at least this far from every other walker
 REJOIN_M = 12.0              # a group member this far from its leader's side (left behind: the leader was moved
                              # while it walked without physics) rejoins it at once where nobody sees either spot
+REJOIN_CLEAR_M = 0.7         # ... put down this far from every other walker: its spot, else round it
+REJOIN_GROUP_M = 0.5          # ... and this far from its own group
+REJOIN_RINGS_M = (0.7, 1.2)
 DEAD_RETIP_S = 3.0           # a walker that tips over again this soon after being stood up, twice, is dead: replaced
 BIKE_SIDE_M, WALKER_HALF_M = 0.55, 0.92   # a pushed bicycle's offset to the walker's right; walker origin height   # "in view": within this distance and half-angle of a viewer's heading
 
@@ -2094,9 +2097,12 @@ class CrossingModel:
         hidden = self._hidden
         if d > REJOIN_M and hidden is not None and hidden(*p.pos) and hidden(tx, ty):
             # left far behind (Shibuya 2026-12-05: two friends walked 60 m straight down the road and through the
-            # scramble after their leader, the taxi drove through one): beside it again, unseen
-            hx, hy = self._heading(L)
-            return ("teleport", tx, ty, math.degrees(math.atan2(hy, hx)))
+            # scramble after their leader, the taxi drove through one): beside it again, unseen, on a free place
+            # near its side (2026-12-18 c93: one put on a walker queueing there stood inside it for 4.2 s)
+            spot = self._free_spot(p, tx, ty)
+            if spot is not None:
+                hx, hy = self._heading(L)
+                return ("teleport", spot[0], spot[1], math.degrees(math.atan2(hy, hx)))
         if d > 3.5:                                    # fallen behind: on the leader's trail
             hx, hy = self._heading(L)
             tx, ty = L.pos[0] - hx, L.pos[1] - hy
@@ -2116,6 +2122,23 @@ class CrossingModel:
             yaw = math.radians(L.face if L.face is not None else 0.0)
             return math.cos(yaw), math.sin(yaw)
         return hx / n, hy / n
+
+    def _free_spot(self, p, x, y):
+        """(x, y), else the nearest place round it (REJOIN_RINGS_M, 8 ways) at least REJOIN_CLEAR_M from every other
+        walker (REJOIN_GROUP_M from its own group) and clear of the fixtures (_off_fixtures); None when there is none:
+        p is not put down there."""
+        L = p.lead
+        others = [(q.pos, REJOIN_GROUP_M if L is not None and (q is L or q.lead is L) else REJOIN_CLEAR_M)
+                  for q in self.peds if q is not p and q.state != "gone" and q.pos is not None]
+        cands = [(x, y)] + [(x + r * math.cos(k * math.pi / 4.0), y + r * math.sin(k * math.pi / 4.0))
+                            for r in REJOIN_RINGS_M for k in range(8)]
+        for cx, cy in cands:
+            fx, fy = self._off_fixtures((cx, cy))
+            if math.hypot(fx - cx, fy - cy) > 1e-6:
+                continue
+            if all((o[0] - cx) ** 2 + (o[1] - cy) ** 2 >= r * r for o, r in others):
+                return cx, cy
+        return None
 
     def _off_fixtures(self, tgt):
         """A spot beside a leader closer to a pole, sign or bollard than walkers keep from one (its fixture disc:
