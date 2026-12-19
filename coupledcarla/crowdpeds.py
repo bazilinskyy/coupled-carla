@@ -32,6 +32,7 @@ import json
 import math
 import random
 import time
+import types
 import xml.etree.ElementTree as ET
 from functools import lru_cache
 from pathlib import Path
@@ -731,6 +732,11 @@ def kerbs_off_lanes(segments, lanes, drive=None, walls=None, log=_log, water=Non
 
 
 _LANE_WALLS = {}
+_BUILDING_WALLS = {}
+_PROPS = {}
+POLE_KINDS = {"lamp": 0.15, "sign": 0.12, "tree": 0.25}    # a pole's or a trunk's radius at the item's pivot (m)
+BOX_KINDS = ("furniture", "bush")      # ... the mesh's box (data/meshes_*.json) as discs (scenery_props)
+PROP_MIN_R = 0.12
 
 
 def bus_lanes(roads, xodr):
@@ -780,6 +786,81 @@ def lane_walls(mdir):
             walls = tuple(out)
         _LANE_WALLS[key] = walls
     return _LANE_WALLS[key]
+
+
+def scenery_props(mdir):
+    """[(x, y, r)] (CARLA x, y) discs of the street furniture, lamp posts, signs and tree trunks the map's scenery.json
+    puts down (its mesh's box from data/meshes_1.0.json or meshes_0.9.16.json as discs along its long side, radius
+    its half width; a pole or trunk at its pivot), read once per map; [] without a scenery. The crowd walks round
+    them (CrowdSim._others, _near_spot): it knew only what had held two walkers already (_held_spot), and the
+    kerb line ran through a vending machine on Salamanca's plaza (2026-12-19: a walker pushed into it 9.4 s in
+    view in the released twin_salamanca, two more held there in a re-run)."""
+    key = str(mdir)
+    if key not in _PROPS:
+        out = []
+        try:
+            sc = json.loads((Path(mdir) / "scenery.json").read_text())
+            items, paths = sc.get("items") or [], sc.get("meshes") or []
+        except (OSError, ValueError, AttributeError, TypeError):
+            items, paths = [], []
+        if items:
+            dims = {}
+            for name in ("meshes_0.9.16.json", "meshes_1.0.json"):       # 1.0's measures win
+                try:
+                    dims.update(json.loads((DATA.parent / name).read_text()).get("meshes") or {})
+                except (OSError, ValueError, AttributeError):
+                    pass
+            for o in items:
+                try:
+                    kind, x, y, yaw, sc_ = o[-1], float(o[1]), float(o[2]), float(o[4]), float(o[5] or 1.0)
+                except (IndexError, TypeError, ValueError):
+                    continue
+                if kind in POLE_KINDS:
+                    out.append((x, y, POLE_KINDS[kind]))
+                    continue
+                if kind not in BOX_KINDS:
+                    continue
+                try:
+                    m = dims.get(paths[int(o[0])])
+                except (IndexError, TypeError, ValueError):
+                    m = None
+                if not m:
+                    continue
+                ex, ey = abs(m["ext"][0]) * sc_, abs(m["ext"][1]) * sc_
+                ox, oy = m["off"][0] * sc_, m["off"][1] * sc_
+                c, s_ = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+                cx, cy = x + ox * c - oy * s_, y + ox * s_ + oy * c
+                ux, uy = (c, s_) if ex >= ey else (-s_, c)          # along its long side
+                a, r = max(ex, ey), max(PROP_MIN_R, min(ex, ey))
+                n = max(1, int(math.ceil((a - r) / r)) + 1) if a > r else 1
+                for j in range(n):
+                    f = 0.0 if n == 1 else -(a - r) + 2.0 * (a - r) * j / (n - 1)
+                    out.append((cx + f * ux, cy + f * uy, r))
+        _PROPS[key] = out
+    return _PROPS[key]
+
+
+def building_walls(mdir):
+    """walkerspace.RoadWall (CARLA x, y) of a twin's building footprints (twin_buildings.json, its passages cut out:
+    inbuildings.footprints_path), or None; read once per map. The crowd's walks keep off them (CrowdSim._steer, _cuts,
+    _walled_off). Only a twin's own: its meshes are built from them (their facades stand ~0.3 m out), while OSM
+    outlines (buildings.json) reach over the pavement on most maps, and walls of them left 12 of 120 walkers stuck on
+    eindhoven_centre (README, walkers' bodies)."""
+    key = str(mdir)
+    if key not in _BUILDING_WALLS:
+        wall = None
+        from . import inbuildings
+        fp = inbuildings.footprints_path(mdir) if mdir else None
+        if fp is not None and fp.name == "twin_buildings.json":
+            from . import clipcheck
+            blds = clipcheck.load_buildings(fp)
+            if blds:
+                import shapely
+                from shapely.geometry import Polygon
+                shapes = [shapely.make_valid(Polygon(b[4])) for b in blds]
+                wall = walkerspace.RoadWall([g for g in shapes if not g.is_empty], flip=False)
+        _BUILDING_WALLS[key] = wall
+    return _BUILDING_WALLS[key]
 
 
 def osm_crossings(osm_path):
@@ -1688,8 +1769,11 @@ class CrowdSim:
 
     PARTICIPANT_RADIUS = 0.9   # a participant on foot (and its eye camera) as an obstacle: ~1.5 m centre to centre
     PARTICIPANT_CLEAR_M = 2.5  # nobody of the crowd appears closer than this to a participant on foot
+    SPAWN_CLEAR_M = 0.8        # nor this close to another walker of the crowd (_spawn_spot) ...
+    SPAWN_STEP_M = 0.4         # ... moved on along its walk in steps of this
 
-    def __init__(self, world, geo, segments, walkers, params, seed=1, log=_log, keep_clear=(), kerb_off=()):
+    def __init__(self, world, geo, segments, walkers, params, seed=1, log=_log, keep_clear=(), kerb_off=(),
+                 walls=None):
         # participants on foot (run.py: pedestrians, scripted walkers): obstacles every walker keeps its distance from
         # (2026-12-12, eindhoven_pedestrian_ehmi: a crowd walker walked into the participant's eye camera and its
         # clothes filled the picture); keep_clear: their places at the start (no walker spawns there)
@@ -1725,6 +1809,8 @@ class CrowdSim:
         self._leaders = set()    # walkers someone follows (group ids, _gid)
         self.keep_left = False   # walkers meeting keep left (a left-hand country's map: make_crowd), else right
         self.road = None         # walkerspace.RoadWall: CARLA's carriageway, a wall for walkers not crossing (make)
+        self.walls = walls       # walkerspace.RoadWall: the buildings (building_walls; make), a wall for every walker
+        self.props = {}          # scenery_props on a PROP_CELL_M grid: {(gx, gy): [(x, y, r)]} (make, set_props)
         self._wants = []
         self._intents, self._intent_t = None, -1e9     # walker_intents.csv (open_log): what each walker is told
         self._step_t = None
@@ -1807,6 +1893,12 @@ class CrowdSim:
         """Spawns one walker of a plan (see the class doc); its index, or None when CARLA refused the spot."""
         carla = self.carla
         x, y = w["xy"] if "xy" in w else self.xy(w["seg"], w["side"], w["i"])
+        route = self.route_of(w)
+        first = next((p for _kind, pts, _w, _m in route for p in pts), None)
+        if first is not None and self._walled_off((x, y), first):
+            x, y = first                 # its place lies behind a building from its walk: spawned on the walk
+        if w.get("follow") is None:      # not onto another walker: along its walk to the first free spot
+            x, y = self._spawn_spot(x, y, route)
         clear = self.PARTICIPANT_CLEAR_M ** 2
         if any((x - px) ** 2 + (y - py) ** 2 < clear for px, py, *_ in self._participant_xy() or self.keep_clear):
             return None                  # on a participant on foot (in its eye camera)
@@ -1830,7 +1922,7 @@ class CrowdSim:
         if actor is None:
             return None
         self.actors.append(actor)
-        self.state.append({"route": self.route_of(w), "leg": 0, "pt": 0,
+        self.state.append({"route": route, "leg": 0, "pt": 0,
                            "speed": w["speed"] * float(w.get("speed_factor", 1.0)), "wait_from": None,
                            "crossing": False, "kinds": [leg[4] for leg in w["legs"] if leg[0] == "cross"],
                            "alive": True, "follow": w.get("follow"), "phone": bool(w.get("phone")),
@@ -1840,6 +1932,57 @@ class CrowdSim:
                            "vel": (0.0, 0.0), "dir": None, "best": None, "squeeze": 0.0, "stall_t": None,
                            "radius": walkerspace.radius_of(bp.id)})
         return len(self.actors) - 1
+
+    @staticmethod
+    def _where(actor, st):
+        """Walker st's actor's location, or where the crowd last had it (its spawn place) while it reads 0, 0, 0:
+        CARLA has not ticked since it spawned. The crowd took such walkers for standing at the map's origin: 17
+        "crossed" 200-300 m at 0 s, and a window's re-plan put a walker on a taken place (twin_salamanca 2026-12-19)."""
+        loc = actor.get_location()
+        if loc.x == 0.0 and loc.y == 0.0 and loc.z == 0.0:
+            return types.SimpleNamespace(x=float(st["pos"][0]), y=float(st["pos"][1]), z=0.0)
+        return loc
+
+    def _spawn_spot(self, x, y, route):
+        """(x, y), or the first spot SPAWN_CLEAR_M from every walker of the crowd along the way to its walk's first
+        points (SPAWN_STEP_M apart, none behind a building from the last): two walkers planned on one kerb sample
+        (a window's re-plan on a taken place) spawned in one another, and CARLA pushed one out through a 0.3 m wide
+        footprint onto the road side, where it slid along it its whole way (twin_salamanca 2026-12-19)."""
+        taken = [st["pos"] for st in self.state if st["alive"]]
+        c2 = self.SPAWN_CLEAR_M ** 2
+
+        def free(p):
+            return all((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 >= c2 for q in taken)
+        if free((x, y)):
+            return x, y
+        last = (x, y)
+        for p in [q for _kind, pts, _w, _m in route for q in pts][:3]:
+            L = math.hypot(p[0] - last[0], p[1] - last[1])
+            n = max(1, int(L / self.SPAWN_STEP_M))
+            for j in range(1, n + 1):
+                c = (last[0] + (p[0] - last[0]) * j / n, last[1] + (p[1] - last[1]) * j / n)
+                if free(c) and not self._walled_off((x, y), c):
+                    return c
+            last = p
+        return x, y
+
+    def _walled_off(self, a, b):
+        """Whether the straight way from a to b (CARLA x, y) goes through a building's footprint (the building
+        wall) while neither end lies in one: a walker spawned at a beside its walk at b could never get there
+        (twin_salamanca 2026-12-19: a walker's kerb place lay on the road side of a 0.3 m wide, 22 m long
+        footprint, its walk on the other; it slid along it its whole way, and a car waiting for it touched it)."""
+        if getattr(self, "walls", None) is None:
+            return False
+        L = math.hypot(b[0] - a[0], b[1] - a[1])
+        if L < 0.2:
+            return False
+        n = max(2, int(L / 0.1))
+        line = [(a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n) for j in range(n + 1)]
+        try:
+            dist = self.walls.distance(line)[:, 0]
+        except Exception:  # noqa: BLE001 - a refinement: spawned as before
+            return False
+        return bool(dist[0] > 1e-9 and dist[-1] > 1e-9 and (dist[1:-1] <= 1e-9).any())
 
     def _beside(self, li, w):
         """{"xy"} of a group member's spawn: its formation spot beside its leader (state li), the leader facing
@@ -2043,7 +2186,7 @@ class CrowdSim:
         if not lead["alive"]:
             self.remove(k, "with its group")
             return
-        loc = actor.get_location()
+        loc = self._where(actor, st)
         st["pos"] = (loc.x, loc.y)
         hx, hy = lead["heading"]
         lx, ly = lead["pos"]
@@ -2093,6 +2236,14 @@ class CrowdSim:
     STALL_NEAR_M = 4.0
     BLOCKED_S = 1.0        # told to walk but not moving for this long: something it cannot see is in the way
     MOVED_M = 0.3          # ... not moving: not this far from where it was
+    FACADE_M = 0.6         # walkers keep their centre this far off the building footprints (RoadWall.wall): the twins'
+    #                        facades stand out of their footprints (twin_salamanca 2026-12-19: walkers pressed against
+    #                        a facade stood 0.59-0.83 m off its footprint, the kerb line beside it 0.45 m), and a walk
+    #                        closer pushed the walker into the wall: it slid along it facing it, or stood there pushing
+    FACADE_SIDE_M = 1.2    # a facade within this is the side a walker passes nobody on (walkerspace.avoid walls)
+    DOOR_M = 0.3           # a walk to a point this close to a building (a door) may go up to it
+    CUT_M = 0.35           # the straight walk on to the next route point passing a building closer than this cuts its
+    #                        corner: the walker goes on to the point it is at first (_cuts)
     KERB_WALL_M = 0.6      # walkers off a crossing keep their centre this far off CARLA's carriageway (RoadWall: a
     #                        walker on a corner's edge, 0.23 m from a passing car, 2026-12-13 twin_salamanca)
     HELD_R = 1.0           # walkers held (_feel) within this of one spot ...
@@ -2244,13 +2395,55 @@ class CrowdSim:
         return [(sp[0], sp[1]) for sp in self.held_spots if len(sp[2]) >= self.HELD_N]
 
     def _near_spot(self, x, y):
-        return any(math.hypot(sx - x, sy - y) < self.HELD_SKIP_M for sx, sy in self._known_spots())
+        """Whether a route point at x, y is to be given up: near a spot that held walkers (_held_spot), or on a
+        piece of the scenery (scenery_props: within PROP_SKIP_M of its edge)."""
+        if any(math.hypot(sx - x, sy - y) < self.HELD_SKIP_M for sx, sy in self._known_spots()):
+            return True
+        return bool(getattr(self, "props", None)) and any(math.hypot(px - x, py - y) < r + self.PROP_SKIP_M
+                                                          for px, py, r in self._props_near([(x, y)], 1.5))
+
+    PROP_CELL_M = 4.0
+    PROP_NEAR_M = 4.0      # the scenery's props within this of a walker are bodies in its avoidance (_others)
+    PROP_SKIP_M = 0.4      # a route point this close to a prop's edge is given up (_near_spot)
+
+    def set_props(self, discs):
+        """The scenery's props (scenery_props' [(x, y, r)]) the crowd walks round."""
+        g = self.PROP_CELL_M
+        self.props = {}
+        for d in discs or ():
+            self.props.setdefault((int(d[0] // g), int(d[1] // g)), []).append(tuple(d))
+
+    def _props_near(self, pts, reach):
+        """[(x, y, r)] of the props within reach (plus the cell) of any of the points pts [(x, y)]."""
+        if not self.props:
+            return []
+        g = self.PROP_CELL_M
+        k = int(math.ceil(reach / g))
+        cells = {(int(x // g) + i, int(y // g) + j) for x, y in pts for i in range(-k, k + 1) for j in range(-k, k + 1)}
+        return [d for c in cells for d in self.props.get(c, ())]
 
     def _passed(self, st, kind, pts, loc, d, t):
         """Whether a walker should give up its next route point: it got no closer for STALL_S within STALL_NEAR_M
         of it (another walker stands on it, a post, a facade: 2026-12-12, four walkers of two groups pushed into a
         shop front at a kerb end for the whole twin_shibuya trial), or it went past it (the point is behind it and
         the one after nearer). Never a crossing's far kerb, nor a stop's spot."""
+        if self._stalled(st, kind, pts, d, t):
+            return "stall"
+        if kind == "cross" or (kind == "stop" and st["pt"] >= len(pts) - 1):
+            return False
+        if st["pt"] + 1 < len(pts):
+            nx, ny = pts[st["pt"] + 1]
+            if math.hypot(nx - loc.x, ny - loc.y) < d and d < 2.5:
+                ax, ay = pts[st["pt"]]
+                vx, vy = nx - ax, ny - ay          # the point lies behind it along the way to the next one
+                if (loc.x - ax) * vx + (loc.y - ay) * vy > 0:
+                    return "past"
+        return False
+
+    def _stalled(self, st, kind, pts, d, t):
+        """_passed's first rule: walker st got no closer to its next route point (d m away) for STALL_S within
+        STALL_NEAR_M of it (or 2 x STALL_S farther): given up (crowd_skip; never walked back to). Never a crossing's
+        far kerb, nor a stop's spot."""
         if kind == "cross" or (kind == "stop" and st["pt"] >= len(pts) - 1):
             return False
         best = st.get("best")
@@ -2262,14 +2455,37 @@ class CrowdSim:
                                               f"{d:.1f} m away after {t - best[1]:.0f} s"))
             st.setdefault("gave_up", set()).add((st["leg"], st["pt"]))      # never walked back to (_turn_back)
             return True
-        if st["pt"] + 1 < len(pts):
-            nx, ny = pts[st["pt"] + 1]
-            if math.hypot(nx - loc.x, ny - loc.y) < d and d < 2.5:
-                ax, ay = pts[st["pt"]]
-                vx, vy = nx - ax, ny - ay          # the point lies behind it along the way to the next one
-                if (loc.x - ax) * vx + (loc.y - ay) * vy > 0:
-                    return True
         return False
+
+    def _cuts(self, st, kind, pts, loc):
+        """Whether the straight walk from where walker st is (loc) on to the point after its next one passes a
+        building closer than CUT_M (the building wall's footprints): a walker counting the corner point of a walk
+        round a block as reached 0.8 m before it cut the corner and pressed into the building (twin_salamanca
+        2026-12-19: three walkers 3-6 s at one corner, the next kerb point 0.1 m off the line past the corner).
+        Never when it stands in a footprint (an arcade) or the point after is at a building (a door)."""
+        if self.walls is None or kind == "cross":
+            return False
+        nxt = None
+        if st["pt"] + 1 < len(pts):
+            nxt = pts[st["pt"] + 1]
+        elif st["leg"] + 1 < len(st["route"]):
+            k2, p2, _w, _m = st["route"][st["leg"] + 1]
+            if k2 in ("walk", "stop") and p2:
+                nxt = p2[0]
+        if nxt is None:
+            return False
+        L = math.hypot(nxt[0] - loc.x, nxt[1] - loc.y)
+        if L < 0.8:
+            return False
+        n = max(2, int(L / 0.25))
+        line = [(loc.x + (nxt[0] - loc.x) * j / n, loc.y + (nxt[1] - loc.y) * j / n) for j in range(n + 1)]
+        try:
+            dist = self.walls.distance(line)[:, 0]
+        except Exception:  # noqa: BLE001 - a refinement: walked on as before
+            return False
+        if dist[0] <= 1e-9 or dist[-1] < self.DOOR_M:
+            return False
+        return bool((dist[1:-1] < self.CUT_M).any())
 
     def _participant_xy(self):
         """[(x, y, vx, vy)] of the participants on foot now."""
@@ -2289,6 +2505,9 @@ class CrowdSim:
                for k, st in enumerate(self.state) if st["alive"]]
         out += [(x, y, vx, vy, -2, self.PARTICIPANT_RADIUS) for x, y, vx, vy in self._participant_xy()]
         out += [(x, y, 0.0, 0.0, -3, self.HELD_BODY) for x, y in self._known_spots()]
+        if self.props:          # the scenery's furniture, posts and trunks near the walkers: standing bodies
+            out += [(x, y, 0.0, 0.0, -4, r) for x, y, r in
+                    self._props_near([st["pos"] for st in self.state if st["alive"]], self.PROP_NEAR_M)]
         if not crossings:
             return out
         cc = self.crossings
@@ -2329,8 +2548,9 @@ class CrowdSim:
             others = self._others()
             reqs = [(self.state[k]["pos"][0], self.state[k]["pos"][1], ex, ey, sp, self._gid(k, self.state[k]),
                      self.state[k]["radius"], None) for k, _a, ex, ey, sp in wants]
+            sides, free = self._facades(wants)
             try:
-                out = walkerspace.avoid(reqs, others, keep_left=self.keep_left)
+                out = walkerspace.avoid(reqs, others, keep_left=self.keep_left, walls=sides)
             except Exception:  # noqa: BLE001 - numpy missing or a bad value: walked as wanted
                 out = [((ex, ey), sp) for _k, _a, ex, ey, sp in wants]
             if self.road is not None:     # off the carriageway unless crossing (walkerspace.RoadWall)
@@ -2338,6 +2558,12 @@ class CrowdSim:
                     out = self.road.wall(out, [self.state[k]["pos"] for k, *_ in wants],
                                          [self._wall_free(self.state[k]) for k, *_ in wants],
                                          margin=self.KERB_WALL_M, others=[o[:2] for o in others])
+                except Exception:  # noqa: BLE001 - a refinement: never stop the crowd for it
+                    pass
+            if self.walls is not None and free is not None:   # nor into a facade: turned along it (RoadWall.wall)
+                try:
+                    out = self.walls.wall(out, [self.state[k]["pos"] for k, *_ in wants], free,
+                                          margin=self.FACADE_M, others=[o[:2] for o in others])
                 except Exception:  # noqa: BLE001 - a refinement: never stop the crowd for it
                     pass
             for (k, actor, ex, ey, sp), ((dx, dy), speed) in zip(wants, out):
@@ -2362,6 +2588,27 @@ class CrowdSim:
             if cc is not None:
                 for aid, sp in (getattr(cc, "last_cmds", None) or {}).items():
                     w.write(f"{t:.2f};{aid};{sp:.2f};crossing\n")
+
+    def _facades(self, wants):
+        """(sides, free) for the wanted walks of _steer: per walker the unit way to a facade within FACADE_SIDE_M
+        (walkerspace.avoid passes nobody on that side), or None; and whether it may walk up to a building (inside a
+        footprint already: an arcade, a passage, a doorway; or bound for a point at one: a door), or (None, None)
+        without the building wall."""
+        if self.walls is None or not wants:
+            return None, None
+        try:
+            pos = [self.state[k]["pos"] for k, *_ in wants]
+            dist = self.walls.distance(pos)
+            tg = [self.state[k].get("target") or self.state[k]["pos"] for k, *_ in wants]
+            dt = self.walls.distance(tg)
+        except Exception:  # noqa: BLE001 - a refinement: the crowd as before
+            return None, None
+        sides, free = [], []
+        for (d, nx, ny), (td, _tx, _ty), p, q in zip(dist, dt, pos, tg):
+            inside = d <= 1e-9
+            sides.append((-float(nx), -float(ny)) if not inside and d < self.FACADE_SIDE_M else None)
+            free.append(bool(inside or (td < self.DOOR_M and math.hypot(q[0] - p[0], q[1] - p[1]) < 3.0)))
+        return sides, free
 
     @staticmethod
     def _wall_free(st):
@@ -2473,7 +2720,7 @@ class CrowdSim:
                     else:
                         self._stand(k, actor, st, "wait", send)
                     continue
-                loc = actor.get_location()
+                loc = self._where(actor, st)
                 st["pos"] = (loc.x, loc.y)
                 if kind == "stop" and st["pt"] >= len(pts):
                     if st["stop_until"] is None:
@@ -2524,8 +2771,13 @@ class CrowdSim:
                 tx, ty = pts[st["pt"]]
                 dx, dy = tx - loc.x, ty - loc.y
                 d = math.hypot(dx, dy)
-                if d < 0.8 or self._passed(st, kind, pts, loc, d, t) or (
-                        kind not in ("cross", "stop") and self.held_spots and self._near_spot(tx, ty)):
+                reach = d < 0.8 or (kind not in ("cross", "stop") and (self.held_spots or self.props)
+                                    and self._near_spot(tx, ty))
+                gone = False if reach else self._passed(st, kind, pts, loc, d, t)
+                if (reach or gone == "past") and d > 0.3 and self._cuts(st, kind, pts, loc):
+                    # on to this point first: the way on from here cuts a building's corner (unless it stalls)
+                    reach, gone = False, self._stalled(st, kind, pts, d, t)
+                if reach or gone:
                     st["pt"] += 1
                     st["best"] = None
                     if kind == "walk":            # a walk across a road (_across) is over at its point
@@ -2719,11 +2971,20 @@ def make_crowd(world, geo, tc, mdir, centres, night, duration_s, log=_log, parts
         road, drive = lane_walls(mdir)
     except Exception as err:  # noqa: BLE001 - a refinement: the crowd without it rather than none
         log(f"crowd: no road wall ({type(err).__name__}: {err})")
+    walls = None
+    try:          # ... nor push into a facade (walkerspace.RoadWall of the footprints), nor spawn behind one (add)
+        walls = building_walls(mdir)
+    except Exception as err:  # noqa: BLE001 - a refinement: the crowd without it rather than none
+        log(f"crowd: no building wall ({type(err).__name__}: {err})")
     sim = CrowdSim(world, geo, segs, walkers, params, int(wc.get("seed", 1)), log, keep_clear=clear,
-                   kerb_off=stats.get("kerb_off", ()))
+                   kerb_off=stats.get("kerb_off", ()), walls=walls)
     sim.participants = list(on_foot or ())
     sim.keep_left = bool((tc.get("map") or {}).get("lefthand"))
     sim.road, sim.drive = road, drive
+    try:          # ... nor into the furniture
+        sim.set_props(scenery_props(mdir))
+    except Exception as err:  # noqa: BLE001 - a refinement: the crowd without it rather than none
+        log(f"crowd: no scenery props ({type(err).__name__}: {err})")
     walkerlooks.report(sim.actors, log)
     sim.stats = stats
     sim.extend = extend

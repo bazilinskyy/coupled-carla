@@ -108,6 +108,7 @@ LOOK_M = 7.0                # neighbours farther than this are left out of a wal
 TURN_DEG_S = 120.0          # the walking direction turns at most this fast (Hicheur et al. 2005: ~90-120 deg/s)
 ACCEL, DECEL = 1.2, 2.0     # m/s2: speeding up, slowing down (a stop for a car or another walker is quicker)
 FREE_TURN_MPS = 0.3         # slower than this a walker turns on the spot (no limit)
+WALL_SIDE_COS = 0.3         # a side whose way leads this much towards a wall beside the walker is not passed on
 
 
 def radius_of(type_id):
@@ -115,7 +116,7 @@ def radius_of(type_id):
 
 
 def avoid(reqs, others, keep_left=False, progress=0.0, horizon_s=HORIZON_S, blocked_out=None,
-          member_touch=False, member_block=None):
+          member_touch=False, member_block=None, walls=None):
     """One avoidance step for many walkers at once (numpy). reqs [(x, y, ex, ey, v0, group, radius, personal)]: a
     walker's position, the unit direction it wants to walk, its speed, its group id (-1: alone), its body radius and
     the personal space it keeps beyond the bodies (None: PERSONAL_M); others [(x, y, vx, vy, group, radius)]: every
@@ -137,7 +138,10 @@ def avoid(reqs, others, keep_left=False, progress=0.0, horizon_s=HORIZON_S, bloc
     member_touch); False for a group's leader, which goes round its followers instead (it never closes on them: the
     contact rule holds): a leader stood mid-crossing 75 s against its follower standing beside it, each waiting for
     the other (crowd79 2026-12-17, test_model_waves_on_the_scramble_phase_only's seeds: 12 of 24 had a crosser 4-50 s
-    past the cars' green)."""
+    past the cars' green).
+    walls: per walker, the unit way to a wall within reach of it (a facade beside a narrow pavement), or None: the
+    side it passes someone on and the keep side are never the wall's (twin_salamanca 2026-12-19: a walker passed a
+    walker standing on its line on the facade's side, where there was no room, and pressed into the facade 6 s)."""
     import numpy as np
     if not reqs:
         return []
@@ -152,6 +156,10 @@ def avoid(reqs, others, keep_left=False, progress=0.0, horizon_s=HORIZON_S, bloc
     F = U.copy()
     slow = v0.copy()
     blocked = np.zeros(len(P), bool)
+    W = np.zeros((len(P), 2))
+    for i, w in enumerate(walls or ()):
+        if w is not None and i < len(P):
+            W[i] = w
     O = np.array(others, float).reshape(-1, 6)
     if len(O):
         dx = P[:, 0:1] - O[None, :, 0]
@@ -190,6 +198,11 @@ def avoid(reqs, others, keep_left=False, progress=0.0, horizon_s=HORIZON_S, bloc
                 lon = sx * ekx + sy * eky
                 keep = -1.0 if keep_left else 1.0
                 side = np.where(np.abs(lat) < 0.25, keep, np.sign(lat))    # nearly head on: the keep side
+                # not the wall's, passing one standing or going its way; one coming the other way keeps its side,
+                # as the wall walker does not (keep side below): both sidestepping off the wall met again
+                # (twin_salamanca 2026-12-19)
+                towards = (O[m[ok], 2] * ekx + O[m[ok], 3] * eky) < -0.2
+                side = np.where(~towards & (side * (rx * W[kk, 0] + ry * W[kk, 1]) > WALL_SIDE_COS), -side, side)
                 closing = np.minimum(1.0, np.sqrt(a[ok]) / 1.0)            # a slow approach: a gentle answer
                 am = ANTICIPATE * ((horizon_s - tau[ok]) / horizon_s) ** 2 * closing
                 br = 0.35 * am * np.clip(-lon / np.maximum(np.hypot(sx, sy), 1e-6), 0.0, 1.0)
@@ -202,6 +215,7 @@ def avoid(reqs, others, keep_left=False, progress=0.0, horizon_s=HORIZON_S, bloc
                 ko = k[onc]
                 lx, ly = (E[ko, 1], -E[ko, 0]) if keep_left else (-E[ko, 1], E[ko, 0])
                 ks = KEEP_SIDE * (1.0 - d[onc] / KEEP_SIDE_M)
+                ks = np.where(lx * W[ko, 0] + ly * W[ko, 1] > WALL_SIDE_COS, 0.0, ks)      # the wall is there
                 F[:, 0] += np.bincount(ko, ks * lx, minlength=len(P))
                 F[:, 1] += np.bincount(ko, ks * ly, minlength=len(P))
             # a slower walker straight ahead, too close to pass: its pace (it is overtaken once there is room beside)
@@ -828,3 +842,105 @@ def stuck(samples, cam=None, fov=90.0, view_m=60.0, intents=None, stuck_s=STUCK_
     out.sort(key=lambda r: -r[1])
     return {"stuck_walkers": len({r[2] for r in out}), "view_stuck_walkers": len({r[2] for r in out if r[5]}),
             "stuck_s": round(total, 1), "stuck_list": out[:20]}
+
+
+# --- walkers pressing into a wall ----------------------------------------------------------------------------------
+
+PRESS_WIN_S = 1.0           # a walker's headway is judged over this long ...
+PRESS_SHARE = 0.35          # ... told to walk, it made less than this share of its walk's way where it faces
+PRESS_S = 2.0               # ... for at least this long: it presses into something (pressing)
+PRESS_AHEAD_M = 1.0         # another walker this close in front (centre to centre) holds it: a knot, not a wall
+PRESS_WALL_M = 1.0          # a building footprint this close ahead along its facing: it presses into the building
+
+
+def pressing(samples, intents, walls=None, cam=None, fov=90.0, view_m=60.0, press_s=PRESS_S):
+    """Walkers told to walk that keep pressing into something they cannot pass (a facade, a wall, a vending
+    machine): over PRESS_WIN_S each made less than PRESS_SHARE of its commanded walk's way in the direction it faces
+    (CARLA turns a walker's body to its walk; a held walker faces the wall it pushes into and slides along it or
+    stands), with no other walker within PRESS_AHEAD_M in front of it (a knot of walkers is walker_stuck's and
+    walker_overlap's), for press_s or longer. A sliding walker gets somewhere, so stuck() missed it (twin_salamanca
+    2026-12-19: a walker walked face first into a facade and slid along it 6 s, others bunching beside her).
+    intents: read_intents' {id: [(t, commanded speed)]} (required: CARLA's velocity is the walk it got, not the one
+    it was told); walls(x, y, ux, uy) -> metres to a building ahead along (ux, uy), or None (none within
+    PRESS_WALL_M; negative: the walker stands in a footprint). {"pressing_walkers": n, "pressing_s": walker-seconds,
+    "press_list": [(t start, seconds, id, x, y, in view, "building", "arcade" (inside a footprint: an arcade's
+    columns, a passage) or "something")]}."""
+    import bisect
+    if not intents:
+        return {"pressing_walkers": 0, "pressing_s": 0.0, "press_list": []}
+    cam_t = [c[0] for c in cam] if cam else []
+    it = {a: ([x[0] for x in xs], xs) for a, xs in intents.items()}
+
+    def cam_at(t):
+        if not cam:
+            return None
+        i = min(max(0, bisect.bisect_left(cam_t, t)), len(cam) - 1)
+        return cam[i] if abs(cam[i][0] - t) < 0.2 else None
+
+    def told(aid, t):
+        got = it.get(aid)
+        if not got:
+            return 0.0
+        i = bisect.bisect_right(got[0], t) - 1
+        return got[1][i][1] if i >= 0 and t - got[1][i][0] < 2.0 else 0.0
+
+    hist, runs, out = {}, {}, []
+    for t, rows in samples:
+        c = cam_at(t)
+        pts = [(a, r[0], r[1], r[2]) for a, r in rows.items()]
+        for aid, r in rows.items():
+            h = hist.setdefault(aid, [])
+            h.append((t, r[0], r[1]))
+            while len(h) > 1 and t - h[1][0] >= PRESS_WIN_S - 1e-6:
+                del h[0]
+            ok = False
+            cmd = told(aid, t)
+            if cmd > INTENT_MPS and PRESS_WIN_S - 1e-6 <= t - h[0][0] <= PRESS_WIN_S + 0.5:
+                yaw = math.radians(r[3])
+                ux, uy = math.cos(yaw), math.sin(yaw)
+                head = ((r[0] - h[0][1]) * ux + (r[1] - h[0][2]) * uy) / (cmd * (t - h[0][0]))
+                if head < PRESS_SHARE:
+                    ok = not any(o != aid and abs(oz - r[2]) < LEVEL_DZ_M and
+                                 math.hypot(ox - r[0], oy - r[1]) < PRESS_AHEAD_M and
+                                 (ox - r[0]) * ux + (oy - r[1]) * uy > 0.5 * math.hypot(ox - r[0], oy - r[1])
+                                 for o, ox, oy, oz in pts)
+            if ok:
+                if aid not in runs:
+                    runs[aid] = [t - PRESS_WIN_S, t, r[0], r[1], False, False]
+                run = runs[aid]
+                run[1] = t
+                if c is not None and in_view(c, r[0], r[1], fov, view_m):
+                    run[4] = True
+                if walls is not None and run[5] != "building":
+                    try:
+                        got = walls(r[0], r[1], ux, uy)
+                    except Exception:  # noqa: BLE001 - unnamed then
+                        got = None
+                    if got is not None:
+                        run[5] = "arcade" if got < 0 else "building"
+            elif aid in runs:
+                s0, s1, x, y, seen, bld = runs.pop(aid)
+                if s1 - s0 >= press_s - 1e-6:
+                    out.append((round(s0, 1), round(s1 - s0, 1), aid, round(x, 1), round(y, 1), seen,
+                                bld or "something"))
+    for aid, (s0, s1, x, y, seen, bld) in runs.items():
+        if s1 - s0 >= press_s - 1e-6:
+            out.append((round(s0, 1), round(s1 - s0, 1), aid, round(x, 1), round(y, 1), seen,
+                        bld or "something"))
+    out.sort(key=lambda r: -r[1])
+    return {"pressing_walkers": len({r[2] for r in out}), "pressing_s": round(sum(r[1] for r in out), 1),
+            "press_list": out[:20]}
+
+
+def building_ahead(footprints, reach=PRESS_WALL_M, step=0.2):
+    """walls(x, y, ux, uy) for pressing(): metres to the first of the footprints (inbuildings.Footprints) along
+    (ux, uy) within reach, else None; -1 for a walker standing in a footprint (an arcade, a passage, a doorway: what
+    holds it there is no footprint's edge)."""
+    def ahead(x, y, ux, uy):
+        if footprints.containing(x, y):
+            return -1.0
+        for j in range(1, int(round(reach / step)) + 1):
+            if footprints.containing(x + j * step * ux, y + j * step * uy):
+                return j * step
+        return None
+    return ahead
