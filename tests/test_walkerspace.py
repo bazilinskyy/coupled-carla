@@ -471,3 +471,51 @@ def test_a_walker_never_closes_on_a_body_it_touches_at_an_angle():
     # nobody near: straight on at its pace
     (dx, dy), v = ws.avoid([me], [(0.0, 0.0, 0.0, 0.0, -1, 0.25)], progress=0.2)[0]
     assert dx == 1.0 and v == 1.3
+
+
+def test_a_walker_passes_a_standing_walker_on_the_side_away_from_a_facade():
+    """twin_salamanca 2026-12-19: a walker passed one standing on its line on the facade's side (its keep side),
+    where there was no room, and pressed into the facade 6 s. With the facade given as its wall side it passes on
+    the other side. (CARLA x, y are left-handed: walking along +x, the right is +y.)"""
+    req = [(0.0, 0.0, 1.0, 0.0, 1.3, -1, 0.25, None)]
+    others = [(0.0, 0.0, 1.3, 0.0, -1, 0.25), (1.5, -0.05, 0.0, 0.0, -1, 0.25)]
+    (d_free, _), = ws.avoid(req, others)
+    (d_wall, _), = ws.avoid(req, others, walls=[(0.0, 1.0)])
+    assert d_free[1] > 0.05                  # no wall: the keep side (right), as before
+    assert d_wall[1] < -0.05                 # the facade on its right: round the other side
+    (d_none, _), = ws.avoid(req, others, walls=[None])
+    assert d_none == d_free
+    # one coming the other way: the walker keeps its side (the wall turns it along), not off the wall into the
+    # oncoming walker's own sidestep (both met again, 2026-12-19)
+    onc = [(0.0, 0.0, 1.3, 0.0, -1, 0.25), (2.5, -0.05, -1.3, 0.0, -1, 0.25)]
+    (d_onc, _), = ws.avoid(req, onc, walls=[(0.0, 1.0)])
+    assert d_onc[1] > 0.05
+
+
+def test_pressing_finds_a_walker_sliding_into_a_facade_not_a_free_or_held_one():
+    """walker_wall's measure: told to walk, facing the facade (y < 0 here) and sliding along it slowly; a free walker,
+    one held by a walker standing right in front of it and one told to stand are not pressing."""
+    samples, intents = [], {}
+    for i in range(40):
+        t = i * ws.SAMPLE_S
+        rows = {"1": (0.25 * t, 0.65, 0.0, -80.0, "w", 0.25, 0.0),    # faces the wall, slides 0.25 m/s along it
+                "2": (1.3 * t, 5.0, 0.0, 0.0, "w", 1.3, 0.0),            # walks freely
+                "3": (20.0, 0.65, 0.0, 0.0, "w", 0.0, 0.0),              # held by "4" standing 0.6 m in front
+                "4": (20.6, 0.65, 0.0, 180.0, "w", 0.0, 0.0),
+                "5": (30.0, 0.65, 0.0, -90.0, "w", 0.0, 0.0)}            # told to stand, facing the wall
+        samples.append((t, rows))
+        for a, cmd in (("1", 1.3), ("2", 1.3), ("3", 1.3), ("4", 0.0), ("5", 0.0)):
+            intents.setdefault(a, []).append((t, cmd))
+
+    def walls(x, y, ux, uy):
+        return 0.65 if uy < -0.5 and y < 1.5 else None
+
+    pr = ws.pressing(samples, intents, walls=walls)
+    assert [r[2] for r in pr["press_list"]] == ["1"]
+    t0, dur, _aid, _x, _y, _seen, what = pr["press_list"][0]
+    assert what == "building" and dur >= 6.0
+    assert ws.pressing(samples, None)["press_list"] == []      # without the commands it cannot tell
+    plain = ws.pressing(samples, intents)                        # without footprints: pressing into "something"
+    assert plain["press_list"][0][6] == "something"
+    inside = ws.pressing(samples, intents, walls=lambda x, y, ux, uy: -1.0)   # standing in a footprint: an arcade
+    assert inside["press_list"][0][6] == "arcade"

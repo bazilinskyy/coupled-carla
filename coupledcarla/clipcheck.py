@@ -49,6 +49,10 @@ participant for station clips):
               fills a large part of the frame). Always blocks in the window. The camera's own walker and the car
               it rides in are left out. 2026-12-12: in eindhoven_pedestrian_ehmi a crowd walker walked through the
               participant's eye camera at 4 s and its clothes filled the whole picture
+  walker_wall a walker told to walk that keeps pressing into a building or anything else it cannot pass (it faces
+              it and gets under walkerspace.PRESS_SHARE of its walk's way for PRESS_S: sliding along a facade, or
+              standing at a vending machine), blocking in view from WALL_BLOCK_S (walkerspace.pressing); with
+              walker_stuck (told to walk, going nowhere) and walker_overlap (bodies through each other)
 Metrics: the participants' max lateral acceleration and yaw rate in the window, the closest road user to the camera
 (lens: metres from the lens to the nearest body, when and who), the minimum clearance between a bus
 and another vehicle body, the camera jitter (RMS and max residual), counts per check.
@@ -968,9 +972,11 @@ def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=()
     rep.metrics["sumo"] = {"teleports_total": len(tele), "teleports_near_window": n_tele_win,
                            "collisions_total": n_coll if coll.exists() else None}
 
-    # walkers: stuck (told to walk, going nowhere: a wall, a knot of walkers) and walking through each other
+    # walkers: stuck (told to walk, going nowhere: a wall, a knot of walkers), pressing into a wall, and walking
+    # through each other
     try:
-        walker_check(rep, trial, lo, hi, cam_rows, fov, visible)
+        walker_check(rep, trial, lo, hi, cam_rows, fov, visible,
+                     inbuildings.Footprints(inbuildings.load_footprints(fp)) if fp else None)
     except Exception as err:  # noqa: BLE001 - the clip's other checks stand
         rep.metrics["walkers"] = {"error": f"{type(err).__name__}: {err}"}
 
@@ -1085,19 +1091,27 @@ def lens_intrusions(frames, times, cam_at, fov, eye_role=None, every=1, viewers=
 STUCK_BLOCK_S = 6.0        # a walker stuck this long in view blocks a clip ...
 STUCK_BLOCK_N = 3          # ... and so do this many stuck in view at all
 OVERLAP_BLOCK_N = 2        # walkers' bodies interpenetrating in view this often (episodes) block a clip
+WALL_BLOCK_S = 3.0         # a walker pressing into a building (or anything it cannot pass) this long in view blocks
+#                            (2026-12-19 twin_salamanca: a walker pushed face first into a facade 6 s in view, and
+#                            QA passed the clip: stuck() saw her slide along it)
+PRESS_WHAT = {"building": "a building", "arcade": "something in a building's footprint (an arcade's column?)"}
 
 
-def walker_check(rep, trial, lo, hi, cam_rows, fov, visible):
+def walker_check(rep, trial, lo, hi, cam_rows, fov, visible, footprints=None):
     """Clip QA of the walkers (walkerspace.py): "walker_stuck" for a walker told to walk that gets nowhere for
     walkerspace.STUCK_S (its command from walker_intents.csv, else CARLA's reported velocity), blocking when one in
-    view lasts STUCK_BLOCK_S or STUCK_BLOCK_N are in view; "walker_overlap" for two walkers' bodies interpenetrating
-    (body ellipses), blocking from OVERLAP_BLOCK_N episodes in view. Metrics under rep.metrics["walkers"]."""
+    view lasts STUCK_BLOCK_S or STUCK_BLOCK_N are in view; "walker_wall" for a walker told to walk that keeps pressing
+    into a building or something else it cannot pass (walkerspace.pressing: it faces it and gets little of its way,
+    sliding along a facade or standing), blocking in view from WALL_BLOCK_S (footprints: inbuildings.Footprints of the
+    map, to name a building); "walker_overlap" for two walkers' bodies interpenetrating (body ellipses), blocking from
+    OVERLAP_BLOCK_N episodes in view. Metrics under rep.metrics["walkers"]."""
     from . import walkerspace as ws
     samples = ws.read_walkers(Path(trial) / "frames.csv", lo, hi)
     if not samples:
         return
     cam = list(cam_rows) or None
-    st = ws.stuck(samples, cam=cam, fov=fov, intents=ws.read_intents(Path(trial) / "walker_intents.csv"))
+    intents = ws.read_intents(Path(trial) / "walker_intents.csv")
+    st = ws.stuck(samples, cam=cam, fov=fov, intents=intents)
     m = ws.measure(samples, cam=cam, fov=fov)
     seen_stuck = [r for r in st["stuck_list"] if r[5]]
     for t0_, dur, aid, x, y, seen in st["stuck_list"]:
@@ -1105,6 +1119,12 @@ def walker_check(rep, trial, lo, hi, cam_rows, fov, visible):
         rep.add("walker_stuck", t0_, t0_ + dur, f"walker {aid} told to walk but stuck at {x:.1f}, {y:.1f} for "
                 f"{dur:.1f} s", visible=vis,
                 blocking=vis and (dur >= STUCK_BLOCK_S or len(seen_stuck) >= STUCK_BLOCK_N))
+    pr = ws.pressing(samples, intents, walls=ws.building_ahead(footprints) if footprints else None, cam=cam, fov=fov)
+    for t0_, dur, aid, x, y, seen, what in pr["press_list"]:
+        vis = bool(seen) if cam else visible(t0_, x, y)
+        rep.add("walker_wall", t0_, t0_ + dur, f"walker {aid} told to walk but pressing into "
+                f"{PRESS_WHAT.get(what, 'something it cannot pass')} at {x:.1f}, {y:.1f} for "
+                f"{dur:.1f} s", visible=vis, blocking=vis and dur >= WALL_BLOCK_S)
     over_view = m.get("view_overlap_episodes", 0) if cam else 0
     for t0_, dur, a, b in m["worst_overlaps"]:
         rep.add("walker_overlap", t0_, t0_ + dur, f"walkers {a} and {b} walk through each other ({dur:.1f} s)",
@@ -1113,6 +1133,7 @@ def walker_check(rep, trial, lo, hi, cam_rows, fov, visible):
         "walker_min", "view_walker_min", "overlap_episodes", "view_overlap_episodes", "contact_s_per_walker_min",
         "nn_moving_p05", "group_pair_d_p50", "slide_share", "sudden_turns_per_walker_min", "uturns")}
     rep.metrics["walkers"].update({k: st[k] for k in ("stuck_walkers", "view_stuck_walkers", "stuck_s")})
+    rep.metrics["walkers"].update({k: pr[k] for k in ("pressing_walkers", "pressing_s")})
 
 
 def _xy_at(s, t):

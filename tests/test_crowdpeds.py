@@ -616,3 +616,142 @@ def test_a_street_walker_killed_by_a_passing_car_is_found():
     assert 200 not in sim.dead_ids
     sim._kills(66.7)
     assert 200 in sim.dead_ids and not sim._suspect          # stood still 1 s told to walk: dead
+
+
+def _square_wall(x0=0.0, y0=0.0, x1=10.0, y1=10.0):
+    shapely = pytest.importorskip("shapely")
+    from shapely.geometry import Polygon
+    from coupledcarla import walkerspace
+    return walkerspace.RoadWall([shapely.make_valid(Polygon([(x0, y0), (x1, y0), (x1, y1), (x0, y1)]))], flip=False)
+
+
+def test_a_walker_does_not_cut_a_building_corner_on_to_its_next_point():
+    """twin_salamanca 2026-12-19: the corner point of a walk round a block counted as reached 0.8 m before it, and
+    the straight walk on to the next kerb point passed 0.1 m off the building's corner: three walkers pressed into it
+    3-6 s. _cuts holds such a walker on to the corner point first."""
+    import types
+    sim = cp.CrowdSim.__new__(cp.CrowdSim)
+    sim.walls = _square_wall()                    # a building 0..10 x 0..10 (CARLA x, y)
+    route = [("walk", [(10.6, 10.6), (8.0, 10.5)], 0.0, False)]
+    st = {"leg": 0, "pt": 0, "route": route}
+    loc = types.SimpleNamespace(x=10.5, y=9.9)    # 0.71 m from the corner point, short of the corner
+    assert sim._cuts(st, "walk", route[0][1], loc)
+    loc = types.SimpleNamespace(x=10.6, y=10.5)   # at the corner point: the way on keeps off the building
+    assert not sim._cuts(st, "walk", route[0][1], loc)
+    st2 = {"leg": 0, "pt": 0, "route": [("walk", [(10.6, 10.6)], 0.0, False), ("walk", [(8.0, 10.5)], 0.0, False)]}
+    assert sim._cuts(st2, "walk", st2["route"][0][1], types.SimpleNamespace(x=10.5, y=9.9))   # the next leg's point
+    door = {"leg": 0, "pt": 0, "route": [("walk", [(10.6, 10.6), (9.9, 5.0)], 0.0, False)]}
+    assert not sim._cuts(door, "walk", door["route"][0][1], types.SimpleNamespace(x=10.5, y=9.9))  # into a door
+    sim.walls = None
+    assert not sim._cuts(st, "walk", route[0][1], types.SimpleNamespace(x=10.5, y=9.9))
+
+
+def test_walks_into_a_facade_are_turned_along_it_and_arcades_are_free():
+    """CrowdSim's building wall: a walk that brings a walker closer than FACADE_M to a footprint is turned along it
+    (RoadWall.wall), its wall side goes to the avoidance; a walker in a footprint (an arcade) or bound for a door
+    walks as it was."""
+    sim = cp.CrowdSim.__new__(cp.CrowdSim)
+    sim.walls = _square_wall()
+    sim.state = [{"pos": (5.0, 10.65), "target": (9.0, 10.45)},     # beside the north facade, heading along it
+                 {"pos": (5.0, 9.0), "target": (5.0, 4.0)},         # in the footprint (an arcade)
+                 {"pos": (5.0, 11.0), "target": (5.0, 10.1)}]       # to a door in the facade
+    wants = [(0, None, 0.6, -0.8, 1.3), (1, None, 0.0, -1.0, 1.3), (2, None, 0.0, -1.0, 1.3)]
+    sides, free = sim._facades(wants)
+    assert sides[0] is not None and sides[0][1] < -0.9 and sides[1] is None
+    assert free == [False, True, True]
+    out = sim.walls.wall([((0.6, -0.8), 1.3), ((0.0, -1.0), 1.3), ((0.0, -1.0), 1.3)],
+                         [st["pos"] for st in sim.state], free, margin=sim.FACADE_M)
+    (dx, dy), sp = out[0]
+    assert dy > -1e-6 and dx > 0.9 and sp > 0.5         # along the facade, not into it
+    assert out[1] == ((0.0, -1.0), 1.3) and out[2] == ((0.0, -1.0), 1.3)
+
+
+def test_scenery_props_are_bodies_the_crowd_walks_round(tmp_path):
+    """The released twin_salamanca (2026-12-19): the kerb line ran through a CarlaCola vending machine on the plaza
+    and a walker pushed into it 9.4 s in view. scenery_props gives the crowd the scenery's furniture (its mesh's box
+    as discs), posts and trunks: bodies in its avoidance, and route points on them given up."""
+    cola = "/Game/Carla/Static/Static/00_LegacyAssets/SM_CarlaCola.SM_CarlaCola"
+    lamp = "/Game/Carla/Static/Static/SM_StreetLight03.SM_StreetLight03"
+    (tmp_path / "scenery.json").write_text(json.dumps({
+        "meshes": [cola, lamp],
+        "items": [[0, 164.56, 242.77, 784.95, 109.9, 1.0, "furniture"], [1, 150.0, 240.0, 0.0, 0.0, 1.0, "lamp"],
+                  [0, 100.0, 100.0, 0.0, 0.0, 1.0, "roof"]]}))
+    props = cp.scenery_props(tmp_path)
+    cola_discs = [p for p in props if math.hypot(p[0] - 164.56, p[1] - 242.77) < 1.0]
+    assert len(cola_discs) == 2 and all(0.4 < p[2] < 0.5 for p in cola_discs)      # 0.88 x 1.10 m: two discs
+    assert (150.0, 240.0, cp.POLE_KINDS["lamp"]) in props and len(props) == 3        # a roof is no prop
+    sim = cp.CrowdSim.__new__(cp.CrowdSim)
+    sim.held_spots, sim.participants, sim.crossings = [], [], None
+    sim.set_props(props)
+    assert sim._near_spot(164.6, 242.8) and not sim._near_spot(166.5, 242.8)
+    sim.state = [{"alive": True, "pos": (163.0, 243.0), "vel": (0.0, 0.0), "follow": None, "radius": 0.25,
+                  "plan": {}}]
+    sim._leaders = set()
+    bodies = [o for o in sim._others(crossings=False) if o[4] == -4]
+    assert len(bodies) == 2                            # the vending machine; the lamp 13 m away is left out
+
+
+def test_a_walker_whose_place_lies_behind_a_footprint_spawns_on_its_walk(monkeypatch):
+    """twin_salamanca 2026-12-19: a walker's kerb place lay on the road side of a 0.3 m wide, 22 m long footprint and
+    its walk on the other side; it slid along it its whole way, never reaching a point, and a car waiting for it
+    touched it. A place the building wall cuts off from the walk's first point gives way to that point."""
+    import sys
+    monkeypatch.setitem(sys.modules, "carla", _fake_carla())
+    seg = _street(n=9, width=8.0, crossings=(4,))
+    plan = [{"seg": 0, "side": 0, "i": 2, "speed": 1.3, "legs": [("walk", 0, 0, 2, 6)]}]
+    for wall, at in ((None, 5.0),                                          # its place (5, 0)
+                     (_square_wall(6.0, -1.0, 6.3, 1.0), 7.5),             # a strip between it and (7.5, 0)
+                     (_square_wall(4.0, 1.0, 9.0, 4.0), 5.0)):             # a building beside the way: no matter
+        sim = cp.CrowdSim(_World(), None, [seg], plan, {}, log=lambda m: None, walls=wall)
+        (w,) = sim.walkers
+        assert (w.loc.x, w.loc.y) == (at, 0.0) and sim.state[0]["pos"] == (at, 0.0)
+
+
+def test_two_walkers_planned_on_one_place_spawn_apart_along_the_walk(monkeypatch):
+    """twin_salamanca 2026-12-19: a window's re-plan put a walker on a kerb sample another one stood on; spawned in
+    one another, CARLA pushed one out through a thin footprint onto the road side. The second moves on along its walk
+    to the first free spot; a member of a group keeps its place beside its leader."""
+    import sys
+    monkeypatch.setitem(sys.modules, "carla", _fake_carla())
+    seg = _street(n=9, width=8.0, crossings=(4,))
+    one = {"seg": 0, "side": 0, "i": 2, "speed": 1.3, "legs": [("walk", 0, 0, 2, 6)]}
+    sim = cp.CrowdSim(_World(), None, [seg], [one, dict(one)], {}, log=lambda m: None)
+    a, b = sim.walkers
+    assert (a.loc.x, a.loc.y) == (5.0, 0.0)
+    assert b.loc.y == 0.0 and 5.0 + cp.CrowdSim.SPAWN_CLEAR_M <= b.loc.x <= 7.5     # on along its walk to (7.5, 0)
+    sim = cp.CrowdSim(_World(), None, [seg], [one, dict(one, xy=(5.0, 0.6), follow=(0, 0.6, 0.0))], {},
+                      log=lambda m: None)
+    assert (sim.walkers[1].loc.x, sim.walkers[1].loc.y) == (5.0, 0.6)
+
+
+def test_a_walker_not_yet_ticked_is_where_it_spawned_not_at_the_origin(monkeypatch):
+    """Before CARLA's first tick a new walker reads 0, 0, 0: the crowd took it for standing at the map's origin, and
+    the window's re-plan at the start put another walker on its place (twin_salamanca 2026-12-19)."""
+    import sys
+    monkeypatch.setitem(sys.modules, "carla", _fake_carla())
+    seg = _street(n=9, width=8.0, crossings=(4,))
+    one = {"seg": 0, "side": 0, "i": 2, "speed": 1.3, "legs": [("walk", 0, 0, 2, 6)]}
+    sim = cp.CrowdSim(_World(), None, [seg], [one], {}, log=lambda m: None)
+    (a,) = sim.walkers
+    a.loc = _V()                                     # not ticked yet
+    sim.step(0.0)
+    assert sim.state[0]["pos"] == (5.0, 0.0) and not any(e[0] == "crowd_crosses" for e in sim.events)
+    k = sim.add(dict(one))
+    assert k == 1 and sim.state[1]["pos"][0] >= 5.0 + cp.CrowdSim.SPAWN_CLEAR_M
+
+
+def test_building_walls_only_of_a_twin_s_own_footprints(tmp_path):
+    """A twin's footprints (twin_buildings.json: its meshes are built from them) are walls for the kerb crowd; OSM
+    outlines (buildings.json) reach over the pavement on most maps and are not (eindhoven_centre: 12 of 120 walkers
+    stuck when they were)."""
+    pytest.importorskip("shapely")
+    import json
+    ring = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]]
+    osm, twin = tmp_path / "osm", tmp_path / "twin"
+    osm.mkdir(), twin.mkdir()
+    (osm / "buildings.json").write_text(json.dumps([{"p": ring}]))
+    (twin / "twin_buildings.json").write_text(json.dumps([{"p": ring}]))
+    assert cp.building_walls(osm) is None
+    wall = cp.building_walls(twin)
+    d = wall.distance([(12.0, 5.0), (5.0, 5.0)])
+    assert abs(d[0][0] - 2.0) < 1e-6 and d[1][0] == 0.0

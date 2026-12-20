@@ -2339,16 +2339,25 @@ facade pushed against it for the rest of the trial. Now, for every crowd on ever
   held by something the crowd cannot see (a bench, an A-board, a facade standing out of its footprint: in
   twin_salamanca CARLA held three walkers at one facade's corner in every take, 0.4 m outside its footprint)
   becomes a body every walker steers round, and route points within 1.2 m of it are given up (`crowd_held_spot` in
-  the events). The footprints are no wall for the crowd: 11-50% of the kerb crowd's positions lie within 0.25 m of
+  the events). OSM footprints are no wall for the crowd: 11-50% of the kerb crowd's positions lie within 0.25 m of
   one on most maps (outlines reach over the pavement), and walking them as walls left 12 of 120 walkers on
-  eindhoven_centre. A crossing-crowd walker told to walk that CARLA holds for 1.2 s tries the kerb crowd's five
+  eindhoven_centre. A twin's own footprints (`twin_buildings.json`, its meshes are built from them) are: the kerb
+  crowd keeps 0.6 m off them (the facades stand ~0.3 m out), passes a walker in its way on the side away from a
+  facade, holds on to a block's corner point until the way on clears the corner, and spawns on its walk when its
+  place lies behind one (`crowdpeds.building_walls`; twin_salamanca 2026-12-19: walkers walked face first into a
+  facade for 6 s, and one slid along the road side of a 0.3 m wide footprint for 22 m). The scenery's furniture, lamp
+  posts, signs and tree trunks (`scenery.json`) are bodies the kerb crowd walks round, and route points on them are
+  given up (`crowdpeds.scenery_props`; a walker pushed into a vending machine 9 s in view). A crossing-crowd walker told to walk that CARLA holds for 1.2 s tries the kerb crowd's five
   other ways; after all of them one going to its waiting spot takes the nearest other free spot (none: it waits
   where it is), one on its way in or out gives that path point up, a group member waits 3 s
   (`scramble.CrossingModel._held`, `crossing_held` events; a walker walked 23 s into something on twin_shibuya, and
   walkers walked on the spot 6-13 s at the scramble's corners).
 - *Logs and checks.* `walker_intents.csv` (every 0.5 s: what each crowd walker was told). Clip QA (`clip_check`)
   blocks a clip with 3 or more walkers in view that are told to walk but cover under 0.8 m in 4 s for 6 s or more
-  (`walker_stuck`), or with 2 or more episodes of bodies overlapping in view (`walker_overlap`).
+  (`walker_stuck`), with 2 or more episodes of bodies overlapping in view (`walker_overlap`), or with a walker in
+  view told to walk that makes under 35% of its pace in the direction it faces, nobody within 1 m in front, for 3 s
+  or more (`walker_wall`: pressing into a building, named from the map's footprints, or into something else it cannot
+  pass; `walkerspace.pressing`).
   `python -m tools.walker_spacing <trials> --film-only` measures a trial: overlaps, walkers passing through each
   other or through parked bikes and furniture, nearest-neighbour distances, group spacing, sliding, sudden turns,
   U-turns and stuck walkers.
