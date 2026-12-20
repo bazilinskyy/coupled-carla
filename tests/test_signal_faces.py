@@ -92,19 +92,20 @@ def test_faces_for():
 
 def test_head_meshes_carry_lens_sizes_and_pictograms():
     meshes = json.loads((ROOT / "coupledcarla" / "data" / "street_props.json").read_text())["meshes"]
-    heads = {(v["region"], v["role"]): (k, v) for k, v in meshes.items() if v["role"].startswith("signal_")
-             and v["role"] != "signal_pole"}
-    assert len(heads) == sum(1 for v in meshes.values() if v["role"] in ("signal_car", "signal_bike", "signal_ped",
-                                                                           "signal_bus"))
+    roles = ("signal_car", "signal_bike", "signal_ped", "signal_bus", "signal_ped_wait")
+    heads = {(v["region"], v["role"]): (k, v) for k, v in meshes.items() if v["role"] in roles}
+    assert len(heads) == sum(1 for v in meshes.values() if v["role"] in roles)
     for (region, role), (name, h) in heads.items():
         assert len(h["faces"]) == len(h["lenses"]), name
+        if h.get("countdown") or h.get("bars"):      # one module for both figures; two windows with bars between
+            continue
         pitch = abs(h["lenses"][0][2] - h["lenses"][1][2]) or abs(h["lenses"][0][0] - h["lenses"][1][0])
         assert pitch == pytest.approx(h["lens_d"] + 0.06), name      # lens centres match the lens size
     nl = {r: heads[("NL", r)][1] for r in ("signal_car", "signal_bike", "signal_ped")}
     assert nl["signal_car"]["lens_d"] == 0.2 and nl["signal_car"]["faces"] == [None] * 3        # 200 mm, Dutch urban
     assert nl["signal_bike"]["lens_d"] == 0.2 and nl["signal_bike"]["faces"] == ["bike"] * 3
     assert nl["signal_ped"]["faces"] == ["ped_stand", "ped_walk"]
-    assert heads[("UK", "signal_car")][1]["lens_d"] == 0.2 and heads[("JP", "signal_car")][1]["lens_d"] == 0.3
+    assert heads[("UK", "signal_car")][1]["lens_d"] == 0.2 and heads[("JP", "signal_car")][1]["lens_d"] == 0.25
     # the renamed 200 mm car heads say which older mesh a server with older content has, with its lens positions
     for region in ("NL", "UK"):
         name, h = heads[(region, "signal_car")]

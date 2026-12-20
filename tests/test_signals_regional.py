@@ -8,24 +8,25 @@ signals = pytest.importorskip("coupledcarla.signals")
 
 
 def test_regional_style_from_street_props():
-    nl_car = signals.regional_style("NL", "car")
-    assert nl_car["pole"].endswith("SM_CC_NL_SignalPole") and nl_car["head"].endswith("SM_CC_NL_SignalCar200")
+    nl_car = signals.regional_style("NL", "car")     # a black back plate with a white border: the UK head's
+    assert nl_car["pole"].endswith("SM_CC_NL_SignalPole") and nl_car["head"].endswith("SM_CC_UK_SignalCar200")
     assert len(nl_car["lenses"]) == 3 and nl_car["lenses"][0][2] > nl_car["lenses"][2][2]      # red on top
     assert nl_car["lens_d"] == pytest.approx(0.20) and nl_car["faces"] == [None, None, None]
-    assert nl_car["alt"]["head"].endswith("SM_CC_NL_SignalCar") and nl_car["alt"]["lens_d"] == pytest.approx(0.30)
+    assert nl_car["alt"]["head"].endswith("SM_CC_UK_SignalCar") and nl_car["alt"]["lens_d"] == pytest.approx(0.30)
     assert nl_car["alt"]["lenses"][0][2] == pytest.approx(0.36)          # the older head's own lens positions
-    nl_bike = signals.regional_style("NL", "bike")
-    assert nl_bike["head"].endswith("SM_CC_NL_SignalBike") and nl_bike["mode"] == "bike"
-    assert nl_bike["faces"] == ["bike"] * 3 and nl_bike["alt"] is None
+    assert nl_car["mount"] == "kerb"
+    nl_bike = signals.regional_style("NL", "bike")   # no back plate; the older content's has the yellow one
+    assert nl_bike["head"].endswith("SM_CC_NL_SignalBikeBare") and nl_bike["mode"] == "bike"
+    assert nl_bike["faces"] == ["bike"] * 3 and nl_bike["alt"]["head"].endswith("SM_CC_NL_SignalBike")
     nl_ped = signals.regional_style("NL", "ped")
     assert nl_ped["faces"] == ["ped_stand", "ped_walk"] and len(nl_ped["lenses"]) == 2
     uk = signals.regional_style("UK", "bike")          # no UK cyclist head: the UK car head, on the UK pole
     assert uk["head"].endswith("SM_CC_UK_SignalCar200") and uk["mode"] == "car" and uk["lens_d"] == 0.2
     assert uk["pole"].endswith("SM_CC_UK_SignalPole")  # CARLA 1.0 has no stand-alone signal pole of its own
     jp = signals.regional_style("JP", "car")
-    assert jp["pole"].endswith("SM_CC_JP_SignalPole") and jp["lens_d"] == pytest.approx(0.30)
+    assert jp["pole"].endswith("SM_CC_JP_SignalPole") and jp["lens_d"] == pytest.approx(0.25)
     assert abs(jp["lenses"][0][0]) > 0.3 and jp["lenses"][0][2] == 0.0                  # horizontal
-    assert signals.regional_style(None, "car") is None and signals.regional_style("US", "car") is None
+    assert signals.regional_style(None, "car") is None
 
 
 def test_regional_points_face_the_traffic():
@@ -45,6 +46,8 @@ def test_regional_points_face_the_traffic():
     assert len({round(x, 3) for x, _, _ in jp["lamps"]}) == 3                       # side by side
     assert math.hypot(*jp["lamps"][1][:2]) == pytest.approx(signals.regional_style("JP", "car")["lenses"][1][1]
                                                             + signals.LENS_FRONT)
+    # Japan: green, amber, red from the driver's left; along +y the face looks towards -y, the driver's right is -x
+    assert jp["lamps"][0][0] < jp["lamps"][1][0] < jp["lamps"][2][0]
 
 
 def test_lens_of():

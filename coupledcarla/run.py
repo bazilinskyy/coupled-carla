@@ -447,15 +447,17 @@ def welcome_for(part, geo, tc):
 
 
 def signal_region(tc, mdir, major):
-    """The region whose signal heads the drawn traffic lights use (signals.py): CARLA 1.0 with the street content
-    (streetlook.py) in the Netherlands, the UK or Japan, unless map.scenery.street_props is off; else None."""
+    """The region whose signal heads the drawn traffic lights use (signals.region_for): CARLA 1.0 with the street
+    content (streetlook.py): the Netherlands, the UK, Japan, the US, else the generic European set ("EU"), unless
+    map.scenery.street_props is off; else None (CARLA's heads)."""
     if major < 1 or (tc["map"].get("scenery") or {}).get("street_props", "auto") in (False, "off", None):
         return None
     try:
-        from . import crowdpeds, streetlook
+        from . import crowdpeds
+        from .signals import region_for
         bbox = tc["map"].get("bbox") or json.loads((mdir / "meta.json").read_text())["bbox"]
         iso3 = crowdpeds.locate(tc, bbox, mdir / "real" / "crowdpeds_country.json")[0]
-        return streetlook.region(iso3)
+        return region_for(iso3)
     except Exception:  # noqa: BLE001 - country unknown: CARLA's heads
         return None
 

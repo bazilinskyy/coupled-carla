@@ -68,6 +68,8 @@ PALETTE = {
     "SignalBlack": ((0.012, 0.012, 0.013), 0.1, 0.4),
     "SignalYellow": ((0.86, 0.50, 0.0), 0.0, 0.4),          # the Dutch yellow back plate, sRGB ~ (240, 188, 0)
     "SignalWhite": ((0.80, 0.80, 0.80), 0.0, 0.4),          # UK back plates' white border
+    "SignalGreyJP": ((0.40, 0.41, 0.40), 0.3, 0.45),        # Japan's flat LED heads: light grey die-cast aluminium
+    "SignalFedYellow": ((0.84, 0.43, 0.0), 0.0, 0.45),      # US "Federal Yellow" (FS 595 13538; NYC DOT spec 2017)
     "LensRed": ((0.12, 0.004, 0.004), 0.0, 0.1),
     "LensAmber": ((0.14, 0.05, 0.0), 0.0, 0.1),
     "LensGreen": ((0.0, 0.07, 0.045), 0.0, 0.1),
@@ -490,7 +492,7 @@ def pictogram(m, mat, cx, y, cz, d, key):
 
 
 def signal_head(lenses=3, d=0.20, plate="SignalYellow", border=None, horizontal=False, pole_r=0.057, faces=None,
-                lens_mat=None):
+                lens_mat=None, body="SignalBlack", visor=True, depth=0.22, red_right=False, hanger=0.0):
     """A signal head: a black body with `lenses` round lenses (diameter d: 200 mm Dutch and British car heads,
     cyclist and pedestrian heads; 300 mm Japanese car heads) under visors, on a back plate (Dutch yellow, or black
     with a white border as the UK's; plate None: none, the body on the pole). lens_mat: one material for every lens
@@ -500,7 +502,10 @@ def signal_head(lenses=3, d=0.20, plate="SignalYellow", border=None, horizontal=
     head's standing and walking figures), so the unlit lens shows it faintly; signals.py lights the pictogram (or
     a plain lens as a round disc) in front of it. The lenses face model -y (Unreal +y); origin at the middle of
     the back plate's back, which stands pole_r in front of the pole's axis when the head hangs on a pole at x = 0
-    (y = 0 is the pole's axis)."""
+    (y = 0 is the pole's axis). body: the housing's material (Japan's light grey, the US's Federal Yellow); visor
+    False: none (Japan's flat 250 mm LED heads); depth: the housing's depth; red_right: a horizontal head with red on
+    the viewer's right (Japan: green, amber, red from the left, 道路交通法施行令 art. 3); hanger > 0: a hanger of that
+    length on top of the housing, for a head hung under a mast arm (the US), its top in the manifest ("hang")."""
     m = Mesh()
     pitch = d + 0.06
     n = lenses
@@ -511,20 +516,26 @@ def signal_head(lenses=3, d=0.20, plate="SignalYellow", border=None, horizontal=
     pw, ph = bw + 0.30, bh + 0.30        # back plate
     if plate is None:
         pw, ph = bw, bh
-        obox(m, "SignalBlack", (0, y0 - 0.008, 0), (0.08, 0.016, min(bh, 0.3)), np.eye(3))     # the pole clamp
+        if not hanger:
+            obox(m, "SignalBlack", (0, y0 - 0.008, 0), (0.08, 0.016, min(bh, 0.3)), np.eye(3))     # the pole clamp
     elif border:
         obox(m, border, (0, y0 - 0.006, 0), (pw, 0.012, ph), np.eye(3))
         obox(m, plate, (0, y0 - 0.013, 0), (pw - 0.14, 0.004, ph - 0.14), np.eye(3))
     else:
         obox(m, plate, (0, y0 - 0.008, 0), (pw, 0.016, ph), np.eye(3))
-    depth = 0.22
-    obox(m, "SignalBlack", (0, y0 - 0.016 - depth / 2, 0), (bw, depth, bh), np.eye(3))
+    obox(m, body, (0, y0 - 0.016 - depth / 2, 0), (bw, depth, bh), np.eye(3))
+    extra = {}
+    if hanger:
+        yc = y0 - 0.016 - depth / 2
+        tube(m, body, (0, yc, bh / 2), (0, yc, bh / 2 + hanger), 0.035, seg=12, caps=True)
+        obox(m, body, (0, yc, bh / 2 + hanger - 0.03), (0.16, 0.10, 0.06), np.eye(3))     # the clamp on the arm
+        extra["hang"] = [0.0, round(-yc, 3), round(bh / 2 + hanger, 3)]                       # Unreal (x, y, z)
     lens_mats = [lens_mat] * n if lens_mat else \
         {3: ["LensRed", "LensAmber", "LensGreen"], 2: ["LensRed", "LensGreen"], 1: ["LensAmber"]}[n]
     centres = []
     for k in range(n):
         off = ((n - 1) / 2 - k) * pitch
-        cx, cz = (-off, 0.0) if horizontal else (0.0, off)
+        cx, cz = ((off if red_right else -off), 0.0) if horizontal else (0.0, off)
         yf = y0 - 0.016 - depth
         _face_disc(m, lens_mats[k], (cx, yf - 0.002, cz), d / 2)
         if faces[k]:                    # the black mask, the pictogram in the lens's colour on it
@@ -532,7 +543,7 @@ def signal_head(lenses=3, d=0.20, plate="SignalYellow", border=None, horizontal=
             _face_disc(m, "SignalBlack", (cx, ym, cz), d / 2 * 0.97)
             pictogram(m, lens_mats[k], cx, ym - 0.001, cz, d, faces[k])
         # visor: a half tube over the lens
-        for a0 in range(6):
+        for a0 in (range(6) if visor else ()):
             a = math.pi * a0 / 6
             a1 = math.pi * (a0 + 1) / 6
             r = d / 2 + 0.02
@@ -542,7 +553,116 @@ def signal_head(lenses=3, d=0.20, plate="SignalYellow", border=None, horizontal=
                                     (p0[0], yf - 0.16, p0[1])],
                  (math.cos((a + a1) / 2), 0, math.sin((a + a1) / 2)), both=True)
         centres.append([round(cx, 3), round(-(yf - 0.002), 3), round(cz, 3)])     # Unreal (x, y, z)
-    return m, {"lenses": centres, "plate": [round(pw, 3), round(ph, 3)], "lens_d": d, "faces": faces}
+    return m, {"lenses": centres, "plate": [round(pw, 3), round(ph, 3)], "lens_d": d, "faces": faces, **extra}
+
+
+def _square_lens(m, mat, cx, y, cz, w, h):
+    """A flat w x h rectangle facing model -y at (cx, y, cz)."""
+    quad(m, mat, [(cx - w / 2, y, cz - h / 2), (cx + w / 2, y, cz - h / 2), (cx + w / 2, y, cz + h / 2),
+                  (cx - w / 2, y, cz + h / 2)], (0, -1, 0))
+
+
+def us_ped_head(pole_r=0.057):
+    """The US pedestrian signal (MUTCD 4I; NYC DOT spec 2017): a 16 x 18 in (0.41 x 0.46 m) Federal Yellow housing,
+    a black face with the upraised hand and the walking person in one square on the left (one shows at a time: the
+    hand Portland orange, the person lunar white) and the two-digit countdown (9 in digits, shown during the flashing
+    hand) on the right, under a shallow visor. Origin as signal_head's (the pole's axis behind the housing)."""
+    m = Mesh()
+    w, h, depth = 0.41, 0.46, 0.20
+    y0 = -pole_r
+    obox(m, "SignalBlack", (0, y0 - 0.008, 0), (0.08, 0.016, 0.3), np.eye(3))                 # the pole clamp
+    obox(m, "SignalFedYellow", (0, y0 - 0.016 - depth / 2, 0), (w, depth, h), np.eye(3))
+    yf = y0 - 0.016 - depth
+    _square_lens(m, "SignalBlack", 0.0, yf - 0.001, 0.0, w - 0.04, h - 0.04)                  # the black face
+    sym, cnt = (-0.095, 0.0), (0.105, 0.0)
+    _square_lens(m, "LensAmber", sym[0], yf - 0.002, sym[1], 0.17, 0.30)
+    _square_lens(m, "LensAmber", cnt[0], yf - 0.002, cnt[1], 0.17, 0.30)
+    # the unlit hand faintly in its module (the person is in the same LEDs)
+    pictogram(m, "LensAmber", sym[0], yf - 0.003, sym[1], 0.30, "hand")
+    for z in (h / 2, ):                                                      # the visor along the top
+        quad(m, "SignalFedYellow", [(-w / 2, yf, z), (w / 2, yf, z), (w / 2, yf - 0.10, z), (-w / 2, yf - 0.10, z)],
+             (0, 0, -1), both=True)
+    ly = round(-(yf - 0.003), 3)
+    return m, {"lenses": [[sym[0], ly, sym[1]], [sym[0], ly, sym[1]]], "plate": [w, h], "lens_d": 0.30,
+               "faces": ["hand", "ped_walk"], "countdown": [cnt[0], ly, cnt[1], 0.23]}
+
+
+def jp_ped_head(pole_r=0.057, d=0.25, bars=10):
+    """Japan's pedestrian head with the wait/walk time bars (NPA 2024, 歩行者用待ち時間表示, separate type): two
+    stacked square windows (d = 250 mm) in a light grey flat housing, the red standing figure above the blue-green
+    walking one; beside each window a column of `bars` bars on both sides: red bars beside the lower (dark) window
+    count down to the walk during the red, blue-green bars beside the upper window count down to the flashing during
+    the walk. Origin as signal_head's. Manifest: "bars" {"red": [[x, z0, z1], ...], "green": [...], "n"}."""
+    m = Mesh()
+    gap, col = 0.03, 0.035
+    win = d + 0.02
+    w = win + 2 * (gap + col) + 0.04
+    h = 2 * win + 0.08
+    depth = 0.12
+    y0 = -pole_r
+    obox(m, "SignalBlack", (0, y0 - 0.008, 0), (0.08, 0.016, 0.3), np.eye(3))
+    obox(m, "SignalGreyJP", (0, y0 - 0.016 - depth / 2, 0), (w, depth, h), np.eye(3))
+    yf = y0 - 0.016 - depth
+    zs = (win / 2 + 0.01, -(win / 2 + 0.01))          # upper, lower window centres
+    lenses = []
+    out = {"red": [], "green": [], "n": bars}
+    for k, (mat, face) in enumerate((("LensRed", "ped_stand"), ("LensGreen", "ped_walk"))):
+        cz = zs[k]
+        _square_lens(m, "SignalBlack", 0.0, yf - 0.001, cz, win, win)
+        _face_disc(m, mat, (0.0, yf - 0.002, cz), d / 2 * 0.97)
+        ym = yf - 0.002 - signalfaces.MASK_FRONT
+        _face_disc(m, "SignalBlack", (0.0, ym, cz), d / 2 * 0.95)
+        pictogram(m, mat, 0.0, ym - 0.001, cz, d, face)
+        lenses.append([0.0, round(-(ym - 0.001), 3), round(cz, 3)])
+        # bar columns: red ones beside the lower window, blue-green ones beside the upper
+        bar_mat = "LensGreen" if k == 0 else "LensRed"
+        for sx in (-1, 1):
+            x = sx * (win / 2 + gap + col / 2)
+            _square_lens(m, "SignalBlack", x, yf - 0.001, cz, col + 0.01, win)
+            pitch = win / bars
+            for b in range(bars):
+                _square_lens(m, bar_mat, x, yf - 0.002, cz - win / 2 + (b + 0.5) * pitch, col, pitch * 0.55)
+            out["green" if k == 0 else "red"].append([round(x, 3), round(cz - win / 2, 3), round(cz + win / 2, 3)])
+    return m, {"lenses": lenses, "plate": [round(w, 3), round(h, 3)], "lens_d": d, "faces": ["ped_stand", "ped_walk"],
+               "bars": out}
+
+
+def push_button_nl(pole_r=0.057):
+    """The Dutch pedestrian / cyclist push-button box (drukknop) on a signal pole: a yellow shield-shaped box about the
+    pole's width, a round black button with an amber ring (lit after a press: "waitsignalering"), about 1.25 m up
+    (photos of 's-Hertogenbosch and Rotterdam heads, Commons; a Vialis project sheet). Origin on the pole's axis at the
+    button's height; the button faces +y (Unreal), like a head. Manifest "lenses": [the ring's centre], "lens_d"."""
+    m = Mesh()
+    w, h, d = 0.13, 0.24, 0.07
+    y0 = -pole_r
+    obox(m, "SignalYellow", (0, y0 - d / 2, 0.02), (w, d, h), np.eye(3))
+    obox(m, "SignalYellow", (0, y0 - d / 2 + 0.01, 0.02 + h / 2 + 0.015), (w * 0.8, d * 0.7, 0.03), np.eye(3))
+    yf = y0 - d
+    _face_disc(m, "LensAmber", (0.0, yf - 0.001, 0.0), 0.034)            # the ring (lit amber)
+    _face_disc(m, "SignalBlack", (0.0, yf - 0.003, 0.0), 0.026)          # the button
+    tube(m, "SignalBlack", (0.0, yf - 0.003, 0.0), (0.0, yf - 0.012, 0.0), 0.022, seg=16, caps=True)
+    return m, {"lenses": [[0.0, round(-(yf - 0.002), 3), 0.0]], "lens_d": 0.068}
+
+
+def signal_mast(h, arm, arm_z, mat, r0=0.10, r1=0.07, arm_r0=0.075, arm_r1=0.045):
+    """A traffic-signal pole with a mast arm (the US's mast arms, Japan's overhanging arms, オーバーハング式): a tapered
+    pole from the ground (origin, its axis) to h, an arm from the pole at arm_z along +x (Unreal), `arm` m long, a cap
+    at its end. Manifest: "arm" (length), "arm_z" (the arm's axis above the origin)."""
+    m = Mesh()
+    tube(m, mat, (0, 0, 0), (0, 0, h), r0, r1, seg=16, caps=True)
+    tube(m, mat, (0, 0, h), (0, 0, h + 0.04), r1, 0.03, seg=16)
+    obox(m, mat, (0, 0, 0.15), (0.42, 0.42, 0.3), np.eye(3))                                 # the base plate
+    tube(m, mat, (0, 0, arm_z), (arm, 0, arm_z), arm_r0, arm_r1, seg=12, caps=True)
+    obox(m, mat, (0.06, 0, arm_z), (0.18, 0.24, 0.30), np.eye(3))                           # the arm's flange
+    return m, {"arm": arm, "arm_z": arm_z, "top": [0.0, 0.0, h]}
+
+
+def mirrored(made):
+    """A head (signal_head's (mesh, extra)) whose lit lenses are drawn mirrored left to right: the old JP SignalCar had
+    red on the viewer's left; drawn mirrored, an older server lights red on the right as in Japan (the unlit lenses'
+    faint tints stay where the mesh has them)."""
+    m, extra = made
+    return m, dict(extra, lenses=[[round(-x, 3), y, z] for x, y, z in extra["lenses"]])
 
 
 def replacing(made, region, name, old):
@@ -1165,12 +1285,21 @@ def specs():
     add("SignalCar200", "NL", "TrafficLight", "signal_car",
         lambda: replacing(signal_head(3, 0.20), "NL", "SignalCar", signal_head(3, 0.30)), None,
         "200 mm car head, yellow back plate")
-    add("SignalBike", "NL", "TrafficLight", "signal_bike",
-        lambda: signal_head(3, 0.20, faces=signalfaces.faces_for("bike", 3)), None,
-        "200 mm cyclist head, a bicycle in each lens")
-    add("SignalPed", "NL", "TrafficLight", "signal_ped",
-        lambda: signal_head(2, 0.20, faces=signalfaces.faces_for("ped", 2)), None,
-        "200 mm pedestrian head, standing red and walking green figures")
+    # Dutch cyclist and pedestrian heads have no back plate (photos of 's-Hertogenbosch, Amsterdam; a Hoorn tender
+    # spec: back plates on every head but cyclist and pedestrian ones); until 2026-12-20 with the yellow plate
+    # (SignalBike, SignalPed: kept in the content, no longer
+    # generated), which signals.py spawns where the server's content predates the plate-less ones.
+    # Dutch car heads: a black back plate with a white border, the same as SM_CC_UK_SignalCar200 (signals.BORROW)
+    add("SignalBikeBare", "NL", "TrafficLight", "signal_bike",
+        lambda: replacing(signal_head(3, 0.20, plate=None, faces=signalfaces.faces_for("bike", 3)), "NL",
+                          "SignalBike", signal_head(3, 0.20, faces=signalfaces.faces_for("bike", 3))), None,
+        "200 mm cyclist head, a bicycle in each lens, no back plate")
+    add("SignalPedBare", "NL", "TrafficLight", "signal_ped",
+        lambda: replacing(signal_head(2, 0.20, plate=None, faces=signalfaces.faces_for("ped", 2)), "NL",
+                          "SignalPed", signal_head(2, 0.20, faces=signalfaces.faces_for("ped", 2))), None,
+        "200 mm pedestrian head, standing red and walking green figures, no back plate")
+    add("SignalButton", "NL", "TrafficLight", "signal_button", push_button_nl, None,
+        "push-button box (drukknop): yellow, black button with an amber ring")
     add("SignalBus", "NL", "TrafficLight", "signal_bus",
         lambda: signal_head(3, 0.20, faces=signalfaces.faces_for("bus", 3), lens_mat="LensWhite"), None,
         "public-transport bar signal (OV-licht): white horizontal bar, dot, vertical bar")
@@ -1247,11 +1376,38 @@ def specs():
         add(it["name"], it["loc"], it["folder"], it["role"],
             lambda it=it: makers[it["maker"]](it["slot"], **it["kw"]), None, it["note"])
     add("SignalPole", "JP", "TrafficLight", "signal_pole", lambda: signal_pole_plain("Galvanised"))
-    add("SignalCar", "JP", "TrafficLight", "signal_car",            # Japan's are 250-300 mm
-        lambda: signal_head(3, 0.30, plate="SignalBlack", horizontal=True), None, "300 mm horizontal car head")
+    # Japan's car heads since FY2017: 250 mm flat LED heads without visors (about 6 cm deep), light grey, green,
+    # amber, red from the left (red towards the road's centre); until 2026-12-20 a 300 mm black head with visors and
+    # red on the left (SignalCar), which signals.py still spawns where the server's content predates SignalCar250
+    add("SignalCar250", "JP", "TrafficLight", "signal_car",
+        lambda: replacing(signal_head(3, 0.25, plate=None, horizontal=True, body="SignalGreyJP", visor=False,
+                                      depth=0.07, red_right=True),
+                          "JP", "SignalCar", mirrored(signal_head(3, 0.30, plate="SignalBlack", horizontal=True))),
+        None,
+        "250 mm flat LED horizontal car head, light grey, green-amber-red from the left")
     add("SignalPed", "JP", "TrafficLight", "signal_ped",
         lambda: signal_head(2, 0.25, plate=None, faces=signalfaces.faces_for("ped", 2)), None,
         "pedestrian head: red standing, blue-green walking figure")
+    add("SignalPedWait", "JP", "TrafficLight", "signal_ped_wait", jp_ped_head, None,
+        "pedestrian head with wait/walk time bars (NPA 2024 separate type)")
+    # far-side poles with an overhanging arm (2.0 m standard, 3.5 m long; head bottom >= 5.1 m)
+    add("SignalMast20", "JP", "TrafficLight", "signal_mast",
+        lambda: signal_mast(6.2, 2.0, 5.45, "Galvanised", 0.09, 0.07, 0.06, 0.045), None,
+        "signal pole with a 2.0 m overhanging arm")
+    add("SignalMast35", "JP", "TrafficLight", "signal_mast",
+        lambda: signal_mast(6.2, 3.5, 5.45, "Galvanised", 0.09, 0.07, 0.065, 0.045), None,
+        "signal pole with a 3.5 m overhanging arm")
+    # the US (MUTCD 11th ed. 4D/4I; NYC DOT traffic signal specifications 2017): 12 in heads in Federal Yellow hung
+    # from mast arms over the lanes on the far side (housing bottom >= 15 ft), M-2A poles with 20 ft or 40 ft arms
+    add("SignalCar", "US", "TrafficLight", "signal_car",
+        lambda: signal_head(3, 0.30, plate=None, body="SignalFedYellow", depth=0.24, hanger=0.28, pole_r=0.0), None,
+        "12 in (300 mm) vertical car head, Federal Yellow, hung from a mast arm")
+    add("SignalPed", "US", "TrafficLight", "signal_ped", us_ped_head, None,
+        "pedestrian signal: upraised hand / walking person and a two-digit countdown, Federal Yellow")
+    for feet, arm in ((20, 6.1), (30, 9.1), (40, 12.2)):
+        add(f"SignalMast{feet}", "US", "TrafficLight", "signal_mast",
+            lambda arm=arm: signal_mast(7.6, arm, 6.3, "Galvanised", 0.13, 0.09, 0.10, 0.06), None,
+            f"signal pole with a {feet} ft mast arm")
     # anywhere else: a plain dark pole and a pedestrian head without a back plate (CARLA has neither)
     add("SignalPole", "Any", "TrafficLight", "signal_pole", lambda: signal_pole_plain("Anthracite", 3.0))
     add("SignalPed", "Any", "TrafficLight", "signal_ped",

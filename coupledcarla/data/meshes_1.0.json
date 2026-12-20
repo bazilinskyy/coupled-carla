@@ -13755,32 +13755,6 @@
 0.0
 ]
 },
-"/Game/CoupledCarla/Street/NL/TrafficLight/SM_CC_NL_SignalBike.SM_CC_NL_SignalBike": {
-"cat": "furniture",
-"ext": [
-0.31,
-0.198,
-0.57
-],
-"off": [
-0.0,
-0.255,
-0.0
-]
-},
-"/Game/CoupledCarla/Street/NL/TrafficLight/SM_CC_NL_SignalPed.SM_CC_NL_SignalPed": {
-"cat": "furniture",
-"ext": [
-0.31,
-0.198,
-0.44
-],
-"off": [
-0.0,
-0.255,
-0.0
-]
-},
 "/Game/CoupledCarla/Street/NL/TrafficLight/SM_CC_NL_SignalBus.SM_CC_NL_SignalBus": {
 "cat": "furniture",
 "ext": [
@@ -18279,19 +18253,6 @@
 1.825
 ]
 },
-"/Game/CoupledCarla/Street/JP/TrafficLight/SM_CC_JP_SignalCar.SM_CC_JP_SignalCar": {
-"cat": "furniture",
-"ext": [
-0.72,
-0.198,
-0.36
-],
-"off": [
-0.0,
-0.255,
-0.0
-]
-},
 "/Game/CoupledCarla/Street/JP/TrafficLight/SM_CC_JP_SignalPed.SM_CC_JP_SignalPed": {
 "cat": "furniture",
 "ext": [
@@ -20643,6 +20604,162 @@
 0.0,
 0.0,
 0.006
+]
+},
+"/Game/CoupledCarla/Street/NL/TrafficLight/SM_CC_NL_SignalBikeBare.SM_CC_NL_SignalBikeBare": {
+"cat": "furniture",
+"ext": [
+0.16,
+0.198,
+0.42
+],
+"off": [
+0.0,
+0.255,
+0.0
+]
+},
+"/Game/CoupledCarla/Street/NL/TrafficLight/SM_CC_NL_SignalPedBare.SM_CC_NL_SignalPedBare": {
+"cat": "furniture",
+"ext": [
+0.16,
+0.198,
+0.29
+],
+"off": [
+0.0,
+0.255,
+0.0
+]
+},
+"/Game/CoupledCarla/Street/NL/TrafficLight/SM_CC_NL_SignalButton.SM_CC_NL_SignalButton": {
+"cat": "furniture",
+"ext": [
+0.065,
+0.041,
+0.135
+],
+"off": [
+0.0,
+0.098,
+0.035
+]
+},
+"/Game/CoupledCarla/Street/JP/TrafficLight/SM_CC_JP_SignalCar250.SM_CC_JP_SignalCar250": {
+"cat": "furniture",
+"ext": [
+0.495,
+0.044,
+0.185
+],
+"off": [
+0.0,
+0.101,
+0.0
+]
+},
+"/Game/CoupledCarla/Street/JP/TrafficLight/SM_CC_JP_SignalPedWait.SM_CC_JP_SignalPedWait": {
+"cat": "furniture",
+"ext": [
+0.22,
+0.071,
+0.31
+],
+"off": [
+0.0,
+0.128,
+0.0
+]
+},
+"/Game/CoupledCarla/Street/JP/TrafficLight/SM_CC_JP_SignalMast20.SM_CC_JP_SignalMast20": {
+"cat": "furniture",
+"ext": [
+1.105,
+0.21,
+3.12
+],
+"off": [
+0.895,
+0.0,
+3.12
+]
+},
+"/Game/CoupledCarla/Street/JP/TrafficLight/SM_CC_JP_SignalMast35.SM_CC_JP_SignalMast35": {
+"cat": "furniture",
+"ext": [
+1.855,
+0.21,
+3.12
+],
+"off": [
+1.645,
+0.0,
+3.12
+]
+},
+"/Game/CoupledCarla/Street/US/TrafficLight/SM_CC_US_SignalCar.SM_CC_US_SignalCar": {
+"cat": "furniture",
+"ext": [
+0.21,
+0.2,
+0.71
+],
+"off": [
+0.0,
+0.216,
+0.14
+]
+},
+"/Game/CoupledCarla/Street/US/TrafficLight/SM_CC_US_SignalPed.SM_CC_US_SignalPed": {
+"cat": "furniture",
+"ext": [
+0.205,
+0.158,
+0.23
+],
+"off": [
+0.0,
+0.215,
+0.0
+]
+},
+"/Game/CoupledCarla/Street/US/TrafficLight/SM_CC_US_SignalMast20.SM_CC_US_SignalMast20": {
+"cat": "furniture",
+"ext": [
+3.155,
+0.21,
+3.82
+],
+"off": [
+2.945,
+0.0,
+3.82
+]
+},
+"/Game/CoupledCarla/Street/US/TrafficLight/SM_CC_US_SignalMast30.SM_CC_US_SignalMast30": {
+"cat": "furniture",
+"ext": [
+4.655,
+0.21,
+3.82
+],
+"off": [
+4.445,
+0.0,
+3.82
+]
+},
+"/Game/CoupledCarla/Street/US/TrafficLight/SM_CC_US_SignalMast40.SM_CC_US_SignalMast40": {
+"cat": "furniture",
+"ext": [
+6.205,
+0.21,
+3.82
+],
+"off": [
+5.995,
+0.0,
+3.82
 ]
 }
 },

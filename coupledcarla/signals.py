@@ -71,25 +71,75 @@ LAMP_SIZE = 0.2                          # the lit lamp: a 0.2 m round lens in t
 # regional heads (CARLA 1.0 street content): the head's origin (its pole's axis, at the back plate) this high above the
 # road, so a car head's plate (1.44 m) spans 2.0-3.5 m on the 3.6 m pole and a cyclist head's (1.14 m) 1.9-3.0 m
 REGION_HEAD_Z = {"car": 2.75, "bike": 2.45, "ped": 2.3, "bus": 2.75}
+# pedestrian heads higher where the rules say so: Japan's bottom >= 2.5 m (usually 2.7-3.2 m), the US's housing
+# bottom 7-10 ft (MUTCD 4I.08)
+PED_HEAD_Z = {"JP": 2.95, "US": 2.6}
+BUTTON_Z = 1.2           # the Dutch push-button box's button above the footway (about 1.25 m)
 LENS_D = {"car": 0.30, "bike": 0.20, "ped": 0.20, "bus": 0.20}    # lens diameter (m) of an entry without lens_d
 LENS_FRONT = signalfaces.LIT_FRONT                         # the lit lens this far in front of the mesh's lens (m)
 
+# Which heads a country gets (CARLA 1.0 with the street content), by the map's ISO 3166 country:
+#   NL  the Netherlands: black heads on black-and-white banded poles; car heads on a black back plate with a white
+#       border (the UK head's), cyclist and pedestrian heads without a plate, a yellow push-button box (photos of
+#       's-Hertogenbosch, Rotterdam, Amsterdam; a Hoorn tender spec); near-side kerb poles (CROW);
+#   UK  the UK and Ireland: black heads, black plate with a white border, black poles;
+#   JP  Japan: 250 mm flat LED horizontal heads, light grey, green-amber-red from the left, on an overhanging arm on
+#       the far side of the junction (信号機設置の指針: the far-side head is the primary one, arms 2.0 / 3.5 m, head
+#       bottom >= 5.1 m); pedestrian heads with wait/walk time bars (NPA 2024); a blue-green "go" (青);
+#   US  the USA and Canada: 12 in Federal Yellow heads hung from mast arms on the far side, one over each lane
+#       (MUTCD 4D.13/4D.14: primary faces 40-180 ft past the stop line, housing bottom >= 15 ft; NYC DOT spec 2017);
+#       pedestrian signals with the upraised hand, the walking person and a countdown (MUTCD 4I);
+#   EU  everywhere else (Spain, Switzerland, Finland, ... and countries without a set of their own): a black 200 mm
+#       head on a black back plate with a white border (Finland's Traficom dimensions, Bern's contrast plates, Spain's
+#       contrast plates; the UK head) on a galvanised pole (Bern: galvanised, RAL 7042 when painted; Spain:
+#       galvanised), at the near-side kerb, the region-free pedestrian head.
+SIGNAL_REGION = {"NLD": "NL", "GBR": "UK", "IRL": "UK", "JPN": "JP", "USA": "US", "CAN": "US"}
+# meshes a region takes from another's set: role -> region
+BORROW = {"NL": {"signal_car": "UK"},
+          "EU": {"signal_car": "UK", "signal_pole": "JP", "signal_ped": "Any"},
+          "US": {"signal_pole": "JP"}}
+# a region's head missing from the server's content: this region's instead (US -> EU's kerb heads)
+FALLBACK_REGION = {"US": "EU"}
+MOUNT = {"JP": "arm", "US": "mast"}      # far-side arm or mast (signalmount); elsewhere "kerb"
+# lit colours that differ from LAMP_RGB, per region and lamp row (look.debug_colour; see LAMP_RGB)
+GO_JP = (0, 225, 190)                    # Japan's blue-green "go" (LED ~500 nm)
+HAND_US, WALK_US = (255, 95, 0), (235, 240, 255)      # Portland orange hand, lunar white walking person
+REGION_RGB = {("JP", "car"): {2: GO_JP}, ("JP", "ped"): {2: GO_JP}, ("US", "ped"): {0: HAND_US, 2: WALK_US}}
 
-def _head_style(head, pole, mode):
+
+def region_for(iso3):
+    """The signal-head set of a country (ISO 3166 alpha-3): "NL", "UK", "JP", "US", "EU" (any other known country),
+    or None (unknown)."""
+    iso3 = (iso3 or "").upper()
+    if not iso3:
+        return None
+    return SIGNAL_REGION.get(iso3, "EU")
+
+
+def _head_style(head, pole, mode, region=None):
     lenses = [tuple(v) for v in head["lenses"]]
-    return {"pole": pole, "head": head["path"], "head_z": REGION_HEAD_Z[mode], "lenses": lenses,
-            "lens_d": float(head.get("lens_d") or LENS_D[mode]),
-            "faces": list(head.get("faces") or signalfaces.faces_for(mode, len(lenses))), "mode": mode}
+    st = {"pole": pole, "head": head["path"], "head_z": REGION_HEAD_Z[mode], "lenses": lenses,
+          "lens_d": float(head.get("lens_d") or LENS_D[mode]),
+          "faces": list(head.get("faces") or signalfaces.faces_for(mode, len(lenses))), "mode": mode,
+          "mount": "kerb", "masts": [], "hang": tuple(head.get("hang") or (0.0, 0.0, 0.0)),
+          "rgb": dict(REGION_RGB.get((region, "ped" if mode == "ped" else "car"), {})), "region": region,
+          "countdown": head.get("countdown"), "bars": head.get("bars"), "button": None}
+    if mode == "ped" and region in PED_HEAD_Z:
+        st["head_z"] = PED_HEAD_Z[region]
+    return st
 
 
 def regional_style(region, mode, props=None):
     """How a region's head of a mode ("car", "bike", "bus", "ped") looks on CARLA 1.0: {"pole": mesh path or None
     (CARLA's), "head": mesh path, "head_z", "lenses": [(x, y, z) of each lens from the head's origin, red first],
-    "lens_d": lens diameter (m), "faces": [pictogram key or None per lens], "mode", "alt": the style to spawn
-    instead on a server without this head (the mesh it replaces; a bus head's: the region's car head) or None},
-    or None (no such head: CARLA's). A region without a cyclist or bus head uses its car head; pedestrian heads
-    come from the region, else from the region-free set ("Any"; also for region None), never a car head.
-    props: streetlook.props()."""
+    "lens_d": lens diameter (m), "faces": [pictogram key or None per lens], "mode", "mount": "kerb", "arm" or "mast",
+    "masts": [(arm length, mesh path, arm height)] for a far-side mount, "hang": a hung head's hanger top from its
+    origin, "rgb": {lamp row: lit colour} where it is not LAMP_RGB's, "countdown" / "bars": a pedestrian head's
+    countdown digits or wait bars (manifest), "button": a push-button box's style or None, "alt": the style to spawn
+    instead on a server without this head (the mesh it replaces; a bus head's: the region's car head; a US head's:
+    the EU one) or None}, or None (no such head: CARLA's). A region without a cyclist or bus head uses its car head;
+    pedestrian heads come from the region, else from the region-free set ("Any"; also for region None), never a car
+    head. A region takes some meshes from another's set (BORROW). props: streetlook.props()."""
     if not region and mode != "ped":
         return None
     if props is None:
@@ -97,26 +147,55 @@ def regional_style(region, mode, props=None):
         props = streetlook.props()
 
     def of(role, reg):          # by region and role, not name: a head's mesh name says its lens size
+        reg = BORROW.get(reg, {}).get(role, reg)
         return next((v for _k, v in sorted(props.items()) if v.get("region") == reg and v.get("role") == role),
                     None)
 
-    def style(head, reg, m):
-        pole = of("signal_pole", reg)
+    def masts(reg):
+        return sorted((float(v["arm"]), v["path"], float(v["arm_z"])) for _k, v in props.items()
+                      if v.get("region") == reg and v.get("role") == "signal_mast" and v.get("arm"))
+
+    def style(head, reg, m, region_=None):
+        region_ = region_ or reg
+        pole = of("signal_pole", region_)
         pole = pole["path"] if pole else None
-        st = _head_style(head, pole, m)
+        st = _head_style(head, pole, m, region_)
         old = head.get("replaces")
-        st["alt"] = _head_style(old, pole, m) if old and old.get("lenses") else None
+        st["alt"] = _head_style(old, pole, m, region_) if old and old.get("lenses") else None
         return st
 
     if mode == "ped":
+        chain = []
         for reg in ([region] if region else []) + ["Any"]:
-            head = of("signal_ped", reg)
-            if head and head.get("lenses"):
-                return style(head, reg, "ped")
-        return None
+            for role in ("signal_ped_wait", "signal_ped"):      # Japan's head with wait bars, else the plain one
+                head = of(role, reg)
+                if head and head.get("lenses") and head["path"] not in [c["head"] for c in chain]:
+                    chain.append(style(head, reg, "ped", region if reg == region else None))
+        for a, b in zip(chain, chain[1:]):      # a server without the region's head: the region-free one
+            tail = a
+            while tail.get("alt"):
+                tail = tail["alt"]
+            tail["alt"] = b
+        btn = of("signal_button", region) if region else None
+        for c in chain if btn and btn.get("lenses") else ():
+            if c["region"] == region:
+                c["button"] = {"head": btn["path"], "lenses": [tuple(v) for v in btn["lenses"]],
+                               "lens_d": float(btn.get("lens_d") or 0.07)}
+        return chain[0] if chain else None
     mode = mode if mode in ("bike", "bus") else "car"
     car = of("signal_car", region)
     car = style(car, region, "car") if car and car.get("lenses") else None
+    fallback = FALLBACK_REGION.get(region)
+    if fallback:
+        fb = regional_style(fallback, mode, props)
+        if car is None:
+            return fb
+        tail = car
+        while tail.get("alt"):
+            tail = tail["alt"]
+        tail["alt"] = fb
+    if car is not None and MOUNT.get(region) and masts(region):
+        car["mount"], car["masts"] = MOUNT[region], masts(region)
     head = of(f"signal_{mode}", region) if mode != "car" else None
     if not head or not head.get("lenses"):      # no cyclist or bus head in this region: the car head
         return car
@@ -126,16 +205,23 @@ def regional_style(region, mode, props=None):
     return st
 
 
+def lens_points(origin, yaw, style):
+    """Each lens's centre, a little in front of it, for a head of `style` whose origin is at `origin` (x, y, z) and
+    whose mesh is turned to `yaw` (its face looks along the mesh's local +y)."""
+    r = math.radians(yaw)
+    c, sn = math.cos(r), math.sin(r)
+    x, y, z = origin
+    return [(x + lx * c - (ly + LENS_FRONT) * sn, y + lx * sn + (ly + LENS_FRONT) * c, z + lz)
+            for lx, ly, lz in style["lenses"]]
+
+
 def regional_points(x, y, z, travel_yaw, style, ground=None):
     """head_points for a regional head: {"yaw", "pole" (its foot on the ground), "head" (origin), "lamps" (each
     lens's centre, a little in front of it)}. The head and its lenses face +y of the mesh, towards the traffic."""
     yaw = (travel_yaw + 90.0) % 360.0
-    r = math.radians(yaw)
-    c, sn = math.cos(r), math.sin(r)
     hz = z + style["head_z"]
-    lamps = [(x + lx * c - (ly + LENS_FRONT) * sn, y + lx * sn + (ly + LENS_FRONT) * c, hz + lz)
-             for lx, ly, lz in style["lenses"]]
-    return {"yaw": yaw, "pole": (x, y, z if ground is None else ground), "head": (x, y, hz), "lamps": lamps}
+    return {"yaw": yaw, "pole": (x, y, z if ground is None else ground), "head": (x, y, hz),
+            "lamps": lens_points((x, y, hz), yaw, style)}
 
 
 def lens_of(row, n_lenses):
@@ -313,17 +399,7 @@ def plan_heads(cmap, net, offset, controlled, programmes, stop_offsets=None, lef
         up to 5 m back from the stop line. The stop line is the lane's end, or its stop offset before it
         (stoplines.py: before the crosswalk; on the lane before when the offset is longer than the lane)."""
         off = stop_offsets.get(lane.getID(), 0.0)
-        chain, cur, total = [lane.getShape()], lane, lane.getLength()
-        while total < off + 6.0 and len(chain) < 6:
-            try:
-                inc = cur.getIncoming()
-            except AttributeError:
-                break
-            if not inc:
-                break
-            cur = inc[0]
-            chain.append(cur.getShape())
-            total += cur.getLength()
+        chain, total = lane_chain(lane, off)
         sign = 1 if kerb != lefthand else -1
         first = None
         for back, extra in head_candidates(kerb, min(5.0, total - off - 1.0)):
@@ -345,7 +421,9 @@ def plan_heads(cmap, net, offset, controlled, programmes, stop_offsets=None, lef
 
     heads, head_links, head_modes = [], [], []
 
-    def add(links, loc, yaw, mode="car"):
+    head_lanes = []
+
+    def add(links, loc, yaw, mode="car", lane_ids=()):
         by = {}
         for tls, i in links:
             by.setdefault(tls, []).append(i)
@@ -353,11 +431,12 @@ def plan_heads(cmap, net, offset, controlled, programmes, stop_offsets=None, lef
         heads.append((pairs[0][0], pairs[0][1], loc, yaw))
         head_links.append(pairs)
         head_modes.append(mode)
+        head_lanes.append(list(lane_ids))
 
     for _edge, lanes in approaches.items():
         if style == "marker":          # one marker per signalled lane, as before
             for _index, (lane, links) in sorted(lanes.items()):
-                add(links, *place(lane, True), lane_mode(lane))
+                add(links, *place(lane, True), lane_mode(lane), [lane.getID()])
             continue
         phases = {t: programmes[t] for t in sorted({t for _lane, links in lanes.values() for t, _ in links})
                   if programmes.get(t)}
@@ -367,8 +446,125 @@ def plan_heads(cmap, net, offset, controlled, programmes, stop_offsets=None, lef
             links = [lk for index in group for lk in lanes[index][1]]
             modes = {lane_mode(lanes[index][0]) for index in group}
             mode = modes.pop() if len(modes) == 1 else "car"
-            add(links, *head_spot(k, groups, by_index, place, on_road), mode)
-    return {"heads": heads, "head_links": head_links, "head_modes": head_modes, "lanes": lanes_out}
+            add(links, *head_spot(k, groups, by_index, place, on_road), mode,
+                [lanes[index][0].getID() for index in group])
+    return {"heads": heads, "head_links": head_links, "head_modes": head_modes, "lanes": lanes_out,
+            "head_lanes": head_lanes}
+
+
+def lane_chain(lane, off):
+    """The shapes of a lane and the lanes before it (first ones only) until they reach off + 6 m back from its end:
+    stoplines.point_back's chain for a stop line `off` m before the lane's end."""
+    chain, cur, total = [lane.getShape()], lane, lane.getLength()
+    while total < off + 6.0 and len(chain) < 6:
+        try:
+            inc = cur.getIncoming()
+        except AttributeError:
+            break
+        if not inc:
+            break
+        cur = inc[0]
+        chain.append(cur.getShape())
+        total += cur.getLength()
+    return chain, total
+
+
+def plan_mounts(cmap, net, offset, plan, kind, masts, stop_offsets=None, lefthand=False, on_cycle=None,
+                hang=(0.0, 0.0, 0.0)):
+    """Far-side heads (signalmount): Japan's overhanging arms (kind "arm") and the US's mast arms ("mast") on a pole at
+    the far-side kerb of each approach, a head over each signal group's lanes (Japan) or over each lane (the US).
+    plan: plan_heads' result; masts: [(arm length, mesh path, arm height)] sorted; hang: a hung head's hanger top from
+    its origin (the US head's). Returns {"masts": [(mesh path, (x, y, z) of the pole's foot, the arm's yaw)],
+    "heads": {head index: [(x, y, z) of each head's origin]}} (CARLA coordinates); a head missing from "heads" stays
+    at its kerb (no free far-side spot, no arm reaches its lanes)."""
+    from . import signalmount as SM
+    stop_offsets = dict(stop_offsets or {})
+    off_lane = carriageway_types()
+
+    def free(x, y):             # SUMO coordinates: off every carriageway lane and cycle path
+        loc = carla.Location(x=x - offset[0], y=-(y - offset[1]))
+        if cmap.get_waypoint(loc, project_to_road=False, lane_type=off_lane) is not None:
+            return False
+        return not (on_cycle is not None and on_cycle(loc.x, loc.y))
+
+    def to_carla(x, y, z):
+        return (x - offset[0], -(y - offset[1]), z)
+
+    out = {"masts": [], "heads": {}}
+    if not masts:
+        return out
+    by_edge = {}
+    for h, lane_ids in enumerate(plan.get("head_lanes") or []):
+        if not lane_ids:
+            continue
+        try:
+            lane = net.getLane(lane_ids[0])
+        except KeyError:
+            continue
+        by_edge.setdefault(lane.getEdge().getID(), []).append(h)
+    for edge_id, hs in by_edge.items():
+        edge = net.getEdge(edge_id)
+        lanes = sorted(edge.getLanes(), key=lambda ln: ln.getIndex())
+        kerb = lanes[0]
+        off = stop_offsets.get(kerb.getID(), 0.0)
+        chain, total = lane_chain(kerb, off)
+        x1, y1, ux, uy = stoplines.point_back(chain, off)
+        sign = -1.0 if lefthand else 1.0
+        ksx, ksy = uy * sign, -ux * sign             # unit vector to the kerb side
+        w0 = kerb.getWidth()
+        lat = {}                                     # lane index -> its centre's distance from the kerb lane's
+        acc = w0 / 2
+        for ln in lanes[1:]:
+            lat[ln.getIndex()] = -(acc + ln.getWidth() / 2)
+            acc += ln.getWidth()
+        lat[kerb.getIndex()] = 0.0
+        kx, ky = x1 + ksx * w0 / 2, y1 + ksy * w0 / 2
+        try:
+            shape = edge.getToNode().getShape()
+        except AttributeError:
+            shape = []
+        across = SM.ray_exit(kx, ky, ux, uy, shape) if len(shape) >= 3 else None
+        if across is None or across < 3.0:
+            across = SM.DEFAULT_ACROSS_M
+        pole = SM.far_pole(kx, ky, ux, uy, ksx, ksy, across, free)
+        if pole is None:
+            continue
+        px, py, _along, o = pole
+        s_pole = w0 / 2 + o
+        ax, ay = -ksx, -ksy                         # the arm: from the pole over the lanes
+        arm_yaw = math.degrees(math.atan2(-ay, ax))
+        loc = carla.Location(x=px - offset[0], y=-(py - offset[1]))
+        wp = cmap.get_waypoint(loc, project_to_road=True, lane_type=carla.LaneType.Any)
+        gz = wp.transform.location.z if wp is not None else 0.0
+
+        def lane_d(lane_id):
+            return s_pole - lat.get(net.getLane(lane_id).getIndex(), 0.0)
+        if kind == "arm":
+            dists = [sum(lane_d(i) for i in plan["head_lanes"][h]) / len(plan["head_lanes"][h]) for h in hs]
+            arm = SM.pick_arm(max(dists) + SM.JP_HEAD_W / 2 + SM.END_KEEP_M, masts)
+            spots = SM.jp_heads(dists, arm[0])
+            for h, (d, row) in zip(hs, spots):
+                out["heads"][h] = [to_carla(px + ax * d, py + ay * d, gz + arm[2] - row * SM.JP_ROW_DZ)]
+        else:
+            lane_ids = sorted({i for h in hs for i in plan["head_lanes"][h]}, key=lane_d)
+            arm = SM.pick_arm(max(lane_d(i) for i in lane_ids) + 0.21 + SM.END_KEEP_M, masts)
+            reach = dict((lane_ids[k], d) for k, d in SM.us_heads([lane_d(i) for i in lane_ids], arm[0]))
+            hx, hy, hz = hang
+            for h in hs:
+                yaw = math.radians((plan["heads"][h][3] + 90.0) % 360.0)
+                c, sn = math.cos(yaw), math.sin(yaw)
+                spots = []
+                for i in plan["head_lanes"][h]:
+                    if i not in reach:
+                        continue
+                    d = reach[i]
+                    tx, ty, tz = to_carla(px + ax * d, py + ay * d, gz + arm[2] - 0.06)
+                    spots.append((tx - (hx * c - hy * sn), ty - (hx * sn + hy * c), tz - hz))
+                if spots:
+                    out["heads"][h] = spots
+        if any(h in out["heads"] for h in hs):
+            out["masts"].append((arm[1], to_carla(px, py, gz), arm_yaw, [h for h in hs if h in out["heads"]]))
+    return out
 
 
 def plan_ped_heads(cmap, net, offset, crossings, heads=(), on_cycle=None):
@@ -461,14 +657,26 @@ class Signals:
         self.head_modes = plan["head_modes"]    # per head "car", "bike" (its lanes are cyclists' only) or "bus"
         # SUMO lane id -> [(tls_id, [link indices], stop line's position, {edges the links lead to})]
         self.lanes = plan["lanes"]
+        # far-side heads (Japan's arms, the US's mast arms): {"masts", "heads"} of plan_mounts, the others at the kerb
+        self.mounts, self.origins = {"masts": [], "heads": {}}, [None] * len(self.heads)
+        top = regional_style(region, "car") if (self.style == "head" and region) else None
+        if top is not None and top["mount"] != "kerb":
+            try:
+                self.mounts = plan_mounts(cmap, net, offset, plan, top["mount"], top["masts"], self.stop_offsets,
+                                          lefthand, on_cycle, top["hang"])
+                log(f"traffic lights: {len(self.mounts['heads'])} of {len(self.heads)} heads on "
+                    f"{len(self.mounts['masts'])} far-side {'arms' if top['mount'] == 'arm' else 'mast arms'}")
+            except Exception as e:  # noqa: BLE001 - kerb heads as before
+                log(f"traffic lights: far-side heads not placed ({e}); kerb heads")
+        self._mast_of = {h: k for k, m in enumerate(self.mounts["masts"]) for h in m[3]}
         road = None
         self.ped_heads = []     # (carla Location of the pole's foot, travel yaw, [(tls, link index)]) per pedestrian head
         if self.style == "head" and crossings:
             self.ped_heads = self._place_ped_heads(cmap, net, offset, crossings, road)
         self.ped_styles = [None] * len(self.ped_heads)
         self.meshes = self.style == "head" and self._spawn_heads(world, log)
-        if self.ped_heads:
-            n = self._spawn_ped_heads(world, log) if self.meshes else 0
+        if self.ped_heads:      # independent of the vehicle heads (CARLA 1.0 has no stock pole: those may be drawn)
+            n = self._spawn_ped_heads(world, log) if self.style == "head" else 0
             log(f"traffic lights: {len(self.ped_heads)} pedestrian heads at the signalised crossings "
                 f"({n} as meshes, the rest drawn)")
         self.hidden = self._hide_level_lights(world, log) if self.style == "head" else 0
@@ -487,9 +695,15 @@ class Signals:
         self.styles = [None] * len(self.heads)
         self._have, self._missing = set(), set()       # head meshes this server has spawned / lacks
         regional = self.region is not None
+        self._masts_up, self._mast_missing = set(), False
         for h, (tls, idxs, loc, yaw) in enumerate(self.heads):
             st = regional_style(self.region, self.head_modes[h]) if regional else None
             if st is not None:
+                if st["mount"] != "kerb" and h in self.mounts["heads"] and not self._mast_missing:
+                    if self._spawn_mounted(world, bp, h, yaw, st, log):
+                        continue
+                if st["mount"] != "kerb":       # at the kerb after all: a standing head (a hung one's alt)
+                    st = st["alt"] if st["hang"][2] > 0 and st.get("alt") else dict(st, mount="kerb")
                 ok = self._spawn_chain(world, bp, h, loc, yaw, st, self.styles, log)
                 if ok:
                     continue
@@ -507,11 +721,51 @@ class Signals:
                         return False
                     continue
                 self.actors.append(a)
+        if self.mounts["heads"]:
+            log(f"traffic lights: {sum(o is not None for o in self.origins)} heads hang on "
+                f"{len(self._masts_up)} far-side arms")
         n = sum(st is not None for st in self.styles)
         if n:
             log(f"traffic lights: {n} of {len(self.heads)} heads are {self.region} ones "
                 f"({sum(st is not None and st['mode'] == 'bike' for st in self.styles)} for cyclists, "
                 f"{sum(st is not None and st['mode'] == 'bus' for st in self.styles)} bus bar signals)")
+        return True
+
+    def _spawn_mounted(self, world, bp, h, yaw, st, log):
+        """Head h on its far-side arm (plan_mounts): its head(s), then the pole with the arm (once per approach). False
+        when a mesh did not spawn (the server lacks the head or the arm: the head goes to the kerb)."""
+        origins = self.mounts["heads"][h]
+        myaw = (yaw + 90.0) % 360.0
+        spawned = []
+
+        def put(mesh, at, ry):
+            bp.set_attribute("mesh_path", mesh)
+            bp.set_attribute("scale", "1.0")
+            return world.try_spawn_actor(bp, carla.Transform(carla.Location(*at), carla.Rotation(yaw=ry)))
+        for o in origins:
+            a = put(st["head"], o, myaw)
+            if a is None:
+                for b in spawned:
+                    b.destroy()
+                return False
+            spawned.append(a)
+        k = self._mast_of.get(h)
+        if k is not None and k not in self._masts_up:
+            path, foot, arm_yaw, _hs = self.mounts["masts"][k]
+            a = put(path, foot, arm_yaw)
+            if a is None:
+                for b in spawned:
+                    b.destroy()
+                if not self._masts_up:
+                    self._mast_missing = True
+                    log(f"traffic lights: no {path.rsplit('.', 1)[-1]} on this server; heads at the kerb "
+                        f"(re-import the street props)")
+                return False
+            self._masts_up.add(k)
+            spawned.append(a)
+        self.actors += spawned
+        self.styles[h], self.origins[h] = st, list(origins)
+        self._have.add(st["head"])
         return True
 
     def _spawn_chain(self, world, bp, h, loc, yaw, st, styles, log):
@@ -567,8 +821,12 @@ class Signals:
         style = regional_style(self.region, "ped")
         if style is None:
             return 0
-        bp = world.get_blueprint_library().find("static.prop.mesh")
-        n = 0
+        try:
+            bp = world.get_blueprint_library().find("static.prop.mesh")
+        except (RuntimeError, IndexError):
+            return 0
+        n = buttons = 0
+        btn = style.get("button")
         for k, (loc, yaw, _ctl) in enumerate(self.ped_heads):
             ok = self._spawn_chain(world, bp, k, loc, yaw, style, self.ped_styles, log)
             if ok is None and not any(self.ped_styles):
@@ -576,6 +834,19 @@ class Signals:
                     f"pedestrian heads are drawn")
                 break
             n += bool(ok)
+            if ok and btn:          # the push-button box on the pole, facing the footway the walkers come from
+                g = self._ground(loc)
+                at = (loc.x, loc.y, (loc.z if g is None else g) + BUTTON_Z)
+                bp.set_attribute("mesh_path", btn["head"])
+                bp.set_attribute("scale", "1.0")
+                a = world.try_spawn_actor(bp, carla.Transform(carla.Location(*at), carla.Rotation(yaw=(yaw - 90.0) % 360.0)))
+                if a is None and not buttons:
+                    btn = None      # the server lacks it
+                elif a is not None:
+                    self.actors.append(a)
+                    buttons += 1
+        if buttons:
+            log(f"traffic lights: {buttons} push-button boxes on the pedestrian heads' poles")
         return n
 
     def _hide_level_lights(self, world, log, radius=None):
@@ -698,13 +969,17 @@ class Signals:
                           COLOURS.get(st, COLOURS["o"]))                          # screen-sized point
                 continue
             rst = self.styles[h] if h < len(self.styles) else None
-            if rst is not None:     # the region's head: its own lens lit
-                p = regional_points(loc.x, loc.y, loc.z, yaw, rst)
-                lens = lens_of(lamp_row(st), len(rst["lenses"]))
+            if rst is not None:     # the region's head: its own lens lit (on each head of a far-side mount)
+                row = lamp_row(st)
+                lens = lens_of(row, len(rst["lenses"]))
                 if lens is not None:
-                    rgb = signalfaces.BAR_RGB if rst["mode"] == "bus" else LAMP_RGB[lamp_row(st)]
-                    self._lit(p["lamps"][lens], p["yaw"], rst["lens_d"], rst["faces"][lens],
-                              carla.Color(*look.debug_colour(rgb)))
+                    rgb = signalfaces.BAR_RGB if rst["mode"] == "bus" else rst.get("rgb", {}).get(row, LAMP_RGB[row])
+                    origins = self.origins[h] if h < len(self.origins) and self.origins[h] else None
+                    myaw = (yaw + 90.0) % 360.0
+                    for lamps in ([lens_points(o, myaw, rst) for o in origins] if origins else
+                                  [regional_points(loc.x, loc.y, loc.z, yaw, rst)["lamps"]]):
+                        self._lit(lamps[lens], myaw, rst["lens_d"], rst["faces"][lens],
+                                  carla.Color(*look.debug_colour(rgb)))
                 continue
             p = head_points(loc.x, loc.y, loc.z, yaw)
             if not self.meshes:     # no meshes on this server: a dark pole and housing, drawn
@@ -727,7 +1002,8 @@ class Signals:
         from .pedsignals import head_row, links_aspect, sumo_logic
         if self._logic is None and logic is None:
             self._logic = sumo_logic()
-        a, _rem = links_aspect(ctl, logic or self._logic, self.ped_timing)
+        a, rem = links_aspect(ctl, logic or self._logic, self.ped_timing)
+        self._ped_rem = rem
         return a, head_row(a, now)
 
     def _draw_ped(self, centres, states):
@@ -755,8 +1031,11 @@ class Signals:
             if plog:
                 plog.write(f"{now:.2f},{k},{'|'.join(f'{t}:{i}' for t, i in ctl[:4])},{asp},"
                            f"{'' if row is None else row}\n")
-            colour = carla.Color(*look.debug_colour(LAMP_RGB[row if row is not None else 2]))
             st = self.ped_styles[k] if k < len(self.ped_styles) else None
+            if st is not None and st.get("countdown"):      # the US: the flashing hand in the change interval
+                row = 2 if asp == "walk" else (0 if asp != "flash" or (now % 1.0) < 0.5 else None)
+            rgb = (st or {}).get("rgb", {}).get(row if row is not None else 2, LAMP_RGB[row if row is not None else 2])
+            colour = carla.Color(*look.debug_colour(rgb))
             if st is None:
                 st = DRAWN_PED
                 p = regional_points(loc.x, loc.y, loc.z, yaw, st)
@@ -770,6 +1049,46 @@ class Signals:
             lens = lens_of(row, len(st["lenses"])) if row is not None else None    # None: the flashing's dark half
             if lens is not None:
                 self._lit(p["lamps"][lens], p["yaw"], st["lens_d"], st["faces"][lens], colour)
+            self._draw_ped_extra(st, p, asp, getattr(self, "_ped_rem", 0.0), ctl, logic)
+
+    def _draw_ped_extra(self, st, p, asp, rem, ctl, logic):
+        """A pedestrian head's time display: the US countdown (the seconds of the flashing hand, MUTCD 4I.06) or
+        Japan's bars (blue-green beside the upper window counting down the walk, red beside the lower one counting
+        down the wait: NPA 2024)."""
+        t = self.ped_timing
+        origin = p["head"]
+        if st.get("countdown") and asp == "flash":
+            cx, cy, cz, ch = st["countdown"]
+            at = lens_points(origin, p["yaw"], {"lenses": [(cx, cy, cz)]})[0]
+            secs = max(0.0, rem - t.get("clear_s", 0.0))
+            col = carla.Color(*look.debug_colour(HAND_US))
+            for a, b, w in signalfaces.countdown_lines(at, p["yaw"], ch, secs):
+                self.debug.draw_line(carla.Location(*a), carla.Location(*b), thickness=w, color=col,
+                                     life_time=self.life)
+            return
+        bars = st.get("bars")
+        if not bars:
+            return
+        n = int(bars.get("n", 10))
+        if asp == "walk":
+            walk = max(1e-3, t.get("walk_s", 1.0))
+            frac = (rem - t.get("flash_s", 0.0) - t.get("clear_s", 0.0)) / walk
+            cols, rgb = bars["green"], st.get("rgb", {}).get(2, GO_JP)
+        elif asp in ("dont", "clear"):
+            from .pedsignals import links_wait
+            left, total = links_wait(ctl, logic, t)
+            frac = left / total if total > 0 else 0.0
+            cols, rgb = bars["red"], LAMP_RGB[0]
+        else:
+            return
+        lit = math.ceil(max(0.0, min(1.0, frac)) * n - 1e-9)
+        col = carla.Color(*look.debug_colour(rgb))
+        front = st["lenses"][0][1]
+        for x, z0, z1 in cols:
+            centre = lens_points(origin, p["yaw"], {"lenses": [(0.0, front, 0.0)]})[0]
+            for a, b, w in signalfaces.bar_lines(centre, p["yaw"], x, z0, z1, n, lit):
+                self.debug.draw_line(carla.Location(*a), carla.Location(*b), thickness=w, color=col,
+                                     life_time=self.life)
 
     def _lit(self, centre, face_yaw, diameter, face, colour):
         """A lit lens at centre on a face turned to face_yaw: a round disc of thick lines, or its lit pictogram
