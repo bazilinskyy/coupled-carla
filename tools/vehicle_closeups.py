@@ -137,6 +137,10 @@ def main(argv=None):
     actors, rc = [], 0
 
     def snap(transforms_fovs, settle=30):
+        # one camera at a time: five 1600x1000 cameras at once ran a 16 GB card out of video memory at Epic
+        # (lin5080-2, Shibuya, 2026-12-20)
+        if len(transforms_fovs) > 1:
+            return [snap1 for tf_fov in transforms_fovs for snap1 in snap([tf_fov], settle)]
         cams, qs = [], []
         for tf, fov in transforms_fovs:
             bp = lib.find("sensor.camera.rgb")
