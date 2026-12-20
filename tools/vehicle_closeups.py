@@ -1,0 +1,332 @@
+"""Close daylight views of vehicles on a running CARLA server, to look for makers' badges, emblems and lettering.
+
+    python tools/vehicle_closeups.py --port 2000 --out OUT [ids ...] [--parked] [--street N] [--map TUeCampus]
+
+Each vehicle blueprint (default: every vehicle.* of the server, two-wheelers included) stands still, lights off and
+physics off, on one driving lane of the loaded level (a real twin, so the stills look like a street) and is filmed
+from five cameras 1.2 m high: front and rear (2.5 m beyond its bumper), both sides (3 m beyond its flank, wider lens)
+and a front three-quarter view at 2 m from the front corner, where grille badges show best. The spot is picked with
+World.cast_ray so nothing stands between the cameras and the car and nothing hangs over it.
+
+--parked also films the parked-car static meshes (data/parked_cars.json "1.0") as static.prop.mesh.
+--street N places N vehicles (the clips' mix: every drivable car, van and two-wheeler) queued along the lanes in
+front of one camera at the kerb, for a street-level still.
+
+Writes OUT/<short>_<view>.jpg, OUT/<short>_sheet.jpg (the five views), OUT/closeups.json and OUT/sheet.jpg (one
+row per vehicle). Restores the world's settings and weather afterwards. Exit 0, or 2 when a vehicle did not spawn.
+"""
+import argparse
+import json
+import math
+import queue
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # coupledcarla, run as a script
+
+ROOT = Path(__file__).resolve().parent.parent
+SIZE = (1600, 1000)
+CAM_Z = 1.2
+AIM_Z = 0.75
+# name: (bearing from the vehicle's heading in degrees, extra distance beyond the box (m), fov)
+VIEWS = {"front": (0.0, 2.5, 55.0), "rear": (180.0, 2.5, 55.0), "left": (90.0, 3.0, 80.0),
+         "right": (-90.0, 3.0, 80.0), "front34": (35.0, 2.0, 60.0)}
+NOMINAL = (3.2, 1.2)        # half length, half width (m) used to test a spot's clearance
+
+
+def short_name(bid):
+    return bid.replace("vehicle.", "").replace("/", "_").replace(".", "_")
+
+
+def cam_transform(carla, centre, yaw, ext, view):
+    bearing, extra, _fov = VIEWS[view]
+    b = math.radians(yaw + bearing)
+    # distance from the centre to the box's edge along this bearing, plus the extra metres
+    cb, sb = abs(math.cos(math.radians(bearing))), abs(math.sin(math.radians(bearing)))
+    edge = min(ext[0] / cb if cb > 1e-3 else 1e9, ext[1] / sb if sb > 1e-3 else 1e9)
+    d = edge + extra
+    c = carla.Location(x=centre.x + d * math.cos(b), y=centre.y + d * math.sin(b), z=centre.z + CAM_Z)
+    pitch = -math.degrees(math.atan2(CAM_Z - AIM_Z, d))
+    return carla.Transform(c, carla.Rotation(pitch=pitch, yaw=(yaw + bearing + 180.0) % 360))
+
+
+def clear(world, carla, centre, yaw):
+    """Nothing between any camera and the nominal car, nothing above the car or the cameras, ground under each."""
+    for z in (0.3, 1.0, 1.8, 2.5):
+        if world.cast_ray(carla.Location(x=centre.x, y=centre.y, z=centre.z + z),
+                          carla.Location(x=centre.x, y=centre.y, z=centre.z + 12.0)):
+            return False
+    for view in VIEWS:
+        tf = cam_transform(carla, centre, yaw, NOMINAL, view)
+        c = tf.location
+        for z in (0.4, 1.0, 1.6):
+            hits = world.cast_ray(c, carla.Location(x=centre.x, y=centre.y, z=centre.z + z))
+            if any(str(h.label).split(".")[-1].lower() not in ("roads", "roadlines", "ground", "terrain", "sidewalks")
+                   for h in hits):
+                return False
+        if world.cast_ray(c, carla.Location(x=c.x, y=c.y, z=c.z + 8.0)):
+            return False
+        under = world.cast_ray(c, carla.Location(x=c.x, y=c.y, z=c.z - 3.0))
+        if not under or abs(under[0].location.z - centre.z) > 0.5:
+            return False
+    return True
+
+
+def find_spot(world, carla, avoid=()):
+    pts = world.get_map().get_spawn_points()
+    wps = world.get_map().generate_waypoints(6.0)
+    cands = [(p.location, p.rotation.yaw) for p in pts] + [(w.transform.location, w.transform.rotation.yaw)
+                                                           for w in wps if w.lane_type == carla.LaneType.Driving]
+    for loc, yaw in cands:
+        if any(loc.distance(a) < 30 for a in avoid):
+            continue
+        hits = world.cast_ray(carla.Location(x=loc.x, y=loc.y, z=loc.z + 3.0),
+                              carla.Location(x=loc.x, y=loc.y, z=loc.z - 3.0))
+        if not hits:
+            continue
+        g = carla.Location(x=loc.x, y=loc.y, z=hits[0].location.z)
+        if clear(world, carla, g, yaw):
+            return g, yaw
+    return None
+
+
+def parked_meshes():
+    d = json.loads((ROOT / "coupledcarla" / "data" / "parked_cars.json").read_text())
+    return sorted(d.get("1.0", {}))
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("ids", nargs="*", help="blueprint ids (default: every vehicle.* on the server)")
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=2000)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--map", help="load this level first (default: the loaded one)")
+    ap.add_argument("--parked", action="store_true", help="also the parked-car static meshes")
+    ap.add_argument("--only-parked", action="store_true")
+    ap.add_argument("--street", type=int, default=0, help="a street still with N vehicles instead")
+    ap.add_argument("--spot", help="x,y,z,yaw instead of searching")
+    ap.add_argument("--sun-alt", type=float, default=50.0)
+    ap.add_argument("--sun-az", type=float, default=None)
+    ap.add_argument("--color", default="200,200,200", help="body colour of vehicles that take one")
+    a = ap.parse_args(argv)
+    import numpy as np
+    import carla
+    from PIL import Image
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    client = carla.Client(a.host, a.port)
+    client.set_timeout(600.0)
+    world = client.get_world()
+    if a.map and not world.get_map().name.endswith(a.map):
+        world = client.load_world(a.map)
+        time.sleep(5)
+    client.set_timeout(120.0)
+    settings0, weather0 = world.get_settings(), world.get_weather()
+    s = world.get_settings()
+    s.synchronous_mode, s.fixed_delta_seconds = True, 0.05
+    world.apply_settings(s)
+    wt = world.get_weather()
+    wt.cloudiness, wt.precipitation, wt.precipitation_deposits, wt.wetness, wt.fog_density = 15.0, 0.0, 0.0, 0.0, 0.0
+    wt.sun_altitude_angle = a.sun_alt
+    if a.sun_az is not None:
+        wt.sun_azimuth_angle = a.sun_az
+    world.set_weather(wt)
+    world.tick()
+    lib = world.get_blueprint_library()
+    meta = {"map": world.get_map().name, "vehicles": []}
+    actors, rc = [], 0
+
+    def snap(transforms_fovs, settle=30):
+        # one camera at a time: five 1600x1000 cameras at once ran a 16 GB card out of video memory at Epic
+        # (lin5080-2, Shibuya, 2026-12-20)
+        if len(transforms_fovs) > 1:
+            return [snap1 for tf_fov in transforms_fovs for snap1 in snap([tf_fov], settle)]
+        cams, qs = [], []
+        for tf, fov in transforms_fovs:
+            bp = lib.find("sensor.camera.rgb")
+            for k, v in (("image_size_x", SIZE[0]), ("image_size_y", SIZE[1]), ("fov", fov),
+                         ("motion_blur_intensity", 0.0)):
+                if bp.has_attribute(k):
+                    bp.set_attribute(k, str(v))
+            cam = world.spawn_actor(bp, tf)
+            q = queue.Queue()
+            cam.listen(q.put)
+            cams.append(cam)
+            qs.append(q)
+        try:
+            got = None
+            for _ in range(settle):
+                frame = world.tick()
+                got = []
+                for q in qs:
+                    while True:
+                        im = q.get(timeout=120)
+                        if im.frame >= frame:
+                            break
+                    got.append(im)
+            return [np.frombuffer(im.raw_data, dtype=np.uint8).reshape(im.height, im.width, 4)[:, :, 2::-1].copy()
+                    for im in got]
+        finally:
+            for c in cams:
+                c.stop()
+                c.destroy()
+
+    try:
+        if a.spot:
+            x, y, z, yaw = (float(v) for v in a.spot.split(","))
+            spot = (carla.Location(x=x, y=y, z=z), yaw)
+        else:
+            spot = find_spot(world, carla)
+        if spot is None:
+            print("no clear spot found")
+            return 2
+        centre, yaw = spot
+        meta["spot"] = [round(centre.x, 2), round(centre.y, 2), round(centre.z, 2), round(yaw, 1)]
+        print(f"spot {meta['spot']} on {meta['map']}", flush=True)
+        if a.street:
+            return street(a, world, carla, lib, snap, centre, yaw, out, meta)
+        todo = [] if a.only_parked else (a.ids or sorted(b.id for b in lib.filter("vehicle.*")))
+        todo = [("bp", t) for t in todo]
+        if a.parked or a.only_parked:
+            todo += [("mesh", m) for m in parked_meshes()]
+        sheet_rows = []
+        for kind, name in todo:
+            rec = {"id": name, "kind": kind}
+            if kind == "bp":
+                if not lib.filter(name):
+                    rec["error"] = "not in the blueprint library"
+                    meta["vehicles"].append(rec)
+                    rc = 2
+                    continue
+                bp = lib.find(name)
+                if bp.has_attribute("color"):
+                    bp.set_attribute("color", a.color)
+                if bp.has_attribute("role_name"):
+                    bp.set_attribute("role_name", "closeup")
+            else:
+                bp = lib.find("static.prop.mesh")
+                bp.set_attribute("mesh_path", name)
+            tf = carla.Transform(carla.Location(x=centre.x, y=centre.y, z=centre.z + (0.3 if kind == "bp" else 0.0)),
+                                 carla.Rotation(yaw=yaw))
+            v = world.try_spawn_actor(bp, tf)
+            if v is None:
+                rec["error"] = "did not spawn"
+                meta["vehicles"].append(rec)
+                rc = 2
+                continue
+            try:
+                for _ in range(30):
+                    world.tick()          # settle on its wheels
+                if kind == "bp":
+                    v.set_simulate_physics(False)
+                    try:
+                        v.set_light_state(carla.VehicleLightState.NONE)
+                    except Exception:  # noqa: BLE001
+                        pass
+                bb = v.bounding_box
+                ext = (bb.extent.x, bb.extent.y)
+                c = v.get_transform().transform(bb.location)
+                c = carla.Location(x=c.x, y=c.y, z=centre.z)
+                rec["extent"] = [round(bb.extent.x, 2), round(bb.extent.y, 2), round(bb.extent.z, 2)]
+                views = list(VIEWS)
+                ims = snap([(cam_transform(carla, c, yaw, ext, vw), VIEWS[vw][2]) for vw in views])
+            finally:
+                v.destroy()
+                world.tick()
+            sn = short_name(name.rsplit("/", 1)[-1].split(".")[0] if kind == "mesh" else name)
+            rec["short"] = sn
+            for vw, im in zip(views, ims):
+                Image.fromarray(im).save(str(out / f"{sn}_{vw}.jpg"), quality=92)
+            small = [Image.fromarray(im).resize((400, 250)) for im in ims]
+            row = Image.new("RGB", (400 * len(small), 250))
+            for i, im in enumerate(small):
+                row.paste(im, (400 * i, 0))
+            row.save(str(out / f"{sn}_sheet.jpg"), quality=90)
+            sheet_rows.append(row)
+            meta["vehicles"].append(rec)
+            print(json.dumps(rec), flush=True)
+        if sheet_rows:
+            for k in range(0, len(sheet_rows), 12):
+                part = sheet_rows[k:k + 12]
+                sh = Image.new("RGB", (part[0].width, 250 * len(part)))
+                for i, r in enumerate(part):
+                    sh.paste(r, (0, 250 * i))
+                sh.save(str(out / f"sheet{k // 12:02d}.jpg"), quality=88)
+    finally:
+        for c in actors:
+            try:
+                c.destroy()
+            except Exception:  # noqa: BLE001
+                pass
+        try:
+            world.apply_settings(settings0)
+            world.set_weather(weather0)
+        except Exception:  # noqa: BLE001
+            pass
+        (out / "closeups.json").write_text(json.dumps(meta, indent=1, default=str))
+    return rc
+
+
+def street(a, world, carla, lib, snap, centre, yaw, out, meta):
+    """N vehicles queued along the lane of the spot and its neighbours, filmed from the kerb looking along it."""
+    import random
+    from PIL import Image
+    rng = random.Random(3)
+    m = world.get_map()
+    wp = m.get_waypoint(centre)
+    lanes = [wp]
+    for side in ("get_left_lane", "get_right_lane"):
+        w = getattr(wp, side)()
+        if w is not None and w.lane_type == carla.LaneType.Driving:
+            lanes.append(w)
+    # the traffic the clips can show: cars and vans, never a blocked livery (liveries.py: CarlaCola, CARLA bus)
+    try:
+        from coupledcarla import liveries
+        blocked = liveries.blocked_ids()
+    except Exception:  # noqa: BLE001 - outside the repo: block nothing
+        liveries, blocked = None, set()
+    ids = a.ids or [b.id for b in lib.filter("vehicle.*")
+                    if b.has_attribute("base_type") and b.get_attribute("base_type").as_str().lower() in ("car", "van")
+                    and not (liveries and liveries.is_blocked(b.id, blocked))]
+    colours = ["30,60,140", "175,178,182", "18,18,20", "236,236,234", "120,20,20", "90,90,95", "200,200,200"]
+    placed = []
+    for i in range(a.street):
+        lane = lanes[i % len(lanes)]
+        dist = 6.0 + 9.0 * (i // len(lanes)) + rng.uniform(-1.0, 1.0)
+        nxt = lane.next(dist) if lane.lane_id * wp.lane_id > 0 else lane.previous(dist)
+        if not nxt:
+            continue
+        tf = nxt[0].transform
+        tf.location.z += 0.3
+        bp = lib.find(rng.choice(ids))
+        if bp.has_attribute("color"):
+            bp.set_attribute("color", rng.choice(colours))
+        v = world.try_spawn_actor(bp, tf)
+        if v is not None:
+            placed.append(v)
+    try:
+        for _ in range(40):
+            world.tick()
+        for v in placed:
+            v.set_simulate_physics(False)
+        # the camera: on the right kerb 2 m beside the lane, looking along it
+        r = math.radians(yaw)
+        right = (math.cos(r + math.pi / 2), math.sin(r + math.pi / 2))
+        half = wp.lane_width / 2 + 2.0
+        c = carla.Location(x=centre.x - 4 * math.cos(r) + half * right[0],
+                           y=centre.y - 4 * math.sin(r) + half * right[1], z=centre.z + 1.6)
+        tf = carla.Transform(c, carla.Rotation(pitch=-4.0, yaw=yaw - 8.0))
+        im = snap([(tf, 70.0)], settle=40)[0]
+        Image.fromarray(im).save(str(out / "street.jpg"), quality=92)
+        meta["street"] = [v.type_id for v in placed]
+    finally:
+        for v in placed:
+            v.destroy()
+        (out / "closeups.json").write_text(json.dumps(meta, indent=1, default=str))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
