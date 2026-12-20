@@ -1175,16 +1175,16 @@
      "asset": "/Game/Carla/Static/Motorcycle/Yamaha/T_Yamaha_Bodywork_d.T_Yamaha_Bodywork_d",
      "regions": [
       [
-       0.1,
-       0.13,
-       0.215,
-       0.235
+       0.08,
+       0.135,
+       0.225,
+       0.245
       ],
       [
-       0.25,
-       0.115,
-       0.365,
-       0.23
+       0.245,
+       0.135,
+       0.36,
+       0.245
       ]
      ],
      "what": "maker's name on the fairing sides",
