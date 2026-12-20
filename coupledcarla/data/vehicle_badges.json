@@ -41,6 +41,31 @@
       "/Game/Carla/Static/Truck/Ambulance/Materials/T_Ambulance_Details02_orm.T_Ambulance_Details02_orm"
      ],
      "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Truck/Ambulance/Materials/T_Ambulance_Details03_d.T_Ambulance_Details03_d",
+     "regions": [
+      [
+       0.59,
+       0.018,
+       0.66,
+       0.057
+      ],
+      [
+       0.7,
+       0.013,
+       0.75,
+       0.05
+      ]
+     ],
+     "what": "maker's blue ovals (grille and rear doors)",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Truck/Ambulance/Materials/T_Ambulance_Details03_n.T_Ambulance_Details03_n",
+      "/Game/Carla/Static/Truck/Ambulance/Materials/T_Ambulance_Details03_orm.T_Ambulance_Details03_orm"
+     ],
+     "fill": "inpaint"
     }
    ]
   },
@@ -203,7 +228,27 @@
   },
   "vehicle.firetruck.actors": {
    "display": "fire engine",
-   "badges": []
+   "badges": [
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Truck/ActrosFiretruck/Materials/T_ActrosFiretruck_Details02_d.T_ActrosFiretruck_Details02_d",
+     "regions": [
+      [
+       0.41,
+       0.25,
+       0.465,
+       0.3
+      ]
+     ],
+     "what": "maker's star embossed on the grille",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Truck/ActrosFiretruck/Materials/T_ActrosFiretruck_Details02_n.T_ActrosFiretruck_Details02_n",
+      "/Game/Carla/Static/Truck/ActrosFiretruck/Materials/T_ActrosFiretruck_Details02_orm.T_ActrosFiretruck_Details02_orm"
+     ],
+     "fill": "inpaint"
+    }
+   ]
   },
   "vehicle.fuso.mitsubishi": {
    "display": "minibus",
@@ -562,7 +607,113 @@
   },
   "vehicle.sprinter.mercedes": {
    "display": "large van",
-   "badges": []
+   "badges": [
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details03_d.T_MercedesSprinter_Details03_d",
+     "regions": [
+      [
+       0.195,
+       0.652,
+       0.405,
+       0.686
+      ]
+     ],
+     "what": "model name letters on the rear door (their shapes stay, painted plain)",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details03_n.T_MercedesSprinter_Details03_n",
+      "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details03_orm.T_MercedesSprinter_Details03_orm"
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details03_d.T_MercedesSprinter_Details03_d",
+     "regions": [
+      [
+       0.0,
+       0.165,
+       0.085,
+       0.245
+      ],
+      [
+       0.115,
+       0.835,
+       0.175,
+       0.905
+      ],
+      [
+       0.315,
+       0.84,
+       0.375,
+       0.9
+      ],
+      [
+       0.77,
+       0.315,
+       0.83,
+       0.375
+      ]
+     ],
+     "what": "maker's star (wheel hubs, steering wheel, rear)",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details03_n.T_MercedesSprinter_Details03_n",
+      "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details03_orm.T_MercedesSprinter_Details03_orm"
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details03_d.T_MercedesSprinter_Details03_d",
+     "regions": [
+      [
+       0.905,
+       0.335,
+       0.985,
+       0.425
+      ]
+     ],
+     "what": "maker's star on the grille (its shape stays, painted plain)",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details03_n.T_MercedesSprinter_Details03_n",
+      "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details03_orm.T_MercedesSprinter_Details03_orm"
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details01_orm.T_MercedesSprinter_Details01_orm",
+     "regions": [
+      [
+       0.9,
+       0.07,
+       0.97,
+       0.135
+      ]
+     ],
+     "what": "chrome of the grille star's island (made matte)",
+     "fix": "blanked",
+     "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details02_orm.T_MercedesSprinter_Details02_orm",
+     "regions": [
+      [
+       0.895,
+       0.195,
+       0.99,
+       0.295
+      ]
+     ],
+     "what": "chrome of the grille star's island (made matte)",
+     "fix": "blanked",
+     "fill": "inpaint"
+    }
+   ]
   },
   "vehicle.taxi.ford": {
    "display": "taxi",
@@ -659,6 +810,24 @@
      "what": "CARLA lettering in the doors' taxi sign (TAXI and its T roundel stay)",
      "fix": "blanked",
      "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/FordCrown02/Materials/T_FordCrown02_Details02_d.T_FordCrown02_Details02_d",
+     "regions": [
+      [
+       0.755,
+       0.25,
+       0.985,
+       0.295
+      ]
+     ],
+     "what": "maker's script on the blue plates",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Car/4Wheeled/FordCrown02/Materials/T_FordCrown02_Details02_n.T_FordCrown02_Details02_n",
+      "/Game/Carla/Static/Car/4Wheeled/FordCrown02/Materials/T_FordCrown02_Details02_orm.T_FordCrown02_Details02_orm"
+     ]
     }
    ]
   },
@@ -1000,6 +1169,26 @@
       "/Game/Carla/Static/Motorcycle/Yamaha/T_Yamaha_Details_n.T_Yamaha_Details_n",
       "/Game/Carla/Static/Motorcycle/Yamaha/T_Yamaha_Details_orm.T_Yamaha_Details_orm"
      ]
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Motorcycle/Yamaha/T_Yamaha_Bodywork_d.T_Yamaha_Bodywork_d",
+     "regions": [
+      [
+       0.1,
+       0.13,
+       0.215,
+       0.235
+      ],
+      [
+       0.25,
+       0.115,
+       0.365,
+       0.23
+      ]
+     ],
+     "what": "maker's name on the fairing sides",
+     "fix": "blanked"
     }
    ]
   },
@@ -1383,6 +1572,24 @@
      "what": "CARLA lettering in the doors' taxi sign (TAXI and its T roundel stay)",
      "fix": "blanked",
      "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/FordCrown02/Materials/T_FordCrown02_Details02_d.T_FordCrown02_Details02_d",
+     "regions": [
+      [
+       0.755,
+       0.25,
+       0.985,
+       0.295
+      ]
+     ],
+     "what": "maker's script on the blue plates",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Car/4Wheeled/FordCrown02/Materials/T_FordCrown02_Details02_n.T_FordCrown02_Details02_n",
+      "/Game/Carla/Static/Car/4Wheeled/FordCrown02/Materials/T_FordCrown02_Details02_orm.T_FordCrown02_Details02_orm"
+     ]
     }
    ]
   },
@@ -1808,11 +2015,133 @@
   },
   "/Game/Carla/Static/Truck/MercedesSprinter/Parked/SM_MercedesSprinter_Parked.SM_MercedesSprinter_Parked": {
    "display": "large van",
-   "badges": []
+   "badges": [
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details03_d.T_MercedesSprinter_Details03_d",
+     "regions": [
+      [
+       0.195,
+       0.652,
+       0.405,
+       0.686
+      ]
+     ],
+     "what": "model name letters on the rear door (their shapes stay, painted plain)",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details03_n.T_MercedesSprinter_Details03_n",
+      "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details03_orm.T_MercedesSprinter_Details03_orm"
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details03_d.T_MercedesSprinter_Details03_d",
+     "regions": [
+      [
+       0.0,
+       0.165,
+       0.085,
+       0.245
+      ],
+      [
+       0.115,
+       0.835,
+       0.175,
+       0.905
+      ],
+      [
+       0.315,
+       0.84,
+       0.375,
+       0.9
+      ],
+      [
+       0.77,
+       0.315,
+       0.83,
+       0.375
+      ]
+     ],
+     "what": "maker's star (wheel hubs, steering wheel, rear)",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details03_n.T_MercedesSprinter_Details03_n",
+      "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details03_orm.T_MercedesSprinter_Details03_orm"
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details03_d.T_MercedesSprinter_Details03_d",
+     "regions": [
+      [
+       0.905,
+       0.335,
+       0.985,
+       0.425
+      ]
+     ],
+     "what": "maker's star on the grille (its shape stays, painted plain)",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details03_n.T_MercedesSprinter_Details03_n",
+      "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details03_orm.T_MercedesSprinter_Details03_orm"
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details01_orm.T_MercedesSprinter_Details01_orm",
+     "regions": [
+      [
+       0.9,
+       0.07,
+       0.97,
+       0.135
+      ]
+     ],
+     "what": "chrome of the grille star's island (made matte)",
+     "fix": "blanked",
+     "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details02_orm.T_MercedesSprinter_Details02_orm",
+     "regions": [
+      [
+       0.895,
+       0.195,
+       0.99,
+       0.295
+      ]
+     ],
+     "what": "chrome of the grille star's island (made matte)",
+     "fix": "blanked",
+     "fill": "inpaint"
+    }
+   ]
   },
   "/Game/Carla/Static/Truck/VolkswagenT2/Parked/SM_VolkswagenT2_Parked.SM_VolkswagenT2_Parked": {
    "display": "classic van",
-   "badges": []
+   "badges": [
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Truck/VolkswagenT2/Materials/T_VolkswagenT2_Bodywork_d.T_VolkswagenT2_Bodywork_d",
+     "regions": [
+      [
+       0.738,
+       0.885,
+       0.792,
+       0.965
+      ]
+     ],
+     "what": "maker's roundel on the nose",
+     "fix": "blanked",
+     "fill": "inpaint"
+    }
+   ]
   }
  }
 }

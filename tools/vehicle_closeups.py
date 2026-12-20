@@ -23,6 +23,8 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # coupledcarla, run as a script
+
 ROOT = Path(__file__).resolve().parent.parent
 SIZE = (1600, 1000)
 CAM_Z = 1.2
@@ -279,9 +281,15 @@ def street(a, world, carla, lib, snap, centre, yaw, out, meta):
         w = getattr(wp, side)()
         if w is not None and w.lane_type == carla.LaneType.Driving:
             lanes.append(w)
+    # the traffic the clips can show: cars and vans, never a blocked livery (liveries.py: CarlaCola, CARLA bus)
+    try:
+        from coupledcarla import liveries
+        blocked = liveries.blocked_ids()
+    except Exception:  # noqa: BLE001 - outside the repo: block nothing
+        liveries, blocked = None, set()
     ids = a.ids or [b.id for b in lib.filter("vehicle.*")
-                    if b.has_attribute("base_type") and b.get_attribute("base_type").as_str().lower()
-                    in ("car", "van", "motorcycle", "bus", "truck")]
+                    if b.has_attribute("base_type") and b.get_attribute("base_type").as_str().lower() in ("car", "van")
+                    and not (liveries and liveries.is_blocked(b.id, blocked))]
     colours = ["30,60,140", "175,178,182", "18,18,20", "236,236,234", "120,20,20", "90,90,95", "200,200,200"]
     placed = []
     for i in range(a.street):
