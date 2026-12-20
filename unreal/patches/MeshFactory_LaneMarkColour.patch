@@ -18,8 +18,17 @@ pushed once per mesh actually added: every mark keeps its own colour on every OS
 (US) come out right.
 
 Apply in a CARLA ue58-dev tree (checked against 953987772 in win5090 C:\cc58\carla and ue58-dev 38b72cc52): git apply
-<this file>; then rebuild the editor and, for the
-packaged server, the package (win5090 task cc58-package). Not posted upstream.
+<this file>; then rebuild the editor and, for the packaged server, the package (win5090 task cc58-package). Not
+posted upstream.
+
+Building (rebake77, 2026-12-20): the patch changes LibCarla, not the Carla plugin. `cmake --build Build --target
+carla-unreal-editor` rebuilds carla-server and relinks the game target, but on Windows UBT can report the
+CarlaUnrealEditor target "up to date" and keep the old UnrealEditor-Carla.dll. Then an editor -game server runs
+without the patch (win5090 2026-12-13: the before and after frames came out identical). Check that the editor plugin
+holds the patch's "orange" string (grep -a -c on UnrealEditor-Carla.dll / libUnrealEditor-Carla.so; no stock CARLA
+source has it). If it does not, touch one plugin source (e.g. OpenDrive/OpenDriveGenerator.cpp) and build again. To
+revert, restore MeshFactory.cpp with a NEW mtime (cp without -p, or git checkout): with its old mtime, ninja keeps the
+patched carla-server library, and every later relink takes it back in.
 
 diff --git a/LibCarla/source/carla/road/MeshFactory.cpp b/LibCarla/source/carla/road/MeshFactory.cpp
 --- a/LibCarla/source/carla/road/MeshFactory.cpp
