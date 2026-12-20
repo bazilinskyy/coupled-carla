@@ -664,7 +664,22 @@
   },
   "vehicle.tesla.model3": {
    "display": "electric saloon",
-   "badges": []
+   "badges": [
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/TeslaModel3UE58/Textures/T_Model3_Display_png.T_Model3_Display_png",
+     "regions": [
+      [
+       0.04,
+       0.135,
+       0.13,
+       0.172
+      ]
+     ],
+     "what": "model name on the dashboard screen",
+     "fix": "blanked"
+    }
+   ]
   },
   "vehicle.ue4.audi.tt": {
    "display": "small coupe",
@@ -717,6 +732,21 @@
      "what": "maker's roundel (bonnet, boot)",
      "fix": "plain chrome",
      "blueprint": "/Game/Carla/Blueprints/Vehicles/BmwGrandTourer/BP_BmwGrandTourer.BP_BmwGrandTourer_C"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/BmwGranTourer/Materials/T_BMWGranTourer_WheelCover_d.T_BMWGranTourer_WheelCover_d",
+     "regions": [
+      [
+       0.46,
+       0.46,
+       0.525,
+       0.545
+      ]
+     ],
+     "what": "maker's emblem on the wheel caps",
+     "fix": "blanked",
+     "fill": "inpaint"
     }
    ]
   },
@@ -1025,7 +1055,22 @@
   },
   "/Game/Carla/Static/Car/4Wheeled/AudiA2/Parked/SM_AudiA2.SM_AudiA2": {
    "display": "small hatchback",
-   "badges": []
+   "badges": [
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/AudiA2/Materials/T_AudiA2_CoverWheel_d.T_AudiA2_CoverWheel_d",
+     "regions": [
+      [
+       0.405,
+       0.4,
+       0.5,
+       0.495
+      ]
+     ],
+     "what": "maker's emblem on the wheel caps",
+     "fix": "blanked"
+    }
+   ]
   },
   "/Game/Carla/Static/Car/4Wheeled/AudiETron/Parked/SM_EtronParked.SM_EtronParked": {
    "display": "electric SUV",
@@ -1033,7 +1078,22 @@
   },
   "/Game/Carla/Static/Car/4Wheeled/AudiTT/Parked/SM_AudiTT_Parked.SM_AudiTT_Parked": {
    "display": "small coupe",
-   "badges": []
+   "badges": [
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/AudiTT/Materials/T_AudiTT_CoverWheels_d.T_AudiTT_CoverWheels_d",
+     "regions": [
+      [
+       0.44,
+       0.468,
+       0.54,
+       0.512
+      ]
+     ],
+     "what": "maker's emblem on the wheel caps",
+     "fix": "blanked"
+    }
+   ]
   },
   "/Game/Carla/Static/Car/4Wheeled/BmwGranTourer/Parked/SM_BMWGranTourer_parked.SM_BMWGranTourer_parked": {
    "display": "compact MPV",
@@ -1044,6 +1104,21 @@
      "fix_material": "/Game/Carla/Static/Car/GeneralMaterials/00_Legacy/PolishedAluminiumWhite_Inst.PolishedAluminiumWhite_Inst",
      "what": "maker's roundel (bonnet, boot)",
      "fix": "plain chrome"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/BmwGranTourer/Materials/T_BMWGranTourer_WheelCover_d.T_BMWGranTourer_WheelCover_d",
+     "regions": [
+      [
+       0.46,
+       0.46,
+       0.525,
+       0.545
+      ]
+     ],
+     "what": "maker's emblem on the wheel caps",
+     "fix": "blanked",
+     "fill": "inpaint"
     }
    ]
   },
@@ -1053,7 +1128,43 @@
   },
   "/Game/Carla/Static/Car/4Wheeled/CitroenC3/Parked/SM_CitroenC3_Parked.SM_CitroenC3_Parked": {
    "display": "small hatchback",
-   "badges": []
+   "badges": [
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/CitroenC3/Materials/T_CitroenC3_CoverWheel_d.T_CitroenC3_CoverWheel_d",
+     "regions": [
+      [
+       0.32,
+       0.32,
+       0.7,
+       0.7
+      ]
+     ],
+     "what": "maker's chevrons and name on the wheel caps",
+     "fix": "blanked"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/CitroenC3/Materials/T_CitroenC3_CoverWheel_d.T_CitroenC3_CoverWheel_d",
+     "regions": [
+      [
+       0.0,
+       0.0,
+       0.07,
+       0.07
+      ],
+      [
+       0.0,
+       0.895,
+       0.285,
+       1.0
+      ]
+     ],
+     "what": "a parts shop's watermark in the photo",
+     "fix": "blanked",
+     "fill": "inpaint"
+    }
+   ]
   },
   "/Game/Carla/Static/Car/4Wheeled/Cybertruck/Parked/SM_Cybertruck_Parked.SM_Cybertruck_Parked": {
    "display": "electric pickup",
@@ -1326,7 +1437,38 @@
   },
   "/Game/Carla/Static/Car/4Wheeled/MiniCooper/Parked/SM_MiniCooper_Old_Parked.SM_MiniCooper_Old_Parked": {
    "display": "small hatchback",
-   "badges": []
+   "badges": [
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/MiniCooper/Parked/OldParked_Materials/Vh_Car_MiniCooperS_CoverWheelMat_BaseColor.Vh_Car_MiniCooperS_CoverWheelMat_BaseColor",
+     "regions": [
+      [
+       0.45,
+       0.48,
+       0.54,
+       0.57
+      ]
+     ],
+     "what": "maker's emblem on the wheel caps",
+     "fix": "blanked",
+     "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/MiniCooper/Parked/OldParked_Materials/Vh_Car_MiniCooperS_MiniMat.Vh_Car_MiniCooperS_MiniMat",
+     "regions": [
+      [
+       0.38,
+       0.0,
+       0.63,
+       1.0
+      ]
+     ],
+     "what": "maker's roundel badge (bonnet and boot)",
+     "fix": "blanked",
+     "fill": "inpaint"
+    }
+   ]
   },
   "/Game/Carla/Static/Car/4Wheeled/MiniCooper/Parked/SM_MiniCooper_Parked.SM_MiniCooper_Parked": {
    "display": "compact crossover",
@@ -1491,7 +1633,23 @@
   },
   "/Game/Carla/Static/Car/4Wheeled/NissanPatrol/Parked/SM_NissanPatrol_Old_Parked.SM_NissanPatrol_Old_Parked": {
    "display": "large SUV",
-   "badges": []
+   "badges": [
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/NissanPatrol/Parked/OldParked_Materials/Vh_Car_NissanPatrolST_CoverWheelMat_BaseColor.Vh_Car_NissanPatrolST_CoverWheelMat_BaseColor",
+     "regions": [
+      [
+       0.455,
+       0.45,
+       0.545,
+       0.55
+      ]
+     ],
+     "what": "maker's emblem on the wheel caps",
+     "fix": "blanked",
+     "fill": "inpaint"
+    }
+   ]
   },
   "/Game/Carla/Static/Car/4Wheeled/NissanPatrol/Parked/SM_NissanPatrol_Parked.SM_NissanPatrol_Parked": {
    "display": "large SUV",
@@ -1567,12 +1725,43 @@
       "/Game/Carla/Static/Car/4Wheeled/NissanPatrol/Materials/T_Interior_NissanPatrol2021_n.T_Interior_NissanPatrol2021_n",
       "/Game/Carla/Static/Car/4Wheeled/NissanPatrol/Materials/T_Interior_NissanPatrol2021_ormh.T_Interior_NissanPatrol2021_ormh"
      ]
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/NissanPatrol/Parked/OldParked_Materials/Vh_Car_NissanPatrolST_CoverWheelMat_BaseColor.Vh_Car_NissanPatrolST_CoverWheelMat_BaseColor",
+     "regions": [
+      [
+       0.455,
+       0.45,
+       0.545,
+       0.55
+      ]
+     ],
+     "what": "maker's emblem on the wheel caps",
+     "fix": "blanked",
+     "fill": "inpaint"
     }
    ]
   },
   "/Game/Carla/Static/Car/4Wheeled/SeatLeon/Parked/SM_SeatLeon_Parked.SM_SeatLeon_Parked": {
    "display": "compact hatchback",
-   "badges": []
+   "badges": [
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/SeatLeon/Textures/T_SeatLeon_WheelCover_d.T_SeatLeon_WheelCover_d",
+     "regions": [
+      [
+       0.485,
+       0.485,
+       0.54,
+       0.56
+      ]
+     ],
+     "what": "maker's emblem on the wheel caps",
+     "fix": "blanked",
+     "fill": "inpaint"
+    }
+   ]
   },
   "/Game/Carla/Static/Car/4Wheeled/Tesla/Parked/SM_TeslaM3_parked.SM_TeslaM3_parked": {
    "display": "electric saloon",
@@ -1599,7 +1788,23 @@
   },
   "/Game/Carla/Static/Car/4Wheeled/ToyotaPrius/Parked/SM_ToyotaPrius_Parked.SM_ToyotaPrius_Parked": {
    "display": "compact hybrid",
-   "badges": []
+   "badges": [
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/ToyotaPrius/Materials/T_ToyotaPrius_WheelsCover_d.T_ToyotaPrius_WheelsCover_d",
+     "regions": [
+      [
+       0.43,
+       0.465,
+       0.54,
+       0.54
+      ]
+     ],
+     "what": "maker's emblem on the wheel caps",
+     "fix": "blanked",
+     "fill": "inpaint"
+    }
+   ]
   },
   "/Game/Carla/Static/Truck/MercedesSprinter/Parked/SM_MercedesSprinter_Parked.SM_MercedesSprinter_Parked": {
    "display": "large van",

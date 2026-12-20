@@ -19,6 +19,7 @@ import unreal
 EAL = unreal.EditorAssetLibrary
 CONTENT_DIR = unreal.Paths.project_content_dir()
 TABLE_MARK = "(badge table)"  # a texture named in coupledcarla/data/vehicle_badges.json: always exported
+NOT_COLOUR = {"n", "orm", "ormh", "h", "msk", "mask", "ao", "depth", "root", "id", "rch", "dmask", "r", "m", "e"}
 BASE_WORDS = ("basecolor", "base color", "diffuse", "albedo", "color", "colour", "_d")
 
 
@@ -170,7 +171,11 @@ def export_textures(textures, out, mode):
             continue
         name = p.rsplit(".", 1)[-1]
         low = name.lower()
-        is_base = low.endswith("_d") or any(w in " ".join(params).lower() for w in BASE_WORDS[:6])
+        # a colour texture: by its name or its parameter, or any texture without a non-colour suffix (normal,
+        # ORM, masks, ...): a base material's own samples have no parameter, and some packs name them T_Image_3
+        is_base = (low.endswith("_d") or any(w in " ".join(params).lower() for w in BASE_WORDS[:6])
+                   or any(w in low for w in ("basecolor", "diffuse", "albedo"))
+                   or not low.rsplit("_", 1)[-1] in NOT_COLOUR and "normal" not in low and "roughness" not in low)
         if mode == "d" and not is_base and TABLE_MARK not in params:
             continue
         tex = EAL.load_asset(p)
