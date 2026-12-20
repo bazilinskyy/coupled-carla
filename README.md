@@ -1428,6 +1428,17 @@ the four white men's outfits of CARLA 1.0 (0045, 0047, 0048) and the omafiets ri
 - `tools/people_plan_check.py --round r73p` plans every view of a round without a server, the round-73 way against
   the current one (numbers, visible kerb, outfit repeats, colours, women, Clark-Evans spacing).
 
+**Lawn colour (`tools/lawn_colour.py`).** The index sees a lawn as a few per cent of a view. `lawn_colour.py ROUNDS
+ROUND --places a,b` reads a round's `spots/` sheets and compares the grass in each photo with the grass in its
+render: pixels the scorer's segmentation calls terrain or vegetation in the lower 45 % of the frame (street lawns
+come out as vegetation), away from the class edges. Per view it measures brightness against the paving in the same
+image, CIELAB lightness, a* (green-red), b* (blue-yellow), chroma and hue, and fine detail (the spread of the log
+luminance after a 3 px blur is taken off). Per place it gives the photo and render medians, the paired differences
+over views with both, with bootstrap 95 % intervals, and the change of the lawn scalars that would close a
+significant gap (`--json` for scripts). Round 78: TU/e's render grass is less green and less yellow than the photos
+(a* +4.3 [0.2, 6.7], b* -3.7 [-7.8, -1.2] over 60 views) and EhvCentre's half as detailed; Salamanca and Shibuya
+have too few grass views to say.
+
 **Street objects (`realism_score.py objects`).** The index compares layouts, DINOv2 features and edges, and leaves
 people and two-wheelers out of both images; a tree, a lamp post or a parked car is a few per cent of the pixels at
 most. In round 73, street trees and poles (Shibuya), kerb parking and people all moved it by less than 0.005.
