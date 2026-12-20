@@ -113,7 +113,7 @@ under CC0, CC BY 4.0, Licence Ouverte, ODbL or their open data terms). See
 | **Real-world scenery** | Every map is filled from free open data: real terrain on the roads (AHN lidar in the Netherlands, AWS Terrain Tiles elsewhere), buildings at their real footprints and heights (3DBAG, IGN BD TOPO, NYC Open Data, PLATEAU, Overture Maps), OSM street trees by species and height (sized from Meta/WRI canopy heights where OSM has none), the Dutch BGT's ground surfaces and street furniture, parks, water, lamps, benches, bus shelters, bollards and road signs, and the weather and sun of a real place and time (Open-Meteo) ([Real-world scenery](#real-world-scenery-terrain-and-weather)). |
 | **19 cities** | Eindhoven plus 18 cities on six continents, from Tokyo and Cairo to Luang Prabang and Ushuaia ([Cities](#cities)). |
 | **CARLA's towns** | Town01-Town07 and Town10HD (CARLA 0.9.16; the 1.0 towns are not tested yet) with every feature: SUMO traffic that runs the towns' own traffic lights, parked cars, crowds and CARLA's AI walkers, stations, eHMIs, drones, sound, night lights (`map: {carla_town: Town10HD_Opt}`; [Standard CARLA maps](#standard-carla-maps)). |
-| **Traffic models** | SUMO drives everything that is not a participant: EIDM car following, the sublane lane-change model (cyclists and cars share and overtake), a Dutch-flavoured fleet with Gazelle bikes and buses, car demand fitted to open traffic counts where cities publish them (7 maps, SUMO's routeSampler), cyclists on the real cycle network at counted volumes. The participant's car is mirrored into SUMO, so traffic reacts to them. |
+| **Traffic models** | SUMO drives everything that is not a participant: EIDM car following, the sublane lane-change model (cyclists and cars share and overtake), a Dutch-flavoured fleet with upright city bikes and buses, car demand fitted to open traffic counts where cities publish them (7 maps, SUMO's routeSampler), cyclists on the real cycle network at counted volumes. The participant's car is mirrored into SUMO, so traffic reacts to them. |
 | **Real public transport** | The bus lines of OpenStreetMap run on their real streets and stop at their real stops (16 of the 19 maps have OSM bus lines); where the city publishes a GTFS timetable (10 maps) they come as often as that timetable says for the trial's hour and day; at `time: now` the real buses start where they are at that moment (GTFS-Realtime, e.g. all of the Netherlands) ([Public transport](#public-transport)). |
 | **Real car fleet** | Car body types and colours from open vehicle registers (RDW for the Netherlands, NY DMV for Manhattan with its yellow cabs, Waka Kotahi for New Zealand, Senatran for Brazil), mapped onto CARLA's models; each SUMO car's colour is the CARLA car's ([Traffic](#traffic)). |
 | **City-scale, real time** | SUMO simulates the whole map; only actors within 250 m of a participant exist in CARLA (level of detail), which keeps a city real time on one GPU. |
@@ -545,7 +545,7 @@ sun of a real place and time. Everything is fetched once at map build time and c
 | Ground cover (NL) | [BGT](https://www.pdok.nl/introductie/-/article/basisregistratie-grootschalige-topografie-bgt-) via PDOK's OGC API (CC0) | what covers the ground beside the roads: grass, bricks or tiles, asphalt or concrete, gravel or sand, water; mixed 40 m tiles split in four |
 | Street furniture (NL) | BGT plus objects (IMGeo, from the municipalities) | benches, bicycle racks, bins, waste containers, bollards, cabinets, parking meters, boards, play equipment, and lamps and trees where the city has no register; they replace OSM objects of the same kind within 3-8 m |
 | Road signs (NL) | [NDW Verkeersborden](https://docs.ndw.nu/en/data-uitwisseling/interface-beschrijvingen/verkeersborden-api/), the national traffic sign register (CC0); sign faces: the RVV drawings on [Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:Diagrams_of_road_signs_of_the_Netherlands) (public domain / CC0, 13 CC BY-SA 4.0) | every official sign at its position, facing the traffic it governs, plates stacked on posts: CARLA's own stop, give-way and no-entry meshes; on CARLA 1.0 every other sign with its Dutch face on a plate of its shape (248 designs; Eindhoven: 779 of 955 plates), else a blank plate; OSM signs of the same kind within 8 m are dropped |
-| Shared bikes and scooters | [GBFS](https://gbfs.org) feeds from [MobilityData's systems catalogue](https://github.com/MobilityData/gbfs/blob/master/systems.csv) (CC BY 3.0), TfL BikePoint, Taipei's YouBike | the bikes at each dock and free-floating bikes, scooters and mopeds where they stand (CARLA's road bike and Vespa meshes); a trial at `time: now` takes a fresh snapshot (9 maps have a system) |
+| Shared bikes and scooters | [GBFS](https://gbfs.org) feeds from [MobilityData's systems catalogue](https://github.com/MobilityData/gbfs/blob/master/systems.csv) (CC BY 3.0), TfL BikePoint, Taipei's YouBike | the bikes at each dock and free-floating bikes, scooters and mopeds where they stand (CARLA's road bike and scooter meshes); a trial at `time: now` takes a fresh snapshot (9 maps have a system) |
 | Tree heights | [Meta/WRI 1 m canopy height map](https://registry.opendata.aws/dataforgood-fb-forests/) (Tolan et al. 2024) | the size of trees without a mapped height (OSM nodes and rows, park planting), corrected against Eindhoven's register |
 | City registers | Eindhoven's open data ([bomen](https://data.eindhoven.nl/explore/dataset/bomen/): 127,911 trees with species and height class; [openbare verlichting](https://data.eindhoven.nl/explore/dataset/data-openbare-verlichting/): 58,507 lights with mast, arm, lamp, wattage and lumens); NYC's [2015 Street Tree Census](https://data.cityofnewyork.us/d/uvpi-gqnh); opt-in ([tree registers](#real-world-scenery-terrain-and-weather)): Amsterdam ([Bomenbestand](https://api.data.amsterdam.nl/v1/bomen/), data.amsterdam.nl terms), New York ([Forestry Tree Points](https://data.cityofnewyork.us/d/hn5i-inap), NYC Open Data terms), Helsinki ([Puurekisteri](https://hri.fi/data/en_GB/dataset/helsingin-kaupungin-puurekisteri), CC BY 4.0), Lyon ([arbres d'alignement](https://data.grandlyon.com/), Licence Ouverte 2.0), Tokyo ([街路樹](https://www.opendata.metro.tokyo.lg.jp/), CC BY 4.0) | every public tree and street light where the city lists them (OSM trees within 3 m of one are dropped; register lamps replace OSM and guessed ones; lights on walls, under canopies, on span wires or in the paving get no pole; [night lights](#night-and-rain)) |
 | Weather | [Open-Meteo](https://open-meteo.com) forecast and ERA5 archive (back to 1940) | clouds, rain, wet roads, wind and fog of that hour |
@@ -1018,11 +1018,11 @@ signs are US. make them local, also same for all videos ... make them spanish").
   long rear plate with the arms; JP small white plate with green characters (品川 300 あ 12-34); US New York's plate
   (also on CARLA's towns); UA white with the flag band and UA, Chernihiv's CB/IB codes most; RW black on white in front,
   on yellow at the back (RAB 272H). Vehicles whose meshes carry CARLA's plate material get the plate there; CARLA
-  1.0's newer vehicles (Lincoln MKZ, Mini, Kia Niro, Fuso bus, Sprinter, ...) have none, so the server finds where
+  1.0's newer vehicles (the large saloon, the compact crossover, the small SUV, the minibus, the large van, ...) have none, so the server finds where
   their body is flat and upright at the usual plate height (rear 52 cm, front 45 cm above the ground) on the centre
   line, front and back, and logs the spot; `tools/plate_spots.py` collects those into
   `coupledcarla/data/plate_spots.json`, which travels with the country (`ES;rear=...;front=...`) to packaged servers
-  that cannot read their meshes. The Tesla Model 3 of CARLA 1.0 is a UE 5.8 parts vehicle (an undrawn template rig with the
+  that cannot read their meshes. CARLA 1.0's electric saloon (`vehicle.tesla.model3`) is a UE 5.8 parts vehicle (an undrawn template rig with the
   body, trunk and bumpers as static meshes), so the server found no triangles and it drove with a blank white plate
   (twin_eindhoven's ego, 2026-11-29): its spots were measured on its Blender master (`Util/VehicleAuthoring/
   TeslaModel3`: rear = its own plate panel 69-84 cm up, tilted 15 deg; front = the flat of the bumper) and are in
@@ -3368,7 +3368,7 @@ through the glass from the real seat (which pixels are glass is found once at th
 the car); the wheel turns and the cluster sits behind it. It costs a second camera per frame, and the cabin's light
 and the lettering on the mesh's own screens are mirrored too.
 
-<img src="docs/img/rhd_before_after.jpg" width="100%" alt="London: the right seat of CARLA's left-hand-drive Lincoln before, and the mirrored right-hand-drive cabin with the street the right way round after (Lincoln MKZ 2020, Tesla Model 3)">
+<img src="docs/img/rhd_before_after.jpg" width="100%" alt="London: the right seat of CARLA's left-hand-drive saloon before, and the mirrored right-hand-drive cabin with the street the right way round after (the large saloon and the electric saloon)">
 
 ## Drones
 
@@ -4013,7 +4013,7 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   fleet for São Paulo, Rio and Brasília (car 81%, SUV 8%, pickup 7%; colours of all vehicles). Body types are spread over the CARLA models that look like them; each SUMO car gets a
   colour drawn from the register's shares and the bridge gives it to the CARLA car. A register counts the fleet
   that is registered, not the mix on the street. Elsewhere a weighted mix of compact European-style CARLA models
-  with a world colour mix. Gazelle omafiets, BH crossbike and Diamondback bikes (cyclists at about 5 m/s with
+  with a world colour mix. Dutch city, hybrid and road bikes (`vehicle.gazelle.omafiets`, `vehicle.bh.crossbike`, `vehicle.diamondback.century`) (cyclists at about 5 m/s with
   spread); buses in their line's OSM colour.
 - **Demand.** Random trips (`randomTrips.py --validate`) per class and hour, with a fringe factor so traffic
   enters at the edges of the map. Buses run the real lines (see [Public transport](#public-transport)).
@@ -4117,24 +4117,48 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   CH, FI, RW, VN) and per listed place (Manhattan's yellow cabs, a quarter of its cars; central Tokyo's taxis, a
   fifth): the car body mix where no open register is read (Japan: compact and kei-sized cars and minivans; the US:
   SUVs, pickups, sedans; Africa: SUVs, pickups and minibuses), the taxis and their livery colour, the motorcycles
-  and scooters (Vespas in Asia and southern Europe, Harleys in the US, commuter bikes for Kigali's moto-taxis), the
+  and scooters (scooters in Asia and southern Europe, cruisers in the US, commuter bikes for Kigali's moto-taxis), the
   vans, lorries and service vehicles. On CARLA 1.0 every one becomes the closest model that drives there
-  (`crowdtraffic.for_server`: the Sprinter, the fire engine, the ambulance, the police Charger, the four
+  (`crowdtraffic.for_server`: the large van, the fire engine, the ambulance, the police car, the four
   motorcycles). A taxi model that is also a private car is its own SUMO type (`<model>#taxi`) and
-  gets the livery colour. The demo clips' own cars are chosen to show the range: a Tesla in Eindhoven, a Mini in
-  Salamanca, a dark blue Tokyo taxi in Shibuya, a Prius in Eindhoven's rush hour, a yellow cab in New York (with
-  service vehicles turned up to 3% to show them), a Seat in Chernihiv, a Patrol in Kigali, a C3 in Lyon, a Charger
-  and an Impala in the CARLA towns.
+  gets the livery colour. The demo clips' own cars are chosen to show the range: an electric saloon in Eindhoven, a
+  compact crossover in Salamanca, a dark blue Tokyo taxi in Shibuya, a compact hybrid in Eindhoven's rush hour, a yellow
+  cab in New York (with service vehicles turned up to 3% to show them), a compact hatchback in Chernihiv, a large SUV in
+  Kigali, a small hatchback in Lyon, a full-size and a classic saloon in the CARLA towns. Vehicles are named by kind,
+  never by maker (`badges.display_name`; see **No makers' badges** below).
 - **No logo liveries** (`coupledcarla/liveries.py`, `data/vehicle_liveries.json`, `traffic.liveries: block`, the
   default; `allow` spawns them, or list blueprint ids to block instead). CARLA paints some models as adverts for
-  itself: CARLA 1.0's Mitsubishi Fuso Rosa minibus carries a large CARLA logo along its left side (seen in
+  itself: CARLA 1.0's minibus (`vehicle.fuso.mitsubishi`) carries a large CARLA logo along its left side (seen in
   twin_shibuya and eindhoven_rush_hour, 2026-12-13), and the 1.0 and 0.9 lorries the CarlaCola script, a parody of a
   real drink brand. No real street has them and no brands are shown, so every way a model is chosen (the SUMO
   bridge, `compat.blueprint`'s stand-ins, `crowdtraffic.for_server`'s place mix, the living city's delivery vans)
-  skips a listed model for its plain stand-in. The Fuso's colour attribute only tints its body (one bodywork texture
+  skips a listed model for its plain stand-in. That minibus's colour attribute only tints its body (one bodywork texture
   holds the lettering), and CARLA 1.0 has no other bus or lorry, so on 1.0 bus lines run as a plain white passenger
-  minibus (the Mercedes Sprinter with side windows, as small-bus services use; the SUMO bus is sized as it) and
+  minibus (the large van with side windows, `vehicle.sprinter.mercedes`, as small-bus services use; the SUMO bus is sized as it) and
   lorries as plain vans. A server without the stand-in keeps the listed model rather than a vehicle of another kind.
+- **No makers' badges** (`coupledcarla/badges.py`, `data/vehicle_badges.json`; Pavlo, 2026-12-20: "no real brands").
+  CARLA 1.0's vehicles are modelled on real cars, with their makers' ovals, roundels, stars and lettering in the
+  textures: on the grilles, boot lids, wheel caps, steering wheels, tyre sidewalls, police door shields, motorcycle
+  fairings and bicycle frames. The table lists every blueprint the clips can spawn (all of
+  `blueprint_sizes_1.0.json`) and every parked-car mesh (`parked_cars.json`), 59 in all, with a neutral name
+  ("large saloon", "small SUV", "taxi") and each badge found on it: 66 in 28 of them, in 26 base-colour textures (68 texture assets with their normal and ORM maps), plus one badge
+  material slot. Each badge is painted out in the CARLA 1.0 content itself, so every map and every client sees the
+  plain car: in the base colour and its normal and ORM maps (an embossed badge stays in the normal map otherwise),
+  only the marks inside the badge's box are found (its colours clustered, and each patch of one colour that does
+  not reach the box's edge is a mark, so the UV islands next to it stay) and inpainted from round them (OpenCV
+  Telea); a badge material slot gets the plain chrome next to it. Number plates (the place's, randomised) and
+  generic TAXI, POLICE and PARAMEDIC wording stay. Code and captions name vehicles by kind: `badges.display_name(id)`
+  (the table's name, else the stand-in's, else the kind from the blueprint's size class); blueprint ids are kept.
+  Tools, from the repo's top folder:
+  `tools/ue_vehicle_inventory.py` (in the editor: every spawnable vehicle's mesh parts, material slots, materials and
+  their textures, exported to PNG), `python -m tools.vehicle_badges check INV_DIR` (a vehicle not in the table is
+  UNCHECKED; a part, slot or texture named like a logo, badge or emblem that the table does not account for is
+  SUSPECT; a badge still drawn is SLOT, HIDDEN or TEXTURE), `tools/texture_wordmarks.py` (tesseract over the exported
+  textures in all eight orientations for makers' names), `blank INV_DIR OUT_DIR` (the painted-out PNGs), `backup`
+  (the asset files the fixes change) and `tools/ue_vehicle_badges.py OUT_DIR [--dry-run]` (in the editor: re-imports
+  those PNGs over the same textures, keeping their settings, and sets the slots). A new vehicle fails the check until
+  it is filmed close up (`tools/vehicle_closeups.py`: front, rear, both sides and three-quarter at 2-3 m in daylight)
+  and listed.
 - **Warm-up** (`coupledcarla/warmup.py`, `traffic.warmup_s: auto` = 600 s). SUMO used to start empty: trips entered
   from t = 0 and took minutes to reach the middle of the map, so the first minute of every trial had almost no
   traffic (the Eindhoven drone clip, filmed at 25-45 s: 11 cars and 6 bikes on the whole twin at 30 s, none in
@@ -5063,7 +5087,7 @@ What cost time while building phases 1 and 2, so it does not again:
 - A CARLA client whose server goes away (the host restarts the server for every trial) can hang or abort the
   whole process; stations run each trial in a child process that exits as soon as the trial ends.
 - CARLA 1.0 (UE 5.8) renamed or dropped most vehicle blueprints (`vehicle.lincoln.mkz_2020` is
-  `vehicle.lincoln.mkz`, the Audi A2 is gone, walkers start at 0015) and no longer ships `Co-Simulation/`;
+  `vehicle.lincoln.mkz`, `vehicle.audi.a2` is gone, walkers start at 0015) and no longer ships `Co-Simulation/`;
   `compat.py` maps the old names and `bridge/util/netconvert_carla.py` is vendored.
 - CARLA 0.9.16 writes an OpenDRIVE world's navigation mesh (`OpenDriveMap.bin`) but never serves it: 
   `get_random_location_from_navigation()` stays `None`, even after loading the world again. And a client keeps
@@ -5176,6 +5200,7 @@ coupledcarla/
   ndwsigns.py        the Dutch national traffic sign register (NDW) and Rijkswaterstaat's speed limits
   localsigns.py      the place's own road signs instead of CARLA's stock (US) sign actors
   plates.py          the place's number plates on every vehicle (vehicle attribute license_plate)
+  badges.py          vehicles' neutral names and their makers' badges (data/vehicle_badges.json)
   season.py          leaf state by date and place; lit street lamps on CARLA 1.0
   speeds.py          urban speed limits and speed factors fitted to open speed data
   gbfs.py            shared bikes and scooters (GBFS)
