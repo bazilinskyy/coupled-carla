@@ -142,3 +142,21 @@ programmes and flashing amber, skipped stages without demand (SUMO's actuated co
 `tools/signal_heads.py` compares the heads CARLA drew (`simulation.traffic_lights.log: true`) with SUMO's own record
 of its lights (`tls_states.xml`, written in every trial's `sumo/`). Results on `eindhoven_centre`: README,
 [Traffic lights](../README.md#traffic-lights).
+
+## Signal heads per country (2026-12-20)
+
+`signals.region_for(iso3)` maps the map's country to a set of heads (`regional_style`, meshes from
+`tools/street_props.py`, imported by `tools/ue_street_props.py`); `signalmount.py` and `signals.plan_mounts` place
+far-side arms. What each set follows, and from where:
+
+| Region | Car heads and placement | Pedestrian heads | Sources |
+|---|---|---|---|
+| NL | 200 mm, black back plate with a thin white border; banded pole at the kerb on the stop line; cyclist heads without a plate | 2 lenses, no plate; yellow push-button box (black button, amber ring), ~1.2 m | photos of 's-Hertogenbosch, Rotterdam, Amsterdam (Wikimedia Commons: Traffic lights at the crossing of Maaspoortweg and a cycle route; Waitsignalering in werking; Traffic light switch 0823); Hoorn's tender specification (TenderNed 324489); Vialis pedestrian heads (2019); nl.wikipedia Verkeerslicht |
+| JP | horizontal, green-amber-red from the left (道路交通法施行令 art. 3), 250 mm flat LED (NPA, since FY2017), light grey, no visor; far side, on 2.0 / 3.5 m arms, bottom >= 5.1 m | red standing over green walking figure, bottom >= 2.5 m (2.7-3.2 usual), wait indicator bars (NPA 2024 type) | NPA notification kisei20240326_6; MLIT road sign settings; ja.wikipedia 日本の信号機; Panasonic NNY27868ZLF9; kuruma-news, trafficnews.jp, webcartop |
+| US | 12 in, Federal Yellow (FS 13538) housings; >= 2 far-side primary faces 40-180 ft past the stop line, one over each lane, on M-2A mast arms (20-40 ft); housing bottom >= 15 ft | 16 x 18 in, Portland-orange hand, white walking person, countdown during the flashing hand; bottom 7-10 ft | NYC DOT Traffic Signal Specifications (2017); NYC Street Design Manual, Type M-2A signal pole; MUTCD 11th edition parts 4D and 4I |
+| EU | 200 mm black head with a contrast back plate on a galvanised pole at the kerb (Spain 200/300 mm, 6 m arms on dual carriageways; Switzerland 200 mm at the side, 300 mm overhead; Finland a black plate with a white band) | region-free 2-lens head | Palencia SCCT annex 8 (aytopalencia.es); Bern Handbuch Lichtsignalanlagen v2.1 (2025); Traficom Liite 12 Liikennevalojen mitoitus (2022); de/fi.wikipedia |
+
+Not modelled yet: span wires (US), Japan's pedestrian push buttons and audible signals' boxes, Spain's low 100 mm
+repeaters, Swiss and Finnish heads of their own (the EU set stands in), Japanese arrow lamps under the head.
+`tools/signal_mount_check.py maps/<map> --region JP|US` counts far-side and kerb heads offline, with the reasons a
+head stays at its kerb (no free far-side spot, the far side more than 55 m away, no arm reaches its lanes).

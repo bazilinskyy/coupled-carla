@@ -4679,10 +4679,32 @@ in a world built from OpenDRIVE: they have no OpenDRIVE id, so they cannot be li
 
 - each signalled lane's light is **drawn in the world** at its stop line (a pole with a lamp, right of the
   lane), coloured from SUMO, for lights near a participant; the drawing shows in every camera, so the driver
-  sees it. On CARLA 1.0 with the street content (`map.scenery.street_props`), the heads are the country's: in the
-  Netherlands the black-and-white banded pole with a car head (200 mm lenses on a yellow back plate) or, over a cycle
-  lane, the cyclist head (200 mm lenses with a bicycle in each); the UK's car head (200 mm) and Japan's (300 mm,
-  horizontal) on their own poles. The lit aspect is drawn on the mesh's own lens: a **round** lens (nine thin
+  sees it. On CARLA 1.0 with the street content (`map.scenery.street_props`), the heads are the country's, picked
+  from the map's country (`signals.region_for`: NL, UK and Ireland, JP, US and Canada, every other country EU), from
+  published specifications and street photos (sources in `tools/street_props.py` and `unreal/StreetProps/SOURCES.md`):
+  - **Netherlands**: the black-and-white banded pole with a car head of 200 mm lenses on a black back plate with a
+    thin white border; over a cycle lane the cyclist head and at a crossing the pedestrian head, both without a back
+    plate; a yellow push-button box (black button, amber "wacht" ring) on every pedestrian pole, 1.2 m up;
+  - **Japan** (道路交通法施行令 art. 3, NPA specifications): flat 250 mm LED heads, light grey, no visors, green,
+    amber and red from the driver's left, the blue-green "go" lens; hung over the lanes on overhanging arms (2.0 or
+    3.5 m) of a galvanised pole on the **far side** of the junction, the head's bottom 5.3 m up (law: at least
+    5.1 m), one head over each signal group's lanes, side by side or one under the other where the arm is full.
+    Pedestrian heads 2.95 m up: the red standing figure over the green walking one, with the wait indicator's bars
+    beside them (red bars counting down to the walk, green ones to the flashing);
+  - **USA** (NYC DOT specifications, MUTCD 11th edition): 12 in (300 mm) heads in Federal Yellow hung from a
+    galvanised **mast arm** (20, 30 or 40 ft) on the far side, one head over each lane the arm reaches (a one-way
+    street's other lanes from a second pole on its other side), the housing's bottom at least 15 ft (4.6 m) over
+    the road. Pedestrian heads 2.6 m up: the Portland-orange upraised hand, the white walking person and a
+    countdown of the seconds left during the flashing hand;
+  - **UK**: its 200 mm car head on its own pole; **EU** (Spain, Switzerland, Finland, ...): the black 200 mm head
+    with a white-bordered back plate on a galvanised pole at the kerb, as the specifications of Palencia, Bern and
+    Traficom show; pedestrian heads region-free.
+  A far-side head stays at its kerb where the far side has no free ground (off every carriageway lane and cycle
+  path) or lies more than 55 m past the stop line (merged junctions, a plaza): `python tools/signal_mount_check.py
+  maps/<map> --region JP|US` counts them offline (2026-12-20: shibuya_twin 122 of 145 heads on far-side arms;
+  nyc_twin 489 of 563 on mast arms). Servers whose content predates a head spawn the one it replaces (Japan's older
+  300 mm horizontal head, drawn with its lit lenses mirrored into the Japanese order; the Dutch heads with yellow
+  plates; the kerb pole where a mast is missing). The lit aspect is drawn on the mesh's own lens: a **round** lens (nine thin
   horizontal debug lines whose ends lie on its circle; until 2026-11-28 one square line, which showed as a flat
   rectangle; until 2026-11-29 six thick lines, which Unreal draws with a square cap of their thickness at each end,
   so Shibuya's red lens was an orange blob 1.6 times wider than tall), and on a cyclist or pedestrian lens only the **pictogram**, lit on the black mask over the lens as the
@@ -4706,8 +4728,10 @@ in a world built from OpenDRIVE: they have no OpenDRIVE id, so they cannot be li
   net's bike-only lanes: `signkerb.cycle_lookup`): it moves past it (vehicle heads 154 -> 2, pedestrian heads
   316 -> 124; the rest have no free ground within 4 m); the walking figure is lit while every stream crossing
   it shows red (the rule by which the crowd's walkers cross), flashing at 1 Hz in a declared programme's
-  flashing-walk stage ([declared signal programmes](#declared-signal-programmes)), else the standing one. The region's head (NL, UK, JP),
-  else a region-free one; drawn where the server has no mesh for it;
+  flashing-walk stage ([declared signal programmes](#declared-signal-programmes)), else the standing one. The region's head (NL, UK, JP, US),
+  else a region-free one, also where the vehicle heads stay CARLA's (until 2026-12-20 a CARLA 1.0 twin outside NL, UK
+  and Japan drew all its heads as debug boxes: 0 of Salamanca's 109 pedestrian heads were meshes); drawn where the
+  server has no mesh for it;
 - **the level's own traffic lights hidden** where our heads stand for the same junction (within 35 m): a twin's
   level carries CARLA's big generic heads on mast arms, baked from its OpenDRIVE signals, which showed next to the
   local heads. Only their meshes are hidden (`world.enable_environment_objects`); the traffic-light actors, their
