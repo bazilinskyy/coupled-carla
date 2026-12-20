@@ -197,3 +197,22 @@ def test_wait_ahead():
     logic = {"a": (phases, 0, 10.0), "b": (phases, 3, 1.0)}
     assert pedsignals.links_wait([("a", 0), ("b", 1)], logic.get, t)[0] == pytest.approx(15.0)
     assert pedsignals.wait_ahead([], 0, 0, [0], t) == (0.0, 0.0)
+
+
+def test_plan_mounts_keeps_a_head_far_back_at_its_kerb():
+    signals = pytest.importorskip("coupledcarla.signals")
+    carla = signals.carla
+    edge = _Edge()
+    net = types.SimpleNamespace(getLane=lambda i: edge.lanes[int(i.rsplit("_", 1)[1])], getEdge=lambda e: edge)
+
+    class Map:
+        def get_waypoint(self, loc, project_to_road=True, lane_type=None):
+            if project_to_road:
+                return types.SimpleNamespace(transform=types.SimpleNamespace(location=carla.Location(z=0.0)))
+            return object() if (0 <= loc.x <= 14) or abs(loc.y) <= 3.2 else None
+    # its stop line 70 m before the junction (a crosswalk far ahead of it): the far side is not its far side
+    plan = {"heads": [("t", [0], carla.Location(x=-70, y=1.6), 0.0)], "head_lanes": [["in_0"]]}
+    us = signals.regional_style("US", "car")
+    why = {}
+    out = signals.plan_mounts(Map(), net, (0.0, 0.0), plan, "mast", us["masts"], hang=us["hang"], why=why)
+    assert out == {"masts": [], "heads": {}} and why == {"too_far": [0]}
