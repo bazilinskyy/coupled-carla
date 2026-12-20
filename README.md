@@ -4141,8 +4141,8 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   textures: on the grilles, boot lids, wheel caps, steering wheels, tyre sidewalls, police door shields, motorcycle
   fairings and bicycle frames. The table lists every blueprint the clips can spawn (all of
   `blueprint_sizes_1.0.json`) and every parked-car mesh (`parked_cars.json`), 59 in all, with a neutral name
-  ("large saloon", "small SUV", "taxi") and each badge found on it: 95 in 40 of them, in 43 textures
-  (93 texture assets with their normal and ORM maps), plus one badge material slot; one photo-sourced wheel
+  ("large saloon", "small SUV", "taxi") and each badge found on it: 99 in 40 of them, in 45 textures
+  (97 texture assets with their normal and ORM maps), plus one badge material slot; one photo-sourced wheel
   cap also carried a parts shop's watermark, painted out the same way. Raised emblems that are part of the mesh (the
   van's grille star and the letters on its rear door) keep their shape and lose their chrome and colour. Each badge is painted out in the CARLA 1.0 content itself, so every map and every client sees the
   plain car: in the base colour and its normal and ORM maps (an embossed badge stays in the normal map otherwise),

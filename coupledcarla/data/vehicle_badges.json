@@ -685,6 +685,44 @@
     },
     {
      "where": "texture",
+     "asset": "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details01_d.T_MercedesSprinter_Details01_d",
+     "regions": [
+      [
+       0.195,
+       0.652,
+       0.405,
+       0.686
+      ]
+     ],
+     "what": "model name letters on the rear door, same UV in this material",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details01_n.T_MercedesSprinter_Details01_n",
+      "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details01_orm.T_MercedesSprinter_Details01_orm"
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details02_d.T_MercedesSprinter_Details02_d",
+     "regions": [
+      [
+       0.195,
+       0.652,
+       0.405,
+       0.686
+      ]
+     ],
+     "what": "model name letters on the rear door, same UV in this material",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details02_n.T_MercedesSprinter_Details02_n",
+      "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details02_orm.T_MercedesSprinter_Details02_orm"
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "where": "texture",
      "asset": "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details01_orm.T_MercedesSprinter_Details01_orm",
      "regions": [
       [
@@ -2088,6 +2126,44 @@
      "maps": [
       "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details03_n.T_MercedesSprinter_Details03_n",
       "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details03_orm.T_MercedesSprinter_Details03_orm"
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details01_d.T_MercedesSprinter_Details01_d",
+     "regions": [
+      [
+       0.195,
+       0.652,
+       0.405,
+       0.686
+      ]
+     ],
+     "what": "model name letters on the rear door, same UV in this material",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details01_n.T_MercedesSprinter_Details01_n",
+      "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details01_orm.T_MercedesSprinter_Details01_orm"
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details02_d.T_MercedesSprinter_Details02_d",
+     "regions": [
+      [
+       0.195,
+       0.652,
+       0.405,
+       0.686
+      ]
+     ],
+     "what": "model name letters on the rear door, same UV in this material",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details02_n.T_MercedesSprinter_Details02_n",
+      "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details02_orm.T_MercedesSprinter_Details02_orm"
      ],
      "fill": "inpaint"
     },
