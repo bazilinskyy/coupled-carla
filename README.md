@@ -1230,6 +1230,25 @@ van Holland dike shot from 3 m). Servers we start get `-ExecCmds="carla.OpenDriv
 (`server.street_furniture: false`, the default; true keeps them; multi-GPU secondaries too); a server started some
 other way needs the same option. Baked levels are unaffected (2026-12-06).
 
+**Shade lit like the photos: hardware Lumen with hit lighting, no radiance cache.** In dense twins the shade between
+buildings rendered near black where real photos show a bright, sky-lit street (Shibuya's 10 darkest realism views with
+`DashcamPhoto`: 22 % of pixels under 16, the photos 1.7 %). Two parts of CARLA 1.0's default Lumen (software tracing,
+surface cache, world-space radiance cache) caused it. Walls: a twin's buildings are merged per 250 m tile into
+meshes up to 400 m wide, which get too few surface-cache cards, so a ray that hits such a wall reads no light (hit
+lighting, which lights the hit point itself, took the buildings' pixels under 16 from 11.5 % to 0.1 %). Canyon floors:
+the radiance cache gave them almost no sky, though physics rays from those points find 20-60 % of their sky open
+(screen probes tracing the whole way took the ground's median from 6 to 58). Mesh distance fields, short-range AO and
+screen traces made no difference. So servers we start get `-ExecCmds="r.Lumen.HardwareRayTracing 1,
+r.Lumen.HardwareRayTracing.LightingMode 1, r.Lumen.ScreenProbeGather.RadianceCache 0"` (`server.lumen: hit`, the
+default; `stock` keeps the server's own ini, which has hardware Lumen off for CARLA's path-traced sensors); a server
+started some other way needs the same commands. With them Shibuya's dark views have 0.6 % black pixels, 5th
+percentile 35 (photos 30). Over all realism views (lin5080-2, `DashcamPhoto`, base vs fix) the spot score rises at
+Shibuya by +0.009 [+0.002, +0.017], Eindhoven centre +0.011 [+0.004, +0.018] and TU/e campus +0.005 [+0.001,
++0.010]; at Eindhoven the shade comes out a little lighter than the photos (5th percentile 44 against 23), TU/e
+barely changes. No fps cost measurable at 1080p on the RTX 5080.
+With the fix the profiles' 15 % leak lifts the shade above the photos (`CoupledReal`'s 5th percentile 35-60), so it
+should go once every server renders this way (shade78, 2026-12-20).
+
 **Trees that fit the climate.** A tree's family comes from the city's register (Eindhoven's bomen, NYC's street tree
 census and, since 2026-11-28, Amsterdam's bomen register: 366 trees with species and height class around the Dam,
 mostly elms) or OSM's genus/species, but CARLA's catalogue has palms and old town pines whose tufted crowns read as

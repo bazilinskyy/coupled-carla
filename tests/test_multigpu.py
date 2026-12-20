@@ -362,9 +362,29 @@ def test_carla_street_furniture_is_off_unless_asked_for():
     """CARLA 1.0 scatters its own PCG lamps, trees and signs on generated OpenDRIVE worlds (a tree filled the Hoek van
     Holland dike shot, 2026-12-06): servers start with it off unless server.street_furniture is true."""
     off = '-ExecCmds="carla.OpenDrive.StreetFurniture 0"'
-    assert multigpu.furniture_args({}, []) == [off]
-    assert multigpu.furniture_args({"street_furniture": False}, ["-x"]) == [off, "-x"]
-    assert multigpu.furniture_args({"street_furniture": True}, ["-x"]) == ["-x"]
-    got = multigpu.furniture_args({}, ['-ExecCmds="r.MegaLights.Enable 0"', "-y"])
+    st = {"lumen": "stock"}
+    assert multigpu.furniture_args(st, []) == [off]
+    assert multigpu.furniture_args({"street_furniture": False, **st}, ["-x"]) == [off, "-x"]
+    assert multigpu.furniture_args({"street_furniture": True, **st}, ["-x"]) == ["-x"]
+    got = multigpu.furniture_args(st, ['-ExecCmds="r.MegaLights.Enable 0"', "-y"])
     assert got == ['-ExecCmds="r.MegaLights.Enable 0, carla.OpenDrive.StreetFurniture 0"', "-y"]   # one -ExecCmds
-    assert multigpu.furniture_args({}, got) == got                                            # not twice
+    assert multigpu.furniture_args(st, got) == got                                            # not twice
+
+
+def test_servers_we_start_light_shade_with_hardware_lumen_by_default():
+    """shade78: black shade in dense twins came from Lumen's surface cache (merged building meshes) and radiance cache
+    (canyon floors); our servers start with hardware ray tracing, hit lighting and no radiance cache unless
+    server.lumen is "stock". The commands join the one -ExecCmds, after the street furniture's."""
+    hit = ["r.Lumen.HardwareRayTracing 1", "r.Lumen.HardwareRayTracing.LightingMode 1",
+           "r.Lumen.ScreenProbeGather.RadianceCache 0"]
+    assert multigpu.console_commands({}) == ["carla.OpenDrive.StreetFurniture 0"] + hit
+    assert multigpu.console_commands({"street_furniture": True}) == hit
+    assert multigpu.console_commands({"street_furniture": True, "lumen": "stock"}) == []
+    assert multigpu.furniture_args({"street_furniture": True, "lumen": "stock"}, ["-x"]) == ["-x"]
+    got = multigpu.furniture_args({}, ['-ExecCmds="r.MegaLights.Enable 0"'])
+    assert got == ['-ExecCmds="%s"' % ", ".join(["r.MegaLights.Enable 0", "carla.OpenDrive.StreetFurniture 0"] + hit)]
+    assert multigpu.furniture_args({}, got) == got
+    with pytest.raises(ValueError):
+        multigpu.console_commands({"lumen": "bright"})
+    from coupledcarla import config
+    assert config.DEFAULTS["server"]["lumen"] == "hit"

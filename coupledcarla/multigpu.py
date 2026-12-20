@@ -206,21 +206,46 @@ def primary_args(sc):
 
 STREET_FURNITURE_OFF = "carla.OpenDrive.StreetFurniture 0"
 
+# Lumen as the servers we start render it (server.lumen). "hit" (the default, shade78 2026-12-20): hardware ray
+# tracing with hit lighting, and screen probes that trace the whole way instead of reading the world-space radiance
+# cache. In dense twins the stock path (software tracing, surface cache, radiance cache) left shade near black: the
+# merged 250 m building meshes get too few surface-cache cards, so rays that hit a wall read no light, and the
+# radiance cache gave the floors of street canyons almost no sky, though ~20-60 % of their sky is open (Shibuya's
+# 10 darkest views: 22 % of pixels under 16 -> 1-2 %, the ground's median 6 -> 56). Costs no fps on an RTX 5080.
+# "stock": the server's own DefaultEngine.ini (CARLA keeps hardware Lumen off for its path-traced sensors).
+LUMEN = {
+    "hit": ("r.Lumen.HardwareRayTracing 1", "r.Lumen.HardwareRayTracing.LightingMode 1",
+            "r.Lumen.ScreenProbeGather.RadianceCache 0"),
+    "stock": (),
+}
+
+
+def console_commands(sc):
+    """The console commands our servers start with (one -ExecCmds): street furniture off, then the Lumen mode."""
+    sc = sc or {}
+    mode = sc.get("lumen", "hit")
+    if mode not in LUMEN:
+        raise ValueError(f"server.lumen must be one of {sorted(LUMEN)}, not {mode!r}")
+    return ([] if sc.get("street_furniture", False) else [STREET_FURNITURE_OFF]) + list(LUMEN[mode])
+
 
 def furniture_args(sc, args):
-    """args with CARLA 1.0's own street furniture on generated OpenDRIVE worlds switched off (server.street_furniture
-    False, the default): the console command joins an -ExecCmds already in args (UE takes one), else a new one.
-    Older servers ignore an unknown console variable."""
+    """args with our console commands (console_commands: CARLA 1.0's own street furniture on generated OpenDRIVE
+    worlds off unless server.street_furniture, and server.lumen's Lumen settings): they join an -ExecCmds already in
+    args (UE takes one), else a new one goes first. Older servers ignore an unknown console variable."""
     args = [str(a) for a in (args or [])]
-    if (sc or {}).get("street_furniture", False):
+    cmds = console_commands(sc)
+    if not cmds:
         return args
     for k, a in enumerate(args):
         if a.lower().startswith("-execcmds="):
-            if STREET_FURNITURE_OFF not in a:
-                val = a.split("=", 1)[1].strip().strip('"')
-                args[k] = f'-ExecCmds="{val}, {STREET_FURNITURE_OFF}"' if val else f'-ExecCmds="{STREET_FURNITURE_OFF}"'
+            val = a.split("=", 1)[1].strip().strip('"')
+            have = [c.strip() for c in val.split(",") if c.strip()]
+            add = [c for c in cmds if c not in have]
+            if add:
+                args[k] = '-ExecCmds="%s"' % ", ".join(have + add)
             return args
-    return [f'-ExecCmds="{STREET_FURNITURE_OFF}"'] + args          # before them: a caller's own args stay last
+    return ['-ExecCmds="%s"' % ", ".join(cmds)] + args          # before them: a caller's own args stay last
 
 
 def exe_path(root, windows):
