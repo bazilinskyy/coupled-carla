@@ -826,7 +826,11 @@ so (`roadmarks.YELLOW_CENTRE`: the US (MUTCD 3A.05), Canada, Mexico, Brazil, Arg
 Finland, South Korea; approximate). The Netherlands, Germany, Spain, the UK and Japan stay white (yellow there is
 for road works). The server must carry `unreal/patches/MeshFactory_LaneMarkColour.patch` to use the colour
 ("standard" keeps CARLA's default, so other OpenDRIVE files look as before); a server without it still paints
-the left edge yellow. Baked twins take their colours from carla-digitaltwins' country profiles.
+the left edge yellow. The patch also gives each mark its own colour (2026-12-20). Stock CARLA pushes a colour for
+every lane but a mesh only for marked lanes, so after the first lane without marks (eindhoven_centre: 293 of 2012)
+the colours slide onto other marks: some edge lines come out yellow and some centre lines white, in different places
+on Windows and Linux. The patch header says how to build it: it changes LibCarla, so check that the editor plugin
+was relinked. Baked twins take their colours from carla-digitaltwins' country profiles.
 **Raised pavements on maps generated from OSM** (2026-12-12, `coupledcarla/pavements.py`; ehmi77: walkers
 at the kerb looked sunk, the ground beside a generated road lying 0.15-0.5 m under it): each kerb of a road gets a
 CARLA sidewalk lane (drawn 0.1524 m above the road, walkers stand on it in CARLA 1.0) where the map's data say a
