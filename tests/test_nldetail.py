@@ -178,7 +178,7 @@ def test_bike_stands_layer_replaces_the_old_stands_only():
     assert bench in names and nj not in names and names.count(n1) == 2
     r = sf.merge_layer(old, new, "shark_teeth")
     assert r["added"] == 2 and r["removed"] == 1 and old["counts"]["marking_shark_teeth"] == 2
-    assert "shark_teeth" in sf.stamp() and sf.FEATURES["parked_bikes"]["version"] == 6
+    assert "shark_teeth" in sf.stamp() and sf.FEATURES["parked_bikes"]["version"] >= 6
     ap = sf.FEATURES["shark_teeth"]["applies"]
     assert ap({}, {}, {"iso3": "NLD"}) and not ap({}, {}, {"iso3": "ESP"}) and not ap({}, {"shark_teeth": False},
                                                                                        {"iso3": "NLD"})

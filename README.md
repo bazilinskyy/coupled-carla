@@ -883,25 +883,37 @@ TecnaGamer).
 bricks or paving stones get red-brown clay clinkers in herringbone (setts for `sett`/`cobblestone`, any country), as
 strips across the carriageway at the stones' real size. Gutters get a dirt band, more on shopping streets; litter and
 gum stains lie around bins, benches, cafes and stations; puddles stand in the gutters only when the road is wet. Dutch
-city bikes (step-through and diamond frames, five colours, 12 % Swapfiets with the blue front tyre, 6 % CARLA 1.0's own
-e-bike and road bike) stand in the bike stands, in rows against facades near shops, cafes, stations and campus
+city bikes (step-through and diamond frames, five colours, 12 % Swapfiets with the blue front tyre, 18 % city e-bikes
+with the battery in the rack (about 4.2 million of the Netherlands' 23 million bikes in 2024), 6 % CARLA 1.0's own
+e-bike and road bike; never three of the same model and colour side by side) stand in the bike stands, in rows against facades near shops, cafes, stations and campus
 buildings (parallel to the wall, angled with the front wheel to it, or nose-in), and against lamp posts (at most
 6,000 per map, half of them in bike parks). OSM's bike parks (`amenity=bicycle_parking`) are filled to their
 `capacity` (10 where untagged, at most 150 shown per park) by their context: stations 90 % (NS station bike parks run 80-95 % full on weekdays),
 campuses 80 %, shops 60 %, homes 45 %, in pairs of rows of 12 nose to nose along the park's long side, never on a
-lane: a bike every 0.5 m, every other one 0.35 m forward so the handlebars clear each other (a Dutch low/high rack holds
-one every 0.35-0.45 m by lifting every other bike, which ours cannot), 1.8 m aisles between the pairs;
+lane: a bike every 0.70 m, each a few centimetres forward or back as pushed in by hand (CROW, *Fietsparkeren*, 2010,
+after the Fietsparkeur requirements: 65 cm centre to centre at one level; only a high/low rack that lifts every other
+bike packs them 37.5 cm apart, which ours cannot; until 2026-12-20 a bike every 0.5 m with every other one 0.35 m
+forward, whose bars wove into each other), 1.8 m aisles between the pairs;
 bike parks no street sees (`bicycle_parking=building`, a Dutch "fietsenstalling", underground, lockers, a negative
 `layer`) are left out. No bike stands in a crosswalk (its polygon plus 1.5 m), a door (OSM `entrance` nodes and the
 facade point nearest each shop, cafe and station, 1.2 m), a cycle track (`real/cycletracks.json`, 1.4 m either side)
 or a lane, and a bike against a facade only where 0.9 m of walkway stays free beside it. No two bikes clip: each is
 checked against those already there as five boxes at their heights (wheels, pedals, rack, saddle, bars:
 `streetlife.BIKE_PARTS`, which the mesh must stay inside; a bar may reach over a neighbour's wheel, not into its
-saddle), so a stand's second bike is staggered or turned round where it would touch, and nose-in rows stand 0.75 m
-apart. Bikes stand only on the map's ground: inside its box (3 m in; OSM's bike parks are fetched 0.003 degrees around
+saddle), nor into a bike stand's hoop (`streetlife.HOOP_PARTS`) or a building (the scenery's footprints and, on a twin,
+its own `twin_buildings.json`). A stand's two bikes per hoop face opposite ways, each leaning onto the hoop as close as
+its parts allow (moved forward or back where its pedals would meet the next hoop's bike), and nose-in rows stand
+0.75 m apart. `tools/parked_bike_audit.py maps/<map>` checks a built map's bikes from the real mesh (touching pairs,
+bikes in hoops or walls, rows closer than 65 cm, height steps in a row, the same bike in a row, bikes off the map); on
+the three Dutch twins' rebuilds (2026-12-20, snapped) it found, before/after, pairs closer than 65 cm TU/e 1,521/0,
+Eindhoven 1,321/15 (at BGT's own hoops, 0.55-0.65 m apart), Amsterdam 42/0; bikes in a hoop 40/2, 191/2, 39/0; bikes
+in a wall 149/0, 287/0, 183/1; no two bikes touching on any of them. A CARLA bike in a row stands by its wheels: our bikes'
+boxes lie 0.12 m to their lean side of the wheels, so it moves by that (`streetlife.wheel_shift`). Bikes stand only on the map's ground: inside its box (3 m in; OSM's bike parks are fetched 0.003 degrees around
 it) and within 25-50 m of its other scenery (`streetlife.ground_cover`); before, 627 of the TU/e twin's 5,128 bikes
-stood on the bare plain past its edge. The bikes themselves (`tools/street_props.dutch_bike`) have 48-sided tyres and
-rims, a domed saddle on springs, a rounded chain guard and round rack tubes, and keep their full mesh to about 20 m
+stood on the bare plain past its edge. The bikes themselves (`tools/street_props.dutch_bike`) stand on their kickstand
+(left, the chain guard right) leaning 7 degrees onto it (until 2026-12-20 they leant away from it), with bars 0.60 m
+wide (CROW: a touring bike's 50-60 cm), 48-sided tyres and rims, a domed saddle on springs, a rounded chain guard and
+round rack tubes, and keep their full mesh to about 20 m
 (LODs at screen sizes 0.1 and 0.035; on a server once `tools/ue_street_props.py` imports them again, in a full
 editor started with `-ExecutePythonScript`: a `-run=pythonscript` commandlet has no editor subsystems, so props
 imported that way have a single LOD). Each country
@@ -914,7 +926,7 @@ Outside the Netherlands all of it is thinned by the place's cycling: CROWD's bic
 Dutch city's 0.2 (Spain about 0.1 of the Dutch numbers). CARLA's bikes are spawned under names of their own
 (`coupledcarla/data/parked_bike_meshes.json`, sizes measured on the 1.0 server), so the catalogue and the shared bikes
 of `gbfs.py` keep their choices; `tools/cook_catalog_dirs.py` cooks them too. Maps built before get all this at their
-next trial (`sceneryfeatures.py`: parked_bikes version 5; `real/landuse.json` version 4 adds the bike parks' tags and
+next trial (`sceneryfeatures.py`: parked_bikes version 7; `real/landuse.json` version 4 adds the bike parks' tags and
 the entrances), and the trial's `parked.csv` lists them for `tools/traffic_seen.py`,
 which compares moving plus parked bicycles in a camera's view with CROWD's bicycle tracks (which count parked bikes
 too). OSM's
@@ -1258,9 +1270,10 @@ unchanged neighbours were snapped by. Checked on the three twins: 2,713 signs ad
 660 in Eindhoven (542 old boards out) in 4-32 s, their heights within 0.9 m (95 %) of a full rebuild snapped on the
 export (median 0.0 m); for exact heights of the pavement items and rooftop billboards run `tools/snap_scenery.py`
 again. The tree climate is fixed in place (`treeclimate.fix_items`), and so are street items off the map's ground:
-trees, bushes, lamps, furniture, signs and ground decals outside the map's box (1 m in) are taken out at build time
-and from older files (`sceneryfeatures.clear_off_map`; OSM's parks and woods are fetched a little beyond the box, and
-180 of the TU/e twin's forest fill trees stood on the bare plain past its edge); water, quays and port structures
+trees, bushes, lamps, furniture, signs, shared bikes and ground decals outside the map's box (1 m in) are taken out at
+build time and from older files (`sceneryfeatures.clear_off_map`; OSM's parks and woods are fetched a little beyond the
+box, and 180 of the TU/e twin's forest fill trees stood on the bare plain past its edge; GBFS docks count up to 100 m
+past it for the cyclists, and one 90 m south of the Amsterdam twin stood 20 shared bikes on the plain); water, quays and port structures
 reach past it on purpose. The old file stays as
 `scenery.json.before-<features>`; `"warn"` only logs, `"stop"` stops with the fix (`mapbuild --scenery`, then
 `tools/snap_scenery.py`). `python tools/scenery_features.py maps/*` lists every map folder's missing features

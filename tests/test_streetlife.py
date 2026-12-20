@@ -19,7 +19,9 @@ def test_bike_mix(cat10):
     swap = sum("Swapfiets" in n for n in names) / len(names)
     assert 0.09 < swap < 0.15                                  # about 1 in 8
     men = sum("BikeMen_" in n for n in names) / len(names)
-    assert 0.33 < men < 0.47
+    assert 0.25 < men < 0.40                                   # 40 % of the bikes that are no e-bike
+    ebike = sum("_Bike_E_" in n for n in names) / len(names)
+    assert 0.13 < ebike < 0.22                                 # city e-bikes, about 18 % (2024)
     black = sum(n.endswith("_Black") for n in names) / len(names)
     assert black > 0.33 and names == [streetlife.bike_mesh(cat10, i, j) for i in range(60) for j in range(50)]
     assert streetlife.bike_mesh(scenery.Catalog("0.9.16"), 1) is None
@@ -127,9 +129,11 @@ def test_bike_parks_filled_to_their_capacity_by_context(cat10):
     assert all(it[2] > -6.0 for it in pl.items)                        # never on the road
     xs = sorted({round(it[1], 2) for it in station})
     assert len(xs) == 12 and xs[1] - xs[0] == pytest.approx(streetlife.RACK_PITCH, abs=0.01)   # rows of 12
-    # rows nose to nose in pairs, every other bike a stagger forward, an aisle between the pairs
-    north = sorted({round(it[2], 2) for it in station if math.cos(math.radians(it[4] - 90)) > 0.9})   # facing +y
-    assert len(north) >= 2 and north[1] - north[0] == pytest.approx(streetlife.RACK_STAGGER, abs=0.01)
+    # rows nose to nose in pairs, each bike a little forward or back (no longer every other one 0.35 m), an aisle
+    # between the pairs
+    north = sorted(round(it[2], 2) for it in station if math.cos(math.radians(it[4] - 90)) > 0.9)    # facing +y
+    rows = [[y for y in north if abs(y - y0) < 0.5] for y0 in north[:1]]
+    assert 0.02 < max(rows[0]) - min(rows[0]) <= 2 * streetlife.ROW_JITTER + 0.03
     assert got.get("clash", 0) == 0                                    # the designed layout never clips
     # a place where few people cycle: thinned
     pl2 = Placer(cat10)
@@ -343,8 +347,8 @@ def test_the_bike_mesh_stays_inside_its_parts():
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
     sp = pytest.importorskip("street_props")
     np = pytest.importorskip("numpy")
-    for step_through in (True, False):
-        m, extra = sp.dutch_bike("FrameBlack", step_through)
+    for step_through, ebike in ((True, False), (False, False), (True, True)):
+        m, extra = sp.dutch_bike("FrameBlack", step_through, ebike=ebike)
         V = np.concatenate([v for v, _n, _uv, _i in m.merged().values()]).astype(float)
         V[:, 1] *= -1                                          # Unreal sees (x, -y, z)
         inside = np.zeros(len(V), bool)
@@ -356,8 +360,8 @@ def test_the_bike_mesh_stays_inside_its_parts():
 
 
 def test_neighbouring_bikes_never_clip(cat10):
-    """Racks a bike every 0.5 m with every other one staggered, stands with two bikes a hoop, nose-in and angled
-    rows against facades, lamp posts: no two bikes' parts meet (before 2026-12-07 rows of 0.65 m clipped)."""
+    """Racks a bike every RACK_PITCH m, stands with two bikes a hoop, nose-in and angled rows against facades, lamp
+    posts: no two bikes' parts meet (before 2026-12-07 rows of 0.65 m clipped with 0.70 m bars)."""
     pytest.importorskip("shapely")
     from shapely.geometry import Point, Polygon
     pl = Placer(cat10)
@@ -376,8 +380,8 @@ def test_neighbouring_bikes_never_clip(cat10):
     assert got["bike parks"] >= 200 and got.get("stands", 0) >= 20 and got.get("facades", 0) >= 20
     names = {i: m for m, i in pl.mesh_index.items()}
     assert _clipping_pairs(cat10, bikes, lambda it: names[it[0]]) == []
-    # the old layout (rows 0.65 m apart, no stagger) clipped: the check sees it
-    old = [[0, x * 0.65, 0.0, 0.0, 90.0, 1.0, "furniture"] for x in range(4)]
+    # rows 0.5 m apart without a stagger clip: the check sees it
+    old = [[0, x * 0.5, 0.0, 0.0, 90.0, 1.0, "furniture"] for x in range(4)]
     assert _clipping_pairs(cat10, old, lambda it: "SM_CC_NL_Bike_Black")
 
 
@@ -390,7 +394,7 @@ def test_carla_bikes_give_way_to_dutch_ones_where_they_would_clip(cat10, monkeyp
     assert not space.clashes(streetlife.BIKE_PARTS, 0.3, 0.0, 90.0, z=1.2)    # a level above it
     monkeypatch.setattr(streetlife, "bike_mesh", lambda cat, *key, profile=None:
                         "parked/SM_Ebike" if (profile or {}).get("carla", 1) else "SM_CC_NL_Bike_Black")
-    monkeypatch.setattr(streetlife, "bike_parts", lambda cat, n: wide if n.startswith("parked/")
+    monkeypatch.setattr(streetlife, "bike_parts", lambda cat, n, pivot=False: wide if n.startswith("parked/")
                         else streetlife.BIKE_PARTS)
     pl, out = Placer(cat10), {}
     assert streetlife.place_bike(pl, cat10, None, 0.5, 0.35, 90.0, 0.0, (1,), out, "bike parks", space=space)
@@ -416,3 +420,164 @@ def test_bikes_stand_only_on_the_maps_ground(cat10):
                                   racks=racks, space=streetlife.BikeSpace(cover))
     bikes = [it for it in pl.items if "Bike" in streetlife.pl_name(pl, it[0])]
     assert bikes and all(it[2] > streetlife.GROUND_MARGIN for it in bikes) and out["no_ground"] > 0
+
+
+# --- v7 (2026-12-20): CROW rack pitch, the bike leans onto its kickstand, bikes rest on their hoops, none in a wall --
+
+def _dutch_mesh(step_through=True, ebike=False):
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+    sp = pytest.importorskip("street_props")
+    np = pytest.importorskip("numpy")
+    m, _ = sp.dutch_bike("FrameBlack", step_through, ebike=ebike)
+    return m, np
+
+
+def test_the_dutch_bike_leans_onto_its_kickstand():
+    """The kickstand is on the bike's left (Unreal -y, the chain guard on its right); a parked bike leans that way
+    (until 2026-12-20 it leant away from it, to Unreal +y), and the kickstand's foot meets the ground."""
+    for step_through, ebike in ((True, False), (False, False), (True, True)):
+        m, np = _dutch_mesh(step_through, ebike)
+        V = np.concatenate([v for v, _n, _uv, _i in m.merged().values()]).astype(float)
+        V[:, 1] *= -1
+        top = V[V[:, 2] > 0.85]
+        assert top[:, 1].mean() < -0.08                       # bars and saddle to the left
+        chrome = np.concatenate(m.parts["Chrome"][0]).astype(float)
+        chrome[:, 1] *= -1
+        foot = chrome[(chrome[:, 0] < -0.2) & (chrome[:, 0] > -0.35) & (chrome[:, 2] < 0.03)]
+        assert len(foot) and foot[:, 1].mean() < -0.1           # the kickstand's foot on the left too
+        assert abs(foot[:, 2].min()) < 0.01                     # on the ground, not floating or sunk
+        assert V[:, 2].min() > -0.01
+    # bars about 0.60 m wide (CROW: a touring bike's 50-60 cm)
+    bars = streetlife.BIKE_PARTS[4]
+    assert 0.55 <= bars[3] - bars[2] <= 0.62 and streetlife.LEAN_REACH > 0.3
+
+
+def test_bike_park_rows_keep_the_crow_pitch(cat10):
+    """Side by side in a bike park's row a bike every 0.65-0.75 m (CROW, Fietsparkeren: 65 cm at one level), never
+    closer, and none of them clip."""
+    pl = Placer(cat10)
+    near = streetlife.Near([(0.0, 300.0, "station", {})])
+    streetlife.parked_bikes(pl, cat10, [], near, streetlife.Taken(pl), lambda x, y, r=0.6, masks=None: True,
+                            racks=[(0.0, 300.0, 150, 0.0)])
+    bikes = [it for it in pl.items if "Bike" in streetlife.pl_name(pl, it[0])]
+    assert len(bikes) > 100 and 0.65 <= streetlife.RACK_PITCH <= 0.75
+    for a in bikes:
+        side = [math.hypot(b[1] - a[1], b[2] - a[2]) for b in bikes if b is not a
+                and abs((b[4] - a[4] + 180) % 360 - 180) < 20 and abs(b[2] - a[2]) < 0.5]
+        assert min(side) >= 0.65 - 0.01
+    names = {i: m for m, i in pl.mesh_index.items()}
+    assert _clipping_pairs(cat10, bikes, lambda it: names[it[0]]) == []
+
+
+def test_carla_bikes_keep_the_row_pitch_by_their_wheels(cat10):
+    """An NL bike's box centre lies 0.12 m to its lean side of its wheels, CARLA's road bike's on its wheels: a CARLA
+    bike in a row moves by the difference, so its wheels stand a pitch from its NL neighbours' (2026-12-20: 0.58 m,
+    TU/e's 50 rows closer than CROW's 65 cm)."""
+    streetlife.carla_bikes(cat10)
+    assert abs(streetlife.wheel_shift(cat10, "parked/SM_RoadBike") - 0.12) < 0.01
+    assert streetlife.wheel_shift(cat10, "SM_CC_NL_Bike_Black") == 0.0
+    # placed at the same spot, the two pivots (the wheels' plane, where scenery.json stands them) coincide
+    piv = []
+    for mesh in ("SM_CC_NL_Bike_Black", "parked/SM_RoadBike"):
+        x, y, yaw, _z = streetlife._shifted((0.0, 0.0, 90.0, 0.0), streetlife.wheel_shift(cat10, mesh))
+        piv.append(cat10.place(mesh, x, y, 0.0, yaw, 1.0)[:2])
+    assert math.hypot(piv[0][0] - piv[1][0], piv[0][1] - piv[1][1]) < 0.02
+
+
+def test_stand_bikes_rest_on_their_hoop(cat10):
+    """Two bikes a hoop, one on either side, each leaning onto it (its left towards the hoop, the two facing opposite
+    ways), as close as their parts allow and never through it (2026-12-20: 39 of TU/e's stand bikes were in their
+    hoop)."""
+    pytest.importorskip("shapely")
+    pl = Placer(cat10)
+    pl.add("furniture", "SM_CC_NL_Nietje_x6", 10.0, 5.0, 30.0, 1.0)
+    near = streetlife.Near([(10.0, 5.0, "station", {})])
+    got = streetlife.parked_bikes(pl, cat10, [], near, streetlife.Taken(pl), lambda x, y, r=0.6, masks=None: True)
+    bikes = [it for it in pl.items if "Bike" in streetlife.pl_name(pl, it[0])]
+    assert got.get("stands", 0) >= 8
+    names = {i: m for m, i in pl.mesh_index.items()}
+    r = math.radians(30.0)
+    hoops = [streetlife.BikeSpace.shape(streetlife.HOOP_PARTS, 10.0 + math.cos(r) * off, 5.0 + math.sin(r) * off,
+                                        30.0) for off in ((k - 2.5) * streetlife.HOOP_PITCH for k in range(6))]
+    for it in bikes:
+        shape = streetlife.BikeSpace.shape(streetlife.bike_parts(cat10, names[it[0]]), it[1], it[2], it[4])
+        assert not any(_parts_meet(shape, h) for h in hoops)
+        # its nearest hoop is on its left (yaw - 90) and close: it leans on it
+        along = (it[1] - 10.0) * math.cos(r) + (it[2] - 5.0) * math.sin(r)
+        k = min(range(6), key=lambda k: abs(along - (k - 2.5) * streetlife.HOOP_PITCH))
+        gap = along - (k - 2.5) * streetlife.HOOP_PITCH
+        left = math.radians(it[4] - 90.0)
+        towards = -math.copysign(1.0, gap) * (math.cos(left) * math.cos(r) + math.sin(left) * math.sin(r))
+        if abs(gap) < 0.4:
+            assert towards > 0.9 and abs(gap) <= 0.32
+    assert _clipping_pairs(cat10, bikes, lambda it: names[it[0]]) == []
+
+
+def test_no_bike_reaches_into_a_wall(cat10):
+    """Bikes against facades lean towards the wall on their kickstand: no part of them goes into the building, also
+    where the twin's own footprint (walls) differs from the scenery's."""
+    pytest.importorskip("shapely")
+    from shapely.geometry import Point, Polygon
+    shop = Polygon([(0, 0), (40, 0), (40, 10), (0, 10)])
+    twin = Polygon([(0, -0.3), (40, -0.3), (40, 10), (0, 10)])          # the baked facade 0.3 m further out
+    pl = Placer(cat10)
+    near = streetlife.Near([(20.0, -2.0, "station", {})])
+
+    def free(x, y, r=0.6, masks=None):
+        return not shop.contains(Point(x, y)) and y > -8.0
+    space = streetlife.BikeSpace(walls=[shop, twin])
+    got = streetlife.parked_bikes(pl, cat10, [{"poly": shop}], near, streetlife.Taken(pl), free, space=space)
+    assert got.get("facades", 0) >= 5
+    names = {i: m for m, i in pl.mesh_index.items()}
+    for it in pl.items:
+        for corners, _z0, _z1 in streetlife.BikeSpace.shape(streetlife.bike_parts(cat10, names[it[0]]),
+                                                             it[1], it[2], it[4]):
+            assert twin.intersection(Polygon(corners)).area <= 6e-4
+
+
+def test_no_three_identical_bikes_in_a_row(cat10):
+    """Owners' bikes are mixed: two of the same model and colour side by side happen, a third in a row is drawn
+    again."""
+    pl = Placer(cat10)
+    near = streetlife.Near([(0.0, 300.0, "station", {})])
+    streetlife.parked_bikes(pl, cat10, [], near, streetlife.Taken(pl), lambda x, y, r=0.6, masks=None: True,
+                            racks=[(0.0, 300.0, 150, 0.0), (60.0, 300.0, 150, 0.0), (120.0, 300.0, 150, 0.0)])
+    rows = collections.defaultdict(list)
+    for it in pl.items:
+        rows[(round(it[2] / 0.5), round(it[4] / 45))].append(it)
+    runs = 0
+    for row in rows.values():
+        row.sort(key=lambda it: it[1])
+        for a, b, c in zip(row, row[1:], row[2:]):
+            if a[0] == b[0] == c[0] and c[1] - a[1] < 1.6:
+                runs += 1
+    assert runs == 0
+
+
+def test_parked_bike_audit_sees_clips_and_tight_rows(tmp_path):
+    """tools/parked_bike_audit.py, from the real mesh: two bikes 0.15 m apart side by side clip and are too tight,
+    0.7 m apart neither; a bike in a stand's hoop and one in a building are found."""
+    import json
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+    pytest.importorskip("numpy")
+    pytest.importorskip("shapely")
+    audit = pytest.importorskip("parked_bike_audit")
+    sp = audit._props(Path(__file__).resolve().parent.parent / "tools")
+    sh = audit.shapes(sp)
+    bike = "/Game/X/SM_CC_NL_Bike_Black.SM_CC_NL_Bike_Black"
+    stand = "/Game/X/SM_CC_NL_Nietje_x1.SM_CC_NL_Nietje_x1"
+    items = [[0, 0.0, 0.0, 0.0, 90, 1, "furniture"], [0, 0.15, 0.0, 0.0, 90, 1, "furniture"],
+             [0, 10.0, 0.0, 0.0, 90, 1, "furniture"], [0, 10.7, 0.0, 0.0, 90, 1, "furniture"],
+             [1, 20.0, 0.0, 0.0, 0, 1, "furniture"], [0, 20.0, 0.0, 0.0, 90, 1, "furniture"],
+             [0, 31.0, 0.0, 0.0, 0, 1, "furniture"]]
+    (tmp_path / "scenery.json").write_text(json.dumps({"meshes": [bike, stand], "items": items}))
+    (tmp_path / "buildings.json").write_text(json.dumps([{"p": [[30, 0.0], [40, 0.0], [40, 9], [30, 9]]}]))
+    rep = audit.audit(tmp_path, sh)
+    assert rep["bikes"] == 6 and rep["clip_pairs"] == 1 and rep["tight_pitch"] == 1
+    assert rep["stand_clips"] == 1 and rep["wall_clips"] == 1
+    lean = audit.lean_sides(sp)
+    assert all(v["lean"] == v["kickstand"] == -1 for v in lean.values())

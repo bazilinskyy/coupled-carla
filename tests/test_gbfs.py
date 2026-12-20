@@ -288,3 +288,18 @@ def test_cycling_hook_fails_soft(tmp_path):
     assert G.cycling_hook(cfg, _Net(), tmp_path, [{}], [{}], log=lambda m: None) == {}     # no meta.json
     cfg["traffic"]["cycling"]["dock_weight"] = 0
     assert G.cycling_hook(cfg, _Net(), tmp_path, [{}], [{}], log=lambda m: None) == {}
+
+
+def test_no_shared_bike_is_parked_off_the_map():
+    """Docks up to MARGIN_DEG outside the box count for the cyclists, but their bikes stand only on the map's ground
+    (a dock 90 m south of the Amsterdam twin's box stood 20 bikes on the bare plain, 2026-12-20)."""
+    class Geo:
+        @staticmethod
+        def to_carla(lat, lon):
+            return lon * 1e5, lat * 1e5
+    on = G._on_ground(Geo, [0.0, 0.0, 1e-3, 1e-3])          # a 100 m box
+    snap = {"systems": [{"stations": [{"lat": 5e-4, "lon": 5e-4, "available": 3},
+                                      {"lat": -5e-4, "lon": 5e-4, "available": 3}], "vehicles": []}]}
+    items = _street_layout(snap, free=on)
+    assert len(items) == 3 and all(i[3] > 0 for i in items)
+    assert G._on_ground(Geo, None) is None

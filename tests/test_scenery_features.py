@@ -284,12 +284,21 @@ def _to_carla(lat, lon):
 def test_street_items_off_the_map_are_taken_out():
     data = _offmap()
     assert sf.off_map(data, _to_carla, [0.0, 0.0, 1.0, 1.0]) == [1, 2, 3, 4]
-    assert sf.have(data)["on_map"] == 0 and sf.have({"items": []})["on_map"] == 1
+    assert sf.have(data)["on_map"] == 0 and sf.have({"items": []})["on_map"] == sf.FEATURES["on_map"]["version"]
     n, kinds = sf.clear_off_map(data, _to_carla, [0.0, 0.0, 1.0, 1.0])
     assert n == 4 and kinds == {"tree": 2, "furniture": 1, "wear": 1}
     assert [it[6] for it in data["items"]] == ["tree", "lamp", "quay"]
     assert data["lamp_night"] == [[1, 0, 0.0, 0.0, 0.0, 0.0]] and len(data["prov"]["items"]) == 3
     assert data["counts"]["tree"] == 1 and data["counts"]["furniture"] == 0 and data["counts"]["off_map"] == 4
+
+
+def test_shared_bikes_off_the_map_are_taken_out_too():
+    """A GBFS dock just outside the box (gbfs.MARGIN_DEG) stood its bikes on the bare plain past the twin's edge."""
+    data = {"items": [[0, 50.0, 50.0, 0.0, 0.0, 1.0, "shared"], [0, 50.0, -9.0, 0.0, 0.0, 1.0, "shared"]],
+            "meshes": [TREE], "counts": {"shared": 2}}
+    assert sf.off_map(data, _to_carla, [0.0, 0.0, 1.0, 1.0]) == [1]
+    inside = sf.box_inside(_to_carla, [0.0, 0.0, 1.0, 1.0])
+    assert inside(50.0, 50.0) and not inside(50.0, -9.0) and not inside(50.0, 0.5)
 
 
 def test_ensure_takes_items_off_the_map_out_of_an_older_file(tmp_path, monkeypatch):

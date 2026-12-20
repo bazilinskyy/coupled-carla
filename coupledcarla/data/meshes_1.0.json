@@ -14019,156 +14019,156 @@
 "cat": "furniture",
 "ext": [
 0.935,
-0.335,
+0.299,
 0.557
 ],
 "off": [
 -0.005,
-0.129,
-0.557
+-0.121,
+0.554
 ]
 },
 "/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_BikeMen_Black.SM_CC_NL_BikeMen_Black": {
 "cat": "furniture",
 "ext": [
 0.935,
-0.335,
+0.299,
 0.557
 ],
 "off": [
 -0.005,
-0.129,
-0.557
+-0.121,
+0.554
 ]
 },
 "/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Bike_Navy.SM_CC_NL_Bike_Navy": {
 "cat": "furniture",
 "ext": [
 0.935,
-0.335,
+0.299,
 0.557
 ],
 "off": [
 -0.005,
-0.129,
-0.557
+-0.121,
+0.554
 ]
 },
 "/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_BikeMen_Navy.SM_CC_NL_BikeMen_Navy": {
 "cat": "furniture",
 "ext": [
 0.935,
-0.335,
+0.299,
 0.557
 ],
 "off": [
 -0.005,
-0.129,
-0.557
+-0.121,
+0.554
 ]
 },
 "/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Bike_Grey.SM_CC_NL_Bike_Grey": {
 "cat": "furniture",
 "ext": [
 0.935,
-0.335,
+0.299,
 0.557
 ],
 "off": [
 -0.005,
-0.129,
-0.557
+-0.121,
+0.554
 ]
 },
 "/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_BikeMen_Grey.SM_CC_NL_BikeMen_Grey": {
 "cat": "furniture",
 "ext": [
 0.935,
-0.335,
+0.299,
 0.557
 ],
 "off": [
 -0.005,
-0.129,
-0.557
+-0.121,
+0.554
 ]
 },
 "/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Bike_Green.SM_CC_NL_Bike_Green": {
 "cat": "furniture",
 "ext": [
 0.935,
-0.335,
+0.299,
 0.557
 ],
 "off": [
 -0.005,
-0.129,
-0.557
+-0.121,
+0.554
 ]
 },
 "/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_BikeMen_Green.SM_CC_NL_BikeMen_Green": {
 "cat": "furniture",
 "ext": [
 0.935,
-0.335,
+0.299,
 0.557
 ],
 "off": [
 -0.005,
-0.129,
-0.557
+-0.121,
+0.554
 ]
 },
 "/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Bike_Red.SM_CC_NL_Bike_Red": {
 "cat": "furniture",
 "ext": [
 0.935,
-0.335,
+0.299,
 0.557
 ],
 "off": [
 -0.005,
-0.129,
-0.557
+-0.121,
+0.554
 ]
 },
 "/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_BikeMen_Red.SM_CC_NL_BikeMen_Red": {
 "cat": "furniture",
 "ext": [
 0.935,
-0.335,
+0.299,
 0.557
 ],
 "off": [
 -0.005,
-0.129,
-0.557
+-0.121,
+0.554
 ]
 },
 "/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Bike_Swapfiets.SM_CC_NL_Bike_Swapfiets": {
 "cat": "furniture",
 "ext": [
 0.935,
-0.335,
+0.299,
 0.557
 ],
 "off": [
 -0.005,
-0.129,
-0.557
+-0.121,
+0.554
 ]
 },
 "/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_BikeMen_Swapfiets.SM_CC_NL_BikeMen_Swapfiets": {
 "cat": "furniture",
 "ext": [
 0.935,
-0.335,
+0.299,
 0.557
 ],
 "off": [
 -0.005,
-0.129,
-0.557
+-0.121,
+0.554
 ]
 },
 "/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_Flagpole8.SM_CC_Any_Flagpole8": {
@@ -20643,6 +20643,45 @@
 0.0,
 0.0,
 0.006
+]
+},
+"/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Bike_E_Black.SM_CC_NL_Bike_E_Black": {
+"cat": "furniture",
+"ext": [
+0.935,
+0.299,
+0.557
+],
+"off": [
+-0.005,
+-0.121,
+0.554
+]
+},
+"/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Bike_E_Grey.SM_CC_NL_Bike_E_Grey": {
+"cat": "furniture",
+"ext": [
+0.935,
+0.299,
+0.557
+],
+"off": [
+-0.005,
+-0.121,
+0.554
+]
+},
+"/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Bike_E_Navy.SM_CC_NL_Bike_E_Navy": {
+"cat": "furniture",
+"ext": [
+0.935,
+0.299,
+0.557
+],
+"off": [
+-0.005,
+-0.121,
+0.554
 ]
 }
 },

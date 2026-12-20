@@ -774,6 +774,7 @@ def _disc_xz(m, mat, centre, r, seg=20):
 SURFACE_WIDTHS = (2, 3, 4, 6, 8, 12)
 BIKE_COLOURS = {"Black": "FrameBlack", "Navy": "FrameNavy", "Grey": "FrameGrey", "Green": "FrameGreen",
                 "Red": "FrameRed"}
+EBIKE_COLOURS = ("Black", "Grey", "Navy")      # city e-bikes come mostly in dark and grey frames
 
 
 def _smooth_normals(V, idx):
@@ -889,13 +890,15 @@ def sprung_saddle(m, mat, spring_mat, centre, length=0.27, width=0.21, height=0.
                                       c + (length * 0.38, s * 0.012, -0.01)], 0.004, seg=5)
 
 
-def dutch_bike(frame="FrameBlack", step_through=True, front_tyre="TyreBlack", lean_deg=7.0):
+def dutch_bike(frame="FrameBlack", step_through=True, front_tyre="TyreBlack", lean_deg=7.0, ebike=False):
     """A Dutch city bike ("omafiets" with a step-through frame, or the diamond "opafiets"): 28-inch wheels, upright
-    swept-back bars, mudguards, a rear rack, a closed chain guard, a sprung saddle, a kickstand; parked, leaning
-    lean_deg towards model -y (Unreal +y: its bounding box reaches 0.46 m that way, 0.21 m the other). 1.85 m long,
-    x forward. front_tyre "TyreBlue" is a Swapfiets. Seen up close in parked rows (2026-12-07 stills): round tyres
-    and rims (48 sides), a domed saddle on springs, a rounded chain guard and round rack tubes, not boxes; its
-    "lods" keep the full mesh to about 20 m (tools/ue_street_props.set_lods)."""
+    swept-back bars 0.60 m wide (CROW, Fietsparkeren 2010, p. 15: a touring bike's bars 50-60 cm), mudguards, a rear
+    rack, a closed chain guard on the right, a sprung saddle, a kickstand on the left; parked on that kickstand,
+    leaning lean_deg towards it, i.e. to model +y (Unreal -y, the bike's left; until 2026-12-20 it leant to the other
+    side, away from its kickstand). 1.85 m long, x forward. front_tyre "TyreBlue" is a Swapfiets; ebike adds a city
+    e-bike's battery under the rack, a front hub motor and a display on the bars. Seen up close in parked rows
+    (2026-12-07 stills): round tyres and rims (48 sides), a domed saddle on springs, a rounded chain guard and round
+    rack tubes, not boxes; its "lods" keep the full mesh to about 20 m (tools/ue_street_props.set_lods)."""
     m = Mesh()
     wf, wr, zc = np.array([0.56, 0, 0.355]), np.array([-0.57, 0, 0.355]), 0.355
     for c, tyre in ((wf, front_tyre), (wr, "TyreBlack")):
@@ -936,9 +939,9 @@ def dutch_bike(frame="FrameBlack", step_through=True, front_tyre="TyreBlack", le
     stem_top = np.array([0.30, 0, 1.06])
     tube(m, "Chrome", head_hi, stem_top, 0.012, seg=10)
     for s in (1, -1):       # upright, swept-back bars and grips
-        polyline_tube(m, "Chrome", [stem_top, stem_top + (-0.05, s * 0.18, 0.03), stem_top + (-0.20, s * 0.29, 0.0)],
+        polyline_tube(m, "Chrome", [stem_top, stem_top + (-0.05, s * 0.15, 0.03), stem_top + (-0.20, s * 0.245, 0.0)],
                       0.011, seg=8)
-        tube(m, "Saddle", stem_top + (-0.20, s * 0.27, 0.0), stem_top + (-0.23, s * 0.33, -0.005), 0.017, seg=10)
+        tube(m, "Saddle", stem_top + (-0.20, s * 0.235, 0.0), stem_top + (-0.23, s * 0.285, -0.005), 0.017, seg=10)
     tube(m, "Chrome", seat_top, seat_top + (-0.02, 0, 0.10), 0.013, seg=10)         # seat post
     sprung_saddle(m, "Saddle", "Chrome", seat_top + (-0.04, 0, 0.115))
     # rear rack over the rear wheel: round rails, cross bars and stays to the axle
@@ -955,11 +958,19 @@ def dutch_bike(frame="FrameBlack", step_through=True, front_tyre="TyreBlack", le
         a = bb + np.array([0.15 * math.cos(ph), s * 0.12, 0.15 * math.sin(ph)])
         tube(m, "Chrome", bb + (0, s * 0.11, 0), a, 0.009, seg=6)
         obox(m, "Saddle", a + (0, s * 0.05, 0), (0.1, 0.09, 0.022), np.eye(3))
-    tube(m, "Chrome", bb + (-0.10, 0.04, -0.02), np.array([-0.28, 0.12, 0.0]), 0.008, seg=6)   # kickstand
+    # kickstand on the left (model +y); its foot meets the ground once the bike leans onto it
+    foot = np.array([-0.28, 0.12, 0.12 * math.sin(math.radians(lean_deg))])
+    tube(m, "Chrome", bb + (-0.10, 0.04, -0.02), foot, 0.008, seg=6)
+    obox(m, "Chrome", foot + (0.0, 0.0, 0.004), (0.05, 0.025, 0.008), np.eye(3))
+    if ebike:       # a city e-bike: the battery in the rack, a front hub motor, a small display on the bars
+        obox(m, "Saddle", (-0.53, 0.0, 0.762), (0.40, 0.095, 0.06), np.eye(3))
+        obox(m, "Chrome", (-0.325, 0.0, 0.762), (0.012, 0.06, 0.04), np.eye(3))      # its lock
+        tube(m, "Saddle", wf + (0, -0.04, 0), wf + (0, 0.04, 0), 0.075, seg=20)
+        obox(m, "Saddle", stem_top + (-0.03, 0.06, 0.02), (0.05, 0.07, 0.02), np.eye(3))
     tube(m, "LampHousing", head_lo + (0.04, 0, 0.0), head_lo + (0.12, 0, 0.0), 0.032, 0.036, seg=14)  # front light
     obox(m, "LensRed", (-0.78, 0, 0.82), (0.02, 0.05, 0.03), np.eye(3))                    # rear light
-    if lean_deg:        # stand on the tyres' contact line, leaning to the kickstand side
-        R = rot(roll=math.radians(lean_deg))
+    if lean_deg:        # stand on the tyres' contact line, leaning to the kickstand side (model +y)
+        R = rot(roll=-math.radians(lean_deg))
         for k, (vs, ns, uvs, ids, _) in list(m.parts.items()):
             m.parts[k][0] = [v @ R.T for v in vs]
             m.parts[k][1] = [n @ R.T for n in ns]
@@ -1205,6 +1216,8 @@ def specs():
         add(f"BikeMen_{col}", "NL", "Static", "bike", lambda slot=slot: dutch_bike(slot, False))
     add("Bike_Swapfiets", "NL", "Static", "bike_swapfiets", lambda: dutch_bike("FrameBlack", True, "TyreBlue"))
     add("BikeMen_Swapfiets", "NL", "Static", "bike_swapfiets", lambda: dutch_bike("FrameBlack", False, "TyreBlue"))
+    for col in EBIKE_COLOURS:       # city e-bikes, step-through (4.2 million of the about 23 million Dutch bikes, 2024)
+        add(f"Bike_E_{col}", "NL", "Static", "bike", lambda slot=BIKE_COLOURS[col]: dutch_bike(slot, True, ebike=True))
     add("Flagpole8", "Any", "Static", "flagpole", lambda: flagpole(8.0), None, "8 m aluminium flagpole (OSM man_made=flagpole)")
     for key in "ABC":
         add(f"AdColumn_{key}", "Any", "Static", "ad_column", lambda key=key: ad_column(f"Poster_{key}"),

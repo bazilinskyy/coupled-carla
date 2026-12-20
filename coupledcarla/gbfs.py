@@ -458,8 +458,16 @@ def wanted(snap, max_per_station=10):
     return n
 
 
-def _carla_helpers(cmap, buildings=None):
-    """road_at and free for layout() from a carla.Map and building footprints (shapely polygons)."""
+def _on_ground(geo, bbox):
+    """(x, y) -> on the map's ground (inside its box, sceneryfeatures.ON_MAP_MARGIN in): docks and vehicles up to
+    MARGIN_DEG outside the box count for the cyclists, but none is parked on the bare plain past a twin's edge."""
+    from .sceneryfeatures import box_inside
+    return box_inside(geo.to_carla, bbox) if bbox and geo is not None else None
+
+
+def _carla_helpers(cmap, buildings=None, inside=None):
+    """road_at and free for layout() from a carla.Map, building footprints (shapely polygons) and inside(x, y) (the
+    map's ground: sceneryfeatures.box_inside)."""
     import carla
     lt = carla.LaneType
     blocking = lt.Driving | lt.Parking | lt.Biking | lt.Bidirectional     # pavements are where bikes are parked
@@ -476,6 +484,8 @@ def _carla_helpers(cmap, buildings=None):
         return wp.transform.rotation.yaw, (loc.x, loc.y)
 
     def free(x, y):
+        if inside is not None and not inside(x, y):
+            return False
         if cmap.get_waypoint(carla.Location(x=x, y=y), project_to_road=False, lane_type=blocking) is not None:
             return False
         if tree is not None:
@@ -511,7 +521,7 @@ def add_to_scenery(pl, cfg, mdir, geo, cmap, log=log):
     if not snap or not snap.get("systems"):
         return 0
     ensure_meshes(pl.cat)
-    road_at, free = _carla_helpers(cmap, _footprints(mdir))
+    road_at, free = _carla_helpers(cmap, _footprints(mdir), _on_ground(geo, cfg["map"]["bbox"]))
     items = layout(snap, pl.cat, geo.to_carla, road_at, free, int(sc.get("shared_per_station", 10)))
     kinds = {}
     for ff, mesh, x, y, yaw, scale in items:
@@ -547,7 +557,7 @@ def refresh_scenery(scenery, cfg, mdir, geo, cmap, log=log):
         elev = meta.get("elevation")
         dem = realworld.Dem.load(Path(mdir) / "real" / "dem.npz") if elev else None
         base = elev["base_m"] if elev else 0.0
-        road_at, free = _carla_helpers(cmap, _footprints(mdir))
+        road_at, free = _carla_helpers(cmap, _footprints(mdir), _on_ground(geo, bbox))
         items = layout(snap, cat, geo.to_carla, road_at, free, int(sc.get("shared_per_station", 10)))
         for key in list(scenery.cells):
             scenery.cells[key] = [it for it in scenery.cells[key] if it[6] != "shared"]
