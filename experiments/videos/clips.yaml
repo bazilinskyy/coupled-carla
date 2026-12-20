@@ -661,6 +661,8 @@ clips:
     # last 200 m and the junction in front of the station (50-70 s), the last stretch 32 m up. The crowd's max_count
     # lets the calibrated density (CROWD x the place type, 36.6 walkers per kerb-km) cover the kerbs the flight
     # films by the trial's end.
+    # Round 4: take-off 105 s later (window 155-175 s), when the timetable's first southbound buses have come down
+    # the Vestdijk to the junction (round 3's window at 50-70 s had none within 185 m).
     set:
       birds: {radius_m: 150, density: 6.0, view_flocks: 2}
       traffic: {walkers: {max_count: 300}}
@@ -678,9 +680,9 @@ clips:
             path: [[51.43898, 5.47870, 35], [51.43960, 5.48095, 38], [51.44025, 5.48040, 38], [51.44060, 5.47974, 32],
                    [51.44100, 5.47885, 32], [51.44130, 5.47600, 35], [51.43990, 5.47720, 35], [51.43898, 5.47870, 3]]
             speed: 7
-            start_s: 4
+            start_s: 109     # take-off 105 s into the trial: the southbound buses reach the junction at 155-180 s
             land: true
-    start_s: 50
+    start_s: 155
     duration_s: 20
     camera:
       kind: drone
