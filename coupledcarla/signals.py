@@ -470,13 +470,16 @@ def lane_chain(lane, off):
 
 
 def plan_mounts(cmap, net, offset, plan, kind, masts, stop_offsets=None, lefthand=False, on_cycle=None,
-                hang=(0.0, 0.0, 0.0)):
+                hang=(0.0, 0.0, 0.0), why=None):
     """Far-side heads (signalmount): Japan's overhanging arms (kind "arm") and the US's mast arms ("mast") on a pole at
     the far-side kerb of each approach, a head over each signal group's lanes (Japan) or over each lane (the US).
     plan: plan_heads' result; masts: [(arm length, mesh path, arm height)] sorted; hang: a hung head's hanger top from
-    its origin (the US head's). Returns {"masts": [(mesh path, (x, y, z) of the pole's foot, the arm's yaw)],
+    its origin (the US head's). Returns {"masts": [(mesh path, (x, y, z) of the pole's foot, the arm's yaw,
+    [head indices on it])],
     "heads": {head index: [(x, y, z) of each head's origin]}} (CARLA coordinates); a head missing from "heads" stays
-    at its kerb (no free far-side spot, no arm reaches its lanes)."""
+    at its kerb (no free far-side spot, a far side further than signalmount.MAX_FAR_M, no arm reaches its lanes;
+    why: {reason: [head indices]} when given). A US approach wider than the longest arm gets a second pole on its
+    other side where that is off the carriageway (a one-way street's left kerb, a median)."""
     from . import signalmount as SM
     stop_offsets = dict(stop_offsets or {})
     off_lane = carriageway_types()
@@ -502,68 +505,99 @@ def plan_mounts(cmap, net, offset, plan, kind, masts, stop_offsets=None, lefthan
         except KeyError:
             continue
         by_edge.setdefault(lane.getEdge().getID(), []).append(h)
+    note = why.setdefault if why is not None else (lambda k, v: v)
     for edge_id, hs in by_edge.items():
         edge = net.getEdge(edge_id)
-        lanes = sorted(edge.getLanes(), key=lambda ln: ln.getIndex())
-        kerb = lanes[0]
+        lane_of = {i: net.getLane(i) for h in hs for i in plan["head_lanes"][h]}
+        used = sorted({ln.getIndex() for ln in lane_of.values()})
+        # from the kerbmost signalled lane (an OpenDRIVE net's lane 0 may be a footway or a parking lane)
+        lanes = sorted((ln for ln in edge.getLanes() if used[0] <= ln.getIndex() <= used[-1]),
+                       key=lambda ln: ln.getIndex())
+        kerb, inner = lanes[0], lanes[-1]
         off = stop_offsets.get(kerb.getID(), 0.0)
         chain, total = lane_chain(kerb, off)
         x1, y1, ux, uy = stoplines.point_back(chain, off)
         sign = -1.0 if lefthand else 1.0
         ksx, ksy = uy * sign, -ux * sign             # unit vector to the kerb side
-        w0 = kerb.getWidth()
-        lat = {}                                     # lane index -> its centre's distance from the kerb lane's
-        acc = w0 / 2
+        lat, acc = {kerb.getIndex(): 0.0}, kerb.getWidth() / 2   # lane index -> centre's offset towards the kerb
         for ln in lanes[1:]:
             lat[ln.getIndex()] = -(acc + ln.getWidth() / 2)
             acc += ln.getWidth()
-        lat[kerb.getIndex()] = 0.0
-        kx, ky = x1 + ksx * w0 / 2, y1 + ksy * w0 / 2
         try:
             shape = edge.getToNode().getShape()
         except AttributeError:
             shape = []
-        across = SM.ray_exit(kx, ky, ux, uy, shape) if len(shape) >= 3 else None
-        if across is None or across < 3.0:
-            across = SM.DEFAULT_ACROSS_M
-        pole = SM.far_pole(kx, ky, ux, uy, ksx, ksy, across, free)
-        if pole is None:
-            continue
-        px, py, _along, o = pole
-        s_pole = w0 / 2 + o
-        ax, ay = -ksx, -ksy                         # the arm: from the pole over the lanes
-        arm_yaw = math.degrees(math.atan2(-ay, ax))
-        loc = carla.Location(x=px - offset[0], y=-(py - offset[1]))
-        wp = cmap.get_waypoint(loc, project_to_road=True, lane_type=carla.LaneType.Any)
-        gz = wp.transform.location.z if wp is not None else 0.0
 
-        def lane_d(lane_id):
-            return s_pole - lat.get(net.getLane(lane_id).getIndex(), 0.0)
+        def side_mast(side, want):
+            """A pole at the far side of the kerb side (side 1) or the other (-1: a one-way street's left, a
+            median) with the arm over the lanes `want` ({lane id: offset}): (pole x, y, ground z, arm entry,
+            {lane id: distance along the arm}) or a reason string."""
+            edge_off = kerb.getWidth() / 2 if side > 0 else lat[inner.getIndex()] - inner.getWidth() / 2
+            ex, ey = ksx * side, ksy * side
+            lx, ly = x1 + ksx * edge_off, y1 + ksy * edge_off
+            across = SM.ray_exit(lx, ly, ux, uy, shape) if len(shape) >= 3 else None
+            if across is None or across < 3.0:
+                across = SM.DEFAULT_ACROSS_M
+            if across > SM.MAX_FAR_M:   # merged junctions, a plaza: the far side is not this approach's junction
+                return "too_far"
+            pole = SM.far_pole(lx, ly, ux, uy, ex, ey, across, free)
+            if pole is None:
+                return "no_free_spot"
+            px, py, _along, o = pole
+            s_pole = edge_off + o * side
+            dist = {i: abs(s_pole - v) for i, v in want.items()}
+            loc = carla.Location(x=px - offset[0], y=-(py - offset[1]))
+            wp = cmap.get_waypoint(loc, project_to_road=True, lane_type=carla.LaneType.Any)
+            return px, py, (wp.transform.location.z if wp is not None else 0.0), (-ex, -ey), dist
+
+        want = {i: lat[ln.getIndex()] for i, ln in lane_of.items()}
+        m = side_mast(1, want)
+        if isinstance(m, str):
+            note(m, []).extend(hs)
+            continue
         if kind == "arm":
-            dists = [sum(lane_d(i) for i in plan["head_lanes"][h]) / len(plan["head_lanes"][h]) for h in hs]
+            px, py, gz, (ax, ay), dist = m
+            dists = [sum(dist[i] for i in plan["head_lanes"][h]) / len(plan["head_lanes"][h]) for h in hs]
             arm = SM.pick_arm(max(dists) + SM.JP_HEAD_W / 2 + SM.END_KEEP_M, masts)
-            spots = SM.jp_heads(dists, arm[0])
-            for h, (d, row) in zip(hs, spots):
+            for h, (d, row) in zip(hs, SM.jp_heads(dists, arm[0])):
                 out["heads"][h] = [to_carla(px + ax * d, py + ay * d, gz + arm[2] - row * SM.JP_ROW_DZ)]
-        else:
-            lane_ids = sorted({i for h in hs for i in plan["head_lanes"][h]}, key=lane_d)
-            arm = SM.pick_arm(max(lane_d(i) for i in lane_ids) + 0.21 + SM.END_KEEP_M, masts)
-            reach = dict((lane_ids[k], d) for k, d in SM.us_heads([lane_d(i) for i in lane_ids], arm[0]))
-            hx, hy, hz = hang
+            out["masts"].append((arm[1], to_carla(px, py, gz), math.degrees(math.atan2(-ay, ax)), list(hs)))
+            continue
+        # the US: a head over each lane the arm reaches; a one-way street's other lanes from a pole on its left
+        hx, hy, hz = hang
+        placed = {}                     # lane id -> head origin
+        for k, mast in enumerate((m, None)):
+            todo = {i: v for i, v in want.items() if i not in placed}
+            if not todo:
+                break
+            if mast is None:
+                mast = side_mast(-1, todo)
+                if isinstance(mast, str):
+                    break
+            px, py, gz, (ax, ay), dist = mast
+            far = max(dist[i] for i in todo)
+            arm = SM.pick_arm(far + 0.21 + SM.END_KEEP_M, masts)
+            ids = sorted(todo, key=lambda i: dist[i])
+            reach = {ids[j]: d for j, d in SM.us_heads([dist[i] for i in ids], arm[0])}
+            if not reach:
+                continue
+            hs_here = []
             for h in hs:
                 yaw = math.radians((plan["heads"][h][3] + 90.0) % 360.0)
                 c, sn = math.cos(yaw), math.sin(yaw)
-                spots = []
                 for i in plan["head_lanes"][h]:
-                    if i not in reach:
-                        continue
-                    d = reach[i]
-                    tx, ty, tz = to_carla(px + ax * d, py + ay * d, gz + arm[2] - 0.06)
-                    spots.append((tx - (hx * c - hy * sn), ty - (hx * sn + hy * c), tz - hz))
-                if spots:
-                    out["heads"][h] = spots
-        if any(h in out["heads"] for h in hs):
-            out["masts"].append((arm[1], to_carla(px, py, gz), arm_yaw, [h for h in hs if h in out["heads"]]))
+                    if i in reach:
+                        tx, ty, tz = to_carla(px + ax * reach[i], py + ay * reach[i], gz + arm[2] - 0.06)
+                        placed[i] = (tx - (hx * c - hy * sn), ty - (hx * sn + hy * c), tz - hz)
+                        hs_here.append(h)
+            out["masts"].append((arm[1], to_carla(px, py, gz), math.degrees(math.atan2(-ay, ax)),
+                                 sorted(set(hs_here))))
+        for h in hs:
+            spots = [placed[i] for i in plan["head_lanes"][h] if i in placed]
+            if spots:
+                out["heads"][h] = spots
+            else:
+                note("out_of_reach", []).append(h)
     return out
 
 
@@ -696,6 +730,9 @@ class Signals:
         self._have, self._missing = set(), set()       # head meshes this server has spawned / lacks
         regional = self.region is not None
         self._masts_up, self._mast_missing = set(), False
+        if not hasattr(self, "mounts"):         # (a Signals made without __init__: tests)
+            self.mounts, self._mast_of = {"masts": [], "heads": {}}, {}
+        self.origins = [None] * len(self.heads)
         for h, (tls, idxs, loc, yaw) in enumerate(self.heads):
             st = regional_style(self.region, self.head_modes[h]) if regional else None
             if st is not None:

@@ -22,7 +22,9 @@ FAR_STEPS = (0.0, 1.0, 2.0, 3.0, 4.0, 6.0)   # ... and further on until it stand
 OUT_STEPS = (0.0, 0.5, 1.0, 1.5, 2.0, 3.0)   # ... or further out from the kerb line
 KERB_OUT_M = 0.6        # the pole's axis this far past the kerb line (as signals.HEAD_BEYOND_KERB_M)
 DEFAULT_ACROSS_M = 14.0  # the junction's depth along the approach where its shape says nothing
-MAX_ACROSS_M = 60.0     # a far side further than this is not this junction's (MUTCD: 180 ft = 55 m)
+MAX_ACROSS_M = 80.0     # the junction's far edge is looked for this far along the approach
+MAX_FAR_M = 55.0        # a far edge further than this (merged junctions, a plaza): the kerb head stays (MUTCD's
+                        # 180 ft = 55 m limit from the stop line, less the far-side steps)
 JP_HEAD_W = 0.99        # a Japanese 250 mm horizontal head's width (street_props SM_CC_JP_SignalCar250)
 JP_GAP_M = 0.12         # between two heads side by side on one arm
 JP_ROW_DZ = 0.45        # a head that does not fit beside the others hangs this far under the one before

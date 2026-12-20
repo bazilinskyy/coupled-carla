@@ -85,4 +85,4 @@ def test_head_candidates_go_out_then_back():
     assert c[0] == (0.0, 0.0) and c[1] == (0.0, 0.5) and (5.0, 2.0) in c
     assert [b for b, _ in c] == sorted(b for b, _ in c)                 # nearer the stop line first
     assert signals.head_candidates(False) == [(b, 0.0) for b in (0.0, 1.0, 2.0, 3.5, 5.0)]
-    assert signals.head_candidates(True, 1.5)[-1] == (1.0, 2.0)          # a short lane: not further back than it
+    assert signals.head_candidates(True, 1.5)[-1] == (1.0, 4.0)          # a short lane: not further back than it
