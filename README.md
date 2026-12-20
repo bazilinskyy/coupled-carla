@@ -4701,8 +4701,8 @@ in a world built from OpenDRIVE: they have no OpenDRIVE id, so they cannot be li
     Traficom show; pedestrian heads region-free.
   A far-side head stays at its kerb where the far side has no free ground (off every carriageway lane and cycle
   path) or lies more than 55 m past the stop line (merged junctions, a plaza): `python tools/signal_mount_check.py
-  maps/<map> --region JP|US` counts them offline (2026-12-20: shibuya_twin 122 of 145 heads on far-side arms;
-  nyc_twin 489 of 563 on mast arms). Servers whose content predates a head spawn the one it replaces (Japan's older
+  maps/<map> --region JP|US` counts them offline (2026-12-20: shibuya_twin 119 of 145 heads on far-side arms;
+  nyc_twin 600 of 700 on mast arms). Servers whose content predates a head spawn the one it replaces (Japan's older
   300 mm horizontal head, drawn with its lit lenses mirrored into the Japanese order; the Dutch heads with yellow
   plates; the kerb pole where a mast is missing). The lit aspect is drawn on the mesh's own lens: a **round** lens (nine thin
   horizontal debug lines whose ends lie on its circle; until 2026-11-28 one square line, which showed as a flat

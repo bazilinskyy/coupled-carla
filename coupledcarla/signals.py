@@ -555,6 +555,21 @@ def plan_mounts(cmap, net, offset, plan, kind, masts, stop_offsets=None, lefthan
         if isinstance(m, str):
             note(m, []).extend(hs)
             continue
+        # a head whose own stop line lies far back (before a crosswalk well ahead of the junction): its far side is
+        # not this pole (MUTCD: at most 180 ft past the stop line); it stays at its kerb
+        cx, cy, _ = to_carla(m[0], m[1], 0.0)
+        far = SM.MAX_FAR_M + SM.FAR_PAST_M + SM.FAR_STEPS[-1]
+        keep = []
+        for h in hs:
+            loc, yaw = plan["heads"][h][2], math.radians(plan["heads"][h][3])
+            if (cx - loc.x) * math.cos(yaw) + (cy - loc.y) * math.sin(yaw) > far:
+                note("too_far", []).append(h)
+            else:
+                keep.append(h)
+        if not keep:
+            continue
+        hs = keep
+        want = {i: v for i, v in want.items() if any(i in plan["head_lanes"][h] for h in hs)}
         if kind == "arm":
             px, py, gz, (ax, ay), dist = m
             dists = [sum(dist[i] for i in plan["head_lanes"][h]) / len(plan["head_lanes"][h]) for h in hs]
