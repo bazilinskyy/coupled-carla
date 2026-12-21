@@ -815,8 +815,8 @@ def scenery_props(mdir):
                     kind, x, y, yaw, sc_ = o[-1], float(o[1]), float(o[2]), float(o[4]), float(o[5] or 1.0)
                 except (IndexError, TypeError, ValueError):
                     continue
-                if kind in POLE_KINDS:
-                    out.append((x, y, POLE_KINDS[kind]))
+                if kind in POLE_KINDS:      # at the item's scale (twin_drones 2026-12-20: a walker stood 0.65 m from
+                    out.append((x, y, POLE_KINDS[kind] * max(sc_, 0.5)))    # a 1.26x tree, 0.25 m read as its trunk)
                     continue
                 if kind not in BOX_KINDS:
                     continue
