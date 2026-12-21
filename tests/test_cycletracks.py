@@ -131,3 +131,21 @@ def test_twin_footprints_in_the_nets_coordinates(tmp_path):
     (fp,) = C.twin_footprints(tmp_path, tmp_path / "map.net.xml")
     assert fp.bounds == pytest.approx((100.0, 190.0, 110.0, 200.0))      # CARLA (x, y) -> net (x + ox, oy - y)
     assert C.twin_footprints(tmp_path / "none", tmp_path / "map.net.xml") == []
+
+
+def test_no_track_on_top_of_a_lane_of_the_net_but_crossings_stay():
+    # walls79 2026-12-21, EhvCentre: OSM cycleways lying on the OpenDRIVE's car or bike lanes (-cyc_6 55 m on car
+    # lane -408_1, -cyc_221 77 m against bike lane 469_1): SUMO's bikes rode through that lane's traffic unseen
+    pytest.importorskip("shapely")
+    from shapely.geometry import LineString
+    road = [(LineString([(40.0, 0.5), (80.0, 0.5)]), 3.5)]                  # a car lane along the track's middle
+    track = [([(0.0, 0.0), (120.0, 0.0)], False)]
+    got, removed = C.lane_cut(track, road)
+    assert len(got) == 2 and 38.0 < removed < 42.0
+    assert got[0][0][0] == (0.0, 0.0) and got[1][0][-1] == (120.0, 0.0)     # the way the track runs
+    beside = [([(0.0, 3.2), (120.0, 3.2)], False)]                           # beside the lane, clear of it
+    assert C.lane_cut(beside, road) == (beside, 0.0)
+    cross = [([(60.0, -30.0), (60.0, 30.0)], True)]                         # across it: a crossing stays
+    assert C.lane_cut(cross, road) == (cross, 0.0)
+    short = [(LineString([(40.0, 0.0), (44.0, 0.0)]), 3.5)]                 # on a lane for less than LANE_RUN_M
+    assert C.lane_cut(track, short) == (track, 0.0)
