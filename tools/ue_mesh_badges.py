@@ -52,6 +52,10 @@ def triangles(dm):
                "convert_triangle_list_to_array")
 
 
+def index_ids(ret):
+    return arr(first(ret, unreal.GeometryScriptIndexList), "convert_index_list_to_array")
+
+
 def tv(t):
     return (t.x, t.y, t.z) if hasattr(t, "x") else (t.a, t.b, t.c)
 
@@ -111,7 +115,7 @@ def edit(dm, e, tag, skinned, write):
     il = first(GL.convert_array_to_index_list(e["delete"]), unreal.GeometryScriptIndexList)
     r = unreal.GeometryScript_MeshEdits.delete_triangles_from_mesh(dm, il)
     log(f"{tag}: deleted {r[-1] if isinstance(r, tuple) else r}")
-    nv0, nt0 = len(positions(dm)), len(triangles(dm))
+    ids_t0, ids_v0 = set(index_ids(Q.get_all_triangle_i_ds(dm))), set(index_ids(Q.get_all_vertex_i_ds(dm)))
     disc = unreal.DynamicMesh()
     c, nrm = unreal.Vector(*e["disc_centre"]), unreal.Vector(*e["normal"])
     rot = unreal.MathLibrary.make_rot_from_z(nrm)
@@ -122,17 +126,26 @@ def edit(dm, e, tag, skinned, write):
         unreal.GeometryScript_Primitives.append_disc(disc, po, xf, radius=e["disc_radius"], angle_steps=48,
                                                      spoke_steps=2)
     unreal.GeometryScript_MeshEdits.append_mesh(dm, disc, unreal.Transform())
-    P2, T2 = positions(dm), triangles(dm)
+    # the mesh hands out the deleted triangles' and vertices' ids again: the new ones are the ids not there before
+    newt = sorted(set(index_ids(Q.get_all_triangle_i_ds(dm))) - ids_t0)
+    newv = sorted(set(index_ids(Q.get_all_vertex_i_ds(dm))) - ids_v0)
     g = unreal.Vector2D(*e["grille_uv"])
-    for t in range(nt0, len(T2)):
+    for t in newt:
         u = unreal.GeometryScriptUVTriangle()
         u.uv0 = u.uv1 = u.uv2 = g
         unreal.GeometryScript_UVs.set_mesh_triangle_u_vs(dm, 0, t, u)
         unreal.GeometryScript_Materials.set_triangle_material_id(dm, t, e["mat"])
     if skinned:
-        for v in range(nv0, len(P2)):
+        for v in newv:
             BW.set_vertex_bone_weights(dm, v, bw)
-    log(f"{tag}: disc r={e['disc_radius']} added ({len(T2) - nt0} tris); now {len(P2)} verts {len(T2)} tris")
+    if not newt or not newv:
+        raise RuntimeError(f"{tag}: the disc did not arrive ({len(newt)} tris {len(newv)} verts)")
+    P2 = positions(dm)
+    far = max(abs(P2[v].x - c.x) + abs(P2[v].y - c.y) + abs(P2[v].z - c.z) for v in newv)
+    if far > 3 * e["disc_radius"]:
+        raise RuntimeError(f"{tag}: a new vertex lies {far:.1f} from the disc centre")
+    log(f"{tag}: disc r={e['disc_radius']} added: {len(newt)} tris {len(newv)} verts (UV {e['grille_uv']}, "
+        f"section {e['mat']})")
     return True
 
 
