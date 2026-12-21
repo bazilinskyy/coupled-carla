@@ -212,6 +212,10 @@ layer it joins a ship's track pieces across feed gaps where the chord stays on n
 which doubled the count: the first 38 hours (to 4 December 05:00 UTC) give 140 in and 143 out by 201 ships, about
 3.7 an hour each way, outbound in the north half and inbound in the south half (keep right), feeders 8.5 kn in and
 10 kn out (median). The replay clip was rendered on win5090 on 3 December (main 3deba58).
+On the whole week (2 December 15:00 to 9 December 14:41 UTC, 167.7 h; run 21 December): 568 in and 545 out by 606
+ships, 3.4 and 3.3 an hour, median 11.3 and 11.6 minutes between ships; outbound across 355-514 m from the north
+bank (quartiles), inbound 499-607 m; feeders 8.8 kn in and 10.6 kn out (median). Output `ais/stats_nieuwe_waterweg.json`
+(out of git) and `docs/img/ais_stats.*`; the command is in the README.
 
 ## Ships: generated traffic (2026-12-04)
 

@@ -3781,12 +3781,14 @@ python tools/ais_tracks.py ais/hoek_van_holland --start 2026-12-03T08:00:00Z --m
 channel and gives, per direction, crossings per hour of day, the looks and lengths, speeds, where in the channel they
 cross and the time between ships: the input for generated traffic. With the water layer, a ship's track pieces are
 joined again across a feed gap where the straight line between them stays on navigable water, so a ship that passes
-the gate inside a gap is counted too (without it, the first day's count was half as high). From the first 38 hours
-(2 December 15:00 to 4 December 05:00 UTC) at Hoek van Holland: 140 crossings in and 143 out by 201 ships, about
-3.7 an hour each way; outbound ships keep to the north half of the channel (345-500 m from the north bank),
-inbound ones to the south half (500-610 m), the boatmen's launches along the north bank; feeders at a median
-8.5 kn in and 10 kn out with the ebb. The thinned feed can still miss a ship, so counts are a lower bound. The
-week's statistics follow after 9 December.
+the gate inside a gap is counted too (without it, the first day's count was half as high). Over the recorded week
+at Hoek van Holland (2 December 15:00 to 9 December 14:41 UTC, 167.7 hours): 568 crossings in and 545 out by 606
+ships, 3.4 and 3.3 an hour, a median 11 to 12 minutes between ships in each direction. Ships keep right: outbound
+ones mostly cross 355-515 m from the north bank (middle half; median 413 m), inbound ones 500-605 m (median 554 m),
+and the boatmen's launches run along the north bank. Feeders, the most common look (222 in, 215 out), sail at a
+median 8.8 kn in and 10.6 kn out; tugs and barges are slowest (6.5-8.2 kn). The thinned feed can still miss a ship,
+so counts are a lower bound. The first 38 hours (to 4 December 05:00 UTC), a Wednesday afternoon to a Friday
+morning, were busier: 140 in and 143 out, about 3.7 an hour each way.
 
 [![Ships crossing the Nieuwe Waterweg at Hoek van Holland: crossings by hour, where in the channel they cross, and speeds by look](docs/img/ais_stats.png)](https://htmlpreview.github.io/?https://github.com/bazilinskyy/coupled-carla/blob/main/docs/img/ais_stats.html)
 
