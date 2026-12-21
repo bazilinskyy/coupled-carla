@@ -202,6 +202,31 @@ def test_a_blocked_walker_feels_its_way_round(monkeypatch):
         assert feel(st2, 0.1 * k) == (1.0, 0.0)
 
 
+def test_a_walker_sliding_along_a_wall_or_told_to_walk_slowly_is_blocked():
+    # walls79 2026-12-21, twin_drones: a walker told to walk at 0.12-0.45 m/s pushed 25 s into a gap between two tree
+    # trunks (slow commands were never checked), others slid along facades they pressed into (they moved, so they
+    # never felt blocked): blocked is also too little of the commanded way (walkerspace.PRESS_SHARE, as the clip QA)
+    st = {"cmd": 1.3, "feel_exp": (1.3, 0.0)}                     # told east at 1.3 m/s for 1 s
+    ref = (0.0, 0.0, 0.0)
+    assert cp.got_on(st, 1.2, 0.1, ref, 0.3, 1.0)                 # walking on
+    assert not cp.got_on(st, 0.1, 0.6, ref, 0.3, 1.0)             # slid 0.6 m north along a wall: blocked
+    assert not cp.got_on(st, 0.02, 0.01, ref, 0.3, 1.0)           # held on the spot
+    slow = {"cmd": 0.35, "feel_exp": (0.35, 0.0)}
+    assert not cp.got_on(slow, 0.05, 0.0, ref, 0.3, 1.0)          # slow and held: blocked
+    assert cp.got_on(slow, 0.28, 0.0, ref, 0.3, 1.0)              # slow in a squeeze but getting on
+    import types
+    sim = types.SimpleNamespace(BLOCKED_S=cp.CrowdSim.BLOCKED_S, DETOUR_S=cp.CrowdSim.DETOUR_S,
+                                DETOUR_DEG=cp.CrowdSim.DETOUR_DEG, keep_left=False, detours=0,
+                                DETOUR_TRIES=cp.CrowdSim.DETOUR_TRIES, MOVED_M=cp.CrowdSim.MOVED_M,
+                                _held_spot=lambda st, ex, ey: None)
+    st = {"pos": (0.0, 0.0), "cmd": 0.35, "dir": (1.0, 0.0)}
+    t = 0.0
+    while t < 1.5 and not sim.detours:
+        cp.CrowdSim._feel(sim, st, 1.0, 0.0, 1.3, t)
+        t += 0.08
+    assert sim.detours == 1 and t < 1.3                           # it tries another way after about a second
+
+
 def test_a_walker_with_no_way_on_stands_instead_of_pushing():
     import types
     sim = types.SimpleNamespace(BLOCKED_S=cp.CrowdSim.BLOCKED_S, DETOUR_S=cp.CrowdSim.DETOUR_S,

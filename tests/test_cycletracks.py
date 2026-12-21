@@ -84,3 +84,50 @@ def test_a_two_way_track_has_each_direction_on_its_own_side():
     assert ys(edg1, "cyc_0") == {0.0}                        # one-way: on the line
     _, edgl, _ = C.plain(nodes, two, {}, [], lefthand=True)
     assert ys(edgl, "cyc_0") == {C.TWO_WAY_SIDE_M}           # left-hand traffic: keep left
+
+
+def test_tunnels_are_left_out_but_building_passages_stay():
+    # walls79 2026-12-21: a track's bikes ride at the height of the road beside it, so a cycle tunnel came up on the
+    # surface (Eindhoven's Vestdijktunnel under the station)
+    ways = [{"id": 1, "tags": {"highway": "cycleway", "tunnel": "yes", "layer": "-1"}, "geom": [[0, 0], [0, 100]]},
+            {"id": 2, "tags": {"highway": "cycleway", "tunnel": "building_passage"}, "geom": [[10, 0], [10, 100]]},
+            {"id": 3, "tags": {"highway": "cycleway", "covered": "yes"}, "geom": [[20, 0], [20, 100]]},
+            {"id": 4, "tags": {"highway": "cycleway", "tunnel": "culvert"}, "geom": [[30, 0], [30, 100]]}]
+    assert [C.underground(w["tags"]) for w in ways] == [True, False, False, True]
+    assert [round(p[0][1]) for p, _ in C.lines_of(ways, xy)] == [10, 20]      # xy: (lon, lat)
+
+
+def test_no_track_inside_a_twins_building():
+    # walls79 2026-12-21, twin_drones: three bikes 2-4 s inside Eindhoven station's front (OSM's Stationsplein
+    # cycleway 1.7-3.3 m inside the twin's footprint, which the twin builds down to the ground)
+    pytest.importorskip("shapely")
+    from shapely.geometry import box
+    house = [box(40.0, -5.0, 60.0, 5.0)]
+    one = [([(0.0, 0.0), (100.0, 0.0)], False)]                      # one-way, straight through the house
+    got, removed = C.building_cut(one, house)
+    assert [(round(p[0][0], 1), round(p[-1][0], 1)) for p, _ in got] == [(0.0, 39.6), (60.4, 100.0)]
+    assert removed == pytest.approx(20.8, abs=0.1) and all(not two for _, two in got)
+    back = [([(100.0, 0.0), (0.0, 0.0)], False)]                     # pieces keep the way the track runs
+    got, _ = C.building_cut(back, house)
+    assert [(round(p[0][0], 1), round(p[-1][0], 1)) for p, _ in got] == [(100.0, 60.4), (39.6, 0.0)]
+    # along the facade: a two-way track rides TWO_WAY_SIDE_M either side, so it keeps clear by that much more
+    graze = [([(0.0, 5.7), (100.0, 5.7)], True)]
+    got, removed = C.building_cut(graze, house)
+    assert len(got) == 2 and removed > 19.0
+    clear = [([(0.0, 6.2), (100.0, 6.2)], True)]
+    assert C.building_cut(clear, house) == (clear, 0.0)
+    assert C.building_cut(one, []) == (one, 0.0)                    # no twin footprints: as they were
+    tiny = [([(0.0, 0.0), (42.0, 0.0)], False)]                      # what is left shorter than MIN_EDGE_M goes
+    got, _ = C.building_cut([([(38.0, 0.0), (61.0, 0.0)], False)], house)
+    assert got == []
+    assert C.building_cut(tiny, house)[0][0][0][-1][0] == pytest.approx(39.6, abs=0.05)
+
+
+def test_twin_footprints_in_the_nets_coordinates(tmp_path):
+    pytest.importorskip("shapely")
+    import json
+    (tmp_path / "map.net.xml").write_text('<net><location netOffset="100.00,200.00"/></net>')
+    (tmp_path / "twin_buildings.json").write_text(json.dumps([{"id": "a", "p": [[0, 0], [10, 0], [10, 10], [0, 10]]}]))
+    (fp,) = C.twin_footprints(tmp_path, tmp_path / "map.net.xml")
+    assert fp.bounds == pytest.approx((100.0, 190.0, 110.0, 200.0))      # CARLA (x, y) -> net (x + ox, oy - y)
+    assert C.twin_footprints(tmp_path / "none", tmp_path / "map.net.xml") == []

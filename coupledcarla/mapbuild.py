@@ -728,6 +728,13 @@ def build_from_opendrive(cfg, out):
     xsig = levelxodr.store_signature(out)
     netconvert("--opendrive-files", str(xodr), "--offset.disable-normalization", "--no-internal-links",
                "-o", str(out / "geo.net.xml"))
+    # a carla-digitaltwins twin's solid building footprints after its road clearance cut (<Name>.buildings.json next
+    # to its OpenDRIVE): what tools/trial_buildings.py and the clip checks test actors against, and what SUMO's
+    # cycle tracks keep out of (cycletracks.building_cut), so copied before the net is built
+    twin_fp = src.with_suffix(".buildings.json")
+    if twin_fp.exists():
+        import shutil
+        shutil.copyfile(twin_fp, out / "twin_buildings.json")
     sumo_net(out, guess_tls=not mc.get("carla_town"),   # a CARLA town's lights are its own signals: none guessed
              internal_junctions=mc.get("internal_junctions", False), smooth=mc.get("smooth_net", True),
              drop_uturns=mc.get("drop_uturns", False))
@@ -752,12 +759,7 @@ def build_from_opendrive(cfg, out):
             log(f"scenery failed ({err}); the level has its own scenery only (redo with --scenery)")
     if mc.get("transit", True):
         build_transit(dict(cfg, map=dict(mc, bbox=bbox)), out, meta)
-    # a carla-digitaltwins twin's solid building footprints after its road clearance cut (<Name>.buildings.json next
-    # to its OpenDRIVE): what tools/trial_buildings.py and the clip checks test actors against
-    twin_fp = src.with_suffix(".buildings.json")
     if twin_fp.exists():
-        import shutil
-        shutil.copyfile(twin_fp, out / "twin_buildings.json")
         meta["twin_buildings"] = len(json.loads(twin_fp.read_text()))
     (out / "meta.json").write_text(json.dumps(meta, indent=2))
     log(f"done (from {src.name}): {out}")
