@@ -1,10 +1,12 @@
-"""Overlapping opposite stub roads in SUMO's net: the two junctions they link become one (junc79, 2026-12-21).
+"""Split-street stub roads in SUMO's net: the two junctions they link become one (junc79, 2026-12-21).
 
 carla-digitaltwins' lane graph cut a street that is split around an island for one block (two one-way OSM ways between
 the same two junctions, meeting at one node) down to two 1 m roads lying on top of each other in opposite directions:
 each carriageway had sidewalks on both sides, each band covered the other road's lanes, and the band-overlap cut read
-that overlap at the far junction as one at the near junction. Every twin has such pairs (EhvCentre 4: Pastoor
-Petersstraat at Vestdijk, Fuutlaan, Kanaaldijk-Zuid, Stationsweg; TUeCampus 2; DelftCentre 1; SalamancaPlaza 1). In SUMO
+that overlap at the far junction as one at the near junction (EhvCentre 3 such pairs, among them Pastoor Petersstraat
+at Vestdijk; DelftCentre 1; SalamancaPlaza 1; more split-street roads ended under 5 m). Here such a pair is two
+different OpenDRIVE roads linking the same two junctions in opposite directions, both under STUB_M (find_pairs:
+EhvCentre 6 junction pairs, TUeCampus 2, Shibuya 2, SalamancaPlaza 2, DelftCentre 2). In SUMO
 the two 1 m edges are no room at all: a car stopped at the next junction's light stands inside the junction behind
 it, the cars that have right of way there drive into it, and the side road that must give way to them never gets a
 gap (twin_drones, 2026-12-21: 7 of 8 SUMO collisions and the yield teleports of the minor approach -357 at junctions
@@ -24,34 +26,26 @@ edge, a 0.35 m road at the map's edge too, and SUMO inserted car after car at th
 before still stood there (twin_shibuya 2026-12-21: 27 of its 30 SUMO collisions on -340_1, 0.35 m, where 41 of 1148
 cars started). A route that starts on edges shorter than DEPART_MIN_M starts on the first longer one instead.
 """
-import math
 import xml.etree.ElementTree as ET
 from collections import defaultdict
 from pathlib import Path
 
 VERSION = 1            # of the pass (net_source.json "stubjoin"): a net built before is rebuilt on its next check
 STUB_M = 5.0           # both edges of a pair shorter than this (validate.SLIVER_M in carla-digitaltwins: one car)
-OVERLAP_M2 = 1.0       # their lanes overlap by more than this
-OPPOSITE_DEG = 150.0   # ... and run in opposite directions
 DEPART_MIN_M = 5.0     # a vehicle does not start on an edge shorter than this (a car is 4-5 m)
 
 
-def _heading(shape):
-    (x0, y0), (x1, y1) = shape[0][:2], shape[-1][:2]
-    return math.atan2(y1 - y0, x1 - x0)
+def _road(edge_id):
+    """The OpenDRIVE road of a netconvert edge id: '-214' and '214#1' -> '214'."""
+    return edge_id.lstrip("-").split("#", 1)[0]
 
 
 def find_pairs(net):
-    """[(node a, node b, edge a->b, edge b->a)] of a sumolib net (withInternal=False): opposite edges between the same
-    two OpenDRIVE junctions, both shorter than STUB_M, whose lanes overlap by more than OVERLAP_M2. Run on the net as
-    netconvert_carla.py made it (before cycletracks.py: a two-way cycle track's directions overlap on purpose)."""
-    from shapely.geometry import LineString
-    from shapely.ops import unary_union
-
-    def band(e):
-        return unary_union([LineString([p[:2] for p in ln.getShape()]).buffer(ln.getWidth() / 2.0, cap_style=2)
-                            for ln in e.getLanes() if len(ln.getShape()) >= 2])
-
+    """[(node a, node b, edge a->b, edge b->a)] of a sumolib net (withInternal=False): edges of two different OpenDRIVE
+    roads that link the same two OpenDRIVE junctions in opposite directions, both shorter than STUB_M. That is the
+    split-street pair (two one-way roads); a two-way road's own two directions (X and -X) are not one. Run on the net
+    as netconvert_carla.py made it (node ids = OpenDRIVE junction ids; its junction shapes leave such a stub 0.1-0.3 m
+    of edge, so lane overlap cannot be measured there)."""
     out, seen = [], set()
     for e in net.getEdges():
         if e.getFunction() or e.getLength() >= STUB_M:
@@ -66,13 +60,10 @@ def find_pairs(net):
         for o in b.getOutgoing():
             if o.getToNode() is not a or o.getFunction() or o.getLength() >= STUB_M:
                 continue
+            if _road(o.getID()) == _road(e.getID()):
+                continue
             key = frozenset((e.getID(), o.getID()))
             if key in seen:
-                continue
-            dh = abs((math.degrees(_heading(e.getShape()) - _heading(o.getShape())) + 180.0) % 360.0 - 180.0)
-            if dh < OPPOSITE_DEG:
-                continue
-            if band(e).intersection(band(o)).area <= OVERLAP_M2:
                 continue
             seen.add(key)
             out.append((a.getID(), b.getID(), e.getID(), o.getID()))
@@ -172,7 +163,7 @@ def carry_landmarks(old_root, new_root, gone_edges):
 
 
 def apply(out, netconvert, extra_args=(), log=print):
-    """Joins the nodes of the overlapping opposite stub pairs of out/map.net.xml (in place). Returns a summary for
+    """Joins the nodes of the split-street stub pairs (find_pairs) of out/map.net.xml (in place). Returns a summary for
     the net stamp: {"version", "pairs", "joined", "landmarks"} (pairs 0: the net is unchanged)."""
     import sumolib
     out = Path(out)
@@ -195,7 +186,7 @@ def apply(out, netconvert, extra_args=(), log=print):
         tree.write(tmp, encoding="UTF-8", xml_declaration=True)
     tmp.replace(net_file)
     summary.update(pairs=len(pairs), joined=len(groups), landmarks=n_lm)
-    log(f"stub roads: {len(pairs)} pair(s) of overlapping opposite stubs (< {STUB_M:g} m) -> {len(groups)} junction(s) "
+    log(f"stub roads: {len(pairs)} split-street pair(s) of opposite stubs (< {STUB_M:g} m) -> {len(groups)} junction(s) "
         f"joined in SUMO's net ({', '.join('+'.join(g) for g in groups)}); {n_lm} light link(s) kept their CARLA "
         f"landmark; map.xodr unchanged")
     return summary

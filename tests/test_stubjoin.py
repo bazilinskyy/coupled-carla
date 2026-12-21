@@ -34,20 +34,20 @@ def _net(stub_gap=0.0):
     return s + "</net>\n"
 
 
-def test_overlapping_opposite_stubs_are_found(tmp_path):
+def test_split_street_stubs_are_found(tmp_path):
     sumolib = pytest.importorskip("sumolib")
-    pytest.importorskip("shapely")
     (tmp_path / "a.net.xml").write_text(_net(0.0))
     pairs = stubjoin.find_pairs(sumolib.net.readNet(str(tmp_path / "a.net.xml"), withInternal=False))
     assert [sorted(p[2:]) for p in pairs] == [["ab", "ba"]]
     assert stubjoin.node_groups(pairs) == [["1", "2"]]
 
 
-def test_stubs_side_by_side_are_left_alone(tmp_path):
+def test_a_two_way_stub_road_is_left_alone(tmp_path):
     sumolib = pytest.importorskip("sumolib")
-    pytest.importorskip("shapely")
-    (tmp_path / "b.net.xml").write_text(_net(3.5))        # one lane width apart: touching, not overlapping
+    text = _net(0.0).replace('"ab"', '"7"').replace('"ab_0"', '"7_0"').replace('"ba"', '"-7"').replace('"ba_0"', '"-7_0"')
+    (tmp_path / "b.net.xml").write_text(text)        # one road's two directions: a junction sliver, not a split street
     assert stubjoin.find_pairs(sumolib.net.readNet(str(tmp_path / "b.net.xml"), withInternal=False)) == []
+    assert stubjoin._road("-214") == stubjoin._road("214#1") == "214"
 
 
 def test_node_groups_chain():

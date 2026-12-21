@@ -545,7 +545,7 @@ def net_status(out, cycle_tracks=False, smooth=False):
                            "(buscontraflow.py)")
         from . import stubjoin
         if (stamp.get("stubjoin") or {}).get("version") != stubjoin.VERSION:
-            return False, ("map.net.xml has the OpenDRIVE's overlapping opposite stub roads between two junctions "
+            return False, ("map.net.xml has the OpenDRIVE's split-street stub roads between two junctions "
                            "(stubjoin.py joins those junctions)")
         if smooth:
             from . import netsmooth
@@ -675,7 +675,7 @@ def sumo_net(out, guess_tls=True, internal_junctions=False, smooth=True, drop_ut
                                *(["--lefthand"] if lht else []),
                                f"--netconvert-args={' '.join(a for a in extra + JUNCTION_SHAPES if a != '--lefthand')}"])
         log("OpenDRIVE -> CARLA-consistent SUMO net" + ("" if internal_junctions else " (no internal junctions)"))
-    stubs = None    # overlapping opposite stub roads of the OpenDRIVE: their two junctions are one in SUMO (stubjoin.py)
+    stubs = None    # split-street stub roads of the OpenDRIVE: their two junctions are one in SUMO (stubjoin.py)
     try:
         from . import stubjoin
         stubs = stubjoin.apply(out, netconvert, extra, log)
