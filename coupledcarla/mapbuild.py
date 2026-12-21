@@ -558,6 +558,15 @@ def rebuild_net(cfg, out):
         netconvert("--opendrive-files", str(out / "map.xodr"), "--offset.disable-normalization", "--no-internal-links",
                    "-o", str(out / "geo.net.xml"))
         strip_geoid_file(out / "geo.net.xml")
+        if not (out / "twin_buildings.json").exists():     # a twin map built without its footprints (DelftCentre)
+            src = Path(meta["opendrive"]).expanduser()
+            fp = twin_footprints_source(src, meta.get("carla_level")) if src.exists() else None
+            if fp is not None:
+                import shutil
+                shutil.copyfile(fp, out / "twin_buildings.json")
+                meta["twin_buildings"] = len(json.loads(fp.read_text()))
+                (out / "meta.json").write_text(json.dumps(meta, indent=2))
+                log(f"twin_buildings.json: the twin's {meta['twin_buildings']} footprints from {fp}")
     sumo_net(out, guess_tls=not mc.get("carla_town"), internal_junctions=mc.get("internal_junctions", False),
              smooth=mc.get("smooth_net", True), drop_uturns=mc.get("drop_uturns", False))
     if meta and mc.get("transit", True) and (meta.get("transit") is not None or (out / "transit.json").exists()):
@@ -704,6 +713,28 @@ def _bbox_of(geo_net):
     return [round(min(lat0, lat1), 6), round(min(lon0, lon1), 6), round(max(lat0, lat1), 6), round(max(lon0, lon1), 6)]
 
 
+def twin_footprints_source(xodr, level=None):
+    """A carla-digitaltwins twin's footprint file for its OpenDRIVE: <Name>.buildings.json next to it, else the one in
+    the folder the map maker made the twin in (twinmaker.build_dir, by its config; twinmaker did not copy it beside
+    twins/<Name>.xodr before 2026-12-21: DelftCentre), when that folder's OpenDRIVE is this one. None when none."""
+    xodr = Path(xodr)
+    near = xodr.with_suffix(".buildings.json")
+    if near.exists():
+        return near
+    try:
+        from . import twinmaker
+        cfg = twinmaker.load_config() or {}
+        if not (cfg.get("digitaltwins") or cfg.get("builds")):
+            return None
+        out = twinmaker.build_dir(cfg, level or xodr.stem)
+        cand, twin_x = out / f"{xodr.stem}.buildings.json", out / f"{xodr.stem}.xodr"
+        if cand.exists() and twin_x.exists() and twin_x.read_bytes() == xodr.read_bytes():
+            return cand
+    except Exception:  # noqa: BLE001 - no map maker set up here: no footprints
+        pass
+    return None
+
+
 def build_from_opendrive(cfg, out):
     """A map from a given OpenDRIVE file instead of OSM: a baked CARLA level's own road network (map.opendrive,
     e.g. a carla-digitaltwins twin, with map.carla_level naming the level). SUMO's net is made from the same file,
@@ -731,8 +762,8 @@ def build_from_opendrive(cfg, out):
     # a carla-digitaltwins twin's solid building footprints after its road clearance cut (<Name>.buildings.json next
     # to its OpenDRIVE): what tools/trial_buildings.py and the clip checks test actors against, and what SUMO's
     # cycle tracks keep out of (cycletracks.building_cut), so copied before the net is built
-    twin_fp = src.with_suffix(".buildings.json")
-    if twin_fp.exists():
+    twin_fp = twin_footprints_source(src, mc.get("carla_level"))
+    if twin_fp is not None:
         import shutil
         shutil.copyfile(twin_fp, out / "twin_buildings.json")
     sumo_net(out, guess_tls=not mc.get("carla_town"),   # a CARLA town's lights are its own signals: none guessed
@@ -759,7 +790,7 @@ def build_from_opendrive(cfg, out):
             log(f"scenery failed ({err}); the level has its own scenery only (redo with --scenery)")
     if mc.get("transit", True):
         build_transit(dict(cfg, map=dict(mc, bbox=bbox)), out, meta)
-    if twin_fp.exists():
+    if twin_fp is not None:
         meta["twin_buildings"] = len(json.loads(twin_fp.read_text()))
     (out / "meta.json").write_text(json.dumps(meta, indent=2))
     log(f"done (from {src.name}): {out}")
