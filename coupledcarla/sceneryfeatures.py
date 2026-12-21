@@ -321,12 +321,14 @@ FEATURES = {
         "applies": _signage_applies, "infer": _signage_infer,
     },
     "parked_bikes": {
-        "version": 6, "since": "2026-12-12", "kind": "layer",   # 3: a bike park's share of the bikes capped
+        "version": 7, "since": "2026-12-20", "kind": "layer",   # 3: a bike park's share of the bikes capped
         # 4: country profiles (Japan: in the station bike parks, not loose near stations), CARLA's e-bike and road
         # bike, no indoor bike parks, none in crosswalks, doors or cycle tracks, a walkway left free, angled rows
         # 5: no two bikes clip (racks a bike every 0.5 m, every other one staggered, rows nose to nose with aisles;
         # BikeSpace), none off the map's ground (outside its box or away from its other scenery: ground_cover)
         # 6: in the BGT's bike stands where they stand (bike_stands)
+        # 7: rows a bike every 0.70 m (CROW: 0.65 m at one level), stand bikes resting on their hoop (never in it),
+        # none reaching into a building (the twin's own footprints too), city e-bikes (18 %), no three alike in a row
         "what": "parked bikes: OSM bike parks filled to their capacity, campus buildings' racks, every place by its "
                 "country's profile and cycling, out of crosswalks, doors and cycle tracks, never clipping each other "
                 "or off the map's ground (streetlife.parked_bikes; "
@@ -369,8 +371,9 @@ FEATURES = {
         "applies": lambda mc, sc, place: True, "infer": _kerb_infer,
     },
     "on_map": {
-        "version": 1, "since": "2026-12-07", "kind": "in_place",
-        "what": "no street item off the map's ground: trees, bushes, lamps, furniture, signs and ground decals "
+        "version": 2, "since": "2026-12-20", "kind": "in_place",     # 2: shared bikes too (a GBFS dock 90 m south
+        # of the Amsterdam twin's box stood 20 bikes on the bare plain: gbfs.MARGIN_DEG keeps docks just outside it)
+        "what": "no street item off the map's ground: trees, bushes, lamps, furniture, signs, shared bikes and ground decals "
                 "outside the map's box (ON_MAP_MARGIN m in) are taken out; OSM's parks and woods are fetched a "
                 "little beyond it and their fill trees stood on the bare plain past a twin's edge (clear_off_map)",
         "applies": _on_map_applies, "infer": _on_map_infer,
@@ -685,15 +688,15 @@ def merge_layer(old, new, feature):
 # more than 0.1 m into a driving lane, bus shelters and banners over its middle. Now each item's whole footprint
 # (its mesh's bounding box, turned) is tested against the lanes at its own level, at build time and on older files.
 
-ON_MAP_KINDS = ("tree", "bush", "lamp", "furniture", "sign", "wear", "puddle", "leaves", "marking")
+ON_MAP_KINDS = ("tree", "bush", "lamp", "furniture", "sign", "wear", "puddle", "leaves", "marking", "shared")
 # street items: they stand on the map's own ground, which ends at its box (a twin's ground tiles, a generated map's
 # ground grid); water, quays, port structures and the far ring reach past it on purpose and are not in this list
 ON_MAP_MARGIN = 1.0     # m inside the map's box a street item's spot keeps
 
 
-def off_map(data, to_carla, bbox, margin=ON_MAP_MARGIN, kinds=ON_MAP_KINDS):
-    """Indices of the street items (kinds) standing outside the map's box (bbox [south, west, north, east]; to_carla:
-    (lat, lon) -> CARLA (x, y), geo.Geo.to_carla) shrunk by margin m."""
+def box_inside(to_carla, bbox, margin=ON_MAP_MARGIN):
+    """(x, y) -> True inside the map's box (bbox [south, west, north, east]; to_carla: (lat, lon) -> CARLA (x, y),
+    geo.Geo.to_carla) shrunk by margin m."""
     corners = [to_carla(la, lo) for la, lo in ((bbox[0], bbox[1]), (bbox[0], bbox[3]), (bbox[2], bbox[3]),
                                                (bbox[2], bbox[1]))]
     try:
@@ -709,6 +712,13 @@ def off_map(data, to_carla, bbox, margin=ON_MAP_MARGIN, kinds=ON_MAP_KINDS):
 
         def inside(x, y):
             return min(xs) + margin <= x <= max(xs) - margin and min(ys) + margin <= y <= max(ys) - margin
+    return inside
+
+
+def off_map(data, to_carla, bbox, margin=ON_MAP_MARGIN, kinds=ON_MAP_KINDS):
+    """Indices of the street items (kinds) standing outside the map's box (bbox [south, west, north, east]; to_carla:
+    (lat, lon) -> CARLA (x, y), geo.Geo.to_carla) shrunk by margin m."""
+    inside = box_inside(to_carla, bbox, margin)
     return [i for i, it in enumerate(data.get("items") or ())
             if isinstance(it, list) and len(it) > 6 and it[6] in kinds and not inside(it[1], it[2])]
 

@@ -4698,15 +4698,15 @@
    "role": "bike",
    "ext": [
     0.935,
-    0.335,
+    0.299,
     0.557
    ],
    "off": [
     -0.005,
-    0.129,
-    0.557
+    -0.121,
+    0.554
    ],
-   "triangles": 6708,
+   "triangles": 6720,
    "slots": [
     "Chrome",
     "FrameBlack",
@@ -4743,15 +4743,15 @@
    "role": "bike",
    "ext": [
     0.935,
-    0.335,
+    0.299,
     0.557
    ],
    "off": [
     -0.005,
-    0.129,
-    0.557
+    -0.121,
+    0.554
    ],
-   "triangles": 6548,
+   "triangles": 6560,
    "slots": [
     "Chrome",
     "FrameBlack",
@@ -4788,15 +4788,15 @@
    "role": "bike",
    "ext": [
     0.935,
-    0.335,
+    0.299,
     0.557
    ],
    "off": [
     -0.005,
-    0.129,
-    0.557
+    -0.121,
+    0.554
    ],
-   "triangles": 6708,
+   "triangles": 6720,
    "slots": [
     "Chrome",
     "FrameBlack",
@@ -4834,15 +4834,15 @@
    "role": "bike",
    "ext": [
     0.935,
-    0.335,
+    0.299,
     0.557
    ],
    "off": [
     -0.005,
-    0.129,
-    0.557
+    -0.121,
+    0.554
    ],
-   "triangles": 6548,
+   "triangles": 6560,
    "slots": [
     "Chrome",
     "FrameBlack",
@@ -4880,15 +4880,15 @@
    "role": "bike",
    "ext": [
     0.935,
-    0.335,
+    0.299,
     0.557
    ],
    "off": [
     -0.005,
-    0.129,
-    0.557
+    -0.121,
+    0.554
    ],
-   "triangles": 6708,
+   "triangles": 6720,
    "slots": [
     "Chrome",
     "FrameBlack",
@@ -4926,15 +4926,15 @@
    "role": "bike",
    "ext": [
     0.935,
-    0.335,
+    0.299,
     0.557
    ],
    "off": [
     -0.005,
-    0.129,
-    0.557
+    -0.121,
+    0.554
    ],
-   "triangles": 6548,
+   "triangles": 6560,
    "slots": [
     "Chrome",
     "FrameBlack",
@@ -4972,15 +4972,15 @@
    "role": "bike",
    "ext": [
     0.935,
-    0.335,
+    0.299,
     0.557
    ],
    "off": [
     -0.005,
-    0.129,
-    0.557
+    -0.121,
+    0.554
    ],
-   "triangles": 6708,
+   "triangles": 6720,
    "slots": [
     "Chrome",
     "FrameBlack",
@@ -5018,15 +5018,15 @@
    "role": "bike",
    "ext": [
     0.935,
-    0.335,
+    0.299,
     0.557
    ],
    "off": [
     -0.005,
-    0.129,
-    0.557
+    -0.121,
+    0.554
    ],
-   "triangles": 6548,
+   "triangles": 6560,
    "slots": [
     "Chrome",
     "FrameBlack",
@@ -5064,15 +5064,15 @@
    "role": "bike",
    "ext": [
     0.935,
-    0.335,
+    0.299,
     0.557
    ],
    "off": [
     -0.005,
-    0.129,
-    0.557
+    -0.121,
+    0.554
    ],
-   "triangles": 6708,
+   "triangles": 6720,
    "slots": [
     "Chrome",
     "FrameBlack",
@@ -5110,15 +5110,15 @@
    "role": "bike",
    "ext": [
     0.935,
-    0.335,
+    0.299,
     0.557
    ],
    "off": [
     -0.005,
-    0.129,
-    0.557
+    -0.121,
+    0.554
    ],
-   "triangles": 6548,
+   "triangles": 6560,
    "slots": [
     "Chrome",
     "FrameBlack",
@@ -5156,15 +5156,15 @@
    "role": "bike_swapfiets",
    "ext": [
     0.935,
-    0.335,
+    0.299,
     0.557
    ],
    "off": [
     -0.005,
-    0.129,
-    0.557
+    -0.121,
+    0.554
    ],
-   "triangles": 6708,
+   "triangles": 6720,
    "slots": [
     "Chrome",
     "FrameBlack",
@@ -5202,15 +5202,15 @@
    "role": "bike_swapfiets",
    "ext": [
     0.935,
-    0.335,
+    0.299,
     0.557
    ],
    "off": [
     -0.005,
-    0.129,
-    0.557
+    -0.121,
+    0.554
    ],
-   "triangles": 6548,
+   "triangles": 6560,
    "slots": [
     "Chrome",
     "FrameBlack",
@@ -5220,6 +5220,143 @@
     "Spokes",
     "TyreBlack",
     "TyreBlue"
+   ],
+   "fallback": null,
+   "decal": false,
+   "note": "",
+   "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
+   "length": 1.85,
+   "lods": [
+    [
+     1.0,
+     1.0
+    ],
+    [
+     0.5,
+     0.1
+    ],
+    [
+     0.2,
+     0.035
+    ]
+   ]
+  },
+  "SM_CC_NL_Bike_E_Black": {
+   "path": "/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Bike_E_Black.SM_CC_NL_Bike_E_Black",
+   "region": "NL",
+   "folder": "Static",
+   "role": "bike",
+   "ext": [
+    0.935,
+    0.299,
+    0.557
+   ],
+   "off": [
+    -0.005,
+    -0.121,
+    0.554
+   ],
+   "triangles": 6836,
+   "slots": [
+    "Chrome",
+    "FrameBlack",
+    "LampHousing",
+    "LensRed",
+    "Saddle",
+    "Spokes",
+    "TyreBlack"
+   ],
+   "fallback": null,
+   "decal": false,
+   "note": "",
+   "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
+   "length": 1.85,
+   "lods": [
+    [
+     1.0,
+     1.0
+    ],
+    [
+     0.5,
+     0.1
+    ],
+    [
+     0.2,
+     0.035
+    ]
+   ]
+  },
+  "SM_CC_NL_Bike_E_Grey": {
+   "path": "/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Bike_E_Grey.SM_CC_NL_Bike_E_Grey",
+   "region": "NL",
+   "folder": "Static",
+   "role": "bike",
+   "ext": [
+    0.935,
+    0.299,
+    0.557
+   ],
+   "off": [
+    -0.005,
+    -0.121,
+    0.554
+   ],
+   "triangles": 6836,
+   "slots": [
+    "Chrome",
+    "FrameBlack",
+    "FrameGrey",
+    "LampHousing",
+    "LensRed",
+    "Saddle",
+    "Spokes",
+    "TyreBlack"
+   ],
+   "fallback": null,
+   "decal": false,
+   "note": "",
+   "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
+   "length": 1.85,
+   "lods": [
+    [
+     1.0,
+     1.0
+    ],
+    [
+     0.5,
+     0.1
+    ],
+    [
+     0.2,
+     0.035
+    ]
+   ]
+  },
+  "SM_CC_NL_Bike_E_Navy": {
+   "path": "/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Bike_E_Navy.SM_CC_NL_Bike_E_Navy",
+   "region": "NL",
+   "folder": "Static",
+   "role": "bike",
+   "ext": [
+    0.935,
+    0.299,
+    0.557
+   ],
+   "off": [
+    -0.005,
+    -0.121,
+    0.554
+   ],
+   "triangles": 6836,
+   "slots": [
+    "Chrome",
+    "FrameBlack",
+    "FrameNavy",
+    "LampHousing",
+    "LensRed",
+    "Saddle",
+    "Spokes",
+    "TyreBlack"
    ],
    "fallback": null,
    "decal": false,
