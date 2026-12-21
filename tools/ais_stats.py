@@ -113,7 +113,9 @@ def summarise(cx, hours):
                   "by_hour_utc": by_hour, "looks": dict(sorted(looks.items(), key=lambda kv: -kv[1])),
                   "length_m": _quart([x["length"] for x in c if x["length"]]),
                   "sog_kn": _quart([x["sog_kn"] for x in c]), "lateral_m": _quart([x["lateral_m"] for x in c]),
-                  "minutes_between": _quart(gaps)}
+                  "minutes_between": _quart(gaps), "ships": len({x["mmsi"] for x in c}),
+                  "sog_kn_by_look": {h: _quart([x["sog_kn"] for x in c if x["hull"] == h])["median"] for h in looks}}
+    out["ships"] = len({x["mmsi"] for x in cx})
     return out
 
 
@@ -165,9 +167,10 @@ def main(argv=None):
            "hours": round(hours, 2), "summary": summ, "crossings": cx,
            "credits": "AIS via Open Waters (aisstream.io, AISHub, volunteer receivers)"}
     Path(a.out).write_text(json.dumps(doc, indent=1))
-    print(json.dumps({"hours": round(hours, 1), **{d: {k: summ[d][k] for k in ("crossings", "per_hour_mean", "looks",
-                                                                               "sog_kn", "lateral_m")} for d in summ}},
-                     indent=1))
+    print(json.dumps({"hours": round(hours, 1), "ships": summ["ships"],
+                      **{d: {k: summ[d][k] for k in ("crossings", "ships", "per_hour_mean", "looks", "sog_kn",
+                                                     "sog_kn_by_look", "lateral_m", "minutes_between")}
+                         for d in ("in", "out")}}, indent=1))
     if a.figure:
         figure(cx, summ, a.gate, glen, a.figure, f"Ships crossing {PLACES.get(a.gate, a.gate)}, "
                                                   f"{t0:%Y-%m-%d %H:%M} to {t1:%Y-%m-%d %H:%M} UTC ({hours:.0f} h; "
