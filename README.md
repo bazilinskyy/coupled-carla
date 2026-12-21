@@ -4233,8 +4233,15 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   1,096 of 1,096) and guesses the new edges' own. Heights come from the nearest road lane (a track runs beside its
   road), so the bridge draws the bikes on the ground. A two-way track's directions ride 0.6 m either side of its
   centre line, each keeping to the traffic's side (on the one line, oncoming bikes passed 3-9 cm apart, Delft
-  2026-12-13). TUeCampus: 297 tracks, 14.9 km, joined at 41 junctions; lanes
-  for bikes only 3 -> 484. A net built without them is rebuilt once at the next trial (its build stamp,
+  2026-12-13). Left out (2026-12-21): tunnels (OSM tunnel=yes and the like; a track's bikes ride at the height of
+  the road beside it, so a cycle tunnel came up on the surface), every part inside a baked twin's solid building
+  footprints (`twin_buildings.json`, 0.4 m clear: the twin builds Eindhoven station's canopy down to the ground, and
+  three bikes rode 2-4 s through it on OSM's Stationsplein cycleway) and every part running on top of a lane the
+  OpenDRIVE already has for 6 m or more (SUMO's bikes rode through that lane's cars or oncoming bikes unseen);
+  crossings stay. EhvCentre: 14 tunnel ways, 153 m in buildings, 972 m on lanes; TUeCampus: 9, 160 m, 160 m.
+  A map-maker twin gets its twin's footprints too (twinmaker copies `<Name>.buildings.json` beside the OpenDRIVE;
+  DelftCentre had none, and every check used OSM's `buildings.json`). TUeCampus: 297 tracks, 14.9 km, joined at 41
+  junctions; lanes for bikes only 3 -> 484. A net built without them is rebuilt once at the next trial (its build stamp,
   `net_source.json`). The Dutch BGT's cycle paths are surfaces (red asphalt in the scenery), not centre lines, so
   they are not added; OSM maps the Dutch separate cycle paths as their own ways. The bike window and the cycling
   demand (cycling.py's cycle infrastructure) use them like any lane for bikes only.
