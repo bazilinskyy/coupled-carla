@@ -368,7 +368,10 @@ flowchart LR
 
 1. **Map** (`coupledcarla/mapbuild.py`). Overpass gives the OSM ways with `highway=*` in the box (cached).
    SUMO's `netconvert` turns them into a network keeping the configured road types and cycleways, guessing
-   ramps, roundabouts and signals. The road graph is then **pruned**: dead-end chains are removed and only
+   ramps, roundabouts and signals. Lanes are `map.lane_width` (3.2 m) wide, or a way's OSM `width` shared over its
+   lanes; a width below the lanes' floor is raised to it first (2.25 m a lane on residential, living, service,
+   unclassified and pedestrian streets, where two cars pass at walking pace on 4.5 m; `map.lane_width` on other
+   roads), as the twins do: netconvert alone gave a two-way street tagged `width=2` 1.0 m lanes. The road graph is then **pruned**: dead-end chains are removed and only
    the largest strongly connected part is kept, so a car can always go on (at the cut edge of the box, roads
    would otherwise end in the void). The pruned network is written as OpenDRIVE (`map.xodr`, signals named
    so CARLA's tools keep them) and converted back with CARLA's `netconvert_carla.py` into a SUMO network
