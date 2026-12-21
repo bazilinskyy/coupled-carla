@@ -1240,8 +1240,14 @@ the radiance cache gave them almost no sky, though physics rays from those point
 (screen probes tracing the whole way took the ground's median from 6 to 58). Mesh distance fields, short-range AO and
 screen traces made no difference. So servers we start get `-ExecCmds="r.Lumen.HardwareRayTracing 1,
 r.Lumen.HardwareRayTracing.LightingMode 1, r.Lumen.ScreenProbeGather.RadianceCache 0"` (`server.lumen: hit`, the
-default; `stock` keeps the server's own ini, which has hardware Lumen off for CARLA's path-traced sensors); a server
-started some other way needs the same commands. With them Shibuya's dark views have 0.6 % black pixels, 5th
+default; `stock` keeps the server's own ini). Since 2026-12-21 the same three values are the default in the
+`DefaultEngine.ini` of our CARLA 1.0 editor trees and of the packages from pkg54 on
+([`unreal/patches/DefaultEngine_LumenShade.patch`](unreal/patches/DefaultEngine_LumenShade.patch)), so every server started from them,
+by coupled-carla or by hand, renders the shade this way, and `stock` gives the same result there. Stock CARLA and older
+packages keep hardware Lumen off in their ini, because hardware ray tracing in the view and CARLA's path-traced
+sensors (`rt_lens`) re-cache the scene every frame; coupled-carla uses no path-traced sensor, and `hit` stays the
+default so that servers from those builds get the fix too (a server started some other way from them needs the same
+commands). With them Shibuya's dark views have 0.6 % black pixels, 5th
 percentile 35 (photos 30). Over all realism views (lin5080-2, `DashcamPhoto`, base vs fix) the spot score rises at
 Shibuya by +0.009 [+0.002, +0.017], Eindhoven centre +0.011 [+0.004, +0.018] and TU/e campus +0.005 [+0.001,
 +0.010]; at Eindhoven the shade comes out a little lighter than the photos (5th percentile 44 against 23), TU/e

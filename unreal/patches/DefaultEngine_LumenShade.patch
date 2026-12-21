@@ -1,0 +1,36 @@
+diff --git a/Unreal/CarlaUnreal/Config/DefaultEngine.ini b/Unreal/CarlaUnreal/Config/DefaultEngine.ini
+index a6fb4e8..6ad12cd 100644
+--- a/Unreal/CarlaUnreal/Config/DefaultEngine.ini
++++ b/Unreal/CarlaUnreal/Config/DefaultEngine.ini
+@@ -78,8 +78,13 @@ r.RayTracing=True
+ ; ~270 ms/frame rt_lens cost on Town12). The engine-side gate (see
+ ; RayTracing::OnRenderBegin in the UE fork) skips the flip only for renders
+ ; with NO ray tracing work, which is what these two False values guarantee.
+-r.Lumen.HardwareRayTracing=False
+-r.Lumen.HardwareRayTracing.LightingMode=3
++; coupled-carla twins (shade78/shade79, Pavlo's decision 2026-12-21): hardware
++; Lumen with hit lighting ON. With software tracing + LightingMode 3 the shade
++; between a twin's buildings rendered near black (surface cache on merged
++; building meshes). No path-traced sensor (rt_lens) is used in coupled-carla;
++; if one is, set these two back to False / 3 for that server (see below).
++r.Lumen.HardwareRayTracing=True
++r.Lumen.HardwareRayTracing.LightingMode=1
+ r.Lumen.HardwareRayTracing.HitLighting.Skylight=1
+ ; Bring reflection captures into HW-RT hit lighting and use VSM-resolution
+ ; shadow samples inside reflections. Inert when r.Lumen.HardwareRayTracing
+@@ -114,6 +119,15 @@ r.Shadow.Virtual.TranslucentQuality=1
+ r.MegaLights.EnableForProject=True
+ 
+ [SystemSettings]
++; shade79 (2026-12-21): the black-shade fix (coupled-carla server.lumen
++; "hit"). The same three values as -ExecCmds would give; [SystemSettings] so
++; that RadianceCache (not a URendererSettings property) is applied too.
++; Screen probes trace the whole way instead of reading the world-space
++; radiance cache, which gave canyon floors almost no sky. Before: HW-RT False,
++; LightingMode 3, RadianceCache 1 (engine default).
++r.Lumen.HardwareRayTracing=1
++r.Lumen.HardwareRayTracing.LightingMode=1
++r.Lumen.ScreenProbeGather.RadianceCache=0
+ ; Epic values of CVars that are not ECVF_Scalability, so DefaultScalability.ini
+ ; cannot carry them. CarlaDeviceProfileSelectorModule lowers them per tier.
+ r.Shadow.DistanceScale=2

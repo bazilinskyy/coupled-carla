@@ -125,6 +125,8 @@ DEFAULTS = {
         "lumen": "hit",              # Lumen in the servers we start (multigpu.LUMEN): "hit" = hardware ray tracing
                                      # with hit lighting and no radiance cache (shade in dense twins lit like the
                                      # photos, not black; shade78 2026-12-20), "stock" = the server's own ini
+                                     # (our trees and pkg54+ carry the same values there since shade79,
+                                     # 2026-12-21; older packages and stock CARLA do not)
         "omit_static_actors": False, # True: start our server with -carla-omit-static-actors, which leaves static
                                      # props out of the per-tick world state on a cc-static-snapshot build (needs
                                      # its client wheel, checked: staticactors.py). A server from upstream ue58-dev

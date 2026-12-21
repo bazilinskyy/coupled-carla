@@ -212,7 +212,10 @@ STREET_FURNITURE_OFF = "carla.OpenDrive.StreetFurniture 0"
 # merged 250 m building meshes get too few surface-cache cards, so rays that hit a wall read no light, and the
 # radiance cache gave the floors of street canyons almost no sky, though ~20-60 % of their sky is open (Shibuya's
 # 10 darkest views: 22 % of pixels under 16 -> 1-2 %, the ground's median 6 -> 56). Costs no fps on an RTX 5080.
-# "stock": the server's own DefaultEngine.ini (CARLA keeps hardware Lumen off for its path-traced sensors).
+# "stock": leave Lumen to the server's own DefaultEngine.ini. Since shade79 (2026-12-21) that ini carries the same three
+# values in our editor trees (win5090, lin5080, lin5080-2) and in packages from pkg54 on, so there "stock" renders
+# the same; stock CARLA and older packages (pkg53 and before) keep hardware Lumen off for path-traced sensors
+# (rt_lens, which coupled-carla does not use). "hit" stays the default so that those servers get the fix too.
 LUMEN = {
     "hit": ("r.Lumen.HardwareRayTracing 1", "r.Lumen.HardwareRayTracing.LightingMode 1",
             "r.Lumen.ScreenProbeGather.RadianceCache 0"),
