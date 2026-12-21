@@ -4164,10 +4164,13 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   textures: on the grilles, boot lids, wheel caps, steering wheels, tyre sidewalls, police door shields, motorcycle
   fairings and bicycle frames. The table lists every blueprint the clips can spawn (all of
   `blueprint_sizes_1.0.json`) and every parked-car mesh (`parked_cars.json`), 59 in all, with a neutral name
-  ("large saloon", "small SUV", "taxi") and each badge found on it: 99 in 40 of them, in 45 textures
+  ("large saloon", "small SUV", "taxi") and each badge found on it: 105 in 40 of them, in 45 textures
   (97 texture assets with their normal and ORM maps), plus one badge material slot; one photo-sourced wheel
-  cap also carried a parts shop's watermark, painted out the same way. Raised emblems that are part of the mesh (the
-  van's grille star and the letters on its rear door) keep their shape and lose their chrome and colour. Each badge is painted out in the CARLA 1.0 content itself, so every map and every client sees the
+  cap also carried a parts shop's watermark, painted out the same way. Raised emblems modelled into the mesh (the
+  van's grille star and the letters on its rear door, Pavlo 2026-12-21) are taken out of the mesh itself
+  (`tools/ue_mesh_badges.py` + `python -m tools.mesh_badges`, LOD0 of the van and its parked mesh): the star is a
+  plain matte disc of its size in the grille's own material, the letters are gone and the door is smooth; nothing
+  else of the van changes. Each badge is painted out in the CARLA 1.0 content itself, so every map and every client sees the
   plain car: in the base colour and its normal and ORM maps (an embossed badge stays in the normal map otherwise),
   only the marks inside the badge's box are found (its colours clustered, and each patch of one colour that does
   not reach the box's edge is a mark, so the UV islands next to it stay) and inpainted from round them (OpenCV
@@ -4182,7 +4185,8 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   textures in all eight orientations for makers' names), `blank INV_DIR OUT_DIR` (the painted-out PNGs), `backup`
   (the asset files the fixes change) and `tools/ue_vehicle_badges.py OUT_DIR [--dry-run]` (in the editor: re-imports
   those PNGs over the same textures, keeping their settings, and sets the slots). A new vehicle fails the check until
-  it is filmed close up (`tools/vehicle_closeups.py`: front, rear, both sides and three-quarter at 2-3 m in daylight)
+  it is filmed close up (`tools/vehicle_closeups.py`: front, rear, both sides and three-quarter at 2-3 m in daylight,
+  `--detail` adds the grille from 1 m and the rear door from 1.5 m)
   and listed.
 - **Warm-up** (`coupledcarla/warmup.py`, `traffic.warmup_s: auto` = 600 s). SUMO used to start empty: trips entered
   from t = 0 and took minutes to reach the middle of the map, so the first minute of every trial had almost no
