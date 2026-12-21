@@ -815,8 +815,8 @@ def scenery_props(mdir):
                     kind, x, y, yaw, sc_ = o[-1], float(o[1]), float(o[2]), float(o[4]), float(o[5] or 1.0)
                 except (IndexError, TypeError, ValueError):
                     continue
-                if kind in POLE_KINDS:
-                    out.append((x, y, POLE_KINDS[kind]))
+                if kind in POLE_KINDS:      # at the item's scale (twin_drones 2026-12-20: a walker stood 0.65 m from
+                    out.append((x, y, POLE_KINDS[kind] * max(sc_, 0.5)))    # a 1.26x tree, 0.25 m read as its trunk)
                     continue
                 if kind not in BOX_KINDS:
                     continue
@@ -1747,6 +1747,29 @@ def masked(segments, att, mask):
             for sides, m in zip(att, mask)], km
 
 
+def got_on(st, x, y, ref, moved_m, blocked_s):
+    """CrowdSim._feel over its last blocked_s: whether walker st (now at x, y; at ref's x, y then) got on its way, i.e.
+    is not blocked. Blocked: it moved less than moved_m (CARLA holds it; 2026-12-13), or, along the way its commands
+    would have taken it (st["feel_exp"]), less than walkerspace.PRESS_SHARE of that way: it slides along a facade it
+    presses into, or walks slower than 0.4 m/s into a gap between two tree trunks that CARLA's collision does not let
+    it through (twin_drones 2026-12-20: told to walk at 0.12-0.45 m/s for 25 s between two trees 1.37 m apart; slow
+    commands were never checked). The clip QA's walker_wall (walkerspace.pressing) uses the same share."""
+    return slid(st, x, y, ref, moved_m, blocked_s) is None
+
+
+def slid(st, x, y, ref, moved_m, blocked_s):
+    """got_on's verdict: None (it got on), "held" (it moved less than the distance) or "slide" (too little of the
+    commanded way)."""
+    dx, dy = x - ref[0], y - ref[1]
+    if math.hypot(dx, dy) < min(moved_m, 0.5 * max(st["cmd"], walkerspace.INTENT_MPS) * blocked_s):
+        return "held"
+    ex, ey = st.get("feel_exp") or (0.0, 0.0)
+    L = math.hypot(ex, ey)
+    if L < 0.2:                # hardly told to go anywhere: nothing to judge
+        return None
+    return None if (dx * ex + dy * ey) / L >= walkerspace.PRESS_SHARE * L else "slide"
+
+
 class CrowdSim:
     """The CARLA side: spawns the planned walkers and walks them, waiting at the kerb for a gap before each crossing.
     Walkers on the road are returned by on_road(), so SUMO traffic and scripted cars yield to them.
@@ -2120,6 +2143,7 @@ class CrowdSim:
         carla = self.carla
         send(actor, carla.WalkerControl(speed=0.0))
         st["moved"] = None                  # standing on purpose: the stuck clock starts again when it walks
+        st["feel_ref"] = None               # ... and so does _feel's
         if face is not None and st.get("face") != face:   # turn to face (a shop window, the road), once
             try:
                 here = actor.get_location()
@@ -2298,8 +2322,13 @@ class CrowdSim:
         stands and leaves once nobody sees it (_steer: crowd_blocked). 2026-12-12, twin_salamanca:
         walkers walked into a bench, an A-board and a building's corner and stood there pushing for 20 s in view.
         By distance, not speed: a held walker's capsule jitters 2 cm a tick, 0.75 m/s by its velocity (2026-12-13
-        lyon_night_rain: one was told to walk for 12 s on the spot and never felt blocked)."""
+        lyon_night_rain: one was told to walk for 12 s on the spot and never felt blocked). Also blocked: sliding
+        along what it presses into, and slow commands (_got_on, walls79 2026-12-21)."""
         x, y = st["pos"]
+        last = st.get("feel_t")
+        st["feel_t"] = t
+        if last is None or t - last > 2.0 * self.BLOCKED_S:    # not steered here since (it stood): a fresh start
+            st["feel_ref"], last = None, None
         det = st.get("detour")
         if det is not None:
             if math.hypot(x - det[2], y - det[3]) > self.MOVED_M:
@@ -2309,12 +2338,23 @@ class CrowdSim:
             st["detour"], st["detour_end"] = None, t
             # that way it did not move either: the next way at once
             st["feel_ref"] = (x, y, t - self.BLOCKED_S if st.get("detour_ok") is None else t)
+            st["feel_exp"] = (0.0, 0.0)
         ref = st.get("feel_ref")
-        if sp < 0.3 or st["cmd"] < 0.4 or ref is None or math.hypot(x - ref[0], y - ref[1]) > self.MOVED_M:
-            if ref is not None and math.hypot(x - ref[0], y - ref[1]) > self.MOVED_M and \
+        # the way its commands since ref would have taken it (the command of the step before, at that step's length)
+        if ref is not None and last is not None and st.get("dir") is not None:
+            ax, ay = st.get("feel_exp") or (0.0, 0.0)
+            st["feel_exp"] = (ax + st["dir"][0] * st["cmd"] * (t - last), ay + st["dir"][1] * st["cmd"] * (t - last))
+        slow = walkerspace.INTENT_MPS
+        moved = math.hypot(x - ref[0], y - ref[1]) if ref is not None else 0.0
+        why = slid(st, x, y, ref, self.MOVED_M, self.BLOCKED_S) if ref is not None and t - ref[2] >= self.BLOCKED_S \
+            else "wait"
+        if (why == "slide" or (why == "held" and st["cmd"] < 0.4)) and self._walker_ahead(st, x, y):
+            why = None              # slowed by the walkers ahead: the avoidance's work, not a wall (Shibuya's crowd)
+        if sp < slow or st["cmd"] < slow or ref is None or why is None:
+            if ref is not None and moved > self.MOVED_M and \
                     t - (st.get("detour_end") or -1e9) > 4.0:      # walking freely again: the tries start afresh
                 st["detour_i"], st["detour_ok"], st["detour_n"] = 0, None, 0
-            st["feel_ref"] = (x, y, t)
+            st["feel_ref"], st["feel_exp"] = (x, y, t), (0.0, 0.0)
             return ex, ey
         if t - ref[2] < self.BLOCKED_S:
             return ex, ey
@@ -2337,6 +2377,20 @@ class CrowdSim:
         self.detours += 1
         self._held_spot(st, ex, ey)
         return _turn(ex, ey, ang)
+
+    def _walker_ahead(self, st, x, y, reach=1.5):
+        """Whether another walker (or a participant on foot) is within reach m ahead of walker st along its way."""
+        d = st.get("dir")
+        if not d:
+            return False
+        for o in self._others(crossings=True):
+            if o[4] in (-3, -4):            # held spots and the scenery's props are obstacles like a wall
+                continue
+            ox, oy = o[0] - x, o[1] - y
+            r = math.hypot(ox, oy)
+            if 0.05 < r < reach and ox * d[0] + oy * d[1] > 0.3 * r:
+                return True
+        return False
 
     def _turn_back(self, k, actor, st):
         """Walker k found no way on (_feel): it turns back, once, along the route points it passed (TURN_BACK_M at

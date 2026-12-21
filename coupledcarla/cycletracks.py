@@ -13,7 +13,20 @@ OSM cycle network to map.net.xml (mapbuild.sumo_net, map.cycle_tracks):
   tracks meet the roads at junctions and crossings and SUMO's bikes and cars see each other there; the junction's
   existing connections are kept (netconvert re-reads them) and the new edges get theirs guessed;
 - heights from the nearest road lane of the net (a track runs beside its road), so the bridge draws the bikes on the
-  ground; with no lane within 40 m, the nearest junction's height.
+  ground; with no lane within 40 m, the nearest junction's height;
+- tunnels (tunnel=yes and the like, not building_passage) are left out: a track's bikes ride at the height of the
+  road beside it, so a cycle tunnel under a railway or a road came up on the surface (walls79, 2026-12-21);
+- on a baked twin, no part of a track inside the twin's solid building footprints (twin_buildings.json, its road
+  clearance and passages cut out: inbuildings.footprint_records): the twin's buildings are solids down to the
+  ground, so OSM cycle paths under a canopy, through a passage or under a building that the twin did not cut
+  (carla-digitaltwins clears only its OpenDRIVE's lanes) had SUMO's bikes riding through walls (twin_drones
+  2026-12-20: three bikes 2-4 s inside Eindhoven station's front, on OSM's Stationsplein cycleway 1.7-3.3 m inside
+  the BAG outline; EhvCentre 165 m of tracks inside buildings, TUeCampus 141 m). The pieces either side stay and
+  their cut ends join a junction within JOIN_M; once a twin cuts a passage for the path, the track comes back;
+- no part of a track running on top of a lane of the net for LANE_RUN_M (lane_cut): where OSM's cycleway and the
+  OpenDRIVE's road or bike lane are the same strip a little apart, SUMO's bikes rode on the track through the cars
+  (or the oncoming bikes) of that lane, which SUMO does not see as a conflict (EhvCentre 2026-12-21: -cyc_6 55 m on
+  car lane -408_1, -cyc_221 77 m against bike lane 469_1; 13 such pairs, 352 m). Crossings stay.
 
 Netconvert patches the net (plain nodes and edges added to the loaded net, offset kept). The Dutch BGT's cycle-path
 polygons (bgt.py, streetlook.py's red asphalt) are surfaces, not centre lines: they are not added; in the Netherlands
@@ -25,14 +38,20 @@ import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-VERSION = 3           # of the patch (net_source.json "cycle_tracks"): a net built before gets them on its next check
-                      # (2: + keep_bikes_on_bike_lanes, cycle77 2026-12-12; 3: two-way tracks one side per direction; "all" in lane permissions)
+VERSION = 4           # of the patch (net_source.json "cycle_tracks"): a net built before gets them on its next check
+                      # (2: + keep_bikes_on_bike_lanes, cycle77 2026-12-12; 3: two-way tracks one side per direction; "all" in lane permissions;
+                      # 4: no tunnels, nothing inside a twin's buildings or on the net's lanes, walls79 2026-12-21)
 SPEED = 6.0           # m/s on the tracks (cyclists ride at their own pace below it, drivermix.py)
 WIDTH = 2.0           # m per direction
 TWO_WAY_SIDE_M = 0.6  # a two-way track's directions ride this far right of its centre line: on one line, oncoming
                       # bikes passed 3-9 cm apart in CARLA (Delft's cyc_46 / -cyc_46, audit77 2026-12-13)
 JOIN_M = 14.0         # an end of a track this near a junction is joined to it
 MIN_EDGE_M = 3.0
+BUILDING_CLEAR_M = 0.4  # a track's lane centre keeps this far outside a twin's building footprints (a bike is 0.7 m
+                        # wide; the clip QA's "building" counts a bike whose shrunk body has 2 corners inside)
+NOT_TUNNELS = ("no", "building_passage", "avalanche_protector")   # OSM tunnel values at street level
+LANE_RUN_M = 6.0        # a track part running on top of a lane of the net this far is cut out (lane_cut) ...
+LANE_OVERLAP_M = 0.5    # ... when its strip overlaps the lane by this much
 
 QUERY = ('[out:json][timeout:{t}];('
          'way["highway"="cycleway"]{b};'
@@ -98,11 +117,20 @@ def offset_line(pts, d):
     return out
 
 
+def underground(tags):
+    """Whether an OSM way runs in a tunnel (tunnel=yes, culvert, ...; a building passage is at street level)."""
+    v = str(tags.get("tunnel") or "no").lower()
+    return v not in NOT_TUNNELS
+
+
 def lines_of(ways, to_xy):
-    """[(pts (x, y), two_way)] of the cycle tracks, in the net's x, y (to_xy(lat, lon))."""
+    """[(pts (x, y), two_way)] of the cycle tracks, in the net's x, y (to_xy(lat, lon)); tunnels left out."""
     out = []
     for w in ways:
-        t, pts = w["tags"], [to_xy(a, b) for a, b in w["geom"]]
+        t = w["tags"]
+        if underground(t):
+            continue
+        pts = [to_xy(a, b) for a, b in w["geom"]]
         hw = t.get("highway")
         if hw == "cycleway" or (hw in ("path", "footway") and t.get("bicycle") == "designated"):
             one = _yes(t.get("oneway")) or _yes(t.get("oneway:bicycle"))
@@ -116,6 +144,153 @@ def lines_of(ways, to_xy):
         if left:
             out.append((offset_line(pts, -d)[::-1], False))         # against it on its left
     return out
+
+
+def twin_footprints(map_dir, net_path):
+    """[shapely Polygon] of a baked twin's solid building footprints (twin_buildings.json with the passages its
+    OpenDRIVE runs through cut out: inbuildings.footprint_records) in the net's x, y (CARLA x + netOffset x,
+    -CARLA y + netOffset y), or [] for a map without them (an OSM map's scenery leaves out the buildings over its
+    cycle paths itself: clipcheck.placed_only)."""
+    path = Path(map_dir) / "twin_buildings.json"
+    if not path.exists():
+        return []
+    import shapely
+    from shapely.geometry import Polygon
+    from . import cyclepaths, inbuildings
+    ox, oy = cyclepaths.net_offset(net_path)
+    out = []
+    for rec in inbuildings.footprint_records(path):
+        p = rec.get("p") if isinstance(rec, dict) else None
+        if not p or len(p) < 3:
+            continue
+        g = shapely.make_valid(Polygon([(float(q[0]) + ox, oy - float(q[1])) for q in p]))
+        out += [q for q in getattr(g, "geoms", [g]) if q.geom_type == "Polygon" and q.area > 0.5]
+    return out
+
+
+def building_cut(lines, footprints, clear_m=BUILDING_CLEAR_M, side_m=TWO_WAY_SIDE_M, min_m=MIN_EDGE_M):
+    """(lines, removed metres): the lines (lines_of's [(pts, two_way)]) without their parts inside the footprints
+    (shapely Polygons in the lines' x, y), each grown by clear_m, and by side_m more for a two-way track (its
+    directions ride side_m either side of its line: plain). Pieces shorter than min_m are dropped; a piece keeps its
+    line's direction."""
+    if not footprints or not lines:
+        return list(lines), 0.0
+    import shapely
+    from shapely.geometry import LineString
+    tree = shapely.STRtree(footprints)
+    out, removed = [], 0.0
+    for pts, two in lines:
+        if len(pts) < 2:
+            continue
+        line = LineString(pts)
+        grow = clear_m + (side_m if two else 0.0)
+        hit = tree.query(line.buffer(grow + 0.01), predicate="intersects")
+        if not len(hit):
+            out.append((pts, two))
+            continue
+        rest = line.difference(shapely.union_all([footprints[i].buffer(grow, quad_segs=4) for i in hit]))
+        pieces = [rest] if rest.geom_type == "LineString" else [g for g in getattr(rest, "geoms", [])
+                                                                 if g.geom_type == "LineString"]
+        pieces = [g for g in pieces if not g.is_empty and g.length >= min_m]
+        kept = 0.0
+        for g in sorted(pieces, key=lambda q: line.project(shapely.Point(q.coords[0]))):
+            c = list(g.coords)
+            if line.project(shapely.Point(c[0])) > line.project(shapely.Point(c[-1])):
+                c = c[::-1]           # the way the track runs (one-way tracks)
+            out.append(([(float(x), float(y)) for x, y, *_ in c], two))
+            kept += g.length
+        removed += max(0.0, line.length - kept)
+    return out, removed
+
+
+def lane_shapes(net):
+    """[(shapely LineString, width)] of the lanes of a sumolib net that cars, buses or bikes use (not internal, not
+    sidewalks), in the net's x, y."""
+    from shapely.geometry import LineString
+    out = []
+    for e in net.getEdges(withInternal=False):
+        if e.getID().lstrip("-").startswith("cyc_"):      # tracks added before (a net patched again)
+            continue
+        for ln in e.getLanes():
+            if any(ln.allows(c) for c in ("passenger", "bus", "bicycle")) and len(ln.getShape()) >= 2:
+                out.append((LineString([p[:2] for p in ln.getShape()]), ln.getWidth()))
+    return out
+
+
+def lane_cut(lines, lanes, run_m=LANE_RUN_M, overlap_m=LANE_OVERLAP_M, side_m=TWO_WAY_SIDE_M, min_m=MIN_EDGE_M,
+             step=1.0):
+    """(lines, removed metres): the lines (lines_of's [(pts, two_way)]) without their parts that run along a lane of
+    the net (lane_shapes: [(LineString, width)]) on top of it for run_m or more: within 25 deg of the lane's
+    direction either way, and the track's strip (WIDTH, side_m either side more for a two-way track) overlapping the
+    lane by overlap_m or more. Crossings stay. Pieces shorter than min_m are dropped; a piece keeps its line's
+    direction."""
+    if not lanes or not lines:
+        return list(lines), 0.0
+    import numpy as np
+    import shapely
+    from shapely.geometry import LineString
+    from shapely.ops import substring
+    geoms = [g for g, _ in lanes]
+    widths = np.array([w for _, w in lanes])
+    tree = shapely.STRtree(geoms)
+    cos_par = math.cos(math.radians(25.0))
+    out, removed = [], 0.0
+    for pts, two in lines:
+        if len(pts) < 2:
+            continue
+        line = LineString(pts)
+        L = line.length
+        n = max(2, int(L // step) + 1)
+        ss = np.linspace(0.0, L, n)
+        sample = shapely.line_interpolate_point(line, ss)
+        ahead = shapely.line_interpolate_point(line, np.minimum(ss + 0.5, L))
+        behind = shapely.line_interpolate_point(line, np.maximum(ss - 0.5, 0.0))
+        reach = (WIDTH / 2 + (side_m if two else 0.0)) + float(widths.max()) / 2 - overlap_m
+        si, li = tree.query(sample, predicate="dwithin", distance=max(reach, 0.1))
+        on = np.zeros(n, bool)
+        if len(si):
+            d = shapely.distance(sample[si], np.array(geoms, dtype=object)[li])
+            lim = WIDTH / 2 + (side_m if two else 0.0) + widths[li] / 2 - overlap_m
+            near = d < lim
+            si, li = si[near], li[near]
+            if len(si):
+                g = np.array(geoms, dtype=object)[li]
+                s0 = shapely.line_locate_point(g, sample[si])
+                a = shapely.line_interpolate_point(g, np.maximum(s0 - 0.5, 0.0))
+                b = shapely.line_interpolate_point(g, s0 + 0.5)
+                tx, ty = shapely.get_x(b) - shapely.get_x(a), shapely.get_y(b) - shapely.get_y(a)
+                ux, uy = shapely.get_x(ahead[si]) - shapely.get_x(behind[si]), \
+                    shapely.get_y(ahead[si]) - shapely.get_y(behind[si])
+                c = np.abs(tx * ux + ty * uy) / np.maximum(np.hypot(tx, ty) * np.hypot(ux, uy), 1e-9)
+                inside = (s0 > 0.05) & (s0 < shapely.length(g) - 0.05)     # beside the lane, not off its ends
+                on[si[(c >= cos_par) & inside]] = True
+        cut, i = [], 0
+        while i < n:                        # runs of samples on a lane, run_m long or more
+            if on[i]:
+                j = i
+                while j + 1 < n and on[j + 1]:
+                    j += 1
+                if ss[j] - ss[i] >= run_m:
+                    cut.append((max(0.0, ss[i] - step / 2), min(L, ss[j] + step / 2)))
+                i = j + 1
+            else:
+                i += 1
+        if not cut:
+            out.append((pts, two))
+            continue
+        keep, a = [], 0.0
+        for c0, c1 in cut:
+            keep.append((a, c0))
+            a = c1
+        keep.append((a, L))
+        kept = 0.0
+        for k0, k1 in keep:
+            if k1 - k0 >= min_m:
+                g = substring(line, k0, k1)
+                out.append(([(float(x), float(y)) for x, y, *_ in g.coords], two))
+                kept += g.length
+        removed += max(0.0, L - kept)
+    return out, removed
 
 
 def graph(lines, snap=0.5):
@@ -246,7 +421,11 @@ def add(out, bbox, netconvert, extra_args=(), log=print):
 
     def to_xy(lat, lon):
         return net.convertLonLat2XY(lon, lat)
-    nodes, edges = graph(lines_of(ways, to_xy))
+    lines = lines_of(ways, to_xy)
+    tunnels = sum(1 for w in ways if underground(w["tags"]))
+    lines, in_bld = building_cut(lines, twin_footprints(out, net_path))
+    lines, on_lanes = lane_cut(lines, lane_shapes(net))
+    nodes, edges = graph(lines)
     if not edges:
         return None
     junctions, lane_pts = _net_info(net_path)
@@ -259,8 +438,10 @@ def add(out, bbox, netconvert, extra_args=(), log=print):
                "--edge-files", str(out / "cycletracks.edg.xml"), "--offset.disable-normalization", "true",
                *extra_args, "-o", str(tmp))
     tmp.replace(net_path)
+    s.update(tunnels_left_out=tunnels, in_buildings_m=round(in_bld), on_lanes_m=round(on_lanes))
     log(f"cycle tracks: {s['edges']} OSM cycle tracks ({s['length_km']} km) added to SUMO's net for bikes only, "
-        f"{s['joined']} junctions where they meet the roads")
+        f"{s['joined']} junctions where they meet the roads; {tunnels} tunnel ways left out, {round(in_bld)} m "
+        f"inside the twin's buildings and {round(on_lanes)} m on top of the net's lanes cut out")
     return s
 
 

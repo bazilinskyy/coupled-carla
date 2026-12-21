@@ -320,6 +320,13 @@ def make_twin(p, emit, force=False, cfg=None, runner=None):
         raise TwinError("The twin has no OpenDRIVE.", f"The log is {log_path}.")
     TWINS.mkdir(exist_ok=True)
     shutil.copyfile(xodr, TWINS / f"{name}.xodr")
+    # and the twin's solid building footprints after its road clearance cut, which mapbuild copies into the map as
+    # twin_buildings.json (the clip checks, the crowd's facades, SUMO's cycle tracks); without it the map fell back
+    # on buildings.json, whose OSM outlines cover the passages and canopies the twin cut (walls79 2026-12-21:
+    # DelftCentre 281 m of car lanes "inside buildings" against 2 m in the twin's own footprints)
+    fp = xodr.with_suffix(".buildings.json")
+    if fp.exists():
+        shutil.copyfile(fp, TWINS / fp.name)
     for k, _ in STEPS:
         if state[k] in ("pending", "running"):
             ev(k, "done" if state[k] == "running" else "skipped", "done" if state[k] == "running" else "")

@@ -675,8 +675,11 @@ def test_scenery_props_are_bodies_the_crowd_walks_round(tmp_path):
     (tmp_path / "scenery.json").write_text(json.dumps({
         "meshes": [cola, lamp],
         "items": [[0, 164.56, 242.77, 784.95, 109.9, 1.0, "furniture"], [1, 150.0, 240.0, 0.0, 0.0, 1.0, "lamp"],
-                  [0, 100.0, 100.0, 0.0, 0.0, 1.0, "roof"]]}))
+                  [0, 100.0, 100.0, 0.0, 0.0, 1.0, "roof"], [1, 120.0, 240.0, 0.0, 0.0, 1.256, "tree"]]}))
     props = cp.scenery_props(tmp_path)
+    # a trunk at its item's scale (twin_drones 2026-12-20: a walker stood 0.65 m from a 1.26x tree for 25 s)
+    assert (120.0, 240.0, cp.POLE_KINDS["tree"] * 1.256) in props
+    props = [p for p in props if p[0] != 120.0]
     cola_discs = [p for p in props if math.hypot(p[0] - 164.56, p[1] - 242.77) < 1.0]
     assert len(cola_discs) == 2 and all(0.4 < p[2] < 0.5 for p in cola_discs)      # 0.88 x 1.10 m: two discs
     assert (150.0, 240.0, cp.POLE_KINDS["lamp"]) in props and len(props) == 3        # a roof is no prop

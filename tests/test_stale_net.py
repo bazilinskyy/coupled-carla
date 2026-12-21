@@ -298,3 +298,22 @@ def test_a_net_without_the_contraflow_bus_lanes_is_rebuilt_once(tmp_path):
     (m / mapbuild.NET_STAMP).write_text(json.dumps(st))
     ok, why = mapbuild.net_status(m)
     assert not ok and "buscontraflow" in why
+
+
+def test_a_twins_footprints_are_found_where_the_map_maker_made_it(tmp_path, monkeypatch):
+    # walls79 2026-12-21: twinmaker copied only DelftCentre.xodr to twins/, so the Delft map had no
+    # twin_buildings.json and every check fell back on buildings.json (281 m of car lanes "inside buildings")
+    from coupledcarla import mapbuild, twinmaker
+    twins, build = tmp_path / "twins", tmp_path / "builds" / "delft_centre"
+    twins.mkdir()
+    build.mkdir(parents=True)
+    (build / "DelftCentre.xodr").write_text("<OpenDRIVE/>")
+    (build / "DelftCentre.buildings.json").write_text("[]")
+    (twins / "DelftCentre.xodr").write_text("<OpenDRIVE/>")
+    monkeypatch.setattr(twinmaker, "load_config", lambda: {"builds": str(tmp_path / "builds")})
+    assert mapbuild.twin_footprints_source(twins / "DelftCentre.xodr", "DelftCentre") == \
+        build / "DelftCentre.buildings.json"
+    (twins / "DelftCentre.xodr").write_text("<OpenDRIVE version='other'/>")      # another bake: not its footprints
+    assert mapbuild.twin_footprints_source(twins / "DelftCentre.xodr", "DelftCentre") is None
+    (twins / "DelftCentre.buildings.json").write_text("[]")                     # beside it: that one
+    assert mapbuild.twin_footprints_source(twins / "DelftCentre.xodr") == twins / "DelftCentre.buildings.json"
