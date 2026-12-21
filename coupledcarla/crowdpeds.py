@@ -2319,6 +2319,10 @@ class CrowdSim:
         lyon_night_rain: one was told to walk for 12 s on the spot and never felt blocked). Also blocked: sliding
         along what it presses into, and slow commands (_got_on, walls79 2026-12-21)."""
         x, y = st["pos"]
+        last = st.get("feel_t")
+        st["feel_t"] = t
+        if last is None or t - last > 2.0 * self.BLOCKED_S:    # not steered here since (it stood): a fresh start
+            st["feel_ref"], last = None, None
         det = st.get("detour")
         if det is not None:
             if math.hypot(x - det[2], y - det[3]) > self.MOVED_M:
@@ -2331,8 +2335,6 @@ class CrowdSim:
             st["feel_exp"] = (0.0, 0.0)
         ref = st.get("feel_ref")
         # the way its commands since ref would have taken it (the command of the step before, at that step's length)
-        last = st.get("feel_t")
-        st["feel_t"] = t
         if ref is not None and last is not None and st.get("dir") is not None:
             ax, ay = st.get("feel_exp") or (0.0, 0.0)
             st["feel_exp"] = (ax + st["dir"][0] * st["cmd"] * (t - last), ay + st["dir"][1] * st["cmd"] * (t - last))
