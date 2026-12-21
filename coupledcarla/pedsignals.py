@@ -172,6 +172,55 @@ def aspect(phases, i, left, idxs, timing):
     return stage(True, rem, red_behind(phases, i, left, idxs), timing), rem
 
 
+def wait_ahead(phases, i, left, idxs, timing):
+    """(seconds until the walk starts, the whole wait's length) at a crossing over links idxs of one light: a
+    declared programme's (signalprogrammes) until its phase named walk, any other's until every stream is red, plus
+    lead_s. The whole wait is the cycle less the walk and its flashing. (0, 0) when the programme never walks.
+    Japan's wait bars count it down (signals.py)."""
+    from .signalprogrammes import PED_PHASES
+    n = len(phases or ())
+    if not n or not 0 <= i < n:
+        return 0.0, 0.0
+    declared = any(len(p) > 2 and p[2] in PED_PHASES for p in phases)
+
+    def walks(k):
+        if declared:
+            return PED_PHASES.get(phases[k][2] if len(phases[k]) > 2 else "") == "walk"
+        return all(phases[k][1][j:j + 1] in ("r", "R") for j in idxs)
+    if walks(i):
+        return 0.0, 0.0
+    t, k = max(0.0, float(left)), i
+    for _ in range(n):
+        k = (k + 1) % n
+        if walks(k):
+            break
+        t += float(phases[k][0])
+    else:
+        return 0.0, 0.0
+    cycle = sum(float(p[0]) for p in phases)
+    if declared:
+        walk = sum(float(p[0]) for p in phases if len(p) > 2 and PED_PHASES.get(p[2]) in ("walk", "flash"))
+    else:
+        t += float(timing.get("lead_s", 0.0))
+        walk = float(timing.get("walk_s", 0.0)) + float(timing.get("flash_s", 0.0))
+    return t, max(t, cycle - walk)
+
+
+def links_wait(ctl, logic_of, timing):
+    """wait_ahead over controlling links [(tls, index)]: the longest wait of the lights (the walk starts when all of
+    them allow it), with its whole length."""
+    by = {}
+    for tls, k in ctl:
+        by.setdefault(tls, []).append(k)
+    best = (0.0, 0.0)
+    for tls, idxs in by.items():
+        phases, i, left = logic_of(tls)
+        w = wait_ahead(phases, i, left, idxs, timing)
+        if w[0] > best[0]:
+            best = w
+    return best
+
+
 def head_row(aspect_, now):
     """The lit row of a pedestrian head showing aspect_ at time now: the walking figure (row 2) on "walk", the walking
     figure flashing at 1 Hz on "flash" (lit in the first half of each second, None while dark), the standing figure

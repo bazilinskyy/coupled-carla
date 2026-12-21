@@ -296,8 +296,11 @@ Data the shapes and the choices follow (facts, not copied works):
 | SM_CC_JP_SignV_shokudo | `/Game/CoupledCarla/Street/JP/Static/SM_CC_JP_SignV_shokudo` | 0.12 x 0.85 x 3.60 | 40 | - | vertical shop sign: 食堂 (a generic word) | MIT (procedural) |
 | SM_CC_JP_SignV_shoten | `/Game/CoupledCarla/Street/JP/Static/SM_CC_JP_SignV_shoten` | 0.12 x 0.85 x 3.60 | 40 | - | vertical shop sign: 書店 (a generic word) | MIT (procedural) |
 | SM_CC_JP_SignV_sushi | `/Game/CoupledCarla/Street/JP/Static/SM_CC_JP_SignV_sushi` | 0.12 x 0.85 x 3.60 | 40 | - | vertical shop sign: 寿司 (a generic word) | MIT (procedural) |
-| SM_CC_JP_SignalCar | `/Game/CoupledCarla/Street/JP/TrafficLight/SM_CC_JP_SignalCar` | 1.44 x 0.40 x 0.72 | 180 | - | 300 mm horizontal car head | MIT (procedural) |
+| SM_CC_JP_SignalCar250 | `/Game/CoupledCarla/Street/JP/TrafficLight/SM_CC_JP_SignalCar250` | 0.99 x 0.09 x 0.37 | 108 | - | 250 mm flat LED horizontal car head, light grey, green-amber-red from the left | MIT (procedural) |
+| SM_CC_JP_SignalMast20 | `/Game/CoupledCarla/Street/JP/TrafficLight/SM_CC_JP_SignalMast20` | 2.21 x 0.42 x 6.24 | 200 | - | signal pole with a 2.0 m overhanging arm | MIT (procedural) |
+| SM_CC_JP_SignalMast35 | `/Game/CoupledCarla/Street/JP/TrafficLight/SM_CC_JP_SignalMast35` | 3.71 x 0.42 x 6.24 | 200 | - | signal pole with a 3.5 m overhanging arm | MIT (procedural) |
 | SM_CC_JP_SignalPed | `/Game/CoupledCarla/Street/JP/TrafficLight/SM_CC_JP_SignalPed` | 0.37 x 0.40 x 0.68 | 248 | - | pedestrian head: red standing, blue-green walking figure | MIT (procedural) |
+| SM_CC_JP_SignalPedWait | `/Game/CoupledCarla/Street/JP/TrafficLight/SM_CC_JP_SignalPedWait` | 0.44 x 0.14 x 0.62 | 292 | - | pedestrian head with wait/walk time bars (NPA 2024 separate type) | MIT (procedural) |
 | SM_CC_JP_SignalPole | `/Game/CoupledCarla/Street/JP/TrafficLight/SM_CC_JP_SignalPole` | 0.11 x 0.11 x 3.65 | 128 | - | signal_pole | MIT (procedural) |
 | SM_CC_JP_Stand_1 | `/Game/CoupledCarla/Street/JP/Static/SM_CC_JP_Stand_1` | 0.55 x 0.37 x 1.18 | 28 | - | lit stand sign: カフェ 2F | MIT (procedural) |
 | SM_CC_JP_Stand_2 | `/Game/CoupledCarla/Street/JP/Static/SM_CC_JP_Stand_2` | 0.55 x 0.37 x 1.18 | 28 | - | lit stand sign: ランチ営業中 | MIT (procedural) |
@@ -401,13 +404,19 @@ Data the shapes and the choices follow (facts, not copied works):
 | SM_CC_NL_ShopSign_snackbar | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_ShopSign_snackbar` | 3.00 x 0.08 x 0.60 | 14 | - | shop_sign | MIT (procedural) |
 | SM_CC_NL_ShopSign_supermarkt | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_ShopSign_supermarkt` | 3.00 x 0.08 x 0.60 | 14 | - | shop_sign | MIT (procedural) |
 | SM_CC_NL_ShopSign_winkel | `/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_ShopSign_winkel` | 3.00 x 0.08 x 0.60 | 14 | - | shop_sign | MIT (procedural) |
-| SM_CC_NL_SignalBike | `/Game/CoupledCarla/Street/NL/TrafficLight/SM_CC_NL_SignalBike` | 0.62 x 0.40 x 1.14 | 564 | - | 200 mm cyclist head, a bicycle in each lens | MIT (procedural) |
+| SM_CC_NL_SignalBikeBare | `/Game/CoupledCarla/Street/NL/TrafficLight/SM_CC_NL_SignalBikeBare` | 0.32 x 0.40 x 0.84 | 564 | - | 200 mm cyclist head, a bicycle in each lens, no back plate | MIT (procedural) |
 | SM_CC_NL_SignalBus | `/Game/CoupledCarla/Street/NL/TrafficLight/SM_CC_NL_SignalBus` | 0.62 x 0.40 x 1.14 | 284 | - | public-transport bar signal (OV-licht): white horizontal bar, dot, vertical bar | MIT (procedural) |
+| SM_CC_NL_SignalButton | `/Game/CoupledCarla/Street/NL/TrafficLight/SM_CC_NL_SignalButton` | 0.13 x 0.08 x 0.27 | 144 | - | push-button box (drukknop): yellow, black button with an amber ring | MIT (procedural) |
 | SM_CC_NL_SignalCar200 | `/Game/CoupledCarla/Street/NL/TrafficLight/SM_CC_NL_SignalCar200` | 0.62 x 0.40 x 1.14 | 180 | - | 200 mm car head, yellow back plate | MIT (procedural) |
-| SM_CC_NL_SignalPed | `/Game/CoupledCarla/Street/NL/TrafficLight/SM_CC_NL_SignalPed` | 0.62 x 0.40 x 0.88 | 248 | - | 200 mm pedestrian head, standing red and walking green figures | MIT (procedural) |
+| SM_CC_NL_SignalPedBare | `/Game/CoupledCarla/Street/NL/TrafficLight/SM_CC_NL_SignalPedBare` | 0.32 x 0.40 x 0.58 | 248 | - | 200 mm pedestrian head, standing red and walking green figures, no back plate | MIT (procedural) |
 | SM_CC_NL_SignalPole | `/Game/CoupledCarla/Street/NL/TrafficLight/SM_CC_NL_SignalPole` | 0.11 x 0.11 x 3.65 | 544 | - | signal_pole | MIT (procedural) |
 | SM_CC_UK_BinCast | `/Game/CoupledCarla/Street/UK/Static/SM_CC_UK_BinCast` | 0.54 x 0.54 x 0.97 | 636 | SM_TrashCan01 | bin | MIT (procedural) |
 | SM_CC_UK_LampColumn8 | `/Game/CoupledCarla/Street/UK/Pole/SM_CC_UK_LampColumn8` | 1.31 x 0.25 x 8.14 | 284 | SM_StreetLight06_A | BS EN 40 column | MIT (procedural) |
 | SM_CC_UK_SignalCar200 | `/Game/CoupledCarla/Street/UK/TrafficLight/SM_CC_UK_SignalCar200` | 0.62 x 0.40 x 1.14 | 192 | - | 200 mm car head, black back plate with a white border | MIT (procedural) |
 | SM_CC_UK_SignalPed | `/Game/CoupledCarla/Street/UK/TrafficLight/SM_CC_UK_SignalPed` | 0.32 x 0.40 x 0.58 | 248 | - | far-side pedestrian head: red standing, green walking figure | MIT (procedural) |
 | SM_CC_UK_SignalPole | `/Game/CoupledCarla/Street/UK/TrafficLight/SM_CC_UK_SignalPole` | 0.11 x 0.11 x 3.65 | 128 | - | signal_pole | MIT (procedural) |
+| SM_CC_US_SignalCar | `/Game/CoupledCarla/Street/US/TrafficLight/SM_CC_US_SignalCar` | 0.42 x 0.40 x 1.42 | 228 | - | 12 in (300 mm) vertical car head, Federal Yellow, hung from a mast arm | MIT (procedural) |
+| SM_CC_US_SignalMast20 | `/Game/CoupledCarla/Street/US/TrafficLight/SM_CC_US_SignalMast20` | 6.31 x 0.42 x 7.64 | 200 | - | signal pole with a 20 ft mast arm | MIT (procedural) |
+| SM_CC_US_SignalMast30 | `/Game/CoupledCarla/Street/US/TrafficLight/SM_CC_US_SignalMast30` | 9.31 x 0.42 x 7.64 | 200 | - | signal pole with a 30 ft mast arm | MIT (procedural) |
+| SM_CC_US_SignalMast40 | `/Game/CoupledCarla/Street/US/TrafficLight/SM_CC_US_SignalMast40` | 12.41 x 0.42 x 7.64 | 200 | - | signal pole with a 40 ft mast arm | MIT (procedural) |
+| SM_CC_US_SignalPed | `/Game/CoupledCarla/Street/US/TrafficLight/SM_CC_US_SignalPed` | 0.41 x 0.32 x 0.46 | 58 | - | pedestrian signal: upraised hand / walking person and a two-digit countdown, Federal Yellow | MIT (procedural) |

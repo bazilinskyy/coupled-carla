@@ -59,8 +59,21 @@ PED_WALK = [("dot", (0.06, 0.62), 0.14), ("seg", (0.04, 0.44), (-0.02, -0.10), 0
 BAR_STOP = [("seg", (-0.62, 0.0), (0.62, 0.0), 0.24)]
 BAR_DOT = [("dot", (0.0, 0.0), 0.24)]
 BAR_GO = [("seg", (0.0, -0.62), (0.0, 0.62), 0.24)]
+# the US "upraised hand" (MUTCD 4I.02, Portland orange; the walking person beside it is PED_WALK in lunar white): a palm,
+# four fingers and a thumb
+HAND = [("seg", (-0.02, -0.66), (-0.02, -0.06), 0.52),
+        ("seg", (-0.24, -0.02), (-0.24, 0.52), 0.12), ("seg", (-0.08, 0.02), (-0.08, 0.66), 0.12),
+        ("seg", (0.08, 0.02), (0.08, 0.62), 0.12), ("seg", (0.22, -0.04), (0.22, 0.44), 0.11),
+        ("seg", (0.24, -0.40), (0.46, -0.04), 0.12)]
 PICTOGRAMS = {"bike": BICYCLE, "ped_stand": PED_STAND, "ped_walk": PED_WALK, "bar_stop": BAR_STOP, "bar_dot": BAR_DOT,
-              "bar_go": BAR_GO}
+              "bar_go": BAR_GO, "hand": HAND}
+# seven-segment digits of the US countdown (MUTCD 4I.06: two digits, Portland orange, shown during the flashing hand):
+# segments a (top), b, c (right, top to bottom), d (bottom), e, f (left, bottom to top), g (middle)
+SEGMENTS = {"a": ((-0.5, 1.0), (0.5, 1.0)), "b": ((0.5, 1.0), (0.5, 0.0)), "c": ((0.5, 0.0), (0.5, -1.0)),
+            "d": ((-0.5, -1.0), (0.5, -1.0)), "e": ((-0.5, -1.0), (-0.5, 0.0)), "f": ((-0.5, 0.0), (-0.5, 1.0)),
+            "g": ((-0.5, 0.0), (0.5, 0.0))}
+DIGIT_SEGMENTS = {"0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc", "5": "afgcd", "6": "afgedc",
+                  "7": "abc", "8": "abcdefg", "9": "abcdfg"}
 BAR_RGB = (255, 248, 230)               # the bar signals' white (every aspect)
 
 
@@ -176,3 +189,39 @@ def covered(lines, centre, yaw, step=0.004, caps=True):
                                   for eu, ev in ((u0, v0), (u1, v1))):
                     cells.add((i, j))
     return cells
+
+
+def countdown_lines(centre, yaw, height, seconds):
+    """The debug lines [(a, b, thickness)] of a US countdown showing `seconds` (0-99; None or < 0: dark) as one or two
+    seven-segment digits `height` (m) tall, centred at `centre` on a face turned to `yaw`."""
+    if seconds is None or seconds < 0:
+        return []
+    text = str(min(99, int(math.ceil(seconds))))
+    at = _face(centre, yaw)
+    h = height / 2.0                    # a segment's length: half the digit's height
+    w = 0.11 * height                   # stroke width
+    pitch = 0.75 * height
+    out = []
+    for k, ch in enumerate(text):
+        cx = (k - (len(text) - 1) / 2.0) * pitch
+        for seg in DIGIT_SEGMENTS[ch]:
+            (x0, z0), (x1, z1) = SEGMENTS[seg]
+            ln = math.hypot(x1 - x0, z1 - z0) * h
+            f = min(0.5, CAP * w / ln)          # the caps reach past the stroke's ends
+            ax, az = x0 + (x1 - x0) * f, z0 + (z1 - z0) * f
+            bx, bz = x1 - (x1 - x0) * f, z1 - (z1 - z0) * f
+            out.append((at(cx + ax * h, az * h), at(cx + bx * h, bz * h), w))
+    return out
+
+
+def bar_lines(centre, yaw, x, z0, z1, n, lit, width=0.03):
+    """The debug lines of a Japanese pedestrian head's wait or walk bars (待ち時間表示, NPA 2024 separate type): a column
+    of n short bars from z0 (bottom) to z1 (top) at face position x (m from `centre`), the bottom `lit` of them lit."""
+    at = _face(centre, yaw)
+    if n <= 0 or lit <= 0:
+        return []
+    pitch = (z1 - z0) / n
+    t = pitch * 0.55                        # the bar's height: the gaps between bars stay dark
+    half = max(1e-4, width / 2 - CAP * t)
+    return [(at(x - half, z0 + (k + 0.5) * pitch), at(x + half, z0 + (k + 0.5) * pitch), t)
+            for k in range(min(n, int(lit)))]
