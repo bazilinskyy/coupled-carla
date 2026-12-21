@@ -248,6 +248,11 @@ def prepare(cfg, map_dir, work, duration_s, log=print):
         else:
             fleet.paint_routes(rou, lambda bp: "240,240,236")
         routes.append(rou.name)
+    try:     # no vehicle starts on a stub road shorter than itself (stubjoin.py); the bus routes keep their stops
+        from . import stubjoin
+        stubjoin.clear_stub_departures([work / r for r in routes if not (pt and r == pt[0])], net, log)
+    except Exception as err:  # noqa: BLE001 - a refinement: never fail the trial for it
+        log(f"stub roads: departures not checked ({type(err).__name__}: {err})")
     # City-sized maps: SUMO on the roads around the participants only, the demand cut to them (sumocrop.py)
     from . import sumocrop
     radius = sumocrop.radius_for(tc.get("crop_radius_m", "auto"), bbox)

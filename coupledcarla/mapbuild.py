@@ -468,11 +468,12 @@ def _xodr_hash(out):
     return levelxodr.map_signature(out)["hash"]
 
 
-def stamp_net(out, tracks=None, lht=False, smooth=True, buses=None):
+def stamp_net(out, tracks=None, lht=False, smooth=True, buses=None, stubs=None):
     """Records which map.xodr (its signature: roads, lanes, geometry) map.net.xml was just built from, whether
     the OSM cycle tracks were added (tracks: cycletracks.add's summary, {} when there were none to add), for a
     left-hand OpenDRIVE (lht) how its sides were read (lhtxodr.VERSION), whether netsmooth smoothed it
-    (smooth: netsmooth.VERSION) and the contraflow bus lanes (buses: buscontraflow.apply's summary)."""
+    (smooth: netsmooth.VERSION), the contraflow bus lanes (buses: buscontraflow.apply's summary) and the joined stub
+    junctions (stubs: stubjoin.apply's summary)."""
     out = Path(out)
     try:
         from . import cycletracks, lhtxodr, netsmooth
@@ -486,6 +487,8 @@ def stamp_net(out, tracks=None, lht=False, smooth=True, buses=None):
             stamp["smooth"] = netsmooth.VERSION
         from . import buscontraflow
         stamp["bus_contraflow"] = buses if buses is not None else {"version": buscontraflow.VERSION}
+        from . import stubjoin
+        stamp["stubjoin"] = stubs if stubs is not None else {"version": stubjoin.VERSION}
     except (OSError, ValueError) as err:
         log(f"net stamp not written ({err})")
         return None
@@ -540,6 +543,10 @@ def net_status(out, cycle_tracks=False, smooth=False):
         if (stamp.get("bus_contraflow") or {}).get("version") != buscontraflow.VERSION:
             return False, ("map.net.xml has no bus lanes against the cars where one-way streets have them "
                            "(buscontraflow.py)")
+        from . import stubjoin
+        if (stamp.get("stubjoin") or {}).get("version") != stubjoin.VERSION:
+            return False, ("map.net.xml has the OpenDRIVE's overlapping opposite stub roads between two junctions "
+                           "(stubjoin.py joins those junctions)")
         if smooth:
             from . import netsmooth
             if stamp.get("smooth") != netsmooth.VERSION:
@@ -668,6 +675,14 @@ def sumo_net(out, guess_tls=True, internal_junctions=False, smooth=True, drop_ut
                                *(["--lefthand"] if lht else []),
                                f"--netconvert-args={' '.join(a for a in extra + JUNCTION_SHAPES if a != '--lefthand')}"])
         log("OpenDRIVE -> CARLA-consistent SUMO net" + ("" if internal_junctions else " (no internal junctions)"))
+    stubs = None    # overlapping opposite stub roads of the OpenDRIVE: their two junctions are one in SUMO (stubjoin.py)
+    try:
+        from . import stubjoin
+        stubs = stubjoin.apply(out, netconvert, extra, log)
+    except Exception as err:  # noqa: BLE001 - the net as netconvert made it still drives
+        log(f"stub roads: junctions not joined ({type(err).__name__}: {err})")
+        from . import stubjoin
+        stubs = {"version": stubjoin.VERSION, "error": type(err).__name__}
     tracks = None
     if cycle_tracks:   # the real cycle tracks beside the roads, for bikes only (cycletracks.py)
         try:
@@ -727,7 +742,7 @@ def sumo_net(out, guess_tls=True, internal_junctions=False, smooth=True, drop_ut
         except Exception as err:  # noqa: BLE001 - the net as netconvert made it still drives
             log(f"net smoothing failed ({err}); map.net.xml as netconvert made it")
     strip_geoid_file(out / "map.net.xml")
-    stamp_net(out, tracks, lht, smooth=smooth, buses=buses)  # a failed smoothing is not tried again before the next VERSION
+    stamp_net(out, tracks, lht, smooth=smooth, buses=buses, stubs=stubs)  # a failed smoothing is not tried again before the next VERSION
 
 
 def build_transit(cfg, out, meta):

@@ -1,0 +1,234 @@
+"""Overlapping opposite stub roads in SUMO's net: the two junctions they link become one (junc79, 2026-12-21).
+
+carla-digitaltwins' lane graph cut a street that is split around an island for one block (two one-way OSM ways between
+the same two junctions, meeting at one node) down to two 1 m roads lying on top of each other in opposite directions:
+each carriageway had sidewalks on both sides, each band covered the other road's lanes, and the band-overlap cut read
+that overlap at the far junction as one at the near junction. Every twin has such pairs (EhvCentre 4: Pastoor
+Petersstraat at Vestdijk, Fuutlaan, Kanaaldijk-Zuid, Stationsweg; TUeCampus 2; DelftCentre 1; SalamancaPlaza 1). In SUMO
+the two 1 m edges are no room at all: a car stopped at the next junction's light stands inside the junction behind
+it, the cars that have right of way there drive into it, and the side road that must give way to them never gets a
+gap (twin_drones, 2026-12-21: 7 of 8 SUMO collisions and the yield teleports of the minor approach -357 at junctions
+2121/2132, 3 m apart). carla-digitaltwins fixes the lane graph (branch junc79: the two carriageways keep their
+length, side by side), but a twin keeps its OpenDRIVE until its network is built again and the level re-baked.
+
+This pass repairs SUMO's side only: map.xodr stays byte for byte what the level was baked from (levelxodr.check),
+so CARLA's roads, lanes and signals do not change. In map.net.xml the two nodes of each such pair are joined into one
+junction (netconvert's <join>): the two stub edges become part of it, and SUMO's right of way covers the whole
+crossing area, as on the street. A traffic light on either node becomes the joined junction's light; its links keep
+the CARLA traffic-light landmarks they had (the tlLogic "linkSignalID:<i>" parameters the bridge reads), a link that
+ran over a stub taking the landmark of the stub's own link, so tls_manager "carla" and the "sumo" programmes still
+show CARLA's lights. signalplan.py ("dutch", "real") designs its controllers from the joined net as from any other.
+
+Departures on stub roads (clear_stub_departures, traffic.prepare): randomTrips and routeSampler start vehicles on any
+edge, a 0.35 m road at the map's edge too, and SUMO inserted car after car at the end of such a lane while the one
+before still stood there (twin_shibuya 2026-12-21: 27 of its 30 SUMO collisions on -340_1, 0.35 m, where 41 of 1148
+cars started). A route that starts on edges shorter than DEPART_MIN_M starts on the first longer one instead.
+"""
+import math
+import xml.etree.ElementTree as ET
+from collections import defaultdict
+from pathlib import Path
+
+VERSION = 1            # of the pass (net_source.json "stubjoin"): a net built before is rebuilt on its next check
+STUB_M = 5.0           # both edges of a pair shorter than this (validate.SLIVER_M in carla-digitaltwins: one car)
+OVERLAP_M2 = 1.0       # their lanes overlap by more than this
+OPPOSITE_DEG = 150.0   # ... and run in opposite directions
+DEPART_MIN_M = 5.0     # a vehicle does not start on an edge shorter than this (a car is 4-5 m)
+
+
+def _heading(shape):
+    (x0, y0), (x1, y1) = shape[0][:2], shape[-1][:2]
+    return math.atan2(y1 - y0, x1 - x0)
+
+
+def find_pairs(net):
+    """[(node a, node b, edge a->b, edge b->a)] of a sumolib net (withInternal=False): opposite edges between the same
+    two OpenDRIVE junctions, both shorter than STUB_M, whose lanes overlap by more than OVERLAP_M2. Run on the net as
+    netconvert_carla.py made it (before cycletracks.py: a two-way cycle track's directions overlap on purpose)."""
+    from shapely.geometry import LineString
+    from shapely.ops import unary_union
+
+    def band(e):
+        return unary_union([LineString([p[:2] for p in ln.getShape()]).buffer(ln.getWidth() / 2.0, cap_style=2)
+                            for ln in e.getLanes() if len(ln.getShape()) >= 2])
+
+    out, seen = [], set()
+    for e in net.getEdges():
+        if e.getFunction() or e.getLength() >= STUB_M:
+            continue
+        a, b = e.getFromNode(), e.getToNode()
+        if a is b or "dead_end" in (a.getType(), b.getType()):
+            continue
+        if not (a.getID().isdigit() and b.getID().isdigit()):
+            continue      # OpenDRIVE junctions only (netconvert names them by the junction id), not road links
+        if not any(ln.allows("passenger") or ln.allows("bus") or ln.allows("bicycle") for ln in e.getLanes()):
+            continue
+        for o in b.getOutgoing():
+            if o.getToNode() is not a or o.getFunction() or o.getLength() >= STUB_M:
+                continue
+            key = frozenset((e.getID(), o.getID()))
+            if key in seen:
+                continue
+            dh = abs((math.degrees(_heading(e.getShape()) - _heading(o.getShape())) + 180.0) % 360.0 - 180.0)
+            if dh < OPPOSITE_DEG:
+                continue
+            if band(e).intersection(band(o)).area <= OVERLAP_M2:
+                continue
+            seen.add(key)
+            out.append((a.getID(), b.getID(), e.getID(), o.getID()))
+    return out
+
+
+def node_groups(pairs):
+    """Node id sets to join: the pairs' nodes, chained where pairs share a node."""
+    parent = {}
+
+    def find(x):
+        parent.setdefault(x, x)
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for a, b, _e, _o in pairs:
+        parent[find(a)] = find(b)
+    groups = defaultdict(set)
+    for n in list(parent):
+        groups[find(n)].add(n)
+    return [sorted(g) for g in groups.values() if len(g) > 1]
+
+
+def landmark_links(root):
+    """{(from, to, fromLane, toLane): landmark id} of every connection a tlLogic parameter "linkSignalID:<i>" names."""
+    by_tl = {}
+    for tl in root.iter("tlLogic"):
+        m = {}
+        for p in tl.findall("param"):
+            k = p.get("key", "")
+            if k.startswith("linkSignalID:"):
+                try:
+                    m[int(k.split(":", 1)[1])] = p.get("value")
+                except ValueError:
+                    pass
+        if m:
+            by_tl.setdefault(tl.get("id"), {}).update(m)
+    out = {}
+    for c in root.iter("connection"):
+        tl, li = c.get("tl"), c.get("linkIndex")
+        if tl in by_tl and li is not None and int(li) in by_tl[tl]:
+            out[(c.get("from"), c.get("to"), c.get("fromLane"), c.get("toLane"))] = by_tl[tl][int(li)]
+    return out
+
+
+def _connections(root):
+    """{(from, fromLane): [(to, toLane)]} of the normal (non-internal) connections."""
+    out = defaultdict(list)
+    for c in root.iter("connection"):
+        f = c.get("from", "")
+        if f.startswith(":") or c.get("to", "").startswith(":"):
+            continue
+        out[(f, c.get("fromLane"))].append((c.get("to"), c.get("toLane")))
+    return out
+
+
+def carry_landmarks(old_root, new_root, gone_edges):
+    """Writes "linkSignalID:<i>" parameters into new_root's tlLogics for its controlled links that had a CARLA
+    landmark in old_root: the same link, or for a link that replaced a path over a joined stub (from -> stub -> to)
+    the landmark of the stub's link (or of the link onto the stub). Returns how many links got one."""
+    old = landmark_links(old_root)
+    conns = _connections(old_root)
+    params = defaultdict(dict)
+    for c in new_root.iter("connection"):
+        tl, li = c.get("tl"), c.get("linkIndex")
+        if tl is None or li is None:
+            continue
+        f, t, fl, tlane = c.get("from"), c.get("to"), c.get("fromLane"), c.get("toLane")
+        lm = old.get((f, t, fl, tlane))
+        if lm is None:       # a path over a stub: from -> stub (lane k) -> to
+            for stub, sl in conns.get((f, fl), ()):
+                if stub not in gone_edges:
+                    continue
+                for t2, tl2 in conns.get((stub, sl), ()):
+                    if t2 == t:
+                        lm = old.get((stub, t2, sl, tl2)) or old.get((f, stub, fl, sl))
+                        if lm is not None:
+                            break
+                if lm is not None:
+                    break
+        if lm is not None:
+            params[tl][int(li)] = lm
+    n = 0
+    for tl in new_root.iter("tlLogic"):
+        m = params.get(tl.get("id"))
+        if not m:
+            continue
+        have = {p.get("key") for p in tl.findall("param")}
+        for li in sorted(m):
+            k = f"linkSignalID:{li}"
+            if k not in have:
+                ET.SubElement(tl, "param", {"key": k, "value": m[li]})
+                n += 1
+    return n
+
+
+def apply(out, netconvert, extra_args=(), log=print):
+    """Joins the nodes of the overlapping opposite stub pairs of out/map.net.xml (in place). Returns a summary for
+    the net stamp: {"version", "pairs", "joined", "landmarks"} (pairs 0: the net is unchanged)."""
+    import sumolib
+    out = Path(out)
+    net_file = out / "map.net.xml"
+    summary = {"version": VERSION, "pairs": 0, "joined": 0}
+    net = sumolib.net.readNet(str(net_file), withInternal=False)
+    pairs = find_pairs(net)
+    if not pairs:
+        return summary
+    groups = node_groups(pairs)
+    gone = {e for _a, _b, e, o in pairs for e in (e, o)}
+    nod = out / "stubjoin.nod.xml"
+    nod.write_text("<nodes>\n" + "".join(f'    <join nodes="{" ".join(g)}"/>\n' for g in groups) + "</nodes>\n")
+    old_root = ET.parse(net_file).getroot()
+    tmp = out / "map.stubjoin.net.xml"
+    netconvert("--sumo-net-file", str(net_file), "--node-files", str(nod), *extra_args, "-o", str(tmp))
+    tree = ET.parse(tmp)
+    n_lm = carry_landmarks(old_root, tree.getroot(), gone)
+    if n_lm:
+        tree.write(tmp, encoding="UTF-8", xml_declaration=True)
+    tmp.replace(net_file)
+    summary.update(pairs=len(pairs), joined=len(groups), landmarks=n_lm)
+    log(f"stub roads: {len(pairs)} pair(s) of overlapping opposite stubs (< {STUB_M:g} m) -> {len(groups)} junction(s) "
+        f"joined in SUMO's net ({', '.join('+'.join(g) for g in groups)}); {n_lm} light link(s) kept their CARLA "
+        f"landmark; map.xodr unchanged")
+    return summary
+
+
+def clear_stub_departures(route_files, net_file, log=print):
+    """Routes (<route edges=...> in the vehicles of these files) that start on edges shorter than DEPART_MIN_M start
+    on the first edge at least that long (when one follows). Returns how many routes were changed."""
+    import re
+    import sumolib
+    net = sumolib.net.readNet(str(net_file), withInternal=False, withPedestrianConnections=False)
+    length = {e.getID(): e.getLength() for e in net.getEdges()}
+    pat = re.compile(r'(<route\b[^>]*\bedges=")([^"]+)(")')
+    total = 0
+
+    def trim(m):
+        nonlocal total
+        edges = m.group(2).split()
+        k = 0
+        while k < len(edges) - 1 and length.get(edges[k], DEPART_MIN_M) < DEPART_MIN_M:
+            k += 1
+        if k == 0 or length.get(edges[k], 0.0) < DEPART_MIN_M:
+            return m.group(0)
+        total += 1
+        return m.group(1) + " ".join(edges[k:]) + m.group(3)
+
+    for f in route_files:
+        f = Path(f)
+        text = f.read_text()
+        new = pat.sub(trim, text)
+        if new != text:
+            f.write_text(new)
+    if total:
+        log(f"stub roads: {total} route(s) start on the first edge of at least {DEPART_MIN_M:g} m instead of a "
+            f"shorter one (SUMO stacks cars inserted on a lane shorter than they are)")
+    return total
