@@ -114,6 +114,49 @@ def fetch_buildings(bbox, geo_net, path):
     return len(json.loads(path.read_text()))
 
 
+# Lane floors for OSM `width` tags (floor79, 2026-12-21): netconvert splits a way's `width` evenly over its lanes with
+# no lower bound (a two-way street tagged width=2 got 1.0 m lanes, narrower than a car). A narrow minor street keeps
+# its real width down to NARROW_LANE_M per lane (CROW: two cars pass at walking pace on 4.5 m), as carla-digitaltwins
+# twins do (LaneRules.narrow_floor); other roads keep at least map.lane_width per lane (the twins' taper floor rule).
+NARROW_LANE_M = 2.25
+NARROW_CLASSES = {"residential", "living_street", "service", "unclassified", "pedestrian"}
+
+
+def _osm_lanes(tags):
+    """Lanes netconvert divides a way's width by: its `lanes` tag, else one per direction."""
+    try:
+        return max(1, int(float(tags["lanes"].split(";")[0])))
+    except (KeyError, ValueError):
+        return 1 if tags.get("oneway") in ("yes", "true", "1", "-1") or tags.get("junction") == "roundabout" else 2
+
+
+def _osm_width(v):
+    m = re.match(r"\s*([0-9]+(?:[.,][0-9]+)?)\s*(m|meters?)?\s*$", v or "")
+    return float(m.group(1).replace(",", ".")) if m else None
+
+
+def floor_osm_widths(osm_in, osm_out, lane_width, narrow=NARROW_LANE_M):
+    """Copy the OSM file with each highway's `width` raised to its lanes x its floor (NARROW_CLASSES: `narrow`,
+    others: `lane_width`) where it is below; returns the number of ways raised (0: nothing written)."""
+    import xml.etree.ElementTree as ET
+    tree = ET.parse(osm_in)
+    raised = 0
+    for w in tree.getroot().iter("way"):
+        tags = {t.get("k"): t for t in w.findall("tag")}
+        hw = tags.get("highway")
+        width = _osm_width(tags["width"].get("v")) if "width" in tags else None
+        if hw is None or width is None:
+            continue
+        vals = {k: t.get("v") for k, t in tags.items()}
+        lo = (narrow if vals["highway"] in NARROW_CLASSES else lane_width) * _osm_lanes(vals)
+        if width < lo - 1e-6:
+            tags["width"].set("v", f"{lo:.2f}")
+            raised += 1
+    if raised:
+        tree.write(osm_out, encoding="utf-8", xml_declaration=True)
+    return raised
+
+
 def add_elevation(osm_in, osm_out, dem, base):
     """Copy the OSM file with an `ele` tag (metres above `base`) on every node of a highway."""
     import math
@@ -859,6 +902,11 @@ def build(cfg, force=False, scenery_only=False, transit_only=False, refetch=Fals
         add_elevation(osm, out / "map_ele.osm", dem, base)
         osm = out / "map_ele.osm"
 
+    raised = floor_osm_widths(osm, out / "map_w.osm", float(mc["lane_width"]))
+    if raised:
+        log(f"OSM widths: {raised} ways tagged narrower than their lanes' floor raised to it ({NARROW_LANE_M} m per "
+            f"lane on minor streets, {mc['lane_width']} m elsewhere)")
+        osm = out / "map_w.osm"
     types = ["highway." + t for t in mc["road_types"]] + (["highway.cycleway"] if mc["cycleways"] else [])
     common = ["--geometry.remove", "--ramps.guess", "--edges.join", "--junctions.join", "--roundabouts.guess",
               "--tls.guess-signals", "--tls.discard-simple", "--tls.join", "--junctions.corner-detail", "5",
