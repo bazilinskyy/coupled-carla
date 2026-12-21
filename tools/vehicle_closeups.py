@@ -8,6 +8,7 @@ from five cameras 1.2 m high: front and rear (2.5 m beyond its bumper), both sid
 and a front three-quarter view at 2 m from the front corner, where grille badges show best. The spot is picked with
 World.cast_ray so nothing stands between the cameras and the car and nothing hangs over it.
 
+--detail adds two close views: the grille from 1 m and the rear door from 1.5 m.
 --parked also films the parked-car static meshes (data/parked_cars.json "1.0") as static.prop.mesh.
 --street N places N vehicles (the clips' mix: every drivable car, van and two-wheeler) queued along the lanes in
 front of one camera at the kerb, for a street-level still.
@@ -32,6 +33,8 @@ AIM_Z = 0.75
 # name: (bearing from the vehicle's heading in degrees, extra distance beyond the box (m), fov)
 VIEWS = {"front": (0.0, 2.5, 55.0), "rear": (180.0, 2.5, 55.0), "left": (90.0, 3.0, 80.0),
          "right": (-90.0, 3.0, 80.0), "front34": (35.0, 2.0, 60.0)}
+# --detail adds close views of where makers put their badges: name: (bearing, extra (m), fov, camera z, aim z)
+DETAIL_VIEWS = {"grille": (0.0, 1.0, 40.0, 0.95, 0.85), "rearclose": (180.0, 1.5, 60.0, 1.15, 1.0)}
 NOMINAL = (3.2, 1.2)        # half length, half width (m) used to test a spot's clearance
 
 
@@ -40,14 +43,14 @@ def short_name(bid):
 
 
 def cam_transform(carla, centre, yaw, ext, view):
-    bearing, extra, _fov = VIEWS[view]
+    bearing, extra, _fov, cam_z, aim_z = VIEWS[view] + (CAM_Z, AIM_Z) if view in VIEWS else DETAIL_VIEWS[view]
     b = math.radians(yaw + bearing)
     # distance from the centre to the box's edge along this bearing, plus the extra metres
     cb, sb = abs(math.cos(math.radians(bearing))), abs(math.sin(math.radians(bearing)))
     edge = min(ext[0] / cb if cb > 1e-3 else 1e9, ext[1] / sb if sb > 1e-3 else 1e9)
     d = edge + extra
-    c = carla.Location(x=centre.x + d * math.cos(b), y=centre.y + d * math.sin(b), z=centre.z + CAM_Z)
-    pitch = -math.degrees(math.atan2(CAM_Z - AIM_Z, d))
+    c = carla.Location(x=centre.x + d * math.cos(b), y=centre.y + d * math.sin(b), z=centre.z + cam_z)
+    pitch = -math.degrees(math.atan2(cam_z - aim_z, d))
     return carla.Transform(c, carla.Rotation(pitch=pitch, yaw=(yaw + bearing + 180.0) % 360))
 
 
@@ -98,13 +101,14 @@ def parked_meshes():
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("ids", nargs="*", help="blueprint ids (default: every vehicle.* on the server)")
+    ap.add_argument("ids", nargs="*", help="blueprint ids or /Game/ static mesh paths (default: every vehicle.*)")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=2000)
     ap.add_argument("--out", required=True)
     ap.add_argument("--map", help="load this level first (default: the loaded one)")
     ap.add_argument("--parked", action="store_true", help="also the parked-car static meshes")
     ap.add_argument("--only-parked", action="store_true")
+    ap.add_argument("--detail", action="store_true", help="also close views of the grille and the rear door")
     ap.add_argument("--street", type=int, default=0, help="a street still with N vehicles instead")
     ap.add_argument("--spot", help="x,y,z,yaw instead of searching")
     ap.add_argument("--sun-alt", type=float, default=50.0)
@@ -188,7 +192,7 @@ def main(argv=None):
         if a.street:
             return street(a, world, carla, lib, snap, centre, yaw, out, meta)
         todo = [] if a.only_parked else (a.ids or sorted(b.id for b in lib.filter("vehicle.*")))
-        todo = [("bp", t) for t in todo]
+        todo = [("mesh", t) if t.startswith("/Game/") else ("bp", t) for t in todo]
         if a.parked or a.only_parked:
             todo += [("mesh", m) for m in parked_meshes()]
         sheet_rows = []
@@ -230,8 +234,8 @@ def main(argv=None):
                 c = v.get_transform().transform(bb.location)
                 c = carla.Location(x=c.x, y=c.y, z=centre.z)
                 rec["extent"] = [round(bb.extent.x, 2), round(bb.extent.y, 2), round(bb.extent.z, 2)]
-                views = list(VIEWS)
-                ims = snap([(cam_transform(carla, c, yaw, ext, vw), VIEWS[vw][2]) for vw in views])
+                views = list(VIEWS) + (list(DETAIL_VIEWS) if a.detail else [])
+                ims = snap([(cam_transform(carla, c, yaw, ext, vw), {**VIEWS, **DETAIL_VIEWS}[vw][2]) for vw in views])
             finally:
                 v.destroy()
                 world.tick()

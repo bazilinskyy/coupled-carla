@@ -316,6 +316,8 @@ def touched(table=None):
     for vid, b in fixes(table):
         if b["where"] == "texture":
             out.update(content_file(t) for t in [b["asset"]] + list(b.get("maps") or []))
+        elif b["where"] == "mesh":
+            out.add(content_file(b["asset"]))
         elif b.get("blueprint"):
             out.add(content_file(b["blueprint"]))
         elif vid.startswith("/Game/"):

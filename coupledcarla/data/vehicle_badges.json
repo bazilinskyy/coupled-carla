@@ -1,5 +1,5 @@
 {
- "about": "Every vehicle the clips can spawn (CARLA 1.0 blueprints, data/blueprint_sizes_1.0.json, and the parked-car meshes, data/parked_cars.json) with the makers' badges, emblems and lettering found on it and how each is neutralised in the CARLA 1.0 content (coupledcarla/badges.py; tools/vehicle_badges.py checks a tree, tools/ue_vehicle_badges.py applies the fixes). texture: regions (fractions x0, y0, x1, y1 of the texture) filled with the median of a ring round them (ring: its share of the region's size), in the base colour and its normal/ORM maps (maps) so an embossed badge goes too; slot: the material slot gets fix_material; component: the part is hidden in game. display: the neutral name a vehicle is shown by. Found 2026-12-20 (brands78) from the editor's texture exports (tools/ue_vehicle_inventory.py, tools/texture_wordmarks.py) and close daylight renders (tools/vehicle_closeups.py). Not counted as brands: number plates (randomised per country by the server) and generic TAXI/POLICE/PARAMEDIC wording.",
+ "about": "Every vehicle the clips can spawn (CARLA 1.0 blueprints, data/blueprint_sizes_1.0.json, and the parked-car meshes, data/parked_cars.json) with the makers' badges, emblems and lettering found on it and how each is neutralised in the CARLA 1.0 content (coupledcarla/badges.py; tools/vehicle_badges.py checks a tree, tools/ue_vehicle_badges.py applies the fixes). texture: regions (fractions x0, y0, x1, y1 of the texture) filled with the median of a ring round them (ring: its share of the region's size), in the base colour and its normal/ORM maps (maps) so an embossed badge goes too; slot: the material slot gets fix_material; component: the part is hidden in game; mesh: the badge modelled in the mesh itself is removed or flattened (tools/ue_mesh_badges.py, LOD0 of a skeletal or static mesh, nothing else of it changes). display: the neutral name a vehicle is shown by. Found 2026-12-20 (brands78) from the editor's texture exports (tools/ue_vehicle_inventory.py, tools/texture_wordmarks.py) and close daylight renders (tools/vehicle_closeups.py). Not counted as brands: number plates (randomised per country by the server) and generic TAXI/POLICE/PARAMEDIC wording.",
  "checked": "2026-12-20",
  "vehicles": {
   "vehicle.ambulance.ford": {
@@ -619,7 +619,7 @@
        0.686
       ]
      ],
-     "what": "model name letters on the rear door (their shapes stay, painted plain)",
+     "what": "model name letters on the rear door (painted plain; the raised letters are gone from the mesh too)",
      "fix": "blanked",
      "maps": [
       "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details03_n.T_MercedesSprinter_Details03_n",
@@ -675,7 +675,7 @@
        0.425
       ]
      ],
-     "what": "maker's star on the grille (its shape stays, painted plain)",
+     "what": "maker's star on the grille (painted plain; the raised star is a plain disc in the mesh now)",
      "fix": "blanked",
      "maps": [
       "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details03_n.T_MercedesSprinter_Details03_n",
@@ -749,6 +749,57 @@
      ],
      "what": "chrome of the grille star's island (made matte)",
      "fix": "blanked",
+     "fill": "inpaint"
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Truck/MercedesSprinter/SK_MercedesSprinter.SK_MercedesSprinter",
+     "what": "raised maker's star on the grille",
+     "fix": "plain disc",
+     "tool": "tools/ue_mesh_badges.py"
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Truck/MercedesSprinter/SK_MercedesSprinter.SK_MercedesSprinter",
+     "what": "raised model name letters on the rear door",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details02_d.T_MercedesSprinter_Details02_d",
+     "regions": [
+      [
+       0.0,
+       0.95,
+       0.05,
+       0.962
+      ],
+      [
+       0.185,
+       0.95,
+       0.26,
+       0.962
+      ],
+      [
+       0.395,
+       0.95,
+       0.475,
+       0.962
+      ],
+      [
+       0.607,
+       0.95,
+       0.652,
+       0.962
+      ]
+     ],
+     "what": "tyre maker's name on the sidewalls",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details02_n.T_MercedesSprinter_Details02_n",
+      "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details02_orm.T_MercedesSprinter_Details02_orm"
+     ],
      "fill": "inpaint"
     }
    ]
@@ -2065,7 +2116,7 @@
        0.686
       ]
      ],
-     "what": "model name letters on the rear door (their shapes stay, painted plain)",
+     "what": "model name letters on the rear door (painted plain; the raised letters are gone from the mesh too)",
      "fix": "blanked",
      "maps": [
       "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details03_n.T_MercedesSprinter_Details03_n",
@@ -2121,7 +2172,7 @@
        0.425
       ]
      ],
-     "what": "maker's star on the grille (its shape stays, painted plain)",
+     "what": "maker's star on the grille (painted plain; the raised star is a plain disc in the mesh now)",
      "fix": "blanked",
      "maps": [
       "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details03_n.T_MercedesSprinter_Details03_n",
@@ -2195,6 +2246,57 @@
      ],
      "what": "chrome of the grille star's island (made matte)",
      "fix": "blanked",
+     "fill": "inpaint"
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Truck/MercedesSprinter/Parked/SM_MercedesSprinter_Parked.SM_MercedesSprinter_Parked",
+     "what": "raised maker's star on the grille",
+     "fix": "plain disc",
+     "tool": "tools/ue_mesh_badges.py"
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Truck/MercedesSprinter/Parked/SM_MercedesSprinter_Parked.SM_MercedesSprinter_Parked",
+     "what": "raised model name letters on the rear door",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details02_d.T_MercedesSprinter_Details02_d",
+     "regions": [
+      [
+       0.0,
+       0.95,
+       0.05,
+       0.962
+      ],
+      [
+       0.185,
+       0.95,
+       0.26,
+       0.962
+      ],
+      [
+       0.395,
+       0.95,
+       0.475,
+       0.962
+      ],
+      [
+       0.607,
+       0.95,
+       0.652,
+       0.962
+      ]
+     ],
+     "what": "tyre maker's name on the sidewalls",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details02_n.T_MercedesSprinter_Details02_n",
+      "/Game/Carla/Static/Truck/MercedesSprinter/Materials/T_MercedesSprinter_Details02_orm.T_MercedesSprinter_Details02_orm"
+     ],
      "fill": "inpaint"
     }
    ]

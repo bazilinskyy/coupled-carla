@@ -44,7 +44,9 @@ def test_display_name_falls_back_to_the_stand_in_and_the_kind():
 
 def test_every_badge_entry_says_where_what_and_how():
     for vid, b in vb.fixes():
-        assert b["where"] in ("texture", "slot", "component"), (vid, b)
+        assert b["where"] in ("texture", "slot", "component", "mesh"), (vid, b)
+        if b["where"] == "mesh":
+            assert b["asset"].startswith("/Game/") and b.get("tool") and (ROOT / b["tool"]).exists(), (vid, b)
         assert b.get("what"), (vid, b)
         if b["where"] == "texture":
             assert b["asset"].startswith("/Game/") and b.get("regions"), (vid, b)

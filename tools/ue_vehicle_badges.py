@@ -10,7 +10,8 @@ Per badge entry with a fix:
             setting it had (sRGB, compression, LOD group, streaming, address modes, mips); same size, same UVs
   slot      the blueprint component's (or the mesh's) slot gets fix_material (the body paint or chrome next to it)
   component the blueprint component is hidden in game (a badge modelled as its own part)
-Nothing else changes: meshes, shapes, plates, glass (the Sprinter's glass fix of 2026-12-19 stays). Idempotent.
+  mesh      not here: tools/ue_mesh_badges.py edits the mesh (a badge modelled into the body mesh itself)
+Nothing else changes here: meshes, shapes, plates, glass (the Sprinter's glass fix of 2026-12-19 stays). Idempotent.
 Logs lines "[badges] ..." and a last "[badges] done N changes".
 """
 import json
