@@ -1,5 +1,6 @@
 """stubjoin: overlapping opposite stub roads between two junctions are found, their junctions joined, and the joined
 traffic light keeps its CARLA landmarks (junc79, 2026-12-21)."""
+import re
 import shutil
 import xml.etree.ElementTree as ET
 
@@ -100,7 +101,10 @@ def test_apply_joins_the_two_junctions(tmp_path):
     (tmp_path / "map.net.xml").write_text(_net(0.0))
     got = stubjoin.apply(tmp_path, netconvert, log=lambda *a: None)
     assert got["pairs"] == 1 and got["joined"] == 1
-    assert 'id="cluster_1_2"' in (tmp_path / "map.net.xml").read_text()
+    text = (tmp_path / "map.net.xml").read_text()
+    assert 'id="cluster_1_2"' in text
+    assert re.search(r'<junction id="cluster_1_2" type="[a-z_]+" x="1\.50" y="0\.00"', text)   # the stubs' middle
+    assert "-1073741824" not in text
     assert stubjoin.apply(tmp_path, netconvert, log=lambda *a: None)["pairs"] == 0      # nothing left to join
 
 

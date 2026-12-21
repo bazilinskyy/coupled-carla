@@ -89,6 +89,20 @@ def node_groups(pairs):
     return [sorted(g) for g in groups.values() if len(g) > 1]
 
 
+def join_position(net, group, pairs):
+    """(x, y) of a joined junction: the middle of its stub edges, where the two junctions meet. Not netconvert's
+    default (the mean of the node positions): an OpenDRIVE junction's node can lie far from that contact point
+    (Shibuya's 1500 and 1504: 130 m apart for a 0.2 m stub), and for those two netconvert wrote an invalid y
+    (-1073741824) that spoilt the net's boundary."""
+    pts = []
+    for a, b, e, o in pairs:
+        if a in group:
+            for eid in (e, o):
+                shape = net.getEdge(eid).getShape()
+                pts += [shape[0][:2], shape[-1][:2]]
+    return (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
+
+
 def landmark_links(root):
     """{(from, to, fromLane, toLane): landmark id} of every connection a tlLogic parameter "linkSignalID:<i>" names."""
     by_tl = {}
@@ -176,7 +190,9 @@ def apply(out, netconvert, extra_args=(), log=print):
     groups = node_groups(pairs)
     gone = {e for _a, _b, e, o in pairs for e in (e, o)}
     nod = out / "stubjoin.nod.xml"
-    nod.write_text("<nodes>\n" + "".join(f'    <join nodes="{" ".join(g)}"/>\n' for g in groups) + "</nodes>\n")
+    nod.write_text("<nodes>\n" + "".join(f'    <join nodes="{" ".join(g)}" x="{x:.2f}" y="{y:.2f}"/>\n'
+                                          for g, (x, y) in ((g, join_position(net, g, pairs)) for g in groups))
+                   + "</nodes>\n")
     old_root = ET.parse(net_file).getroot()
     tmp = out / "map.stubjoin.net.xml"
     netconvert("--sumo-net-file", str(net_file), "--node-files", str(nod), *extra_args, "-o", str(tmp))
