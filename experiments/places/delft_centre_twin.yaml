@@ -2,6 +2,11 @@
 # (a 1 km square around 52.01171, 4.35919; made by coupledcarla.mapmaker --twin on 2026-12-12).
 # Roads from OpenStreetMap with lane markings, kerbs and sidewalks; terrain ahn_wcs; aerial photo pdok_luchtfoto;
 # 4510 real buildings from 3dbag with facade styles. Credits: ATTRIBUTION.md next to the level.
+# Network rebuilt 2026-12-21 (carla-digitaltwins acf4952, same box and Overpass data): lanes of narrow minor streets
+# follow the real carriageway width (down to 2.25 m), 838 roads (825 before). twins/DelftCentre.xodr and the map folder
+# must be that build's, the same file the level was baked from: a re-export from the old .twin keeps the old lanes,
+# and a run on a level baked from another OpenDRIVE stops at levelxodr.check. Rebuild the map from it with
+# python -m coupledcarla.mapbuild experiments/places/delft_centre_twin.yaml --force, then tools/snap_scenery.py.
 # Needs a CARLA 1.0 server that has the level (baked into its source tree, or a cooked package or content pack holding it; see README, "A twin of any place").
 # Drive it:  python -m coupledcarla.run experiments/places/delft_centre_twin.yaml
 name: delft_centre_twin

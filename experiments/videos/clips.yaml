@@ -178,7 +178,7 @@ clips:
       participants:
         driver:
           # a cyclist, not a car: a bike on autopilot rides as a SUMO cyclist (sumodriver.vehicle_class), at the
-          # Dutch urban cycling speed (15 km/h). North up the Oude Delft's east quay (SUMO edge -70, 286 m without a
+          # Dutch urban cycling speed (15 km/h). North up the Oude Delft's east quay (SUMO edge -70, 287 m without a
           # junction) and on along it (-106: 250 m of route for the bike window's far part), from just north of
           # the Bagijnhofbrug: a stepped footbridge whose deck the level lacks until a re-bake with
           # carla-digitaltwins' footbridge decks, so it stays behind the camera
