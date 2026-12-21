@@ -1754,14 +1754,20 @@ def got_on(st, x, y, ref, moved_m, blocked_s):
     presses into, or walks slower than 0.4 m/s into a gap between two tree trunks that CARLA's collision does not let
     it through (twin_drones 2026-12-20: told to walk at 0.12-0.45 m/s for 25 s between two trees 1.37 m apart; slow
     commands were never checked). The clip QA's walker_wall (walkerspace.pressing) uses the same share."""
+    return slid(st, x, y, ref, moved_m, blocked_s) is None
+
+
+def slid(st, x, y, ref, moved_m, blocked_s):
+    """got_on's verdict: None (it got on), "held" (it moved less than the distance) or "slide" (too little of the
+    commanded way)."""
     dx, dy = x - ref[0], y - ref[1]
     if math.hypot(dx, dy) < min(moved_m, 0.5 * max(st["cmd"], walkerspace.INTENT_MPS) * blocked_s):
-        return False
+        return "held"
     ex, ey = st.get("feel_exp") or (0.0, 0.0)
     L = math.hypot(ex, ey)
     if L < 0.2:                # hardly told to go anywhere: nothing to judge
-        return True
-    return (dx * ex + dy * ey) / L >= walkerspace.PRESS_SHARE * L
+        return None
+    return None if (dx * ex + dy * ey) / L >= walkerspace.PRESS_SHARE * L else "slide"
 
 
 class CrowdSim:
@@ -2340,8 +2346,11 @@ class CrowdSim:
             st["feel_exp"] = (ax + st["dir"][0] * st["cmd"] * (t - last), ay + st["dir"][1] * st["cmd"] * (t - last))
         slow = walkerspace.INTENT_MPS
         moved = math.hypot(x - ref[0], y - ref[1]) if ref is not None else 0.0
-        if sp < slow or st["cmd"] < slow or ref is None or \
-                (t - ref[2] >= self.BLOCKED_S and got_on(st, x, y, ref, self.MOVED_M, self.BLOCKED_S)):
+        why = slid(st, x, y, ref, self.MOVED_M, self.BLOCKED_S) if ref is not None and t - ref[2] >= self.BLOCKED_S \
+            else "wait"
+        if (why == "slide" or (why == "held" and st["cmd"] < 0.4)) and self._walker_ahead(st, x, y):
+            why = None              # slowed by the walkers ahead: the avoidance's work, not a wall (Shibuya's crowd)
+        if sp < slow or st["cmd"] < slow or ref is None or why is None:
             if ref is not None and moved > self.MOVED_M and \
                     t - (st.get("detour_end") or -1e9) > 4.0:      # walking freely again: the tries start afresh
                 st["detour_i"], st["detour_ok"], st["detour_n"] = 0, None, 0
@@ -2368,6 +2377,20 @@ class CrowdSim:
         self.detours += 1
         self._held_spot(st, ex, ey)
         return _turn(ex, ey, ang)
+
+    def _walker_ahead(self, st, x, y, reach=1.5):
+        """Whether another walker (or a participant on foot) is within reach m ahead of walker st along its way."""
+        d = st.get("dir")
+        if not d:
+            return False
+        for o in self._others(crossings=True):
+            if o[4] in (-3, -4):            # held spots and the scenery's props are obstacles like a wall
+                continue
+            ox, oy = o[0] - x, o[1] - y
+            r = math.hypot(ox, oy)
+            if 0.05 < r < reach and ox * d[0] + oy * d[1] > 0.3 * r:
+                return True
+        return False
 
     def _turn_back(self, k, actor, st):
         """Walker k found no way on (_feel): it turns back, once, along the route points it passed (TURN_BACK_M at

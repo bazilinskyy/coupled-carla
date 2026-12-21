@@ -184,7 +184,8 @@ def test_a_blocked_walker_feels_its_way_round(monkeypatch):
     sim = types.SimpleNamespace(BLOCKED_S=cp.CrowdSim.BLOCKED_S, DETOUR_S=cp.CrowdSim.DETOUR_S,
                                 DETOUR_DEG=cp.CrowdSim.DETOUR_DEG, keep_left=False, detours=0,
                                 DETOUR_TRIES=cp.CrowdSim.DETOUR_TRIES, MOVED_M=cp.CrowdSim.MOVED_M,
-                                _held_spot=lambda st, ex, ey: None)
+                                _held_spot=lambda st, ex, ey: None,
+                                _walker_ahead=lambda st, x, y: False)
     feel = lambda st, t: cp.CrowdSim._feel(sim, st, 1.0, 0.0, 1.3, t)      # noqa: E731
     st = {"pos": (0.0, 0.0), "cmd": 1.3}
     assert feel(st, 0.0) == (1.0, 0.0) and feel(st, 0.9) == (1.0, 0.0)      # not yet
@@ -218,7 +219,8 @@ def test_a_walker_sliding_along_a_wall_or_told_to_walk_slowly_is_blocked():
     sim = types.SimpleNamespace(BLOCKED_S=cp.CrowdSim.BLOCKED_S, DETOUR_S=cp.CrowdSim.DETOUR_S,
                                 DETOUR_DEG=cp.CrowdSim.DETOUR_DEG, keep_left=False, detours=0,
                                 DETOUR_TRIES=cp.CrowdSim.DETOUR_TRIES, MOVED_M=cp.CrowdSim.MOVED_M,
-                                _held_spot=lambda st, ex, ey: None)
+                                _held_spot=lambda st, ex, ey: None,
+                                _walker_ahead=lambda st, x, y: False)
     st = {"pos": (0.0, 0.0), "cmd": 0.35, "dir": (1.0, 0.0)}
     t = 0.0
     while t < 1.5 and not sim.detours:
@@ -227,12 +229,38 @@ def test_a_walker_sliding_along_a_wall_or_told_to_walk_slowly_is_blocked():
     assert sim.detours == 1 and t < 1.3                           # it tries another way after about a second
 
 
+def test_a_walker_slowed_by_the_crowd_ahead_takes_no_detour():
+    # walls79 2026-12-21, twin_shibuya: judged by the share of its commanded way, walkers slowed by the scramble's
+    # crowd took detours and walked through each other (walker_overlap 1 -> 5); the crowd ahead is the avoidance's
+    import types
+    sim = types.SimpleNamespace(BLOCKED_S=cp.CrowdSim.BLOCKED_S, DETOUR_S=cp.CrowdSim.DETOUR_S,
+                                DETOUR_DEG=cp.CrowdSim.DETOUR_DEG, keep_left=False, detours=0,
+                                DETOUR_TRIES=cp.CrowdSim.DETOUR_TRIES, MOVED_M=cp.CrowdSim.MOVED_M,
+                                _held_spot=lambda st, ex, ey: None, _walker_ahead=lambda st, x, y: True)
+    st = {"pos": (0.0, 0.0), "cmd": 1.3, "dir": (1.0, 0.0)}
+    t = 0.0
+    while t < 3.0:                                  # 0.4 m/s of its 1.3 m/s: a share of 0.3, behind others
+        st["pos"] = (0.4 * t, 0.0)
+        cp.CrowdSim._feel(sim, st, 1.0, 0.0, 1.3, t)
+        t += 0.08
+    assert sim.detours == 0
+    sim._walker_ahead = lambda st, x, y: False      # nobody ahead: a wall it slides along or presses into
+    st = {"pos": (0.0, 0.0), "cmd": 1.3, "dir": (1.0, 0.0)}
+    t = 0.0
+    while t < 3.0 and not sim.detours:
+        st["pos"] = (0.0, 0.4 * t)                  # sliding sideways along it
+        cp.CrowdSim._feel(sim, st, 1.0, 0.0, 1.3, t)
+        t += 0.08
+    assert sim.detours == 1
+
+
 def test_a_walker_with_no_way_on_stands_instead_of_pushing():
     import types
     sim = types.SimpleNamespace(BLOCKED_S=cp.CrowdSim.BLOCKED_S, DETOUR_S=cp.CrowdSim.DETOUR_S,
                                 DETOUR_DEG=cp.CrowdSim.DETOUR_DEG, keep_left=False, detours=0,
                                 DETOUR_TRIES=cp.CrowdSim.DETOUR_TRIES, MOVED_M=cp.CrowdSim.MOVED_M,
-                                _held_spot=lambda st, ex, ey: None)
+                                _held_spot=lambda st, ex, ey: None,
+                                _walker_ahead=lambda st, x, y: False)
     st = {"pos": (0.0, 0.0), "cmd": 1.3}
     t = 0.0
     while t < 60.0 and not st.get("hopeless"):
