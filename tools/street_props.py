@@ -122,7 +122,7 @@ PALETTE.update({
     "WornMeterGrey": ((0.26, 0.27, 0.28), 0.40, 0.40, "@worn", 0.12, 0.50, 0.25, 0.30),
     "WornPostBox": ((0.030, 0.034, 0.038), 0.30, 0.50, "@worn", 0.15, 0.60, 0.35, 0.50),     # more weathered
     "WornGalvanised": ((0.42, 0.42, 0.40), 0.90, 0.55, "@worn", 0.15, 0.70, 0.25, 0.35),
-    "PropGlass": ((0.06, 0.07, 0.07), 0.0, 0.04, "@glass", 0.22),     # a pane you can see (0.12 read as no glass)
+    "PropGlass": ((0.30, 0.33, 0.33), 0.0, 0.04, "@glass", 0.18),     # outdoor glass with a light film of dust
     "Seam": ((0.008, 0.008, 0.009), 0.0, 0.70),                 # gaps, gaskets, recesses
     "KeySteel": ((0.45, 0.45, 0.45), 1.0, 0.38),                # brushed stainless keys
     "ScreenDark": ((0.012, 0.016, 0.018), 0.0, 0.12),           # an LCD switched to its dark state; not emissive
@@ -561,7 +561,7 @@ def bolts(m, pts, z, r=0.011, h=0.009):
         tube(m, "Galvanised", (x, y, z), (x, y, z + h), r, seg=6)
 
 
-def coil(m, c, y0, y1, rc, turns, mat="Chrome", rw=0.0025, seg_turn=8):
+def coil(m, c, y0, y1, rc, turns, mat="Galvanised", rw=0.0025, seg_turn=8):
     """A vending machine's wire spiral: a helix about the line (c[0], y, c[1]), y0..y1, radius rc."""
     n = max(2, int(round(turns * seg_turn)))
     pts = [np.array([c[0] + rc * math.cos(2 * math.pi * turns * k / n), y0 + (y1 - y0) * k / n,
