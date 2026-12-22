@@ -454,6 +454,250 @@
    0.7,
    "litter"
   ],
+  "WornCabinet": [
+   0.2,
+   0.21,
+   0.21,
+   0.35,
+   0.42,
+   "@worn",
+   0.12,
+   0.55,
+   0.3,
+   0.25
+  ],
+  "WornAnthracite": [
+   0.035,
+   0.04,
+   0.045,
+   0.35,
+   0.5,
+   "@worn",
+   0.12,
+   0.7,
+   0.25,
+   0.3
+  ],
+  "WornMeterGrey": [
+   0.26,
+   0.27,
+   0.28,
+   0.4,
+   0.4,
+   "@worn",
+   0.12,
+   0.5,
+   0.25,
+   0.3
+  ],
+  "WornPostBox": [
+   0.03,
+   0.034,
+   0.038,
+   0.3,
+   0.5,
+   "@worn",
+   0.15,
+   0.6,
+   0.35,
+   0.5
+  ],
+  "WornGalvanised": [
+   0.42,
+   0.42,
+   0.4,
+   0.9,
+   0.55,
+   "@worn",
+   0.15,
+   0.7,
+   0.25,
+   0.35
+  ],
+  "PropGlass": [
+   0.03,
+   0.035,
+   0.035,
+   0.0,
+   0.04,
+   "@glass",
+   0.12
+  ],
+  "Seam": [
+   0.008,
+   0.008,
+   0.009,
+   0.0,
+   0.7
+  ],
+  "KeySteel": [
+   0.45,
+   0.45,
+   0.45,
+   1.0,
+   0.38
+  ],
+  "ScreenDark": [
+   0.012,
+   0.016,
+   0.018,
+   0.0,
+   0.12
+  ],
+  "VendInterior": [
+   0.3,
+   0.3,
+   0.29,
+   0.0,
+   0.6
+  ],
+  "MeterBlue": [
+   0.0,
+   0.09,
+   0.24,
+   0.2,
+   0.4
+  ],
+  "SolarCell": [
+   0.01,
+   0.015,
+   0.03,
+   0.3,
+   0.15
+  ],
+  "PlateGrey": [
+   0.42,
+   0.42,
+   0.4,
+   0.0,
+   0.5
+  ],
+  "GoodsWater": [
+   0.3,
+   0.38,
+   0.4,
+   0.0,
+   0.15
+  ],
+  "CanAlu": [
+   0.55,
+   0.55,
+   0.57,
+   1.0,
+   0.3
+  ],
+  "GoodsRed": [
+   0.22,
+   0.035,
+   0.03,
+   0.0,
+   0.45
+  ],
+  "GoodsBlue": [
+   0.03,
+   0.07,
+   0.2,
+   0.0,
+   0.45
+  ],
+  "GoodsGreen": [
+   0.05,
+   0.14,
+   0.06,
+   0.0,
+   0.45
+  ],
+  "GoodsOrange": [
+   0.4,
+   0.15,
+   0.03,
+   0.0,
+   0.45
+  ],
+  "GoodsCream": [
+   0.45,
+   0.4,
+   0.29,
+   0.0,
+   0.45
+  ],
+  "GoodsBrown": [
+   0.12,
+   0.06,
+   0.03,
+   0.0,
+   0.45
+  ],
+  "GoodsPurple": [
+   0.1,
+   0.04,
+   0.12,
+   0.0,
+   0.45
+  ],
+  "GoodsTeal": [
+   0.03,
+   0.15,
+   0.15,
+   0.0,
+   0.45
+  ],
+  "BagRed": [
+   0.22,
+   0.035,
+   0.03,
+   0.6,
+   0.3
+  ],
+  "BagBlue": [
+   0.03,
+   0.07,
+   0.2,
+   0.6,
+   0.3
+  ],
+  "BagGreen": [
+   0.05,
+   0.14,
+   0.06,
+   0.6,
+   0.3
+  ],
+  "BagOrange": [
+   0.4,
+   0.15,
+   0.03,
+   0.6,
+   0.3
+  ],
+  "BagCream": [
+   0.45,
+   0.4,
+   0.29,
+   0.6,
+   0.3
+  ],
+  "BagBrown": [
+   0.12,
+   0.06,
+   0.03,
+   0.6,
+   0.3
+  ],
+  "BagPurple": [
+   0.1,
+   0.04,
+   0.12,
+   0.6,
+   0.3
+  ],
+  "BagTeal": [
+   0.03,
+   0.15,
+   0.15,
+   0.6,
+   0.3
+  ],
   "Sign_bakkerij": [
    1.0,
    1.0,
@@ -5439,34 +5683,61 @@
    "role": "vending_machine",
    "ext": [
     0.46,
-    0.403,
+    0.402,
     0.93
    ],
    "off": [
     0.0,
-    0.007,
+    0.008,
     0.93
    ],
-   "triangles": 624,
+   "triangles": 5164,
    "slots": [
-    "Anthracite",
+    "BagBlue",
+    "BagBrown",
+    "BagCream",
+    "BagGreen",
+    "BagTeal",
     "BinBlack",
-    "BinGrey",
-    "FrameGreen",
-    "FrameNavy",
-    "FrameRed",
+    "CanAlu",
+    "Chrome",
     "Galvanised",
-    "LampHousing",
-    "LensWhite",
-    "ReflectWhite",
-    "SignalBlack",
-    "SignalWhite",
-    "SignalYellow"
+    "GoodsBlue",
+    "GoodsBrown",
+    "GoodsCream",
+    "GoodsGreen",
+    "GoodsOrange",
+    "GoodsPurple",
+    "GoodsRed",
+    "GoodsTeal",
+    "GoodsWater",
+    "KeySteel",
+    "PlateGrey",
+    "PropGlass",
+    "ScreenDark",
+    "Seam",
+    "VendInterior",
+    "WornAnthracite",
+    "WornCabinet"
    ],
    "fallback": null,
    "decal": false,
    "note": "a neutral vending machine, no brand (OSM amenity=vending_machine; not CARLA's SM_CarlaCola)",
-   "licence": "procedural, coupled-carla (MIT): tools/street_props.py"
+   "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
+   "lods": [
+    [
+     1.0,
+     1.0
+    ],
+    [
+     0.45,
+     0.15
+    ],
+    [
+     0.15,
+     0.05
+    ]
+   ]
   },
   "SM_CC_Any_ParkingMeter": {
    "path": "/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_ParkingMeter.SM_CC_Any_ParkingMeter",
@@ -5474,28 +5745,48 @@
    "folder": "Static",
    "role": "parking_meter",
    "ext": [
-    0.22,
-    0.19,
-    0.79
+    0.222,
+    0.178,
+    0.789
    ],
    "off": [
     0.0,
-    -0.02,
-    0.79
+    -0.008,
+    0.789
    ],
-   "triangles": 228,
+   "triangles": 1252,
    "slots": [
-    "Anthracite",
     "BinBlack",
-    "BinGrey",
-    "LensWhite",
-    "ReflectWhite",
-    "SignalBlack"
+    "Chrome",
+    "Galvanised",
+    "KeySteel",
+    "MeterBlue",
+    "PropGlass",
+    "ScreenDark",
+    "Seam",
+    "SolarCell",
+    "WornAnthracite",
+    "WornGalvanised",
+    "WornMeterGrey"
    ],
    "fallback": null,
    "decal": false,
    "note": "a plain pay-and-display parking meter (OSM vending=parking_tickets)",
-   "licence": "procedural, coupled-carla (MIT): tools/street_props.py"
+   "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
+   "lods": [
+    [
+     1.0,
+     1.0
+    ],
+    [
+     0.45,
+     0.15
+    ],
+    [
+     0.15,
+     0.05
+    ]
+   ]
   },
   "SM_CC_Any_PostBox": {
    "path": "/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_PostBox.SM_CC_Any_PostBox",
@@ -5503,26 +5794,42 @@
    "folder": "Static",
    "role": "post_box",
    "ext": [
-    0.23,
-    0.193,
-    0.663
+    0.241,
+    0.18,
+    0.665
    ],
    "off": [
-    0.0,
-    -0.018,
-    0.663
+    -0.001,
+    -0.005,
+    0.665
    ],
-   "triangles": 220,
+   "triangles": 574,
    "slots": [
-    "Anthracite",
-    "BinBlack",
+    "Chrome",
     "Galvanised",
-    "ReflectWhite"
+    "PlateGrey",
+    "Seam",
+    "WornGalvanised",
+    "WornPostBox"
    ],
    "fallback": null,
    "decal": false,
    "note": "a plain post box, no emblem or postal livery (OSM amenity=post_box; not CARLA's SM_MailBox)",
-   "licence": "procedural, coupled-carla (MIT): tools/street_props.py"
+   "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
+   "lods": [
+    [
+     1.0,
+     1.0
+    ],
+    [
+     0.45,
+     0.15
+    ],
+    [
+     0.15,
+     0.05
+    ]
+   ]
   },
   "SM_CC_Any_AdColumn_A": {
    "path": "/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_AdColumn_A.SM_CC_Any_AdColumn_A",

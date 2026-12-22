@@ -97,3 +97,55 @@ def test_road_bike_crank_name_is_covered():
     for b in crank:
         for x0, y0, x1, y1 in b["regions"]:
             assert 0.8 < x0 < x1 < 1 and 0.8 < y0 < y1 < 1        # the crank set's corner of the atlas
+
+
+def _street_props():
+    import sys
+    import pytest
+    sys.path.insert(0, str(REPO / "tools"))
+    return pytest.importorskip("street_props")
+
+
+def test_detailed_small_props_read_as_real_objects():
+    """brand80d: the vending machine, parking meter and post box are no longer grey boxes: worn paint, glass where a
+    real one has it, seams and locks, plain goods; nothing brighter than a 0.7 base colour and nothing lit by day;
+    in the triangle range of our other street props (with LODs), at their old size and origin."""
+    import numpy as np
+    sp = _street_props()
+    props = json.loads((DATA / "street_props.json").read_text())["meshes"]
+    for name, make, glass in (("SM_CC_Any_VendingMachine", sp.vending_machine, True),
+                              ("SM_CC_Any_ParkingMeter", sp.parking_meter, True),
+                              ("SM_CC_Any_PostBox", sp.post_box, False)):
+        m, extra = make()
+        slots = set(m.parts)
+        assert any(sp.PALETTE[s][3:4] == ("@worn",) for s in slots), name
+        assert ("PropGlass" in slots) == glass, name
+        assert {"Seam", "Chrome"} <= slots, name                      # gaps and a lock
+        for s in slots:
+            spec = sp.PALETTE[s]
+            assert max(spec[0]) <= 0.7, (name, s)
+            assert len(spec) <= 4 or str(spec[3]).startswith("@"), (name, s)     # no emissive (glow) slot
+        merged = m.merged()
+        tris = sum(len(i) for _, _, _, i in merged.values()) // 3
+        assert 400 <= tris <= 7000 and props[name]["triangles"] == tris, name
+        assert extra.get("lods") == sp.SMALL_PROP_LODS
+        for mat, (V, N, _, I) in merged.items():                     # faces outward (the importer culls back faces)
+            t = I.reshape(-1, 3)
+            g = np.cross(V[t[:, 1]] - V[t[:, 0]], V[t[:, 2]] - V[t[:, 0]])
+            assert ((g * N[t].sum(axis=1)).sum(axis=1) >= -1e-12).all(), (name, mat)
+        V = np.concatenate([v for v, _, _, _ in merged.values()])
+        assert abs(V[:, 2].min()) < 1e-6 and abs(V[:, 0].max() + V[:, 0].min()) < 0.01, name    # origin at the foot
+    sizes = {n: [2 * e for e in props[n]["ext"]] for n in ("SM_CC_Any_VendingMachine", "SM_CC_Any_ParkingMeter",
+                                                            "SM_CC_Any_PostBox")}
+    assert all(abs(a - b) < 0.06 for a, b in zip(sizes["SM_CC_Any_VendingMachine"], (0.92, 0.806, 1.86)))
+    assert all(abs(a - b) < 0.06 for a, b in zip(sizes["SM_CC_Any_ParkingMeter"], (0.44, 0.38, 1.58)))
+    assert all(abs(a - b) < 0.06 for a, b in zip(sizes["SM_CC_Any_PostBox"], (0.46, 0.386, 1.326)))
+
+
+def test_procedural_material_slots_are_well_formed():
+    sp = _street_props()
+    for slot, spec in sp.PALETTE.items():
+        if spec[3:4] == ("@worn",):
+            assert len(spec) == 8 and 0 <= spec[4] <= 0.3 and 0 <= spec[5] <= 1 and 0 < spec[6] < 1, slot
+        elif spec[3:4] == ("@glass",):
+            assert len(spec) == 5 and 0 < spec[4] < 0.5, slot

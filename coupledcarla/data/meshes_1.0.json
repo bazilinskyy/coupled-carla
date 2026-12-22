@@ -14162,39 +14162,39 @@
 "cat": "furniture",
 "ext": [
 0.46,
-0.403,
+0.402,
 0.93
 ],
 "off": [
 0.0,
-0.007,
+0.008,
 0.93
 ]
 },
 "/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_ParkingMeter.SM_CC_Any_ParkingMeter": {
 "cat": "furniture",
 "ext": [
-0.22,
-0.19,
-0.79
+0.222,
+0.178,
+0.789
 ],
 "off": [
 0.0,
--0.02,
-0.79
+-0.008,
+0.789
 ]
 },
 "/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_PostBox.SM_CC_Any_PostBox": {
 "cat": "furniture",
 "ext": [
-0.23,
-0.193,
-0.663
+0.241,
+0.18,
+0.665
 ],
 "off": [
-0.0,
--0.018,
-0.663
+-0.001,
+-0.005,
+0.665
 ]
 },
 "/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_AdColumn_A.SM_CC_Any_AdColumn_A": {

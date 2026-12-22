@@ -14,6 +14,9 @@ Config/DefaultGame.ini, which C:\\cc58 has since the Dutch sign faces):
   Materials/M_CC_Street_Lit       BaseColor, Metallic, Roughness parameters
   Materials/M_CC_Street_Decal     masked, two-sided: texture "Tex" (RGBA, alpha = opacity mask) x Tint, Roughness
   Materials/M_CC_Street_Glow      emissive: "Tex" x Tint x Emissive, panned (PanU, PanV) per second (screens, signs)
+  Materials/M_CC_Street_Worn      BaseColor, Metallic, Roughness with procedural wear (roughness noise, rain streaks,
+                                  dirt at the foot) in the object's space, no texture (palette "@worn" slots)
+  Materials/M_CC_Street_Glass     translucent window glass, Opacity rising at grazing angles (palette "@glass")
   Materials/MI_CC_<slot>          one constant instance per PALETTE slot of the manifest
   Textures/T_CC_<key>             the decal textures (sRGB, never streamed: a prop spawned at run time has no
                                   streaming data and would keep a low mip)
@@ -145,6 +148,121 @@ def m_glow():
     return m
 
 
+def m_worn():
+    """Painted or galvanised steel that has stood outside for a while (brand80d: the vending machine, parking meter and
+    post box), no texture: BaseColor / Metallic / Roughness as M_CC_Street_Lit, varied in the object's own space
+    (LocalPosition, cm: the prop's origin is its foot) by two noises: blotches that move the roughness by +-RoughVar
+    and darken a little, and vertical rain streaks (Streak) that darken and roughen; and DirtColor rising from the
+    foot to DirtHeight (cm), Dirt strong, patchy by the blotches, which takes the metal and the gloss off."""
+    m = new_material("M_CC_Street_Worn")
+    mp = unreal.MaterialProperty
+    E = lambda cls, x, y, **kw: expr(m, cls, x, y, **kw)            # noqa: E731
+    C = MEL.connect_material_expressions
+
+    def par(name, v, x, y):
+        return E(unreal.MaterialExpressionScalarParameter, x, y, parameter_name=name, default_value=v)
+
+    def op(cls, a, b, x, y, **kw):
+        e = E(cls, x, y, **kw)
+        if a is not None:
+            C(a, "", e, "A")
+        if b is not None:
+            C(b, "", e, "B")
+        return e
+    base = E(unreal.MaterialExpressionVectorParameter, -1600, -400, parameter_name="BaseColor",
+             default_value=unreal.LinearColor(0.2, 0.2, 0.2, 1))
+    dcol = E(unreal.MaterialExpressionVectorParameter, -1600, -250, parameter_name="DirtColor",
+             default_value=unreal.LinearColor(0.045, 0.038, 0.030, 1))
+    metal, rough = par("Metallic", 0.3, -1600, -100), par("Roughness", 0.5, -1600, 0)
+    rvar, dirt = par("RoughVar", 0.12, -1600, 100), par("Dirt", 0.5, -1600, 200)
+    dh, streak = par("DirtHeight", 25.0, -1600, 300), par("Streak", 0.3, -1600, 400)
+    if hasattr(unreal, "MaterialExpressionLocalPosition"):
+        lp = E(unreal.MaterialExpressionLocalPosition, -1900, 600)
+    else:                                                       # older engines: world position into local space
+        wp = E(unreal.MaterialExpressionWorldPosition, -2100, 600)
+        lp = E(unreal.MaterialExpressionTransformPosition, -1900, 600,
+               transform_source_type=unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_WORLD,
+               transform_type=unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_LOCAL)
+        C(wp, "", lp, "")
+    blotch = E(unreal.MaterialExpressionNoise, -1600, 550, scale=0.04, levels=3, output_min=0.0, output_max=1.0)
+    C(lp, "", blotch, "Position")
+    stretch = op(unreal.MaterialExpressionMultiply, lp, None, -1750, 750)
+    C(E(unreal.MaterialExpressionConstant3Vector, -1900, 800, constant=unreal.LinearColor(1.0, 1.0, 0.08, 0)), "",
+      stretch, "B")
+    streaks = E(unreal.MaterialExpressionNoise, -1600, 750, scale=0.12, levels=2, output_min=0.0, output_max=1.0)
+    C(stretch, "", streaks, "Position")
+    z = E(unreal.MaterialExpressionComponentMask, -1600, 950, r=False, g=False, b=True, a=False)
+    C(lp, "", z, "")
+    zr = op(unreal.MaterialExpressionDivide, z, dh, -1400, 950)
+    om = E(unreal.MaterialExpressionOneMinus, -1250, 950)
+    C(zr, "", om, "")
+    sat = E(unreal.MaterialExpressionSaturate, -1100, 950)
+    C(om, "", sat, "")
+    ramp = op(unreal.MaterialExpressionMultiply, sat, sat, -950, 950)
+    patchy = E(unreal.MaterialExpressionLinearInterpolate, -950, 800, const_a=0.4, const_b=1.0)
+    C(blotch, "", patchy, "Alpha")
+    dm = op(unreal.MaterialExpressionMultiply, op(unreal.MaterialExpressionMultiply, ramp, dirt, -800, 950), patchy,
+            -650, 900)
+    sk = op(unreal.MaterialExpressionMultiply, streaks, streak, -1250, 750)
+    shade = op(unreal.MaterialExpressionMultiply, sk, None, -1100, 700, const_b=0.35)
+    bl = op(unreal.MaterialExpressionSubtract, blotch, None, -1250, 550, const_b=0.5)
+    shade2 = op(unreal.MaterialExpressionAdd, shade, op(unreal.MaterialExpressionMultiply, bl, None, -1100, 550,
+                                                         const_b=0.16), -950, 600)
+    keep = E(unreal.MaterialExpressionOneMinus, -800, 600)
+    C(shade2, "", keep, "")
+    col = op(unreal.MaterialExpressionMultiply, base, keep, -650, -350)
+    bc = E(unreal.MaterialExpressionLinearInterpolate, -400, -350)
+    C(col, "", bc, "A")
+    C(dcol, "", bc, "B")
+    C(dm, "", bc, "Alpha")
+    MEL.connect_material_property(bc, "", mp.MP_BASE_COLOR)
+    rv = op(unreal.MaterialExpressionMultiply, op(unreal.MaterialExpressionMultiply, bl, rvar, -1100, 450), None,
+            -950, 450, const_b=2.0)
+    r1 = op(unreal.MaterialExpressionAdd, op(unreal.MaterialExpressionAdd, rough, rv, -800, 300),
+            op(unreal.MaterialExpressionMultiply, sk, None, -950, 350, const_b=0.3), -650, 300)
+    r2 = E(unreal.MaterialExpressionLinearInterpolate, -500, 300, const_b=0.85)
+    C(r1, "", r2, "A")
+    C(dm, "", r2, "Alpha")
+    rs = E(unreal.MaterialExpressionSaturate, -350, 300)
+    C(r2, "", rs, "")
+    MEL.connect_material_property(rs, "", mp.MP_ROUGHNESS)
+    nd = E(unreal.MaterialExpressionOneMinus, -500, 150)
+    C(dm, "", nd, "")
+    MEL.connect_material_property(op(unreal.MaterialExpressionMultiply, metal, nd, -350, 100), "", mp.MP_METALLIC)
+    MEL.recompile_material(m)
+    EAL.save_asset(MATS + "/M_CC_Street_Worn", only_if_is_dirty=False)
+    return m
+
+
+def m_glass():
+    """Window glass (brand80d: the vending machine's pane, the parking meter's screen cover): translucent, lit per
+    pixel (Surface ForwardShading: sharp sky and street reflections), Opacity at normal view rising to 0.85 at
+    grazing angles (Fresnel), BaseColor a faint grey-green tint, Roughness low."""
+    m = new_material("M_CC_Street_Glass")
+    mp = unreal.MaterialProperty
+    m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    tlm = unreal.TranslucencyLightingMode
+    m.set_editor_property("translucency_lighting_mode", getattr(tlm, "TLM_SURFACE_PER_PIXEL_LIGHTING",
+                                                                getattr(tlm, "TLM_SURFACE", None)))
+    MEL.connect_material_property(expr(m, unreal.MaterialExpressionVectorParameter, -600, -100,
+                                       parameter_name="BaseColor", default_value=unreal.LinearColor(0.03, 0.035,
+                                                                                                    0.035, 1)),
+                                  "", mp.MP_BASE_COLOR)
+    MEL.connect_material_property(expr(m, unreal.MaterialExpressionScalarParameter, -600, 50,
+                                       parameter_name="Roughness", default_value=0.04), "", mp.MP_ROUGHNESS)
+    MEL.connect_material_property(expr(m, unreal.MaterialExpressionScalarParameter, -600, 150,
+                                       parameter_name="Metallic", default_value=0.0), "", mp.MP_METALLIC)
+    op_ = expr(m, unreal.MaterialExpressionScalarParameter, -600, 250, parameter_name="Opacity", default_value=0.12)
+    fr = expr(m, unreal.MaterialExpressionFresnel, -600, 350, exponent=4.0, base_reflect_fraction=0.0)
+    lerp = expr(m, unreal.MaterialExpressionLinearInterpolate, -350, 300, const_b=0.85)
+    MEL.connect_material_expressions(op_, "", lerp, "A")
+    MEL.connect_material_expressions(fr, "", lerp, "Alpha")
+    MEL.connect_material_property(lerp, "", mp.MP_OPACITY)
+    MEL.recompile_material(m)
+    EAL.save_asset(MATS + "/M_CC_Street_Glass", only_if_is_dirty=False)
+    return m
+
+
 def import_texture(src, name):
     t = unreal.AssetImportTask()
     t.set_editor_property("filename", src)
@@ -170,14 +288,19 @@ def instances(manifest, src, slots=None):
     """The material instances of the manifest's palette (of `slots` only when given: an --only import leaves the
     other props' materials and textures as they are)."""
     palette = {k: v for k, v in manifest["palette"].items() if slots is None or k in slots}
+    kind = {k: (spec[5] if len(spec) > 5 and str(spec[5]).startswith("@") else None) for k, spec in palette.items()}
+    glows = any(len(spec) > 6 and not kind[k] for k, spec in palette.items())
     if slots is None:       # the parent materials made anew (new_material deletes the old: every instance re-parented)
         lit, dec = m_lit(), m_decal()
-        glow_m = m_glow() if any(len(spec) > 6 for spec in palette.values()) else None
+        glow_m = m_glow() if glows else None
+        worn_m = m_worn() if "@worn" in kind.values() else None
+        glass_m = m_glass() if "@glass" in kind.values() else None
     else:                   # an --only import keeps them: deleting one would strip the other props' instances
         lit = load(MATS + "/M_CC_Street_Lit") or m_lit()
         dec = load(MATS + "/M_CC_Street_Decal") or m_decal()
-        glow_m = (load(MATS + "/M_CC_Street_Glow") or m_glow()) if any(len(spec) > 6 for spec in palette.values()) \
-            else None
+        glow_m = (load(MATS + "/M_CC_Street_Glow") or m_glow()) if glows else None
+        worn_m = (load(MATS + "/M_CC_Street_Worn") or m_worn()) if "@worn" in kind.values() else None
+        glass_m = (load(MATS + "/M_CC_Street_Glass") or m_glass()) if "@glass" in kind.values() else None
     out = {}
     for slot, spec in palette.items():
         rgb, metal, rough = spec[0:3], spec[3], spec[4]
@@ -186,7 +309,18 @@ def instances(manifest, src, slots=None):
         path = "%s/%s" % (MATS, name)
         inst = load(path) or tools().create_asset(name, MATS, unreal.MaterialInstanceConstant,
                                                   unreal.MaterialInstanceConstantFactoryNew())
-        if tex_key and len(spec) > 6:        # [.., texture, emissive, pan u, pan v]: a screen or a lit sign
+        if kind[slot] == "@worn":            # [.., "@worn", roughness variation, dirt, dirt height m, streak]
+            MEL.set_material_instance_parent(inst, worn_m)
+            MEL.set_material_instance_vector_parameter_value(inst, "BaseColor", unreal.LinearColor(*rgb, 1.0))
+            MEL.set_material_instance_scalar_parameter_value(inst, "Metallic", float(metal))
+            for k_, v_ in zip(("RoughVar", "Dirt", "DirtHeight", "Streak"), spec[6:10]):
+                MEL.set_material_instance_scalar_parameter_value(inst, k_, float(v_) * (100.0 if k_ == "DirtHeight"
+                                                                                         else 1.0))
+        elif kind[slot] == "@glass":         # [.., "@glass", opacity]
+            MEL.set_material_instance_parent(inst, glass_m)
+            MEL.set_material_instance_vector_parameter_value(inst, "BaseColor", unreal.LinearColor(*rgb, 1.0))
+            MEL.set_material_instance_scalar_parameter_value(inst, "Opacity", float(spec[6]))
+        elif tex_key and len(spec) > 6:      # [.., texture, emissive, pan u, pan v]: a screen or a lit sign
             MEL.set_material_instance_parent(inst, glow_m)
             tx = import_texture(os.path.join(src, "T_CC_%s.png" % tex_key), "T_CC_%s" % tex_key)
             MEL.set_material_instance_texture_parameter_value(inst, "Tex", tx)
