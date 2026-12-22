@@ -719,6 +719,15 @@ def stop_line(w):
     return m, {"depth": w}
 
 
+def stall_line(length=5.0, w=0.10):
+    """One side line of a parking stall (parkeervak): length m along model x, w m wide; coupledcarla.stalllines lays
+    one along each long side of a car park's stalls (coupledcarla.parking.STALL_L x STALL_W). 6 mm thick."""
+    m = Mesh()
+    _flat_poly(m, "RoadWhite", [(-length / 2, -w / 2), (length / 2, -w / 2), (length / 2, w / 2), (-length / 2, w / 2)],
+               0.006)
+    return m, {"length": length, "width": w}
+
+
 ARROW_KINDS = ("Through", "Left", "Right", "ThroughLeft", "ThroughRight", "LeftRight", "All")
 
 
@@ -1371,6 +1380,8 @@ def specs():
     for k in ARROW_KINDS:
         add(f"Arrow_{k}", "Any", "RoadLine", "turn_arrow", lambda k=k: lane_arrow(k), None,
             f"lane arrow ({k}), 5 m, scaled to the country's length")
+    add("StallLine", "Any", "RoadLine", "stall_line", stall_line, None,
+        "parking stall side line, 5 m long, 10 cm wide (coupledcarla.stalllines)")
     add("RedAsphalt", "NL", "Road", "red_cycle", red_strip)
     for T in (40, 20, 10):
         add(f"Paving_{T}", "NL", "SideWalk", "paving", lambda T=T: paving(float(T)))

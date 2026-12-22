@@ -617,6 +617,8 @@ def rebuild_net(cfg, out):
                 meta["twin_buildings"] = len(json.loads(fp.read_text()))
                 (out / "meta.json").write_text(json.dumps(meta, indent=2))
                 log(f"twin_buildings.json: the twin's {meta['twin_buildings']} footprints from {fp}")
+        if not (out / "twin_parking.json").exists():     # its plain car parks (stall lines), when found
+            write_twin_parking(Path(meta["opendrive"]).expanduser(), meta.get("carla_level"), out)
     sumo_net(out, guess_tls=not mc.get("carla_town"), internal_junctions=mc.get("internal_junctions", False),
              smooth=mc.get("smooth_net", True), drop_uturns=mc.get("drop_uturns", False))
     if meta and mc.get("transit", True) and (meta.get("transit") is not None or (out / "transit.json").exists()):
@@ -793,6 +795,40 @@ def twin_footprints_source(xodr, level=None):
     return None
 
 
+def twin_surfaces_source(xodr, level=None):
+    """A carla-digitaltwins twin's surfaces.geojson (its <Name>.twin folder) for its OpenDRIVE: next to it, else in
+    the folder the map maker made the twin in, when that folder's OpenDRIVE is this one. None when none."""
+    xodr = Path(xodr)
+    near = xodr.with_suffix(".twin") / "surfaces.geojson"
+    if near.exists():
+        return near
+    try:
+        from . import twinmaker
+        cfg = twinmaker.load_config() or {}
+        if not (cfg.get("digitaltwins") or cfg.get("builds")):
+            return None
+        d = twinmaker.build_dir(cfg, level or xodr.stem)
+        cand, twin_x = d / f"{xodr.stem}.twin" / "surfaces.geojson", d / f"{xodr.stem}.xodr"
+        if cand.exists() and twin_x.exists() and twin_x.read_bytes() == xodr.read_bytes():
+            return cand
+    except Exception:  # noqa: BLE001 - no map maker set up here: no surfaces
+        pass
+    return None
+
+
+def write_twin_parking(xodr, level, out):
+    """twin_parking.json in the map folder: the twin's own parking surfaces (stalllines.py), when its surfaces are
+    found (twin_surfaces_source). Returns how many, or None."""
+    src = twin_surfaces_source(xodr, level) if Path(xodr).exists() else None
+    if src is None:
+        return None
+    from . import stalllines
+    rings = stalllines.surfaces_from_geojson(src)
+    stalllines.write(out, rings, src)
+    log(f"twin_parking.json: the twin's {len(rings)} parking surfaces from {src}")
+    return len(rings)
+
+
 def build_from_opendrive(cfg, out):
     """A map from a given OpenDRIVE file instead of OSM: a baked CARLA level's own road network (map.opendrive,
     e.g. a carla-digitaltwins twin, with map.carla_level naming the level). SUMO's net is made from the same file,
@@ -824,6 +860,7 @@ def build_from_opendrive(cfg, out):
     if twin_fp is not None:
         import shutil
         shutil.copyfile(twin_fp, out / "twin_buildings.json")
+    write_twin_parking(src, mc.get("carla_level"), out)     # its plain car parks, for the stall lines
     sumo_net(out, guess_tls=not mc.get("carla_town"),   # a CARLA town's lights are its own signals: none guessed
              internal_junctions=mc.get("internal_junctions", False), smooth=mc.get("smooth_net", True),
              drop_uturns=mc.get("drop_uturns", False))

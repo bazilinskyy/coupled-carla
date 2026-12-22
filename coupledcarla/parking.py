@@ -66,10 +66,11 @@ from pathlib import Path
 from .geo import nearest_waypoint
 
 DATA = Path(__file__).parent / "data"
-VERSION = 1
+VERSION = 2             # 2 (2026-12-22): car parks' stall grid LOT_MARGIN in from the lot's edges (lot_stalls)
 # where a stall came from (parked.json slot index 7)
 SOURCES = ("osm_tag", "bgt", "osm_area", "default", "lot_osm", "lot_bgt", "parking_lane")
 LOT_SOURCES = ("lot_osm", "lot_bgt")
+LOT_MARGIN = 0.2         # m: a car park's stalls lie this far inside its outline (parking.lot_stalls)
 
 # static car meshes: name -> (body type as fleet.BODY_BLUEPRINTS, paint colour as fleet.COLORS, blueprints it stands
 # for). CARLA 0.9.16's "parked" meshes (Town10's parked layer) and the whole-car meshes of the older models.
@@ -720,6 +721,52 @@ def _rect(cx, cy, length, width, yaw_deg):
                     for a, b in ((1, 1), (1, -1), (-1, -1), (-1, 1))])
 
 
+def lot_stalls(poly, one_row_facing=None, version=VERSION):
+    """The stalls of a car park (a lot polygon in CARLA coordinates): rows of perpendicular STALL_W x STALL_L stalls
+    along the lot's long axis, two rows nose to nose between AISLE m aisles, laid LOT_MARGIN in from the edges of the
+    lot's rectangle and kept where the whole stall lies LOT_MARGIN inside the lot. Yields (row, k, x, y, yaw0, facing,
+    (cx0, cy0)): the stall's centre, the lot's long axis (deg; the stall's long side runs at yaw0 + 90), facing +1
+    when its aisle is on the +v side, and the lot's centre (the parked cars' random key). one_row_facing(cx0, cy0, vx,
+    vy) -> +1 / -1 / None picks the aisle side of a lot with one row (the road beside it; None keeps +1). Used for the
+    parked cars and for the stall lines (stalllines.py). version 1: the grid of parked.json files before version 2
+    (it started on the lot's edges, so its first row and each row's first stall were never kept)."""
+    from .scenery import _rect_of
+    cx0, cy0, L0, W0, yaw0 = _rect_of(poly)
+    if W0 < 4.6 or poly.area < 30:
+        return
+    inner = poly.buffer(-LOT_MARGIN)
+    if inner.is_empty:
+        return
+    r = math.radians(yaw0)
+    ux, uy, vx, vy = math.cos(r), math.sin(r), -math.sin(r), math.cos(r)
+    # the grid starts LOT_MARGIN in from the lot's edges, as the stalls kept (version 1 started it on the edge: the
+    # first row and each row's first stall were never kept, a one-row lot had no stalls)
+    m = LOT_MARGIN + 0.01 if version >= 2 else 0.0      # a hair more: a stall on the inset's line is kept
+    rows, v, facing = [], -W0 / 2 + m + STALL_L / 2, 1     # facing +1: the aisle on the +v side
+    while v + STALL_L / 2 <= W0 / 2 - m + (1e-6 if version >= 2 else 0.01):
+        rows.append((v, facing))
+        v, facing = (v + STALL_L + AISLE, -1) if facing == 1 else (v + STALL_L, 1)
+    if len(rows) == 1 and one_row_facing is not None:
+        f = one_row_facing(cx0, cy0, vx, vy)
+        if f is not None:
+            rows = [(rows[0][0], f)]
+    if version >= 2:
+        n = int((L0 - 2 * m + 1e-6) // STALL_W)        # stalls along a row, the run centred on the lot
+        a0 = -n * STALL_W / 2 + STALL_W / 2
+    else:
+        a0, n, a = -L0 / 2 + STALL_W / 2, 0, -L0 / 2 + STALL_W / 2
+        while a <= L0 / 2 - STALL_W / 2:                # (summed as version 1 did)
+            n, a = n + 1, a + STALL_W
+    for ri, (v, facing) in enumerate(rows):
+        a, k = a0, 0
+        while k < n:
+            k += 1
+            sx, sy = cx0 + ux * a + vx * v, cy0 + uy * a + vy * v
+            a += STALL_W
+            if inner.contains(_rect(sx, sy, STALL_L, STALL_W, yaw0 + 90.0)):
+                yield ri, k, sx, sy, yaw0, facing, (cx0, cy0)
+
+
 class _Grid:
     """Points (with a radius) and polygons to keep clear of, looked up by a box."""
 
@@ -1211,52 +1258,32 @@ def build(mdir, cfg, geo, cat, cmap, ground, placer, blds, log=print):
     n_kerb = n_stalls[0]
 
     # car parks: rows of perpendicular stalls in OSM parking lots and wide BGT parking surfaces
+    def one_row_facing(cx0, cy0, vx, vy):
+        """One row (a strip along a street): the aisle is the road on its nearer side."""
+        wp = nearest_waypoint(cmap, cx0, cy0, LT.Driving)
+        if wp is None:
+            return None
+        d = (wp.transform.location.x - cx0) * vx + (wp.transform.location.y - cy0) * vy
+        return 1 if d > 0 else -1
     for ai, (poly, kind, src) in enumerate(areas):
         if kind == "street":
             continue
-        from .scenery import _rect_of
-        cx0, cy0, L0, W0, yaw0 = _rect_of(poly)
-        if W0 < 4.6 or poly.area < 30:
-            continue
-        inner = poly.buffer(-0.2)
-        if inner.is_empty:
-            continue
-        r = math.radians(yaw0)
-        ux, uy, vx, vy = math.cos(r), math.sin(r), -math.sin(r), math.cos(r)
-        rows, v, facing = [], -W0 / 2 + STALL_L / 2, 1     # facing +1: the aisle on the +v side
-        while v + STALL_L / 2 <= W0 / 2 + 0.01:
-            rows.append((v, facing))
-            v, facing = (v + STALL_L + AISLE, -1) if facing == 1 else (v + STALL_L, 1)
-        if len(rows) == 1:      # one row (a strip along a street): the aisle is the road on its nearer side
-            wp = nearest_waypoint(cmap, cx0, cy0, LT.Driving)
-            if wp is not None:
-                d = (wp.transform.location.x - cx0) * vx + (wp.transform.location.y - cy0) * vy
-                rows = [(rows[0][0], 1 if d > 0 else -1)]
-        for ri, (v, facing) in enumerate(rows):
-            a = -L0 / 2 + STALL_W / 2
-            k = 0
-            while a <= L0 / 2 - STALL_W / 2:
-                k += 1
-                sx, sy = cx0 + ux * a + vx * v, cy0 + uy * a + vy * v
-                a += STALL_W
-                stall = _rect(sx, sy, STALL_L, STALL_W, yaw0 + 90.0)
-                if not inner.contains(stall):
-                    continue
-                key = ("lot", round(cx0), round(cy0), ri, k)
-                mesh = choose(_u(*key, "body"), _u(*key, "mesh"))
-                L, W, H = cat.size(mesh)
-                nose_in = _u(*key, "nose") < 0.8
-                yaw = yaw0 - 90.0 * facing + (0.0 if nose_in else 180.0) + 3.0 * (_u(*key, "j") - 0.5)
-                z = on_ground(sx, sy, L, W, yaw, ground(sx, sy) - 0.05)
-                fp = _rect(sx, sy, L + 0.1, W + 0.1, yaw)
-                if any(on_lane(px, py, z) for px, py in list(fp.exterior.coords)[:4] + [(sx, sy)]):
-                    counts["skip_lane"] += 1
-                    continue
-                if clear.hits(fp) or cars_grid.hits(fp):
-                    counts["skip_obstacle"] += 1
-                    continue
-                cars_grid.add(_rect(sx, sy, L + 0.3, W + 0.3, yaw))
-                place(mesh, sx, sy, z, yaw, zone(sx, sy, None), _u(*key), "lot_" + src)
+        for ri, k, sx, sy, yaw0, facing, (cx0, cy0) in lot_stalls(poly, one_row_facing):
+            key = ("lot", round(cx0), round(cy0), ri, k)
+            mesh = choose(_u(*key, "body"), _u(*key, "mesh"))
+            L, W, H = cat.size(mesh)
+            nose_in = _u(*key, "nose") < 0.8
+            yaw = yaw0 - 90.0 * facing + (0.0 if nose_in else 180.0) + 3.0 * (_u(*key, "j") - 0.5)
+            z = on_ground(sx, sy, L, W, yaw, ground(sx, sy) - 0.05)
+            fp = _rect(sx, sy, L + 0.1, W + 0.1, yaw)
+            if any(on_lane(px, py, z) for px, py in list(fp.exterior.coords)[:4] + [(sx, sy)]):
+                counts["skip_lane"] += 1
+                continue
+            if clear.hits(fp) or cars_grid.hits(fp):
+                counts["skip_obstacle"] += 1
+                continue
+            cars_grid.add(_rect(sx, sy, L + 0.3, W + 0.3, yaw))
+            place(mesh, sx, sy, z, yaw, zone(sx, sy, None), _u(*key), "lot_" + src)
     meshes = sorted(mesh_index, key=mesh_index.get)
     # the last word: the OpenDRIVE's own lanes (CARLA's waypoint queries miss a car on a folded or overlapping road)
     if (mdir / "map.xodr").exists() and slots:

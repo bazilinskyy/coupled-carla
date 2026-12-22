@@ -928,6 +928,18 @@ def add_to_scenery(pl, cat, cmap, carla, geo, mc, sc, mdir, els, blds, look, log
                 said.append(f"{got['marking_stop_line']} stop lines, {got['marking_arrow']} lane arrows")
         except Exception as err:  # noqa: BLE001 - a map whose net cannot be read keeps its other scenery
             log(f"scenery: road markings skipped ({type(err).__name__}: {err})")
+    if _on(sc, "stall_lines") and mc.get("carla_level"):
+        # bay lines on the twin's plain car parks (its own parking surfaces; stalllines.py)
+        from . import stalllines
+        try:
+            from . import parking         # a build that places the parked cars writes today's stall grid
+            got = stalllines.add_to_scenery(pl, cat, geo, mc, mdir, bgt_data, log,
+                                            parking.VERSION if sc.get("parked", True) else None)
+            pl.counts.update(got)
+            if got["marking_stall_line"]:
+                said.append(f"{got['marking_stall_line']} stall lines")
+        except Exception as err:  # noqa: BLE001 - the car parks stay plain
+            log(f"scenery: stall lines skipped ({type(err).__name__}: {err})")
     built_in = set()
     if xodr.exists():
         from .streetlife import level_paving

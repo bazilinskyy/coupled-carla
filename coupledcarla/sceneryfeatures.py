@@ -256,6 +256,18 @@ def _marks_infer(data, sources):
     return FEATURES["road_markings"]["version"] if set(ROAD_MARKING_SOURCES) & set(sources) else 0
 
 
+def _stalls_applies(mc, sc, place):
+    """Stall lines (stalllines.py): baked twins whose map folder has the twin's parking surfaces, unless the
+    scenery's stall_lines option is off."""
+    return bool(mc.get("carla_level")) and _on(sc, "stall_lines") and \
+        (Path(mc.get("_mdir") or ".") / "twin_parking.json").exists()
+
+
+def _stalls_infer(data, sources):
+    """A file built before stamps has them when it holds items of source stall_grid."""
+    return FEATURES["stall_lines"]["version"] if "stall_grid" in sources else 0
+
+
 def ground_tops(data, cat):
     """The map's ground pieces as [(cx, cy, half_x, half_y, yaw, top_z, zx, zy, green)]: the top of each square at its
     centre and its slope (scenery.lay's plane), whether it is the grass mesh."""
@@ -335,6 +347,15 @@ FEATURES = {
         "counts": ("marking_stop_line", "marking_arrow", "marking_crossing_blocks"),
         "needs": (),
         "applies": _marks_applies, "infer": _marks_infer,
+    },
+    "stall_lines": {
+        "version": 1, "since": "2026-12-22", "kind": "layer",
+        "what": "white side lines on every stall of a baked twin's plain car parks (the twin's own parking surfaces, "
+                "twin_parking.json; the parked cars' stall grid; stalllines.py)",
+        "sources": ("stall_grid",), "replaces": (),
+        "counts": ("marking_stall_line",),
+        "needs": ("real/osm_parking.json", "twin_parking.json"),
+        "applies": _stalls_applies, "infer": _stalls_infer,
     },
     "red_cycle_shape": {
         "version": 1, "since": "2026-12-13", "kind": "layer",

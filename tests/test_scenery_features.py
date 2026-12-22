@@ -45,7 +45,8 @@ def test_stamp_and_what_an_unstamped_file_has():
                             "signs_at_kerb": 1, "road_markings": 0,              # no road signs to move
                             "red_cycle_shape": 1,                                # no red strips
                             "grass_blades": 1,                                   # no ground squares
-                            "neutral_names": 1}                                  # no renamed asset
+                            "neutral_names": 1,                                  # no renamed asset
+                            "stall_lines": 0}                                    # added where twin_parking.json is
     assert sf.have(dict(old, tree_climate={"coldest_month_c": 4.1}))["tree_climate"] == 1   # before 29 Nov
     assert sf.have(dict(old, tree_climate={"coldest_month_c": 4.1, "palm_like": "none"}))["tree_climate"] == 2
     assert sf.have(_new())["signage"] == 1
@@ -122,8 +123,10 @@ def test_offsets_local_then_area_then_all():
 
 def _but_on_map(features):
     """The features but on_map (no geo.net.xml in these maps), trees (opt-in: map.scenery.tree_registers),
-    road_markings (no map.net.xml in these maps) and red_cycle_shape (generated maps only, these are twins)."""
-    return {k: v for k, v in features.items() if k not in ("on_map", "trees", "road_markings", "red_cycle_shape")}
+    road_markings (no map.net.xml in these maps), red_cycle_shape (generated maps only, these are twins) and
+    stall_lines (no twin_parking.json in these maps)."""
+    return {k: v for k, v in features.items()
+            if k not in ("on_map", "trees", "road_markings", "red_cycle_shape", "stall_lines")}
 
 
 def _map(tmp_path, data=None, cached=True):
