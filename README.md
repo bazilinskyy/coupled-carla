@@ -4020,8 +4020,10 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   to the end of the lane it is on, not to the light of the lane it needs. If it changes over past the stop line,
   SUMO treats it as already in the junction. On the TU/e campus (Dominee Theodor Fliednerstraat: a 17.7 m approach,
   stop line 12.1 m back before the crosswalk, right turners entering on the left lane) cars drove into the junction
-  10-50 s after their light turned red. Now such a vehicle stops at the end of its lane if it can at 3 m/s², and
-  waits there for its light. A vehicle that crossed the line on its own lane is in the junction and is left alone.
+  10-50 s after their light turned red. Now such a *late* vehicle (past the line on a lane its link does not leave, or
+  changed lanes past it) stops at the end of its lane if it can at 3 m/s², and waits there for its light. Vehicles
+  that may go on are left alone: one that reached the line on its own lane (a right turner on its own turn lane
+  included), one already in the junction, one that cannot stop in time, and emergency vehicles.
   `tools/traffic_check.py` lists every red entry (`red_lights.json`) with its seconds since red, speed and speed mode,
   and every collision with its place (`collisions.json`). It also counts collision incidents: repeated hits on one
   stuck vehicle count once.

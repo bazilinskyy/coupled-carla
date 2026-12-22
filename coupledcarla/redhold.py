@@ -11,15 +11,19 @@ SUMO's red-light check off) and no gap-acceptance release; how many depended onl
 there.
 
 Here, every look: a vehicle on an approach with a stop line whose next traffic light (TraCI's getNextTLS: the link
-of the lane it needs) is red, closer to that light than the stop line, and that did not cross the stop line on that
-lane (it changed onto it past the line, or is still on another lane) is brought to a stop at the end of its lane,
-where it can still stop at a comfortable DECEL; held until its light is not red. A vehicle that crossed the line on
-its own lane (amber, or before the switch) is in the junction and is left alone, as is one that cannot stop in
-time. Vehicles in `keep` (yielding.py's walkers, boxguard.py's holds) are left to their owner.
+of the lane it needs) is red, closer to that light than the stop line, and *late* -- past the line on a lane its link
+does not leave, or changed lanes past the line -- is brought to a stop at the end of its lane, where it can still
+stop at a comfortable DECEL; held until its light is not red. Everyone else keeps SUMO's own rule, so no vehicle that
+may legally go on is held: one that reached the line on its own lane (amber, or before the switch, a right turner on
+its own turn lane included; also one first seen past the line on its own lane, as on an approach shorter than its
+stop offset), one already in the junction (internal lanes are not looked at), one that cannot stop in time, and
+emergency vehicles (vClass emergency / authority). Vehicles in `keep` (yielding.py's walkers, boxguard.py's holds)
+are left to their owner.
 """
 
 DECEL = 3.0           # m/s^2: the deceleration a hold may ask for (else the vehicle goes on: it cannot stop in time)
 RED = ("r", "R")
+EXEMPT = ("emergency", "authority")   # SUMO vClasses that may go on through red (blue lights)
 MARGIN_M = 0.5        # stop this far before the lane's end
 
 
@@ -58,7 +62,9 @@ class RedHold:
         self.keep = keep if keep is not None else set()
         self.log = log
         self.held = set()
-        self.committed = set()              # crossed the stop line on their link's lane: in the junction
+        self.committed = set()              # reached the stop line on their link's lane, or past stopping: SUMO's rule
+        self.late = set()                   # past the stop line on another lane, or changed lanes past it
+        self.exempt = {}                    # vehicle -> whether its vClass may go through red
         self.last = {}                      # vehicle -> (lane, distance to its light) at the last look
         self.count = 0
         self.events = []
@@ -83,6 +89,14 @@ class RedHold:
                 traci.vehicle.setSpeed(v, -1)
             except traci.TraCIException:
                 pass
+
+    def _exempt(self, traci, v):
+        if v not in self.exempt:
+            try:
+                self.exempt[v] = traci.vehicle.getVehicleClass(v) in EXEMPT
+            except traci.TraCIException:
+                self.exempt[v] = False
+        return self.exempt[v]
 
     def step(self):
         import traci
@@ -114,11 +128,15 @@ class RedHold:
                 off, own = link
                 if dist >= off:                       # before the stop line: SUMO's own rule
                     self.committed.discard(v)
+                    self.late.discard(v)
                     self._release(traci, v)
                     continue
-                if v not in self.held and lane in own and prev is not None and prev[0] == lane and prev[1] >= off:
-                    self.committed.add(v)             # crossed the line on its link's lane: in the junction
-                if v in self.committed or state not in RED:
+                if v not in self.committed and v not in self.late:
+                    if lane not in own or (prev is not None and prev[0] != lane):
+                        self.late.add(v)              # on the wrong lane past the line, or changed lanes past it
+                    else:
+                        self.committed.add(v)         # reached the line on its link's lane: in the junction
+                if v in self.committed or state not in RED or self._exempt(traci, v):
                     self._release(traci, v)
                     continue
                 speed = traci.vehicle.getSpeed(v)
@@ -141,5 +159,7 @@ class RedHold:
             if v not in seen:
                 del self.last[v]
                 self.committed.discard(v)
+                self.late.discard(v)
+                self.exempt.pop(v, None)
                 if v in self.held:
                     self._release(traci, v)
