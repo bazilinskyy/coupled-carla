@@ -82,7 +82,7 @@ Data the shapes and the choices follow (facts, not copied works):
 | SM_CC_Any_StopLine45 | `/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_StopLine45` | 0.45 x 1.00 x 0.00 | 2 | - | stop line piece, 45 cm deep, 1 m across | MIT (procedural) |
 | SM_CC_Any_StopLine50 | `/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_StopLine50` | 0.50 x 1.00 x 0.00 | 2 | - | stop line piece, 50 cm deep, 1 m across | MIT (procedural) |
 | SM_CC_Any_StopLine60 | `/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_StopLine60` | 0.60 x 1.00 x 0.00 | 2 | - | stop line piece, 60 cm deep, 1 m across | MIT (procedural) |
-| SM_CC_Any_VendingMachine | `/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_VendingMachine` | 0.92 x 0.80 x 1.86 | 5164 | - | a neutral vending machine, no brand (OSM amenity=vending_machine; not CARLA's SM_CarlaCola) | MIT (procedural) |
+| SM_CC_Any_VendingMachine | `/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_VendingMachine` | 0.92 x 0.80 x 1.86 | 5704 | - | a neutral vending machine, no brand (OSM amenity=vending_machine; not CARLA's SM_CarlaCola) | MIT (procedural) |
 | SM_CC_DE_ABoard_1 | `/Game/CoupledCarla/Street/DE/Static/SM_CC_DE_ABoard_1` | 0.60 x 0.50 x 1.00 | 8 | - | chalk A-board | MIT (procedural) |
 | SM_CC_DE_ABoard_2 | `/Game/CoupledCarla/Street/DE/Static/SM_CC_DE_ABoard_2` | 0.60 x 0.50 x 1.00 | 8 | - | chalk A-board | MIT (procedural) |
 | SM_CC_DE_AdColumn_1 | `/Game/CoupledCarla/Street/DE/Static/SM_CC_DE_AdColumn_1` | 1.40 x 1.40 x 3.68 | 1100 | - | Morris column with local event posters (invented) | MIT (procedural) |

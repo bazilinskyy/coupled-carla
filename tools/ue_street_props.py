@@ -152,8 +152,9 @@ def m_worn():
     """Painted or galvanised steel that has stood outside for a while (brand80d: the vending machine, parking meter and
     post box), no texture: BaseColor / Metallic / Roughness as M_CC_Street_Lit, varied in the object's own space
     (LocalPosition, cm: the prop's origin is its foot) by two noises: blotches that move the roughness by +-RoughVar
-    and darken a little, and vertical rain streaks (Streak) that darken and roughen; and DirtColor rising from the
-    foot to DirtHeight (cm), Dirt strong, patchy by the blotches, which takes the metal and the gloss off."""
+    and the colour by +-ColourVar / 2, and vertical rain streaks (Streak) that darken and roughen; and DirtColor
+    rising from the foot to DirtHeight (cm), Dirt strong, patchy by the blotches, which takes the metal and the gloss
+    off."""
     m = new_material("M_CC_Street_Worn")
     mp = unreal.MaterialProperty
     E = lambda cls, x, y, **kw: expr(m, cls, x, y, **kw)            # noqa: E731
@@ -206,8 +207,9 @@ def m_worn():
     sk = op(unreal.MaterialExpressionMultiply, streaks, streak, -1250, 750)
     shade = op(unreal.MaterialExpressionMultiply, sk, None, -1100, 700, const_b=0.35)
     bl = op(unreal.MaterialExpressionSubtract, blotch, None, -1250, 550, const_b=0.5)
-    shade2 = op(unreal.MaterialExpressionAdd, shade, op(unreal.MaterialExpressionMultiply, bl, None, -1100, 550,
-                                                         const_b=0.16), -950, 600)
+    cvar = par("ColourVar", 0.08, -1600, 500)
+    shade2 = op(unreal.MaterialExpressionAdd, shade, op(unreal.MaterialExpressionMultiply, bl, cvar, -1100, 550),
+                -950, 600)
     keep = E(unreal.MaterialExpressionOneMinus, -800, 600)
     C(shade2, "", keep, "")
     col = op(unreal.MaterialExpressionMultiply, base, keep, -650, -350)
@@ -252,7 +254,7 @@ def m_glass():
                                        parameter_name="Roughness", default_value=0.04), "", mp.MP_ROUGHNESS)
     MEL.connect_material_property(expr(m, unreal.MaterialExpressionScalarParameter, -600, 150,
                                        parameter_name="Metallic", default_value=0.0), "", mp.MP_METALLIC)
-    op_ = expr(m, unreal.MaterialExpressionScalarParameter, -600, 250, parameter_name="Opacity", default_value=0.12)
+    op_ = expr(m, unreal.MaterialExpressionScalarParameter, -600, 250, parameter_name="Opacity", default_value=0.22)
     fr = expr(m, unreal.MaterialExpressionFresnel, -600, 350, exponent=4.0, base_reflect_fraction=0.0)
     lerp = expr(m, unreal.MaterialExpressionLinearInterpolate, -350, 300, const_b=0.85)
     MEL.connect_material_expressions(op_, "", lerp, "A")
@@ -284,6 +286,18 @@ def import_texture(src, name):
     return tx
 
 
+def current(path, param, make):
+    """The parent material at path, made anew when it is missing or older than its newest scalar parameter param
+    (an --only import of the props that use it re-parents their instances right after)."""
+    m = load(path)
+    try:
+        if m is not None and param in [str(n) for n in MEL.get_scalar_parameter_names(m)]:
+            return m
+    except Exception as err:  # noqa: BLE001 - then make it anew
+        log("%s: %s" % (path, err))
+    return make()
+
+
 def instances(manifest, src, slots=None):
     """The material instances of the manifest's palette (of `slots` only when given: an --only import leaves the
     other props' materials and textures as they are)."""
@@ -299,8 +313,8 @@ def instances(manifest, src, slots=None):
         lit = load(MATS + "/M_CC_Street_Lit") or m_lit()
         dec = load(MATS + "/M_CC_Street_Decal") or m_decal()
         glow_m = (load(MATS + "/M_CC_Street_Glow") or m_glow()) if glows else None
-        worn_m = (load(MATS + "/M_CC_Street_Worn") or m_worn()) if "@worn" in kind.values() else None
-        glass_m = (load(MATS + "/M_CC_Street_Glass") or m_glass()) if "@glass" in kind.values() else None
+        worn_m = current(MATS + "/M_CC_Street_Worn", "ColourVar", m_worn) if "@worn" in kind.values() else None
+        glass_m = current(MATS + "/M_CC_Street_Glass", "Opacity", m_glass) if "@glass" in kind.values() else None
     out = {}
     for slot, spec in palette.items():
         rgb, metal, rough = spec[0:3], spec[3], spec[4]
