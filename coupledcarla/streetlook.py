@@ -207,6 +207,13 @@ class Chooser:
             if self._have(name):
                 self._count("flagpole")
                 return name
+        if (key, value) == ("amenity", "vending_machine"):      # any country: our neutral machines, no brand
+            sells = str(tags.get("vending") or "").split(";")
+            name = "SM_CC_Any_ParkingMeter" if "parking_tickets" in sells else "SM_CC_Any_VendingMachine"
+            if self._have(name):
+                self._count(name)
+                return name
+            return None     # not CARLA's SM_CarlaCola (data/branded_props.json): none on a server without ours
         if key == "advertising" and value in ("column", "poster_box", "board", "billboard"):
             # the mapped ones keep their place; what they show is generated in the local language (signage.py)
             from . import signage

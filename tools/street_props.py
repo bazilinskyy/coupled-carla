@@ -406,6 +406,56 @@ def bin_post(colour="Anthracite"):
     return m, {}
 
 
+def vending_machine():
+    """A neutral outdoor vending machine (drinks and snacks), no brand, label or lettering: a steel cabinet 0.90 x
+    0.80 m and 1.83 m high on a plinth, its front (model +y) a dark window with four shelves of plain-coloured
+    bottles and packs, a keypad panel with a small screen and a card slot, and the pickup flap below. OSM
+    amenity=vending_machine (streetlook.furniture); stands in for CARLA's SM_CarlaCola (data/branded_props.json)."""
+    m, I = Mesh(), np.eye(3)
+    obox(m, "Anthracite", (0, 0, 0.04), (0.88, 0.78, 0.08), I)                         # plinth
+    obox(m, "BinGrey", (0, -0.02, 0.955), (0.90, 0.76, 1.75), I)                       # cabinet, front at y 0.36
+    obox(m, "Anthracite", (0, -0.02, 1.845), (0.92, 0.78, 0.03), I)                    # roof cap
+    obox(m, "SignalBlack", (-0.15, 0.365, 1.12), (0.58, 0.01, 1.16), I)                # the window's dark inside
+    for x in (-0.445, 0.145):                                                          # its frame
+        obox(m, "Galvanised", (x, 0.375, 1.12), (0.02, 0.03, 1.18), I)
+    for z in (0.53, 1.71):
+        obox(m, "Galvanised", (-0.15, 0.375, z), (0.61, 0.03, 0.02), I)
+    goods = ["FrameRed", "FrameGreen", "SignalYellow", "SignalWhite", "FrameNavy", "LampHousing"]
+    for r, z in enumerate((0.60, 0.88, 1.16, 1.44)):
+        obox(m, "Galvanised", (-0.15, 0.375, z), (0.56, 0.03, 0.01), I)                # shelf
+        for k in range(6):
+            h = 0.18 if r % 2 == 0 else 0.12                                           # bottles, then packs
+            obox(m, goods[(k + 2 * r) % len(goods)], (-0.385 + 0.094 * k, 0.38, z + 0.005 + h / 2),
+                 (0.07, 0.03, h), I)
+    obox(m, "SignalBlack", (0.30, 0.365, 1.22), (0.20, 0.01, 0.34), I)                 # keypad panel
+    obox(m, "LensWhite", (0.30, 0.372, 1.33), (0.13, 0.006, 0.07), I)                  # its screen
+    for i in range(3):
+        for j in range(4):
+            obox(m, "ReflectWhite", (0.265 + 0.035 * i, 0.372, 1.26 - 0.035 * j), (0.025, 0.006, 0.025), I)
+    obox(m, "BinBlack", (0.30, 0.372, 1.08), (0.07, 0.006, 0.02), I)                   # card slot
+    obox(m, "BinBlack", (-0.15, 0.37, 0.30), (0.56, 0.02, 0.18), I)                    # pickup flap
+    return m, {}
+
+
+def parking_meter():
+    """A pay-and-display parking meter as Dutch streets have them (parkeerautomaat), plain, no operator's name: an
+    anthracite foot 0.70 m high under a grey cabinet 0.40 x 0.32 m to 1.55 m, a rain hood, and on the front
+    (model +y) the screen, a keypad, a card slot and the ticket tray. OSM amenity=vending_machine with
+    vending=parking_tickets (streetlook.furniture)."""
+    m, I = Mesh(), np.eye(3)
+    obox(m, "Anthracite", (0, 0, 0.35), (0.26, 0.22, 0.70), I)                         # foot
+    obox(m, "BinGrey", (0, 0, 1.125), (0.40, 0.32, 0.85), I)                           # cabinet, front at y 0.16
+    obox(m, "Anthracite", (0, 0.02, 1.565), (0.44, 0.38, 0.03), I)                     # rain hood
+    obox(m, "SignalBlack", (0, 0.165, 1.24), (0.30, 0.01, 0.46), I)                    # front panel
+    obox(m, "LensWhite", (0, 0.172, 1.38), (0.18, 0.006, 0.10), I)                     # screen
+    for i in range(3):
+        for j in range(4):
+            obox(m, "ReflectWhite", (-0.04 + 0.04 * i, 0.172, 1.27 - 0.035 * j), (0.03, 0.006, 0.025), I)
+    obox(m, "BinBlack", (0.10, 0.172, 1.20), (0.06, 0.006, 0.02), I)                   # card slot
+    obox(m, "BinBlack", (0, 0.17, 0.80), (0.20, 0.02, 0.08), I)                        # ticket tray
+    return m, {}
+
+
 def flagpole(h=8.0):
     """A white aluminium flagpole (tapered 90 to 55 mm) with a gilt ball and the halyard, on a ground sleeve."""
     m = Mesh()
@@ -1409,9 +1459,13 @@ def specs():
     for col in EBIKE_COLOURS:       # city e-bikes, step-through (4.2 million of the about 23 million Dutch bikes, 2024)
         add(f"Bike_E_{col}", "NL", "Static", "bike", lambda slot=BIKE_COLOURS[col]: dutch_bike(slot, True, ebike=True))
     add("Flagpole8", "Any", "Static", "flagpole", lambda: flagpole(8.0), None, "8 m aluminium flagpole (OSM man_made=flagpole)")
+    add("VendingMachine", "Any", "Static", "vending_machine", vending_machine, None,
+        "a neutral vending machine, no brand (OSM amenity=vending_machine; not CARLA's SM_CarlaCola)")
+    add("ParkingMeter", "Any", "Static", "parking_meter", parking_meter, None,
+        "a plain pay-and-display parking meter (OSM vending=parking_tickets)")
     for key in "ABC":
         add(f"AdColumn_{key}", "Any", "Static", "ad_column", lambda key=key: ad_column(f"Poster_{key}"),
-            "SM_Billboard1", "Morris column (reclamezuil, Litfass)")
+            None, "Morris column (reclamezuil, Litfass)")     # no stock fallback: SM_Billboard1 has a real name
     for k in SIGN_KEYS:
         add(f"ShopSign_{k}", "NL", "Static", "shop_sign", lambda k=k: shop_sign(f"Sign_{k}"))
     for w in SURFACE_WIDTHS:      # widths so that a strip stands at about scale 1 (the stones keep their size)

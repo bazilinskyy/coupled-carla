@@ -5432,6 +5432,71 @@
    "note": "8 m aluminium flagpole (OSM man_made=flagpole)",
    "licence": "procedural, coupled-carla (MIT): tools/street_props.py"
   },
+  "SM_CC_Any_VendingMachine": {
+   "path": "/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_VendingMachine.SM_CC_Any_VendingMachine",
+   "region": "Any",
+   "folder": "Static",
+   "role": "vending_machine",
+   "ext": [
+    0.46,
+    0.403,
+    0.93
+   ],
+   "off": [
+    0.0,
+    0.007,
+    0.93
+   ],
+   "triangles": 624,
+   "slots": [
+    "Anthracite",
+    "BinBlack",
+    "BinGrey",
+    "FrameGreen",
+    "FrameNavy",
+    "FrameRed",
+    "Galvanised",
+    "LampHousing",
+    "LensWhite",
+    "ReflectWhite",
+    "SignalBlack",
+    "SignalWhite",
+    "SignalYellow"
+   ],
+   "fallback": null,
+   "decal": false,
+   "note": "a neutral vending machine, no brand (OSM amenity=vending_machine; not CARLA's SM_CarlaCola)",
+   "licence": "procedural, coupled-carla (MIT): tools/street_props.py"
+  },
+  "SM_CC_Any_ParkingMeter": {
+   "path": "/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_ParkingMeter.SM_CC_Any_ParkingMeter",
+   "region": "Any",
+   "folder": "Static",
+   "role": "parking_meter",
+   "ext": [
+    0.22,
+    0.19,
+    0.79
+   ],
+   "off": [
+    0.0,
+    -0.02,
+    0.79
+   ],
+   "triangles": 228,
+   "slots": [
+    "Anthracite",
+    "BinBlack",
+    "BinGrey",
+    "LensWhite",
+    "ReflectWhite",
+    "SignalBlack"
+   ],
+   "fallback": null,
+   "decal": false,
+   "note": "a plain pay-and-display parking meter (OSM vending=parking_tickets)",
+   "licence": "procedural, coupled-carla (MIT): tools/street_props.py"
+  },
   "SM_CC_Any_AdColumn_A": {
    "path": "/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_AdColumn_A.SM_CC_Any_AdColumn_A",
    "region": "Any",
@@ -5452,7 +5517,7 @@
     "ColumnGreen",
     "Poster_A"
    ],
-   "fallback": "SM_Billboard1",
+   "fallback": null,
    "decal": false,
    "note": "Morris column (reclamezuil, Litfass)",
    "licence": "procedural, coupled-carla (MIT): tools/street_props.py"
@@ -5477,7 +5542,7 @@
     "ColumnGreen",
     "Poster_B"
    ],
-   "fallback": "SM_Billboard1",
+   "fallback": null,
    "decal": false,
    "note": "Morris column (reclamezuil, Litfass)",
    "licence": "procedural, coupled-carla (MIT): tools/street_props.py"
@@ -5502,7 +5567,7 @@
     "ColumnGreen",
     "Poster_C"
    ],
-   "fallback": "SM_Billboard1",
+   "fallback": null,
    "decal": false,
    "note": "Morris column (reclamezuil, Litfass)",
    "licence": "procedural, coupled-carla (MIT): tools/street_props.py"

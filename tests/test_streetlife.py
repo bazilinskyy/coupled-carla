@@ -286,13 +286,13 @@ def test_carla_bikes_join_the_mix_under_their_own_names(tmp_path, monkeypatch):
                  '"1.0": {"ext": [0.8, 0.2, 0.5], "off": [0, 0, 0.5]}}}}')
     monkeypatch.setattr(streetlife, "CARLA_BIKES", f)
     cat = scenery.Catalog("1.0")
-    assert streetlife.carla_bikes(cat) == ["parked/SM_Ebike", "parked/SM_RoadBike"]
+    assert streetlife.carla_bikes(cat) == ["parked/SM_Ebike"]     # SM_RoadBike: data/branded_props.json
     assert "SM_Ebike" not in cat                            # gbfs.py's shared bikes keep their choice
     assert streetlife.carla_bikes(scenery.Catalog("0.9.16")) == []
     other = streetlife.bike_profile("ESP")
     names = [streetlife.bike_mesh(cat, i, j, profile=other) for i in range(40) for j in range(20)]
     e, r = names.count("parked/SM_Ebike") / len(names), names.count("parked/SM_RoadBike") / len(names)
-    assert 0.25 < e + r < 0.45 and e > 0.1 and r > 0.1            # both of CARLA's bikes
+    assert 0.25 < e < 0.45 and r == 0                              # CARLA's e-bike, never its branded road bike
     nl = [streetlife.bike_mesh(cat, i, j) for i in range(40) for j in range(20)]
     assert 0.02 < sum(n.startswith("parked/") for n in nl) / len(nl) < 0.11
     x, y, z, yaw = cat.place("parked/SM_Ebike", 1.0, 2.0, 0.0, 0.0, 1.0)
@@ -476,14 +476,15 @@ def test_carla_bikes_keep_the_row_pitch_by_their_wheels(cat10):
     bike in a row moves by the difference, so its wheels stand a pitch from its NL neighbours' (2026-12-20: 0.58 m,
     TU/e's 50 rows closer than CROW's 65 cm)."""
     streetlife.carla_bikes(cat10)
-    assert abs(streetlife.wheel_shift(cat10, "parked/SM_RoadBike") - 0.12) < 0.01
+    assert abs(streetlife.wheel_shift(cat10, "parked/SM_Ebike") - 0.12) < 0.01
     assert streetlife.wheel_shift(cat10, "SM_CC_NL_Bike_Black") == 0.0
     # placed at the same spot, the two pivots (the wheels' plane, where scenery.json stands them) coincide
     piv = []
-    for mesh in ("SM_CC_NL_Bike_Black", "parked/SM_RoadBike"):
+    for mesh in ("SM_CC_NL_Bike_Black", "parked/SM_Ebike"):
         x, y, yaw, _z = streetlife._shifted((0.0, 0.0, 90.0, 0.0), streetlife.wheel_shift(cat10, mesh))
         piv.append(cat10.place(mesh, x, y, 0.0, yaw, 1.0)[:2])
-    assert math.hypot(piv[0][0] - piv[1][0], piv[0][1] - piv[1][1]) < 0.02
+    assert abs(piv[0][0] - piv[1][0]) < 0.02           # across the row (yaw 90: x)
+    assert abs(piv[0][1] - piv[1][1]) < 0.05           # along the bike: the e-bike's box sits 4 cm off its pivot
 
 
 def test_stand_bikes_rest_on_their_hoop(cat10):

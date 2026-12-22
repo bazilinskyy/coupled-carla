@@ -114,21 +114,26 @@ def test_own_formats():
 
 def test_meshes_and_catalogue():
     cat = scenery.Catalog("0.9.16")
-    assert "SM_RoadBike" not in cat
     G.ensure_meshes(cat)
-    assert G.mesh_for(cat, "bicycle") == ("SM_RoadBike", 1.0)          # no SM_Ebike on 0.9.16
+    assert G.mesh_for(cat, "bicycle") is None       # CARLA 0.9: no e-bike, and SM_RoadBike carries a maker's name
     assert G.mesh_for(cat, "scooter_standing") == ("SM_Vespa", 0.6)
     assert G.mesh_for(cat, "moped") == ("SM_Vespa", 1.0)
     assert G.mesh_for(cat, "car") is None
-    L, W, H = cat.size("SM_RoadBike")
-    assert 1.5 < L < 1.8 and 0.3 < W < 0.5 and 0.9 < H < 1.1          # a bicycle
-    x, y, z, yaw = cat.place("SM_RoadBike", 10.0, 5.0, 2.0, 0.0, 1.0)
-    assert z == pytest.approx(2.0 - 0.02, abs=1e-6)                   # wheels on the ground
+    cat = scenery.Catalog("1.0")
+    assert "SM_RoadBike" not in cat and "SM_Ebike" not in cat
+    G.ensure_meshes(cat)
+    assert "SM_RoadBike" not in cat
+    assert G.mesh_for(cat, "bicycle") == ("SM_Ebike", 1.0)
+    assert G.mesh_for(cat, "cargo_bicycle") == ("SM_Ebike", 1.1)
+    L, W, H = cat.size("SM_Ebike")
+    assert 1.7 < L < 2.1 and 0.6 < W < 1.0 and 1.2 < H < 1.5          # an e-bike (handlebar included)
+    x, y, z, yaw = cat.place("SM_Ebike", 10.0, 5.0, 2.0, 0.0, 1.0)
+    assert z == pytest.approx(2.0 - 0.001, abs=1e-6)                  # wheels on the ground
 
 
 def _street_layout(snap, free=lambda x, y: abs(y) > 4.0, max_per_station=10):
     """A street along x (lanes within 4 m of y = 0); lat/lon map to metres around (0, 0)."""
-    cat = scenery.Catalog("0.9.16")
+    cat = scenery.Catalog("1.0")
     G.ensure_meshes(cat)
 
     def to_xy(lat, lon):
@@ -143,7 +148,7 @@ def test_layout_docks_side_by_side_square_to_the_street():
     snap = {"systems": [{"stations": [{"lat": 6e-5, "lon": 0.0, "available": 4, "types": {"bicycle": 4}}],
                          "vehicles": []}]}
     items = _street_layout(snap)
-    assert len(items) == 4 and all(i[1] == "SM_RoadBike" for i in items)
+    assert len(items) == 4 and all(i[1] == "SM_Ebike" for i in items)
     xs = sorted(i[2] for i in items)
     assert [round(b - a, 2) for a, b in zip(xs, xs[1:])] == [G.SPACING_M] * 3
     assert all(abs(i[3] - 6.0) < 1e-6 for i in items)

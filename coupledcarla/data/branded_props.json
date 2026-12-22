@@ -1,0 +1,60 @@
+{
+ "about": "CARLA's own static meshes whose textures show a real brand, maker or organisation (Pavlo's rule: no real brands anywhere), found by tools/ue_prop_textures.py (brand80b, 2026-12-22: the textures exported to PNG and looked at in RGB). coupledcarla/brandprops.py keeps them out of our scenery: scenery.Catalog leaves them out (so no OSM feature, shared bike or parked bike picks them) and Scenery replaces them in an older scenery.json with 'instead' (our own mesh, under /Game/CoupledCarla) or leaves them out. CARLA's assets are not changed in place. The textures checked and kept are in 'checked'.",
+ "since": "2026-12-22",
+ "blocked": {
+  "SM_CarlaCola": {
+   "path": "/Game/Carla/Static/Static/00_LegacyAssets/SM_CarlaCola.SM_CarlaCola",
+   "texture": "T_CarlaCola_d",
+   "why": "CarlaCola lettering all over the vending machine: a parody of a real soft-drink brand's (the liveries rule, data/vehicle_liveries.json)",
+   "instead": "/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_VendingMachine.SM_CC_Any_VendingMachine"
+  },
+  "SM_RoadBike": {
+   "path": "/Game/Carla/Static/Bicycle/Roadbike/SM_RoadBike.SM_RoadBike",
+   "texture": "T_RoadBike_Wheels_d",
+   "why": "a real component maker's name on the crank arm, readable close up",
+   "instead": null
+  },
+  "SM_AdvertisingPost": {
+   "path": "/Game/Carla/Static/Static/SM_AdvertisingPost.SM_AdvertisingPost",
+   "texture": "T_Advertising_Poster_d",
+   "why": "its posters are a real university's anniversary campaign with its logo",
+   "instead": null
+  },
+  "SM_Billboard": {
+   "path": "/Game/Carla/Static/Static/Materials/Billboard/SM_Billboard.SM_Billboard",
+   "texture": "T_Bilboard_d",
+   "why": "a real university's posters with its logo",
+   "instead": null
+  },
+  "SM_Billboard1": {
+   "path": "/Game/Carla/Static/Static/00_LegacyAssets/Materials/Billboard/SM_Billboard1.SM_Billboard1",
+   "texture": "T_Billboard_d",
+   "why": "one of its six posters names and shows a real landmark tower (World Trade Center)",
+   "instead": null
+  },
+  "SM_Billboard2": {
+   "path": "/Game/Carla/Static/Static/00_LegacyAssets/Materials/Billboard/SM_Billboard2.SM_Billboard2",
+   "texture": "T_Billboard_d",
+   "why": "as SM_Billboard1 (the same poster texture)",
+   "instead": null
+  },
+  "SM_Billboard3": {
+   "path": "/Game/Carla/Static/Static/00_LegacyAssets/Materials/Billboard/SM_Billboard3.SM_Billboard3",
+   "texture": "T_Billboard_d",
+   "why": "as SM_Billboard1 (the same poster texture)",
+   "instead": null
+  }
+ },
+ "checked": {
+  "SM_Vespa": "T_Vespa_Body/Seat/Metal/Wheels/Lights_d: plain colours, no name or badge",
+  "SM_Ebike": "T_Ebike_COLOR: no name or logo",
+  "SM_StreetAD01": "T_StreetAD01_d: a generic SHOES poster",
+  "SM_StreetAD02": "T_StreetAD02_d: an invented gig poster (made-up band names)",
+  "SM_StreetAD03": "T_StreetAD03_d: an invented exhibition poster",
+  "SM_Kiosk01/02/03_A/03_B": "NEWSSTAND lettering, blurred magazines, invented graffiti: no brand",
+  "SM_Atm": "T_AtmBench_d: the word ATM only",
+  "SM_LightBox1": "T_LightBox_d: a high-voltage warning sign only",
+  "SM_MailBox": "T_MailBox_Opt_d: CARLA POSTAL SERVICE with an eagle emblem after a real postal service's: left to the lead (not decided in brand80b)",
+  "SM_BusStop": "T_busStop__d / T_busStop_Glow: CARLA logo posters with a town render: left to the lead (not decided in brand80b)"
+ }
+}

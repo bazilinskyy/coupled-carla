@@ -28,9 +28,9 @@ Data the shapes and the choices follow (facts, not copied works):
 
 | Mesh | Unreal path | Size (m) | Triangles | Stock fallback | Based on | Licence |
 |---|---|---|---|---|---|---|
-| SM_CC_Any_AdColumn_A | `/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_AdColumn_A` | 1.40 x 1.40 x 3.68 | 1100 | SM_Billboard1 | Morris column (reclamezuil, Litfass) | MIT (procedural) |
-| SM_CC_Any_AdColumn_B | `/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_AdColumn_B` | 1.40 x 1.40 x 3.68 | 1100 | SM_Billboard1 | Morris column (reclamezuil, Litfass) | MIT (procedural) |
-| SM_CC_Any_AdColumn_C | `/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_AdColumn_C` | 1.40 x 1.40 x 3.68 | 1100 | SM_Billboard1 | Morris column (reclamezuil, Litfass) | MIT (procedural) |
+| SM_CC_Any_AdColumn_A | `/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_AdColumn_A` | 1.40 x 1.40 x 3.68 | 1100 | - | Morris column (reclamezuil, Litfass) | MIT (procedural) |
+| SM_CC_Any_AdColumn_B | `/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_AdColumn_B` | 1.40 x 1.40 x 3.68 | 1100 | - | Morris column (reclamezuil, Litfass) | MIT (procedural) |
+| SM_CC_Any_AdColumn_C | `/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_AdColumn_C` | 1.40 x 1.40 x 3.68 | 1100 | - | Morris column (reclamezuil, Litfass) | MIT (procedural) |
 | SM_CC_Any_Arrow_All | `/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_Arrow_All` | 5.00 x 2.26 x 0.00 | 9 | - | lane arrow (All), 5 m, scaled to the country's length | MIT (procedural) |
 | SM_CC_Any_Arrow_Left | `/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_Arrow_Left` | 4.23 x 1.57 x 0.00 | 5 | - | lane arrow (Left), 5 m, scaled to the country's length | MIT (procedural) |
 | SM_CC_Any_Arrow_LeftRight | `/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_Arrow_LeftRight` | 4.23 x 2.97 x 0.00 | 8 | - | lane arrow (LeftRight), 5 m, scaled to the country's length | MIT (procedural) |
@@ -46,6 +46,7 @@ Data the shapes and the choices follow (facts, not copied works):
 | SM_CC_Any_Leaves_A | `/Game/CoupledCarla/Street/Any/Road/SM_CC_Any_Leaves_A` | 2.00 x 2.00 x 0.00 | 2 | - | wear_leaves | MIT (procedural) |
 | SM_CC_Any_Litter_A | `/Game/CoupledCarla/Street/Any/Road/SM_CC_Any_Litter_A` | 1.50 x 1.50 x 0.00 | 2 | - | litter | MIT (procedural) |
 | SM_CC_Any_Oil_A | `/Game/CoupledCarla/Street/Any/Road/SM_CC_Any_Oil_A` | 1.20 x 1.60 x 0.00 | 2 | - | wear_oil | MIT (procedural) |
+| SM_CC_Any_ParkingMeter | `/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_ParkingMeter` | 0.44 x 0.38 x 1.58 | 228 | - | a plain pay-and-display parking meter (OSM vending=parking_tickets) | MIT (procedural) |
 | SM_CC_Any_Patch_A | `/Game/CoupledCarla/Street/Any/Road/SM_CC_Any_Patch_A` | 2.40 x 1.40 x 0.00 | 2 | - | wear_patch | MIT (procedural) |
 | SM_CC_Any_Pothole_A | `/Game/CoupledCarla/Street/Any/Road/SM_CC_Any_Pothole_A` | 0.90 x 0.90 x 0.00 | 2 | - | wear_pothole | MIT (procedural) |
 | SM_CC_Any_Puddle_A | `/Game/CoupledCarla/Street/Any/Road/SM_CC_Any_Puddle_A` | 1.40 x 1.00 x 0.00 | 2 | - | puddle | MIT (procedural) |
@@ -76,6 +77,7 @@ Data the shapes and the choices follow (facts, not copied works):
 | SM_CC_Any_StopLine45 | `/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_StopLine45` | 0.45 x 1.00 x 0.00 | 2 | - | stop line piece, 45 cm deep, 1 m across | MIT (procedural) |
 | SM_CC_Any_StopLine50 | `/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_StopLine50` | 0.50 x 1.00 x 0.00 | 2 | - | stop line piece, 50 cm deep, 1 m across | MIT (procedural) |
 | SM_CC_Any_StopLine60 | `/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_StopLine60` | 0.60 x 1.00 x 0.00 | 2 | - | stop line piece, 60 cm deep, 1 m across | MIT (procedural) |
+| SM_CC_Any_VendingMachine | `/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_VendingMachine` | 0.92 x 0.81 x 1.86 | 624 | - | a neutral vending machine, no brand (OSM amenity=vending_machine; not CARLA's SM_CarlaCola) | MIT (procedural) |
 | SM_CC_DE_ABoard_1 | `/Game/CoupledCarla/Street/DE/Static/SM_CC_DE_ABoard_1` | 0.60 x 0.50 x 1.00 | 8 | - | chalk A-board | MIT (procedural) |
 | SM_CC_DE_ABoard_2 | `/Game/CoupledCarla/Street/DE/Static/SM_CC_DE_ABoard_2` | 0.60 x 0.50 x 1.00 | 8 | - | chalk A-board | MIT (procedural) |
 | SM_CC_DE_AdColumn_1 | `/Game/CoupledCarla/Street/DE/Static/SM_CC_DE_AdColumn_1` | 1.40 x 1.40 x 3.68 | 1100 | - | Morris column with local event posters (invented) | MIT (procedural) |

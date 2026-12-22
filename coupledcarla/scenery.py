@@ -153,14 +153,14 @@ FURNITURE = {   # (OSM key, value) -> meshes
     ("amenity", "bicycle_parking"): ["SM_BikeParking"],
     ("amenity", "fountain"): ["SM_fountainSmall", "SM_Fountain_02"],
     ("amenity", "drinking_water"): ["SM_StreetFountain"],
-    ("amenity", "vending_machine"): ["SM_CarlaCola"],
+    ("amenity", "vending_machine"): [],     # ours (streetlook.furniture); CARLA's SM_CarlaCola: data/branded_props.json
     ("amenity", "atm"): ["SM_Atm"],
     ("amenity", "telephone"): ["SM_LightBox1"],
     ("amenity", "shelter"): ["SM_BusStop"],
     ("barrier", "bollard"): ["SM_Bollard01"],
     ("barrier", "planter"): ["SM_PlantpotM2", "SM_PlantPot06"],
     ("emergency", "fire_hydrant"): ["SM_FireHdrant"],
-    ("advertising", "column"): ["SM_Billboard1"],
+    ("advertising", "column"): [],          # ours (SM_CC_Any_AdColumn_*); SM_Billboard1: data/branded_props.json
     ("advertising", "billboard"): ["SM_StreetAD01"],
     ("advertising", "board"): ["SM_StreetAD02", "SM_StreetAD03"],
     ("advertising", "poster_box"): ["SM_LightBox2"],
@@ -252,6 +252,9 @@ class Catalog:
         self.version = d["carla"]
         self.m = mesh_set(self.version)
         self.by_name = {}
+        from . import brandprops
+        # CARLA meshes that show a real brand are not offered at all (data/branded_props.json)
+        d["meshes"] = {p: m for p, m in d["meshes"].items() if not brandprops.blocked(p)}
         for path, m in d["meshes"].items():
             self.by_name.setdefault(path.rsplit(".", 1)[-1], (path, m))
         if major(self.version) > 0:     # CARLA 1.0 has some names twice: the path under Static tells them apart
@@ -2368,6 +2371,12 @@ class Scenery:
         self.cells = defaultdict(list)
         self.always = []
         items = data["items"]
+        # CARLA meshes that show a real brand (data/branded_props.json): ours instead, or left out
+        from . import brandprops
+        self.meshes, items, fb_clean, n_brand = brandprops.scrub(self.meshes, items, data.get("fallbacks"))
+        if n_brand:
+            log(f"scenery: CARLA props with a real brand replaced or left out (data/branded_props.json): "
+                f"{', '.join(f'{k} {v}' for k, v in sorted(n_brand.items()))}")
         # stone-road overlays (streetlife.stone_roads) where the server builds the paved lanes in their own material
         # (road_surfaces.py: a generated map whose OpenDRIVE lanes carry <material surface>)
         strips = {i for i, m in enumerate(self.meshes) if "_Clinker_W" in m or "_Sett_W" in m}
@@ -2448,7 +2457,7 @@ class Scenery:
                 self.cells[key + ("near",) if it[6] in NEAR_KINDS else key].append(it)
         self.loaded = {}
         self.actor_of = {}
-        self.fallbacks = dict(data.get("fallbacks") or {})     # mesh path -> spawned instead when it fails
+        self.fallbacks = dict(fb_clean)     # mesh path -> spawned instead when it fails (none with a brand)
         self.bp = world.get_blueprint_library().find("static.prop.mesh")
         self.n = 0
         # placements the server refused, by mesh path and by reason (a mesh the server lacks: "invalid actor

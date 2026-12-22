@@ -63,7 +63,7 @@ LAMP_BIKE = 0.05           # share of lamp posts near shops with a bike leaning 
 # Where a country's loose bikes stand and what they are (bike_profile): "at" replaces BIKES_AT, "lamp" LAMP_BIKE;
 # "full" lists the contexts whose bike parks are filled regardless of the place's cycling (bike_share); "styles"
 # the shares of facade rows parked parallel to the wall, angled (front wheel to the wall) and nose-in; "carla" the
-# share of CARLA 1.0's own e-bike and road bike (parked_bike_meshes.json) among them.
+# share of CARLA 1.0's own e-bike (parked_bike_meshes.json; its road bike shows a maker's name: branded_props.json).
 #   NL: bikes everywhere, against facades, railings and lamp posts (the module's survey above).
 #   JP: around stations a no-parking zone (放置禁止区域, designated by the city under the bicycle parking law,
 #       自転車の安全利用の促進及び自転車駐車場の整備に関する法律, 1980; Shibuya's covers the whole station area): the
@@ -660,11 +660,12 @@ def carla_bikes(cat):
         data = json.loads(CARLA_BIKES.read_text())
     except (OSError, ValueError):
         return []
+    from . import brandprops
     gen = "0.9" if str(getattr(cat, "version", "0.9")).startswith("0.") else "1.0"
     out = []
     for mesh, m in data.get("meshes", {}).items():
         size = m.get(gen)
-        if not size:
+        if not size or brandprops.blocked(m.get("path") or mesh):     # SM_RoadBike: a maker's name on its crank
             continue
         name = "parked/" + mesh
         cat.by_name.setdefault(name, (m["path"], {"cat": "furniture", **size}))

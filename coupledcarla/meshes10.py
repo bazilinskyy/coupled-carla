@@ -87,17 +87,17 @@ FURNITURE = {   # (OSM key, value) -> meshes
     ("amenity", "bicycle_parking"): ["SM_BikeParking01", "SM_BikeParking02"],
     ("amenity", "fountain"): ["SM_fountainSmall", "SM_Fountain_03"],
     ("amenity", "drinking_water"): ["SM_StreetFountain"],
-    ("amenity", "vending_machine"): ["SM_CarlaCola"],
+    ("amenity", "vending_machine"): [],     # ours (streetlook.furniture); CARLA's SM_CarlaCola: data/branded_props.json
     ("amenity", "atm"): ["SM_Atm"],
     ("amenity", "telephone"): ["SM_LightBox1"],
     ("amenity", "shelter"): ["SM_BusStop"],
     ("barrier", "bollard"): ["SM_Bollard_Grey", "SM_Bollard_Green"],
     ("barrier", "planter"): ["SM_PlantpotM2", "SM_PlantPot06", "SM_PlanterGrass01"],
     ("emergency", "fire_hydrant"): ["SM_FireHdrant"],
-    ("advertising", "column"): ["SM_Billboard1"],
+    ("advertising", "column"): [],          # ours (SM_CC_Any_AdColumn_*); SM_Billboard1: data/branded_props.json
     ("advertising", "billboard"): ["SM_StreetAD01"],
     ("advertising", "board"): ["SM_StreetAD02", "SM_StreetAD03"],
-    ("advertising", "poster_box"): ["SM_AdvertisingPost"],
+    ("advertising", "poster_box"): ["SM_StreetAD02", "SM_StreetAD03"],     # SM_AdvertisingPost: branded_props.json
     ("man_made", "street_cabinet"): ["SM_ElectricBox01", "SM_ElectricBox02"],
     ("information", "board"): ["SM_MapTable"],
     ("playground", "swing"): ["SM_Swing"],

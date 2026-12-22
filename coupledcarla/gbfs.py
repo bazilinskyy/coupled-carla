@@ -15,11 +15,12 @@ square to the street, and each free-floating vehicle stands at its reported posi
 a spot on a lane or inside a building moves up to 3 m away from the road, else the vehicle is left out. At map
 build time the snapshot of that moment is used; a trial with `simulation.time: now` takes a fresh snapshot (older
 than LIVE_MAX_AGE_S) and puts today's bikes in place of the built ones. CARLA has no static mesh of a shared bike
-or a kick scooter: bikes are CARLA's road bike (SM_RoadBike, the static mesh of the vehicle.bh.crossbike family;
-CARLA 1.0's town props have an e-bike, SM_Ebike, used once tools/mesh_catalog.py has measured it), mopeds and
-seated scooters the Vespa (SM_Vespa), and kick scooters the Vespa at 0.6 scale, the closest there is. Their sizes
-were read from the cooked meshes' vertex buffers of CARLA 0.9.16 (the same method gives SM_BikeParking and
-SM_MailBox exactly as the catalogue measured them on a server); CARLA 1.0 has the same meshes at the same paths.
+or a kick scooter: bikes are CARLA 1.0's e-bike of the town props (SM_Ebike, sizes from
+data/parked_bike_meshes.json, measured on a 1.0 server; CARLA's road bike SM_RoadBike has a real maker's name on
+its crank and is not used, data/branded_props.json, so CARLA 0.9 places no shared bikes), mopeds and seated scooters
+the Vespa (SM_Vespa), and kick scooters the Vespa at 0.6 scale, the closest there is. The Vespa's size was read
+from the cooked mesh's vertex buffers of CARLA 0.9.16 (the same method gives SM_BikeParking and SM_MailBox exactly
+as the catalogue measured them on a server); CARLA 1.0 has the same mesh at the same path.
 
 Cyclists (`traffic.cycling.dock_weight`). Bike edges within DOCK_RADIUS_M of a dock draw (1 + dock_weight) times
 as many trip starts and ends in cycling.py's demand: shared-bike trips begin and end at docks.
@@ -58,8 +59,8 @@ SOURCES = {
 
 # form factor (GBFS vehicle_types) -> [(mesh, scale)], first one the catalogue has; None: not placed
 MESHES = {
-    "bicycle": [("SM_Ebike", 1.0), ("SM_RoadBike", 1.0)],
-    "cargo_bicycle": [("SM_RoadBike", 1.1)],
+    "bicycle": [("SM_Ebike", 1.0)],
+    "cargo_bicycle": [("SM_Ebike", 1.1)],
     "moped": [("SM_Vespa", 1.0)],
     "scooter_seated": [("SM_Vespa", 1.0)],
     "scooter_standing": [("SM_Vespa", 0.6)],
@@ -69,8 +70,6 @@ MESHES = {
 # sizes of the meshes the catalogues lack (until tools/mesh_catalog.py measures them on a server): half extents
 # and centre offset in metres, from the LOD0 vertex buffers of CARLA 0.9.16's cooked meshes
 EXTRA_MESHES = {
-    "SM_RoadBike": ("/Game/Carla/Static/Bicycle/Roadbike/SM_RoadBike.SM_RoadBike",
-                    {"cat": "furniture", "ext": [0.82, 0.19, 0.51], "off": [0.0, 0.0, 0.53]}),
     "SM_Vespa": ("/Game/Carla/Static/Motorcycle/Vespa/SM_Vespa.SM_Vespa",
                  {"cat": "furniture", "ext": [0.9, 0.43, 0.62], "off": [0.01, 0.0, 0.62]}),
 }
@@ -366,10 +365,19 @@ def snapshot(cfg, map_dir, bbox, max_age_s=MAX_AGE_DAYS * 86400, log=log):
 # ---------------------------------------------------------------- scenery
 
 def ensure_meshes(cat):
-    """Adds the measured sizes of EXTRA_MESHES to a scenery.Catalog that lacks them."""
+    """Adds the measured sizes of EXTRA_MESHES to a scenery.Catalog that lacks them, and on CARLA 1.0 its e-bike
+    (data/parked_bike_meshes.json)."""
     for name, (path, m) in EXTRA_MESHES.items():
         if name not in cat.by_name:
             cat.by_name[name] = (path, m)
+    if not str(getattr(cat, "version", "0.9")).startswith("0."):
+        try:
+            e = json.loads((Path(__file__).resolve().parent / "data" / "parked_bike_meshes.json").read_text())
+            e = e["meshes"]["SM_Ebike"]
+        except (OSError, ValueError, KeyError):
+            return
+        if "1.0" in e:
+            cat.by_name.setdefault("SM_Ebike", (e["path"], {"cat": "furniture", **e["1.0"]}))
 
 
 def mesh_for(cat, form_factor):

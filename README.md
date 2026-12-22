@@ -548,7 +548,7 @@ sun of a real place and time. Everything is fetched once at map build time and c
 | Ground cover (NL) | [BGT](https://www.pdok.nl/introductie/-/article/basisregistratie-grootschalige-topografie-bgt-) via PDOK's OGC API (CC0) | what covers the ground beside the roads: grass, bricks or tiles, asphalt or concrete, gravel or sand, water; mixed 40 m tiles split in four |
 | Street furniture (NL) | BGT plus objects (IMGeo, from the municipalities) | benches, bicycle racks, bins, waste containers, bollards, cabinets, parking meters, boards, play equipment, and lamps and trees where the city has no register; they replace OSM objects of the same kind within 3-8 m |
 | Road signs (NL) | [NDW Verkeersborden](https://docs.ndw.nu/en/data-uitwisseling/interface-beschrijvingen/verkeersborden-api/), the national traffic sign register (CC0); sign faces: the RVV drawings on [Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:Diagrams_of_road_signs_of_the_Netherlands) (public domain / CC0, 13 CC BY-SA 4.0) | every official sign at its position, facing the traffic it governs, plates stacked on posts: CARLA's own stop, give-way and no-entry meshes; on CARLA 1.0 every other sign with its Dutch face on a plate of its shape (248 designs; Eindhoven: 779 of 955 plates), else a blank plate; OSM signs of the same kind within 8 m are dropped |
-| Shared bikes and scooters | [GBFS](https://gbfs.org) feeds from [MobilityData's systems catalogue](https://github.com/MobilityData/gbfs/blob/master/systems.csv) (CC BY 3.0), TfL BikePoint, Taipei's YouBike | the bikes at each dock and free-floating bikes, scooters and mopeds where they stand (CARLA's road bike and scooter meshes); a trial at `time: now` takes a fresh snapshot (9 maps have a system) |
+| Shared bikes and scooters | [GBFS](https://gbfs.org) feeds from [MobilityData's systems catalogue](https://github.com/MobilityData/gbfs/blob/master/systems.csv) (CC BY 3.0), TfL BikePoint, Taipei's YouBike | the bikes at each dock and free-floating bikes, scooters and mopeds where they stand (CARLA 1.0's e-bike and scooter meshes); a trial at `time: now` takes a fresh snapshot (9 maps have a system) |
 | Tree heights | [Meta/WRI 1 m canopy height map](https://registry.opendata.aws/dataforgood-fb-forests/) (Tolan et al. 2024) | the size of trees without a mapped height (OSM nodes and rows, park planting), corrected against Eindhoven's register |
 | City registers | Eindhoven's open data ([bomen](https://data.eindhoven.nl/explore/dataset/bomen/): 127,911 trees with species and height class; [openbare verlichting](https://data.eindhoven.nl/explore/dataset/data-openbare-verlichting/): 58,507 lights with mast, arm, lamp, wattage and lumens); NYC's [2015 Street Tree Census](https://data.cityofnewyork.us/d/uvpi-gqnh); opt-in ([tree registers](#real-world-scenery-terrain-and-weather)): Amsterdam ([Bomenbestand](https://api.data.amsterdam.nl/v1/bomen/), data.amsterdam.nl terms), New York ([Forestry Tree Points](https://data.cityofnewyork.us/d/hn5i-inap), NYC Open Data terms), Helsinki ([Puurekisteri](https://hri.fi/data/en_GB/dataset/helsingin-kaupungin-puurekisteri), CC BY 4.0), Lyon ([arbres d'alignement](https://data.grandlyon.com/), Licence Ouverte 2.0), Tokyo ([街路樹](https://www.opendata.metro.tokyo.lg.jp/), CC BY 4.0) | every public tree and street light where the city lists them (OSM trees within 3 m of one are dropped; register lamps replace OSM and guessed ones; lights on walls, under canopies, on span wires or in the paving get no pole; [night lights](#night-and-rain)) |
 | Weather | [Open-Meteo](https://open-meteo.com) forecast and ERA5 archive (back to 1940) | clouds, rain, wet roads, wind and fog of that hour |
@@ -936,7 +936,7 @@ has a profile (`streetlife.BIKE_PROFILES`): the Netherlands as above; Japan's st
 which cities designate under the 1980 bicycle parking law; Shibuya's covers the whole station area), so its bikes
 stand in the station bike parks (filled whatever the place's cycling), in front of shops and homes in nose-in rows,
 mostly step-through "mamachari" in silver and black, none on lamp posts; elsewhere fewer loose bikes and more sport
-and e-bikes (35 % CARLA's), blue-tyre subscription bikes only where they are rented (Belgium, Germany, Denmark, France, the UK: 1-3 %).
+and e-bikes (35 % CARLA's e-bike), blue-tyre subscription bikes only where they are rented (Belgium, Germany, Denmark, France, the UK: 1-3 %).
 Outside the Netherlands all of it is thinned by the place's cycling: CROWD's bicycles per motor vehicle / a
 Dutch city's 0.2 (Spain about 0.1 of the Dutch numbers). CARLA's bikes are spawned under names of their own
 (`coupledcarla/data/parked_bike_meshes.json`, sizes measured on the 1.0 server), so the catalogue and the shared bikes
@@ -4220,6 +4220,21 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   files built before get the new names before their next trial (scenery feature `neutral_names`, in place); until
   every package has the new names, a server that refuses one spawns the old name (scenery.json `fallbacks`).
   `tests/test_brand_names.py` fails when one of our catalogue names carries a brand word.
+- **No CARLA prop that shows a real brand** (brand80b, 2026-12-22). `tools/ue_prop_textures.py` (editor
+  commandlet, `-nullrhi`, no render) exports the textures of the CARLA props our scenery spawns to PNG; looked at in
+  RGB, seven show a real brand, maker or organisation and are listed in `coupledcarla/data/branded_props.json` with
+  why: the CarlaCola vending machine (a parody of a real drink brand, as the lorries above), the road bike (a real
+  maker's name on its crank), the advertising post and `SM_Billboard` (a real university's posters) and
+  `SM_Billboard1-3` (a poster naming a real landmark tower). `coupledcarla/brandprops.py` keeps them out:
+  `scenery.Catalog` leaves them out, so no OSM feature, shared or parked bike picks one; a scenery.json built before
+  gets ours in their place (`instead`) or none, and loses fallbacks to them. Vending machines are our own neutral
+  `SM_CC_Any_VendingMachine` (plain-coloured goods behind a dark window, no label) and, for OSM
+  `vending=parking_tickets`, `SM_CC_Any_ParkingMeter`; a server without them shows none. Shared and parked CARLA bikes
+  are its e-bike only (CARLA 0.9 has none, so it places no shared bikes); poster boxes without our local ads use the
+  invented posters of `SM_StreetAD02/03`; our ad columns have no stock fallback. CARLA's assets are not changed. The
+  textures checked and kept (Vespa, e-bike, street ads, kiosks, ATM) are in the file's `checked`; the mailbox (an
+  eagle emblem after a real postal service's) and the bus shelter (CARLA logo posters) are open there.
+  `tests/test_branded_props.py`.
 - **Warm-up** (`coupledcarla/warmup.py`, `traffic.warmup_s: auto` = 600 s). SUMO used to start empty: trips entered
   from t = 0 and took minutes to reach the middle of the map, so the first minute of every trial had almost no
   traffic (the Eindhoven drone clip, filmed at 25-45 s: 11 cars and 6 bikes on the whole twin at 30 s, none in
