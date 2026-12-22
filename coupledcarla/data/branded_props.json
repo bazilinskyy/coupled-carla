@@ -43,6 +43,12 @@
    "texture": "T_Billboard_d",
    "why": "as SM_Billboard1 (the same poster texture)",
    "instead": null
+  },
+  "SM_MailBox": {
+   "path": "/Game/Carla/Static/Static/00_LegacyAssets/SM_MailBox.SM_MailBox",
+   "texture": "T_MailBox_Opt_d",
+   "why": "an eagle emblem after a real postal service's, with CARLA POSTAL SERVICE lettering",
+   "instead": "/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_PostBox.SM_CC_Any_PostBox"
   }
  },
  "checked": {
@@ -54,7 +60,6 @@
   "SM_Kiosk01/02/03_A/03_B": "NEWSSTAND lettering, blurred magazines, invented graffiti: no brand",
   "SM_Atm": "T_AtmBench_d: the word ATM only",
   "SM_LightBox1": "T_LightBox_d: a high-voltage warning sign only",
-  "SM_MailBox": "T_MailBox_Opt_d: CARLA POSTAL SERVICE with an eagle emblem after a real postal service's: left to the lead (not decided in brand80b)",
-  "SM_BusStop": "T_busStop__d / T_busStop_Glow: CARLA logo posters with a town render: left to the lead (not decided in brand80b)"
+  "SM_BusStop": "T_busStop__d / T_busStop_Glow: CARLA logo posters with a town render. Kept (real74, brand80c): static.prop.mesh takes no material at spawn time (mesh_path, mass, scale only), we have no shelter of our own, and a missing shelter is worse than CARLA lettering: a known gap"
  }
 }

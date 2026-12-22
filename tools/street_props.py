@@ -456,6 +456,33 @@ def parking_meter():
     return m, {}
 
 
+def post_box():
+    """A plain post box on a post, no emblem, lettering or postal company's colours: an anthracite steel box 0.46 x
+    0.34 m and 0.56 m high on a galvanised post, its top 1.30 m, a rounded lid, and on the front (model +y) the
+    letter slot under a small rain hood and a blank collection-times plate. OSM amenity=post_box
+    (streetlook.furniture); stands in for CARLA's SM_MailBox (data/branded_props.json)."""
+    m, I = Mesh(), np.eye(3)
+    obox(m, "Galvanised", (0, -0.02, 0.40), (0.08, 0.08, 0.80), I)                     # post
+    obox(m, "Anthracite", (0, 0, 0.99), (0.46, 0.34, 0.56), I)                         # box, front at y 0.17
+    n = 8
+    for k in range(n):                                                                 # rounded lid along x
+        a0, a1 = math.pi * k / n, math.pi * (k + 1) / n
+        y0, z0 = 0.17 * math.cos(a0), 1.27 + 0.05 * math.sin(a0)
+        y1, z1 = 0.17 * math.cos(a1), 1.27 + 0.05 * math.sin(a1)
+        obox(m, "Anthracite", (0, (y0 + y1) / 2, (z0 + z1) / 2), (0.46, math.hypot(y1 - y0, z1 - z0), 0.012),
+             rot(roll=math.atan2(z1 - z0, y1 - y0)))
+    for x in (-0.23, 0.23):                                                            # the lid's ends
+        pts = [(0.17 * math.cos(math.pi * k / n), 1.27 + 0.05 * math.sin(math.pi * k / n)) for k in range(n + 1)]
+        for k in range(n):
+            (ya, za), (yb, zb) = pts[k], pts[k + 1]
+            quad(m, "Anthracite", [(x, 0, 1.27), (x, ya, za), (x, yb, zb), (x, yb, zb)], (1 if x > 0 else -1, 0, 0),
+                 both=True)
+    obox(m, "BinBlack", (0, 0.172, 1.14), (0.26, 0.006, 0.025), I)                     # letter slot
+    obox(m, "Anthracite", (0, 0.19, 1.165), (0.30, 0.04, 0.012), rot(roll=math.radians(-15)))   # its rain hood
+    obox(m, "ReflectWhite", (0, 0.172, 0.93), (0.16, 0.004, 0.10), I)                  # blank times plate
+    return m, {}
+
+
 def flagpole(h=8.0):
     """A white aluminium flagpole (tapered 90 to 55 mm) with a gilt ball and the halyard, on a ground sleeve."""
     m = Mesh()
@@ -1463,6 +1490,8 @@ def specs():
         "a neutral vending machine, no brand (OSM amenity=vending_machine; not CARLA's SM_CarlaCola)")
     add("ParkingMeter", "Any", "Static", "parking_meter", parking_meter, None,
         "a plain pay-and-display parking meter (OSM vending=parking_tickets)")
+    add("PostBox", "Any", "Static", "post_box", post_box, None,
+        "a plain post box, no emblem or postal livery (OSM amenity=post_box; not CARLA's SM_MailBox)")
     for key in "ABC":
         add(f"AdColumn_{key}", "Any", "Static", "ad_column", lambda key=key: ad_column(f"Poster_{key}"),
             None, "Morris column (reclamezuil, Litfass)")     # no stock fallback: SM_Billboard1 has a real name

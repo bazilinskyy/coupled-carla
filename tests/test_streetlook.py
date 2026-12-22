@@ -80,7 +80,7 @@ def test_dutch_furniture(cat10):
     assert f("barrier", "bollard", {}) == "SM_CC_NL_Bollard"
     assert f("amenity", "bicycle_parking", {"capacity": "2"}) == "SM_CC_NL_Nietje_x1"
     assert f("amenity", "bicycle_parking", {"capacity": "40"}) == "SM_CC_NL_Nietje_x6"
-    assert f("amenity", "post_box", {}) is None
+    assert f("amenity", "post_box", {}) == "SM_CC_Any_PostBox"     # ours, any country (brand80c)
     ams = streetlook.Chooser(cat10, "NLD", (52.36, 4.88, 52.38, 4.90))
     assert ams.furniture("barrier", "bollard", {}) == "SM_CC_NL_Amsterdammertje"
     # OSM bins without colour: green and grey in about the register's mix, the same each build

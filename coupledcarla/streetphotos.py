@@ -821,6 +821,8 @@ def mesh_classes():
             if cls:
                 for m in meshes:
                     out[m] = cls
+    # post boxes: ours since brand80c (streetlook.furniture), CARLA's in a scenery.json built before
+    out.update({"SM_CC_Any_PostBox": "post_box", "SM_MailBox": "post_box"})
     return out
 
 

@@ -83,7 +83,7 @@ FURNITURE = {   # (OSM key, value) -> meshes
     ("amenity", "waste_basket"): ["SM_TrashCan01", "SM_TrashCan02", "SM_TrashCan03", "SM_trashCan04"],
     ("amenity", "waste_disposal"): ["SM_Dumpster"],
     ("amenity", "recycling"): ["SM_RecycleGlass", "SM_Recycle_Plastic", "SM_Dumpster02"],
-    ("amenity", "post_box"): ["SM_MailBox"],
+    ("amenity", "post_box"): [],            # ours (streetlook.furniture); CARLA's SM_MailBox: data/branded_props.json
     ("amenity", "bicycle_parking"): ["SM_BikeParking01", "SM_BikeParking02"],
     ("amenity", "fountain"): ["SM_fountainSmall", "SM_Fountain_03"],
     ("amenity", "drinking_water"): ["SM_StreetFountain"],

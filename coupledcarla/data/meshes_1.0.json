@@ -14184,6 +14184,19 @@
 0.79
 ]
 },
+"/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_PostBox.SM_CC_Any_PostBox": {
+"cat": "furniture",
+"ext": [
+0.23,
+0.193,
+0.663
+],
+"off": [
+0.0,
+-0.018,
+0.663
+]
+},
 "/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_AdColumn_A.SM_CC_Any_AdColumn_A": {
 "cat": "furniture",
 "ext": [

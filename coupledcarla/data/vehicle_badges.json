@@ -137,6 +137,47 @@
      ],
      "what": "CARLA emblem and CARLABICYCLE lettering on the frame",
      "fix": "blanked"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Bicycle/Roadbike/T_RoadBike_Wheels_d.T_RoadBike_Wheels_d",
+     "regions": [
+      [
+       0.914,
+       0.845,
+       0.937,
+       0.894
+      ],
+      [
+       0.869,
+       0.943,
+       0.89,
+       0.968
+      ],
+      [
+       0.851,
+       0.908,
+       0.864,
+       0.931
+      ]
+     ],
+     "what": "a component maker's name and stripe on the crank arm and the chainring (also on CARLA's static SM_RoadBike; brand80c)",
+     "fix": "blanked"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Bicycle/Roadbike/T_RoadBike_Wheels_d.T_RoadBike_Wheels_d",
+     "regions": [
+      [
+       0.9136,
+       0.866,
+       0.9205,
+       0.885
+      ]
+     ],
+     "fill": "inpaint",
+     "what": "the same maker's multicoloured stripe beside its name on the crank arm (brand80c)",
+     "fix": "blanked"
     }
    ]
   },

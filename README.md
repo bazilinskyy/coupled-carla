@@ -4232,9 +4232,13 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   `vending=parking_tickets`, `SM_CC_Any_ParkingMeter`; a server without them shows none. Shared and parked CARLA bikes
   are its e-bike only (CARLA 0.9 has none, so it places no shared bikes); poster boxes without our local ads use the
   invented posters of `SM_StreetAD02/03`; our ad columns have no stock fallback. CARLA's assets are not changed. The
-  textures checked and kept (Vespa, e-bike, street ads, kiosks, ATM) are in the file's `checked`; the mailbox (an
-  eagle emblem after a real postal service's) and the bus shelter (CARLA logo posters) are open there.
-  `tests/test_branded_props.py`.
+  textures checked and kept (Vespa, e-bike, street ads, kiosks, ATM) are in the file's `checked`. Post boxes
+  (brand80c): CARLA's `SM_MailBox` (an eagle emblem after a real postal service's) is out too; ours is the plain
+  `SM_CC_Any_PostBox` (anthracite, blank plate, no postal colours), none without it. CARLA's bus shelter `SM_BusStop`
+  keeps its CARLA logo posters as a known gap: `static.prop.mesh` takes no material at spawn time and we have no
+  shelter of our own, and a missing shelter is worse. The cyclist `vehicle.diamondback.century` has the crank's maker
+  name and stripe blanked through `data/vehicle_badges.json` (its texture `T_RoadBike_Wheels_d`, shared with
+  `SM_RoadBike`). `tests/test_branded_props.py`.
 - **Warm-up** (`coupledcarla/warmup.py`, `traffic.warmup_s: auto` = 600 s). SUMO used to start empty: trips entered
   from t = 0 and took minutes to reach the middle of the map, so the first minute of every trial had almost no
   traffic (the Eindhoven drone clip, filmed at 25-45 s: 11 cars and 6 bikes on the whole twin at 30 s, none in

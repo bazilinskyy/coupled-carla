@@ -207,6 +207,11 @@ class Chooser:
             if self._have(name):
                 self._count("flagpole")
                 return name
+        if (key, value) == ("amenity", "post_box"):     # any country: our plain post box (SM_MailBox has an emblem)
+            if self._have("SM_CC_Any_PostBox"):
+                self._count("SM_CC_Any_PostBox")
+                return "SM_CC_Any_PostBox"
+            return None
         if (key, value) == ("amenity", "vending_machine"):      # any country: our neutral machines, no brand
             sells = str(tags.get("vending") or "").split(";")
             name = "SM_CC_Any_ParkingMeter" if "parking_tickets" in sells else "SM_CC_Any_VendingMachine"

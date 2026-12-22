@@ -76,3 +76,24 @@ def test_older_scenery_gets_ours_or_none():
     assert meshes[1] == COLA and items[1][0] == 1                 # the input is not changed
     same = brandprops.scrub(meshes[:1], items[:1], {})
     assert same[0] == meshes[:1] and same[1] == items[:1] and same[3] == {}
+
+
+def test_post_boxes_are_ours():
+    cat = scenery.Catalog("1.0")
+    for iso3, bbox in (("NLD", (51.43, 5.47, 51.45, 5.49)), ("ESP", (40.9, -5.7, 41.0, -5.6))):
+        assert streetlook.Chooser(cat, iso3, bbox).furniture("amenity", "post_box", {}) == "SM_CC_Any_PostBox"
+    assert brandprops.blocked("SM_MailBox") and "SM_MailBox" not in cat
+    assert brandprops.instead(TABLE["SM_MailBox"]["path"]).endswith("SM_CC_Any_PostBox.SM_CC_Any_PostBox")
+    assert meshes10.FURNITURE[("amenity", "post_box")] == []
+    props = json.loads((DATA / "street_props.json").read_text())["meshes"]
+    assert props["SM_CC_Any_PostBox"]["fallback"] is None
+    assert not brandprops.blocked("SM_BusStop")       # kept: a known gap (branded_props.json "checked")
+
+
+def test_road_bike_crank_name_is_covered():
+    badges = json.loads((DATA / "vehicle_badges.json").read_text())["vehicles"]["vehicle.diamondback.century"]["badges"]
+    crank = [b for b in badges if b["asset"].endswith("T_RoadBike_Wheels_d")]
+    assert crank and all(b["fix"] == "blanked" and b["where"] == "texture" for b in crank)
+    for b in crank:
+        for x0, y0, x1, y1 in b["regions"]:
+            assert 0.8 < x0 < x1 < 1 and 0.8 < y0 < y1 < 1        # the crank set's corner of the atlas

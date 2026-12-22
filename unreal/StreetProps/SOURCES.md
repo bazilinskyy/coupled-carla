@@ -48,6 +48,7 @@ Data the shapes and the choices follow (facts, not copied works):
 | SM_CC_Any_Oil_A | `/Game/CoupledCarla/Street/Any/Road/SM_CC_Any_Oil_A` | 1.20 x 1.60 x 0.00 | 2 | - | wear_oil | MIT (procedural) |
 | SM_CC_Any_ParkingMeter | `/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_ParkingMeter` | 0.44 x 0.38 x 1.58 | 228 | - | a plain pay-and-display parking meter (OSM vending=parking_tickets) | MIT (procedural) |
 | SM_CC_Any_Patch_A | `/Game/CoupledCarla/Street/Any/Road/SM_CC_Any_Patch_A` | 2.40 x 1.40 x 0.00 | 2 | - | wear_patch | MIT (procedural) |
+| SM_CC_Any_PostBox | `/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_PostBox` | 0.46 x 0.39 x 1.33 | 220 | - | a plain post box, no emblem or postal livery (OSM amenity=post_box; not CARLA's SM_MailBox) | MIT (procedural) |
 | SM_CC_Any_Pothole_A | `/Game/CoupledCarla/Street/Any/Road/SM_CC_Any_Pothole_A` | 0.90 x 0.90 x 0.00 | 2 | - | wear_pothole | MIT (procedural) |
 | SM_CC_Any_Puddle_A | `/Game/CoupledCarla/Street/Any/Road/SM_CC_Any_Puddle_A` | 1.40 x 1.00 x 0.00 | 2 | - | puddle | MIT (procedural) |
 | SM_CC_Any_RoofAC | `/Game/CoupledCarla/Street/Any/Building/SM_CC_Any_RoofAC` | 1.00 x 0.60 x 0.93 | 60 | - | roof_ac | MIT (procedural) |
