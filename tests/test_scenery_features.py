@@ -233,7 +233,7 @@ def test_ensure_takes_furniture_off_the_lanes_of_an_older_file(tmp_path, monkeyp
     pytest.importorskip("shapely")
     data = dict(_furniture(), features={"signage": 1, "parked_bikes": sf.FEATURES["parked_bikes"]["version"],
                                         "tree_climate": 3, "shark_teeth": 2, "bike_stands": 1,
-                                        "signs_at_kerb": 1, "grass_blades": 1})
+                                        "signs_at_kerb": 1, "grass_blades": 1, "neutral_names": 1})
     m = _map(tmp_path, data)
     seen = []
     monkeypatch.setattr(sf, "drive_lanes", lambda mdir, name=None: seen.append(mdir) or _lanes())
