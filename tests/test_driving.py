@@ -742,3 +742,15 @@ def test_the_sumo_driver_starts_on_a_lane_it_may_use_when_its_spawn_lane_runs_th
     assert lane is west and not moved
     net.getNeighboringLanes = lambda x, y, r: []
     assert sd.start_lane(net, 50.0, 0.0, 0.0, random.Random(1)) is None
+
+
+def test_body_stats_skip_a_vehicle_with_a_nan_angle():
+    """net80: SUMO gives a vehicle on a 0.1-0.3 m stub edge a NaN angle; traffic_check stopped with a ValueError."""
+    from coupledcarla import drivecheck
+    stats = drivecheck.BodyStats(lambda t: (12.0, 2.5, True) if t == "bus" else (4.5, 1.8, False))
+    stats.add_step(0.0, [{"id": "b", "type": "bus", "x": 0.0, "y": 0.0, "angle": 90.0, "speed": 5.0},
+                         {"id": "c", "type": "car", "x": 3.0, "y": 3.0, "angle": float("nan"), "speed": 5.0}])
+    assert "c" not in stats.series and "b" in stats.series
+    g = drivecheck.Grid()
+    g.add("x", float("nan"), 1.0)
+    assert g.cells == {} and list(g.near(float("nan"), 0.0)) == []

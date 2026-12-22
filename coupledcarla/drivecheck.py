@@ -212,9 +212,13 @@ class Grid:
         self.cell, self.cells = cell, {}
 
     def add(self, key, x, y):
+        if not (math.isfinite(x) and math.isfinite(y)):
+            return          # SUMO gives a vehicle on a 0.1-0.3 m stub edge (junction shapes eat the rest) a NaN angle
         self.cells.setdefault((int(x // self.cell), int(y // self.cell)), []).append(key)
 
     def near(self, x, y):
+        if not (math.isfinite(x) and math.isfinite(y)):
+            return
         cx, cy = int(x // self.cell), int(y // self.cell)
         for i in (-1, 0, 1):
             for j in (-1, 0, 1):
@@ -307,6 +311,8 @@ class BodyStats:
             if sz is None or "x" not in r or "angle" not in r:
                 continue
             b = fcd_box(r, sz[0], sz[1])
+            if not all(math.isfinite(v) for v in b[:3]):
+                continue    # NaN angle on a near-zero-length stub edge (net80: traffic_check stopped on AmsterdamDam)
             boxes[r["id"]] = b
             moving[r["id"]] = float(r.get("speed", 0.0)) > 0.5
             self.series.setdefault(r["id"], []).append((t, b[0], b[1], b[2]))
