@@ -113,7 +113,22 @@ def main():
         gaps = GapAcceptance(sumolib.net.readNet(net_file), traci, log=print)
     from coupledcarla import contraflow     # as the bridge does: cars meeting an oncoming bike on a contraflow street
     passing = contraflow.Passing.from_dir(map_dir, log=print)
+    # each signalised link (from lane -> its internal lane) with its light and index, to say how long the light had
+    # been red when a vehicle entered (drivecheck.red_light_summary: late entries vs ignored reds)
+    link_of = {}
+    for e in net.getEdges():
+        for ln in e.getLanes():
+            for c in ln.getOutgoing():
+                if c.getTLSID() and c.getViaLaneID():
+                    link_of[(ln.getID(), c.getViaLaneID())] = (c.getTLSID(), c.getTLLinkIndex())
+    TLS_VAR = traci.constants.TL_RED_YELLOW_GREEN_STATE
+    tls_ids = sorted({t for t, _ in link_of.values()})
+    for t in tls_ids:
+        traci.trafficlight.subscribe(t, [TLS_VAR])
+    red_since = {}          # (tls, index) -> time its link last turned red
+    from coupledcarla.drivers import RED_RUNNER
     lanes, reds, entries, ambers = {}, [], 0, 0
+    red_rows = []
     kinds, entries_by, reds_by = {}, {}, {}
     VAR = traci.constants.VAR_LANE_ID
     while traci.simulation.getTime() < a.duration:
@@ -123,6 +138,13 @@ def main():
             gaps.step(now)
         if passing is not None and round(now / a.step) % 5 == 2:
             passing.step()
+        for t, res in traci.trafficlight.getAllSubscriptionResults().items():
+            st = res.get(TLS_VAR, "")
+            for i, ch in enumerate(st):
+                if ch in "rR":
+                    red_since.setdefault((t, i), now)
+                else:
+                    red_since.pop((t, i), None)
         for vid in traci.simulation.getDepartedIDList():
             traci.vehicle.subscribe(vid, [VAR])
             kinds[vid] = kind_of(traci.vehicle.getTypeID(vid))
@@ -145,6 +167,17 @@ def main():
                 if drivecheck.is_red(state):
                     reds.append((round(now, 2), vid, prev, lane))
                     reds_by[k] = reds_by.get(k, 0) + 1
+                    tl = link_of.get((prev, lane))
+                    since = None
+                    if tl is not None and tl in red_since:
+                        since = round(now - red_since[tl], 2)
+                    red_rows.append({"time": round(now, 2), "vehicle": vid, "kind": k, "from": prev, "via": lane,
+                                     "tls": tl[0] if tl else None, "index": tl[1] if tl else None,
+                                     "since_red": since, "speed": round(traci.vehicle.getSpeed(vid), 2),
+                                     "red_runner": RED_RUNNER in traci.vehicle.getTypeID(vid),
+                                     # why SUMO let it go: speed mode bits 3 (right of way) and 4 (brake for red)
+                                     "speed_mode": traci.vehicle.getSpeedMode(vid),
+                                     "gap_released": bool(gaps is not None and vid in gaps.released)})
                 elif state in ("y", "Y"):
                     ambers += 1
     traci.close()
@@ -190,12 +223,20 @@ def main():
         "gap_accepted": gaps.count if gaps is not None else None,
         "tls_entries": entries, "red_light_entries": len(reds), "amber_entries": ambers,
         "red_light_examples": reds[:10],
+        "red_lights": drivecheck.red_light_summary(red_rows),
         "red_light_share_by_class": {k: round(reds_by.get(k, 0) / n, 4) for k, n in entries_by.items()},
         "signal_entries_by_class": entries_by,
         "lane_changes": lc,
         "fcd": fcd,
     }
+    places = drivecheck.collision_places(work / "collisions.xml", net) if (work / "collisions.xml").exists() else []
+    by_place = {}
+    for c in places:
+        by_place[drivecheck.lane_place(c["lane"])] = by_place.get(drivecheck.lane_place(c["lane"]), 0) + 1
+    out["collision_places"] = sorted(by_place.items(), key=lambda kv: -kv[1])[:15]
     out["targets"] = drivecheck.against_targets(out)
+    (work / "red_lights.json").write_text(json.dumps(red_rows, indent=1))
+    (work / "collisions.json").write_text(json.dumps(places, indent=1))
     (work / "summary.json").write_text(json.dumps(out, indent=1))
     print(json.dumps(out, indent=1))
     print(drivecheck.targets_table(out["targets"]))

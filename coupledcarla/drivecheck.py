@@ -157,6 +157,66 @@ def collisions(path):
     return {"n": len(rows), "by_type": kinds, "rows": rows[:50]}
 
 
+def collision_places(path, net=None):
+    """Every collision of SUMO's --collision-output with where it happened: time, collider and victim (id and type),
+    type, lane, position on it, x/y (from the sumolib net when given) and whether the lane is inside a junction, so a
+    change in the count can be traced to a place (narrow lane, junction, tram/car crossing...)."""
+    out = []
+    for el in ET.parse(path).getroot().iter("collision"):
+        lane, pos = el.get("lane", ""), float(el.get("pos", 0) or 0)
+        x = y = None
+        if net is not None and lane:
+            try:
+                x, y = net.getLane(lane).interpolateLanePosition(pos)
+                x, y = round(x, 1), round(y, 1)
+            except Exception:  # noqa: BLE001  (a lane the net does not know: a junction lane -> its junction's centre)
+                try:
+                    x, y = (round(v, 1) for v in net.getNode(lane_place(lane)).getCoord()[:2])
+                except Exception:  # noqa: BLE001
+                    pass
+        out.append({"time": float(el.get("time")), "type": el.get("type", ""), "lane": lane, "pos": round(pos, 2),
+                    "x": x, "y": y, "junction": lane.startswith(":"),
+                    "collider": el.get("collider"), "collider_type": el.get("colliderType", ""),
+                    "victim": el.get("victim"), "victim_type": el.get("victimType", "")})
+    return out
+
+
+def lane_place(lane):
+    """The edge (or junction for an internal lane ':J_3_0') a lane belongs to: the unit counts are grouped by."""
+    if lane.startswith(":"):
+        return lane[1:].rsplit("_", 2)[0]
+    return lane.rsplit("_", 1)[0]
+
+
+def red_light_summary(reds, late_s=1.0, top=10):
+    """Red-light entries grouped by signal link. reds: dicts with from, via, tls, index, since_red (s since that
+    link turned red; None when unknown) and red_runner (a deliberate red-running bike, drivermix). Each entry is one
+    of: late (within late_s of the switch to red: a vehicle that could not stop, from a yellow too short for its
+    speed or a stop line it was already over), runner (a red-running bike doing what it was drawn to do) or other
+    (a driver that should have stopped: a signal-plan or net fault)."""
+    def cls(r):
+        if r.get("since_red") is not None and r["since_red"] < late_s:
+            return "late"
+        return "runner" if r.get("red_runner") else "other"
+
+    groups, totals = {}, {"late": 0, "runner": 0, "other": 0}
+    for r in reds:
+        g = groups.setdefault((r["from"], r["via"], r.get("tls"), r.get("index")),
+                              {"from": r["from"], "via": r["via"], "tls": r.get("tls"), "index": r.get("index"),
+                               "n": 0, "late": 0, "runner": 0, "other": 0, "since_red": []})
+        c = cls(r)
+        g["n"] += 1
+        g[c] += 1
+        totals[c] += 1
+        if r.get("since_red") is not None:
+            g["since_red"].append(r["since_red"])
+    rows = sorted(groups.values(), key=lambda g: -g["n"])
+    for g in rows:
+        v = sorted(g.pop("since_red"))
+        g["since_red_median"] = round(v[len(v) // 2], 2) if v else None
+    return {"n": len(reds), **totals, "late_s": late_s, "by_link": rows[:top]}
+
+
 def link_state_on_entry(links, internal_lane):
     """The state character of the link from a normal lane into internal_lane, from traci.lane.getLinks(lane,
     extended=True) tuples (approached lane, hasPrio, isOpen, hasFoe, approached internal lane, state, direction,

@@ -72,6 +72,50 @@ def test_sumo_statistics_and_collisions(tmp_path):
     assert c["n"] == 2 and c["by_type"] == {"junction": 1, "frontal": 1}
 
 
+def test_red_light_summary_tells_late_entries_from_runners_and_faults():
+    reds = [{"from": "a_0", "via": ":J_0_0", "tls": "J", "index": 0, "since_red": 0.3, "red_runner": False},
+            {"from": "a_0", "via": ":J_0_0", "tls": "J", "index": 0, "since_red": 12.0, "red_runner": True},
+            {"from": "a_0", "via": ":J_0_0", "tls": "J", "index": 0, "since_red": 8.0, "red_runner": False},
+            {"from": "b_0", "via": ":J_1_0", "tls": "J", "index": 3, "since_red": None, "red_runner": False}]
+    s = drivecheck.red_light_summary(reds)
+    assert (s["n"], s["late"], s["runner"], s["other"]) == (4, 1, 1, 2)
+    top = s["by_link"][0]
+    assert (top["from"], top["n"], top["late"], top["runner"], top["other"]) == ("a_0", 3, 1, 1, 1)
+    assert top["since_red_median"] == 8.0 and s["by_link"][1]["since_red_median"] is None
+
+
+def test_collision_places_and_lane_place(tmp_path):
+    p = tmp_path / "c.xml"
+    p.write_text('<collisions><collision time="70.5" type="collision" lane=":J7_2_0" pos="3.2" collider="c1" '
+                 'colliderType="car" victim="b1" victimType="bike"/>'
+                 '<collision time="80" type="frontal" lane="e5_1" pos="10" collider="c2" victim="c3"/></collisions>')
+
+    class Lane:
+        def interpolateLanePosition(self, pos):
+            return (pos * 2, 1.0)
+
+    class Node:
+        def getCoord(self):
+            return (5.0, 6.0)
+
+    class Net:
+        def getLane(self, lid):
+            if lid == "e5_1":
+                return Lane()
+            raise KeyError(lid)
+
+        def getNode(self, nid):
+            if nid == "J7":
+                return Node()
+            raise KeyError(nid)
+
+    rows = drivecheck.collision_places(p, Net())
+    assert rows[0]["junction"] and (rows[0]["x"], rows[0]["y"]) == (5.0, 6.0) and rows[0]["victim_type"] == "bike"
+    assert (rows[1]["x"], rows[1]["y"], rows[1]["junction"]) == (20.0, 1.0, False)
+    assert drivecheck.lane_place(":J7_2_0") == "J7" and drivecheck.lane_place("-12#3_1") == "-12#3"
+    assert drivecheck.lane_place(":cluster_1_2_12_0") == "cluster_1_2"
+
+
 def test_link_state_on_entry():
     links = [("out_0", True, True, False, ":j_0_0", "G", "s", 10.0), ("out2_0", False, False, True, ":j_1_0", "r",
                                                                          "l", 12.0)]
