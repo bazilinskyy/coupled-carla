@@ -4321,6 +4321,32 @@
    "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
    "length": 5.0
   },
+  "SM_CC_Any_StallLine": {
+   "path": "/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_StallLine.SM_CC_Any_StallLine",
+   "region": "Any",
+   "folder": "RoadLine",
+   "role": "stall_line",
+   "ext": [
+    2.5,
+    0.05,
+    0.0
+   ],
+   "off": [
+    0.0,
+    0.0,
+    0.006
+   ],
+   "triangles": 2,
+   "slots": [
+    "RoadWhite"
+   ],
+   "fallback": null,
+   "decal": false,
+   "note": "parking stall side line, 5 m long, 10 cm wide (coupledcarla.stalllines)",
+   "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
+   "length": 5.0,
+   "width": 0.1
+  },
   "SM_CC_NL_RedAsphalt": {
    "path": "/Game/CoupledCarla/Street/NL/Road/SM_CC_NL_RedAsphalt.SM_CC_NL_RedAsphalt",
    "region": "NL",

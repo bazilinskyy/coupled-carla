@@ -68,6 +68,7 @@ Data the shapes and the choices follow (facts, not copied works):
 | SM_CC_Any_SignalPed | `/Game/CoupledCarla/Street/Any/TrafficLight/SM_CC_Any_SignalPed` | 0.32 x 0.40 x 0.58 | 248 | - | generic pedestrian head: red standing, green walking figure | MIT (procedural) |
 | SM_CC_Any_SignalPole | `/Game/CoupledCarla/Street/Any/TrafficLight/SM_CC_Any_SignalPole` | 0.11 x 0.11 x 3.05 | 128 | - | signal_pole | MIT (procedural) |
 | SM_CC_Any_Stains_A | `/Game/CoupledCarla/Street/Any/Road/SM_CC_Any_Stains_A` | 1.50 x 1.50 x 0.00 | 2 | - | stains | MIT (procedural) |
+| SM_CC_Any_StallLine | `/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_StallLine` | 5.00 x 0.10 x 0.00 | 2 | - | parking stall side line, 5 m long, 10 cm wide (coupledcarla.stalllines) | MIT (procedural) |
 | SM_CC_Any_StopLine30 | `/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_StopLine30` | 0.30 x 1.00 x 0.00 | 2 | - | stop line piece, 30 cm deep, 1 m across | MIT (procedural) |
 | SM_CC_Any_StopLine40 | `/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_StopLine40` | 0.40 x 1.00 x 0.00 | 2 | - | stop line piece, 40 cm deep, 1 m across | MIT (procedural) |
 | SM_CC_Any_StopLine45 | `/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_StopLine45` | 0.45 x 1.00 x 0.00 | 2 | - | stop line piece, 45 cm deep, 1 m across | MIT (procedural) |
