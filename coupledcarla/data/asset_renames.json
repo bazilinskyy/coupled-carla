@@ -1,0 +1,11 @@
+{
+  "about": "Our own editor assets renamed to neutral names (Pavlo's rule 2026-12-20: no real brands anywhere, also not in asset names). tools/ue_rename_assets.py renames them in an editor tree (references fixed up, redirectors removed); sceneryfeatures' in-place feature neutral_names renames them in scenery.json files built before. Old package path -> new package path. count_words: words of scenery.json counts named after an old name -> the new word.",
+  "renamed": {
+    "/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Bike_Swapfiets": "/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Bike_BlueTyre",
+    "/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_BikeMen_Swapfiets": "/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_BikeMen_BlueTyre"
+  },
+  "since": "2026-12-22",
+  "count_words": {
+    "swapfiets": "bluetyre"
+  }
+}

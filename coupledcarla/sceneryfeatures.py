@@ -120,6 +120,73 @@ def _on_map_infer(data, sources):
     return FEATURES["on_map"]["version"]
 
 
+RENAMES = Path(__file__).parent / "data" / "asset_renames.json"
+
+
+def renamed_names():
+    """({old asset name: new asset name}, {old counts word: new}) of data/asset_renames.json: our own assets renamed
+    to neutral names (no real brands, also not in asset names; Pavlo 2026-12-20)."""
+    d = json.loads(RENAMES.read_text())
+    names = {o.rsplit("/", 1)[-1]: n.rsplit("/", 1)[-1] for o, n in d["renamed"].items()}
+    return names, dict(d.get("count_words") or {})
+
+
+def renamed_fallbacks(meshes):
+    """{new mesh path: old mesh path} for the renamed meshes among `meshes` (scenery.json "fallbacks"): a package
+    cooked before the rename has them under the old name only (the spawner swaps a refused mesh for its fallback).
+    Drop this once no package from before 2026-12-22 is in use."""
+    d = json.loads(RENAMES.read_text())["renamed"]
+    back = {n + "." + n.rsplit("/", 1)[-1]: o + "." + o.rsplit("/", 1)[-1] for o, n in d.items()}
+    return {m: back[m] for m in meshes if m in back}
+
+
+def _rename_str(s, names):
+    for old, new in names.items():
+        if old in s:
+            s = s.replace(old, new)
+    return s
+
+
+def rename_assets(data):
+    """Renames the renamed assets everywhere in a scenery.json's data (mesh paths, fallbacks, provenance) and the
+    counts named after them, in place. Returns how many strings changed."""
+    names, words = renamed_names()
+    n = 0
+
+    def walk(v):
+        nonlocal n
+        if isinstance(v, str):
+            r = _rename_str(v, names)
+            n += r != v
+            return r
+        if isinstance(v, list):
+            return [walk(x) for x in v]
+        if isinstance(v, dict):
+            return {walk(k): walk(x) for k, x in v.items()}
+        return v
+    for k in list(data):
+        if k not in ("counts", "fallbacks"):     # fallbacks: new name -> old name on purpose (renamed_fallbacks)
+            data[k] = walk(data[k])
+    counts = data.get("counts")
+    if isinstance(counts, dict):
+        new = {}
+        for k, v in counts.items():
+            r = _rename_str(_rename_str(k, names), words)
+            n += r != k
+            new[r] = new.get(r, 0) + v if isinstance(v, (int, float)) and r in new else v
+        data["counts"] = new
+    if n:       # a package from before the rename has the old names only: spawned under those there
+        data["fallbacks"] = dict(data.get("fallbacks") or {}, **renamed_fallbacks(data.get("meshes") or ()))
+    return n
+
+
+def _names_infer(data, sources):
+    """0 when a file holds an asset name that was renamed since (or a count named after one), else up to date."""
+    names, words = renamed_names()
+    text = json.dumps([data.get("meshes"), list(data.get("counts") or {})])     # not fallbacks: old names on purpose
+    return 0 if any(o in text for o in list(names) + list(words)) else FEATURES["neutral_names"]["version"]
+
+
 def _nl_applies(key):
     """A Dutch street detail (option key of map.scenery): on maps in the Netherlands unless that option is off."""
     return lambda mc, sc, place: (place or {}).get("iso3") == "NLD" and _on(sc, key)
@@ -369,6 +436,12 @@ FEATURES = {
                 "carriageway's (or cycle path's) edge, out in the walking width, or on a cycle path, moves to the "
                 "kerb strip (signkerb.fix_items)",
         "applies": lambda mc, sc, place: True, "infer": _kerb_infer,
+    },
+    "neutral_names": {
+        "version": 1, "since": "2026-12-22", "kind": "in_place",
+        "what": "our own assets renamed to neutral names (data/asset_renames.json: no real brand in an asset name), "
+                "mesh paths and counts renamed to them (rename_assets)",
+        "applies": lambda mc, sc, place: True, "infer": _names_infer,
     },
     "on_map": {
         "version": 2, "since": "2026-12-20", "kind": "in_place",     # 2: shared bikes too (a GBFS dock 90 m south
@@ -851,6 +924,8 @@ def fix_in_place(feature, data, mc, mdir, log=print):
         n, kinds = clear_off_map(data, map_projection(mdir), bbox)
         return (f"street items off the map's ground: {n} outside its box taken out"
                 + (f" ({', '.join(f'{k} {v}' for k, v in kinds.items())})" if kinds else ""))
+    if feature == "neutral_names":
+        return f"neutral asset names: {rename_assets(data)} names renamed (data/asset_renames.json)"
     raise ValueError(f"no in-place fix for {feature}")
 
 

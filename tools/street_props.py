@@ -97,7 +97,7 @@ PALETTE = {
     "FrameGreen": ((0.012, 0.045, 0.025), 0.3, 0.35),
     "FrameRed": ((0.17, 0.012, 0.014), 0.3, 0.35),
     "TyreBlack": ((0.02, 0.02, 0.02), 0.0, 0.8),
-    "TyreBlue": ((0.02, 0.18, 0.62), 0.0, 0.6),             # the Swapfiets front tyre
+    "TyreBlue": ((0.02, 0.18, 0.62), 0.0, 0.6),             # a subscription bike's blue front tyre (plain, no lettering)
     "Chrome": ((0.55, 0.55, 0.56), 1.0, 0.25),
     "Saddle": ((0.025, 0.02, 0.018), 0.0, 0.55),
     "Spokes": ((1.0, 1.0, 1.0), 0.8, 0.3, "spokes"),
@@ -236,7 +236,7 @@ def lamp_post_top(h=4.0, mat="AluGrey"):
 
 
 def lamp_top_led(h=6.0, mat="AluGrey"):
-    """AL 6 / AL 7 NEDAL with an "opzetstuk" (top spigot) and a flat LED street luminaire (Digistreet, Iridium):
+    """AL 6 / AL 7 NEDAL with an "opzetstuk" (top spigot) and a flat LED street luminaire:
     collector roads. The luminaire reaches 0.55 m out towards +x."""
     m = Mesh()
     _foot(m, mat, 0.08)
@@ -1061,7 +1061,7 @@ def dutch_bike(frame="FrameBlack", step_through=True, front_tyre="TyreBlack", le
     swept-back bars 0.60 m wide (CROW, Fietsparkeren 2010, p. 15: a touring bike's bars 50-60 cm), mudguards, a rear
     rack, a closed chain guard on the right, a sprung saddle, a kickstand on the left; parked on that kickstand,
     leaning lean_deg towards it, i.e. to model +y (Unreal -y, the bike's left; until 2026-12-20 it leant to the other
-    side, away from its kickstand). 1.85 m long, x forward. front_tyre "TyreBlue" is a Swapfiets; ebike adds a city
+    side, away from its kickstand). 1.85 m long, x forward. front_tyre "TyreBlue" is a subscription bike's plain blue tyre; ebike adds a city
     e-bike's battery under the rack, a front hub motor and a display on the bars. Seen up close in parked rows
     (2026-12-07 stills): round tyres and rims (48 sides), a domed saddle on springs, a rounded chain guard and round
     rack tubes, not boxes; its "lods" keep the full mesh to about 20 m (tools/ue_street_props.set_lods)."""
@@ -1310,9 +1310,9 @@ def specs():
         S.append((name, region, folder, role, make, fallback, note))
     # Dutch lamps (Pole): by register mast type and height (streetlook.lamp_for)
     add("LampPostTop4", "NL", "Pole", "lamp_post_top", lambda: lamp_post_top(4.0), "SM_StreetLight03",
-        "AL 3,5 / AL 4 CONISCH, post-top luminaire (Ceder, CitySoul)")
+        "AL 3,5 / AL 4 CONISCH, post-top luminaire (a conical lantern)")
     add("LampTopLed6", "NL", "Pole", "lamp_top", lambda: lamp_top_led(6.0), "SM_StreetLight06_A",
-        "AL 6 / AL 7 NEDAL, top spigot + LED (Digistreet, Iridium)")
+        "AL 6 / AL 7 NEDAL, top spigot + LED (a flat LED luminaire)")
     add("LampArm9", "NL", "Pole", "lamp_arm", lambda: lamp_arm(9.0, 1.5), "SM_StreetLight06_A",
         "ST 8-10 STANDAARD with ST ENKEL 1,50 M")
     add("LampArm12", "NL", "Pole", "lamp_arm", lambda: lamp_arm(12.0, 2.0), "SM_StreetLight06_A",
@@ -1392,8 +1392,9 @@ def specs():
     for col, slot in BIKE_COLOURS.items():
         add(f"Bike_{col}", "NL", "Static", "bike", lambda slot=slot: dutch_bike(slot, True))
         add(f"BikeMen_{col}", "NL", "Static", "bike", lambda slot=slot: dutch_bike(slot, False))
-    add("Bike_Swapfiets", "NL", "Static", "bike_swapfiets", lambda: dutch_bike("FrameBlack", True, "TyreBlue"))
-    add("BikeMen_Swapfiets", "NL", "Static", "bike_swapfiets", lambda: dutch_bike("FrameBlack", False, "TyreBlue"))
+    # renamed 2026-12-22 (no brand in an asset name: data/asset_renames.json)
+    add("Bike_BlueTyre", "NL", "Static", "bike_bluetyre", lambda: dutch_bike("FrameBlack", True, "TyreBlue"))
+    add("BikeMen_BlueTyre", "NL", "Static", "bike_bluetyre", lambda: dutch_bike("FrameBlack", False, "TyreBlue"))
     for col in EBIKE_COLOURS:       # city e-bikes, step-through (4.2 million of the about 23 million Dutch bikes, 2024)
         add(f"Bike_E_{col}", "NL", "Static", "bike", lambda slot=BIKE_COLOURS[col]: dutch_bike(slot, True, ebike=True))
     add("Flagpole8", "Any", "Static", "flagpole", lambda: flagpole(8.0), None, "8 m aluminium flagpole (OSM man_made=flagpole)")
@@ -1905,7 +1906,7 @@ Data the shapes and the choices follow (facts, not copied works):
   (https://github.com/TecnaGamer/BeamNG.Earth, MIT, TecnaGamer); no code or data of it is used.
 - Shop signs and posters: lettering in DejaVu Sans Bold (Bitstream Vera / DejaVu licence, free to embed; the copy
   in matplotlib), generic Dutch trade words and invented poster titles, no brand or real event. Bikes: a generic
-  Dutch city bike; the Swapfiets look is only its well-known blue front tyre (no logo).
+  Dutch city bike; some have a plain blue front tyre as Dutch subscription bikes do (no name, no logo).
 - Generated signage and advertising (round 4, `tools/signage_art.py`, coupledcarla/signage.py): every shop name,
   brand, product, film, show and slogan is invented and the layouts are procedural; no real advertisement, logo or
   trademark and no photo is in them (open street photos were looked at for the style only). Letters: Noto Sans CJK JP

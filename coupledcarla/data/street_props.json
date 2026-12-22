@@ -3114,7 +3114,7 @@
    ],
    "fallback": "SM_StreetLight03",
    "decal": false,
-   "note": "AL 3,5 / AL 4 CONISCH, post-top luminaire (Ceder, CitySoul)",
+   "note": "AL 3,5 / AL 4 CONISCH, post-top luminaire (a conical lantern)",
    "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
    "light": [
     0.0,
@@ -3145,7 +3145,7 @@
    ],
    "fallback": "SM_StreetLight06_A",
    "decal": false,
-   "note": "AL 6 / AL 7 NEDAL, top spigot + LED (Digistreet, Iridium)",
+   "note": "AL 6 / AL 7 NEDAL, top spigot + LED (a flat LED luminaire)",
    "licence": "procedural, coupled-carla (MIT): tools/street_props.py",
    "light": [
     0.5,
@@ -5149,11 +5149,11 @@
     ]
    ]
   },
-  "SM_CC_NL_Bike_Swapfiets": {
-   "path": "/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Bike_Swapfiets.SM_CC_NL_Bike_Swapfiets",
+  "SM_CC_NL_Bike_BlueTyre": {
+   "path": "/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_Bike_BlueTyre.SM_CC_NL_Bike_BlueTyre",
    "region": "NL",
    "folder": "Static",
-   "role": "bike_swapfiets",
+   "role": "bike_bluetyre",
    "ext": [
     0.935,
     0.299,
@@ -5195,11 +5195,11 @@
     ]
    ]
   },
-  "SM_CC_NL_BikeMen_Swapfiets": {
-   "path": "/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_BikeMen_Swapfiets.SM_CC_NL_BikeMen_Swapfiets",
+  "SM_CC_NL_BikeMen_BlueTyre": {
+   "path": "/Game/CoupledCarla/Street/NL/Static/SM_CC_NL_BikeMen_BlueTyre.SM_CC_NL_BikeMen_BlueTyre",
    "region": "NL",
    "folder": "Static",
-   "role": "bike_swapfiets",
+   "role": "bike_bluetyre",
    "ext": [
     0.935,
     0.299,

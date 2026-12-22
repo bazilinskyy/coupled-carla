@@ -3,7 +3,7 @@ litter, parked bikes everywhere, advertising columns, shop signs.
 
 What made an "authentically Amsterdam" street read as Dutch: brick clinker road paving on residential streets,
 woonerven and canal streets; dirt in the gutters, litter and stains; bicycles parked everywhere (against facades,
-railings and lamp posts, not only in racks, with Swapfiets' blue front tyre on about 1 in 8 of them); advertising
+railings and lamp posts, not only in racks, a blue front tyre on about 1 in 8 of them: the subscription bikes); advertising
 columns and shop signs. This module places those, from open data only, as static.prop.mesh scenery (meshes of
 tools/street_props.py in /Game/CoupledCarla/Street; a server without them spawns nothing or CARLA's own prop):
 
@@ -15,8 +15,8 @@ tools/street_props.py in /Game/CoupledCarla/Street; a server without them spawns
 - grime and litter: a dirt band in the gutter along the kerb (more on shopping streets), litter (cigarette butts,
   paper, cans) and chewing-gum stains near bins, benches, cafes, snack bars and stations, puddles in the gutters
   shown only when the trial's road is wet (Scenery: weather wetness or rain).
-- parked bikes: city bikes (step-through and diamond frames in five colours; in the Netherlands BIKE_SWAPFIETS of
-  them Swapfiets with the blue front tyre: 12 %; a share of CARLA 1.0's own e-bike and road bike, more of them
+- parked bikes: city bikes (step-through and diamond frames in five colours; in the Netherlands BIKE_BLUETYRE of
+  them subscription bikes with a blue front tyre: 12 %; a share of CARLA 1.0's own e-bike and road bike, more of them
   where city bikes are rarer) in the bike stands (occupancy by context), in OSM's bike parks to their capacity
   (indoor ones, a "fietsenstalling" in a building or underground, left out), in rows against facades near shops,
   cafes and stations (parallel, angled or nose-in), a few against lamp posts; by the country's profile
@@ -40,7 +40,7 @@ from .compat import left_lane, right_lane
 
 BIKE_COLOURS = ("Black", "Navy", "Grey", "Green", "Red")
 BIKE_COLOUR_SHARE = (0.46, 0.18, 0.14, 0.12, 0.10)     # black dominates Dutch city bikes
-BIKE_SWAPFIETS = 0.12      # Swapfiets' share of bikes in Dutch cities (about 1 in 8)
+BIKE_BLUETYRE = 0.12       # subscription bikes (blue front tyre) among bikes in Dutch cities (about 1 in 8)
 BIKE_MEN = 0.4             # diamond ("opafiets") frames; the rest step-through
 BIKE_EBIKE = 0.18          # city e-bikes among our Dutch bikes: about 4.2 million of the Netherlands' about 23 million
                            # bikes in 2024 (government estimate; over half of new bikes sold since 2021 are e-bikes)
@@ -71,18 +71,18 @@ LAMP_BIKE = 0.05           # share of lamp posts near shops with a bike leaning 
 #       homes, in neat nose-in rows; mostly step-through "mamachari" in silver and black; none on lamp posts.
 #   others: fewer loose bikes, more sport and e-bikes; bike_share thins it all by the place's cycling (Spain ~0.1).
 BIKE_PROFILES = {
-    "NL": {"at": BIKES_AT, "lamp": LAMP_BIKE, "full": (), "men": BIKE_MEN, "swapfiets": BIKE_SWAPFIETS,
+    "NL": {"at": BIKES_AT, "lamp": LAMP_BIKE, "full": (), "men": BIKE_MEN, "bluetyre": BIKE_BLUETYRE,
            "colours": BIKE_COLOUR_SHARE, "styles": (0.7, 0.2, 0.1), "carla": 0.06, "ebike": BIKE_EBIKE},
     "JP": {"at": {"station": (0.06, 1, 3), "campus": (0.5, 3, 10), "shop": (0.35, 2, 6), "cafe": (0.2, 1, 4),
                   "home": (0.25, 1, 4)},
-           "lamp": 0.0, "full": ("station",), "men": 0.15, "swapfiets": 0.0,
+           "lamp": 0.0, "full": ("station",), "men": 0.15, "bluetyre": 0.0,
            "colours": (0.32, 0.12, 0.38, 0.08, 0.10), "styles": (0.25, 0.15, 0.6), "carla": 0.1, "ebike": 0.1},
     "other": {"at": {"station": (0.5, 2, 8), "campus": (0.5, 2, 10), "shop": (0.35, 1, 4), "cafe": (0.3, 1, 3),
                      "home": (0.06, 1, 2)},
-              "lamp": 0.03, "full": (), "men": 0.55, "swapfiets": 0.0,
+              "lamp": 0.03, "full": (), "men": 0.55, "bluetyre": 0.0,
               "colours": (0.36, 0.16, 0.2, 0.14, 0.14), "styles": (0.6, 0.25, 0.15), "carla": 0.35, "ebike": 0.0},
 }
-SWAPFIETS_ABROAD = {"BEL": 0.03, "DEU": 0.02, "DNK": 0.02, "FRA": 0.01, "GBR": 0.01}   # its other countries: few
+BLUETYRE_ABROAD = {"BEL": 0.03, "DEU": 0.02, "DNK": 0.02, "FRA": 0.01, "GBR": 0.01}    # the subscription bikes' other countries: few
 WALKWAY_CLEAR = 0.9        # m of pavement left free beside a bike parked against a facade (a wheelchair's passage;
                            # an angled or nose-in row that would leave less is parked parallel, else not at all)
 # How parked bikes stand together. Dutch practice (CROW, Fietsparkeren, 2010, sheets V1-V4 after the Fietsparkeur
@@ -640,12 +640,12 @@ def pl_name(pl, idx):
 # --- parked bikes ---------------------------------------------------------------------------------------------------
 
 def bike_profile(iso3=None, region=None):
-    """The BIKE_PROFILES entry of a place (a copy, with Swapfiets where it rents bikes) and its name."""
+    """The BIKE_PROFILES entry of a place (a copy, with blue-tyre subscription bikes where they are rented) and its name."""
     iso3 = (iso3 or "").upper()
     name = "NL" if (region == "NL" or iso3 == "NLD") else "JP" if iso3 == "JPN" else "other"
     prof = dict(BIKE_PROFILES[name], name=name)
     if name == "other":
-        prof["swapfiets"] = SWAPFIETS_ABROAD.get(iso3, 0.0)
+        prof["bluetyre"] = BLUETYRE_ABROAD.get(iso3, 0.0)
     return prof
 
 
@@ -754,7 +754,7 @@ def keep_outs(mdir, geo, pts, blds, lu, log=print):
 def bike_mesh(cat, *key, profile=None):
     """A city bike for a spot (repeatable), by the country's profile (default the Netherlands): a share of CARLA's
     own bikes (carla_bikes, when the catalogue has them), else its share of city e-bikes (step-through; a catalogue
-    without them gives an ordinary bike), its Swapfiets share, its share of diamond frames, colour by its shares.
+    without them gives an ordinary bike), its blue-tyre (subscription bike) share, its share of diamond frames, colour by its shares.
     None when the catalogue lacks them."""
     prof = profile or BIKE_PROFILES["NL"]
     u = _rng(*key, "carla")
@@ -774,8 +774,8 @@ def bike_mesh(cat, *key, profile=None):
             return "SM_CC_NL_Bike_E_" + col
     men = _rng(*key, "frame") < prof.get("men", BIKE_MEN)
     pre = "SM_CC_NL_BikeMen_" if men else "SM_CC_NL_Bike_"
-    if _rng(*key, "swap") < prof.get("swapfiets", BIKE_SWAPFIETS):
-        name = pre + "Swapfiets"
+    if _rng(*key, "swap") < prof.get("bluetyre", BIKE_BLUETYRE):      # the draw's key stays: same bikes as before
+        name = pre + "BlueTyre"
     else:
         u, acc, col = _rng(*key, "colour"), 0.0, BIKE_COLOURS[0]
         for c, share in zip(BIKE_COLOURS, prof.get("colours", BIKE_COLOUR_SHARE)):
@@ -1016,8 +1016,8 @@ def place_bike(pl, cat, taken, x, y, yaw, z, key, out, where, profile=None, spac
         for t in (-0.6, 0.0, 0.6):
             taken.add(x + math.cos(r) * t, y + math.sin(r) * t, 0.3)
     out[where] = out.get(where, 0) + 1
-    if "Swapfiets" in mesh:
-        out["swapfiets"] = out.get("swapfiets", 0) + 1
+    if "BlueTyre" in mesh:
+        out["bluetyre"] = out.get("bluetyre", 0) + 1
     if mesh.startswith("parked/"):
         out["carla_bikes"] = out.get("carla_bikes", 0) + 1
     return True
@@ -1124,7 +1124,7 @@ def walkway_free(free, x, y, nx, ny, depth):
                                                       y + ny * (depth + WALKWAY_CLEAR / 2), 0.2)
 
 
-NOT_PLACES = ("swapfiets", "carla_bikes", "no_walkway", "no_ground", "clash")    # parked_bikes counts, not places
+NOT_PLACES = ("bluetyre", "carla_bikes", "no_walkway", "no_ground", "clash")    # parked_bikes counts, not places
 
 
 def parked_bikes(pl, cat, blds, near, taken, free, max_bikes=6000, share=1.0, racks=(), profile=None, keep=None,

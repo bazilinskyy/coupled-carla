@@ -44,7 +44,8 @@ def test_stamp_and_what_an_unstamped_file_has():
                             "on_map": 0, "shark_teeth": 2, "bike_stands": 1,     # no markings or BGT stands
                             "signs_at_kerb": 1, "road_markings": 0,              # no road signs to move
                             "red_cycle_shape": 1,                                # no red strips
-                            "grass_blades": 1}                                   # no ground squares
+                            "grass_blades": 1,                                   # no ground squares
+                            "neutral_names": 1}                                  # no renamed asset
     assert sf.have(dict(old, tree_climate={"coldest_month_c": 4.1}))["tree_climate"] == 1   # before 29 Nov
     assert sf.have(dict(old, tree_climate={"coldest_month_c": 4.1, "palm_like": "none"}))["tree_climate"] == 2
     assert sf.have(_new())["signage"] == 1
@@ -70,7 +71,7 @@ def test_status_only_where_the_feature_applies(tmp_path):
     assert sf.status(old, off, tmp_path) == []
     assert sf.status(dict(old, features=sf.stamp()), TWIN["map"], tmp_path) == []
     older = dict(old, features={"signage": 0, "parked_bikes": sf.FEATURES["parked_bikes"]["version"], "tree_climate": 3,
-                                "furniture_off_lanes": 1, "shark_teeth": 2, "bike_stands": 1})
+                                "furniture_off_lanes": 1, "shark_teeth": 2, "bike_stands": 1, "neutral_names": 1})
     assert sf.status(older, TWIN["map"], tmp_path) == [("signage", 0, 1), ("signs_at_kerb", 0, 1)]
     assert sf.status(dict(older, features=dict(older["features"], signs_at_kerb=1)), TWIN["map"], tmp_path) == \
         [("signage", 0, 1)]

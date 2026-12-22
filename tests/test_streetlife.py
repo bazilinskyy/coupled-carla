@@ -1,4 +1,4 @@
-"""streetlife.py: bike variants and Swapfiets share, stone strips, context, bikes against facades and shop signs
+"""streetlife.py: bike variants and blue-tyre share, stone strips, context, bikes against facades and shop signs
 facing the street (no network, no CARLA)."""
 import collections
 import math
@@ -16,7 +16,7 @@ def cat10():
 def test_bike_mix(cat10):
     names = [streetlife.bike_mesh(cat10, i, j) for i in range(60) for j in range(50)]
     assert all(n and n in cat10 for n in names)
-    swap = sum("Swapfiets" in n for n in names) / len(names)
+    swap = sum("BlueTyre" in n for n in names) / len(names)
     assert 0.09 < swap < 0.15                                  # about 1 in 8
     men = sum("BikeMen_" in n for n in names) / len(names)
     assert 0.25 < men < 0.40                                   # 40 % of the bikes that are no e-bike
@@ -166,15 +166,15 @@ def test_bike_share_by_place():
 def test_country_profiles():
     assert streetlife.bike_profile("NLD")["name"] == "NL" and streetlife.bike_profile(None, "NL")["name"] == "NL"
     jp = streetlife.bike_profile("JPN")
-    assert jp["name"] == "JP" and jp["swapfiets"] == 0.0 and jp["lamp"] == 0.0 and "station" in jp["full"]
-    assert streetlife.bike_profile("DEU")["swapfiets"] == pytest.approx(0.02)
-    assert streetlife.bike_profile("ESP")["swapfiets"] == 0.0 and streetlife.bike_profile("ESP")["name"] == "other"
+    assert jp["name"] == "JP" and jp["bluetyre"] == 0.0 and jp["lamp"] == 0.0 and "station" in jp["full"]
+    assert streetlife.bike_profile("DEU")["bluetyre"] == pytest.approx(0.02)
+    assert streetlife.bike_profile("ESP")["bluetyre"] == 0.0 and streetlife.bike_profile("ESP")["name"] == "other"
 
 
 def test_japanese_bikes_mix(cat10):
     jp = streetlife.bike_profile("JPN")
     names = [streetlife.bike_mesh(cat10, i, j, profile=jp) for i in range(40) for j in range(40)]
-    assert not any("Swapfiets" in n for n in names)
+    assert not any("BlueTyre" in n for n in names)
     assert sum("BikeMen_" in n for n in names) / len(names) < 0.22           # mostly step-through mamachari
     assert sum(n.endswith("_Grey") for n in names) > sum(n.endswith("_Black") for n in names) * 0.9
 

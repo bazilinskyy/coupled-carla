@@ -898,7 +898,7 @@ TecnaGamer).
 bricks or paving stones get red-brown clay clinkers in herringbone (setts for `sett`/`cobblestone`, any country), as
 strips across the carriageway at the stones' real size. Gutters get a dirt band, more on shopping streets; litter and
 gum stains lie around bins, benches, cafes and stations; puddles stand in the gutters only when the road is wet. Dutch
-city bikes (step-through and diamond frames, five colours, 12 % Swapfiets with the blue front tyre, 18 % city e-bikes
+city bikes (step-through and diamond frames, five colours, 12 % subscription bikes with a plain blue front tyre, 18 % city e-bikes
 with the battery in the rack (about 4.2 million of the Netherlands' 23 million bikes in 2024), 6 % CARLA 1.0's own
 e-bike and road bike; never three of the same model and colour side by side) stand in the bike stands, in rows against facades near shops, cafes, stations and campus
 buildings (parallel to the wall, angled with the front wheel to it, or nose-in), and against lamp posts (at most
@@ -936,7 +936,7 @@ has a profile (`streetlife.BIKE_PROFILES`): the Netherlands as above; Japan's st
 which cities designate under the 1980 bicycle parking law; Shibuya's covers the whole station area), so its bikes
 stand in the station bike parks (filled whatever the place's cycling), in front of shops and homes in nose-in rows,
 mostly step-through "mamachari" in silver and black, none on lamp posts; elsewhere fewer loose bikes and more sport
-and e-bikes (35 % CARLA's), Swapfiets only in its other countries (Belgium, Germany, Denmark, France, the UK: 1-3 %).
+and e-bikes (35 % CARLA's), blue-tyre subscription bikes only where they are rented (Belgium, Germany, Denmark, France, the UK: 1-3 %).
 Outside the Netherlands all of it is thinned by the place's cycling: CROWD's bicycles per motor vehicle / a
 Dutch city's 0.2 (Spain about 0.1 of the Dutch numbers). CARLA's bikes are spawned under names of their own
 (`coupledcarla/data/parked_bike_meshes.json`, sizes measured on the 1.0 server), so the catalogue and the shared bikes
@@ -4212,6 +4212,14 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   it is filmed close up (`tools/vehicle_closeups.py`: front, rear, both sides and three-quarter at 2-3 m in daylight,
   `--detail` adds the grille from 1 m and the rear door from 1.5 m)
   and listed.
+- **No brand in our asset names** (Pavlo, 2026-12-20; 2026-12-22). Our own props are named by what they show, never
+  after a company: the Dutch subscription bike with a plain blue front tyre is `SM_CC_NL_Bike_BlueTyre` /
+  `SM_CC_NL_BikeMen_BlueTyre`. A rename is listed in `data/asset_renames.json` and done in an editor tree by
+  `tools/ue_rename_assets.py check|rename` (full editor, `-ExecutePythonScript`: AssetTools renames, every referencer
+  is re-saved, the redirectors are fixed up and deleted; `check` also lists each material slot's textures). Scenery
+  files built before get the new names before their next trial (scenery feature `neutral_names`, in place); until
+  every package has the new names, a server that refuses one spawns the old name (scenery.json `fallbacks`).
+  `tests/test_brand_names.py` fails when one of our catalogue names carries a brand word.
 - **Warm-up** (`coupledcarla/warmup.py`, `traffic.warmup_s: auto` = 600 s). SUMO used to start empty: trips entered
   from t = 0 and took minutes to reach the middle of the map, so the first minute of every trial had almost no
   traffic (the Eindhoven drone clip, filmed at 25-45 s: 11 cars and 6 bikes on the whole twin at 30 s, none in

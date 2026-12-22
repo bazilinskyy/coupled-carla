@@ -2271,6 +2271,7 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
     if night:       # regional lamps -> CARLA's lit lamp for trials with lamp lights (Scenery)
         out["lamp_night"] = night
     fb = dict(fallbacks(meshes, cat), **streetlook.fallbacks(meshes, cat))
+    fb.update(sceneryfeatures.renamed_fallbacks([cat.path(n) for n in meshes if n in cat]))     # older packages
     if fb:      # Dutch sign faces and regional props: CARLA's mesh where the server lacks our content
         out["fallbacks"] = fb
     # furniture by its whole footprint, at its level: none reaching into a driving lane (sceneryfeatures.clear_lanes)
