@@ -111,6 +111,10 @@ def main():
     if cfg["traffic"].get("gap_acceptance", True):     # as the bridge does (run.py)
         from coupledcarla.gapaccept import GapAcceptance
         gaps = GapAcceptance(sumolib.net.readNet(net_file), traci, log=print)
+    red_hold = None
+    if cfg["traffic"].get("red_hold", True):        # as the bridge does (run.py, redhold.py)
+        from coupledcarla import redhold, stoplines
+        red_hold = redhold.RedHold.from_net(sumolib.net.readNet(net_file), stoplines.read_offsets(net_file), log=print)
     from coupledcarla import contraflow     # as the bridge does: cars meeting an oncoming bike on a contraflow street
     passing = contraflow.Passing.from_dir(map_dir, log=print)
     # each signalised link (from lane -> its internal lane) with its light and index, to say how long the light had
@@ -138,6 +142,8 @@ def main():
             gaps.step(now)
         if passing is not None and round(now / a.step) % 5 == 2:
             passing.step()
+        if red_hold is not None and round(now / a.step) % 5 == 1:
+            red_hold.step()
         for t, res in traci.trafficlight.getAllSubscriptionResults().items():
             st = res.get(TLS_VAR, "")
             for i, ch in enumerate(st):
@@ -221,6 +227,7 @@ def main():
         "log_emergency_braking": len(re.findall(r"emergency braking", log)),
         "log_teleports": len(re.findall(r"Teleporting vehicle", log)),
         "gap_accepted": gaps.count if gaps is not None else None,
+        "red_held": red_hold.count if red_hold is not None else None,
         "tls_entries": entries, "red_light_entries": len(reds), "amber_entries": ambers,
         "red_light_examples": reds[:10],
         "red_lights": drivecheck.red_light_summary(red_rows),
@@ -234,6 +241,9 @@ def main():
     for c in places:
         by_place[drivecheck.lane_place(c["lane"])] = by_place.get(drivecheck.lane_place(c["lane"]), 0) + 1
     out["collision_places"] = sorted(by_place.items(), key=lambda kv: -kv[1])[:15]
+    incidents = drivecheck.collision_incidents(places)
+    out["collision_incidents"] = len(incidents)        # repeated hits on one stuck vehicle count once
+    out["collision_incidents_repeated"] = [(i["place"], i["n"], i["vehicles"][:3]) for i in incidents if i["n"] > 1][:10]
     out["targets"] = drivecheck.against_targets(out)
     (work / "red_lights.json").write_text(json.dumps(red_rows, indent=1))
     (work / "collisions.json").write_text(json.dumps(places, indent=1))

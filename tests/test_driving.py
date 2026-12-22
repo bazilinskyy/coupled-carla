@@ -116,6 +116,17 @@ def test_collision_places_and_lane_place(tmp_path):
     assert drivecheck.lane_place(":cluster_1_2_12_0") == "cluster_1_2"
 
 
+def test_collision_incidents_count_a_stuck_vehicle_once():
+    row = lambda t, lane, a, b: {"time": t, "lane": lane, "collider": a, "victim": b}
+    rows = [row(264.1, ":J_4_0", "car1", "bike57"), row(270.6, ":J_4_0", "car2", "bike57"),
+            row(322.1, ":J_4_0", "car3", "bike57"),          # 51.5 s after the one before: same incident
+            row(500.0, ":J_4_0", "car4", "bike57"),          # over a minute later: a new one
+            row(270.0, "e1_0", "car9", "car8")]              # elsewhere
+    inc = drivecheck.collision_incidents(rows)
+    assert [(i["place"], i["n"]) for i in inc] == [("J", 3), ("e1", 1), ("J", 1)]
+    assert inc[0]["vehicles"] == ["bike57", "car1", "car2", "car3"]
+
+
 def test_link_state_on_entry():
     links = [("out_0", True, True, False, ":j_0_0", "G", "s", 10.0), ("out2_0", False, False, True, ":j_1_0", "r",
                                                                          "l", 12.0)]

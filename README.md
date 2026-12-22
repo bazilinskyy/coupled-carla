@@ -4015,6 +4015,16 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   conflict areas (`getJunctionFoes`) are used, else the whole junction. For a car turning left across one lane from standstill that is
   7.1 s, the Highway Capacity Manual's critical headway for that move. Priorities stay SUMO's; a vehicle let go still
   yields to vehicles in the junction, red lights and walkers.
+- **Red lights after a late lane change** (`traffic.red_hold`, default true; `coupledcarla/redhold.py`). SUMO lets a
+  vehicle that is past its lane's stop line go on through red. A vehicle that needs another lane for its turn plans
+  to the end of the lane it is on, not to the light of the lane it needs. If it changes over past the stop line,
+  SUMO treats it as already in the junction. On the TU/e campus (Dominee Theodor Fliednerstraat: a 17.7 m approach,
+  stop line 12.1 m back before the crosswalk, right turners entering on the left lane) cars drove into the junction
+  10-50 s after their light turned red. Now such a vehicle stops at the end of its lane if it can at 3 m/s², and
+  waits there for its light. A vehicle that crossed the line on its own lane is in the junction and is left alone.
+  `tools/traffic_check.py` lists every red entry (`red_lights.json`) with its seconds since red, speed and speed mode,
+  and every collision with its place (`collisions.json`). It also counts collision incidents: repeated hits on one
+  stuck vehicle count once.
 - **Animation**: within `simulation.animate_radius_m` (60 m) of a participant, SUMO vehicles move with physics on,
   following their SUMO pose by velocity, so wheels roll and steer and cyclists pedal (+0.1 ms per tick).
   A vehicle that gets physics where CARLA already showed it on its SUMO pose (placed until then, as every vehicle

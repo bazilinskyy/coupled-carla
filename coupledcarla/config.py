@@ -235,6 +235,8 @@ DEFAULTS = {
         "gap_acceptance": True,      # vehicles at a give-way or stop line judge their gap where their path crosses
                                      # the others' (gapaccept.py), not over the whole junction as SUMO does without
                                      # internal junctions
+        "red_hold": True,            # a vehicle that reaches its light's lane past the stop line (a late lane change)
+                                     # still stops for red; SUMO drives it on (redhold.py)
         "stop_lines": True,          # vehicles wait before a crosswalk at a junction, not on it: SUMO stop lines
                                      # (lane stopOffset) before the map's crosswalks (stoplines.py)
         "crop_radius_m": "auto",     # SUMO runs only the roads within this distance of the participants' starts,

@@ -181,6 +181,29 @@ def collision_places(path, net=None):
     return out
 
 
+def collision_incidents(places, window_s=60.0):
+    """Collisions (collision_places rows) grouped into incidents: two collisions at the same place (lane_place)
+    within window_s of each other that share a vehicle are one incident. SUMO logs a collision at every step two
+    bodies touch and again for each car driving through a vehicle stuck in a junction (collision.action warn): on
+    ZurichHB one bike standing on its turn was hit by 7 cars in 10 minutes, 7 collisions and one incident.
+    Returns [{"place", "start", "end", "n", "vehicles"}], oldest first."""
+    incidents = []
+    for c in sorted(places, key=lambda r: r["time"]):
+        place, vs = lane_place(c["lane"]), {c["collider"], c["victim"]}
+        for inc in reversed(incidents):
+            if c["time"] - inc["end"] > window_s:
+                continue
+            if inc["place"] == place and inc["vehicles"] & vs:
+                inc["end"], inc["n"] = c["time"], inc["n"] + 1
+                inc["vehicles"] |= vs
+                break
+        else:
+            incidents.append({"place": place, "start": c["time"], "end": c["time"], "n": 1, "vehicles": vs})
+    for inc in incidents:
+        inc["vehicles"] = sorted(inc["vehicles"])
+    return incidents
+
+
 def lane_place(lane):
     """The edge (or junction for an internal lane ':J_3_0') a lane belongs to: the unit counts are grouped by."""
     if lane.startswith(":"):
