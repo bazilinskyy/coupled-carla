@@ -71,3 +71,15 @@ def test_the_crowd_knows_the_tree_that_is_spawned_not_the_one_listed(tmp_path):
     cx, cy, want = scenery.tree_body(meshes[items[0][0]], items[0][5])
     assert r == pytest.approx(want) and 0.4 < r < 1.0
     assert (x, y) == (pytest.approx(162.15 - cy), pytest.approx(194.86 + cx))             # turned with the tree
+
+
+def test_the_table_finds_a_body_wider_than_the_mesh_and_reads_a_turned_box():
+    text = ("(SphereElems=,BoxElems=((Center=(X=0.0,Y=0.0,Z=100.0),Rotation=(Pitch=0.0,Yaw=90.0,Roll=0.0),X=400.0,"
+            "Y=40.0,Z=200.0)),SphylElems=,ConvexElems=,TaperedCapsuleElems=)")
+    body = T.cover(T.solids(text), 1.8, 0.3)
+    assert body == pytest.approx((0.0, 0.0, 0.2, 2.0), abs=1e-6)
+    verts = [(-0.2, -0.5, 0.0), (0.2, -0.5, 0.0), (0.0, 0.5, 2.0), (3.0, 3.0, 2.5), (4.0, 3.0, 2.5), (3.0, 4.0, 2.5)]
+    mesh = T.seen(verts, [0, 1, 2, 3, 4, 5], 0.3, 1.8)               # (the roof above head height does not count)
+    assert mesh[3] == pytest.approx(0.375) and mesh[1] == pytest.approx(0.025)
+    assert T.excess(body, mesh) == pytest.approx(2.0 + 0.025 - 0.375)
+    assert T.seen(verts, [3, 4, 5], 0.3, 1.8) is None
