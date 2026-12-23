@@ -700,3 +700,17 @@ def test_in_view_knows_the_frame_s_bottom_edge():
     assert not cc.in_view(cam, 40.0, 60.0, 70.0, z=7.0)         # beside it: as before
     low = (0.0, 0.0, 0.0, 9.0, 0.0, -2.0)                       # 2 m up: the same walker is in view
     assert cc.in_view(low, 23.0, 0.0, 70.0, z=7.0)
+
+
+def test_a_camera_films_its_next_choice_when_the_model_is_not_there():
+    """eindhoven_cyclist: the city bike once its rider's logo jacket is gone, else the hybrid."""
+    fm = film.Film.__new__(film.Film)
+    there = {"type:crossbike": "hybrid", "bike": "any", "driver": "car"}
+    fm.actor = lambda name, near=None: there.get(name)
+    c = {"kind": "follow", "target": "type:omafiets", "else_target": ["type:crossbike", "bike"]}
+    assert fm.target_of(c) == "hybrid"
+    there["type:omafiets"] = "city bike"
+    assert fm.target_of(c) == "city bike"
+    assert fm.target_of({"kind": "follow", "target": "driver"}) == "car"
+    assert fm.target_of({"kind": "tripod", "look": "driver"}) == "car"
+    assert fm.target_of({"kind": "follow", "target": "type:tandem"}) is None
