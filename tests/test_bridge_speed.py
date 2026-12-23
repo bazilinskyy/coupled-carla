@@ -677,3 +677,34 @@ def test_a_vehicle_leaving_physics_turns_its_pitch_and_roll_gradually(mods, monk
         sim.place_vehicle(1, target)
     assert sent[0] == (pytest.approx(5.0 + animate.GLIDE_DEG), pytest.approx(-1.0 - animate.GLIDE_DEG))
     assert sent[-1] == (pytest.approx(16.0), pytest.approx(-11.0)) and 1 not in sim._glide
+
+
+def test_a_server_that_is_gone_is_not_asked_actor_by_actor(mods):
+    """lin5080 2026-12-23: the kernel killed the server for its memory; the trial then waited 120 s for each of its
+    actors and held the machine's lock for hours."""
+    NS, asked, closed = types.SimpleNamespace, [], []
+
+    def gone(*_a):
+        asked.append("batch")
+        raise RuntimeError("time-out of 120000ms while waiting for the simulator, make sure the simulator is ready")
+
+    def world(*_a):
+        raise RuntimeError("time-out of 120000ms while waiting for the simulator")
+    mods.carla.command.DestroyActor = lambda i: i
+    sim = NS(client=NS(apply_batch_sync=gone, set_timeout=lambda s: asked.append(s)), destroy_actor=asked.append,
+             close=world, world=NS(get_settings=world))
+    sumo = NS(wait_step=lambda: None, destroy_actor=closed.append, close=lambda: closed.append("sumo"))
+    s = _sync(mods, sumo, sim, None)
+    s.sumo2carla_ids, s.carla2sumo_ids = {"a": 1, "b": 2}, {7: "ego"}
+    s.close()
+    assert asked == ["batch", 1.0] and closed == ["ego", "sumo"]
+    # a server that refuses the batch but lives: one by one, as before
+    asked.clear()
+
+    def refuses(*_a):
+        raise RuntimeError("bad batch")
+    settings = NS(synchronous_mode=True, fixed_delta_seconds=0.02)
+    sim.client.apply_batch_sync, sim.close = refuses, lambda: None
+    sim.world = NS(get_settings=lambda: settings, apply_settings=lambda q: asked.append(q.synchronous_mode))
+    s.close()
+    assert asked == [1, 2, False]

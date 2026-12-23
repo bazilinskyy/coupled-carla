@@ -36,7 +36,14 @@ FIX_RATIO = 0.04                     # half a body's width at walking height ove
 KEEP = ("Cypress",)                  # leaves to the ground: their wide body is what is there
 TRUNK = (0.010, 0.025)               # a trunk's radius over its height, at least and at most (or 0.35 m: dwarf palms)
 EXCESS_M = 0.25                      # table: a body farther out than the mesh by this is an invisible wall
-VISIBLE = ("SM_Apt01_C", "SM_Apt28_A", "SM_Apt28_C", "SM_Mansion03", "SM_medicineBuilding02", "SM_Fountain_03", "SM_Skysc12")
+_B = "/Game/Carla/Static/Building/"
+VISIBLE = (_B + "Buildings/BuildingComplete/00_LegacyAssets/00_IndividualComponents/Apt01/SM_Apt01_C.SM_Apt01_C",
+           _B + "Buildings/BuildingComplete/00_LegacyAssets/SM_Apt28_A.SM_Apt28_A",
+           _B + "Buildings/BuildingComplete/00_LegacyAssets/SM_Apt28_C.SM_Apt28_C",
+           _B + "Buildings/BuildingComplete/00_LegacyAssets/SM_Skysc12.SM_Skysc12",
+           _B + "Houses/00_LegacyAssets/SM_Mansion03.SM_Mansion03",
+           _B + "SpecialBuildings/University/Medicine/SM_medicineBuilding02.SM_medicineBuilding02",
+           "/Game/Carla/Static/Static/00_LegacyAssets/SM_Fountain_03.SM_Fountain_03")
 N = r"(-?[\d.]+(?:e-?\d+)?)"
 
 
@@ -314,10 +321,8 @@ def _table(path, only):
 
 def _visible(path, save, only):
     import unreal
-    here = __file__.replace("\\", "/").rsplit("/tools/", 1)[0]
-    names = only or [n for n in _names(here)[0] if n.rsplit(".", 1)[-1] in VISIBLE and n.startswith("/Game/Carla/")]
     out = {}
-    for n in names:
+    for n in only or VISIBLE:
         mesh = unreal.load_asset(n)
         body = mesh.get_editor_property("body_setup")
         was = str(body.get_editor_property("collision_trace_flag"))

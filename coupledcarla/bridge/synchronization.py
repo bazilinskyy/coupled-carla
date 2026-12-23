@@ -955,6 +955,8 @@ class SimulationSynchronization(object):
         once per rendered frame (CarlaEngine: RunSome(1 ms) per frame): on the busy Shibuya twin (whole level, far
         ring, 400 walkers) one actor's get_actor + destroy took seconds each and the trial hung ~16 minutes after
         "trial done" (refilm45, 2026-11-29). In synchronous mode the server serves calls at once between ticks.
+        A server that is gone is asked nothing more: every call to it takes its whole time-out (120 s an actor, two
+        hours held on lin5080, 2026-12-23: the kernel had killed the server for its memory).
         """
         import carla  # pylint: disable=import-outside-toplevel
         t0 = time.time()
@@ -966,10 +968,15 @@ class SimulationSynchronization(object):
 
         # Destroying synchronized actors (one batch, the server still synchronous).
         ids = [i for i in self.sumo2carla_ids.values() if i is not None and i != INVALID_ACTOR_ID]
+        lost = False
         try:
             self.carla.client.apply_batch_sync([carla.command.DestroyActor(i) for i in ids], False)
-        except Exception:  # pylint: disable=broad-except
-            for carla_actor_id in ids:
+        except Exception as error:  # pylint: disable=broad-except
+            lost = "time-out" in str(error)
+            if lost:
+                logging.error("the CARLA server is gone: its actors are left (%s)", error)
+                self.carla.client.set_timeout(1.0)          # (what else is closed after this)
+            for carla_actor_id in () if lost else ids:
                 try:
                     self.carla.destroy_actor(carla_actor_id)
                 except Exception:  # pylint: disable=broad-except
@@ -979,10 +986,11 @@ class SimulationSynchronization(object):
             self.sumo.destroy_actor(sumo_actor_id)
 
         # Closing carla client (lights unfrozen, still synchronous), then asynchronous mode, then sumo.
-        self.carla.close()
-        settings = self.carla.world.get_settings()
-        settings.synchronous_mode = False
-        settings.fixed_delta_seconds = None
-        self.carla.world.apply_settings(settings)
+        if not lost:
+            self.carla.close()
+            settings = self.carla.world.get_settings()
+            settings.synchronous_mode = False
+            settings.fixed_delta_seconds = None
+            self.carla.world.apply_settings(settings)
         self.close_s = round(time.time() - t0, 2)
         self.sumo.close()
