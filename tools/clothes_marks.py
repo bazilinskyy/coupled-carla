@@ -9,7 +9,8 @@
 tools/ue_clothes_marks.py exports the textures (--export) and puts the painted ones back. Each mark is painted over in
 the base colour and in the texture's other maps (normal, occlusion-roughness, mask): a logo taken out of the colour
 alone stays in the cloth as an embossed shape. Fills are tools/vehicle_badges.blank's; "plain" gives one colour to
-the inside of a polygon and draws the laces over it anew (a printed shoe becomes a plain one).
+the inside of a polygon and draws the laces over it anew (a printed shoe becomes a plain one); "recolour" gives a
+garment of one colour another one (a shirt that shows through a jacket).
 """
 import argparse
 import json
@@ -73,6 +74,28 @@ def plain(png, m, dst):
     im.save(dst)
 
 
+def recolour(png, m, dst):
+    """The region's pixels whose strongest channel is that of m["from"] in m["colour"], their light and dark kept."""
+    import numpy as np
+    from PIL import Image
+    im = Image.open(png)
+    im.load()
+    alpha = im.getchannel("A") if im.mode == "RGBA" else None
+    a = np.array(im.convert("RGB")).astype(float)
+    h, w = a.shape[:2]
+    x0, y0, x1, y1 = m["region"]
+    box = a[int(y0 * h):int(y1 * h), int(x0 * w):int(x1 * w)]
+    k = int(np.argmax(m["from"]))
+    hit = box[..., k] > np.delete(box, k, axis=-1).max(-1) + 5
+    if hit.any():
+        light = box[..., k][hit]
+        box[hit] = np.clip(light[:, None] / light.mean() * np.array(m["colour"], float), 0, 255)
+    im = Image.fromarray(a.round().astype("uint8"))
+    if alpha is not None:
+        im.putalpha(alpha)
+    im.save(dst)
+
+
 def blank(tex_dir, out_dir):
     """Paints every mark; returns the manifest {asset: png name}."""
     from vehicle_badges import blank as paint
@@ -90,6 +113,8 @@ def blank(tex_dir, out_dir):
         for m, base in marks:
             if m["fill"] == "plain":
                 plain(cur, m, dst)
+            elif m["fill"] == "recolour":
+                recolour(cur, m, dst)
             elif not base and m.get("weave") and leaf(asset).endswith("_n"):
                 paint(cur, [m["region"]], dst, fill="clone", sample=m["weave"])
             else:
@@ -112,6 +137,8 @@ def left(png, m):
         dst = Path(tmp) / "after.png"
         if m["fill"] == "plain":
             plain(png, m, dst)
+        elif m["fill"] == "recolour":
+            recolour(png, m, dst)
         else:
             paint(png, [m["region"]], dst, fill="marks")
         a, b = (np.array(Image.open(p).convert("RGBA").convert("RGB")).astype(int) for p in (png, dst))

@@ -4244,8 +4244,9 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   `stock` keeps CARLA's own three; cyc82, 2026-12-23). A CARLA bicycle comes with its rider in one blueprint, and CARLA
   1.0 has three, so every cyclist was one of three people. CARLA's pedestrians share the riders' skeleton, so
   `tools/ue_bike_riders.py` (in the editor) puts them, in their own clothes, on the three bicycles in the frame colours
-  of the parked ones (black, navy, grey, green, red): @N@. SUMO keeps CARLA's three bicycles as its vehicle types,
-  so demand, logs and results do not depend on the content; only the blueprint shown changes. A cyclist gets a rider
+  of the parked ones (black, navy, grey, green, red): 64 bicycles with rider (38
+  city, 13 racing, 13 hybrid), 30 people, 38 outfits, 13 of the city bicycles with a crate or panniers (a share we
+  chose, not a count). SUMO keeps CARLA's three bicycles as its vehicle types, so demand, logs and results do not depend on the content; only the blueprint shown changes. A cyclist gets a rider
   when it first comes into view and keeps it for the trial. Riders follow the place's street mix, women and men, the
   season and the outfit cap, as the walkers do (see [Who the pedestrians are](#who-the-pedestrians-are)), on every map.
   Ordinary clothes, no helmets, adults only (CARLA's two children are too short for these bicycles).
@@ -4261,7 +4262,15 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
     choice, not a count. A count of lights is probably made in the dark or at chosen sites, when fewer sporting cyclists
     ride; that is not checked either. Electric bicycles are shown as city bicycles (CARLA has no electric one with a
     rider). Other countries keep `traffic.bike_types`, for want of a count.
-  - *Hands on the bars.* @GRIP@
+  - *Hands on the bars.* CARLA steers the riders' wrists to two points on a skeleton that all its two-wheelers share, so
+    the hands hung 2-6 cm off the bars. Each bicycle's own mesh now has the two points where its grips are (`grip` in
+    the table) and its rider the lean that lets the arms reach them (`lean`: nearly upright on the city bicycle, 26
+    degrees on the racing one). Measured at the middle of the curled hand, the hands are within @CM@ cm of the grips.
+    The fingers do not close round the city bicycle's grips: they point along the frame and CARLA's hands curl across it,
+    so the palms lie on them.
+  - *Far away.* CARLA's coarser versions of the walker meshes draw the jacket with the trousers' material, so clothes are
+    only exchanged as whole outfits, and riders in the two outfits that change colour with distance (`0026`, `0034`)
+    keep the full mesh (`near`).
   - `tools/rider_check.py` films every rider close up from all sides on a running server and measures, on the
     skeletons, how far palms and feet are from grips and pedals.
 - **No emblems on clothes** (`data/clothes_marks.json`, `tools/clothes_marks.py`, `tools/ue_clothes_marks.py`; cyc82,

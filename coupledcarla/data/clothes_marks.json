@@ -530,6 +530,33 @@
      "fill": "inpaint"
     }
    ]
+  },
+  {
+   "asset": "/Game/Carla/Static/Pedestrian/AfroF01_G2/00_IndividualComponents/Clothes/T_AfroF01_Jacket_C_d.T_AfroF01_Jacket_C_d",
+   "maps": [],
+   "marks": [
+    {
+     "what": "no mark: the green turtleneck that CARLA's mesh lets through the shoulders of the red jacket (walker 0043), now in the jacket's red",
+     "real": false,
+     "region": [
+      0.0,
+      0.32,
+      0.245,
+      0.945
+     ],
+     "fill": "recolour",
+     "from": [
+      45,
+      110,
+      35
+     ],
+     "colour": [
+      165,
+      8,
+      8
+     ]
+    }
+   ]
   }
  ]
 }
