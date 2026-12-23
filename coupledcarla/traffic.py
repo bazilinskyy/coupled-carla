@@ -171,6 +171,13 @@ def prepare(cfg, map_dir, work, duration_s, log=print):
             sumo_net = stops
     except Exception as err:  # noqa: BLE001 - a refinement: never fail the trial for it
         log(f"stop lines: not set ({type(err).__name__}: {err})")
+    try:     # cyclists wait for a light on their own road, not inside the junction before it (bikequeue.py)
+        from . import bikequeue
+        queues = bikequeue.prepare(map_dir, sumo_net, work, log) if tc.get("bike_queues", True) else None
+        if queues:
+            sumo_net = queues
+    except Exception as err:  # noqa: BLE001 - a refinement: never fail the trial for it
+        log(f"bike queues: stop lines not moved ({type(err).__name__}: {err})")
     pc = tc.get("public_transport") or {}
     pt = None
     if pc.get("enabled", True):

@@ -37,17 +37,15 @@ def fake_carla():
 
 @pytest.fixture(scope="module")
 def carla_mod():
+    """The stand-in, also where the real carla module is installed: the fake world records the commands as tuples
+    (the real carla.command objects are not subscriptable)."""
     real = sys.modules.get("carla")
-    try:
-        import carla  # noqa: F401
-        yield sys.modules["carla"]
-        return
-    except ImportError:
-        pass
     sys.modules["carla"] = fake_carla()
     yield sys.modules["carla"]
     if real is None:
         sys.modules.pop("carla", None)
+    else:
+        sys.modules["carla"] = real
 
 
 class Actor:
