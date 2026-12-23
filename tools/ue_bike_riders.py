@@ -10,12 +10,13 @@ Per type: a copy of its bicycle's blueprint in the table's folder with
               WalkerParameters.json), "clothes" laid over them by slot name; the rider's animation, place and seat
               stay the bicycle's (every rider shares the skeleton Skel_Pedestrian_G2)
   the frame   the bicycle's "paint" slots (and "guards": mudguards and chain case) in one material instance per
-              colour, a child of the bicycle's own paint with only its colour changed
+              colour, a child of the bicycle's own paint (or of "paint_like") with only its colour changed
   the luggage a crate or panniers on the rear rack where the type has one ("luggage": import tools/street_props.py's
               SM_CC_NL_BikeCrate_* and SM_CC_NL_BikePanniers_* with tools/ue_street_props.py first)
 and an entry in VehicleParameters.json, copied from the stock bicycle's. --grip puts the points that
 CARLA's rider animation sends the wrists to (the bikes' HandlerLeftSocket and HandlerRightSocket) where the table's
-"grip" says, so that the palm lies on the grip and not the wrist. Idempotent. Logs "[riders] ..." lines and a last "[riders] done N types, E
+"grip" says, so that the palm lies on the grip and not the wrist. Idempotent; types and paints the table no longer has
+are deleted. Logs "[riders] ..." lines and a last "[riders] done N types, E
 errors". The server learns of the new content from the marker prop: run tools/content_marker.py afterwards.
 """
 import json
@@ -33,6 +34,7 @@ TABLE = os.path.join(os.path.dirname(HERE), "coupledcarla", "data", "bike_riders
 EAL = unreal.EditorAssetLibrary
 MEL = unreal.MaterialEditingLibrary
 LUGGAGE = "/Game/CoupledCarla/Street/NL/Bicycle"
+MADE = set()        # the paints of this run
 CONFIG = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir()), "Carla", "Config")
 
 
@@ -96,7 +98,11 @@ def paint(folder, parent, colour, rgb, parameter):
     MEL.set_material_instance_parent(mi, parent)
     MEL.set_material_instance_vector_parameter_value(mi, parameter, unreal.LinearColor(*rgb, 1.0))
     MEL.update_material_instance(mi)
+    got = MEL.get_material_instance_vector_parameter_value(mi, parameter)
+    if abs(got.r - rgb[0]) + abs(got.g - rgb[1]) + abs(got.b - rgb[2]) > 1e-3:
+        raise ValueError(f"{name}: '{parameter}' is not a colour of {parent.get_name()}")
     EAL.save_loaded_asset(mi, only_if_is_dirty=False)
+    MADE.add(path)
     return mi
 
 
@@ -154,8 +160,9 @@ def build(t, table, classes):
             for m in own:
                 m = m.get_editor_property("material_interface")
                 if m and m.get_name() in bike["paint"] + bike["guards"]:
-                    parent = next(x.get_editor_property("material_interface") for x in own
-                                  if x.get_editor_property("material_interface").get_name() == bike["paint"][0])
+                    parent = EAL.load_asset(bike["paint_like"]) if bike.get("paint_like") else next(
+                        x.get_editor_property("material_interface") for x in own
+                        if x.get_editor_property("material_interface").get_name() == bike["paint"][0])
                     ov.append(paint(table["materials"], parent, t["frame"], table["frames"][t["frame"]],
                                     bike["parameter"]))
                 else:
@@ -238,6 +245,16 @@ def grips(table, write):
             EAL.save_loaded_asset(bp, only_if_is_dirty=False)
 
 
+def tidy(table):
+    """Blueprints and paints of an earlier table that this one no longer has."""
+    keep = MADE | {f"{table['folder']}/BP_{'_'.join(t['id'].split('.')[1:])}" for t in table["types"]}
+    for kind, folder in (("BP_", table["folder"]), ("MI_CC_", table["materials"])):
+        for p in EAL.list_assets(folder, recursive=False):
+            p = str(p).split(".")[0]
+            if p.rsplit("/", 1)[1].startswith(kind) and p not in keep:
+                log(f"{p}: {'deleted' if EAL.delete_asset(p) else 'NOT deleted'}")
+
+
 def main():
     a = [x for x in sys.argv[1:] if x]
     if len(a) == 1:
@@ -257,6 +274,8 @@ def main():
             log(f"ERROR {t['id']}: {type(err).__name__}: {err}")
     if not only:
         register(table, done)
+        if not errors:
+            tidy(table)
     log(f"done {len(done)} types, {errors} errors")
 
 

@@ -4244,8 +4244,8 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   `stock` keeps CARLA's own three; cyc82, 2026-12-23). A CARLA bicycle comes with its rider in one blueprint, and CARLA
   1.0 has three, so every cyclist was one of three people. CARLA's pedestrians share the riders' skeleton, so
   `tools/ue_bike_riders.py` (in the editor) puts them, in their own clothes, on the three bicycles in the frame colours
-  of the parked ones (black, navy, grey, green, red): 64 bicycles with rider (38
-  city, 13 racing, 13 hybrid), 30 people, 38 outfits, 13 of the city bicycles with a crate or panniers (a share we
+  of the parked ones (black, navy, grey, green, red): 60 bicycles with rider (38
+  city, 12 racing, 10 hybrid), 30 people, 38 outfits, 13 of the city bicycles with a crate or panniers (a share we
   chose, not a count). SUMO keeps CARLA's three bicycles as its vehicle types, so demand, logs and results do not depend on the content; only the blueprint shown changes. A cyclist gets a rider
   when it first comes into view and keeps it for the trial. Riders follow the place's street mix, women and men, the
   season and the outfit cap, as the walkers do (see [Who the pedestrians are](#who-the-pedestrians-are)), on every map.
@@ -4265,7 +4265,8 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   - *Hands on the bars.* CARLA steers the riders' wrists to two points on a skeleton that all its two-wheelers share, so
     the hands hung 2-6 cm off the bars. Each bicycle's own mesh now has the two points where its grips are (`grip` in
     the table) and its rider the lean that lets the arms reach them (`lean`: nearly upright on the city bicycle, 26
-    degrees on the racing one). Measured at the middle of the curled hand, the hands are within @CM@ cm of the grips.
+    degrees on the racing one). Measured at the middle of the curled hand, the hands are within 2 cm of the grips
+    on every bicycle (`tools/rider_check.py`; half of them within 0.8 cm).
     The fingers do not close round the city bicycle's grips: they point along the frame and CARLA's hands curl across it,
     so the palms lie on them.
   - *Far away.* CARLA's coarser versions of the walker meshes draw the jacket with the trousers' material, so clothes are
