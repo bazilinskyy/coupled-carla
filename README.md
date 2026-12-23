@@ -4101,7 +4101,7 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   colour drawn from the register's shares and the bridge gives it to the CARLA car. A register counts the fleet
   that is registered, not the mix on the street. Elsewhere a weighted mix of compact European-style CARLA models
   with a world colour mix. Dutch city, hybrid and road bikes (`vehicle.gazelle.omafiets`, `vehicle.bh.crossbike`, `vehicle.diamondback.century`) (cyclists at about 5 m/s with
-  spread); buses in their line's OSM colour.
+  spread), with many riders on them (see **Many cyclists** below); buses in their line's OSM colour.
 - **Demand.** Random trips (`randomTrips.py --validate`) per class and hour, with a fringe factor so traffic
   enters at the edges of the map. Buses run the real lines (see [Public transport](#public-transport)).
 - **Measured counts.** Where open traffic counts cover the map (`traffic.counts: auto`, `coupledcarla/counts.py`),
@@ -4238,6 +4238,38 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   traffic drawn before keeps the plain ones. After editing a content tree, `python -m tools.content_marker CONTENT_DIR`
   adds the prop (`--check`, `--remove`), so it is cooked with the meshes. A model is named under `clean_in` only when
   a render showed it clean, front and rear.
+- **Many cyclists** (`coupledcarla/bikeriders.py`, `data/bike_riders.json`, `traffic.bike_riders: auto`, the default;
+  `stock` keeps CARLA's own three; cyc82, 2026-12-23). A CARLA bicycle comes with its rider in one blueprint, and CARLA
+  1.0 has three, so every cyclist was one of three people. CARLA's pedestrians share the riders' skeleton, so
+  `tools/ue_bike_riders.py` (in the editor) puts them, in their own clothes, on the three bicycles in the frame colours
+  of the parked ones (black, navy, grey, green, red): @N@. SUMO keeps CARLA's three bicycles as its vehicle types,
+  so demand, logs and results do not depend on the content; only the blueprint shown changes. A cyclist gets a rider
+  when it first comes into view and keeps it for the trial. Riders follow the place's street mix, women and men, the
+  season and the outfit cap, as the walkers do (see [Who the pedestrians are](#who-the-pedestrians-are)), on every map.
+  Ordinary clothes, no helmets, adults only (CARLA's two children are too short for these bicycles).
+  - *Which package.* A CARLA 1.0 package built after 2026-12-23 has them and says so by the prop
+    `static.prop.bike_riders_1`. An older package shows CARLA's three riders less the hybrid bicycle's, whose jacket has
+    a real organisation's emblem on the back: the city bicycle takes its place, so five in six cyclists are the city
+    bicycle's one rider there.
+  - *Kinds of bicycle in the Netherlands* (`bikeriders.NL_COUNT`), when an experiment leaves `traffic.bike_types` at its
+    default: 5,425 ordinary, 2,814 electric and 235 racing or mountain bicycles of 9,121 counted cyclists. **From a
+    search extract, not checked in the report** (Goudappel's 2025 field count of
+    [bicycle lights](https://open.overheid.nl/documenten/bf013808-e10d-4540-a05f-0f1577dbf34b/file) for the Dutch
+    ministry). The other 647 cyclists are of another or an unknown kind: the hybrid bicycle stands for them, which is a
+    choice, not a count. A count of lights is probably made in the dark or at chosen sites, when fewer sporting cyclists
+    ride; that is not checked either. Electric bicycles are shown as city bicycles (CARLA has no electric one with a
+    rider). Other countries keep `traffic.bike_types`, for want of a count.
+  - *Hands on the bars.* @GRIP@
+  - `tools/rider_check.py` films every rider close up from all sides on a running server and measures, on the
+    skeletons, how far palms and feet are from grips and pedals.
+- **No emblems on clothes** (`data/clothes_marks.json`, `tools/clothes_marks.py`, `tools/ue_clothes_marks.py`; cyc82,
+  2026-12-23). Every texture of every walker's clothes in the CARLA 1.0 content was exported and looked at. Marks found:
+  a real organisation's emblem on the back of a teal jacket (walker `0017`, the hybrid bicycle's rider), police patches
+  much like a real city's (`0020`, `0031`), a maker's name on the insoles of `0022`-`0024`, CARLA's own lettering
+  (`0021`, `0045`) and letter C, printed and embossed (`0048`, the city bicycle's rider), stars on shoes. They are
+  painted over in the colour and in the normal, roughness and mask maps, where a logo otherwise stays as an embossed
+  shape. Packages from before hold `0017`, `0020`, `0031` and `0048` (`data/walker_holds.json`); CARLA's own lettering
+  still walks there on `0021` and `0045`.
 - **No makers' badges** (`coupledcarla/badges.py`, `data/vehicle_badges.json`; Pavlo, 2026-12-20: "no real brands").
   CARLA 1.0's vehicles are modelled on real cars, with their makers' ovals, roundels, stars and lettering in the
   textures: on the grilles, boot lids, wheel caps, steering wheels, tyre sidewalls, police door shields, motorcycle
@@ -4507,10 +4539,10 @@ traffic:
 walkers wore red. Three causes, all fixed in the data or the draw: a CARLA bicycle brings its rider in its own mesh, and
 4 of 6 bikes were the omafiets, whose rider wears walker `0048`'s red jacket with a letter C logo; of the 10 outfits of the
 Netherlands' largest group four are red or maroon; and only the still views, not the crowd, followed the season (a red
-puffer jacket in June). Now the omafiets is in `data/vehicle_liveries.json` and its share of `traffic.bike_types` goes
-evenly to the other two bikes (`liveries.spread`; also a participant's own bike), `0048` is held (`data/walker_holds.json`),
+puffer jacket in June). Now the letter is off the jacket and there are many riders (**Many cyclists** under [Traffic](#traffic)), on a package
+from before `0048` is held (`data/walker_holds.json`),
 a striking colour takes at most `colour_share_max` (20 %) of the crowd, and the crowd's outfits follow the season of
-`simulation.time`. CARLA 1.0 has only two riders without a logo, so cyclists still show two outfits; more need new content.
+`simulation.time`.
 
 **Varied outfits** (2026-12-13). CARLA 1.0 numbers near-copies as separate walkers: `0036`, `0037` and `0038` are
 one man in one checked shirt with braces (only the trousers' tint differs), `0026`/`0034` wear the same yellow puffer,
@@ -4595,7 +4627,9 @@ wheelchair attribute values in the docs. So:
 
 **Held walkers.** `coupledcarla/data/walker_holds.json` lists walkers no trial spawns for now, with or without
 looks (`traffic.walkers.hold: auto`, the default); `traffic.walkers.hold: none` spawns them anyway, a list holds those
-ids instead. It is empty since 2026-12-13: the twelve imported walkers below, whose first render on the pkg45 content
+ids instead. Since 2026-12-23 it holds four of CARLA's own for the emblems on their clothes, unless the server's content
+has them clean (a marker prop, `clean_in` in `data/vehicle_liveries.json`), with their CARLA 0.9 numbers under
+`held_0.9`. The twelve imported walkers below, whose first render on the pkg45 content
 (2026-11-28) showed dark fuzzy blobs above every head, look right close up on win5090's editor content and on the
 pkg49 package (`tools/walker_lineup.py`, step 6 below; contact sheets in the pilot's round-77 lineup77 report).
 List a walker there again when its content is wrong on a server in use.
@@ -5378,6 +5412,7 @@ coupledcarla/
   canopy.py          tree heights from Meta/WRI's 1 m canopy height map
   meshes10.py        CARLA 1.0's mesh choices for scenery.py
   crowdpeds.py       the pedestrian crowd calibrated with CROWD per country (speeds, crossings, gaps, places)
+  bikeriders.py      who rides the bicycles: the place's people on bikes of many colours (data/bike_riders.json)
   walkerlooks.py     who the walkers are: blueprints sampled from the place's resident and visitor mix
   crowdtraffic.py    the place's vehicle mix, cyclists and density from CROWD; its models (data/place_vehicles.json)
   bikewindow.py      cyclists around the drivers at the place's bikes per motor vehicle (SUMO bikes added ahead)

@@ -20878,6 +20878,58 @@
 -0.121,
 0.554
 ]
+},
+"/Game/CoupledCarla/Street/NL/Bicycle/SM_CC_NL_BikeCrate_Black.SM_CC_NL_BikeCrate_Black": {
+"cat": "furniture",
+"ext": [
+0.211,
+0.161,
+0.118
+],
+"off": [
+0.0,
+0.0,
+0.122
+]
+},
+"/Game/CoupledCarla/Street/NL/Bicycle/SM_CC_NL_BikeCrate_Grey.SM_CC_NL_BikeCrate_Grey": {
+"cat": "furniture",
+"ext": [
+0.211,
+0.161,
+0.118
+],
+"off": [
+0.0,
+0.0,
+0.122
+]
+},
+"/Game/CoupledCarla/Street/NL/Bicycle/SM_CC_NL_BikePanniers_Black.SM_CC_NL_BikePanniers_Black": {
+"cat": "furniture",
+"ext": [
+0.19,
+0.239,
+0.17
+],
+"off": [
+0.0,
+0.0,
+-0.16
+]
+},
+"/Game/CoupledCarla/Street/NL/Bicycle/SM_CC_NL_BikePanniers_Blue.SM_CC_NL_BikePanniers_Blue": {
+"cat": "furniture",
+"ext": [
+0.19,
+0.239,
+0.17
+],
+"off": [
+0.0,
+0.0,
+-0.16
+]
 }
 },
 "server": "1.0-38b72cc52"

@@ -14,7 +14,12 @@
     "MI_White"
    ],
    "parameter": "Base Color Value",
-   "display": "upright city bicycle"
+   "display": "upright city bicycle",
+   "rack": [
+    -60.0,
+    0.0,
+    78.0
+   ]
   },
   "road": {
    "stock": "vehicle.diamondback.century",
@@ -64,23 +69,7 @@
    0.012
   ]
  },
- "grip": {
-  "city": [
-   0,
-   0,
-   0
-  ],
-  "road": [
-   0,
-   0,
-   0
-  ],
-  "cross": [
-   0,
-   0,
-   0
-  ]
- },
+ "grip": {},
  "types": [
   {
    "id": "vehicle.citybike.0015",
@@ -92,7 +81,8 @@
    "id": "vehicle.citybike.0016",
    "bike": "city",
    "rider": "walker.pedestrian.0016",
-   "frame": "Navy"
+   "frame": "Navy",
+   "luggage": "SM_CC_NL_BikePanniers_Black"
   },
   {
    "id": "vehicle.citybike.0017",
@@ -110,7 +100,8 @@
    "id": "vehicle.citybike.0019",
    "bike": "city",
    "rider": "walker.pedestrian.0019",
-   "frame": "Green"
+   "frame": "Green",
+   "luggage": "SM_CC_NL_BikeCrate_Black"
   },
   {
    "id": "vehicle.citybike.0021",
@@ -128,7 +119,8 @@
    "id": "vehicle.citybike.0023",
    "bike": "city",
    "rider": "walker.pedestrian.0023",
-   "frame": "Black"
+   "frame": "Black",
+   "luggage": "SM_CC_NL_BikePanniers_Blue"
   },
   {
    "id": "vehicle.citybike.0024",
@@ -146,7 +138,8 @@
    "id": "vehicle.citybike.0026",
    "bike": "city",
    "rider": "walker.pedestrian.0026",
-   "frame": "Grey"
+   "frame": "Grey",
+   "luggage": "SM_CC_NL_BikeCrate_Grey"
   },
   {
    "id": "vehicle.citybike.0027",
@@ -164,7 +157,8 @@
    "id": "vehicle.citybike.0029",
    "bike": "city",
    "rider": "walker.pedestrian.0029",
-   "frame": "Navy"
+   "frame": "Navy",
+   "luggage": "SM_CC_NL_BikePanniers_Black"
   },
   {
    "id": "vehicle.citybike.0030",
@@ -182,7 +176,8 @@
    "id": "vehicle.citybike.0033",
    "bike": "city",
    "rider": "walker.pedestrian.0033",
-   "frame": "Black"
+   "frame": "Black",
+   "luggage": "SM_CC_NL_BikeCrate_Black"
   },
   {
    "id": "vehicle.citybike.0034",
@@ -200,7 +195,8 @@
    "id": "vehicle.citybike.0036",
    "bike": "city",
    "rider": "walker.pedestrian.0036",
-   "frame": "Navy"
+   "frame": "Navy",
+   "luggage": "SM_CC_NL_BikePanniers_Blue"
   },
   {
    "id": "vehicle.citybike.0037",
@@ -218,7 +214,8 @@
    "id": "vehicle.citybike.0040",
    "bike": "city",
    "rider": "walker.pedestrian.0040",
-   "frame": "Black"
+   "frame": "Black",
+   "luggage": "SM_CC_NL_BikeCrate_Grey"
   },
   {
    "id": "vehicle.citybike.0041",
@@ -236,7 +233,8 @@
    "id": "vehicle.citybike.0043",
    "bike": "city",
    "rider": "walker.pedestrian.0043",
-   "frame": "Black"
+   "frame": "Black",
+   "luggage": "SM_CC_NL_BikePanniers_Black"
   },
   {
    "id": "vehicle.citybike.0045",
@@ -254,7 +252,8 @@
    "id": "vehicle.citybike.0047",
    "bike": "city",
    "rider": "walker.pedestrian.0047",
-   "frame": "Green"
+   "frame": "Green",
+   "luggage": "SM_CC_NL_BikeCrate_Black"
   },
   {
    "id": "vehicle.citybike.0048",
@@ -290,7 +289,8 @@
     "outfit": "1.0:0016",
     "colour": "brown",
     "warmth": "mid"
-   }
+   },
+   "luggage": "SM_CC_NL_BikePanniers_Blue"
   },
   {
    "id": "vehicle.citybike.0043b",
@@ -335,7 +335,8 @@
     "outfit": "1.0:0035",
     "colour": "brown",
     "warmth": "mid"
-   }
+   },
+   "luggage": "SM_CC_NL_BikeCrate_Grey"
   },
   {
    "id": "vehicle.citybike.0046c",
@@ -380,7 +381,8 @@
     "outfit": "cc:0047b",
     "colour": "maroon",
     "warmth": "mid"
-   }
+   },
+   "luggage": "SM_CC_NL_BikePanniers_Black"
   },
   {
    "id": "vehicle.roadbike.0016",

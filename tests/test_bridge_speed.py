@@ -226,7 +226,7 @@ def _sync(mods, sumo, carla_sim, centre):
 def test_vehicles_far_away_are_subscribed_to_their_pose_only(mods, monkeypatch):
     c = mods.carla
     monkeypatch.setattr(mods.sync.BridgeHelper, "offset", (0.0, 0.0))
-    monkeypatch.setattr(mods.sync.BridgeHelper, "get_carla_blueprint", staticmethod(lambda a, color=False: "bp"))
+    monkeypatch.setattr(mods.sync.BridgeHelper, "get_carla_blueprint", staticmethod(lambda a, *_a: "bp"))
     sumo, carla_sim = _FakeSumo(c), _FakeCarlaSim()
     s = _sync(mods, sumo, carla_sim, c.Location(0.0, 0.0, 0.0))
     sumo.pos = {"near": (50.0, 0.0), "far": (500.0, 0.0)}
@@ -248,7 +248,7 @@ def test_near_vehicles_follow_with_physics_and_speeds_reach_carla(mods, monkeypa
     away placed as before; every vehicle's SUMO speed is in sync.velocity (CARLA reads 0 m/s for a placed one)."""
     c = mods.carla
     monkeypatch.setattr(mods.sync.BridgeHelper, "offset", (0.0, 0.0))
-    monkeypatch.setattr(mods.sync.BridgeHelper, "get_carla_blueprint", staticmethod(lambda a, color=False: "bp"))
+    monkeypatch.setattr(mods.sync.BridgeHelper, "get_carla_blueprint", staticmethod(lambda a, *_a: "bp"))
     sumo, carla_sim = _FakeSumo(c), _FakeCarlaSim()
     s = _sync(mods, sumo, carla_sim, c.Location(0.0, 0.0, 0.0))
     s.animate_radius = 40.0
@@ -266,7 +266,7 @@ def test_vehicles_touching_in_sumo_are_placed_not_pushed(mods, monkeypatch):
     """Two SUMO vehicles whose bodies overlap (a SUMO collision) would push each other round with physics on."""
     c = mods.carla
     monkeypatch.setattr(mods.sync.BridgeHelper, "offset", (0.0, 0.0))
-    monkeypatch.setattr(mods.sync.BridgeHelper, "get_carla_blueprint", staticmethod(lambda a, color=False: "bp"))
+    monkeypatch.setattr(mods.sync.BridgeHelper, "get_carla_blueprint", staticmethod(lambda a, *_a: "bp"))
     sumo, carla_sim = _FakeSumo(c), _FakeCarlaSim()
     s = _sync(mods, sumo, carla_sim, c.Location(0.0, 0.0, 0.0))
     s.animate_radius = 40.0

@@ -116,7 +116,7 @@ def test_manifest_matches_catalogue_and_generator(cat10):
         assert H == pytest.approx(2 * ext[2])
         assert all(slot in sp.PALETTE for slot in spec["slots"]), n
         assert folder in ("Pole", "Static", "TrafficLight", "RoadLine", "Road", "Building", "SideWalk",
-                          "Terrain")     # tagger labels
+                          "Terrain", "Bicycle")     # tagger labels
     # the conventions the placement relies on: lamp arms towards +x, bench seat and bin slot towards Unreal -y,
     # signal lenses towards Unreal +y, shark-teeth tips towards +x, everything standing on z = 0
     lamp = data["meshes"]["SM_CC_NL_LampArm9"]

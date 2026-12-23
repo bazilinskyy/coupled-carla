@@ -3316,6 +3316,41 @@
    0.0,
    0.6,
    "sig_fi_adcolumn_2"
+  ],
+  "CrateBlack": [
+   0.014,
+   0.014,
+   0.015,
+   0.0,
+   0.55
+  ],
+  "CrateGrey": [
+   0.16,
+   0.165,
+   0.17,
+   0.0,
+   0.55
+  ],
+  "BagStrap": [
+   0.05,
+   0.05,
+   0.05,
+   0.0,
+   0.7
+  ],
+  "PannierBlack": [
+   0.016,
+   0.016,
+   0.018,
+   0.0,
+   0.8
+  ],
+  "PannierBlue": [
+   0.018,
+   0.035,
+   0.085,
+   0.0,
+   0.8
   ]
  },
  "decal_slots": [
@@ -14788,6 +14823,108 @@
     "ped_stand",
     "ped_walk"
    ]
+  },
+  "SM_CC_NL_BikeCrate_Black": {
+   "path": "/Game/CoupledCarla/Street/NL/Bicycle/SM_CC_NL_BikeCrate_Black.SM_CC_NL_BikeCrate_Black",
+   "region": "NL",
+   "folder": "Bicycle",
+   "role": "bike_luggage",
+   "ext": [
+    0.211,
+    0.161,
+    0.118
+   ],
+   "off": [
+    0.0,
+    0.0,
+    0.122
+   ],
+   "triangles": 2068,
+   "slots": [
+    "BagStrap",
+    "CrateBlack"
+   ],
+   "fallback": null,
+   "decal": false,
+   "note": "",
+   "licence": "procedural, coupled-carla (MIT): tools/street_props.py"
+  },
+  "SM_CC_NL_BikeCrate_Grey": {
+   "path": "/Game/CoupledCarla/Street/NL/Bicycle/SM_CC_NL_BikeCrate_Grey.SM_CC_NL_BikeCrate_Grey",
+   "region": "NL",
+   "folder": "Bicycle",
+   "role": "bike_luggage",
+   "ext": [
+    0.211,
+    0.161,
+    0.118
+   ],
+   "off": [
+    0.0,
+    0.0,
+    0.122
+   ],
+   "triangles": 2068,
+   "slots": [
+    "BagStrap",
+    "CrateGrey"
+   ],
+   "fallback": null,
+   "decal": false,
+   "note": "",
+   "licence": "procedural, coupled-carla (MIT): tools/street_props.py"
+  },
+  "SM_CC_NL_BikePanniers_Black": {
+   "path": "/Game/CoupledCarla/Street/NL/Bicycle/SM_CC_NL_BikePanniers_Black.SM_CC_NL_BikePanniers_Black",
+   "region": "NL",
+   "folder": "Bicycle",
+   "role": "bike_luggage",
+   "ext": [
+    0.19,
+    0.239,
+    0.17
+   ],
+   "off": [
+    0.0,
+    0.0,
+    -0.16
+   ],
+   "triangles": 1052,
+   "slots": [
+    "BagStrap",
+    "Chrome",
+    "PannierBlack"
+   ],
+   "fallback": null,
+   "decal": false,
+   "note": "",
+   "licence": "procedural, coupled-carla (MIT): tools/street_props.py"
+  },
+  "SM_CC_NL_BikePanniers_Blue": {
+   "path": "/Game/CoupledCarla/Street/NL/Bicycle/SM_CC_NL_BikePanniers_Blue.SM_CC_NL_BikePanniers_Blue",
+   "region": "NL",
+   "folder": "Bicycle",
+   "role": "bike_luggage",
+   "ext": [
+    0.19,
+    0.239,
+    0.17
+   ],
+   "off": [
+    0.0,
+    0.0,
+    -0.16
+   ],
+   "triangles": 1052,
+   "slots": [
+    "BagStrap",
+    "Chrome",
+    "PannierBlue"
+   ],
+   "fallback": null,
+   "decal": false,
+   "note": "",
+   "licence": "procedural, coupled-carla (MIT): tools/street_props.py"
   }
  }
 }

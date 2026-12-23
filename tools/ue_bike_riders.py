@@ -3,7 +3,7 @@
 Editor Python (headless; back up first: Content/Carla/Config/VehicleParameters.json and, with --grip, the three bike
 meshes SK_LeisureBike, SK_RoadBike and SK_CrossBike):
     UnrealEditor-Cmd <CarlaUnreal.uproject> -run=pythonscript \\
-        -script="<abs>/tools/ue_bike_riders.py [--only ID ...] [--grip] [--register-only]"
+        -script="<abs>/tools/ue_bike_riders.py [--grip] [--only ID ...]"
 
 Per type: a copy of its bicycle's blueprint in the table's folder with
   the rider   the mesh and the materials of the walker blueprint named by "rider" (read from CARLA's own registry,
@@ -11,9 +11,11 @@ Per type: a copy of its bicycle's blueprint in the table's folder with
               stay the bicycle's (every rider shares the skeleton Skel_Pedestrian_G2)
   the frame   the bicycle's "paint" slots (and "guards": mudguards and chain case) in one material instance per
               colour, a child of the bicycle's own paint with only its colour changed
-and an entry in VehicleParameters.json, copied from the stock bicycle's. --grip moves the points CARLA's rider
-animation puts the wrists on (the bikes' HandlerLeftSocket and HandlerRightSocket) by the table's "grip", so that the
-palm lies on the grip and not the wrist. Idempotent. Logs "[riders] ..." lines and a last "[riders] done N types, E
+  the luggage a crate or panniers on the rear rack where the type has one ("luggage": import tools/street_props.py's
+              SM_CC_NL_BikeCrate_* and SM_CC_NL_BikePanniers_* with tools/ue_street_props.py first)
+and an entry in VehicleParameters.json, copied from the stock bicycle's. --grip puts the points that
+CARLA's rider animation sends the wrists to (the bikes' HandlerLeftSocket and HandlerRightSocket) where the table's
+"grip" says, so that the palm lies on the grip and not the wrist. Idempotent. Logs "[riders] ..." lines and a last "[riders] done N types, E
 errors". The server learns of the new content from the marker prop: run tools/content_marker.py afterwards.
 """
 import json
@@ -30,6 +32,7 @@ components = _b["blueprint_components"]
 TABLE = os.path.join(os.path.dirname(HERE), "coupledcarla", "data", "bike_riders.json")
 EAL = unreal.EditorAssetLibrary
 MEL = unreal.MaterialEditingLibrary
+LUGGAGE = "/Game/CoupledCarla/Street/NL/Bicycle"
 CONFIG = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir()), "Carla", "Config")
 
 
@@ -97,6 +100,34 @@ def paint(folder, parent, colour, rgb, parameter):
     return mi
 
 
+def luggage(bp, bike, name):
+    """What the rear rack carries (one of tools/street_props.py's meshes): a component fixed to the bicycle's frame."""
+    sub = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
+    lib = unreal.SubobjectDataBlueprintFunctionLibrary
+    frame = have = None
+    for h in sub.k2_gather_subobject_data_for_blueprint(bp):
+        o = lib.get_object_for_blueprint(sub.k2_find_subobject_data_from_handle(h), bp)
+        n = o.get_name() if o else ""
+        frame = h if n.startswith("VehicleMesh") else frame
+        have = o if n.startswith("Luggage") else have
+    if have is None:
+        new, why = sub.add_new_subobject(unreal.AddNewSubobjectParams(
+            parent_handle=frame, new_class=unreal.StaticMeshComponent, blueprint_context=bp))
+        if not lib.is_handle_valid(new):
+            raise ValueError(f"no luggage component: {why}")
+        sub.rename_subobject(new, unreal.Text("Luggage"))
+        have = lib.get_object_for_blueprint(sub.k2_find_subobject_data_from_handle(new), bp)
+    mesh = EAL.load_asset(f"{LUGGAGE}/{name}")
+    if mesh is None:
+        raise ValueError(f"no {LUGGAGE}/{name}: import tools/street_props.py's {name} first")
+    have.modify()
+    have.set_editor_property("static_mesh", mesh)
+    have.set_editor_property("relative_location", unreal.Vector(*bike["rack"]))
+    have.set_editor_property("relative_rotation", unreal.Rotator(roll=0, pitch=bike.get("rack_pitch", 0), yaw=0))
+    have.set_collision_profile_name("NoCollision")
+    have.set_editor_property("generate_overlap_events", False)
+
+
 def build(t, table, classes):
     bike = table["bikes"][t["bike"]]
     name = "BP_" + "_".join(t["id"].split(".")[1:])
@@ -131,6 +162,8 @@ def build(t, table, classes):
             c.set_editor_property("override_materials", ov)
     if len(seen) != 2:
         raise ValueError(f"{name}: found the components {sorted(seen)}, not a rider and a bicycle")
+    if t.get("luggage"):
+        luggage(bp, bike, t["luggage"])
     unreal.BlueprintEditorLibrary.compile_blueprint(bp)
     EAL.save_loaded_asset(bp, only_if_is_dirty=False)
     return f"{path}.{name}_C"
@@ -155,19 +188,30 @@ def register(table, done):
     log(f"VehicleParameters.json: {len(entries)} vehicles, {len(done)} of them ours")
 
 
-def grips(table):
-    """Logs, and with a nonzero table entry sets, the wrists' points of each bicycle."""
+def grips(table, write):
+    """Logs the points of each bicycle that the riders' wrists are put on and, with write, sets those the table's
+    "grip" gives: {bicycle: {"Left": [x, y, z], "Right": [x, y, z]}}, the socket's place on its bone (cm)."""
     for k, b in table["bikes"].items():
         bp = EAL.load_asset(b["blueprint"])
         mesh = next(c.get_skeletal_mesh_asset() for c in components(bp) if c.get_name().startswith("VehicleMesh"))
-        x, y, z = table["grip"][k]
-        for side, s in (("Left", -1.0), ("Right", 1.0)):
+        n = 0
+        for side in ("Left", "Right"):
             sock = mesh.find_socket(f"Handler{side}Socket")
             if sock is None:
-                log(f"grip {k} {side}: no socket")
+                log(f"grip {k} {side}: no socket on {mesh.get_path_name()}")
                 continue
-            log(f"grip {k} {side}: {sock.get_path_name()} bone {sock.get_editor_property('bone_name')} at "
-                f"{sock.get_editor_property('relative_location')} {sock.get_editor_property('relative_rotation')}")
+            want = (table["grip"].get(k) or {}).get(side)
+            at = sock.get_editor_property("relative_location")
+            if write and want and max(abs(at.x - want[0]), abs(at.y - want[1]), abs(at.z - want[2])) > 1e-3:
+                sock.set_editor_property("relative_location", unreal.Vector(*want))
+                n += 1
+            log(f"grip {k} {side}: {sock.get_path_name()} on bone {sock.get_editor_property('bone_name')} at "
+                f"{at} -> {sock.get_editor_property('relative_location')}, turned "
+                f"{sock.get_editor_property('relative_rotation')}")
+        if n:
+            owner = sock.get_outer()                     # the mesh, or the skeleton all three bicycles share
+            EAL.save_loaded_asset(owner, only_if_is_dirty=False)
+            log(f"grip {k}: saved {owner.get_path_name()}")
 
 
 def main():
@@ -176,8 +220,7 @@ def main():
         a = a[0].split()
     table = json.load(open(TABLE, encoding="utf-8"))
     only = a[a.index("--only") + 1:] if "--only" in a else []
-    if "--grip" in a or "--sockets" in a:
-        grips(table)
+    grips(table, "--grip" in a)
     classes, done, errors = walker_classes(), {}, 0
     for t in table["types"]:
         if only and t["id"] not in only:
