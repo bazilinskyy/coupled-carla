@@ -418,10 +418,10 @@ def point_back(shapes, back):
     return x0 - ux * rem, y0 - uy * rem, ux, uy
 
 
-def write_net(src, dst, stop_offsets):
-    """A copy of net `src` at `dst` with a <stopOffset> (all vehicle classes) in each lane of stop_offsets (a lane's
-    own stopOffset, if it has one, is kept when larger). SUMO takes an offset longer than the lane: its vehicles
-    then wait on the lane before it (SUMO 1.28, tested)."""
+def write_net(src, dst, stop_offsets, vclasses="all"):
+    """A copy of net `src` at `dst` with a <stopOffset> (vclasses: all vehicle classes) in each lane of stop_offsets
+    (a lane's own stopOffset, if it has one, is kept when larger). SUMO takes an offset longer than the lane: its
+    vehicles then wait on the lane before it (SUMO 1.28, tested)."""
     tree = ET.parse(str(src))
     n = 0
     for edge in tree.getroot().iter("edge"):
@@ -436,7 +436,7 @@ def write_net(src, dst, stop_offsets):
                 if float(old.get("value", 0)) >= off:
                     continue
                 lane.remove(old)
-            el = ET.Element("stopOffset", {"value": f"{off:.2f}", "vClasses": "all"})
+            el = ET.Element("stopOffset", {"value": f"{off:.2f}", "vClasses": vclasses})
             el.tail = lane.text
             lane.insert(0, el)
             n += 1
@@ -444,8 +444,10 @@ def write_net(src, dst, stop_offsets):
     return n
 
 
-def read_offsets(net_file):
-    """{lane id: stop offset (m)} of a net's lanes that have a <stopOffset> (signals.py: next_light, head spots)."""
+def read_offsets(net_file, bike_queues=False):
+    """{lane id: stop offset (m)} of a net's lanes that have a <stopOffset> (signals.py: next_light, head spots).
+    The bike-only ones (vClasses "bicycle": bikequeue.py's, where cyclists wait for a light on their own road, a
+    junction before the light and its head) only with bike_queues."""
     out, lane = {}, None
     if not net_file or not Path(net_file).exists():
         return out
@@ -454,7 +456,7 @@ def read_offsets(net_file):
             if el.tag == "lane":
                 lane = el.get("id")
             continue
-        if el.tag == "stopOffset" and lane is not None:
+        if el.tag == "stopOffset" and lane is not None and (bike_queues or el.get("vClasses") != "bicycle"):
             out[lane] = max(out.get(lane, 0.0), float(el.get("value", 0)))
         elif el.tag == "lane":
             lane = None

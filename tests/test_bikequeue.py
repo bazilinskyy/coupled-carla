@@ -55,7 +55,8 @@ def test_only_the_short_roads_stop_line_changes(tmp_path):
     from coupledcarla import bikequeue, stoplines
     path = _net(tmp_path)
     out = bikequeue.prepare(tmp_path, path, tmp_path, log=lambda *a: None)
-    assert out is not None and set(stoplines.read_offsets(out)) == {"BT_0"}
+    assert out is not None and set(stoplines.read_offsets(out, bike_queues=True)) == {"BT_0"}
+    assert stoplines.read_offsets(out) == {}           # the heads and next-light distances keep the light's own line
 
     def bare(p):
         root = ET.parse(p).getroot()

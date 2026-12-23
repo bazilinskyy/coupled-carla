@@ -15,7 +15,9 @@ such road, when it starts at a junction without a light and only bike lanes lead
 <stopOffset>, as stoplines.py's) longer than the road and the way back to room to wait (offsets): SUMO then stops a
 cyclist for the light before the junction before it, at the end of its own road (an offset longer than the lane
 carries onto the lanes before it, stoplines.py), and one already past that line when the light changes goes on
-through. Only the lane's stop line changes: no junction, light, programme, lane, car road or connection does, and
+through. The stop line is for bicycles only (vClasses "bicycle"): the signal heads, the participants' next-light
+distance and redhold.py still take the light's own line (stoplines.read_offsets leaves it out unless asked for).
+Only the lane's stop line changes: no junction, light, programme, lane, car road or connection does, and
 map.xodr stays byte for byte what a level was baked from (levelxodr.check).
 """
 from pathlib import Path
@@ -108,12 +110,12 @@ def prepare(map_dir, net_file, work, log=print):
     from . import stoplines
     net = sumolib.net.readNet(str(net_file), withInternal=True, withPedestrianConnections=False)
     offs = offsets(net)
-    have = stoplines.read_offsets(net_file)
+    have = stoplines.read_offsets(net_file, bike_queues=True)
     offs = {k: v for k, v in offs.items() if have.get(k, 0.0) < v}
     if not offs:
         return None
     out = Path(work) / "bikequeue.net.xml"
-    n = stoplines.write_net(net_file, out, offs)
+    n = stoplines.write_net(net_file, out, offs, vclasses="bicycle")
     log(f"bike queues: {n} bike road(s) under {QUEUE_M:g} m before a light: stop line moved back "
         f"{min(offs.values()):.1f}-{max(offs.values()):.1f} m, so cyclists wait on their own road, not inside the "
         f"junction before it")
