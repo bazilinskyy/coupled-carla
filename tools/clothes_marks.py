@@ -9,7 +9,7 @@
 tools/ue_clothes_marks.py exports the textures (--export) and puts the painted ones back. Each mark is painted over in
 the base colour and in the texture's other maps (normal, occlusion-roughness, mask): a logo taken out of the colour
 alone stays in the cloth as an embossed shape. Fills are tools/vehicle_badges.blank's; "plain" gives one colour to
-every pixel of the region brighter than "from" (a printed shoe becomes a plain one, its dark laces stay).
+the inside of a polygon and draws the laces over it anew (a printed shoe becomes a plain one).
 """
 import argparse
 import json
@@ -21,8 +21,8 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(1, str(ROOT / "tools"))
 DATA = ROOT / "coupledcarla" / "data" / "clothes_marks.json"
 SUFFIX = {"n": ("n",), "orm": ("orm", "orma", "orme")}     # a map's names in CARLA's texture sets
-LEFT = 60.0       # sum of RGB differences from the region's median that still counts as a mark
-LEFT_MAX = 0.03   # share of a region that may differ so after the fix (seams, zips, noise of the cloth)
+LEFT = 60.0       # sum of RGB differences that painting over a mark still makes on a pixel that shows it
+LEFT_MAX = 0.02   # share of a mark's region that may change so once it is gone
 
 
 def table():
@@ -51,22 +51,25 @@ def work(names=None):
         for m in e["marks"]:
             if m.get("base", True):
                 out.setdefault(e["asset"], []).append((m, True))
-            for t in (maps if m.get("maps") is None else []):
+            for t in (maps if m.get("maps") is None else maps_of(dict(e, maps=m["maps"]), names)):
                 out.setdefault(t, []).append((m, False))
     return out
 
 
-def plain(png, region, colour, dst, above):
-    """The pixels of region brighter than `above` in one colour, their own shading kept out."""
-    from PIL import Image
+def plain(png, m, dst):
+    """The print within the mark's polygon in one colour, with the laces over it drawn anew."""
+    from PIL import Image, ImageDraw
     im = Image.open(png)
     im.load()
     w, h = im.size
-    px = im.load()
-    for y in range(int(region[1] * h), int(region[3] * h)):
-        for x in range(int(region[0] * w), int(region[2] * w)):
-            if max(px[x, y][:3]) > above:
-                px[x, y] = tuple(colour) + tuple(px[x, y][3:])
+    alpha = im.getchannel("A") if im.mode == "RGBA" else None
+    im = im.convert("RGB")
+    d = ImageDraw.Draw(im)
+    d.polygon([(x * w, y * h) for x, y in m["polygon"]], fill=tuple(m["colour"]))
+    for x0, y0, x1, y1, wide in m["laces"]:
+        d.line([(x0 * w, y0 * h), (x1 * w, y1 * h)], fill=tuple(m["lace_colour"]), width=round(wide * w))
+    if alpha is not None:
+        im.putalpha(alpha)
     im.save(dst)
 
 
@@ -86,7 +89,9 @@ def blank(tex_dir, out_dir):
         cur = src
         for m, base in marks:
             if m["fill"] == "plain":
-                plain(cur, m["region"], m["colour"], dst, m["from"])
+                plain(cur, m, dst)
+            elif not base and m.get("weave") and leaf(asset).endswith("_n"):
+                paint(cur, [m["region"]], dst, fill="clone", sample=m["weave"])
             else:
                 # the other maps hold the mark's outline only: the whole region is carried over from its rim
                 paint(cur, [m["region"]], dst, fill=m["fill"] if base else "inpaint")
@@ -97,14 +102,23 @@ def blank(tex_dir, out_dir):
     return done
 
 
-def left(png, region):
-    """Share of the region whose colour differs from its median by more than LEFT."""
+def left(png, m):
+    """Share of the mark's region that painting it over would still change by more than LEFT: what is left of it."""
+    import tempfile
     import numpy as np
     from PIL import Image
-    a = np.array(Image.open(png).convert("RGBA").convert("RGB")).astype(int)
+    from vehicle_badges import blank as paint
+    with tempfile.TemporaryDirectory() as tmp:
+        dst = Path(tmp) / "after.png"
+        if m["fill"] == "plain":
+            plain(png, m, dst)
+        else:
+            paint(png, [m["region"]], dst, fill="marks")
+        a, b = (np.array(Image.open(p).convert("RGBA").convert("RGB")).astype(int) for p in (png, dst))
     h, w = a.shape[:2]
-    s = a[int(region[1] * h):int(region[3] * h), int(region[0] * w):int(region[2] * w)].reshape(-1, 3)
-    return float((np.abs(s - np.median(s, axis=0)).sum(1) > LEFT).mean())
+    x0, y0, x1, y1 = m["region"]
+    box = np.s_[int(y0 * h):int(y1 * h), int(x0 * w):int(x1 * w)]
+    return float((np.abs(a[box] - b[box]).sum(-1) > LEFT).mean())
 
 
 def check(tex_dir):
@@ -116,8 +130,8 @@ def check(tex_dir):
         for m, base in marks:
             if not png.exists():
                 out.append((leaf(asset), m["what"], None))
-            elif base and m["fill"] != "plain":
-                share = left(png, m["region"])
+            elif base:
+                share = left(png, m)
                 if share > LEFT_MAX:
                     out.append((leaf(asset), m["what"], round(share, 3)))
     return out
@@ -145,7 +159,7 @@ def main(argv=None):
     else:
         bad = check(a.tex_dir)
         for name, what, share in bad:
-            print(f"{name}: {what}: " + ("not exported" if share is None else f"{share:.0%} of the region still differs"))
+            print(f"{name}: {what}: " + ("not exported" if share is None else f"{share:.0%} of the region still shows it"))
         print(f"{len(bad)} mark(s) left")
         return 3 if bad else 0
     return 0
