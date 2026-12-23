@@ -65,6 +65,10 @@ MAKES_10 = {
     "mercedes", "vehicle.taxi.ford": "ford",
 }
 
+# a car without CARLA's color attribute comes in this one paint: it gets no more of the traffic than that paint's share
+# of the register's cars (else, with the makers' emblems kept out, near half of a Dutch street is the same blue car)
+ONE_PAINT_10 = {"vehicle.ue4.bmw.grandtourer": "blue"}
+
 # register colour -> RGB (CARLA's color attribute), with a shade spread for each
 COLORS = {
     "grey": (128, 128, 128), "black": (18, 18, 20), "white": (236, 236, 234), "blue": (30, 60, 140),
@@ -428,6 +432,14 @@ def car_types(reg, major=0):
         rest = max(0.0, 1.0 - sum(w.values()))
         for bp in bps:
             out[bp] = out.get(bp, 0) + n / total * (w[bp] + rest / len(bps))
+    colors = reg.get("colors") or WORLD_COLORS
+    other = next((bp for bp in out if major >= 1 and bp not in ONE_PAINT_10 and
+                  bp in BODY_BLUEPRINTS_10["hatchback"]), None)
+    for bp, paint in ONE_PAINT_10.items():
+        most = sum(out.values()) * colors.get(paint, 0) / (sum(colors.values()) or 1)
+        if other and out.get(bp, 0) > most:
+            out[other] += out[bp] - most
+            out[bp] = most
     return {bp: round(100 * w, 2) for bp, w in out.items() if w > 0}
 
 

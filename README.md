@@ -4205,7 +4205,8 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   The same list holds the CARLA 1.0 cars whose maker's emblem or name is raised geometry of the body (rings, stars,
   letters: nine of the traffic cars, seen front and rear on the package of 2026-12-22), which the painted-out textures
   below do not reach: `fleet.car_types` gives their share, and their size in SUMO, to the plain compact crossover and
-  people carrier. Its `parked` list names the 16 parked-car meshes with one (see [Parked cars](#parked-cars)). An entry
+  people carrier (the latter comes in blue only, so it gets at most the register's share of blue cars,
+  `fleet.ONE_PAINT_10`). Its `parked` list names the 16 parked-car meshes with one (see [Parked cars](#parked-cars)). An entry
   goes once its emblem is out of the mesh. Not covered: the fire engine's star (no plain fire engine).
 - **No makers' badges** (`coupledcarla/badges.py`, `data/vehicle_badges.json`; Pavlo, 2026-12-20: "no real brands").
   CARLA 1.0's vehicles are modelled on real cars, with their makers' ovals, roundels, stars and lettering in the
