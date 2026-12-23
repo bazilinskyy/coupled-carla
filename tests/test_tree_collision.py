@@ -43,8 +43,26 @@ def test_a_trunk_is_measured_from_the_mesh_at_breast_height():
     cx, cy, r = T.trunk(ring + leaves + low, 30.0)
     assert math.hypot(cx, cy) < 0.08 and r == pytest.approx(0.31, abs=0.06)
     v = [(1.0, 0.0, 0.0), (1.0, 0.0, 2.0), (0.0, 1.0, 0.0)]                  # a triangle's cut at 1 m and its middle
-    assert sorted(T.slice_points(v, [0, 1, 2], (1.0, 3.0))) == [(0.5, 0.5), (0.75, 0.25), (1.0, 0.0)]
+    cut = sorted(T.slice_points(v, [0, 1, 2], (1.0, 3.0), 0.4))
+    assert cut == [(0.5, 0.5), (0.75, 0.25), (1.0, 0.0)] and len(T.slice_points(v, [0, 1, 2], (1.0,))) > 15
     assert T.trunk([], 20.0) == (0.0, 0.0, pytest.approx(0.2))
+
+
+def test_a_reading_that_is_no_trunk_is_not_applied():
+    """SM_Ash01_B 2026-12-23: from the ends of the few faces' cuts its trunk read as 0.74 m wide, 0.78 m beside the pivot
+    (a gap between leaves), which would have put an invisible wall beside the tree again."""
+    assert not T.credible(0.31, -0.72, 0.74) and not T.credible(0.0, 0.0, 0.61) and not T.credible(0.31, 0.0, 0.3)
+    assert T.credible(0.11, 0.0, 0.30)
+    # the same trunk as it is, a triangle 0.6 m wide with leaves from 0.65 m on, read along its cuts
+    tri = [(-0.12, -0.33), (0.51, 0.0), (-0.11, 0.32)]
+    v = [(x, y, z) for x, y in tri for z in (0.0, 3.0)]
+    faces = [i for a, b in ((0, 1), (1, 2), (2, 0)) for i in (2 * a, 2 * b, 2 * a + 1, 2 * b, 2 * b + 1, 2 * a + 1)]
+    for a in range(14):                                                        # leaves: small cards standing about
+        x, y = (0.8 + 0.05 * (a % 7)) * math.cos(a * 2.1), (0.8 + 0.05 * (a % 7)) * math.sin(a * 2.1)
+        faces += [len(v), len(v) + 1, len(v) + 2]
+        v += [(x, y, 0.5), (x + 0.1, y, 0.5), (x, y + 0.1, 1.6)]
+    cx, cy, r = T.trunk(T.slice_points(v, faces, (0.7, 1.0, 1.4)), 29.6)
+    assert T.credible(cx, cy, r) and math.hypot(cx - 0.09, cy) < 0.1 and 0.2 < r < 0.4
 
 
 def test_no_street_tree_puts_an_invisible_wall_round_itself():
@@ -92,10 +110,16 @@ def test_the_table_finds_a_body_wider_than_the_mesh_and_reads_a_turned_box():
 
 
 class _Solid:
-    """A server whose rays meet a tree's body: (cx, cy, half x, half y) per mesh (m)."""
+    """A server whose rays meet a tree's body: (cx, cy, half x, half y[, from z, to z]) per mesh (m)."""
 
-    def __init__(self, bodies, rays=True):
+    def __init__(self, bodies, rays=True, ready=0):
+        import types
         self.bodies, self.rays, self.trees, self.spawned = bodies, rays, [], 0
+        self.ticks, self.ready, self.up = 0, ready, []          # ready: ticks until a new tree has a body
+        self.get_settings = lambda: types.SimpleNamespace(synchronous_mode=True)
+
+    def tick(self):
+        self.ticks += 1
 
     def get_blueprint_library(self):
         import types
@@ -106,15 +130,17 @@ class _Solid:
     def try_spawn_actor(self, bp, tf):
         import types
         self.spawned += 1
-        cx, cy, hx, hy = self.bodies[bp.at["mesh_path"]]
-        self.trees.append((tf.location.x + cx, tf.location.y + cy, hx, hy))
+        self.up.append(tf.location.z)
+        cx, cy, hx, hy, *zs = self.bodies[bp.at["mesh_path"]]
+        lo, hi = zs or (0.0, 99.0)
+        self.trees.append((tf.location.x + cx, tf.location.y + cy, hx, hy, tf.location.z + lo, tf.location.z + hi))
         return types.SimpleNamespace(destroy=self.trees.pop)
 
     def cast_ray(self, a, b):
         import types
         out = []
-        for cx, cy, hx, hy in self.trees if self.rays else ():
-            t0, t1 = 0.0, 1.0
+        for cx, cy, hx, hy, zlo, zhi in self.trees if self.rays and self.ticks >= self.ready else ():
+            t0, t1 = (0.0, 1.0) if zlo <= a.z <= zhi else (2.0, 1.0)
             for p, d, lo, hi in ((a.x, b.x - a.x, cx - hx, cx + hx), (a.y, b.y - a.y, cy - hy, cy + hy)):
                 if abs(d) < 1e-9:
                     if not lo <= p <= hi:
@@ -137,10 +163,13 @@ def test_the_trees_real_bodies_are_measured_on_the_server(monkeypatch):
     carla.Location = lambda x=0.0, y=0.0, z=0.0: types.SimpleNamespace(x=x, y=y, z=z)
     carla.Transform = lambda location=None, rotation=None: types.SimpleNamespace(location=location)
     monkeypatch.setitem(sys.modules, "carla", carla)
+    monkeypatch.setattr(scenery.time, "sleep", lambda _s: None)
     scenery.tree_body(RED_OAK)
     table = copy.deepcopy(scenery._TREE_COLLISION)
     items = [[0, 10.0, 20.0, 0.0, 0.0, 1.0, "tree"], [0, 30.0, 20.0, 0.0, 0.0, 0.5, "tree"]]
     for body, rays, kept in (((0.1, -0.1, 0.45, 0.45), True, True), ((0.12, -0.23, 5.19, 2.87), True, False),
+                             ((0.1, -0.1, 0.45, 0.45, 0.0, 4.2), True, True),       # lower than the highest rays
+                             ((0.0, 0.0, 2.0, 2.0, 0.0, 1.4), True, False),         # wide at the foot alone
                              ((0.1, -0.1, 0.45, 0.45), False, False)):
         monkeypatch.setattr(scenery, "_TREE_COLLISION", copy.deepcopy(table))
         monkeypatch.setattr(scenery, "_PROBED", set())
@@ -149,7 +178,19 @@ def test_the_trees_real_bodies_are_measured_on_the_server(monkeypatch):
         assert ([meshes[it[0]] for it in got] == [RED_OAK] * 2) == kept and not world.trees
         if rays:
             x, y, r = scenery.tree_body(RED_OAK, 1.0)
-            assert (x, y) == pytest.approx(body[:2], abs=0.13) and r == pytest.approx(max(body[2:]), abs=0.45)
+            assert (x, y) == pytest.approx(body[:2], abs=0.13) and r == pytest.approx(max(body[2:4]), abs=0.45)
         n = world.spawned
         scenery.trial_trees([RED_OAK], items, world)                       # once per process
         assert world.spawned == n
+    # an editor that still builds the mesh: no body for some ticks (0 of 8 measured on SalamancaPlaza, 2026-12-23), on a
+    # map 1500 m up
+    monkeypatch.setattr(scenery.time, "sleep", lambda _s: None)
+    for ready, kept in ((3, True), (10 ** 6, False)):
+        monkeypatch.setattr(scenery, "_TREE_COLLISION", copy.deepcopy(table))
+        monkeypatch.setattr(scenery, "_PROBED", set())
+        world, said = _Solid({RED_OAK: (0.1, -0.1, 0.45, 0.45)}, True, ready), []
+        high = [it[:3] + [1520.0] + it[4:] for it in items]
+        meshes, got = scenery.trial_trees([RED_OAK], high, world, said.append)
+        assert ([meshes[it[0]] for it in got] == [RED_OAK] * 2) == kept and not world.trees
+        assert world.ticks == min(ready, scenery.PROBE_TICKS) and world.up[0] > 2000.0
+        assert ("taken as wide: SM_QuercusRubra01_D" in said[-1]) != kept

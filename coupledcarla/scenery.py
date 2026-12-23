@@ -2425,8 +2425,10 @@ def tree_body(mesh, scale=1.0, height_m=1.85):
 
 
 _PROBED = set()
-PROBE_UP_M = 900.0      # the trees are measured this far over the map: nothing else is there
+PROBE_UP_M = 600.0      # the trees are measured this far over the map's highest item: nothing else is there
+PROBE_TICKS, PROBE_WAIT_S = 40, 20.0
 PROBE_FROM_M = 18.0     # rays start this far from the pivot
+PROBE_AT_M = (0.15, 0.3, 0.6, 0.9, 1.2, 1.5, 1.85, 3.0, 4.5, 7.0)      # heights: old palms are wide at the foot and slim at 1.85 m
 PROBE_OFF_M = tuple(k * 0.25 for k in range(-8, 9)) + tuple(q * k for k in (2.5, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0)
                                                           for q in (-1, 1))      # ... and pass it at these distances
 
@@ -2450,13 +2452,29 @@ def _ray_box(world, x0, z):
     return (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2, (max(xs) - min(xs)) / 2, (max(ys) - min(ys)) / 2
 
 
-def measure_trees(world, meshes, log=None):
+def _ray_rows(world, x0, z0):
+    """tree_collision_1.0.json's rows for the tree that stands at (x0, 0, z0); [] when no ray meets it."""
+    rows, sides = [], None
+    for z in PROBE_AT_M:            # what stands out anywhere from the ground up to z, as in the table
+        box = _ray_box(world, x0, z0 + z)
+        if box is not None:
+            b = (box[0] - box[2], box[0] + box[2], box[1] - box[3], box[1] + box[3])
+            sides = b if sides is None else tuple(f(p, q) for f, p, q in zip((min, max, min, max), sides, b))
+        if sides is not None and z >= 1.85:
+            rows.append([z] + [round(v, 2) for v in ((sides[0] + sides[1]) / 2, (sides[2] + sides[3]) / 2,
+                                                     (sides[1] - sides[0]) / 2, (sides[3] - sides[2]) / 2)])
+    return rows
+
+
+def measure_trees(world, meshes, log=None, top=0.0):
     """The real size of these trees' bodies on the server that runs, in place of data/tree_collision_1.0.json's, for
     those the table has wider than TRUNK_MAX_M: packages from pkg56 on carry trunk-sized ones
     (tools/ue_tree_collision.py), older ones and the official CARLA 1.0 a crown's. Each such tree is put up high over
-    the map once per process and measured with rays (_ray_box). A walker spawned beside it tells nothing: CARLA moves
+    the map (top: its highest item, m: Kigali lies at 1500) once per process and measured with rays (_ray_box). A walker spawned beside it tells nothing: CARLA moves
     it out of a solid instead of refusing it (lin5080-2 2026-12-23: let in at the trunk of SM_Ash01_B, 3.4 m lower).
-    Without an answer (a test double, a mesh the server lacks) the table stands."""
+    An editor (-game) builds a mesh it loads for the first time beside the game, and until then the tree has no body
+    at all (0 of 8 measured on SalamancaPlaza): the world is ticked until each answers, PROBE_TICKS at most. Without an
+    answer (a test double, a mesh the server lacks, a slow build) the table's wide body stands."""
     todo = []
     for m in meshes:
         if m not in _PROBED and "/Trees/" in m:
@@ -2471,39 +2489,49 @@ def measure_trees(world, meshes, log=None):
         prop = world.get_blueprint_library().find("static.prop.mesh")
     except Exception:  # noqa: BLE001 - no such server: the table
         return
-    slim, n = [], 0
-    for k, m in enumerate(todo):
-        tree = None
-        try:
-            x0 = 60.0 * k
-            prop.set_attribute("mesh_path", m)
-            prop.set_attribute("scale", "1.0")
-            tree = world.try_spawn_actor(prop, carla.Transform(carla.Location(x=x0, y=0.0, z=PROBE_UP_M)))
-            if tree is None:
-                continue
-            rows = []
-            for z in (1.85, 3.0, 4.5, 7.0):         # (the table's heights: a walker's on smaller trees)
-                box = _ray_box(world, x0, PROBE_UP_M + z)
-                if box is not None:
-                    rows.append([z] + [round(v, 2) for v in box])
-            if len(rows) < 4:
-                continue
-            _TREE_COLLISION[m] = rows
-            n += 1
-            body = tree_body(m, 1.0)
-            if math.hypot(body[0], body[1]) + body[2] <= TRUNK_MAX_M:
-                slim.append(m.rsplit(".", 1)[-1])
-        except Exception:  # noqa: BLE001 - a refinement: the table
-            continue
-        finally:
-            if tree is not None:
-                try:
-                    tree.destroy()
-                except RuntimeError:
-                    pass
+    slim, trees, wait, ticks, t_end, up = [], {}, [], 0, time.time() + PROBE_WAIT_S, top + PROBE_UP_M
+    try:
+        for k, m in enumerate(todo):
+            try:
+                prop.set_attribute("mesh_path", m)
+                prop.set_attribute("scale", "1.0")
+                a = world.try_spawn_actor(prop, carla.Transform(carla.Location(x=60.0 * k, y=0.0, z=up)))
+            except Exception:  # noqa: BLE001 - a refinement: the table
+                a = None
+            if a is not None:
+                trees[m] = (60.0 * k, a)
+        wait = list(trees)
+        while wait:
+            for m in list(wait):
+                rows = _ray_rows(world, trees[m][0], up)
+                if rows:
+                    wait.remove(m)
+                    _TREE_COLLISION[m] = rows
+                    body = tree_body(m, 1.0)
+                    if math.hypot(body[0], body[1]) + body[2] <= TRUNK_MAX_M:
+                        slim.append(m.rsplit(".", 1)[-1])
+            if not wait or ticks >= PROBE_TICKS or time.time() > t_end:
+                break
+            time.sleep(0.02 if ticks < 5 else 0.5)
+            if world.get_settings().synchronous_mode:
+                world.tick()
+            else:
+                world.wait_for_tick(5.0)
+            ticks += 1
+    except Exception as err:  # noqa: BLE001 - a refinement: the table for the rest
+        if log is not None:
+            log(f"scenery: measuring the trees' bodies ended early: {err}")
+    finally:
+        for _x, a in trees.values():
+            try:
+                a.destroy()
+            except RuntimeError:
+                pass
+    n = len(trees) - len(wait)
     if log is not None:
         log(f"scenery: bodies of {n} of {len(todo)} wide tree meshes measured on this server: {len(slim)} have a "
-            f"trunk's" + (f" ({', '.join(slim[:8])})" if slim else ""))
+            f"trunk's" + (f" ({', '.join(slim[:8])})" if slim else "") + (f"; {ticks} ticks" if ticks else "")
+            + (f"; no answer, taken as wide: {', '.join(m.rsplit('.', 1)[-1] for m in wait)}" if wait else ""))
 
 
 def trial_trees(meshes, items, world=None, log=None):
@@ -2512,7 +2540,8 @@ def trial_trees(meshes, items, world=None, log=None):
     meshes, items = full_crowns(meshes, items)
     if world is not None:
         used = {it[0] for it in items if it is not None and it[6] == "tree"}
-        measure_trees(world, [m for i, m in enumerate(meshes) if i in used], log)
+        measure_trees(world, [m for i, m in enumerate(meshes) if i in used], log,
+                      max((it[3] for it in items if it is not None), default=0.0))
     return slim_trunks(meshes, items)
 
 

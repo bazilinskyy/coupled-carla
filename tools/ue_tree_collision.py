@@ -12,6 +12,7 @@ editor (a -nullrhi commandlet will do), with the project's content:
 list writes coupledcarla/data/tree_collision_1.0.json (scenery.tree_body reads it): {mesh: [[z, cx, cy, hx, hy], ...]},
 the middle and half sides (m, at scale 1) of what its simple collision covers from the ground up to z. fix gives every
 tree whose body is wider than FIX_RATIO of its height to a side a box round its trunk instead (its own surface at 0.7-1.4 m), and
+leaves alone and names a tree whose trunk it cannot read (credible),
 saves the assets only with --save; run list again afterwards, and copy the assets to every tree that packages.
 
     ... "tools/ue_tree_collision.py table OUT.json [--only=...]"
@@ -34,7 +35,8 @@ HEIGHTS = (1.85, 3.0, 4.5, 7.0)      # m of the mesh at scale 1: a walker's heig
 FROM_M = 0.05
 FIX_RATIO = 0.04                     # half a body's width at walking height over the tree's height: trunks are under it
 KEEP = ("Cypress",)                  # leaves to the ground: their wide body is what is there
-TRUNK = (0.010, 0.025)               # a trunk's radius over its height, at least and at most (or 0.35 m: dwarf palms)
+TRUNK = 0.010                        # a trunk's radius over its height, at least
+OFF_M, HALF_M = 0.30, 0.60           # a trunk stands at its pivot and is no thicker: another reading is no trunk
 EXCESS_M = 0.25                      # table: a body farther out than the mesh by this is an invisible wall
 _B = "/Game/Carla/Static/Building/"
 VISIBLE = (_B + "Buildings/BuildingComplete/00_LegacyAssets/00_IndividualComponents/Apt01/SM_Apt01_C.SM_Apt01_C",
@@ -146,8 +148,9 @@ def too_wide(name, rows, height):
     return bool(rows) and max(max(r[3:]) for r in rows) > FIX_RATIO * height and not any(k in name for k in KEEP)
 
 
-def slice_points(verts, tris, heights):
-    """[(x, y)] where a mesh's triangles (m) cross these heights, and the middles of those cuts."""
+def slice_points(verts, tris, heights, step=0.04):
+    """[(x, y)] every step m along the cuts of a mesh's triangles (m) at these heights (SM_Ash01_B's trunk has six
+    faces: the ends of its cuts alone are too few to tell it from the leaves round it)."""
     out = []
     for k in range(0, len(tris) - 2, 3):
         t = [verts[i] for i in tris[k:k + 3]]
@@ -160,15 +163,17 @@ def slice_points(verts, tris, heights):
                         u = (zc - a[2]) / (b[2] - a[2])
                         cut.append((a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1])))
                 if len(cut) == 2:
-                    out += cut + [((cut[0][0] + cut[1][0]) / 2, (cut[0][1] + cut[1][1]) / 2)]
+                    (ax, ay), (bx, by) = cut
+                    n = max(2, math.ceil(math.hypot(bx - ax, by - ay) / step))
+                    out += [(ax + (bx - ax) * i / n, ay + (by - ay) * i / n) for i in range(n + 1)]
     return out
 
 
 def trunk(points, height):
     """(cx, cy, r) of a trunk from the points [(x, y)] of slices at breast height: what lies nearest to its middle in
     each of 12 directions is its surface, leaves and low branches lie farther out (SM_Ash01_B: 0.3 m, read as 0.74 m
-    from all points within 1.5 m, 2026-12-23). Kept within TRUNK of the tree's height (or 0.35 m)."""
-    lo, hi = TRUNK[0] * height, max(0.35, TRUNK[1] * height)
+    from all points within 1.5 m, 2026-12-23). At least TRUNK of the tree's height; credible() judges the rest."""
+    lo = TRUNK * height
     near = [p for p in points if math.hypot(*p) < 1.5]
     near = near[::max(1, len(near) // 2000)]
     best = None
@@ -194,7 +199,12 @@ def trunk(points, height):
     if best is None:
         return 0.0, 0.0, max(0.12, lo)
     _odd, cx, cy, r = best
-    return cx, cy, max(0.12, min(hi, max(lo, r)))
+    return cx, cy, max(0.12, lo, r)
+
+
+def credible(cx, cy, r):
+    """Whether that can be a tree's trunk: at its pivot, and not a ring of leaves or a branch."""
+    return math.hypot(cx, cy) <= OFF_M and r <= HALF_M
 
 
 def _editor(mode, path, save, only=()):
@@ -204,7 +214,7 @@ def _editor(mode, path, save, only=()):
         cat = json.load(f)["meshes"]
     if only:
         cat = {n: cat.get(n) or {"cat": "tree"} for n in only}
-    out, done = {}, []
+    out, done, left = {}, [], []
     for name, m in sorted(cat.items()):
         if m["cat"] != "tree":
             continue
@@ -220,6 +230,12 @@ def _editor(mode, path, save, only=()):
                 vs, ts = unreal.ProceduralMeshLibrary.get_section_from_static_mesh(mesh, 0, k)[:2]
                 pts += slice_points([(v.x / 100.0, v.y / 100.0, v.z / 100.0) for v in vs], list(ts), (0.7, 1.0, 1.4))
             cx, cy, r = trunk(pts, h)
+            if not pts or not credible(cx, cy, r):
+                left.append(name)
+                print(f"TREECOLL {name.rsplit('.', 1)[-1]}: LEFT AS IT IS: no credible trunk ({cx:.2f}, {cy:.2f}, half "
+                      f"{r:.2f} m from {len(pts)} points)")
+                out[name] = rows
+                continue
             geom = unreal.KAggregateGeom()
             geom.import_text(f"(BoxElems=((Center=(X={cx * 100:.3f},Y={cy * 100:.3f},Z={h * 50:.3f}),X={r * 200:.3f},"
                              f"Y={r * 200:.3f},Z={h * 100:.3f})))")
@@ -237,7 +253,7 @@ def _editor(mode, path, save, only=()):
     with open(path, "w", encoding="utf-8") as f:
         f.write('{"carla": "1.0", "meshes": {\n' + ",\n".join(f"{json.dumps(k)}: {json.dumps(v)}"
                                                               for k, v in out.items()) + "\n}}\n")
-    print(f"TREECOLL DONE {len(out)} trees, {len(done)} given a trunk")
+    print(f"TREECOLL DONE {len(out)} trees, {len(done)} given a trunk, left as they are (no credible trunk): {left or 'none'}")
 
 
 def _names(here):
