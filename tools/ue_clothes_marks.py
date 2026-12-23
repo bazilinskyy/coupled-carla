@@ -4,6 +4,7 @@ Editor Python (headless; back the files up first, `python tools/clothes_marks.py
     UnrealEditor-Cmd <CarlaUnreal.uproject> -run=pythonscript -script="<abs>/tools/ue_clothes_marks.py --export DIR"
     UnrealEditor-Cmd <CarlaUnreal.uproject> -run=pythonscript -script="<abs>/tools/ue_clothes_marks.py --import DIR"
 
+Export from a content tree that is not painted yet: the paint is laid over what is exported.
 DIR of --import holds manifest.json ({asset: png name}). Every setting of a texture (sRGB, compression, mips, ...) is
 kept, as in tools/ue_vehicle_badges.py, whose helper does the import. Idempotent. Logs "[badges] ..." per texture and
 a last "[clothes] done N".

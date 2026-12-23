@@ -147,6 +147,7 @@ def build(t, table, classes):
         if n.startswith("SkeletalMesh"):
             c.set_skeletal_mesh_asset(mesh)
             c.set_editor_property("override_materials", mats)
+            c.set_editor_property("forced_lod_model", 1 if t.get("near") else 0)       # 1: the nearest mesh, 0: free
         elif n.startswith("VehicleMesh"):
             own = list(c.get_skeletal_mesh_asset().get_editor_property("materials"))
             ov = []
