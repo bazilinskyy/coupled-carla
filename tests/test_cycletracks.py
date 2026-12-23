@@ -54,10 +54,28 @@ def test_plain_joins_ends_to_junctions_and_takes_lane_heights():
     assert 'id="cyc_n0"' in nod and 'id="cyc_n1"' not in nod  # joined to J1
     assert 'from="cyc_n0" to="J1"' in edg and 'from="J1" to="cyc_n0"' in edg   # both directions
     assert 'allow="bicycle"' in edg and ",16.10" in edg and 'z="15.90"' in nod
-    assert s == {"edges": 1, "joined": 1, "length_km": 0.1}
+    assert s == {"edges": 1, "joined": 1, "junction_ids": {"J1"}, "length_km": 0.1}
+    assert 'id="J1"' not in nod                               # a joined junction keeps its shape only when told
     far = {"J9": (200.0, 200.0, 20.0)}                        # 220-280 m away: not joined, its height
     nod2, edg2, s2 = C.plain(nodes, edges, far, [])
     assert s2["joined"] == 0 and 'z="20.00"' in nod2          # no lane near: the nearest junction's height
+
+
+def test_a_junction_a_track_grows_keeps_its_old_shape():
+    """ZurichHB (net80, 2026-12-23): netconvert stretched junction 51.begin 22 m up road 260 to take in a joined
+    track's end; such a junction gets its old shape back in the second patch run."""
+    before = {"J1": "0,0 10,0 10,10 0,10", "J2": "50,0 60,0 60,10 50,10", "J3": "100,0 100,10"}
+    after = {"J1": "0,0 10,0 10,10 0,10 -2,5",                # 2 m past its old shape: netconvert's own
+             "J2": "50,0 60,0 60,10 55,31 50,10",              # a sliver 21 m out: kept
+             "J3": "100,0 104,0 104,10 100,10"}                # a road end (no area) grown 4 m: kept
+    keep = C.grown(before, after)
+    assert set(keep) == {"J2", "J3"} and keep["J2"] == before["J2"]
+    nodes = {"cyc_n0": (0.0, 0.0), "cyc_n1": (100.0, 0.0)}
+    edges = [("cyc_n0", "cyc_n1", [(0.0, 0.0), (100.0, 0.0)], False)]
+    junctions = {"J2": (105.0, 3.0, 16.4), "J5": (500.0, 0.0, 1.0)}
+    nod, _, s = C.plain(nodes, edges, junctions, [], keep={"J2": before["J2"], "J5": "1,1 2,2 3,1"})
+    assert '<node id="J2" x="105.00" y="3.00" z="16.40" shape="50,0 60,0 60,10 50,10"/>' in nod
+    assert 'id="J5"' not in nod                               # not joined: left as it is
 
 
 def test_road_width():
