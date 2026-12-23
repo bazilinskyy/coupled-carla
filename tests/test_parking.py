@@ -380,3 +380,12 @@ def test_parked_cars_are_plain_vehicles_with_the_countrys_plates(monkeypatch):
     p.on_spawn([7, 8])
     assert got == [7, 8] and parking.is_parked_actor(7) and not parking.is_parked_actor(9)
     parking._actors.clear()
+    # with the routes known only the stalls within ACTOR_M of one are vehicle actors, the others stay as they were
+    near = parking._parked_cars(Base)(None, world, None, {}, data=_data10(*["SM_LincolnMKZ_Parked"] * 20),
+                                      paths=[[(-300.0, 2.0), (0.0, 2.0)]])
+    items = near.prov_data["items"]
+    actors = [it for it in items if near._mesh_cmd(it, tf) != "mesh"]
+    assert [it[1] for it in actors] == [6.0 * i for i in range(11)]
+    assert len(items) == 11 + 2 * 9                                             # the static ones with their glass
+    assert near.car_at(60.0, 2.0) and near.car_at(66.0, 2.0) is None
+    parking._actors.clear()

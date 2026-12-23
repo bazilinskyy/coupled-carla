@@ -163,9 +163,9 @@ def test_broken_meshes_have_a_catalogued_stand_in_of_their_size():
         assert 0.8 < cat[good]["ext"][2] / cat[bad]["ext"][2] < 1.25          # about the same height
         name = bad.rsplit(".", 1)[-1]
         assert all(name not in ms for ms in meshes10.TREES.values())          # new builds do not place it
-    for thin, full in scenery.THIN_10.items():
+    for thin, (full, scale) in scenery.THIN_10.items():
         assert thin in cat and full in cat and full not in scenery.THIN_10
-        assert 0.95 < cat[full]["ext"][2] / cat[thin]["ext"][2] < 1.05        # the same tree with its whole crown
+        assert cat[full]["ext"][2] * scale == pytest.approx(cat[thin]["ext"][2], rel=0.03)      # the tree's height kept
 
 
 def test_scenery_spawns_the_stand_in_on_carla_10(monkeypatch, tmp_path):
@@ -178,10 +178,12 @@ def test_scenery_spawns_the_stand_in_on_carla_10(monkeypatch, tmp_path):
                                   get_blueprint_library=lambda: types.SimpleNamespace(find=lambda n: None))
     sc = scenery.Scenery(None, world, tmp_path, {"radius_m": 0, "kinds": ["tree"]}, log=lambda m: None)
     assert sc.meshes == [good, "/Game/X.X"]
-    thin, full = next(iter(scenery.THIN_10.items()))
-    (tmp_path / "scenery.json").write_text(json.dumps({"meshes": [thin, bad, "/Game/X.X"], "items": []}))
+    thin, (full, scale) = next(iter(scenery.THIN_10.items()))
+    items = [[0, 1.0, 2.0, 0.0, 90.0, 0.8, "tree"], [2, 1.0, 9.0, 0.0, 90.0, 0.8, "tree"]]
+    (tmp_path / "scenery.json").write_text(json.dumps({"meshes": [thin, bad, "/Game/X.X"], "items": items}))
     sc = scenery.Scenery(None, world, tmp_path, {"radius_m": 0, "kinds": ["tree"]}, log=lambda m: None)
     assert sc.meshes == [full, good, "/Game/X.X"]
+    assert sorted(it[5] for c in sc.cells.values() for it in c) == [0.8, round(0.8 * scale, 3)]
     (tmp_path / "scenery.json").write_text(json.dumps({"meshes": [bad, "/Game/X.X"], "items": []}))
     monkeypatch.setattr(scenery, "_server_major", lambda c: 0)         # 0.9.x: as built
     assert scenery.Scenery(None, world, tmp_path, {"radius_m": 0, "kinds": ["tree"]}, log=lambda m: None).meshes \

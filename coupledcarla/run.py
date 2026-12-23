@@ -905,15 +905,6 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                                                   f"{scenery.lights_radius:.0f} m" if scenery.light_bp else "")
                 + (f", {scenery.n_lamp_specs} with their register colour and lumens" if scenery.n_lamp_specs else "")
                 + scenery.failed_summary())
-            if not town or towns.own_parked(world, tc, mdir, log):     # a town may keep its own parked cars
-                parked = parking.scenery(client, world, mdir, tc, log,
-                                         on_spawn=lambda ids: carla_sim._kinds.update({i: False for i in ids}))
-            if parked is not None:
-                parked.update(parked_points())
-                log(f"parked: {parked.n} cars within {parked.radius:.0f} m of the participants"
-                    + (" and of the ground the drone pilots' cameras see" if drone_world is not None and
-                       drone_world.pilots else ""))
-                write_parked_csv(out, parked, mdir, log)
         for part in parts:   # BasicAgent planned from (0, 0, 0) before the first tick: plan from the spawn lane
             if hasattr(part.input, "attach"):     # the SUMO driver: its route from the spawn lane (sumodriver.py)
                 try:
@@ -923,6 +914,23 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                     part.input = inputs.make("autopilot", part.actor)
             if hasattr(part.input, "restart"):
                 part.input.restart(world.get_map().get_waypoint(part.actor.get_location()))
+        # the parked cars, once the drivers' routes are known (a film's near ones are vehicle actors: parking.ParkedCars)
+        def path_of(p):
+            """The participant's way in CARLA x, y: from here along its route; only here when it has none."""
+            here, route = p.actor.get_location(), getattr(p.input, "route_xy", None)
+            way = list(route(2000.0) or []) if callable(route) else []
+            return [(here.x, here.y)] + (way or [geo.to_carla(*q[:2]) for q in p.cfg.get("route") or []])
+        if has_scenery:
+            if not town or towns.own_parked(world, tc, mdir, log):     # a town may keep its own parked cars
+                parked = parking.scenery(client, world, mdir, tc, log,
+                                         on_spawn=lambda ids: carla_sim._kinds.update({i: False for i in ids}),
+                                         paths=[path_of(p) for p in parts])
+            if parked is not None:
+                parked.update(parked_points())
+                log(f"parked: {parked.n} cars within {parked.radius:.0f} m of the participants"
+                    + (" and of the ground the drone pilots' cameras see" if drone_world is not None and
+                       drone_world.pilots else ""))
+                write_parked_csv(out, parked, mdir, log)
         walkers_all = [p.actor for p in parts if p.kind == "pedestrian"] + \
                       [a.walker for a in agents if isinstance(a, ScriptedWalker)]
         # the pedestrian crowd: calibrated with CROWD for the map's country (crowdpeds.py), or with behaviour off

@@ -124,7 +124,7 @@ def test_register_offline_falls_back(monkeypatch, tmp_path):
 def test_carla10_mix_follows_brands_within_body_types():
     from coupledcarla import liveries
     liveries.setup({"traffic": {"liveries": "allow"}})
-    reg = {"body": {"hatchback": 60, "mpv": 30, "van": 10}, "colors": {"blue": 30, "grey": 70},
+    reg = {"body": {"hatchback": 60, "mpv": 30, "van": 10},
            "brand_body": {"hatchback": {"mini": 6, "volkswagen": 30, "renault": 24},
                           "mpv": {"kia": 15, "bmw": 3, "opel": 12}}}
     plain = {}
@@ -136,9 +136,6 @@ def test_carla10_mix_follows_brands_within_body_types():
     # by default the models with a maker's emblem (the Mini) leave their share to the plain ones
     assert set(plain) == {"vehicle.kia.niro", "vehicle.ue4.bmw.grandtourer", "vehicle.sprinter.mercedes"}
     assert abs(sum(plain.values()) - 100) < 0.1
-    # the car that comes in blue only: at most the register's share of blue cars
-    few = fleet.car_types(dict(reg, colors={"blue": 5, "grey": 95}), major=1)
-    assert few["vehicle.ue4.bmw.grandtourer"] == pytest.approx(5.0) and abs(sum(few.values()) - 100) < 0.1
     assert set(w) <= {bp for bps in fleet.BODY_BLUEPRINTS_10.values() for bp in bps}
     assert abs(sum(w.values()) - 100) < 0.1
     # hatchbacks: the Mini gets MINI's 10 % plus half of the 90 % no CARLA car stands for, the Niro the other half

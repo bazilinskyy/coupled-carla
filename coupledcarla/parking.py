@@ -1772,12 +1772,14 @@ def trial_data(mdir, tc, log=print):
 
 
 PARKED_ROLE = "parked"      # role_name of the parked cars that are vehicle actors
-PLAIN_CARS = (("vehicle.kia.niro", 0.85), ("vehicle.ue4.bmw.grandtourer", 0.15))    # the plain 1.0 cars that fit a
-# stall (4.5 and 4.6 m; the stalls lie 4.9 m apart or more) and their shares: the second comes in blue only, about the
-# register's share of blue cars
+PLAIN_CARS = (("vehicle.kia.niro", 0.55), ("vehicle.ue4.bmw.grandtourer", 0.45))    # the plain 1.0 cars that fit a
+# stall (4.5 and 4.6 m; the stalls lie 4.9 m apart or more) and their shares: a compact crossover and a people carrier
 VAN_MESHES, PLAIN_VAN = {"SM_MercedesSprinter_Parked"}, "vehicle.sprinter.mercedes"     # (5.9 m: stalls that got a van)
 BLANK_PLATES = {"SM_TeslaM3_parked"}        # plain meshes with a blank plate: they stay, one more model in the street
 SPAWN_UP_M = 200.0
+ACTOR_M = 60.0              # vehicle actors stand within this of the participants' routes; the cars farther off stay
+# static meshes, their emblems and plates too small to read (an emblem 3 pixels wide in a 1080p film): 430 actors within
+# 250 m of a drive ran a 32 GB card out of memory in a film, 108 within 60 m of its route do not
 _actors = set()             # ids of the parked cars that are vehicle actors (not traffic: crowdpeds._vehicles)
 
 
@@ -1832,13 +1834,15 @@ def _parked_cars(base):
         no material or plate attribute, and their plates read "CARLA". The bridge, the crowd and the logs know them
         as parked cars, not traffic (on_spawn, is_parked_actor)."""
 
-        def __init__(self, client, world, mdir, sc, log=print, on_spawn=None, data=None):
+        def __init__(self, client, world, mdir, sc, log=print, on_spawn=None, data=None, paths=None):
             from . import fleet
+            self.paths = [[(p[0], p[1]) for p in path] for path in paths or [] if path]
+            self._near = {}
             self.names = [m.rsplit(".", 1)[-1] for m in data["meshes"]]
             seen, items = {}, []
             for it in data["items"]:            # one car per stall: a mesh's window glass is an item of its own
                 car = seen.setdefault((it[1], it[2]), it)
-                if car is it or self.names[car[0]] in BLANK_PLATES:
+                if car is it or self.names[car[0]] in BLANK_PLATES or not self.near(it):
                     items.append(it)
             self.lib = world.get_blueprint_library()
             ids = {b.id for b in self.lib.filter("vehicle.*")}
@@ -1846,6 +1850,9 @@ def _parked_cars(base):
             self.van = PLAIN_VAN if PLAIN_VAN in ids else None
             self.stays = {i for i, m in enumerate(data["meshes"])
                           if self.names[i] in BLANK_PLATES or m in _glass_meshes(data["catalog"])}
+            n = sum(1 for it in items if not self.static(it))
+            log(f"parked: {n} plain cars with the country's number plates (vehicle actors standing still)"
+                + (f" within {ACTOR_M:.0f} m of the routes, static meshes farther off" if self.paths else ""))
             self.painter = fleet.Painter({"colors": sc["colors"]} if sc.get("colors") else None)
 
             def spawned(new):
@@ -1854,6 +1861,17 @@ def _parked_cars(base):
                     on_spawn(new)
             _actors.clear()
             super().__init__(client, world, mdir, sc, log, on_spawn=spawned, data=dict(data, items=items))
+
+        def near(self, it):
+            """The stall is within ACTOR_M of a participant's route (no route known: every stall is)."""
+            xy = (it[1], it[2])
+            if xy not in self._near:
+                self._near[xy] = not self.paths or any(
+                    _seg_dist(xy, a, b) <= ACTOR_M for path in self.paths for a, b in zip(path, path[1:] or path))
+            return self._near[xy]
+
+        def static(self, it):
+            return it[0] in self.stays or not self.near(it)
 
         def car_of(self, it):
             """(blueprint id, colour) of a stall's car: the same on every run and as the camera comes back."""
@@ -1868,13 +1886,13 @@ def _parked_cars(base):
         def car_at(self, x, y, reach=0.6):
             """car_of the stall at (x, y), or None (none there, or a static mesh): livingcity.py's leaving car."""
             it = next((i for i in self.prov_data["items"] if abs(i[1] - x) <= reach and abs(i[2] - y) <= reach
-                       and i[0] not in self.stays), None)
+                       and not self.static(i)), None)
             return self.car_of(it) if it is not None else None
 
         def _mesh_cmd(self, it, tf):
             import carla
             from . import plates
-            if it[0] in self.stays:
+            if self.static(it):
                 return super()._mesh_cmd(it, tf)
             bp_id, colour = self.car_of(it)
             bp = self.lib.find(bp_id)
@@ -1908,18 +1926,27 @@ def as_actors(world, tc):
     return bool(bps) and all(b.has_attribute("license_plate") for b in bps)
 
 
-def scenery(client, world, mdir, tc, log=print, on_spawn=None):
-    """A scenery.Scenery streaming the parked cars of this trial around the participants, or None."""
+def _seg_dist(p, a, b):
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    d2 = dx * dx + dy * dy
+    t = max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / d2)) if d2 else 0.0
+    return math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy)
+
+
+def scenery(client, world, mdir, tc, log=print, on_spawn=None, paths=None):
+    """A scenery.Scenery streaming the parked cars of this trial around the participants, or None. paths: the
+    participants' routes ([[(x, y), ...], ...]) that ParkedCars puts its vehicle actors along."""
     from .scenery import Scenery
     data = trial_data(mdir, tc, log)
     if not data or not data["items"]:
         return None
     pc = (tc.get("simulation") or {}).get("parked") or {}
     if as_actors(world, tc):
-        log("parked: plain cars with the country's number plates (vehicle actors standing still)")
+        if any(len(p) < 2 for p in paths or []):      # somebody may go anywhere: no emblem on the static cars either
+            data = plain_stalls(data, tc, log)
         return _parked_cars(Scenery)(client, world, mdir, {"radius_m": float(pc.get("radius_m", 250.0)),
                                                            "kinds": ["parked"], "colors": (tc.get("traffic") or {}).get("_car_colors")}, log,
-                                     on_spawn=on_spawn, data=data)
+                                     on_spawn=on_spawn, data=data, paths=paths)
     data = plain_stalls(data, tc, log)
     if not data["items"]:
         return None

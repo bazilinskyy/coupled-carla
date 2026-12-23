@@ -2309,13 +2309,14 @@ _TREES_10 = "/Game/Carla/Static/Vegetation/00_LegacyAssets/Trees/"
 # r73a/r73j: Shibuya map_1421502014866373, Eindhoven map_919222835532568, TU/e map_1927560948214900 and the other
 # October views; realism round 75); SM_Sassafras01_C (12.8 m) renders right in the same rounds
 BROKEN_10 = {_TREES_10 + "SM_Acer01_B.SM_Acer01_B": _TREES_10 + "SM_Sassafras01_C.SM_Sassafras01_C"}
-# The maples' variants E (a few leaves on bare boughs) and D (an open crown) stand half bare in summer, the same at 12,
-# 25 and 50 m, so the mesh, not its LOD (TU/e campus film, 2026-12-23: 849 and 1,049 of its 8,476 trees); variant A is
-# the same tree with its full crown, within 4 % of their height
-# (kept in meshes10.TREES, so a rebuilt map draws the same trees at the same places; only the spawn changes)
-THIN_10 = {_TREES_10 + f"{bad}.{bad}": _TREES_10 + f"{good}.{good}" for bad, good in (
-    ("SM_Maple01_L_E", "SM_Maple01_L_A"), ("SM_Maple01_L_D", "SM_Maple01_L_A"),
-    ("SM_Maple01_M_E", "SM_Maple01_M_A"), ("SM_Maple01_M_D", "SM_Maple01_M_A"))}
+# CARLA 1.0's maples stand half bare in summer, with a neon-green leaf here and there in the sun: the same at 12, 25 and
+# 50 m, so the mesh and its leaf material, not a LOD (TU/e campus film, 2026-12-23: 3,201 of its 8,476 trees). They
+# spawn as the one broadleaf of CARLA 1.0 with a full, natural green crown, at the maple's height (value: mesh, scale:
+# the heights of data/meshes_1.0.json). Kept in meshes10.TREES, so a rebuilt map has the same trees at the same places
+THIN_10 = {_TREES_10 + f"{thin}.{thin}": (_TREES_10 + f"{full}.{full}", scale) for thin, full, scale in (
+    ("SM_Maple01_L_A", "SM_Sassafras01_A", 1.27), ("SM_Maple01_L_D", "SM_Sassafras01_B", 1.26),
+    ("SM_Maple01_L_E", "SM_Sassafras01_C", 1.25), ("SM_Maple01_M_A", "SM_Sassafras01_B", 0.67),
+    ("SM_Maple01_M_D", "SM_Sassafras01_C", 0.71), ("SM_Maple01_M_E", "SM_Sassafras01_A", 0.67))}
 
 
 def _server_major(client):
@@ -2356,10 +2357,12 @@ class Scenery:
         data = data or json.loads((Path(mdir) / "scenery.json").read_text())   # data: e.g. parking.trial_data
         self.meshes = data["meshes"]
         self.prov_data = {"items": data["items"], "prov": data.get("prov")}     # provenance(): the trial's log
-        swaps = {**BROKEN_10, **THIN_10}
+        swaps = {**BROKEN_10, **{m: to for m, (to, _) in THIN_10.items()}}
+        rescale = {}            # mesh index -> scale of the trees spawned as another (THIN_10)
         if any(m in REDIRECTS_10 or m in swaps for m in self.meshes) and _server_major(client) >= 1:
             # a map built before the catalogue fix names meshes that CARLA 1.0 moved (a redirector in the source tree,
             # which a cooked server does not follow), or meshes that render broken or half bare there
+            rescale = {i: THIN_10[m][1] for i, m in enumerate(self.meshes) if m in THIN_10}
             self.meshes = [swaps.get(REDIRECTS_10.get(m, m), REDIRECTS_10.get(m, m)) for m in self.meshes]
         kinds = set(sc.get("kinds") or ["building", "tree", "bush", "lamp", "furniture", "sign", "ground", "water",
                                         "shared"])
@@ -2407,6 +2410,9 @@ class Scenery:
         if season.get("state", "leaf") != "leaf":
             from . import season as season_mod
             items = season_mod.apply(items, data.get("leaf"), season, log)
+        if rescale:
+            items = [it if it is None or it[0] not in rescale else
+                     list(it[:5]) + [round(it[5] * rescale[it[0]], 3)] + list(it[6:]) for it in items]
         # lamps that carry a light (CARLA 1.0 at night): mesh index -> blueprint id
         by_name = {path.rsplit(".", 1)[-1]: i for i, path in enumerate(self.meshes)}
         self.light_bp = {by_name[m]: bp for m, bp in (season.get("lights") or {}).items() if m in by_name}
