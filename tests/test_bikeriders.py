@@ -70,11 +70,45 @@ def test_cyclists_who_come_in_together_are_different_people():
     wl._street = wl.street("eindhoven")
     got = [br.for_vehicle(f"b{i}", STOCK[0], NEW, (5.0 * i, 0.0)) for i in range(60)]
     assert got == [br.for_vehicle(f"b{i}", STOCK[0], NEW) for i in range(60)]        # and keep that rider
-    again = [i for i in range(60) if got[i] in got[max(0, i - 6):i]]
-    assert len(again) <= 3                                    # a group of the mix with one or two people repeats them
+    assert not [i for i in range(60) if got[i] in got[max(0, i - 6):i]]              # none again within 30 m
+    walkers = [br.rider_of(b) for b in got]
+    assert len([i for i in range(60) if walkers[i] in walkers[max(0, i - 3):i]]) <= 1
+    assert br.near((0.0, 0.0))[0][1] == 1.0 > br.near((0.0, 0.0))[-1][1]
+
+
+def test_of_one_person_another_outfit_and_frame_comes_first():
+    men = [t for t in br.types() if br.person_of(t) == "EuroM01"]
+    assert {br.rider_of(t)[-4:] for t in men} == {"0045", "0046"}                    # CARLA's one balding man
+    for first in men:
+        nxt = br._least_seen(men, [(first, 1.0)], random.Random(1))
+        assert br.rider_of(nxt) != br.rider_of(first)
+        others = [t for t in men if br.rider_of(t) != br.rider_of(first)]
+        assert br._frame(nxt) != br._frame(first) or all(br._frame(t) == br._frame(first) for t in others)
+    free = men[-1]
+    assert br._least_seen(men, [(t, 1.0) for t in men[:-1]] * 3 + [(free, 0.5)], random.Random(1)) == free
+
+
+@pytest.mark.parametrize("place", ["eindhoven", "country:USA", "country:JPN", "country:BRA"])
+def test_the_mix_of_the_street_stays_whoever_is_around(place):
+    who = {r["blueprint"]: (r["group"], r["presentation"]) for r in wl.catalogue() if r["carla"] == "1.0"}
+    liveries.see(NEW)
+    wl._street = wl.street(place)
+    n = 3000
+    got = [who[br.rider_of(br.for_vehicle(f"b{i}", STOCK[0], NEW, (5.0 * (i % 40), 0.0)))] for i in range(n)]
+    lk = br._looks_for(STOCK[0], NEW)
+    want = dict.fromkeys(set(who.values()), 0.0)
+    mix = wl._street["residents"] or wl._street["mix"]
+    for g in wl.GROUPS:
+        cands = lk._for_season(lk.candidates(g))
+        for e, w in cands:
+            want[who[br.rider_of(e["id"])]] += mix[g] * w / sum(x for _e, x in cands)
+    wl._bound.clear()
     br.setup(None)
-    apart = [br.for_vehicle(f"b{i}", STOCK[0], NEW, (1000.0 * i, 0.0)) for i in range(60)]
-    assert len(br.near((59000.0, 0.0))) <= br.NEAR_N and len(set(apart)) >= 12
+    lk = br._looks_for(STOCK[0], NEW)                         # the crowd's own picks, which look at nobody around
+    plain = [who[br.rider_of(lk.pick())] for _ in range(n)]   # (few outfits for a place: some give way, over())
+    for k, share in want.items():
+        off = abs(got.count(k) / n - share)
+        assert off < max(0.03, abs(plain.count(k) / n - share) + 0.03), (k, off, plain.count(k) / n, share)
 
 
 def test_without_looks_every_rider_is_as_likely_and_a_view_repeats_none():

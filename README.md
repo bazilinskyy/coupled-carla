@@ -4267,11 +4267,15 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   colours of the parked ones (black, navy, grey, green, red): 53 bicycles with rider (37 city, 9 racing, 7 hybrid), 29
   people, 37 outfits, 13 of the city bicycles with a crate or panniers (a share we chose, not a count). SUMO keeps
   CARLA's three bicycles as its vehicle types, so demand, logs and results do not depend on the content; only the
-  blueprint shown changes. A cyclist gets a rider when it first comes into view and keeps it for the trial; cyclists
-  who come into the scene near each other get different people where the mix has them (`bikeriders.near`). Riders
-  follow the place's street mix, women and men, the season and the outfit cap, as the walkers do (see [Who the
-  pedestrians are](#who-the-pedestrians-are)), on every map. Ordinary clothes, no helmets, adults only (CARLA's two
-  children are too short for these bicycles).
+  blueprint shown changes. A cyclist gets a rider when it first comes into view and keeps it for the trial; the mix of
+  the place says who comes (group, woman or man), and of the riders who are that a new cyclist gets the one least like
+  those who came in nearby, then the least used (`bikeriders._least_seen`). Riders follow the place's street mix,
+  women and men, the season and the outfit cap, as the walkers do (see [Who the pedestrians
+  are](#who-the-pedestrians-are)), on every map. Ordinary clothes, no helmets, adults only (CARLA's two children are
+  too short for these bicycles).
+  - *Repeats.* CARLA has 13 grown-up bodies here, four of them white; the 29 people are those bodies in other clothes, some
+    with other hair. So a busy Dutch street does repeat them. On Delft's centre with 75 cyclists (24 seeds), of the pairs
+    within 30 m of each other 1.2 % are the same rider, 3.8 % wear the same clothes and 12.9 % are the same body.
   - *Which package.* A CARLA 1.0 package built after 2026-12-23 has them and says so by the prop
     `static.prop.bike_riders_1`. An older package shows CARLA's three riders less the hybrid bicycle's, whose jacket has
     a real organisation's emblem on the back: the city bicycle takes its place, so five in six cyclists are the city

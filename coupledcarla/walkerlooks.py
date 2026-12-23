@@ -656,6 +656,30 @@ class Looks:
             self.colour_n[fam] = self.colour_n.get(fam, 0) + 1
         self.adults_n += 1
 
+    def swapped(self, old_id, new_id):
+        """The last pick, old_id, is shown as new_id instead (bikeriders.py): the counts follow."""
+        e = self.by_id.get(old_id)
+        if e is not None and not e["child"]:
+            self.outfit_n[outfit(e)] -= 1
+            fam = COLOUR_FAMILY.get(e.get("colour"))
+            if fam:
+                self.colour_n[fam] -= 1
+            self.adults_n -= 1
+            self.took(new_id)
+        if self.picked and self.picked[-1] == old_id:
+            self.picked[-1] = new_id
+
+    def alike(self, bp_id, group):
+        """The adult entries that may stand in for bp_id, picked for a group, without a change in who the crowd is: the
+        same presentation, tagged with the group or only passing for it as bp_id is, fit for the season."""
+        e = self.by_id[bp_id]
+        got = [x for x, w in self._for_season(self.candidates(group)) if w > 0 and
+               x["presentation"] == e["presentation"] and (x["group"] == group) == (e["group"] == group)]
+        if e not in got:                    # it gave way to another group (over())
+            got = [x for x in self.entries if not x["child"] and x["presentation"] == e["presentation"] and
+                   x["group"] == e["group"]]
+        return got
+
     def _balanced(self, cands, group, rng, ok=lambda e: True, visitor=False):
         """A draw from cands; when its outfit is over-full (over()), another: the group's walkers (tagged and also
         passing for it) of the same presentation, then another group's of that presentation (by the place's mix),

@@ -9,9 +9,12 @@ SUMO keeps CARLA's three bicycles as its vehicle types on every server: they say
 bike is and which kind it is, so the demand, the logs and the results do not depend on the content. Only the
 blueprint shown is another: for_vehicle() gives each cyclist, once and for the trial, a rider of that kind of bike.
 The riders fit the place and the season as the pedestrians do (walkerlooks: the street mix, women and men, no outfit
-over its share), and of the bikes with that rider the least used one is taken. Cyclists who come into the scene near each
-other or one after the other get different people where the mix has them (near()): until 2026-12-24 the same man in the
-same waistcoat rode 13 m behind himself in Delft.
+over its share). The mix says who comes; which of the riders who are that depends on the cyclists who came into the
+scene nearby: one unlike them, and of equal ones the least used (_least_seen). Until 2026-12-24 the same man in the
+same jacket rode 10 m behind himself in Delft. Replayed on that street's traffic (24 seeds; pairs of cyclists within 30
+m of each other): the same rider 3.1 % -> 1.2 %, the same walker, so the same clothes, 8.8 % -> 3.8 %, the same body
+18.5 % -> 12.9 %. CARLA has 13 grown-up bodies here, four of them white, so in a Dutch street the last one cannot get
+much lower.
 
     traffic.bike_riders: auto (default) | stock (CARLA's own three riders)
 
@@ -45,9 +48,9 @@ _seed = 1
 _given = {}          # SUMO vehicle -> its blueprint, for the trial
 _used = {}           # blueprint -> how many cyclists got it
 _where = []          # (blueprint, x, y) of the cyclists given one, in that order
-NEAR_M = 80.0        # a cyclist who came into the scene within this of a new one, among the last NEAR_LAST, may ride in
-NEAR_LAST = 60       # the same view: the nearest NEAR_N are avoided (replayed on Delft's centre over 24 seeds, pairs
-NEAR_N = 14          # within 30 m of each other: the same rider about 3 % -> 1.2 %, the same person about 7.7 % -> 5 %)
+NEAR_M = 30.0        # how fast a cyclist who came into the scene elsewhere stops counting for a new one (near()),
+NEAR_LAST = 60       # of the last so many
+SAME_RIDER, SAME_WALKER, SAME_BODY, SAME_FRAME = 4.0, 2.0, 1.0, 0.2          # what a repeat counts (_least_seen)
 _looks = {}          # kind of bicycle -> walkerlooks.Looks over its riders
 
 
@@ -144,35 +147,65 @@ def _looks_for(stock, lib):
     return _looks[stock]
 
 
-def draw(stock, lib, rng=None, avoid=()):
+@lru_cache(maxsize=None)
+def _bodies():
+    from . import walkerlooks
+    return {r["blueprint"]: r.get("mesh") for r in walkerlooks.catalogue() if r["carla"] == "1.0"}
+
+
+def person_of(bp_id):
+    """Whose face a bicycle's rider has: CARLA's walkers share bodies (0045 and 0046 are one man), so the body's mesh,
+    or the walker where the catalogue does not know it."""
+    rider = rider_of(bp_id)
+    return _bodies().get(rider) or rider
+
+
+def _least_seen(pool, around, rng):
+    """Of the riders in pool the one least like those around [(blueprint id, how near: 1 next to it, towards 0 far
+    away)]: SAME_* say what a repeat of the same rider, walker (person and clothes), body (the person in other
+    clothes) and of that person's frame colour counts, added up; then the walker and rider least used in the trial."""
+    def key(b):
+        cost = 0.0
+        for a, w in around:
+            if person_of(a) == person_of(b):
+                cost += w * (SAME_BODY + SAME_FRAME * (_frame(a) == _frame(b)) + SAME_WALKER *
+                             (rider_of(a) == rider_of(b)) + SAME_RIDER * (a == b))
+        return (round(cost, 6), sum(n for a, n in _used.items() if rider_of(a) == rider_of(b)), _used.get(b, 0))
+    keys = {b: key(b) for b in pool}
+    low = min(keys.values())
+    return rng.choice([b for b in pool if keys[b] == low])
+
+
+def _frame(bp_id):
+    return (types().get(bp_id) or {}).get("frame")
+
+
+def draw(stock, lib, rng=None, avoid=(), around=None):
     """A blueprint id for one more cyclist on this kind of bicycle (stock: CARLA's own blueprint of it), counted;
-    stock itself when the server has no riders for it. avoid: blueprint ids already in view."""
+    stock itself when the server has no riders for it. avoid: blueprint ids already in view (around: with how near
+    each is, see _least_seen). The street's mix says who comes
+    (group, woman or man); which of the riders who are that, _least_seen."""
     have = _of_kind(stock, lib)
     if not have:
         return stock
+    around = [(b, 1.0) for b in avoid] if around is None else around
+    own = rng or random.Random(f"{_seed}:{stock}:{sum(_used.values())}")
     lk = _looks_for(stock, lib)
     if lk is not None:
-        faces = tuple({lk.mesh_of(b) for b in avoid} - {None})      # not the same man in another jacket either
-        got = lk.pick(rng=rng) if not avoid else lk.choose(lk.draw_group(False, rng), rng=rng, avoid=tuple(avoid) + faces)
-        rider, outfit = rider_of(got), lk.outfit_of(got)
-        same = [t["id"] for t in have if rider_of(t["id"]) == rider and lk.outfit_of(t["id"]) == outfit]
-        same = [i for i in same if i not in avoid] or same
+        got = lk.pick(rng=rng)
+        pick = _least_seen([e["id"] for e in lk.alike(got, lk.drawn[-1])], around, own)
+        lk.swapped(got, pick)
     else:
-        same = [t["id"] for t in have if t["id"] not in avoid] or [t["id"] for t in have]
-    low = min(_used.get(i, 0) for i in same)
-    pick = (rng or random.Random(f"{_seed}:{stock}:{sum(_used.values())}")).choice(
-        [i for i in same if _used.get(i, 0) == low])
+        pick = _least_seen([t["id"] for t in have], around, own)
     _used[pick] = _used.get(pick, 0) + 1
     return pick
 
 
 def near(xy=None):
-    """The blueprints of the cyclists a new one at xy may be seen with: the NEAR_N nearest of those who came in within
-    NEAR_M of it (of the last NEAR_LAST); without xy the last NEAR_N."""
-    if xy is None:
-        return tuple(dict.fromkeys(b for b, _x, _y in _where[-NEAR_N:]))
-    d = sorted((math.hypot(x - xy[0], y - xy[1]), b) for b, x, y in _where[-NEAR_LAST:] if x is not None)
-    return tuple(dict.fromkeys(b for m, b in d if m < NEAR_M))[:NEAR_N]
+    """[(blueprint id, how near)] of the last NEAR_LAST cyclists who came into the scene, for a new one at xy: 1 for
+    one who came in on the same spot, a third at NEAR_M; without xy they all count the same."""
+    return [(b, math.exp(-math.hypot(x - xy[0], y - xy[1]) / NEAR_M) if xy is not None and x is not None else 1.0)
+            for b, x, y in _where[-NEAR_LAST:]]
 
 
 def for_vehicle(vid, stock, lib, xy=None):
@@ -182,6 +215,6 @@ def for_vehicle(vid, stock, lib, xy=None):
     if vid is None or stock not in STOCK_RIDER or not active():
         return stock
     if vid not in _given:
-        _given[vid] = draw(stock, lib, avoid=near(xy))
+        _given[vid] = draw(stock, lib, around=near(xy))
         _where.append((_given[vid], *(xy or (None, None))))
     return _given[vid]
