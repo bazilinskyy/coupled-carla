@@ -2282,6 +2282,21 @@
      "fill": "nearest"
     },
     {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/AudiETron/Materials/T_AudiETron_Bodywork_D.T_AudiETron_Bodywork_D",
+     "regions": [
+      [
+       0.0145,
+       0.93,
+       0.0235,
+       0.9665
+      ]
+     ],
+     "what": "upper rims of the maker's four rings, on the boot's upper panel",
+     "fix": "blanked",
+     "fill": "flat"
+    },
+    {
      "where": "mesh",
      "asset": "/Game/Carla/Static/Car/4Wheeled/AudiETron/Parked/SM_EtronParked.SM_EtronParked",
      "what": "raised grille emblem",
@@ -3008,6 +3023,126 @@
      "fill": "inpaint"
     },
     {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/MercedesCCC/Parked/T_MercedesCCC_interior_parked_d.T_MercedesCCC_interior_parked_d",
+     "regions": [
+      [
+       0.7854,
+       0.1384,
+       0.799,
+       0.141
+      ],
+      [
+       0.7808,
+       0.141,
+       0.8036,
+       0.1437
+      ],
+      [
+       0.7781,
+       0.1437,
+       0.8063,
+       0.1463
+      ],
+      [
+       0.7763,
+       0.1463,
+       0.8081,
+       0.1489
+      ],
+      [
+       0.775,
+       0.1489,
+       0.8094,
+       0.1515
+      ],
+      [
+       0.7742,
+       0.1515,
+       0.8102,
+       0.1542
+      ],
+      [
+       0.7738,
+       0.1542,
+       0.8106,
+       0.1568
+      ],
+      [
+       0.7738,
+       0.1568,
+       0.8106,
+       0.1594
+      ],
+      [
+       0.7742,
+       0.1594,
+       0.8102,
+       0.1621
+      ],
+      [
+       0.775,
+       0.1621,
+       0.8094,
+       0.1647
+      ],
+      [
+       0.7763,
+       0.1647,
+       0.8081,
+       0.1673
+      ],
+      [
+       0.7781,
+       0.1673,
+       0.8063,
+       0.1699
+      ],
+      [
+       0.7808,
+       0.1699,
+       0.8036,
+       0.1726
+      ],
+      [
+       0.7854,
+       0.1726,
+       0.799,
+       0.1752
+      ]
+     ],
+     "what": "maker's star painted behind the grille star (strips of the disc)",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Car/4Wheeled/MercedesCCC/Parked/T_MercedesCCC_interior_parked_orm.T_MercedesCCC_interior_parked_orm"
+     ],
+     "fill": "flat",
+     "sample": [
+      0.777,
+      0.152,
+      0.785,
+      0.162
+     ]
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/MercedesCCC/Parked/T_MercedesCCC_interior_parked_d.T_MercedesCCC_interior_parked_d",
+     "regions": [
+      [
+       0.597,
+       0.328,
+       0.6225,
+       0.352
+      ]
+     ],
+     "what": "maker's star on the wheel caps",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Car/4Wheeled/MercedesCCC/Parked/T_MercedesCCC_interior_parked_orm.T_MercedesCCC_interior_parked_orm"
+     ],
+     "fill": "inpaint"
+    },
+    {
      "where": "mesh",
      "asset": "/Game/Carla/Static/Car/4Wheeled/MercedesCCC/Parked/SM_MercedesCCC_Parked.SM_MercedesCCC_Parked",
      "what": "raised grille star, boot star, wheel caps",
@@ -3338,9 +3473,24 @@
      "fill": "inpaint"
     },
     {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/NissanPatrol/Parked/OldParked_Materials/Vh_Car_NissanPatrolST_CoverWheelMat_Normal.Vh_Car_NissanPatrolST_CoverWheelMat_Normal",
+     "regions": [
+      [
+       0.449,
+       0.424,
+       0.561,
+       0.56
+      ]
+     ],
+     "what": "maker's name and ring embossed on the wheel caps",
+     "fix": "blanked",
+     "fill": "flat"
+    },
+    {
      "where": "mesh",
      "asset": "/Game/Carla/Static/Car/4Wheeled/NissanPatrol/Parked/SM_NissanPatrol_Old_Parked.SM_NissanPatrol_Old_Parked",
-     "what": "raised grille emblem, boot emblem",
+     "what": "raised grille emblem, boot emblem, bull bar emblems",
      "fix": "removed",
      "tool": "tools/ue_mesh_badges.py"
     }
@@ -3551,6 +3701,81 @@
      "maps": [
       "/Game/Carla/Static/Car/4Wheeled/Tesla/Parked/T_TeslaM3_Interior_n.T_TeslaM3_Interior_n",
       "/Game/Carla/Static/Car/4Wheeled/Tesla/Parked/T_TeslaM3_Interior_orm.T_TeslaM3_Interior_orm"
+     ]
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/Tesla/Materials/T_TeslaM3_Bodywork_d.T_TeslaM3_Bodywork_d",
+     "regions": [
+      [
+       0.8635,
+       0.4035,
+       0.8885,
+       0.4375
+      ],
+      [
+       0.181,
+       0.8595,
+       0.2045,
+       0.8755
+      ]
+     ],
+     "what": "maker's T emblem on the bonnet and the boot",
+     "fix": "blanked",
+     "fill": "flat"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/Tesla/Parked/T_TeslaM3_Interior_d.T_TeslaM3_Interior_d",
+     "regions": [
+      [
+       0.474,
+       0.67,
+       0.505,
+       0.701
+      ]
+     ],
+     "what": "maker's T emblem",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Car/4Wheeled/Tesla/Parked/T_TeslaM3_Interior_n.T_TeslaM3_Interior_n",
+      "/Game/Carla/Static/Car/4Wheeled/Tesla/Parked/T_TeslaM3_Interior_orm.T_TeslaM3_Interior_orm"
+     ],
+     "fill": "flat"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/Tesla/Parked/T_TeslaM3_Interior_d.T_TeslaM3_Interior_d",
+     "regions": [
+      [
+       0.4355,
+       0.799,
+       0.511,
+       0.8285
+      ]
+     ],
+     "what": "CARLA on the plates",
+     "fix": "blanked"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/Tesla/Parked/T_TeslaM3_Interior_d.T_TeslaM3_Interior_d",
+     "regions": [
+      [
+       0.4491,
+       0.7856,
+       0.4993,
+       0.8005
+      ]
+     ],
+     "what": "California on the plates",
+     "fix": "blanked",
+     "fill": "flat",
+     "sample": [
+      0.4303,
+      0.81,
+      0.4356,
+      0.828
      ]
     }
    ]
@@ -3813,6 +4038,41 @@
      "what": "shadow of the maker's roundel on the nose",
      "fix": "blanked",
      "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Truck/VolkswagenT2/Parked/T_VolkswagenT2_Interior_Parked_d.T_VolkswagenT2_Interior_Parked_d",
+     "regions": [
+      [
+       0.3752,
+       0.1037,
+       0.4175,
+       0.1207
+      ]
+     ],
+     "what": "CARLA on the plates",
+     "fix": "blanked"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Truck/VolkswagenT2/Parked/T_VolkswagenT2_Interior_Parked_d.T_VolkswagenT2_Interior_Parked_d",
+     "regions": [
+      [
+       0.3826,
+       0.0962,
+       0.4108,
+       0.1058
+      ]
+     ],
+     "what": "California on the plates",
+     "fix": "blanked",
+     "fill": "flat",
+     "sample": [
+      0.372,
+      0.1108,
+      0.375,
+      0.1209
+     ]
     },
     {
      "where": "mesh",
