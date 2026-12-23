@@ -785,10 +785,10 @@ def test_the_sumo_driver_starts_on_a_lane_it_may_use_when_its_spawn_lane_runs_th
     # SUMO lane went that way, and CARLA's BasicAgent drove instead, 1.7 m over the kerb
     sd = pytest.importorskip("coupledcarla.sumodriver")
     import random
-    a, b = _Edge("a", to=(0, 0)), _Edge("b", to=(800, 0))
-    paths = {("a", "b"): [a, b]}
+    a, b, c = _Edge("a", to=(0, 0)), _Edge("b", to=(800, 0)), _Edge("c", to=(900, 0))    # a destination is at least
+    paths = {("a", "b"): [a, b], ("a", "c"): [a, b, c]}                                  # two edges on
     net = types.SimpleNamespace(getShortestPath=lambda f, t, vClass=None: (paths.get((f.getID(), t.getID())), 1.0),
-                                getEdges=lambda: [a, b])
+                                getEdges=lambda: [a, b, c])
     west = _Lane(a, [(100.0, 3.0), (0.0, 3.0)])                        # the only lane, westwards
     net.getNeighboringLanes = lambda x, y, r: [(west, 3.0)]
     lane, pos, moved = sd.start_lane(net, 50.0, 0.0, 0.0, random.Random(1))   # spawned facing east
