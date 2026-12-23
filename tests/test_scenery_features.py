@@ -387,3 +387,14 @@ def test_grass_mats_fit_the_maps_own_ground():
     (it,) = [it for it in data["items"] if it[6] == "grass"]
     assert it[3] == pytest.approx(5.0 + 0.05 * 4.0 + sf.GRASS_LIFT_M, abs=0.02)
     assert m["ext"][0] * s == pytest.approx(10.0)
+
+
+def test_trees_keep_off_the_canal_bank():
+    """DelftCentre's Oude Delft (film80, 2026-12-23): a tree on the quay's edge hung its roots over the canal; a
+    trunk within TREE_WATER_M of the water is no free spot for a tree (it moves inland or is left out)."""
+    from shapely.geometry import Point, box
+    from coupledcarla import scenery
+    zone = scenery.bank_zone(box(0, 0, 10, 100))
+    assert zone.contains(Point(5, 50)) and zone.contains(Point(10.8, 50))
+    assert not zone.contains(Point(10 + scenery.TREE_WATER_M + 0.3, 50))
+    assert scenery.bank_zone(None) is None
