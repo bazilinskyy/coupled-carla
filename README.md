@@ -5150,7 +5150,6 @@ runs in real time. Map building takes 2-4 s per city plus the Overpass downloads
   | EhvCity, two streets, win5090 | 59-61 -> 110-117 | 59-61 -> 69-76 | 53-57 -> 76-77 |
   | EhvCity, a third street, win5090 | 46-49 -> 71-77 | 19-33 -> 16-32 | 25-31 -> 34-36 |
   | TUeCampus, lin5080-2 (RTX 5080, Linux) | 26-32 -> 46 | 26-32 -> 46 | 26-27 -> 46 |
-  OTHER_LEVELS
 - **Less gain** when the client is the limit: one that kept every raw image in memory went from 54 to 63 ticks/s on
   TUeCampus and from 56 to 60 on EhvCity. Three 1080p cameras on win5090 took the server from 28 to 39 fps, while the
   client got 26 images a second of each instead of 28; on the RTX 5080 12 -> 15 fps, all received.
