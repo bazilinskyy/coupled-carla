@@ -33,6 +33,7 @@ from pathlib import Path
 VERSION = 1            # of the pass (net_source.json "stubjoin"): a net built before is rebuilt on its next check
 STUB_M = 5.0           # both edges of a pair shorter than this (validate.SLIVER_M in carla-digitaltwins: one car)
 DEPART_MIN_M = 5.0     # a vehicle does not start on an edge shorter than this (a car is 4-5 m)
+ARRIVE_MIN_M = 1.0     # ... and does not arrive on one shorter than this (SUMO 1.28 segfaulted on a 0.20 m edge)
 
 
 def _road(edge_id):
@@ -210,12 +211,14 @@ def apply(out, netconvert, extra_args=(), log=print):
 
 def clear_stub_departures(route_files, net_file, log=print):
     """Routes (<route edges=...> in the vehicles of these files) that start on edges shorter than DEPART_MIN_M start
-    on the first edge at least that long (when one follows), and routes that end on such edges end on the last edge
-    at least that long (when one comes before, and after a departEdge). Returns how many routes were changed.
+    on the first edge at least that long (when one follows), and routes whose last edge is shorter than ARRIVE_MIN_M
+    end on the last edge at least that long before it (not before a departEdge). Returns how many routes were
+    changed.
 
-    The ends too (net80, 2026-12-23): a car arriving on ZurichHB's 0.20 m edge -85 with its own lane-change
-    parameters (the sublane model, laneChangeModel.lcAssertive set over TraCI) made SUMO 1.28 segfault on the step it
-    entered the edge (traffic_check seed 7, reproduced from a TraCI trace and bisected to that one vehicle)."""
+    The ends (net80, 2026-12-23): a car arriving on ZurichHB's 0.20 m edge -85 with its own lane-change parameters
+    (the sublane model, laneChangeModel.lcAssertive set over TraCI) made SUMO 1.28 segfault on the step it entered
+    the edge (traffic_check seed 7, reproduced from a TraCI trace and bisected to that one vehicle). Only such
+    slivers move an arrival: every other route ends where it did."""
     import re
     import sumolib
     net = sumolib.net.readNet(str(net_file), withInternal=False, withPedestrianConnections=False)
@@ -223,27 +226,24 @@ def clear_stub_departures(route_files, net_file, log=print):
     pat = re.compile(r'(<vehicle\b[^>]*>\s*)?(<route\b[^>]*\bedges=")([^"]+)(")')
     total, starts, ends = 0, 0, 0
 
-    def short(e):
-        return length.get(e, DEPART_MIN_M) < DEPART_MIN_M
-
     def trim(m):
         nonlocal total, starts, ends
         veh = m.group(1) or ""
         edges = m.group(3).split()
         changed = False
         k = 0
-        while k < len(edges) - 1 and short(edges[k]):
+        while k < len(edges) - 1 and length.get(edges[k], DEPART_MIN_M) < DEPART_MIN_M:
             k += 1
-        if k > 0 and length.get(edges[k], 0.0) >= DEPART_MIN_M and "departEdge=" not in veh:
+        if k > 0 and length.get(edges[k], 0.0) >= DEPART_MIN_M:
             edges = edges[k:]
             starts += 1
             changed = True
         dep = re.search(r'\bdepartEdge="(\d+)"', veh)
         first = int(dep.group(1)) if dep else 0
         j = len(edges)
-        while j - 1 > first and short(edges[j - 1]):
+        while j - 1 > first and length.get(edges[j - 1], ARRIVE_MIN_M) < ARRIVE_MIN_M:
             j -= 1
-        if j < len(edges) and length.get(edges[j - 1], 0.0) >= DEPART_MIN_M:
+        if j < len(edges) and length.get(edges[j - 1], 0.0) >= ARRIVE_MIN_M:
             edges = edges[:j]
             ends += 1
             changed = True
@@ -262,6 +262,6 @@ def clear_stub_departures(route_files, net_file, log=print):
         log(f"stub roads: {starts} route(s) start on the first edge of at least {DEPART_MIN_M:g} m instead of a "
             f"shorter one (SUMO stacks cars inserted on a lane shorter than they are)")
     if ends:
-        log(f"stub roads: {ends} route(s) end on the last edge of at least {DEPART_MIN_M:g} m instead of a shorter one "
+        log(f"stub roads: {ends} route(s) end on the last edge of at least {ARRIVE_MIN_M:g} m instead of a sliver "
             f"(a car arriving on a 0.2 m edge made SUMO segfault)")
     return total
