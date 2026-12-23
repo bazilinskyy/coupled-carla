@@ -11,7 +11,7 @@ editor (a -nullrhi commandlet will do), with the project's content:
 
 list writes coupledcarla/data/tree_collision_1.0.json (scenery.tree_body reads it): {mesh: [[z, cx, cy, hx, hy], ...]},
 the middle and half sides (m, at scale 1) of what its simple collision covers from the ground up to z. fix gives every
-tree whose body is wider than FIX_RATIO of its height to a side a box round its trunk instead (its own vertices between 0.5 and 1.5 m), and
+tree whose body is wider than FIX_RATIO of its height to a side a box round its trunk instead (its own surface at 0.7-1.4 m), and
 saves the assets only with --save; run list again afterwards, and copy the assets to every tree that packages.
 
     ... "tools/ue_tree_collision.py table OUT.json [--only=...]"
@@ -133,17 +133,55 @@ def too_wide(name, rows, height):
     return bool(rows) and max(max(r[3:]) for r in rows) > FIX_RATIO * height and not any(k in name for k in KEEP)
 
 
+def slice_points(verts, tris, heights):
+    """[(x, y)] where a mesh's triangles (m) cross these heights, and the middles of those cuts."""
+    out = []
+    for k in range(0, len(tris) - 2, 3):
+        t = [verts[i] for i in tris[k:k + 3]]
+        lo, hi = min(p[2] for p in t), max(p[2] for p in t)
+        for zc in heights:
+            if lo < zc < hi:
+                cut = []
+                for a, b in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])):
+                    if (a[2] - zc) * (b[2] - zc) < 0:
+                        u = (zc - a[2]) / (b[2] - a[2])
+                        cut.append((a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1])))
+                if len(cut) == 2:
+                    out += cut + [((cut[0][0] + cut[1][0]) / 2, (cut[0][1] + cut[1][1]) / 2)]
+    return out
+
+
 def trunk(points, height):
-    """(cx, cy, r) of a trunk from mesh points [(x, y)] at breast height: their middle within 1.5 m of the pivot, the
-    radius most of them lie in, within TRUNK of the tree's height."""
+    """(cx, cy, r) of a trunk from the points [(x, y)] of slices at breast height: what lies nearest to its middle in
+    each of 12 directions is its surface, leaves and low branches lie farther out (SM_Ash01_B: 0.3 m, read as 0.74 m
+    from all points within 1.5 m, 2026-12-23). Kept within TRUNK of the tree's height (or 0.35 m)."""
     lo, hi = TRUNK[0] * height, max(0.35, TRUNK[1] * height)
-    near = sorted((math.hypot(x, y), x, y) for x, y in points if math.hypot(x, y) < 1.5)
-    if len(near) < 8:
+    near = [p for p in points if math.hypot(*p) < 1.5]
+    near = near[::max(1, len(near) // 2000)]
+    best = None
+    for sx, sy in ((0.2 * i, 0.2 * j) for i in range(-3, 4) for j in range(-3, 4)):     # (a trunk may stand off its pivot)
+        cx, cy = sx, sy
+        for _ in range(4):
+            ring = {}
+            for x, y in near:
+                d = math.hypot(x - cx, y - cy)
+                k = int((math.atan2(y - cy, x - cx) + math.pi) / (2 * math.pi) * 12) % 12
+                if k not in ring or d < ring[k][0]:
+                    ring[k] = (d, x, y)
+            if len(ring) < 7:
+                break
+            mid = sorted(v[0] for v in ring.values())[len(ring) // 2]
+            own = [v for v in ring.values() if v[0] <= 1.8 * mid]
+            cx, cy = ((min(v[k] for v in own) + max(v[k] for v in own)) / 2 for k in (1, 2))
+            r = sorted(v[0] for v in own)[int(0.8 * (len(own) - 1))]
+            # the roundest and fullest ring wins, near the pivot rather than far from it
+            odd = sum(abs(v[0] - mid) for v in own) / len(own) / max(mid, 0.05) + 0.15 * (12 - len(own)) + 0.3 * math.hypot(cx, cy)
+            if mid > 0.05 and (best is None or odd < best[0]):
+                best = (odd, cx, cy, r)
+    if best is None:
         return 0.0, 0.0, max(0.12, lo)
-    near = near[:max(8, len(near) // 2)]
-    cx, cy = (sorted(p[k] for p in near)[len(near) // 2] for k in (1, 2))
-    d = sorted(math.hypot(p[1] - cx, p[2] - cy) for p in near)
-    return cx, cy, max(0.12, min(hi, max(lo, d[int(0.8 * (len(d) - 1))])))
+    _odd, cx, cy, r = best
+    return cx, cy, max(0.12, min(hi, max(lo, r)))
 
 
 def _editor(mode, path, save, only=()):
@@ -165,9 +203,9 @@ def _editor(mode, path, save, only=()):
         rows = profile(body.get_editor_property("agg_geom").export_text())
         if mode == "fix" and too_wide(name, rows, h):
             pts = []
-            for s in range(mesh.get_num_sections(0)):
-                vs = unreal.ProceduralMeshLibrary.get_section_from_static_mesh(mesh, 0, s)[0]
-                pts += [(v.x / 100.0, v.y / 100.0) for v in vs if 50.0 <= v.z <= 150.0]
+            for k in range(mesh.get_num_sections(0)):
+                vs, ts = unreal.ProceduralMeshLibrary.get_section_from_static_mesh(mesh, 0, k)[:2]
+                pts += slice_points([(v.x / 100.0, v.y / 100.0, v.z / 100.0) for v in vs], list(ts), (0.7, 1.0, 1.4))
             cx, cy, r = trunk(pts, h)
             geom = unreal.KAggregateGeom()
             geom.import_text(f"(BoxElems=((Center=(X={cx * 100:.3f},Y={cy * 100:.3f},Z={h * 50:.3f}),X={r * 200:.3f},"

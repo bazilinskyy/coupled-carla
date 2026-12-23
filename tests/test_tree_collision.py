@@ -37,7 +37,13 @@ def test_a_trunk_is_measured_from_the_mesh_at_breast_height():
     ring = [(0.4 + 0.3 * math.cos(a / 5), 0.3 * math.sin(a / 5)) for a in range(32)]
     leaves = [(1.2 * math.cos(a), 1.2 * math.sin(a)) for a in range(20)]
     cx, cy, r = T.trunk(ring + leaves, 20.0)
-    assert math.hypot(cx - 0.4, cy) < 0.31 and 0.2 <= r <= 0.5
+    assert math.hypot(cx - 0.4, cy) < 0.06 and r == pytest.approx(0.3, abs=0.06)
+    low = [(0.5 + 0.02 * k, 0.1 * j) for k in range(40) for j in range(-6, 7)]           # low branches on one side
+    ring = [(0.31 * math.cos(a / 5), 0.31 * math.sin(a / 5)) for a in range(32)]
+    cx, cy, r = T.trunk(ring + leaves + low, 30.0)
+    assert math.hypot(cx, cy) < 0.08 and r == pytest.approx(0.31, abs=0.06)
+    v = [(1.0, 0.0, 0.0), (1.0, 0.0, 2.0), (0.0, 1.0, 0.0)]                  # a triangle's cut at 1 m and its middle
+    assert sorted(T.slice_points(v, [0, 1, 2], (1.0, 3.0))) == [(0.5, 0.5), (0.75, 0.25), (1.0, 0.0)]
     assert T.trunk([], 20.0) == (0.0, 0.0, pytest.approx(0.2))
 
 
