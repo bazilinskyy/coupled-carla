@@ -327,27 +327,35 @@ def strip_mesh(kind, width, cat):
     return f"{pre}{w}", round(max(0.8, min(1.25, width / w)), 3)
 
 
+def bgt_open_paving(bgt_data, to_carla):
+    """The Dutch BGT's carriageways, home zones and parking bays of open paving (bricks, pavers) as shapely polygons in
+    CARLA x, y, 0.5 m wider."""
+    from shapely.geometry import Polygon
+    out = []
+    for srf in (bgt_data or {}).get("surfaces", []):
+        f = srf.get("f") or ""
+        if srf.get("c") == "wegdeel" and (f.startswith("rijbaan") or f in ("woonerf", "erf", "parkeervlak")) \
+                and srf.get("v") == "open verharding":
+            for ring in srf.get("r", [])[:1]:
+                try:
+                    poly = Polygon([to_carla(lat, lon) for lon, lat in ring]).buffer(0.5)
+                except Exception:  # noqa: BLE001
+                    continue
+                if not poly.is_empty:
+                    out.append(poly)
+    return out
+
+
 def stone_roads(pl, cat, cmap, carla, geo, xodr, bgt_data, ways, region):
     """Clinker/sett strips on the driving and parking lanes of roads paved with bricks or setts: the BGT's
     carriageways of open paving (NL) and OSM ways with such a surface tag. Returns {kind: strips}."""
-    from shapely.geometry import LineString, Point, Polygon
+    from shapely.geometry import LineString, Point
     from shapely.strtree import STRtree
     from .streetlook import xodr_lanes
     shapes, kinds, lines = [], [], []      # lines: an OSM way's line (its direction), None for a BGT surface
     if region == "NL" and bgt_data:
-        for srf in bgt_data.get("surfaces", []):
-            f = srf.get("f") or ""
-            if srf.get("c") == "wegdeel" and (f.startswith("rijbaan") or f in ("woonerf", "erf", "parkeervlak")) \
-                    and srf.get("v") == "open verharding":
-                for ring in srf.get("r", [])[:1]:
-                    try:
-                        poly = Polygon([geo.to_carla(lat, lon) for lon, lat in ring]).buffer(0.5)
-                    except Exception:  # noqa: BLE001
-                        continue
-                    if not poly.is_empty:
-                        shapes.append(poly)
-                        kinds.append("clinker")
-                        lines.append(None)
+        shapes = bgt_open_paving(bgt_data, geo.to_carla)
+        kinds, lines = ["clinker"] * len(shapes), [None] * len(shapes)
     for w in ways:
         tags = w.get("tags") or {}
         surf = tags.get("surface", "")
@@ -571,9 +579,42 @@ def junction_paving(pl, cat, cmap, carla, kind_at, width_of, allowed, min_share=
 
 # --- grime, litter, puddles -------------------------------------------------------------------------------------
 
-def grime_and_litter(pl, cat, cmap, carla, near, taken, lefthand=False, step=6.0):
-    """Gutter grime (and puddles) along the kerb of the outermost driving lanes, litter and stains beside them on
-    busier streets and around bins, benches, cafes and stations. Returns {kind: count}."""
+OPEN_ROAD = ("Parking", "Biking", "Bidirectional", "Restricted", "Driving", "Stop", "Tram", "Rail")
+
+
+def at_kerb(side):
+    """Whether the lane beside a driving lane (None: nothing) means that its edge is a kerb with a gutter: not where
+    more road lies beyond it. twin_tue_campus 2026-12-23: gutter grime lay as dark strips along the white line between
+    the driving lane and the parking lane."""
+    return side is None or str(side.lane_type).rsplit(".", 1)[-1] not in OPEN_ROAD
+
+
+def misplaced_wear(items, meshes, lane_at, stone=None, lefthand=False):
+    """The indices of the asphalt-only overlays (streetlook.ASPHALT_ONLY) lying on brick or setts (stone(x, y)), and
+    of the gutter grime and puddles where the driving lane's edge is no kerb (at_kerb). lane_at(x, y): the driving
+    waypoint there, or None."""
+    from .streetlook import ASPHALT_ONLY
+    name = {i: str(m).rsplit("/", 1)[-1].split(".")[0] for i, m in enumerate(meshes)}
+    wear = {i: n for i, n in name.items() if n in ASPHALT_ONLY}
+    out = []
+    for j, it in enumerate(items):
+        n = wear.get(it[0]) if isinstance(it, list) and len(it) > 6 else None
+        if n is None:
+            continue
+        x, y = float(it[1]), float(it[2])
+        if stone is not None and stone(x, y):
+            out.append(j)
+        elif n in ("SM_CC_Any_Grime_A", "SM_CC_Any_Puddle_A"):
+            wp = lane_at(x, y)
+            if wp is not None and not at_kerb(left_lane(wp) if lefthand else right_lane(wp)):
+                out.append(j)
+    return out
+
+
+def grime_and_litter(pl, cat, cmap, carla, near, taken, lefthand=False, step=6.0, skip=None):
+    """Gutter grime (and puddles) along the kerb of the outermost driving lanes (at_kerb), litter and stains beside
+    them on busier streets and around bins, benches, cafes and stations. skip(x, y): no grime or puddle there
+    (streetlook.stone_paved). Returns {kind: count}."""
     have = {k: m for k, m in (("grime", "SM_CC_Any_Grime_A"), ("puddle", "SM_CC_Any_Puddle_A"),
                               ("litter", "SM_CC_Any_Litter_A"), ("stains", "SM_CC_Any_Stains_A")) if m in cat}
     out = {}
@@ -596,12 +637,13 @@ def grime_and_litter(pl, cat, cmap, carla, near, taken, lefthand=False, step=6.0
         ctx = near.context(loc.x, loc.y)
         key = (wp.road_id, wp.lane_id, round(wp.s))
         busy = ctx in ("shop", "cafe", "station")
-        if _rng(key, "grime") < (0.8 if busy else 0.45):
+        gutter = at_kerb(side) and not (skip is not None and skip(loc.x, loc.y))
+        if gutter and _rng(key, "grime") < (0.8 if busy else 0.45):
             off = k * (wp.lane_width / 2 - 0.3)
             # the band's dark edge (mesh -y in Unreal) towards the kerb
             put("grime", loc.x + r.x * off, loc.y + r.y * off, tf.rotation.yaw + (180.0 if not lefthand else 0.0),
                 z=loc.z)
-        if _rng(key, "puddle") < 0.12:
+        if gutter and _rng(key, "puddle") < 0.12:
             off = k * (wp.lane_width / 2 - 0.55)
             put("puddle", loc.x + r.x * off, loc.y + r.y * off, _rng(key, "py") * 360, z=loc.z,
                 s=0.7 + 0.6 * _rng(key, "ps"), what="puddle")
@@ -1337,7 +1379,13 @@ def add_to_scenery(pl, cat, cmap, carla, geo, mc, sc, mdir, blds, region, bgt_da
             said.append("stone roads " + ", ".join(f"{k} {v} strips" for k, v in sorted(got.items())))
     taken = Taken(pl)
     if _on(sc, "grime"):
-        got = grime_and_litter(pl, cat, cmap, carla, near, taken, bool(mc.get("lefthand")))
+        try:
+            from .streetlook import stone_paved
+            stone = stone_paved(mdir, geo.to_carla)
+        except Exception as err:  # noqa: BLE001 - without it, grime on every kerb as before
+            log(f"scenery: stone-paved roads not read for the grime ({type(err).__name__}: {err})")
+            stone = None
+        got = grime_and_litter(pl, cat, cmap, carla, near, taken, bool(mc.get("lefthand")), skip=stone)
         for k, v in got.items():
             pl.counts[f"grime_{k}"] = v
         if got:

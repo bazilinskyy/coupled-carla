@@ -670,8 +670,9 @@ def sites_for_map(tc, mdir, net, log=print):
 
 def bike_blueprints(lib, tc):
     """[(blueprint, weight)] of the experiment's traffic.bike_types the server has, else its two-wheeled bicycles."""
+    from . import liveries
     out = []
-    for bid, w in ((tc.get("traffic") or {}).get("bike_types") or {}).items():
+    for bid, w in liveries.spread((tc.get("traffic") or {}).get("bike_types")).items():
         try:
             got = list(lib.filter(bid))
         except RuntimeError:

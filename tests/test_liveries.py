@@ -84,3 +84,20 @@ def test_the_parked_list_names_measured_meshes_and_plain_stand_ins():
     names = {p.rsplit(".", 1)[-1] for p in parking.catalogue_sizes("1.0")}
     assert bad and plain and set(bad) <= names and set(plain) <= names and not set(bad) & set(plain)
     assert set(bad) <= set(parking.CARS_10)
+
+
+def test_the_logo_jackets_bike_shares_its_weight_and_its_walker_is_held():
+    # nearly every cyclist was the omafiets' rider in the red jacket with a logo (2026-12-23)
+    from coupledcarla import walkerlooks
+    tc = {"traffic": {"bike_types": {"vehicle.gazelle.omafiets": 4, "vehicle.bh.crossbike": 1,
+                                     "vehicle.diamondback.century": 1}}}
+    liveries.setup(tc)
+    try:
+        assert tc["traffic"]["bike_types"] == {"vehicle.diamondback.century": 3, "vehicle.bh.crossbike": 3}
+        assert liveries.spread(tc["traffic"]["bike_types"]) == tc["traffic"]["bike_types"]
+        keep = {"traffic": {"liveries": "allow", "bike_types": {"vehicle.gazelle.omafiets": 4}}}
+        liveries.setup(keep)
+        assert keep["traffic"]["bike_types"] == {"vehicle.gazelle.omafiets": 4}
+    finally:
+        liveries.setup(None)
+    assert walkerlooks.is_held("walker.pedestrian.0048", set(walkerlooks.holds_from_file()))

@@ -94,6 +94,14 @@
     "vehicle.ue4.bmw.grandtourer",
     "vehicle.kia.niro"
    ]
+  },
+  "vehicle.gazelle.omafiets": {
+   "carla": "1.0",
+   "why": "its rider wears a red jacket with a large letter C logo (walker 0048's outfit, in the mesh of the bike's blueprint: no attribute changes it), and with 4 of 6 bikes nearly every cyclist was the same person (delft_canal, twin_tue_campus 2026-12-23). Goes again once the logo is off the jacket's texture; data/walker_holds.json holds the walker",
+   "plain": [
+    "vehicle.diamondback.century",
+    "vehicle.bh.crossbike"
+   ]
   }
  },
  "parked": {

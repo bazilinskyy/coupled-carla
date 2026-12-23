@@ -758,3 +758,38 @@ def test_building_walls_only_of_a_twin_s_own_footprints(tmp_path):
     wall = cp.building_walls(twin)
     d = wall.distance([(12.0, 5.0), (5.0, 5.0)])
     assert abs(d[0][0] - 2.0) < 1e-6 and d[1][0] == 0.0
+
+
+def test_kerbs_in_a_building_are_no_pavement_unless_the_road_runs_through_it():
+    """delft_centre_twin 2026-12-23: a tenth of the kerb samples lay in houses whose fronts stand at the road's edge
+    (no pull towards the road brings them out), and a walker roamed in one for 30 s."""
+    east = _Edge("7", [_Lane([(0, -1.6), (100, -1.6)])])
+    west = _Edge("-7", [_Lane([(100, 1.6), (0, 1.6)])])
+
+    def walls(x0, y0):
+        def near(x, y, margin=0.4):
+            return x0 - margin < x < 70 + margin and y > y0 - margin
+        near.inside = lambda x, y: near(x, y, 0.0)
+        return near
+    st = {}
+    segs = cp.kerb_segments(_Net([east, west]), walls=walls(40, 3.4), stats=st)        # houses along the north side
+    pts = [p for s in segs for k in (0, 1) if s.walkable[k] for p in s.sides[k]]
+    assert pts and st["walled"] > 5 and not [p for p in pts if walls(40, 3.4).inside(*p)]
+    segs = cp.kerb_segments(_Net([east, west]), walls=walls(40, -50.0))      # the road itself in it: a passage
+    assert any(40 < p[0] < 70 for s in segs for p in s.sides[0])
+
+
+def test_a_group_walks_in_a_line_and_spawns_clear_of_the_facade_on_a_narrow_pavement():
+    """delft_canal 2026-12-23: two friends abreast on 1.6 m of pavement: the one at the road pushed the leader along
+    the facade into the next house, and it walked on the spot there."""
+    sim = cp.CrowdSim.__new__(cp.CrowdSim)
+    sim.walls, sim.road = _square_wall(), _square_wall(-50.0, 11.6, 50.0, 15.0)      # facade y 10, carriageway y 11.6
+    assert sim._narrow(5.0, 10.5) and not sim._narrow(5.0, 9.0)                # (in the footprint: an arcade)
+    sim.road = _square_wall(-50.0, 13.0, 50.0, 15.0)
+    assert not sim._narrow(5.0, 10.5)                                          # 3 m: room for two
+    x, y = sim._out_of_wall(5.0, 9.9)
+    assert x == pytest.approx(5.0) and y == pytest.approx(10.0 + sim.SPAWN_WALL_M, abs=0.02)
+    assert sim._out_of_wall(5.0, 5.0) == (5.0, 5.0)                            # deep in: meant to be there
+    assert sim._out_of_wall(5.0, 11.0) == (5.0, 11.0)
+    sim.walls = None
+    assert sim._out_of_wall(5.0, 9.9) == (5.0, 9.9) and not sim._narrow(5.0, 10.5)

@@ -957,3 +957,41 @@ def test_bezier_between_a_3d_and_a_2d_point():
     pts = bezier((0.0, 0.0, 1.5), (1.0, 0.0), (10.0, 5.0), (0.0, 1.0))
     assert all(len(p) == 3 and abs(p[2] - 1.5) < 1e-9 for p in pts)
     assert bezier((0.0, 0.0), (1.0, 0.0), (10.0, 5.0), (0.0, 1.0))[-1] == (10.0, 5.0)
+
+
+def _hairpin_steps(sm, v=5.0, length=1.84, r=1.0, turn=270.0, dt=0.02):
+    """Largest step of the shown body beyond SUMO's own, on a path that turns by `turn` deg at radius r (a bike lane
+    round a corner of 0.2-0.4 m long edges; delft_centre_twin's 295/296/297, 2026-12-23)."""
+    x, y, h, prev, worst = 0.0, 0.0, 0.0, None, 0.0
+    left = math.radians(turn)
+    for i in range(500):
+        if i > 100 and left > 0.0:
+            d = min(left, v * dt / r)
+            h, left = h + d, left - d
+        x, y = x + v * dt * math.cos(h), y + v * dt * math.sin(h)
+        at = (x - length / 2 * math.cos(h), y - length / 2 * math.sin(h), math.degrees(h))
+        p = sm.step(at, v, length, dt)
+        if prev is not None:
+            worst = max(worst, math.hypot(p[0] - prev[0], p[1] - prev[1]) - v * dt)
+        prev = p
+    assert math.hypot(prev[0] - at[0], prev[1] - at[1]) < 0.3          # back on SUMO's path in the end
+    return worst
+
+
+def test_a_bike_leaving_a_hairpin_glides_back_and_never_hops(monkeypatch):
+    # delft_canal 2026-12-23: the shown bikes left the hairpin up to 3 m wide and hopped back up to 3.8 m in one tick
+    sm = animate.PathSmoother()
+    assert _hairpin_steps(sm) < 0.15
+    monkeypatch.setattr(animate, "BIKE_M", 0.0)              # as before: a bike steered like a car ...
+    sm = animate.PathSmoother()
+    assert _hairpin_steps(sm) < 0.15 and sm.eased > 0        # ... has to restart, and glides over
+    monkeypatch.setattr(animate, "EASE_MAX_M", 0.0)
+    assert _hairpin_steps(animate.PathSmoother()) > 0.3      # the old hop
+
+
+def test_a_vehicle_sumo_itself_moves_far_jumps_with_it():
+    sm = animate.PathSmoother()
+    for i in range(50):
+        sm.step((0.1 * i, 0.0, 0.0), 5.0, 1.84, 0.02)
+    p = sm.step((60.0, 40.0, 90.0), 5.0, 1.84, 0.02)         # a teleport in SUMO: no glide across the map
+    assert math.hypot(p[0] - 60.0, p[1] - 40.0) < 0.3 and sm.eased == 0

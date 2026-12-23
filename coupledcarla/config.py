@@ -342,7 +342,7 @@ DEFAULTS = {
             "vehicle.tesla.model3": 2, "vehicle.ford.crown": 1, "vehicle.mercedes.sprinter": 1,
         },
         "bike_types": {"vehicle.gazelle.omafiets": 4, "vehicle.bh.crossbike": 1,
-                       "vehicle.diamondback.century": 1},
+                       "vehicle.diamondback.century": 1},     # a blocked one's weight goes to its stand-ins (liveries)
         "bus_type": "vehicle.mitsubishi.fusorosa",
         "liveries": "block",         # logo-liveried models (CARLA 1.0's CARLA-lettered Fuso bus, the CarlaCola
                                      # lorries: data/vehicle_liveries.json) give way to plain stand-ins (liveries.py);
@@ -371,6 +371,7 @@ DEFAULTS = {
                 "seed": None,
                 "outfit_share_max": 0.12,    # an adult outfit's largest share of the crowd (data/walker_looks.csv
                                              # `outfit`: near-copies count as one); null: no cap
+                "colour_share_max": 0.2,     # ... and a striking colour's (red with maroon, yellow, orange)
             },
             "window": {              # the crowd where a driver sees it (coupledcarla/crowdwindow.py): walkers at
                                      # walkers_per_km along the drivers' routes, those left behind reappear ahead

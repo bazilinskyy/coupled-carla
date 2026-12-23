@@ -127,6 +127,11 @@ LONG_S = 0.6         # time constant of the along-path correction
 SPEED_UP = 4.0       # m/s^2: the shown speed changes at most this fast up ...
 SPEED_DOWN = 9.0     # ... and down (an emergency stop)
 SNAP_M = 3.0         # farther off than this: start again at SUMO's pose
+BIKE_M = 2.3         # bodies up to this long are bicycles: they turn tighter (radius 1.7 m) and steer faster than a car
+BIKE_K_MAX, BIKE_K_RATE = 0.6, 4.0
+EASE_STEP_M = 0.3    # SUMO's vehicle jumped when its front moved this much more than twice its speed in one step
+EASE_MAX_M = 5.0     # farther than this from it: a jump, as before
+EASE_S = 0.8         # a restart while SUMO's own vehicle moved on without a jump glides over within about this time
 TURNED_DEG = 60.0    # or heading this far from SUMO's
 SLOW_MPS = 2.5       # traffic slower than this glides onto SUMO's pose as it is ...
 BLEND_S = 0.3        # ... with this time constant, along its heading; sideways at most
@@ -231,10 +236,13 @@ class PathSmoother:
         self.vs = None
         self._last_yaw = None
         self._anchor = self._travel = None
+        self._prev_front = None      # SUMO's front bumper at the last step
         self._prev_target = None     # the rear axle to follow at the last step
         self._slide = 0.0            # m/s sideways (to the left of the body) at the last glide step
         self.trailer = None
         self.snaps = 0
+        self.eased = 0               # restarts that glided over (EASE_S) instead of jumping
+        self._ease = None            # the glide: [dx, dy, dyaw deg, seconds left] of the shown body from the smoothed
         self.max_off = 0.0
 
     @classmethod
@@ -252,7 +260,21 @@ class PathSmoother:
         vehicle's lane yaw (Trailer.step). lane: the CARLA yaw of its lane path under the body, off junctions
         (LaneShapes.body_yaw): slower than SLOW_MPS the body keeps within lane_yaw_cap() of it (in_footprint);
         width: the body's (m)."""
+        got = self._step(target, speed, length, dt, aim, align, lane, width)
+        if self._ease is None:
+            return got
+        # a restart that glides over: the offset the shown body had from the restarted one dies away smoothly
+        dx, dy, dyaw, left = self._ease
+        left -= dt
+        self._ease = [dx, dy, dyaw, left] if left > 0 else None
+        u = max(0.0, left / EASE_S)
+        w = u * u * (3.0 - 2.0 * u)
+        return got[0] + dx * w, got[1] + dy * w, wrap_deg(got[2] + dyaw * w), got[3], got[4]
+
+    def _step(self, target, speed, length, dt, aim, align, lane, width):
         ro = rear_offset(length)
+        bike = length <= BIKE_M and not self.participant_mode
+        k_max, k_rate = (BIKE_K_MAX, BIKE_K_RATE) if bike else (K_MAX, self.k_rate)
         if speed >= SLOW_MPS:
             lane = None
         if length > TRAILER_ONLY_M and not self.participant_mode:
@@ -280,6 +302,7 @@ class PathSmoother:
         # front drags behind it (Trailer) as the pose to follow
         h0 = math.radians(target[2])
         front = (target[0] + 0.5 * length * math.cos(h0), target[1] + 0.5 * length * math.sin(h0))
+        prev_front, self._prev_front = self._prev_front, front
         if self.keep_m is not None:
             self._note_body(target[0], target[1], h0)
         if self.trailer is None:
@@ -338,6 +361,21 @@ class PathSmoother:
             self.snaps += 1
             self.why = "off" if off > self.snap_m else "behind" if behind > self.snap_m else \
                 "ahead" if -behind - lag - 1.0 > self.snap_m else "turned"
+            moved = math.dist(prev_front, front) if prev_front is not None else math.inf
+            if self.why != "behind" and moved < EASE_STEP_M + 2.0 * v * dt:      # (behind: a lane whose shape is
+                # longer than its SUMO length runs away from the reported speed; gliding would only trail it farther)
+                # SUMO's vehicle did not jump, so ours must not either (Delft, 2026-12-23: bikes left a hairpin of
+                # 0.2 m long edges 3.8 m wide of SUMO's path and hopped back in one tick)
+                was = self._ease or (0.0, 0.0, 0.0, 0.0)
+                u = max(0.0, was[3] / EASE_S)
+                w = u * u * (3.0 - 2.0 * u)
+                dx = self.x + ro * math.cos(self.h) - tx - ro * ct + was[0] * w
+                dy = self.y + ro * math.sin(self.h) - ty - ro * st + was[1] * w
+                self._ease = [dx, dy, wrap_deg(math.degrees(self.h) - target[2] + was[2] * w), EASE_S] \
+                    if math.hypot(dx, dy) <= EASE_MAX_M else None
+                self.eased += self._ease is not None
+            else:
+                self._ease = None
             self.reset(tx, ty, ht)
             ex = ey = off = 0.0
         self.max_off = max(self.max_off, off)
@@ -352,12 +390,12 @@ class PathSmoother:
         self.vs = vs
         hard = max(0.0, min(1.0, (off - 0.4) / max(1e-6, self.hard_m - 0.4)))
         a_lat = self.a_lat + (self.a_lat_hard - self.a_lat) * hard
-        k_lim = min(K_MAX, a_lat / max(vs, 0.5) ** 2)
+        k_lim = min(k_max, a_lat / max(vs, 0.5) ** 2)
         px, py = fx - self.x, fy - self.y      # pure pursuit at SUMO's front bumper (look-ahead: lag + wheelbase-ish)
         d2 = px * px + py * py
         p_lat, p_long = -px * sh + py * ch, px * ch + py * sh
         rail = self._rail_k(vs) if self.rail else None
-        rate = self.k_rate * (1.0 + 2.0 * hard) * dt
+        rate = k_rate * (1.0 + 2.0 * hard) * dt
         if rail is not None:
             # the path's curvature at the steering rate; the small correction towards the path on top of it
             k_ff, k_fb = rail

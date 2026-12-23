@@ -190,11 +190,11 @@ clips:
           route: [[52.01410, 4.35426], [52.01500, 4.35354], [52.01610, 4.35273]]
     hold:
       driver: 20
-    start_s: 23
+    start_s: 21
     duration_s: 20
-    # behind the cyclist and towards the canal, still over the street (1.8 m left; at 2.8 m the lens went through the
-    # quay trees' low branches): the water, the quay wall and the far bank on the left, the facades on the right
-    camera: {kind: follow, target: driver, offset: [-5.0, -1.8, 2.5], look_ahead_m: 8, look_up_m: 1.0, smooth_s: 0.6}
+    # behind the cyclist, nearly in line (0.3 m left; at 1.8 m the lens went through quay trees and met oncoming
+    # bikes, 2026-12-23): the water, the quay wall and the far bank on the left, the facades on the right
+    camera: {kind: follow, target: driver, offset: [-5.2, -0.3, 2.6], look_ahead_m: 8, look_up_m: 1.0, smooth_s: 0.6}
     carla: '1.0'
 
   - name: tokyo_shibuya

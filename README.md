@@ -896,7 +896,12 @@ TecnaGamer).
 
 **Street life (CARLA 1.0, the Netherlands first).** Roads the BGT lists as open paving and OSM roads tagged with
 bricks or paving stones get red-brown clay clinkers in herringbone (setts for `sett`/`cobblestone`, any country), as
-strips across the carriageway at the stones' real size. Gutters get a dirt band, more on shopping streets; litter and
+strips across the carriageway at the stones' real size. Gutters get a dirt band, more on shopping streets, only where the driving lane ends at a kerb
+(beside a parking or cycle lane it lay as a dark strip along the white line) and, like every overlay made for asphalt
+(cracks, patches, potholes, oil, puddles), never on bricks or setts: `streetlook.stone_paved` knows them from OSM's
+`surface` and the BGT's open paving (on Delft's clinkers oil stains read as ragged patches of asphalt). Maps built
+before 2026-12-23 lose the misplaced ones before their next trial (feature `wear_by_surface`: 2,464 on DelftCentre,
+2,344 on TUeCampus); litter and
 gum stains lie around bins, benches, cafes and stations; puddles stand in the gutters only when the road is wet. Dutch
 city bikes (step-through and diamond frames, five colours, 12 % subscription bikes with a plain blue front tyre, 18 % city e-bikes
 with the battery in the rack (about 4.2 million of the Netherlands' 23 million bikes in 2024), 6 % CARLA 1.0's own
@@ -1571,9 +1576,13 @@ not labels), `under_surface` (renders.csv `overhead_m` under 3 m: something soli
 cast at render time) and `wide_fov` (render wider than 130 degrees, information only). `realism_pick.py page` leaves
 out views with a blocking flag in either round. The render also waits for the semantic camera's first labels, and its
 moving cars stay on the camera's own level (no cars on a deck over it). On CARLA 1.0 the scenery spawns a stand-in for
-meshes that render broken (`scenery.BROKEN_10`: the sugar maple SM_Acer01_B's crown of shards) and, for CARLA 1.0's maples, which stand half
-bare in summer with neon-green leaves (`scenery.THIN_10`: 3,201 of the TU/e twin's 8,476 trees), a full-crowned broadleaf
-of the same height.
+meshes that render broken (`scenery.BROKEN_10`: the sugar maple SM_Acer01_B's crown of shards) and, for CARLA 1.0's
+maples and oaks, which stand half bare in summer with neon-green or yellow-green leaves (`scenery.THIN_10`: 57 % of the
+TU/e twin's 8,476 trees, 44 % of DelftCentre's 2,374), full-crowned broadleaves of the same height: tall oaks become red
+oaks at half size, maples sassafras or red oaks, small trees sassafras, red oaks or walnuts, one choice per species and
+80 m block (`full_crown`: an avenue is one species, a town is not). The mix becomes, on TUeCampus, sassafras 37 %, red
+oak 36 %, white ash 16 %, walnut 7 %, ash 4 %; on DelftCentre sassafras 42 %, red oak 22 %, white ash 20 %, walnut 17 %.
+
 **Photo lenses (`coupledcarla/lens.py`).** The renders are pinhole images, but many street photos are not: action
 cameras, dash cameras and some phones record with barrel distortion, and ultra-wide phone photos reach 120 degrees.
 Compared as they were, a distorted photo's outer third sat up to 45 % of its radius away from where the render put
@@ -2394,6 +2403,11 @@ facade pushed against it for the rest of the trial. Now, for every crowd on ever
   way (one that stopped for it on the crossing) walks round it, by the end that gives the shorter walk and 1.3 m off
   its side (`crowdpeds.round_way`), instead of waiting for it while it waits for them: the car then finishes crossing
   once its path has been clear for 1 s (yielding). A moving vehicle is still waited for.
+- *Narrow pavements (2026-12-23).* Where the room between a facade and the carriageway is under 1.95 m
+  (`crowdpeds._narrow`) a group walks in a line, not abreast: in delft_canal the friend on the road side pushed the
+  leader along the facade into the next house, 0.2 m farther out, where it walked on the spot. Kerb samples that no pull
+  towards the road brings out of a building are no pavement (`clean_kerbs`: a tenth of DelftCentre's lay in houses whose
+  fronts stand at the road's edge, and a walker roamed in one), and nobody spawns in or against a facade.
 - *Walls, kerbs and remembered spots (2026-12-13).* The kerb crowd keeps its centre 0.6 m off CARLA's vehicle
   lanes (map.xodr's driving, bus, parking, cycle and shoulder lanes, and netconvert's "restricted" lanes at 30 km/h
   or more, its bus-only lanes; the slower ones are shared foot and cycle paths): a walk that would take it closer is turned along the edge or waits. Its kerb
@@ -4466,7 +4480,17 @@ traffic:
       family_same_group: 0.9
       also_weight: 0.25
       outfit_share_max: 0.12 # an adult outfit's largest share of the crowd (null: no cap); see "Varied outfits"
+      colour_share_max: 0.2  # a striking colour's (red with maroon, orange, yellow); null: no cap
 ```
+
+**No crowd in one colour, no logo jacket** (2026-12-23). In the TU/e and Delft clips nearly every cyclist and two in five
+walkers wore red. Three causes, all fixed in the data or the draw: a CARLA bicycle brings its rider in its own mesh, and
+4 of 6 bikes were the omafiets, whose rider wears walker `0048`'s red jacket with a letter C logo; of the 10 outfits of the
+Netherlands' largest group four are red or maroon; and only the still views, not the crowd, followed the season (a red
+puffer jacket in June). Now the omafiets is in `data/vehicle_liveries.json` and its share of `traffic.bike_types` goes
+evenly to the other two bikes (`liveries.spread`; also a participant's own bike), `0048` is held (`data/walker_holds.json`),
+a striking colour takes at most `colour_share_max` (20 %) of the crowd, and the crowd's outfits follow the season of
+`simulation.time`. CARLA 1.0 has only two riders without a logo, so cyclists still show two outfits; more need new content.
 
 **Varied outfits** (2026-12-13). CARLA 1.0 numbers near-copies as separate walkers: `0036`, `0037` and `0038` are
 one man in one checked shirt with braces (only the trousers' tint differs), `0026`/`0034` wear the same yellow puffer,
@@ -4743,7 +4767,10 @@ and is logged; over 1 % of the clip or three in a row stop the encode). It leave
 height (an expressway over the street) and walkers passing a standing vehicle (only touching it counts). The **lens** check blocks a clip in which another road
 user comes within 0.5 m of the camera, or within 1 m in front of it where its body fills the picture (a crowd walker
 stepping across a pedestrian's eye camera; the rider's own vehicle does not count). Follow cameras steady their target's position and view direction
-(`pos_smooth_s`, `turn_smooth_s`). A SUMO vehicle held back by something in CARLA (a kerb, a pole, another body) is placed with physics off for a
+(`pos_smooth_s`, `turn_smooth_s`). Bicycles may turn tighter than cars (1.7 m radius against 4.5 m), and a body that
+starts again at SUMO's pose while SUMO's own vehicle did not jump glides over within 0.8 s (2026-12-23: at a corner of
+0.2-0.4 m long edges in Delft bikes left SUMO's path 3 m wide and hopped back in one tick, up to 3.8 m; replayed over the
+two clips' SUMO tracks 47 such hops became 2). A SUMO vehicle held back by something in CARLA (a kerb, a pole, another body) is placed with physics off for a
 while and slides back onto its SUMO pose (at most 0.2 m and 4° per tick) instead of jumping. Cars and bikes whose trip
 starts within `simulation.depart_hide_m` (60 m) of a participant or free camera are left out, so nothing appears out
 of nowhere in front of them. The clip QA counts a vehicle as inside a building only where the scenery shows one, holds

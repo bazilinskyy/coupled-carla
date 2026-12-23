@@ -665,22 +665,27 @@ SMOOTHNESS = {"excellent": 0.2, "good": 0.6, "intermediate": 1.5, "bad": 4.0, "v
               "very_horrible": 16.0, "impassable": 20.0}
 
 
-def stone_paved(mdir, geo):
-    """(x, y) -> True on a carriageway OSM tags as bricks, paving stones or setts (asphalt cracks and patches do not
-    belong there), from the street-life extract (streetlife.osm_streetlife); None without it."""
-    from .streetlife import CLINKER_OSM, NOT_CARRIAGEWAY, SETT_OSM
-    f = Path(mdir) / "real" / "osm_streetlife.json"
-    if not f.exists():
-        return None
+ASPHALT_ONLY = ("SM_CC_Any_Crack_A", "SM_CC_Any_Patch_A", "SM_CC_Any_Pothole_A", "SM_CC_Any_Oil_A",
+                "SM_CC_Any_Grime_A", "SM_CC_Any_Puddle_A")     # the dark overlays that belong on asphalt or concrete
+
+
+def stone_paved(mdir, to_carla):
+    """(x, y) -> True on a carriageway of bricks, paving stones or setts, where asphalt's cracks, patches, oil, gutter
+    grime and puddles (ASPHALT_ONLY) do not belong: OSM's surface tags (the street-life extract,
+    streetlife.osm_streetlife) and the Dutch BGT's roads and parking bays of open paving (real/bgt.json, the source
+    of the twins' own brick). to_carla: (lat, lon) -> CARLA x, y. None without either."""
+    from .streetlife import CLINKER_OSM, NOT_CARRIAGEWAY, SETT_OSM, bgt_open_paving
     from shapely.geometry import LineString, Point
     from shapely.strtree import STRtree
-    shapes = []
-    for e in json.loads(f.read_text()).get("elements", []):
+    real = Path(mdir) / "real"
+    f, b = real / "osm_streetlife.json", real / "bgt.json"
+    shapes = bgt_open_paving(json.loads(b.read_text()), to_carla) if b.exists() else []
+    for e in (json.loads(f.read_text()).get("elements", []) if f.exists() else ()):
         tg = e.get("tags") or {}
         if e.get("type") != "way" or tg.get("highway") in NOT_CARRIAGEWAY or len(e.get("geometry") or []) < 2:
             continue
         if tg.get("surface") in CLINKER_OSM | SETT_OSM:
-            shapes.append(LineString([geo.to_carla(g["lat"], g["lon"]) for g in e["geometry"]]).buffer(4.0))
+            shapes.append(LineString([to_carla(g["lat"], g["lon"]) for g in e["geometry"]]).buffer(4.0))
     if not shapes:
         return None
     tree = STRtree(shapes)
@@ -718,8 +723,9 @@ def road_wear(pl, cat, cmap, carla, level=1.0, rough=None, step=6.0, skip=None):
     return out
 
 
-def oil_spots(pl, cat, cmap, xodr, parking_areas=(), step=5.5):
-    """Oil stains in parking lanes (one in seven stalls) and on car parks (polygons in CARLA metres)."""
+def oil_spots(pl, cat, cmap, xodr, parking_areas=(), step=5.5, skip=None):
+    """Oil stains in parking lanes (one in seven stalls) and on car parks (polygons in CARLA metres); skip(x, y): none
+    there (stone_paved: on clinkers the stain read as a ragged patch of asphalt, delft_canal 2026-12-23)."""
     name = "SM_CC_Any_Oil_A"
     if name not in cat:
         return 0
@@ -728,6 +734,8 @@ def oil_spots(pl, cat, cmap, xodr, parking_areas=(), step=5.5):
         if _rng(wp.road_id, wp.lane_id, round(wp.s)) > 0.15:
             continue
         tf = wp.transform
+        if skip is not None and skip(tf.location.x, tf.location.y):
+            continue
         pl.add("wear", name, tf.location.x, tf.location.y, tf.rotation.yaw, 1.0, z=tf.location.z)
         n += 1
     for poly in parking_areas:
@@ -737,7 +745,8 @@ def oil_spots(pl, cat, cmap, xodr, parking_areas=(), step=5.5):
         while gx < maxx:
             gy = miny + 1.5
             while gy < maxy:
-                if _rng(round(gx), round(gy), "oil") < 0.06 and poly.contains(Point(gx, gy)):
+                if _rng(round(gx), round(gy), "oil") < 0.06 and poly.contains(Point(gx, gy)) and \
+                        not (skip is not None and skip(gx, gy)):
                     pl.add("wear", name, gx, gy, _rng(gx, gy) * 360.0, 0.8 + 0.4 * _rng(gy, gx))
                     n += 1
                 gy += 2.6
@@ -978,7 +987,7 @@ def add_to_scenery(pl, cat, cmap, carla, geo, mc, sc, mdir, els, blds, look, log
         except Exception as err:  # noqa: BLE001 - no smoothness: the same wear everywhere
             log(f"scenery: OSM smoothness and car parks not read ({type(err).__name__}: {err})")
         try:
-            skip = stone_paved(mdir, geo)
+            skip = stone_paved(mdir, geo.to_carla)
         except Exception as err:  # noqa: BLE001 - without it, wear everywhere as before
             log(f"scenery: stone-paved roads not read for the wear ({type(err).__name__}: {err})")
             skip = None
@@ -995,7 +1004,7 @@ def add_to_scenery(pl, cat, cmap, carla, geo, mc, sc, mdir, els, blds, look, log
                 except Exception:  # noqa: BLE001
                     pass
         if xodr.exists():
-            got["oil"] = oil_spots(pl, cat, cmap, xodr, areas)
+            got["oil"] = oil_spots(pl, cat, cmap, xodr, areas, skip=skip)
         for k, v in got.items():
             pl.counts[f"wear_{k}"] = v
         if got:

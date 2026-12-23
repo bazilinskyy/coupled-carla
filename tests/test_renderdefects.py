@@ -163,9 +163,26 @@ def test_broken_meshes_have_a_catalogued_stand_in_of_their_size():
         assert 0.8 < cat[good]["ext"][2] / cat[bad]["ext"][2] < 1.25          # about the same height
         name = bad.rsplit(".", 1)[-1]
         assert all(name not in ms for ms in meshes10.TREES.values())          # new builds do not place it
-    for thin, (full, scale) in scenery.THIN_10.items():
-        assert thin in cat and full in cat and full not in scenery.THIN_10
-        assert cat[full]["ext"][2] * scale == pytest.approx(cat[thin]["ext"][2], rel=0.03)      # the tree's height kept
+    for thin, to in scenery.THIN_10.items():
+        for full, scale in to:
+            assert thin in cat and full in cat and full not in scenery.THIN_10
+            assert cat[full]["ext"][2] * scale == pytest.approx(cat[thin]["ext"][2], rel=0.03)  # the tree's height kept
+    placed = {m for f in ("maple", "oak") for m in meshes10.TREES[f] if "Maple01" in m or "Oak01" in m}
+    assert placed == {m.rsplit(".", 1)[-1] for m in scenery.THIN_10}      # every maple and oak a build places
+
+
+def test_half_bare_trees_vary_by_block_not_within_a_street():
+    from coupledcarla import scenery
+    thin = next(m for m, to in scenery.THIN_10.items() if len(to) > 1)
+    street = {scenery.full_crown(thin, 8.0 * k + 1, 5.0)[0] for k in range(10)}            # one block of an avenue
+    town = {scenery.full_crown(thin, 400.0 * i, 400.0 * j)[0] for i in range(6) for j in range(6)}
+    assert len(street) == 1 and town == {m for m, _ in scenery.THIN_10[thin]}
+    assert scenery.full_crown("/Game/X.X", 0, 0) is None
+    meshes, items = scenery.full_crowns([thin, "/Game/X.X"], [[0, 1.0, 2.0, 0.5, 90.0, 0.8, "tree", 7], None,
+                                                              [1, 3.0, 2.0, 0.0, 0.0, 1.0, "lamp"]])
+    full, scale = scenery.full_crown(thin, 1.0, 2.0)
+    assert meshes == [thin, "/Game/X.X", full]
+    assert items == [[2, 1.0, 2.0, 0.5, 90.0, round(0.8 * scale, 3), "tree", 7], None, [1, 3.0, 2.0, 0.0, 0.0, 1.0, "lamp"]]
 
 
 def test_scenery_spawns_the_stand_in_on_carla_10(monkeypatch, tmp_path):
@@ -178,11 +195,12 @@ def test_scenery_spawns_the_stand_in_on_carla_10(monkeypatch, tmp_path):
                                   get_blueprint_library=lambda: types.SimpleNamespace(find=lambda n: None))
     sc = scenery.Scenery(None, world, tmp_path, {"radius_m": 0, "kinds": ["tree"]}, log=lambda m: None)
     assert sc.meshes == [good, "/Game/X.X"]
-    thin, (full, scale) = next(iter(scenery.THIN_10.items()))
+    thin = next(iter(scenery.THIN_10))
+    full, scale = scenery.full_crown(thin, 1.0, 2.0)
     items = [[0, 1.0, 2.0, 0.0, 90.0, 0.8, "tree"], [2, 1.0, 9.0, 0.0, 90.0, 0.8, "tree"]]
     (tmp_path / "scenery.json").write_text(json.dumps({"meshes": [thin, bad, "/Game/X.X"], "items": items}))
     sc = scenery.Scenery(None, world, tmp_path, {"radius_m": 0, "kinds": ["tree"]}, log=lambda m: None)
-    assert sc.meshes == [full, good, "/Game/X.X"]
+    assert sc.meshes == [thin, good, "/Game/X.X", full]
     assert sorted(it[5] for c in sc.cells.values() for it in c) == [0.8, round(0.8 * scale, 3)]
     (tmp_path / "scenery.json").write_text(json.dumps({"meshes": [bad, "/Game/X.X"], "items": []}))
     monkeypatch.setattr(scenery, "_server_major", lambda c: 0)         # 0.9.x: as built

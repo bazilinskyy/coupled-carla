@@ -1,4 +1,6 @@
 {
- "about": "Walker blueprints coupled-carla does not spawn for now (coupledcarla/walkerlooks.py: traffic.walkers.hold auto), {blueprint id: why}; list one when its content is wrong on a server in use, remove it once every server has the fixed content (check close up with tools/walker_lineup.py), or set traffic.walkers.hold none for a server that has it. Empty since 2026-12-13: the imported 0100-0111 looked right on win5090's editor content and the pkg49 package (their dark hair-card blobs were fixed 2026-11-29).",
- "held": {}
+ "about": "Walker blueprints coupled-carla does not spawn for now (coupledcarla/walkerlooks.py: traffic.walkers.hold auto), {blueprint id: why}; list one when its content is wrong on a server in use, remove it once every server has the fixed content (check close up with tools/walker_lineup.py), or set traffic.walkers.hold none for a server that has it. The imported 0100-0111 looked right on win5090's editor content and the pkg49 package (their dark hair-card blobs were fixed 2026-11-29).",
+ "held": {
+  "walker.pedestrian.0048": "CARLA 1.0: red hoodie with a large white letter C logo on the chest (SK_EuroM02, twin_tue_campus and delft_canal 2026-12-23); goes again once the logo is off the texture in the content"
+ }
 }

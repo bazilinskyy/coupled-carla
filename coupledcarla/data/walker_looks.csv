@@ -41,7 +41,7 @@ carla,blueprint,carla_age,carla_gender,wheelchair,mesh,group,also_reads_as,skin_
 1.0,walker.pedestrian.0029,adult,male,true,AmerM01,latin_american,mixed_unclear;mena,3,adult,male,casual,,1,grey,mid,,1.0:0029
 1.0,walker.pedestrian.0030,adult,male,false,AmerM01,latin_american,mixed_unclear;mena,3,adult,male,casual,,1,blue,mid,,1.0:0030
 1.0,walker.pedestrian.0031,adult,male,false,AmerM01,latin_american,mixed_unclear;mena,3,adult,male,uniform,police,0.1,dark,mid,police officer,1.0:0031
-1.0,walker.pedestrian.0032,adult,female,false,AsiaF01,east_asian,latin_american,2,adult,female,casual,,1,orange,mid,,1.0:0032
+1.0,walker.pedestrian.0032,adult,female,false,AsiaF01,east_asian,latin_american,2,adult,female,casual,,1,grey,mid,,1.0:0032
 1.0,walker.pedestrian.0033,adult,female,false,AsiaF01,east_asian,latin_american,2,adult,female,casual,,1,green,mid,,1.0:0033
 1.0,walker.pedestrian.0034,adult,male,false,AsiaM01,south_asian,mena;latin_american;east_asian,3,adult,male,casual,,1,yellow,warm,,yellow_puffer
 1.0,walker.pedestrian.0035,adult,male,false,AsiaM01,south_asian,mena;latin_american;east_asian,3,adult,male,casual,,1,brown,mid,,1.0:0035

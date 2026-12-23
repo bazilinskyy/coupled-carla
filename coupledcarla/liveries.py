@@ -10,6 +10,9 @@ emblem or name as raised geometry (rings, chevrons, a star, letters), which the 
 do not touch. Those models are in the same list, and the parked-car meshes with one under "parked": parking.py gives
 their stalls a plain car.
 
+Bicycles bring their rider with them (part of the blueprint's mesh): the omafiets' wears a jacket with a logo, so it is
+in the list too, and its share of traffic.bike_types goes evenly to the other bikes (spread).
+
 traffic.liveries: block (default: the file's list) | allow (spawn them, e.g. to film CARLA's own models) |
 [blueprint ids] (block these instead). Set per trial by setup() (run.py); the default holds without it.
 """
@@ -71,7 +74,21 @@ def setup(tc, log=None):
     if log and _active:
         log(f"liveries: {len(_active)} vehicle models with a logo or a maker's emblem kept out of traffic (data/vehicle_liveries.json): "
             + ", ".join(sorted(_active)))
+    bikes = ((tc or {}).get("traffic") or {}).get("bike_types")
+    if isinstance(bikes, dict) and any(is_blocked(b) for b in bikes):
+        tc["traffic"]["bike_types"] = spread(bikes)      # SUMO's types, the bike window and the stills draw from it
     return _active
+
+
+def spread(weights, blocked=None):
+    """{blueprint id: weight} with every blocked model's weight shared evenly over its plain stand-ins ({} stays {}):
+    traffic.bike_types' omafiets, 4 of 6 bikes, would otherwise all become the first stand-in's rider."""
+    out = {}
+    for bp, w in (weights or {}).items():
+        to = [c for c in plain(bp) if not is_blocked(c, blocked)] if is_blocked(bp, blocked) else []
+        for c in to or [bp]:
+            out[c] = out.get(c, 0) + w / len(to or [bp])
+    return out
 
 
 def is_blocked(bp_id, blocked=None):

@@ -57,9 +57,11 @@ from pathlib import Path
 DATA = Path(__file__).resolve().parent / "data"
 GROUPS = ("east_asian", "south_asian", "black", "white", "mena", "latin_american", "mixed_unclear")
 OUTFIT_SHARE_MAX = 0.12       # an adult outfit's largest share of a crowd: ~3x the fair share of CARLA 1.0's 25 outfits
+COLOUR_SHARE_MAX = 0.2        # a striking colour's largest share of a crowd (COLOUR_FAMILY; quiet ones repeat)
+COLOUR_FAMILY = {"red": "red", "maroon": "red", "orange": "orange", "yellow": "yellow"}
 OUTFIT_SHARE_CEILING = 0.25   # ... raised to its share of the place's mix where the group has few outfits, up to this
 DEFAULTS = {"enabled": True, "place": "auto", "mix": None, "family_same_group": 0.9, "also_weight": 0.25,
-            "seed": None, "outfit_share_max": OUTFIT_SHARE_MAX}
+            "seed": None, "outfit_share_max": OUTFIT_SHARE_MAX, "colour_share_max": COLOUR_SHARE_MAX}
 MAX_VISITOR_SHARE = 0.6
 UNKNOWN_WEIGHT = 0.5          # a walker blueprint the catalogue does not know: mixed_unclear, at this weight
 
@@ -422,6 +424,17 @@ def season(local_time="", lat=None):
     return names[k]
 
 
+def trial_season(tc):
+    """The season of a trial's crowd from simulation.time ("now": today) and the map's latitude; None without a date
+    (a clock time alone, no time at all): outfits as the catalogue weighs them."""
+    when = str(((tc or {}).get("simulation") or {}).get("time") or "")
+    if when == "now":
+        from datetime import date
+        when = date.today().isoformat()
+    bbox = ((tc or {}).get("map") or {}).get("bbox")
+    return season(when, (bbox[0] + bbox[2]) / 2 if bbox else None)
+
+
 def outfit(entry):
     """An entry's outfit key (data/walker_looks.csv `outfit`; the blueprint id when it has none)."""
     return entry.get("outfit") or entry.get("id")
@@ -497,6 +510,10 @@ class Looks:
         self.by_id = {e["id"]: e for e in self.entries}
         self.outfit_n = {}                    # adult outfit -> walkers given it so far (every spawner of the trial)
         self.adults_n = 0
+        self.colour_n = {}                    # striking colour (COLOUR_FAMILY) -> adults given it so far
+        self.season = self.cfg.get("season")  # winter | spring | summer | autumn | None: SEASON_WEIGHTS of the crowd
+        ccap = self.cfg.get("colour_share_max", COLOUR_SHARE_MAX)
+        self.colour_max = None if ccap in (None, False, "none", "off") else float(ccap)
         self.gave_way = 0                     # picks that gave way to another outfit (outfit_share_max)
         cap = self.cfg.get("outfit_share_max", OUTFIT_SHARE_MAX)
         self.share_max = None if cap in (None, False, "none", "off") else float(cap)
@@ -529,6 +546,20 @@ class Looks:
                 out = [(e, w * k if e["presentation"] == p else w) for e, w in out]
                 more = [(e, w * k if e["presentation"] == p else w) for e, w in more]
             out += more
+        return out
+
+    def _for_season(self, cands):
+        """cands [(entry, weight)] of the crowd with the outfits' warmth by the trial's season (SEASON_WEIGHTS: few
+        puffer jackets in June), every presentation keeping its share."""
+        sw = SEASON_WEIGHTS.get(self.season or "", {})
+        if not sw or not cands:
+            return cands
+        out = []
+        for p in dict.fromkeys(e["presentation"] for e, _ in cands):
+            cp = [(e, w) for e, w in cands if e["presentation"] == p]
+            got = [(e, w * sw.get(e.get("warmth") or "", 1.0)) for e, w in cp]
+            tot, kept = sum(w for _, w in cp), sum(w for _, w in got)
+            out += [(e, w * tot / kept) for e, w in got] if kept > 0 else cp
         return out
 
     def _draw(self, cands, rng):
@@ -581,9 +612,17 @@ class Looks:
                    max(self.share_max, self.needs().get(outfit(entry), 0.0)))
 
     def over(self, entry):
-        """Whether one more walker in this adult outfit would take it past its cap() of the crowd (the first
-        walkers: no outfit twice until the crowd is big enough for a second)."""
-        c = None if entry["child"] else self.cap(entry)
+        """Whether one more walker in this adult outfit would take it past its cap() of the crowd, or its striking
+        colour past colour_share_max (the first walkers: no outfit or striking colour twice until the crowd is big
+        enough for a second). Twin TU/e 2026-12-23: every outfit within its cap, yet 41 % of the walkers in red or
+        maroon, as four of the ten outfits of the main group are."""
+        if entry["child"]:
+            return False
+        fam = COLOUR_FAMILY.get(entry.get("colour"))
+        if fam and self.colour_max is not None and \
+                self.colour_n.get(fam, 0) + 1 > max(1.0, self.colour_max * (self.adults_n + 1)):
+            return True
+        c = self.cap(entry)
         if c is None:
             return False
         return self.outfit_n.get(outfit(entry), 0) + 1 > max(1.0, c * (self.adults_n + 1))
@@ -595,6 +634,9 @@ class Looks:
             return
         o = outfit(e)
         self.outfit_n[o] = self.outfit_n.get(o, 0) + 1
+        fam = COLOUR_FAMILY.get(e.get("colour"))
+        if fam:
+            self.colour_n[fam] = self.colour_n.get(fam, 0) + 1
         self.adults_n += 1
 
     def _balanced(self, cands, group, rng, ok=lambda e: True, visitor=False):
@@ -610,12 +652,12 @@ class Looks:
         if self.street.get("mix"):
             mix = (self.street["visitors"] if visitor and self.street.get("visitors") else
                    self.street["residents"]) or self.street["mix"]
-        mine = self.candidates(group) if mix is not None else [(x, 1.0) for x in self.entries if not x["child"]]
+        mine = self._for_season(self.candidates(group)) if mix is not None else [(x, 1.0) for x in self.entries if not x["child"]]
         others = []
         if mix is not None:
             for g in GROUPS:
                 if g != group and mix.get(g, 0.0) > 0:
-                    others += [(x, w * mix[g]) for x, w in self.candidates(g)]
+                    others += [(x, w * mix[g]) for x, w in self._for_season(self.candidates(g))]
 
         def fits(pool, same):
             return [(x, w) for x, w in pool if w > 0 and ok(x) and not self.over(x) and
@@ -670,7 +712,7 @@ class Looks:
         if self.street.get("mix") is None:            # uniform
             pool = fresh([(e, 1.0) for e in self.entries if e["child"] == child and (not wheelchair or e["wheelchair"])])
             return done(pool, group) if pool else None
-        c = fresh(self.candidates(group, child, wheelchair))
+        c = fresh(self._for_season(self.candidates(group, child, wheelchair)))
         if c:
             return done(c, group)
         if child or wheelchair:
@@ -888,6 +930,7 @@ def setup(tc, mdir=None, log=_log):
     global _street, _cfg, _hold
     _bound.clear()
     _cfg = settings(tc)
+    _cfg.setdefault("season", trial_season(tc))
     _hold = held_ids(tc)
     if _hold:
         log(f"walker looks: {len(_hold)} walker blueprints held (traffic.walkers.hold, data/walker_holds.json): "

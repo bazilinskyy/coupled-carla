@@ -582,3 +582,39 @@ def test_parked_bike_audit_sees_clips_and_tight_rows(tmp_path):
     assert rep["stand_clips"] == 1 and rep["wall_clips"] == 1
     lean = audit.lean_sides(sp)
     assert all(v["lean"] == v["kickstand"] == -1 for v in lean.values())
+
+
+def test_asphalts_dark_overlays_stay_off_brick_and_gutter_grime_at_a_kerb():
+    """2026-12-23: oil stains lay as ragged dark patches on Delft's clinkers, and gutter grime as dark strips along
+    the line between the driving lane and the parking lane at TU/e."""
+    from types import SimpleNamespace as NS
+
+    def lane(kind):
+        return NS(lane_type="LaneType." + kind)
+
+    def wp(side):
+        return NS(get_right_lane=lambda: side, get_left_lane=lambda: lane("Driving"))
+    sides = {0: None, 1: lane("Sidewalk"), 2: lane("Parking"), 3: lane("Biking")}
+    pre = "/Game/CoupledCarla/Street/"
+    meshes = [pre + f"{m}.{m}" for m in ("SM_CC_Any_Grime_A", "SM_CC_Any_Oil_A", "SM_CC_Any_Litter_A")]
+    items = [[m, 10.0 * k, y, 0.0, 0.0, 1.0, "wear"] for m in range(3) for k in range(4) for y in (0.0, 50.0)]
+    items.insert(0, None)
+    bad = streetlife.misplaced_wear(items, meshes, lambda x, y: wp(sides[int(x // 10)]), lambda x, y: y > 40)
+    gone = {(items[i][0], items[i][1] // 10, items[i][2]) for i in bad}
+    assert gone == {(0, k, 50.0) for k in range(4)} | {(1, k, 50.0) for k in range(4)} | {(0, 2, 0.0), (0, 3, 0.0)}
+    left = streetlife.misplaced_wear(items, meshes, lambda x, y: None)          # no lane there, no surface known
+    assert left == []
+
+
+def test_open_paving_of_the_bgt_is_stone(tmp_path):
+    import json
+    from coupledcarla import streetlook
+    ring = [[4.0, 52.0], [4.001, 52.0], [4.001, 52.001], [4.0, 52.001]]
+    (tmp_path / "real").mkdir()
+    xy = lambda lat, lon: ((lon - 4.0) * 68000, -(lat - 52.0) * 111000)       # noqa: E731
+    assert streetlook.stone_paved(tmp_path, xy) is None
+    for surface, want in (("open verharding", True), ("gesloten verharding", False)):
+        (tmp_path / "real" / "bgt.json").write_text(json.dumps({"surfaces": [
+            {"c": "wegdeel", "f": "rijbaan lokale weg", "v": surface, "r": [ring]}]}))
+        stone = streetlook.stone_paved(tmp_path, xy)
+        assert (stone is not None and stone(30.0, -50.0)) is want and not (stone and stone(300.0, -50.0))

@@ -180,6 +180,14 @@ def rename_assets(data):
     return n
 
 
+def _wear_infer(data, sources):
+    """0 when a file has asphalt's dark overlays (never checked against the surface under them), else up to date."""
+    from .streetlook import ASPHALT_ONLY
+    if any(str(m).rsplit("/", 1)[-1].split(".")[0] in ASPHALT_ONLY for m in data.get("meshes") or ()):
+        return 0
+    return FEATURES["wear_by_surface"]["version"]
+
+
 def _names_infer(data, sources):
     """0 when a file holds an asset name that was renamed since (or a count named after one), else up to date."""
     names, words = renamed_names()
@@ -457,6 +465,13 @@ FEATURES = {
                 "carriageway's (or cycle path's) edge, out in the walking width, or on a cycle path, moves to the "
                 "kerb strip (signkerb.fix_items)",
         "applies": lambda mc, sc, place: True, "infer": _kerb_infer,
+    },
+    "wear_by_surface": {
+        "version": 1, "since": "2026-12-23", "kind": "in_place",
+        "what": "asphalt's cracks, patches, oil, gutter grime and puddles on asphalt only, never on bricks or setts "
+                "(OSM surface, the BGT's open paving), and gutter grime at a kerb only, not on the line of a parking "
+                "or cycle lane (streetlife.misplaced_wear)",
+        "applies": lambda mc, sc, place: True, "infer": _wear_infer,
     },
     "neutral_names": {
         "version": 1, "since": "2026-12-22", "kind": "in_place",
@@ -938,6 +953,24 @@ def fix_in_place(feature, data, mc, mdir, log=print):
         n = signkerb.fix_items(data, nearest, on_lane, iso3=(data.get("place") or {}).get("iso3"),
                                on_cycle=rest[0] if rest else None)
         return f"road signs at the kerb: {n} posts moved from the walking width to the kerb strip"
+    if feature == "wear_by_surface":
+        import carla
+        from .streetlife import misplaced_wear
+        from .streetlook import stone_paved
+        cmap = carla.Map(mc.get("name") or Path(mdir).name, (Path(mdir) / "map.xodr").read_text(encoding="utf-8"))
+
+        def lane_at(x, y):
+            return cmap.get_waypoint(carla.Location(x=x, y=y), project_to_road=False, lane_type=carla.LaneType.Driving)
+        bad = misplaced_wear(data["items"], data["meshes"], lane_at, stone_paved(mdir, map_projection(mdir)),
+                             bool(mc.get("lefthand")))
+        names = {}
+        for i in bad:
+            n = _name(data, data["items"][i])
+            names[n] = names.get(n, 0) + 1
+        drop_items(data, bad)
+        data.setdefault("counts", {})["wear_misplaced"] = len(bad)
+        return (f"road wear by surface: {len(bad)} asphalt overlays on brick or beside a parking lane taken out"
+                + (f" ({', '.join(f'{k} {v}' for k, v in sorted(names.items()))})" if names else ""))
     if feature == "on_map":
         bbox = mc.get("bbox")
         if not bbox:

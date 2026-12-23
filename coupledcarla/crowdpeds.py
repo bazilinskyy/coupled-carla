@@ -484,8 +484,12 @@ def clean_kerbs(segments, lanes=None, walls=None, bad_share=KERB_BAD_SHARE, trim
                 the cycle track beside it, and walkers walked along the Parklaan's red fietspad): a sample on a
                 cycle path moves away from its road off it (to the register's footway when one is in reach,
                 cyclepaths.Surfaces.push), clear of buildings, water and lanes; one that cannot counts as on a lane
-      stats     a dict that gets the counts {"wet", "moved", "bridge", "wet_left"} of the water samples and
-                {"cycle", "cycle_moved", "cycle_left"} of the cycle-path samples
+                A sample that no pull brings out of a building's footprint is no pavement either, and counts as wet
+                (delft_centre_twin 2026-12-23: 990 of 9361 kerb samples lay in houses whose fronts stand at the
+                road's edge, and a walker roamed in one for 30 s); a sample whose road runs through the building
+                too (a passage) stays
+      stats     a dict that gets the counts {"wet", "moved", "bridge", "wet_left"} of the water samples,
+                {"cycle", "cycle_moved", "cycle_left"} of the cycle-path samples and {"walled"} of those in buildings
     """
     out = []
     for s in segments:
@@ -506,6 +510,17 @@ def clean_kerbs(segments, lanes=None, walls=None, bad_share=KERB_BAD_SHARE, trim
         wet = [[False] * len(sides[0]), [False] * len(sides[1])]
         if water is not None:
             wet = _dry_kerbs(sides, water, lanes, stats)
+        inside = getattr(walls, "inside", None)
+        if inside is not None:
+            # a sample still in a building has no pavement (the facade stands at the road's edge): no walk there,
+            # unless its road runs through the building too (a passage, an arcade)
+            for i, (a, b) in enumerate(zip(*sides)):
+                within = [inside(*a), inside(*b)]
+                if any(within) and not inside((a[0] + b[0]) / 2, (a[1] + b[1]) / 2):
+                    for k in (0, 1):
+                        wet[k][i] = wet[k][i] or within[k]
+                        if stats is not None and within[k]:
+                            stats["walled"] = stats.get("walled", 0) + 1
         if cycle:
             cyc = _off_cycle_paths(sides, cycle, lanes, walls, water, stats)
             wet = [[a or b for a, b in zip(wet[k], cyc[k])] for k in (0, 1)]
@@ -633,7 +648,7 @@ def walls_of(mdir, to_carla=None, margin=0.4):
     grid = inbuildings.Footprints(items)
     to_carla = to_carla or (lambda x, y: (x, -y))
 
-    def near(x, y):
+    def near(x, y, margin=margin):
         cx, cy = to_carla(x, y)
         g = inbuildings.GRID_M
         for gx in (int((cx - margin) // g), int((cx + margin) // g)):
@@ -644,6 +659,7 @@ def walls_of(mdir, to_carla=None, margin=0.4):
                             inbuildings.point_in_ring(cx, cy, b[4]) or inbuildings.dist_to_ring(cx, cy, b[4]) < margin):
                         return True
         return False
+    near.inside = lambda x, y: near(x, y, 0.0)      # in a footprint itself (clean_kerbs)
     return near
 
 
@@ -1674,6 +1690,8 @@ def prepare(tc, mdir, geo_net, centres_xy, duration_s, night=False, log=_log, fe
         log(f"crowd: {wst['wet']} kerb samples in the water: {wst.get('bridge', 0)} on bridges, "
             f"{wst.get('moved', 0)} moved to the road, {wst['wet'] - wst.get('bridge', 0) - wst.get('moved', 0)} "
             f"left out")
+    if wst.get("walled"):
+        log(f"crowd: {wst['walled']} kerb samples in buildings left out (the house stands at the road's edge)")
     osm = Path(mdir) / "map.osm"
     xings = osm_crossings(osm) if osm.exists() else []
     pts = [geo_net.convertLonLat2XY(lon, lat) for lat, lon, _ in xings]
@@ -1922,6 +1940,7 @@ class CrowdSim:
             x, y = first                 # its place lies behind a building from its walk: spawned on the walk
         if w.get("follow") is None:      # not onto another walker: along its walk to the first free spot
             x, y = self._spawn_spot(x, y, route)
+        x, y = self._out_of_wall(x, y)
         clear = self.PARTICIPANT_CLEAR_M ** 2
         if any((x - px) ** 2 + (y - py) ** 2 < clear for px, py, *_ in self._participant_xy() or self.keep_clear):
             return None                  # on a participant on foot (in its eye camera)
@@ -1952,7 +1971,8 @@ class CrowdSim:
                            "tag": w.get("tag", "crowd"), "standing": None, "stop_until": None, "pos": (x, y),
                            "heading": (1.0, 0.0), "cmd": 0.0, "hurry": 1.0, "hurry_until": -1.0,
                            "back_until": -1.0, "next_check": -1.0, "released": False, "plan": w,
-                           "vel": (0.0, 0.0), "dir": None, "best": None, "squeeze": 0.0, "stall_t": None,
+                           "vel": (0.0, 0.0), "dir": None, "best": None, "stall_t": None,
+                           "squeeze": 1.0 if self._narrow(x, y) else 0.0,
                            "radius": walkerspace.radius_of(bp.id)})
         return len(self.actors) - 1
 
@@ -1988,6 +2008,38 @@ class CrowdSim:
                     return c
             last = p
         return x, y
+
+    def _out_of_wall(self, x, y):
+        """(x, y), or the nearest spot SPAWN_WALL_M off a building when it lies in its footprint or against it: a
+        walker spawned in a facade walks about inside the house (delft_canal 2026-12-23: 30 s). A place deeper in
+        than SPAWN_WALL_IN_M is meant to be there (an arcade, a passage)."""
+        walls = getattr(self, "walls", None)
+        if walls is None:
+            return x, y
+        try:
+            if float(walls.distance([(x, y)])[0, 0]) >= self.SPAWN_WALL_M - 0.05:
+                return x, y
+            ox, oy = walls.off(x, y, self.SPAWN_WALL_M)
+        except Exception:  # noqa: BLE001 - a refinement: spawned as before
+            return x, y
+        return (float(ox), float(oy)) if math.hypot(ox - x, oy - y) <= self.SPAWN_WALL_IN_M else (x, y)
+
+    def _narrow(self, x, y, d_wall=None):
+        """Whether the pavement at (x, y) is too narrow for two people side by side: from the facade to the
+        carriageway less than what a walker keeps off each and ABREAST_M between them. A group walks in a line
+        there (delft_canal 2026-12-23: 1.6 m of pavement; the friend beside pushed the leader along the facade and
+        into the next house, which stood 0.2 m farther out)."""
+        walls, road = getattr(self, "walls", None), getattr(self, "road", None)
+        if walls is None or road is None:
+            return False
+        try:
+            if d_wall is None:
+                d_wall = float(walls.distance([(x, y)])[0, 0])
+            if d_wall <= 1e-9 or d_wall > self.FACADE_M + self.ABREAST_M:
+                return False
+            return d_wall + float(road.distance([(x, y)])[0, 0]) < self.FACADE_M + self.KERB_WALL_M + self.ABREAST_M
+        except Exception:  # noqa: BLE001 - a refinement: abreast as before
+            return False
 
     def _walled_off(self, a, b):
         """Whether the straight way from a to b (CARLA x, y) goes through a building's footprint (the building
@@ -2025,7 +2077,8 @@ class CrowdSim:
             break
         f = w["follow"]
         rank = sum(1 for st in self.state if st.get("follow") and st["follow"][0] == f[0]) + 1
-        right, back = formation_offset(int(w.get("group") or 2), rank, 0.0, bool(w.get("child")))
+        right, back = formation_offset(int(w.get("group") or 2), rank, lead.get("squeeze", 0.0),
+                                       bool(w.get("child")))
         return {"xy": (lx - hx * back - hy * right, ly - hy * back + hx * right)}
 
     def _gid(self, k, st):
@@ -2270,6 +2323,9 @@ class CrowdSim:
     #                        corner: the walker goes on to the point it is at first (_cuts)
     KERB_WALL_M = 0.6      # walkers off a crossing keep their centre this far off CARLA's carriageway (RoadWall: a
     #                        walker on a corner's edge, 0.23 m from a passing car, 2026-12-13 twin_salamanca)
+    ABREAST_M = 0.75       # between two friends side by side (walkerspace.FORMATION): _narrow
+    SPAWN_WALL_M = 0.45    # nobody spawns closer to a building than this (_out_of_wall) ...
+    SPAWN_WALL_IN_M = 1.6  # ... nor in one, unless it would have to move farther than this
     HELD_R = 1.0           # walkers held (_feel) within this of one spot ...
     HELD_N = 2             # ... this many of them: something stands there that the crowd does not know (a bench,
     #                        an A-board, a facade standing out of its footprint): a body there for everyone from
@@ -2623,7 +2679,7 @@ class CrowdSim:
             for (k, actor, ex, ey, sp), ((dx, dy), speed) in zip(wants, out):
                 st = self.state[k]
                 if sp > 0.3 and st["follow"] is None and (st.get("plan") or {}).get("group"):
-                    q = 1.0 if t < st.get("squeeze_until", -1.0) else walkerspace.crowding(
+                    q = 1.0 if t < st.get("squeeze_until", -1.0) or self._narrow(*st["pos"]) else walkerspace.crowding(
                         st["pos"][0], st["pos"][1], ex, ey, others, self._gid(k, st))
                     st["squeeze"] += (q - st["squeeze"]) * min(1.0, dt / walkerspace.SQUEEZE_S)
                 (dx, dy), speed = walkerspace.smooth(st.get("dir"), st["cmd"], (dx, dy), speed, dt)

@@ -351,16 +351,16 @@ def test_imported_walkers_join_the_stock_catalogue():
 
 
 def test_held_walkers_are_never_spawned_unless_the_trial_lets_them(tmp_path, monkeypatch):
-    """data/walker_holds.json is empty since 2026-12-13 (the imported 0100-0111 looked right close up on win5090's
-    editor content and pkg49, tools/walker_lineup.py). A held walker is left out of the looks' catalogue and of
+    """data/walker_holds.json holds 0048 since 2026-12-23 (a logo on its hoodie); the imported 0100-0111 are out of it
+    since 2026-12-13 (they looked right close up on win5090's editor content, tools/walker_lineup.py). A held walker is left out of the looks' catalogue and of
     every uniform pick; traffic.walkers.hold none or a list overrides the file."""
     rows = [r for r in wl.catalogue() if r["carla"] == "cc"]
     lib = _lib("1.0")
     for r in rows:
         lib.bps[r["blueprint"]] = _BP(r["blueprint"], r["carla_age"], r["carla_gender"])
-    assert wl.holds_from_file() == {}
-    wl._hold = wl.held_ids({})                                                   # auto: the file's (none)
-    assert len({w["id"] for w in wl.library_walkers(lib)}) == 37 + 12
+    assert set(wl.holds_from_file()) == {"walker.pedestrian.0048"}
+    wl._hold = wl.held_ids({})                                                   # auto: the file's
+    assert len({w["id"] for w in wl.library_walkers(lib)}) == 36 + 12
     f = tmp_path / "walker_holds.json"                                           # the mechanism, with a held batch
     f.write_text(json.dumps({"held": {f"walker.pedestrian.{k:04d}": "test" for k in range(100, 112)}}))
     monkeypatch.setattr(wl, "HOLDS", f)
@@ -446,7 +446,7 @@ def test_season_by_month_and_hemisphere():
 
 def _old_view(lk, n, rng):
     """Round 73: each walker drawn on its own (no outfit cap either)."""
-    old = wl.Looks(lk.entries, lk.street, {"outfit_share_max": None})
+    old = wl.Looks(lk.entries, lk.street, {"outfit_share_max": None, "colour_share_max": None})
     return [old.pick(rng=rng) for _ in range(n)]
 
 
@@ -501,11 +501,11 @@ def test_a_close_clone_gives_way_to_another_groups_walker_within_the_cap():
         assert view.stand_ins <= 0.5 * 14
         groups.update(lk.group_of(b) for b in ids)
     white = groups["white"] / sum(groups.values())
-    assert 0.5 < white < 0.75                 # the place's mix still shows (target 70 %)
+    assert 0.45 < white < 0.75                # the place's mix still shows (target 70 %; 0048 held)
 
 
 def test_bike_riders_count_as_people_of_the_view():
-    ents = _stock_1_0()
+    ents = _stock_1_0(hold=False)
     st = wl.street("eindhoven")
     rider = next(e for e in ents if e["id"] == "walker.pedestrian.0048")
     for k in range(100):
@@ -517,7 +517,7 @@ def test_bike_riders_count_as_people_of_the_view():
 
 
 def test_colours_bodies_and_presentations_spread_in_a_view():
-    ents = _stock_1_0()
+    ents = _stock_1_0(hold=False)           # with the held red hoodie: two bright red outfits
     st = wl.street("eindhoven")
     two_red_old = two_red_new = women = n = 0
     colour = {e["id"]: e["colour"] for e in ents}
@@ -560,3 +560,22 @@ def test_view_weights_keep_to_unshown_outfits():
     other = [w for e, w in ws if e["mesh"] != ents[0]["mesh"] and e["colour"] != ents[0]["colour"]
              and e["presentation"] != ents[0]["presentation"]]
     assert same_body and other and max(same_body) < min(other)
+
+
+def test_no_striking_colour_takes_over_the_crowd():
+    """twin_tue_campus 2026-12-23: every outfit within its cap, yet 41 % of the walkers in red or maroon."""
+    street = wl.street("eindhoven") if "eindhoven" in wl.demographics()["places"] else wl.street("country:NLD")
+    rows = {r["blueprint"]: r for r in wl.catalogue() if r["carla"] in ("1.0", "cc")}
+
+    def reds(cfg):
+        lk = wl.Looks(_stock_1_0(), street, cfg, seed=3)
+        ids = [lk.pick() for _ in range(400)]
+        assert "walker.pedestrian.0048" not in ids                  # the logo jacket is held
+        return sum(rows[i]["colour"] in ("red", "maroon") for i in ids) / len(ids), ids
+    capped, ids = reds({"season": "summer"})
+    assert capped <= 0.21 < reds({"colour_share_max": None})[0]
+    warm = [i for i in ids if rows[i]["warmth"] == "warm"]
+    winter = [i for i in reds({"season": "winter"})[1] if rows[i]["warmth"] == "warm"]
+    assert len(warm) < 0.7 * len(winter)                            # few puffer jackets in June
+    assert wl.trial_season({"simulation": {"time": "2026-06-17 16:30"}, "map": {"bbox": [52, 4, 52.1, 4.1]}}) == "summer"
+    assert wl.trial_season({"simulation": {"time": "16:30"}}) is None and wl.trial_season({}) is None
