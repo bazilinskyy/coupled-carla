@@ -836,7 +836,7 @@ def lane_walls(mdir):
     return _LANE_WALLS[key]
 
 
-def scenery_props(mdir):
+def scenery_props(mdir, world=None, log=None):
     """[(x, y, r)] (CARLA x, y) discs of the street furniture, lamp posts, signs and tree trunks the map's scenery.json
     puts down (its mesh's box from data/meshes_1.0.json or meshes_0.9.16.json as discs along its long side, radius
     its half width; a pole or trunk at its pivot), read once per map; [] without a scenery. The crowd walks round
@@ -858,7 +858,7 @@ def scenery_props(mdir):
             dims = mesh_dims()
             from . import scenery               # the trees that will stand there (CARLA 1.0's stand-ins)
             try:
-                paths, items = scenery.slim_trunks(*scenery.full_crowns(paths, items))
+                paths, items = scenery.trial_trees(paths, items, world, log)
             except Exception:  # noqa: BLE001 - an odd item: the trees as listed
                 pass
             for o in items:
@@ -3246,7 +3246,7 @@ def make_crowd(world, geo, tc, mdir, centres, night, duration_s, log=_log, parts
     sim.keep_left = bool((tc.get("map") or {}).get("lefthand"))
     sim.road, sim.drive = road, drive
     try:          # ... nor into the furniture
-        sim.set_props(scenery_props(mdir))
+        sim.set_props(scenery_props(mdir, world, log))
     except Exception as err:  # noqa: BLE001 - a refinement: the crowd without it rather than none
         log(f"crowd: no scenery props ({type(err).__name__}: {err})")
     walkerlooks.report(sim.actors, log)

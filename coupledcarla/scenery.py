@@ -2415,6 +2415,8 @@ def tree_body(mesh, scale=1.0, height_m=1.85):
             _TREE_COLLISION = json.loads((Path(__file__).parent / "data" / "tree_collision_1.0.json").read_text())["meshes"]
         except (OSError, ValueError, KeyError):
             _TREE_COLLISION = {}
+    if mesh in _MEASURED and scale > 0:     # on this trial's server (measure_trees)
+        return tuple(v * scale for v in _MEASURED[mesh])
     rows = _TREE_COLLISION.get(mesh)
     if not rows or scale <= 0:
         return None
@@ -2422,6 +2424,86 @@ def tree_body(mesh, scale=1.0, height_m=1.85):
     row = next((r for r in rows if r[0] >= z - 1e-6), rows[-1])
     _z, cx, cy, hx, hy = row
     return cx * scale, cy * scale, max(hx, hy, 1.128 * math.sqrt(hx * hy)) * scale      # (a square's: of its area)
+
+
+_MEASURED = {}          # mesh -> (cx, cy, r) at scale 1: trees whose body measure_trees found trunk-sized on this server
+_PROBED = set()
+PROBE_UP_M = 900.0      # the trees are measured this far over the map: nothing else is there
+PROBE_M = (0.55, 0.7, 0.85, 1.0, 1.2)      # a walker's distance from the trunk's middle, tried from near to far
+WALKER_R_M = 0.2        # about its capsule's radius
+
+
+def measure_trees(world, meshes, log=None):
+    """The real size of the bodies of these trees on the server that runs, where data/tree_collision_1.0.json has one
+    wider than TRUNK_MAX_M: packages from pkg56 on carry trunk-sized ones (tools/ue_tree_collision.py), older ones and
+    the official CARLA 1.0 a crown's. CARLA refuses to spawn a walker in something solid, so each tree is put up high
+    over the map once per process and a walker beside it, on the side its wide body reaches farthest: refused there,
+    the table's size stands; let in, the nearest place that lets one in gives the trunk's. Without an answer (a test
+    double, a mesh the server lacks) the table stands as well."""
+    todo = []
+    for m in meshes:
+        if m not in _PROBED and "/Trees/" in m:
+            _PROBED.add(m)
+            body = tree_body(m, 1.0)
+            if body is not None and math.hypot(body[0], body[1]) + body[2] > TRUNK_MAX_M:
+                todo.append((m, body))
+    if not todo:
+        return
+    try:
+        import carla
+        lib = world.get_blueprint_library()
+        prop = lib.find("static.prop.mesh")
+        walker = sorted(lib.filter("walker.pedestrian.*"), key=lambda b: b.id)[0]
+    except Exception:  # noqa: BLE001 - no such server: the table
+        return
+
+    def fits(x, y):
+        a = world.try_spawn_actor(walker, carla.Transform(carla.Location(x=x, y=y, z=PROBE_UP_M + 1.0)))
+        if a is not None:
+            a.destroy()
+        return a is not None
+    slim = []
+    for k, (m, (cx, cy, r)) in enumerate(todo):
+        tree = None
+        try:
+            x0 = 60.0 * k
+            if not fits(x0 + 25.0, 0.0):        # no walker even in free air: no measure
+                return
+            prop.set_attribute("mesh_path", m)
+            prop.set_attribute("scale", "1.0")
+            tree = world.try_spawn_actor(prop, carla.Transform(carla.Location(x=x0, y=0.0, z=PROBE_UP_M)))
+            if tree is None:
+                continue
+            n = math.hypot(cx, cy)
+            ways = [(cx / n, cy / n)] if n > 0.3 else [(1.0, 0.0), (0.0, 1.0)]
+            wide = max(1.4, 0.6 * (n + r))
+            if fits(x0, 0.0) or not all(fits(x0 + ux * wide, uy * wide) for ux, uy in ways):
+                continue                        # (let in on the trunk itself: this server refuses nothing)
+            d = next((d for d in PROBE_M if all(fits(x0 + ux * d, uy * d) for ux, uy in
+                                                ((1, 0), (0, 1), (-1, 0), (0, -1)))), PROBE_M[-1] + 0.2)
+            _MEASURED[m] = (0.0, 0.0, round(d - WALKER_R_M, 2))
+            slim.append(m.rsplit(".", 1)[-1])
+        except Exception:  # noqa: BLE001 - a refinement: the table
+            continue
+        finally:
+            if tree is not None:
+                try:
+                    tree.destroy()
+                except RuntimeError:
+                    pass
+    if log is not None:
+        log(f"scenery: {len(todo)} tree meshes with a crown for a body measured: {len(slim)} have a trunk's here"
+            + (f" ({', '.join(slim[:8])})" if slim else ""))
+
+
+def trial_trees(meshes, items, world=None, log=None):
+    """(meshes, items) as CARLA 1.0 shows the trees: full crowns, and slim stand-ins for those with an invisible wall
+    round them on this server (measure_trees; without a world by the table)."""
+    meshes, items = full_crowns(meshes, items)
+    if world is not None:
+        used = {it[0] for it in items if it is not None and it[6] == "tree"}
+        measure_trees(world, [m for i, m in enumerate(meshes) if i in used], log)
+    return slim_trunks(meshes, items)
 
 
 def slim_trunks(meshes, items):
@@ -2535,8 +2617,7 @@ class Scenery:
             from . import season as season_mod
             items = season_mod.apply(items, data.get("leaf"), season, log)
         if on_10:               # half-bare trees as full-crowned ones (after the season's leaf states)
-            self.meshes, items = full_crowns(self.meshes, items)
-            self.meshes, items = slim_trunks(self.meshes, items)
+            self.meshes, items = trial_trees(self.meshes, items, world, log)
         # lamps that carry a light (CARLA 1.0 at night): mesh index -> blueprint id
         by_name = {path.rsplit(".", 1)[-1]: i for i, path in enumerate(self.meshes)}
         self.light_bp = {by_name[m]: bp for m, bp in (season.get("lights") or {}).items() if m in by_name}
