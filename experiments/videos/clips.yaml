@@ -2,6 +2,8 @@
 # (coupledcarla/film.py) or bot stations (kind: stations, views composed into a grid), keeps frames on a grid of
 # simulation time from start_s (trial time) for duration_s, and encodes a short mp4 with a poster and a preview.
 #   python tools/make_videos.py render <name>      (one clip)      python tools/make_videos.py render --all
+# Ego cars: ids CARLA 1.0 has or maps (compat.ALIASES); an old 0.9 id it lacks (toyota.prius, seat.leon, citroen.c3)
+# became the same stand-in in every clip (re-film round 82, 2026-12-23).
 defaults:
   fps: 25
   size: [1920, 1080]          # full HD (frames rendered 2x supersampled, see film.py capture)
@@ -29,7 +31,7 @@ clips:
     hold: {driver: 96}
     # a planned route (SUMO driver, sumodriver.py): Fellenoord, across Kennedyplein to the John F. Kennedylaan, on
     # towards Fuutlaan; the car enters SUMO at its spawn when the hold ends, with the rush hour already going
-    patch: {participants: {driver: {route: [[51.44479, 5.48053], [51.4423, 5.4852]], vehicle: vehicle.toyota.prius}}}
+    patch: {participants: {driver: {route: [[51.44479, 5.48053], [51.4423, 5.4852]], vehicle: vehicle.mercedes.coupe_2020}}}
     start_s: 100
     duration_s: 20
     camera: {kind: follow, target: driver, offset: [-8.5, 0, 3.4], look_ahead_m: 12, look_up_m: 1.5, smooth_s: 0.8}
@@ -130,9 +132,11 @@ clips:
           airframe: consumer
           mode: position
           view: fpv
-          gimbal_pitch_deg: -36
-          spawn: {lat: 51.44090, lon: 5.48740, heading: 355}     # over Nachtegaallaan south of the zebra, facing it
-          bot: {path: [[51.44090, 5.48740, 22], [51.44115, 5.48736, 22]], speed: 2, start_s: 0, land: false}
+          gimbal_pitch_deg: -42
+          # above Nachtegaallaan's carriageway, 24-28 m south of the zebra: no house or tree between (the start of the
+          # clip up to round 81, 10 m further east among the houses' gardens, showed a dark wall)
+          spawn: {lat: 51.44125, lon: 5.48726, heading: 0}
+          bot: {path: [[51.44125, 5.48726, 22], [51.44129, 5.48726, 22]], speed: 0.5, start_s: 0, land: false}
 
   - name: eindhoven_cyclist
     title: Riding with Dutch cyclists
@@ -182,7 +186,7 @@ clips:
           # junction) and on along it (-106: 250 m of route for the bike window's far part), from just north of
           # the Bagijnhofbrug: a stepped footbridge whose deck the level lacks until a re-bake with
           # carla-digitaltwins' footbridge decks, so it stays behind the camera
-          vehicle: vehicle.gazelle.omafiets
+          vehicle: vehicle.diamondback.century      # the omafiets' rider wears a logo jacket (liveries.py)
           input: autopilot
           view: chase
           speed_kmh: 15
@@ -246,7 +250,7 @@ clips:
     experiment: experiments/chernihiv.yaml
     time: "2026-09-16 17:00"
     hold: {driver: 60}
-    patch: {participants: {driver: {route: [[51.4968, 31.2885], [51.4912, 31.2985]], vehicle: vehicle.seat.leon}}}
+    patch: {participants: {driver: {route: [[51.4968, 31.2885], [51.4912, 31.2985]], vehicle: vehicle.kia.niro}}}
     start_s: 64
     duration_s: 20
     camera: {kind: follow, target: driver, offset: [-8.5, 0, 3.4], look_ahead_m: 12, look_up_m: 1.5, smooth_s: 0.8}
@@ -283,7 +287,7 @@ clips:
     set:
       simulation: {sun_altitude: -12}
       participants:
-        - {role: driver, vehicle: vehicle.citroen.c3, input: autopilot, spawn: {lat: 45.75780, lon: 4.83350}}
+        - {role: driver, vehicle: vehicle.bmw.grandtourer, input: autopilot, spawn: {lat: 45.75780, lon: 4.83350}}
     hold: {driver: 37}
     start_s: 40
     duration_s: 20
@@ -356,7 +360,7 @@ clips:
         - {role: driver, vehicle: vehicle.dodge.charger_2020, input: autopilot, spawn: {x: -5.5, y: 130.2, heading: 270}}
     hold: {driver: 38}
     start_s: 38
-    duration_s: 20
+    duration_s: 18           # to 56 s: from 57 s on a banner of a real museum hangs over the street
     camera: {kind: follow, target: driver, offset: [-8.5, 0, 3.4], look_ahead_m: 12, look_up_m: 1.5, smooth_s: 0.8}
 
   - name: town03_pedestrian_ehmi
@@ -389,7 +393,7 @@ clips:
     attributes: {exposure_compensation: 0.9, exposure_max_bright: 13, bloom_intensity: 0.08}   # the towers' shade
     time: "2026-09-20 12:30"
     start_s: 4
-    duration_s: 20
+    duration_s: 14          # to 18 s: from 22.5 s on the pedestrian, across the avenue, faces a wall
     caption: {title: "Four people in Town10", line: "CARLA Town10HD  ·  four bot stations in one world"}
     # the AV's roof eHMI pulses in its passenger's view by design: frame QA leaves pops and flicker out there
     frame_qa: {ignore_regions: [{view: av_passenger, box: [0.33, 0.0, 0.67, 0.25]}]}
@@ -556,7 +560,7 @@ clips:
     experiment: experiments/salamanca_twin.yaml
     time: "2026-09-22 12:30"
     set: {simulation: {camera_profile: CoupledReal}}
-    patch: {participants: {driver: {vehicle: vehicle.mini.cooper_s_2021}}}
+    patch: {participants: {driver: {vehicle: vehicle.audi.tt}}}
     hold:
       driver: 20
     start_s: 25
@@ -570,7 +574,7 @@ clips:
     when: midday
     agents: SUMO cars on the left, buses and cyclists; the scramble's crowd (waiting at the kerbs, crossing in every
       direction on the all-pedestrian phase)
-    notice: the taxi drives up to the scramble crossing, stops at its red and waits through the all-pedestrian phase
+    notice: the car drives up to the scramble crossing, stops at its red and waits through the all-pedestrian phase
       of the measured signal programme (walk 37 s, flashing 10 s, 4 s all red, 140 s cycle), then goes on its green;
       jump cuts trim the wait (marked +N s)
     experiment: experiments/shibuya_twin.yaml
@@ -592,7 +596,8 @@ clips:
     patch:
       participants:
         driver:
-          vehicle: vehicle.ford.crown
+          # not the Crown any more: 1.0's is an American cab (OFF DUTY roof sign), which no Tokyo taxi is
+          vehicle: vehicle.lincoln.mkz_2020
           color: "32,42,72"
           spawn: {lat: 35.659482, lon: 139.702220, heading: 266}
           # across the box in the left lane (342_1 -> 3_1) and left at the next light (edge 67): the right lane's
