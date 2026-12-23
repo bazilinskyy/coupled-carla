@@ -219,3 +219,36 @@ def test_fov_and_compass():
     assert R.compass("NE") == 45.0 and R.compass("212.5") == 212.5 and R.compass(None) is None
     assert R.metres(51.44, 5.48, 51.441, 5.48) == pytest.approx(111.3, abs=0.2)
     assert json.dumps(R.SOURCES)                                 # licences recorded
+
+
+def test_a_busy_photo_service_is_asked_again(monkeypatch):
+    import types
+
+    import requests
+    from coupledcarla import realism as R
+    answers = [(429, {"Retry-After": "7"}), (503, {}), (200, {})]
+    waits = []
+
+    def get(url, **kw):
+        code, head = answers.pop(0)
+
+        def raise_for_status():
+            if code >= 400:
+                raise requests.HTTPError(str(code))
+        return types.SimpleNamespace(status_code=code, headers=head, raise_for_status=raise_for_status)
+    monkeypatch.setattr(requests, "get", get)
+    assert R._get("http://x", sleep=waits.append).status_code == 200
+    assert waits == [7.0, 10.0]
+    answers[:] = [(429, {})] * 3
+    with pytest.raises(requests.HTTPError):
+        R._get("http://x", tries=3, sleep=waits.append)
+    calls = []
+
+    def silent(url, **kw):
+        calls.append(url)
+        if len(calls) < 3:
+            raise requests.ReadTimeout("no answer")
+        return get(url)
+    answers[:] = [(200, {})]
+    monkeypatch.setattr(requests, "get", silent)
+    assert R._get("http://x", sleep=waits.append).status_code == 200 and len(calls) == 3

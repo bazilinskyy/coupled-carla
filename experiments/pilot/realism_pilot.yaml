@@ -33,3 +33,17 @@ places:
   - {name: delft, role: held_out, experiment: experiments/places/delft_centre_twin.yaml, country: NL,
      twin: experiments/places/delft_centre_twin.yaml,
      sources: "panoramax,kartaview,commons,mapillary"}
+  # score81 (2026-12-23): the other CARLA 1.0 twins, so that every twin is compared with photos (the twin's own box;
+  # no 0.9.16 map). No open aerial photo service for CH, FI and US in coupledcarla/aerial.py: street level only.
+  - {name: amsterdam, role: held_out, experiment: experiments/amsterdam_twin.yaml, country: NL,
+     twin: experiments/amsterdam_twin.yaml,
+     sources: "panoramax,kartaview,commons,mapillary"}
+  - {name: zurich, role: held_out, experiment: experiments/zurich_twin.yaml, country: none,
+     twin: experiments/zurich_twin.yaml,
+     sources: "panoramax,kartaview,commons,mapillary"}
+  - {name: helsinki, role: held_out, experiment: experiments/helsinki_twin.yaml, country: none,
+     twin: experiments/helsinki_twin.yaml,
+     sources: "panoramax,kartaview,commons,mapillary"}
+  - {name: nyc, role: held_out, experiment: experiments/nyc_twin.yaml, country: none,
+     twin: experiments/nyc_twin.yaml,
+     sources: "panoramax,kartaview,commons,mapillary"}

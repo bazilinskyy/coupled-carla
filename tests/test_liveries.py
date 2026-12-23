@@ -164,6 +164,49 @@ def test_no_server_to_ask_keeps_them_blocked():
     assert liveries.probe("127.0.0.1", port) == frozenset()
 
 
+def test_a_server_still_opening_its_level_is_asked_again(monkeypatch):
+    """The first answer took longer than 20 s on a large twin: every cleaned car stayed out of that trial."""
+    import socket
+    import sys
+    import types
+    calls = []
+
+    class Client:
+        def __init__(self, host, port):
+            pass
+
+        def set_timeout(self, s):
+            pass
+
+        def get_world(self):
+            calls.append(1)
+            if len(calls) < 3:
+                raise RuntimeError("time-out of 20000ms")
+            return types.SimpleNamespace(get_blueprint_library=lambda: Lib([BP(MARK)]))
+
+    monkeypatch.setitem(sys.modules, "carla", types.SimpleNamespace(Client=Client))
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        s.listen(8)
+        port = s.getsockname()[1]
+        assert liveries.probe("127.0.0.1", port) == {MARK} and len(calls) == 3
+        # one that never answers: given up after `patience`, said once, everything stays blocked
+        said, now = [], iter(range(0, 1000, 100))
+        monkeypatch.setattr(Client, "get_world", lambda self: (_ for _ in ()).throw(RuntimeError("time-out")))
+        assert liveries.probe("127.0.0.1", port, said.append, clock=lambda: next(now)) == frozenset()
+        assert len(said) == 1 and "did not tell its content" in said[0]
+
+
+def test_a_silent_server_is_heard_once_the_trial_is_connected():
+    liveries.see(None)
+    liveries.setup({})
+    assert liveries.is_blocked("vehicle.lincoln.mkz")
+    liveries.ask_again(Lib([BP(MARK)]), {}, own=False)
+    assert not liveries.is_blocked("vehicle.lincoln.mkz")
+    liveries.ask_again(LIB10, {}, own=True)
+    assert liveries.is_blocked("vehicle.lincoln.mkz")
+
+
 def test_an_own_list_blocks_also_on_cleaned_content():
     liveries.see(Lib([BP(MARK)]))
     liveries.setup({"traffic": {"liveries": ["vehicle.mini.cooper"]}})

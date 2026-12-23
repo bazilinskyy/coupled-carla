@@ -60,10 +60,27 @@ def log(msg):
 
 # ---------------------------------------------------------------- fetching (cached in the map's real/ folder)
 
-def _get(url, params=None, timeout=60):
+def _get(url, params=None, timeout=60, tries=6, sleep=time.sleep):
+    """A GET that waits when the service says "too many requests" (429) or "later" (503): as long as its Retry-After
+    says, else 5, 10, 20 ... s; no answer at all is tried three times. A dense box takes hundreds of Panoramax tiles, and one 429 used to drop the whole
+    source without a word in the views (Amsterdam, 2026-12-23)."""
     import requests
     from .realworld import UA
-    r = requests.get(url, params=params, headers=UA, timeout=timeout)
+    for k in range(tries):
+        try:
+            r = requests.get(url, params=params, headers=UA, timeout=timeout)
+        except (requests.Timeout, requests.ConnectionError):     # KartaView, Zurich 2026-12-23: no answer in 60 s
+            if k >= min(tries, 3) - 1:
+                raise
+            sleep(5.0 * 2 ** k)
+            continue
+        if r.status_code not in (429, 503) or k == tries - 1:
+            break
+        try:
+            wait = float(r.headers.get("Retry-After") or 0)
+        except ValueError:      # an HTTP date
+            wait = 0.0
+        sleep(min(120.0, max(wait, 5.0 * 2 ** k)))
     r.raise_for_status()
     return r
 

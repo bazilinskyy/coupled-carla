@@ -624,9 +624,8 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
 
     server = Server(tc["server"], log)
     client = server.start()
-    if server.proc is not None:       # started here: its content is known only now (the demand is drawn without it)
-        liveries.see(client.get_world().get_blueprint_library())
-        liveries.setup(tc, log)
+    # started here, or silent before: its content is known only now (the demand is drawn without it)
+    liveries.ask_again(client.get_world().get_blueprint_library(), tc, server.proc is not None, log)
     look.DEBUG_COMPRESS = compat.server_major(client) == 0     # debug colours (traffic lights, eHMIs): look.py
     sync = view = recorder = world = logger = drone_world = ship_world = film = host_audio = photo = navw = city = react = None
     bird_world = None
