@@ -1586,6 +1586,14 @@ one choice per species and 80 m block (`full_crown`: an avenue is one species, a
 TUeCampus, red oak 43 %, sassafras 37 %, white ash 16 %, ash 4 %; on DelftCentre sassafras 42 %, red oak 39 %, white ash
 20 %.
 
+**Trees with a crown for a trunk.** About 15 of CARLA 1.0's legacy trees carry one generated collision box or hull over
+trunk and crown (`data/tree_collision_1.0.json`): at a walker's height SM_QuercusRubra01_D's reaches 6 m from the trunk,
+SM_Ash01_B's 8 m. Nothing shows it, but walkers and cars stop at it: 16-56 % of the trees of every twin reached over
+1 m, and Salamanca's walkers pressed into thin air 2-4 m from the oaks' stand-ins for up to 20 s (2026-12-23). Such a tree now
+spawns as the same species' slim-bodied mesh at the same height (`scenery.slim_trunks`), the crowd walks round what
+the spawned tree's collision really covers (`scenery.tree_body`), and `tools/ue_tree_collision.py fix OUT.json --save`
+gives the assets themselves a box round the trunk in an editor tree, for the next package (`list` measures them again).
+
 **Photo lenses (`coupledcarla/lens.py`).** The renders are pinhole images, but many street photos are not: action
 cameras, dash cameras and some phones record with barrel distortion, and ultra-wide phone photos reach 120 degrees.
 Compared as they were, a distorted photo's outer third sat up to 45 % of its radius away from where the render put
@@ -2441,7 +2449,10 @@ facade pushed against it for the rest of the trial. Now, for every crowd on ever
   place lies behind one (`crowdpeds.building_walls`; twin_salamanca 2026-12-19: walkers walked face first into a
   facade for 6 s, and one slid along the road side of a 0.3 m wide footprint for 22 m). The scenery's furniture, lamp
   posts, signs and tree trunks (`scenery.json`) are bodies the kerb crowd walks round, and route points on them are
-  given up (`crowdpeds.scenery_props`; a walker pushed into a vending machine 9 s in view). A crossing-crowd walker told to walk that CARLA holds for 1.2 s tries the kerb crowd's five
+  given up (`crowdpeds.scenery_props`; a walker pushed into a vending machine 9 s in view). On a generated map the
+  building meshes its scenery puts down are the walls (`crowdpeds.mesh_boxes`; 290 of eindhoven_centre's 28,056 kerb
+  points lie in one). The crossing crowds keep off the same walls and pieces (`scramble.CrossingModel._off_walls`,
+  `props_along`), their ways along the pavement too. A crossing-crowd walker told to walk that CARLA holds for 1.2 s tries the kerb crowd's five
   other ways; after all of them one going to its waiting spot takes the nearest other free spot (none: it waits
   where it is), one on its way in or out gives that path point up, a group member waits 3 s
   (`scramble.CrossingModel._held`, `crossing_held` events; a walker walked 23 s into something on twin_shibuya, and
