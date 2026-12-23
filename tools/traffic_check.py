@@ -203,6 +203,7 @@ def main():
         return length, width, vclass == "bus" or length > 7.0
 
     bodies = drivecheck.BodyStats(size_of)
+    bikes_meet = drivecheck.BikeConflicts()      # bikes riding through each other, bikes waiting inside junctions
     step_t, step_recs = None, []
     for t, rec in drivecheck.iter_fcd(work / "check_fcd.xml.gz"):
         if t >= a.warmup:
@@ -210,12 +211,15 @@ def main():
             if t != step_t:
                 if step_recs:
                     bodies.add_step(step_t, step_recs)
+                    bikes_meet.add_step(step_t, [r for r in step_recs if kind_of(r.get("type", "")) == "bike"])
                 step_t, step_recs = t, []
             step_recs.append(rec)
     if step_recs:
         bodies.add_step(step_t, step_recs)
+        bikes_meet.add_step(step_t, [r for r in step_recs if kind_of(r.get("type", "")) == "bike"])
     fcd = stats.result()
     fcd["bodies"] = bodies.result()
+    fcd["bike_conflicts"] = bikes_meet.result(step_t)
     lc = sum(1 for _ in drivecheck.ET.parse(work / "lanechanges.xml").getroot().iter("change")) \
         if (work / "lanechanges.xml").exists() else None
     log = (work / "sumo.log").read_text(errors="replace")
