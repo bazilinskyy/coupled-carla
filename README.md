@@ -4263,12 +4263,12 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
     choice, not a count. A count of lights is probably made in the dark or at chosen sites, when fewer sporting cyclists
     ride; that is not checked either. Electric bicycles are shown as city bicycles (CARLA has no electric one with a
     rider). Other countries keep `traffic.bike_types`, for want of a count.
-  - *Hands on the bars.* CARLA steers the riders' wrists to two points on a skeleton that all its two-wheelers share, so
-    the hands hung 2-6 cm off the bars. Each bicycle's own mesh now has the two points where its grips are (`grip` in
-    the table) and its rider the lean that lets the arms reach them (`lean`: nearly upright on the city bicycle, 26
-    degrees on the racing one). Measured at the middle of the curled hand, the hands are within 2 cm of the grips
-    on every bicycle (`tools/rider_check.py`; half of them within 0.8 cm).
-    The fingers do not close round the city bicycle's grips: they point along the frame and CARLA's hands curl across it,
+  - *Hands on the bars.* CARLA steers the riders' wrists to two points on a skeleton that all its two-wheelers share,
+    so the hands hung off the bars. Each bicycle's own mesh now has the two points where its grips are (`grip` in the
+    table) and its rider the lean that lets the arms reach them (`lean`: nearly upright on the city bicycle, 26
+    degrees on the racing one). The farthest the middle of the curled hand gets from its grip during a ride
+    (`tools/rider_check.py`) went from 4.2 to 1.9 cm in the median and from 6.6 to 3.5 cm in the worst case. The
+    fingers do not close round the city bicycle's grips: they point along the frame and CARLA's hands curl across it,
     so the palms lie on them.
   - *Far away.* CARLA's coarser versions of the walker meshes draw the jacket with the trousers' material, so clothes are
     only exchanged as whole outfits, and riders in the two outfits that change colour with distance (`0026`, `0034`)
