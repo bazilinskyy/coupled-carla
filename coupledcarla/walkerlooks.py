@@ -28,7 +28,11 @@ that looks plausible for the place (README "Who the pedestrians are").
 
 traffic.walkers.looks: {enabled: true, place: auto | <place key> | <ISO3> | generic | uniform,
                         mix: null | {group: share}, family_same_group: 0.9, also_weight: 0.25, seed: null,
-                        outfit_share_max: 0.12}
+                        outfit_share_max: 0.12, colour_share_max: 0.2}
+
+Colours (2026-12-23): no striking colour (COLOUR_FAMILY: red with maroon, orange, yellow) takes more than
+colour_share_max of the crowd's adults, and the outfits' warmth follows the season of simulation.time (trial_season):
+in delft_canal and twin_tue_campus two in five walkers wore red, in June, some in puffer jackets.
 
 Outfits (round 77): data/walker_looks.csv's `outfit` key groups blueprints that read as one outfit from the street
 (CARLA 1.0's 0036/0037/0038 are one man in one checked shirt with braces). Within a group and presentation every
@@ -652,7 +656,8 @@ class Looks:
         if self.street.get("mix"):
             mix = (self.street["visitors"] if visitor and self.street.get("visitors") else
                    self.street["residents"]) or self.street["mix"]
-        mine = self._for_season(self.candidates(group)) if mix is not None else [(x, 1.0) for x in self.entries if not x["child"]]
+        mine = self._for_season(self.candidates(group)) if mix is not None else \
+            [(x, 1.0) for x in self.entries if not x["child"]]
         others = []
         if mix is not None:
             for g in GROUPS:
