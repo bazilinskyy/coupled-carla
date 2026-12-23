@@ -4244,12 +4244,13 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   `stock` keeps CARLA's own three; cyc82, 2026-12-23). A CARLA bicycle comes with its rider in one blueprint, and CARLA
   1.0 has three, so every cyclist was one of three people. CARLA's pedestrians share the riders' skeleton, so
   `tools/ue_bike_riders.py` (in the editor) puts them, in their own clothes, on the three bicycles in the frame colours
-  of the parked ones (black, navy, grey, green, red): 60 bicycles with rider (38
-  city, 12 racing, 10 hybrid), 30 people, 38 outfits, 13 of the city bicycles with a crate or panniers (a share we
-  chose, not a count). SUMO keeps CARLA's three bicycles as its vehicle types, so demand, logs and results do not depend on the content; only the blueprint shown changes. A cyclist gets a rider
-  when it first comes into view and keeps it for the trial. Riders follow the place's street mix, women and men, the
-  season and the outfit cap, as the walkers do (see [Who the pedestrians are](#who-the-pedestrians-are)), on every map.
-  Ordinary clothes, no helmets, adults only (CARLA's two children are too short for these bicycles).
+  of the parked ones (black, navy, grey, green, red): 56 bicycles with rider (38 city, 10 racing, 8 hybrid), 30
+  people, 38 outfits, 13 of the city bicycles with a crate or panniers (a share we chose, not a count). SUMO keeps
+  CARLA's three bicycles as its vehicle types, so demand, logs and results do not depend on the content; only the
+  blueprint shown changes. A cyclist gets a rider when it first comes into view and keeps it for the trial. Riders
+  follow the place's street mix, women and men, the season and the outfit cap, as the walkers do (see [Who the
+  pedestrians are](#who-the-pedestrians-are)), on every map. Ordinary clothes, no helmets, adults only (CARLA's two
+  children are too short for these bicycles).
   - *Which package.* A CARLA 1.0 package built after 2026-12-23 has them and says so by the prop
     `static.prop.bike_riders_1`. An older package shows CARLA's three riders less the hybrid bicycle's, whose jacket has
     a real organisation's emblem on the back: the city bicycle takes its place, so five in six cyclists are the city

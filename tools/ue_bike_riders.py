@@ -35,7 +35,8 @@ EAL = unreal.EditorAssetLibrary
 MEL = unreal.MaterialEditingLibrary
 LUGGAGE = "/Game/CoupledCarla/Street/NL/Bicycle"
 MADE = set()        # the paints of this run
-CONFIG = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir()), "Carla", "Config")
+CONTENT = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir())
+CONFIG = os.path.join(CONTENT, "Carla", "Config")
 
 
 def log(msg):
@@ -252,7 +253,11 @@ def tidy(table):
         for p in EAL.list_assets(folder, recursive=False):
             p = str(p).split(".")[0]
             if p.rsplit("/", 1)[1].startswith(kind) and p not in keep:
-                log(f"{p}: {'deleted' if EAL.delete_asset(p) else 'NOT deleted'}")
+                EAL.delete_asset(p)             # says yes for a blueprint whose file it leaves on disk
+                f = os.path.join(CONTENT, *p.split("/")[2:]) + ".uasset"
+                if os.path.exists(f):
+                    os.remove(f)
+                log(f"{p}: deleted")
 
 
 def main():

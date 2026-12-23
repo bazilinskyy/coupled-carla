@@ -441,12 +441,6 @@
    "frame": "Navy"
   },
   {
-   "id": "vehicle.roadbike.0022",
-   "bike": "road",
-   "rider": "walker.pedestrian.0022",
-   "frame": "Grey"
-  },
-  {
    "id": "vehicle.roadbike.0025",
    "bike": "road",
    "rider": "walker.pedestrian.0025",
@@ -495,12 +489,6 @@
    "frame": "Black"
   },
   {
-   "id": "vehicle.roadbike.0047",
-   "bike": "road",
-   "rider": "walker.pedestrian.0047",
-   "frame": "Green"
-  },
-  {
    "id": "vehicle.crossbike.0015",
    "bike": "cross",
    "rider": "walker.pedestrian.0015",
@@ -520,12 +508,6 @@
    "near": true
   },
   {
-   "id": "vehicle.crossbike.0027",
-   "bike": "cross",
-   "rider": "walker.pedestrian.0027",
-   "frame": "Green"
-  },
-  {
    "id": "vehicle.crossbike.0029",
    "bike": "cross",
    "rider": "walker.pedestrian.0029",
@@ -543,12 +525,6 @@
    "rider": "walker.pedestrian.0034",
    "frame": "Black",
    "near": true
-  },
-  {
-   "id": "vehicle.crossbike.0036",
-   "bike": "cross",
-   "rider": "walker.pedestrian.0036",
-   "frame": "Navy"
   },
   {
    "id": "vehicle.crossbike.0042",
