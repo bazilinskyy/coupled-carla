@@ -26,7 +26,8 @@ Camera kinds (`camera.kind`):
   drone    a pilot's camera (`target`: the pilot's role; `view` fpv | los | chase), moved with the drone (drones.py)
 Targets: a participant's role, an agent's id, or `bike`, `bus`, `car`, `walker`, `type:<part of a blueprint id>`: the
 nearest such moving actor to `near` ({lat, lon}) or the first participant when the camera starts (picked again if it
-leaves the world). A follow camera can keep its eyes on another actor or point (`look_at`, blended with straight
+leaves the world); `else_target`: [names] to film instead when none is there (a model a server lacks or may not
+show, liveries.py). A follow camera can keep its eyes on another actor or point (`look_at`, blended with straight
 ahead by `look_weight`), as a pedestrian watching an approaching car; one behind its target (offset forward < -0.5)
 keeps the target within `keep_in_view` (0.75) of half its fov while doing so (0 or false: off).
 
@@ -580,7 +581,7 @@ class Rig:
         f, c = self.film, self.c
         world = f.world
         if self.kind in ("attach", "follow") or (self.kind == "tripod" and isinstance(c.get("look"), str)):
-            self.target = f.actor(c.get("target") or c.get("look"), near=c.get("near"))
+            self.target = f.target_of(c)
             if self.target is None:
                 raise RuntimeError(f"film camera {self.name}: no actor {c.get('target') or c.get('look')!r}")
         if self.kind == "attach":
@@ -877,7 +878,7 @@ class Rig:
         import carla
         f = self.film
         if self.kind in ("follow",) and self.target is not None and snap.find(self.target.id) is None:
-            alt = f.actor(self.c.get("target"), near=self.c.get("near"))     # it left the world: pick another
+            alt = f.target_of(self.c)     # it left the world: pick another
             if alt is not None and alt.id != self.target.id:
                 f.log(f"film {self.name}: target {self.target.id} gone, now {alt.id} {alt.type_id}")
                 self.target, self.yaw, self._pivot_up = alt, None, None
@@ -974,6 +975,14 @@ class Film:
             p.input.control = control
             self.log(f"film: {p.role} waits until t = {until:g} s")
 
+    def target_of(self, c):
+        """The actor camera c films: its `target` (a tripod's `look`), else the first of `else_target` that is there."""
+        for name in [c.get("target") or c.get("look"), *(c.get("else_target") or [])]:
+            a = self.actor(name, near=c.get("near"))
+            if a is not None:
+                return a
+        return None
+
     def actor(self, name, near=None):
         if name is None:
             return None
@@ -1018,10 +1027,13 @@ class Film:
             if r.kind not in ("attach", "follow"):
                 continue
             name = r.c.get("target")
-            a = self.actor(name, near=r.c.get("near")) if name else None
+            a = self.target_of(r.c) if name else None
             if a is None or not a.type_id.startswith("vehicle."):
                 continue
-            rd = self._ready.setdefault(r.name, egostart.Readiness(moving=bool(self.fc.get("start_moving", True))))
+            rd = self._ready.get(r.name)
+            if rd is None or rd.of != a.id:      # another choice of the camera starts its own count
+                rd = self._ready[r.name] = egostart.Readiness(moving=bool(self.fc.get("start_moving", True)))
+                rd.of = a.id
             p = self.parts.get(name)
             if p is not None and getattr(p.input, "ready", True) is False:
                 rd.update(t, (0.0, 0.0), False, "SUMO has not inserted it yet")
@@ -1036,6 +1048,8 @@ class Film:
             lane_z = wp.transform.location.z if wp is not None else None
             lat = math.hypot(wp.transform.location.x - loc.x, wp.transform.location.y - loc.y) - \
                 0.5 * float(getattr(wp, "lane_width", 0.0) or 0.0) if wp is not None else None
+            if a.attributes.get("number_of_wheels") == "2":
+                lat = None      # a bike on its cycle path is on its way there, however far from the driving lane
             ok, why = egostart.on_road(loc.z, lane_z, max(0.0, lat) if lat is not None else None)
             if not rd.update(t, (loc.x, loc.y), ok, why):
                 out.append((r.name, rd.why))

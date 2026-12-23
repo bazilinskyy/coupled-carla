@@ -700,3 +700,41 @@ def test_in_view_knows_the_frame_s_bottom_edge():
     assert not cc.in_view(cam, 40.0, 60.0, 70.0, z=7.0)         # beside it: as before
     low = (0.0, 0.0, 0.0, 9.0, 0.0, -2.0)                       # 2 m up: the same walker is in view
     assert cc.in_view(low, 23.0, 0.0, 70.0, z=7.0)
+
+
+def test_a_camera_films_its_next_choice_when_the_model_is_not_there():
+    """eindhoven_cyclist: the city bike once its rider's logo jacket is gone, else the hybrid."""
+    fm = film.Film.__new__(film.Film)
+    there = {"type:crossbike": "hybrid", "bike": "any", "driver": "car"}
+    fm.actor = lambda name, near=None: there.get(name)
+    c = {"kind": "follow", "target": "type:omafiets", "else_target": ["type:crossbike", "bike"]}
+    assert fm.target_of(c) == "hybrid"
+    there["type:omafiets"] = "city bike"
+    assert fm.target_of(c) == "city bike"
+    assert fm.target_of({"kind": "follow", "target": "driver"}) == "car"
+    assert fm.target_of({"kind": "tripod", "look": "driver"}) == "car"
+    assert fm.target_of({"kind": "follow", "target": "type:tandem"}) is None
+
+
+def test_a_bike_on_its_cycle_path_is_ready_far_from_the_driving_lane(monkeypatch):
+    # eindhoven_cyclist (2026-12-23): 7 m beside Vestdijk's lane the clip waited its whole max_wait_s for a riding bike
+    from coupledcarla import geo
+    V = types.SimpleNamespace
+    monkeypatch.setattr(geo, "nearest_waypoint", lambda cmap, x, y: V(
+        transform=V(location=V(x=x, y=0.0, z=0.0)), lane_width=3.5))
+
+    def ready(wheels, ids=(7,)):
+        fm = film.Film.__new__(film.Film)
+        fm.cmap, fm.fc, fm.parts, fm._ready = None, {}, {}, {}
+        fm.rigs = [V(kind="follow", name="main", c={"target": "bike"})]
+        out = []
+        for i in range(100):
+            t, aid = i * 0.05, ids[i * len(ids) // 100]
+            a = V(id=aid, type_id="vehicle.any", attributes={"number_of_wheels": wheels},
+                  get_location=lambda: V(x=5.0 * t, y=8.8, z=0.0))
+            fm.target_of = lambda c: a
+            out.append(not fm.not_ready(t, V(find=lambda i: None)))
+        return out
+    assert ready("2")[-1] and not any(ready("4"))
+    switched = ready("2", ids=(7, 8))
+    assert switched[49] and not switched[51] and switched[-1]      # another bike: counted from its own start
