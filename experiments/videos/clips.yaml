@@ -176,7 +176,8 @@ clips:
       traffic:
         bikes_per_hour: 2400
         cars_per_hour: 250
-        seed: 42
+        # 7, not 42: 42 let a car pass bikes at 0.1 m and a bike brush the lens (no-render QA, 2026-12-23)
+        seed: 7
         cycling: {window: {per_km: 36}}
     patch:
       participants:
