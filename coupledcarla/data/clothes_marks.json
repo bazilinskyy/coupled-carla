@@ -443,6 +443,37 @@
      "fill": "inpaint"
     }
    ]
+  },
+  {
+   "asset": "/Game/Carla/Static/Pedestrian/AmerM01_cop_G2/00_IndividualComponents/Clothes/T_Cop_Details_d.T_Cop_Details_d",
+   "maps": [
+    "n",
+    "orm"
+   ],
+   "marks": [
+    {
+     "what": "cap badge: a city's arms with two figures and a number",
+     "real": true,
+     "region": [
+      0.19336,
+      0.82129,
+      0.27393,
+      0.91797
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "what": "seal in the middle of the breast badge",
+     "real": true,
+     "region": [
+      0.77148,
+      0.23438,
+      0.80859,
+      0.26855
+     ],
+     "fill": "inpaint"
+    }
+   ]
   }
  ]
 }

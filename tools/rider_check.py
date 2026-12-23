@@ -78,18 +78,19 @@ def rig(v):
 
 
 def contact(rigs):
-    """How far (m, the largest over the moments) the rider is from what he should touch: the middle of the palm from
-    the grip, the ball of the foot from the pedal; with the vector grip -> palm at the first moment."""
+    """How far (m, the largest over the moments) the rider is from what he should touch: the middle of the curled hand
+    from the grip, the ball of the foot from the pedal; with the vector grip -> hand at the first moment."""
     got = {}
     for r in rigs:
         for side, s in (("Left", "L"), ("Right", "R")):
-            wrist, fingers = r.get(f"crl_hand__{s}"), [r[n] for n in r if n.startswith("crl_") and n.endswith(f"01__{s}")
-                                                      and any(f in n.lower() for f in ("index", "middle", "ring"))]
+            wrist = r.get(f"crl_hand__{s}")
             grip, pedal = r.get(f"Handler{side}Socket"), r.get(f"{side}PedalSocket") or r.get(f"{side}PedalGeo")
             foot, toe = r.get(f"crl_foot__{s}"), r.get(f"crl_toe__{s}")
-            if wrist and fingers and grip:
-                knuckles = [sum(f[i] for f in fingers) / len(fingers) for i in range(3)]
-                palm = [0.35 * wrist[i] + 0.65 * knuckles[i] for i in range(3)]
+            if wrist and grip:
+                # a held grip lies in the middle of the curled hand: wrist, knuckle, two finger joints and the tip
+                curl = [r[n] for f in ("Middle", "Ring") for n in (f"crl_hand__{s}", f"crl_hand{f}__{s}",
+                        f"crl_hand{f}01__{s}", f"crl_hand{f}02__{s}", f"crl_hand{f}End__{s}") if n in r]
+                palm = [sum(c[i] for c in curl) / len(curl) for i in range(3)]
                 d = [palm[i] - grip[i] for i in range(3)]
                 got.setdefault(f"hand_{s}", d)
                 got[f"hand_{s}_m"] = max(got.get(f"hand_{s}_m", 0.0), math.hypot(*d))

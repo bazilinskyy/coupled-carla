@@ -16,10 +16,11 @@
    "parameter": "Base Color Value",
    "display": "upright city bicycle",
    "rack": [
-    -60.0,
+    -65.0,
     0.0,
     78.0
-   ]
+   ],
+   "lean": 6.0
   },
   "road": {
    "stock": "vehicle.diamondback.century",
@@ -29,7 +30,8 @@
    ],
    "guards": [],
    "parameter": "Base Color",
-   "display": "road bicycle"
+   "display": "road bicycle",
+   "lean": 26.0
   },
   "cross": {
    "stock": "vehicle.bh.crossbike",
@@ -39,7 +41,8 @@
    ],
    "guards": [],
    "parameter": "Base Color",
-   "display": "hybrid bicycle"
+   "display": "hybrid bicycle",
+   "lean": 2.0
   }
  },
  "frames": {
@@ -69,7 +72,44 @@
    0.012
   ]
  },
- "grip": {},
+ "grip": {
+  "city": {
+   "Left": [
+    -6.15,
+    0.0,
+    6.4
+   ],
+   "Right": [
+    -5.25,
+    -0.15,
+    5.95
+   ]
+  },
+  "road": {
+   "Left": [
+    -3.3,
+    0.0,
+    8.3
+   ],
+   "Right": [
+    -3.0,
+    -0.2,
+    7.3
+   ]
+  },
+  "cross": {
+   "Left": [
+    -2.4,
+    0.0,
+    8.6
+   ],
+   "Right": [
+    -1.9,
+    -0.15,
+    7.7
+   ]
+  }
+ },
  "types": [
   {
    "id": "vehicle.citybike.0015",

@@ -164,6 +164,7 @@ def build(t, table, classes):
         raise ValueError(f"{name}: found the components {sorted(seen)}, not a rider and a bicycle")
     if t.get("luggage"):
         luggage(bp, bike, t["luggage"])
+    lean(bp, bike["lean"])
     unreal.BlueprintEditorLibrary.compile_blueprint(bp)
     EAL.save_loaded_asset(bp, only_if_is_dirty=False)
     return f"{path}.{name}_C"
@@ -188,9 +189,21 @@ def register(table, done):
     log(f"VehicleParameters.json: {len(entries)} vehicles, {len(done)} of them ours")
 
 
+def lean(bp, degrees):
+    """How far the rider's body leans forward from the saddle (CARLA's own value for every bicycle: 15)."""
+    o = unreal.get_default_object(bp.generated_class())
+    r = o.get_editor_property("rider_seat_relative_rotation_offset")
+    if abs(r.roll - degrees) > 1e-3:
+        o.modify()
+        o.set_editor_property("rider_seat_relative_rotation_offset",
+                              unreal.Rotator(roll=degrees, pitch=r.pitch, yaw=r.yaw))
+
+
 def grips(table, write):
     """Logs the points of each bicycle that the riders' wrists are put on and, with write, sets those the table's
-    "grip" gives: {bicycle: {"Left": [x, y, z], "Right": [x, y, z]}}, the socket's place on its bone (cm)."""
+    "grip" gives: {bicycle: {"Left": [x, y, z], "Right": [x, y, z]}}, the socket's place on its bone (cm). CARLA's
+    sockets sit on the skeleton that all two-wheelers share, so a bicycle gets sockets of the same name on its own
+    mesh, which go before the skeleton's; the stock blueprint gets the bicycle's "lean" too."""
     for k, b in table["bikes"].items():
         bp = EAL.load_asset(b["blueprint"])
         mesh = next(c.get_skeletal_mesh_asset() for c in components(bp) if c.get_name().startswith("VehicleMesh"))
@@ -203,15 +216,25 @@ def grips(table, write):
             want = (table["grip"].get(k) or {}).get(side)
             at = sock.get_editor_property("relative_location")
             if write and want and max(abs(at.x - want[0]), abs(at.y - want[1]), abs(at.z - want[2])) > 1e-3:
+                if sock.get_outer() != mesh:
+                    own = unreal.SystemLibrary.duplicate_object(sock, mesh)
+                    mesh.modify()
+                    mesh.add_socket(own)
+                    sock = mesh.find_socket(f"Handler{side}Socket")
+                    if sock.get_outer() != mesh:
+                        raise ValueError(f"{mesh.get_name()}: its own Handler{side}Socket does not go first")
+                sock.modify()
                 sock.set_editor_property("relative_location", unreal.Vector(*want))
                 n += 1
             log(f"grip {k} {side}: {sock.get_path_name()} on bone {sock.get_editor_property('bone_name')} at "
-                f"{at} -> {sock.get_editor_property('relative_location')}, turned "
-                f"{sock.get_editor_property('relative_rotation')}")
+                f"{at} -> {sock.get_editor_property('relative_location')}")
         if n:
-            owner = sock.get_outer()                     # the mesh, or the skeleton all three bicycles share
-            EAL.save_loaded_asset(owner, only_if_is_dirty=False)
-            log(f"grip {k}: saved {owner.get_path_name()}")
+            EAL.save_loaded_asset(mesh, only_if_is_dirty=False)
+            log(f"grip {k}: saved {mesh.get_path_name()}")
+        if write:
+            lean(bp, b["lean"])
+            unreal.BlueprintEditorLibrary.compile_blueprint(bp)
+            EAL.save_loaded_asset(bp, only_if_is_dirty=False)
 
 
 def main():
