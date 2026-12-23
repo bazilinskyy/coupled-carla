@@ -1,24 +1,23 @@
 """Room for cyclists to wait at a light: the stop line of a bike road too short to wait on moves back (net80j).
 
 A bike-only road shorter than one bike (QUEUE_M) that ends at a traffic light's junction leaves its stop line no
-room: SUMO's cyclists then wait for the light inside the junction before it, one behind the other, on the line of
-the cyclists crossing that junction, who ride straight through them (SUMO does not see two cyclists standing on two
+room: SUMO's cyclists then wait for the light inside the junction before it, one behind the other, on the line of the
+cyclists crossing that junction, who ride straight through them (SUMO does not see two cyclists standing on two
 internal lanes of a junction as a conflict), and block it: one that waited inside for a crossing cyclist and reached
 the light as it turned yellow stood there for a whole cycle. Eindhoven's junction 134 at Vestdijk (film82,
 2026-12-23): -5785 (134 -> the light) is 0.2 m, so the cyclists from -5375 stood on :134_13_0 for over a minute, nine
-in a queue at 3000 bikes/h, and the oncoming ones on :134_1_0 passed 0.00-0.09 m from them. Bike-only roads under
-QUEUE_M into a light's junction: lyon 37, eindhoven_centre 24, chernihiv 4, eindhoven_twin 3, tue_campus_twin 3,
-delft_centre_twin 1.
+in a queue at 3000 bikes/h, and the oncoming ones on :134_1_0 passed 0.00-0.09 m from them. Roads find() takes
+(2026-12-23): eindhoven_centre 18, lyon 24, eindhoven_twin 3, tue_campus_twin 3.
 
 Here (prepare, a hook of traffic.prepare, on the net the trial runs: SUMO's, Dutch or replayed programmes alike) each
-such road, when it starts at a junction without a light and only bike lanes lead onto it (find), gets a stop line (the lane's
-<stopOffset>, as stoplines.py's) longer than the road and the way back to room to wait (offsets): SUMO then stops a
-cyclist for the light before the junction before it, at the end of its own road (an offset longer than the lane
-carries onto the lanes before it, stoplines.py), and one already past that line when the light changes goes on
-through. The stop line is for bicycles only (vClasses "bicycle"): the signal heads, the participants' next-light
-distance and redhold.py still take the light's own line (stoplines.read_offsets leaves it out unless asked for).
-Only the lane's stop line changes: no junction, light, programme, lane, car road or connection does, and
-map.xodr stays byte for byte what a level was baked from (levelxodr.check).
+such road, when it starts at a junction without a light and only bike lanes lead onto it (find), gets a stop line
+(the lane's <stopOffset>, as stoplines.py's) longer than the road and the way back to room to wait (offsets): SUMO
+then stops a cyclist for the light before the junction before it, at the end of its own road (an offset longer than
+the lane carries onto the lanes before it, stoplines.py), and one already past that line when the light changes goes
+on through. The stop line is for bicycles only (vClasses "bicycle"): the signal heads, the participants' next-light
+distance and redhold.py still take the light's own line (stoplines.read_offsets leaves it out unless asked for). Only
+the lane's stop line changes: no junction, light, programme, lane, car road or connection does, and map.xodr stays
+byte for byte what a level was baked from (levelxodr.check).
 """
 from pathlib import Path
 
