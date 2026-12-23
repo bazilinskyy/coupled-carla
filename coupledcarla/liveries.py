@@ -23,6 +23,7 @@ traffic.liveries: block (default: the file's list) | allow (spawn them, e.g. to 
 [blueprint ids] (block these instead). Set per trial by setup() (run.py); the default holds without it.
 """
 import json
+import time
 from functools import lru_cache
 from pathlib import Path
 
@@ -68,21 +69,38 @@ def see(lib):
     return _clean
 
 
-def probe(host, port, log=None, timeout=20.0):
+def probe(host, port, log=None, timeout=20.0, patience=180.0, clock=time.monotonic):
     """see() a server that already runs, before the demand is drawn (run.py makes it before it starts its own
-    server; that one is asked once it is up). No server, or one that does not answer: everything stays blocked."""
+    server; that one is asked once it is up). No server: everything stays blocked. One that listens but does not
+    answer yet (it is still opening its level) is asked again for `patience` s: a clip's own car became its stand-in
+    because a server of a large twin took longer than 20 s (2026-12-23)."""
     see(None)
     import socket
-    try:
-        socket.create_connection((host, port), timeout=2).close()
-        import carla
-        client = carla.Client(host, port)
-        client.set_timeout(timeout)
-        return see(client.get_world().get_blueprint_library())
-    except (OSError, RuntimeError) as err:
-        if log and not isinstance(err, OSError):
-            log(f"liveries: the server did not tell its content ({err}): models with an emblem stay out")
-        return _clean
+    end, err = clock() + patience, None
+    while True:
+        try:
+            socket.create_connection((host, port), timeout=2).close()
+        except OSError:
+            return _clean
+        try:
+            import carla
+            client = carla.Client(host, port)
+            client.set_timeout(timeout)
+            return see(client.get_world().get_blueprint_library())
+        except (OSError, RuntimeError) as e:
+            err = e
+        if clock() >= end:
+            if log:
+                log(f"liveries: the server did not tell its content ({err}): models with an emblem stay out")
+            return _clean
+
+
+def ask_again(lib, tc, own, log=None):
+    """Once the trial is connected: the content of a server that was started here (own), or that did not answer
+    probe(), is known only now. The blocked models follow it (the demand is drawn without it)."""
+    before = _clean
+    if see(lib) != before or own:
+        setup(tc, log)
 
 
 def freed(kind):
