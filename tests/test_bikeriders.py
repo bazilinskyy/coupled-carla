@@ -86,3 +86,9 @@ def test_the_dutch_count_says_what_it_does_not_know():
     own = {"traffic": {"bike_types": {"vehicle.diamondback.century": 1}}}
     br.count(own, "NLD")
     assert own["traffic"]["bike_types"] == {"vehicle.diamondback.century": 1}
+
+
+def test_a_clip_that_wants_an_omafiets_takes_one_with_another_rider():
+    ours = next(t["id"] for t in br.table()["types"] if t["bike"] == "city")
+    assert "omafiets" not in ours and br.stock_of(ours) == "vehicle.gazelle.omafiets"
+    assert br.stock_of("vehicle.kia.niro") == "vehicle.kia.niro"

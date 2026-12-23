@@ -59,6 +59,8 @@ from pathlib import Path
 
 import numpy as np
 
+from . import bikeriders
+
 DEFAULTS = {
     "start_s": 30.0,          # trial time of the first kept frame
     "duration_s": 20.0,       # seconds kept
@@ -1002,7 +1004,7 @@ class Film:
         for a in self.world.get_actors().filter(pat):
             tid = a.type_id
             if sub is not None:
-                if sub not in tid:
+                if sub not in tid and sub not in bikeriders.stock_of(tid):      # an omafiets with another rider
                     continue
             elif name != "walker" and PICK[name] and not any(k in tid for k in PICK[name]):
                 continue

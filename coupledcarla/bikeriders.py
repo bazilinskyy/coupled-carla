@@ -64,6 +64,12 @@ def rider_of(bp_id):
     return t["rider"] if t else STOCK_RIDER.get(bp_id)
 
 
+def stock_of(bp_id):
+    """CARLA's own bicycle that a blueprint of ours is made from (any other blueprint: itself)."""
+    t = types().get(bp_id)
+    return table()["bikes"][t["bike"]]["stock"] if t else bp_id
+
+
 def setup(tc):
     """A new trial: nobody has a bike yet."""
     global _wanted, _seed

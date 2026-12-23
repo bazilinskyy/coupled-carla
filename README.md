@@ -4268,10 +4268,11 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   2026-12-23). Every texture of every walker's clothes in the CARLA 1.0 content was exported and looked at. Marks found:
   a real organisation's emblem on the back of a teal jacket (walker `0017`, the hybrid bicycle's rider), police patches
   much like a real city's (`0020`, `0031`), a maker's name on the insoles of `0022`-`0024`, CARLA's own lettering
-  (`0021`, `0045`) and letter C, printed and embossed (`0048`, the city bicycle's rider), stars on shoes. They are
+  (`0021`, `0045`) and letter C, printed and embossed (`0048`, the city bicycle's rider), stars on shoes, and on two of
+  the imported walkers a cartoon figure close to a known game's (`0102`) and a maker's name (`0110`). They are
   painted over in the colour and in the normal, roughness and mask maps, where a logo otherwise stays as an embossed
-  shape. Packages from before hold `0017`, `0020`, `0031` and `0048` (`data/walker_holds.json`); CARLA's own lettering
-  still walks there on `0021` and `0045`.
+  shape. Packages from before hold `0017`, `0020`, `0031`, `0048`, `0102` and `0110` (`data/walker_holds.json`); CARLA's
+  own lettering still walks there on `0021` and `0045`.
 - **No makers' badges** (`coupledcarla/badges.py`, `data/vehicle_badges.json`; Pavlo, 2026-12-20: "no real brands").
   CARLA 1.0's vehicles are modelled on real cars, with their makers' ovals, roundels, stars and lettering in the
   textures: on the grilles, boot lids, wheel caps, steering wheels, tyre sidewalls, police door shields, motorcycle
