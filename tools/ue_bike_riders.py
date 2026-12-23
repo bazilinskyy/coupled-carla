@@ -108,19 +108,25 @@ def paint(folder, parent, colour, rgb, parameter):
     return mi
 
 
-def both_sides(paths):
-    """CARLA's own hair materials of the table drawn from both sides: saved, and read back."""
-    for p in paths:
+def both_sides(materials):
+    """CARLA's own hair materials of the table ({path: scalar parameters to set}) drawn from both sides: saved, and
+    read back."""
+    for p, scalars in materials.items():
         mi = EAL.load_asset(p)
         o = mi.get_editor_property("base_property_overrides")
-        if not (o.get_editor_property("override_two_sided") and o.get_editor_property("two_sided")):
+        right = o.get_editor_property("override_two_sided") and o.get_editor_property("two_sided") and \
+            all(abs(MEL.get_material_instance_scalar_parameter_value(mi, k) - v) < 1e-4 for k, v in scalars.items())
+        if not right:
             o.set_editor_property("override_two_sided", True)
             o.set_editor_property("two_sided", True)
             mi.set_editor_property("base_property_overrides", o)
+            for k, v in scalars.items():
+                MEL.set_material_instance_scalar_parameter_value(mi, k, v)
             MEL.update_material_instance(mi)
             EAL.save_loaded_asset(mi, only_if_is_dirty=False)
         o = mi.get_editor_property("base_property_overrides")
-        log(f"{p}: two-sided {o.get_editor_property('override_two_sided') and o.get_editor_property('two_sided')}")
+        log(f"{p}: two-sided {o.get_editor_property('override_two_sided') and o.get_editor_property('two_sided')} "
+            + " ".join(f"{k} {MEL.get_material_instance_scalar_parameter_value(mi, k):.3g}" for k in scalars))
 
 
 def luggage(bp, bike, name):
@@ -293,7 +299,7 @@ def main():
             errors += 1
             log(f"ERROR {t['id']}: {type(err).__name__}: {err}")
     if not only:
-        both_sides(table.get("both_sides", ()))
+        both_sides(table.get("both_sides", {}))
         register(table, done)
         if not errors:
             tidy(table)

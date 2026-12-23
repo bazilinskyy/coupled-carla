@@ -4261,13 +4261,14 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   adds the prop (`--check`, `--remove`), so it is cooked with the meshes. A model is named under `clean_in` only when
   a render showed it clean, front and rear.
 - **Many cyclists** (`coupledcarla/bikeriders.py`, `data/bike_riders.json`, `traffic.bike_riders: auto`, the default;
-  `stock` keeps CARLA's own three; cyc82, 2026-12-23). A CARLA bicycle comes with its rider in one blueprint, and CARLA
-  1.0 has three, so every cyclist was one of three people. CARLA's pedestrians share the riders' skeleton, so
-  `tools/ue_bike_riders.py` (in the editor) puts them, in their own clothes, on the three bicycles in the frame colours
-  of the parked ones (black, navy, grey, green, red): 53 bicycles with rider (37 city, 9 racing, 7 hybrid), 29
+  `stock` keeps CARLA's own three; cyc82, 2026-12-23). A CARLA bicycle comes with its rider in one blueprint, and
+  CARLA 1.0 has three, so every cyclist was one of three people. CARLA's pedestrians share the riders' skeleton, so
+  `tools/ue_bike_riders.py` (in the editor) puts them, in their own clothes, on the three bicycles in the frame
+  colours of the parked ones (black, navy, grey, green, red): 53 bicycles with rider (37 city, 9 racing, 7 hybrid), 29
   people, 37 outfits, 13 of the city bicycles with a crate or panniers (a share we chose, not a count). SUMO keeps
   CARLA's three bicycles as its vehicle types, so demand, logs and results do not depend on the content; only the
-  blueprint shown changes. A cyclist gets a rider when it first comes into view and keeps it for the trial. Riders
+  blueprint shown changes. A cyclist gets a rider when it first comes into view and keeps it for the trial; cyclists
+  who come into the scene near each other get different people where the mix has them (`bikeriders.near`). Riders
   follow the place's street mix, women and men, the season and the outfit cap, as the walkers do (see [Who the
   pedestrians are](#who-the-pedestrians-are)), on every map. Ordinary clothes, no helmets, adults only (CARLA's two
   children are too short for these bicycles).
@@ -4295,9 +4296,10 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
     15 m and is yellow again at 30 m: riders in it keep the full mesh (`near`), and on foot the two are held on every
     package (`data/walker_holds.json`).
   - *Hair.* The balding man's hair (`0045`, `0046`) faces inwards in CARLA's mesh: one looked through its near side at
-    the bare head and saw the far side from within; of `0015` and `0016` the far fringe was missing from behind. A
-    package with the riders draws both from both sides, on foot too. The loose hair of `0018` stays a pale halo round
-    her head, so she does not ride and is held on every package.
+    the bare head and saw the far side from within; of `0015` and `0016` the far fringe was missing from behind, and
+    the sun put white specks on their hair that flickered as they turned. A package with the riders draws both from
+    both sides, the second one rougher (no specks), on foot too. The loose hair of `0018` stays a pale halo round her
+    head, so she does not ride and is held on every package.
   - `tools/rider_check.py` films every rider close up from all sides on a running server and measures, on the
     skeletons, how far palms and feet are from grips and pedals.
 - **No emblems on clothes** (`data/clothes_marks.json`, `tools/clothes_marks.py`, `tools/ue_clothes_marks.py`; cyc82,

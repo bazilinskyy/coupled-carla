@@ -9,7 +9,9 @@ SUMO keeps CARLA's three bicycles as its vehicle types on every server: they say
 bike is and which kind it is, so the demand, the logs and the results do not depend on the content. Only the
 blueprint shown is another: for_vehicle() gives each cyclist, once and for the trial, a rider of that kind of bike.
 The riders fit the place and the season as the pedestrians do (walkerlooks: the street mix, women and men, no outfit
-over its share), and of the bikes with that rider the least used one is taken.
+over its share), and of the bikes with that rider the least used one is taken. Cyclists who come into the scene near each
+other or one after the other get different people where the mix has them (near()): until 2026-12-24 the same man in the
+same waistcoat rode 13 m behind himself in Delft.
 
     traffic.bike_riders: auto (default) | stock (CARLA's own three riders)
 
@@ -19,6 +21,7 @@ On an older server the default stands too: with nearly every bike a city bike, n
 rider that bike has there.
 """
 import json
+import math
 import random
 from functools import lru_cache
 from pathlib import Path
@@ -41,6 +44,10 @@ _wanted = True       # traffic.bike_riders of this trial
 _seed = 1
 _given = {}          # SUMO vehicle -> its blueprint, for the trial
 _used = {}           # blueprint -> how many cyclists got it
+_where = []          # (blueprint, x, y) of the cyclists given one, in that order
+NEAR_M = 80.0        # a cyclist who came into the scene within this of a new one, among the last NEAR_LAST, may ride in
+NEAR_LAST = 60       # the same view: the nearest NEAR_N are avoided (replayed on Delft's centre over 24 seeds, pairs
+NEAR_N = 14          # within 30 m of each other: the same rider about 3 % -> 1.2 %, the same person about 7.7 % -> 5 %)
 _looks = {}          # kind of bicycle -> walkerlooks.Looks over its riders
 
 
@@ -76,7 +83,7 @@ def setup(tc):
     want = ((tc or {}).get("traffic") or {}).get("bike_riders", "auto")
     _wanted = want not in ("stock", None, False, "none", "off")
     _seed = ((tc or {}).get("traffic") or {}).get("seed", 1)
-    for d in (_given, _used, _looks):
+    for d in (_given, _used, _looks, _where):
         d.clear()
 
 
@@ -145,9 +152,11 @@ def draw(stock, lib, rng=None, avoid=()):
         return stock
     lk = _looks_for(stock, lib)
     if lk is not None:
-        got = lk.pick(rng=rng) if not avoid else lk.choose(lk.draw_group(False, rng), rng=rng, avoid=avoid)
+        faces = tuple({lk.mesh_of(b) for b in avoid} - {None})      # not the same man in another jacket either
+        got = lk.pick(rng=rng) if not avoid else lk.choose(lk.draw_group(False, rng), rng=rng, avoid=tuple(avoid) + faces)
         rider, outfit = rider_of(got), lk.outfit_of(got)
         same = [t["id"] for t in have if rider_of(t["id"]) == rider and lk.outfit_of(t["id"]) == outfit]
+        same = [i for i in same if i not in avoid] or same
     else:
         same = [t["id"] for t in have if t["id"] not in avoid] or [t["id"] for t in have]
     low = min(_used.get(i, 0) for i in same)
@@ -157,11 +166,22 @@ def draw(stock, lib, rng=None, avoid=()):
     return pick
 
 
-def for_vehicle(vid, stock, lib):
+def near(xy=None):
+    """The blueprints of the cyclists a new one at xy may be seen with: the NEAR_N nearest of those who came in within
+    NEAR_M of it (of the last NEAR_LAST); without xy the last NEAR_N."""
+    if xy is None:
+        return tuple(dict.fromkeys(b for b, _x, _y in _where[-NEAR_N:]))
+    d = sorted((math.hypot(x - xy[0], y - xy[1]), b) for b, x, y in _where[-NEAR_LAST:] if x is not None)
+    return tuple(dict.fromkeys(b for m, b in d if m < NEAR_M))[:NEAR_N]
+
+
+def for_vehicle(vid, stock, lib, xy=None):
     """The blueprint id a SUMO vehicle of type `stock` is shown as: for one of CARLA's bicycles its own rider, the
-    same one whenever it comes back into view; anything else, or a server without the riders: stock."""
+    same one whenever it comes back into view; anything else, or a server without the riders: stock. xy: where it comes
+    into the scene, to give it another rider than those around it."""
     if vid is None or stock not in STOCK_RIDER or not active():
         return stock
     if vid not in _given:
-        _given[vid] = draw(stock, lib)
+        _given[vid] = draw(stock, lib, avoid=near(xy))
+        _where.append((_given[vid], *(xy or (None, None))))
     return _given[vid]

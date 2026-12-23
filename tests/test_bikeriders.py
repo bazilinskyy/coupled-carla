@@ -65,6 +65,18 @@ def test_a_cyclist_keeps_its_rider_and_a_street_has_many():
     assert br.for_vehicle("b1", STOCK[0], NEW) == STOCK[0]
 
 
+def test_cyclists_who_come_in_together_are_different_people():
+    liveries.see(NEW)
+    wl._street = wl.street("eindhoven")
+    got = [br.for_vehicle(f"b{i}", STOCK[0], NEW, (5.0 * i, 0.0)) for i in range(60)]
+    assert got == [br.for_vehicle(f"b{i}", STOCK[0], NEW) for i in range(60)]        # and keep that rider
+    again = [i for i in range(60) if got[i] in got[max(0, i - 6):i]]
+    assert len(again) <= 3                                    # a group of the mix with one or two people repeats them
+    br.setup(None)
+    apart = [br.for_vehicle(f"b{i}", STOCK[0], NEW, (1000.0 * i, 0.0)) for i in range(60)]
+    assert len(br.near((59000.0, 0.0))) <= br.NEAR_N and len(set(apart)) >= 12
+
+
 def test_without_looks_every_rider_is_as_likely_and_a_view_repeats_none():
     liveries.see(NEW)
     seen = []
