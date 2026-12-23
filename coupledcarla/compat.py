@@ -5,6 +5,7 @@ gone, walkers start at 0015) and renamed a few calls. Experiments name the 0.9 b
 such a name into the closest blueprint the connected server has, and says so once in the log.
 """
 import logging
+import os
 import random
 import zlib
 
@@ -54,6 +55,23 @@ CLASSES = {
 WHEELS = {"motorcycle": 2, "moped": 2, "bicycle": 2}
 
 _said = set()
+
+
+def fine_timer(windows=os.name == "nt", winmm=None):
+    """Windows: sleep in steps of 1 ms instead of 15.6 ms, for the rest of this process. True if it did.
+
+    CARLA's client sleeps between looks at the server's frame number in world.tick(), so with the default step a
+    synchronous loop made at most 64 ticks/s, however fast the server was. Pygame sets the same when it opens a
+    window; a host without one does not."""
+    if not windows:
+        return False
+    try:
+        if winmm is None:
+            import ctypes
+            winmm = ctypes.windll.winmm
+        return winmm.timeBeginPeriod(1) == 0
+    except (AttributeError, OSError):
+        return False
 
 
 def _ids(lib):

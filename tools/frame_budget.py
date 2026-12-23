@@ -9,6 +9,7 @@ MAPDIR) spawned around it as in a trial, and measures in asynchronous mode (the 
 
   server fps   frames per wall second (world snapshots), and the 1 % low (99th percentile frame time)
   camera fps   frames each camera delivered per wall second
+  limit        what holds a FAIL back: "rendering", or the "image link" from the server to this client
 
 and writes a JSON and a markdown table with PASS/FAIL against --target (60) and, with --vr, 90 per eye. One still
 per case is saved (a realistic frame of what was measured). Run it only in a GPU window (win5090 evenings): other
@@ -75,16 +76,29 @@ def percentile(xs, q):
     return xs[lo] + (xs[hi] - xs[lo]) * (k - lo)
 
 
-def summarise(frame_dts, cam_counts, wall_s, target, vr):
-    """Numbers and the verdict of one measurement (frame_dts: server frame times in s, from the snapshots)."""
+def cam_bytes(spec):
+    """Bytes of one raw BGRA frame of a camera spec (WxH or WxH+dlss)."""
+    w, h = (int(v) for v in spec.partition("+")[0].split("x"))
+    return 4 * w * h
+
+
+def summarise(frame_dts, cam_counts, wall_s, target, vr, frame_bytes=0):
+    """Numbers and the verdict of one measurement (frame_dts: server frame times in s, from the snapshots).
+
+    "limit" says what to improve: "rendering", or "image link" when a camera delivers less than 80 % of the frames the
+    server rendered: then its images are lost on the way to this client (WSL's network bridge carries about 140 MB/s,
+    17 raw 1080p frames a second), and rendering faster changes nothing. The verdict stays the strict one: the slowest
+    of the server and the cameras must reach the target."""
     fps = len(frame_dts) / wall_s if wall_s > 0 else 0.0
     p99 = percentile(frame_dts, 0.99)
     cams = [n / wall_s for n in cam_counts] if wall_s > 0 else []
     need = 90.0 if vr else target
     worst = min([fps] + cams) if cams else fps
+    limit = None if worst >= need else "image link" if cams and min(cams) < 0.8 * fps else "rendering"
     return {"server_fps": round(fps, 1), "low_1pct_fps": round(1.0 / p99, 1) if p99 else None,
             "frame_ms_mean": round(1000 * sum(frame_dts) / len(frame_dts), 2) if frame_dts else None,
-            "camera_fps": [round(c, 1) for c in cams], "need_fps": need, "pass": worst >= need}
+            "camera_fps": [round(c, 1) for c in cams], "need_fps": need, "pass": worst >= need,
+            "limit": limit, "link_mb_s": round(sum(cams) * frame_bytes / 1e6, 1) if frame_bytes else None}
 
 
 def route(cmap, start, metres, step=1.0):
@@ -185,7 +199,7 @@ def measure_case(client, world, args, case, out_dir, tag, cam_spec=None):
                     continue
                 frames.append(snap.timestamp.delta_seconds)
         wall = time.time() - (t_measure or time.time())
-        res = summarise(frames, counts, wall, args.target, args.vr)
+        res = summarise(frames, counts, wall, args.target, args.vr, cam_bytes(spec))
         if still.get("img") is not None and args.stills:
             p = out_dir / f"{tag}.png"
             still["img"].save_to_disk(str(p))
@@ -224,6 +238,8 @@ def main(argv=None):
     ap.add_argument("--speed", type=float, default=8.3, help="m/s")
     ap.add_argument("--warm-s", type=float, default=15.0)
     ap.add_argument("--measure-s", type=float, default=30.0)
+    ap.add_argument("--repeat", type=int, default=2, help="measure each case this many times and report the last: a "
+                    "server that is still warming up gave 5-15 fps less in its first run (win5090, 2026-12-23)")
     ap.add_argument("--vehicle", default="vehicle.lincoln.mkz")
     ap.add_argument("--cam", default="1920x1080")
     ap.add_argument("--cam-specs", default="", help="comma-separated camera specs measured per case: WxH or "
@@ -294,7 +310,9 @@ def main(argv=None):
                     tag = f"{vname}_{lname}_{case}" + ("" if len(specs) == 1 else "_" + spec.replace("+", "_"))
                     log(f"measuring {tag}")
                     try:
-                        r = measure_case(client, world, args, case, out_dir, tag, spec)
+                        runs = [measure_case(client, world, args, case, out_dir, tag, spec)
+                                for _ in range(max(1, args.repeat))]
+                        r = {**runs[-1], "server_fps_runs": [q["server_fps"] for q in runs]}
                     except Exception as exc:  # noqa: BLE001 - one failing case must not lose the others
                         r = {"error": f"{type(exc).__name__}: {exc}"}
                     r.update(variant=vname, level=lname, case=case, server=client.get_server_version(),
@@ -304,17 +322,18 @@ def main(argv=None):
                     (out_dir / "frame_budget.json").write_text(json.dumps(results, indent=1))
     if args.server_cmd and args.server_stop_cmd:
         subprocess.run(args.server_stop_cmd, shell=True, check=False)
-    lines = ["| variant | level | case | camera | server fps | 1 % low | camera fps | lamps lit | need | verdict |",
-             "|---|---|---|---|---|---|---|---|---|---|"]
+    lines = ["| variant | level | case | camera | server fps | 1 % low | camera fps | lamps lit | need | verdict | "
+             "limit | server fps per run |", "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in results:
         if "error" in r:
             lines.append(f"| {r.get('variant')} | {r.get('level', '')} | {r.get('case', '')} | {r.get('cam', '')} | "
-                         f"error: {r['error']} | | | | | |")
+                         f"error: {r['error']} | | | | | | | |")
             continue
         lines.append(f"| {r['variant']} | {r['level']} | {r['case']} | {r['cam']} | {r['server_fps']} | "
                      f"{r['low_1pct_fps']} | "
                      f"{', '.join(map(str, r['camera_fps']))} | {r.get('lamps_lit', '')} | {r['need_fps']} | "
-                     f"{'PASS' if r['pass'] else 'FAIL'} |")
+                     f"{'PASS' if r['pass'] else 'FAIL'} | {r.get('limit') or ''} | "
+                     f"{', '.join(map(str, r['server_fps_runs']))} |")
     (out_dir / "frame_budget.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
     return 0 if all(r.get("pass") for r in results) else 1

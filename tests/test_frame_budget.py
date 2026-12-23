@@ -32,6 +32,18 @@ def test_summarise_pass_and_fail():
     assert fb.summarise(slow, [], 10.0, 60.0, False)["low_1pct_fps"] < 20
 
 
+def test_summarise_names_the_limit():
+    """win5090, 2026-12-23: 47 server fps with 17 camera fps through WSL is the network bridge, not the GPU."""
+    mb = fb.cam_bytes("1920x1080+dlss")
+    assert mb == 1920 * 1080 * 4
+    r = fb.summarise([1 / 47.0] * 470, [170], 10.0, 60.0, False, mb)
+    assert not r["pass"] and r["limit"] == "image link" and r["link_mb_s"] == pytest.approx(141.0, abs=0.1)
+    assert fb.summarise([1 / 47.0] * 470, [465], 10.0, 60.0, False)["limit"] == "rendering"
+    assert fb.summarise([1 / 47.0] * 470, [], 10.0, 60.0, False)["limit"] == "rendering"
+    r = fb.summarise([1 / 90.0] * 900, [650], 10.0, 60.0, False)            # 65 fps is enough, whatever the link does
+    assert r["pass"] and r["limit"] is None
+
+
 def test_cases_cover_day_and_night():
     assert fb.CASES["day"][0] > 0 and fb.CASES["night"][0] < 0
     assert fb.CASES["day"][1] == 0.0            # no lamp lights by day

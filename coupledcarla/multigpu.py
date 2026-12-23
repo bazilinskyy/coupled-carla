@@ -223,19 +223,31 @@ LUMEN = {
 }
 
 
+# How the volumetric clouds are drawn (server.clouds). They are the largest item of a twin's frame (TUeCampus on an RTX
+# 5080: 4.4 of 11 ms). "half" (the default, fps82 2026-12-23): Unreal's own default, clouds rebuilt at half resolution
+# and scaled up along the depth edges: 1.1-3.6 ms less, and no difference at full size in stills or while turning, at
+# roof lines, palm fronds or leaves (twice enlarged, the clouds are a little softer). "stock": CARLA's Epic setting,
+# rebuilt at full resolution, for close-ups of the sky.
+CLOUDS = {"half": ("r.VolumetricRenderTarget.Mode 0",), "stock": ()}
+
+
 def console_commands(sc):
-    """The console commands our servers start with (one -ExecCmds): street furniture off, then the Lumen mode."""
+    """The console commands our servers start with (one -ExecCmds): street furniture off, then Lumen and the clouds."""
     sc = sc or {}
-    mode = sc.get("lumen", "hit")
-    if mode not in LUMEN:
-        raise ValueError(f"server.lumen must be one of {sorted(LUMEN)}, not {mode!r}")
-    return ([] if sc.get("street_furniture", False) else [STREET_FURNITURE_OFF]) + list(LUMEN[mode])
+    out = [] if sc.get("street_furniture", False) else [STREET_FURNITURE_OFF]
+    for key, modes, default in (("lumen", LUMEN, "hit"), ("clouds", CLOUDS, "half")):
+        mode = sc.get(key, default)
+        if mode not in modes:
+            raise ValueError(f"server.{key} must be one of {sorted(modes)}, not {mode!r}")
+        out += modes[mode]
+    return out
 
 
 def furniture_args(sc, args):
     """args with our console commands (console_commands: CARLA 1.0's own street furniture on generated OpenDRIVE
-    worlds off unless server.street_furniture, and server.lumen's Lumen settings): they join an -ExecCmds already in
-    args (UE takes one), else a new one goes first. Older servers ignore an unknown console variable."""
+    worlds off unless server.street_furniture, server.lumen's Lumen settings and server.clouds): they join an
+    -ExecCmds already in args (UE takes one), else a new one goes first. Older servers ignore an unknown console
+    variable."""
     args = [str(a) for a in (args or [])]
     cmds = console_commands(sc)
     if not cmds:

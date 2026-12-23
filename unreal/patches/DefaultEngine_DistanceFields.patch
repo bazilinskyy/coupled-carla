@@ -1,0 +1,17 @@
+diff --git a/Unreal/CarlaUnreal/Config/DefaultEngine.ini b/Unreal/CarlaUnreal/Config/DefaultEngine.ini
+index 6ad12cd..a50484f 100644
+--- a/Unreal/CarlaUnreal/Config/DefaultEngine.ini
++++ b/Unreal/CarlaUnreal/Config/DefaultEngine.ini
+@@ -128,6 +128,12 @@ r.MegaLights.EnableForProject=True
+ r.Lumen.HardwareRayTracing=1
+ r.Lumen.HardwareRayTracing.LightingMode=1
+ r.Lumen.ScreenProbeGather.RadianceCache=0
++; fps82 (2026-12-23): no mesh distance fields at run time on a card with
++; hardware ray tracing. Only software Lumen, distance field AO and distance
++; field shadows read them, and the three lines above trace the real geometry.
++; On TUeCampus they were 0.8 GB of the engine's buffers and textures (0.3 GB
++; less in nvidia-smi). Cards without ray tracing keep them. ReadOnly: ini only.
++r.DistanceFields.SupportEvenIfHardwareRayTracingSupported=0
+ ; Epic values of CVars that are not ECVF_Scalability, so DefaultScalability.ini
+ ; cannot carry them. CarlaDeviceProfileSelectorModule lowers them per tier.
+ r.Shadow.DistanceScale=2
