@@ -267,6 +267,27 @@ class Reactions:
             self._honk(follower[0], "blocked", target=p.role, waited_s=round(waited, 1),
                        gap_m=round(follower[1], 1), light=(light[2] if light else None))
 
+    def _part_lights(self, t, p):
+        """The participant car's light bits without a server round trip where they are known here: the bridge's
+        read of this frame, else the blinkers its input sets (keyboard, wheel; the autopilot sets none). Only a
+        station-driven car is asked, at most once a second: actor.get_light_state() here cost 263 ms a call on a
+        CARLA 0.9.16 server (lin5080-2, 2026-12-23), every fifth tick, a quarter of real time."""
+        ls = (getattr(getattr(self.sync, "carla", None), "frame_lights", None) or {}).get(p.actor.id)
+        if ls is not None:
+            return int(ls)
+        inp = getattr(p, "input", None)
+        if inp is not None:
+            return int(getattr(inp, "lights", 0) or 0)
+        cache = self.__dict__.setdefault("_lights_read", {})
+        got = cache.get(p.role)
+        if got is None or t - got[0] >= 1.0:
+            try:
+                got = (t, int(p.actor.get_light_state()))
+            except RuntimeError:
+                got = (t, 0)
+            cache[p.role] = got
+        return got[1]
+
     def _lanes(self, t, p, tf, speed, poses, ids, wp):
         import carla
         if wp is None:
@@ -276,10 +297,7 @@ class Reactions:
         self.lane[p.role] = key
         x, y, yaw = tf.location.x, tf.location.y, tf.rotation.yaw
         # signalling: a driver in the target lane may let the participant in
-        try:
-            lights = int(p.actor.get_light_state())
-        except RuntimeError:
-            lights = 0
+        lights = self._part_lights(t, p)
         import carla as _c
         left = bool(lights & int(_c.VehicleLightState.LeftBlinker))
         right = bool(lights & int(_c.VehicleLightState.RightBlinker))
