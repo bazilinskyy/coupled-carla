@@ -7,6 +7,7 @@ editor (a -nullrhi commandlet will do), with the project's content:
 
     UnrealEditor-Cmd CarlaUnreal.uproject -run=pythonscript -script="tools/ue_tree_collision.py list OUT.json"
     UnrealEditor-Cmd CarlaUnreal.uproject -run=pythonscript -script="tools/ue_tree_collision.py fix OUT.json [--save]"
+    (--only=/Game/A/B.B,/Game/C.C: those meshes, in the catalogue or not)
 
 list writes coupledcarla/data/tree_collision_1.0.json (scenery.tree_body reads it): {mesh: [[z, cx, cy, hx, hy], ...]},
 the middle and half sides (m, at scale 1) of what its simple collision covers from the ground up to z. fix gives every
@@ -93,11 +94,13 @@ def trunk(points, height):
     return cx, cy, max(0.12, min(hi, max(lo, d[int(0.8 * (len(d) - 1))])))
 
 
-def _editor(mode, path, save):
+def _editor(mode, path, save, only=()):
     import unreal
     here = __file__.replace("\\", "/").rsplit("/tools/", 1)[0]
     with open(here + "/coupledcarla/data/meshes_1.0.json", encoding="utf-8") as f:
         cat = json.load(f)["meshes"]
+    if only:
+        cat = {n: cat.get(n) or {"cat": "tree"} for n in only}
     out, done = {}, []
     for name, m in sorted(cat.items()):
         if m["cat"] != "tree":
@@ -106,7 +109,8 @@ def _editor(mode, path, save):
         body = mesh.get_editor_property("body_setup") if isinstance(mesh, unreal.StaticMesh) else None
         if body is None:
             continue
-        rows, h = profile(body.get_editor_property("agg_geom").export_text()), 2.0 * m["ext"][2]
+        h = 2.0 * m["ext"][2] if "ext" in m else mesh.get_bounds().box_extent.z / 50.0
+        rows = profile(body.get_editor_property("agg_geom").export_text())
         if mode == "fix" and too_wide(name, rows, h):
             pts = []
             for s in range(mesh.get_num_sections(0)):
@@ -135,4 +139,5 @@ def _editor(mode, path, save):
 
 if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    _editor(args[0], args[1], "--save" in sys.argv)
+    _editor(args[0], args[1], "--save" in sys.argv,
+            [m for a in sys.argv[1:] if a.startswith("--only=") for m in a[7:].split(",")])
