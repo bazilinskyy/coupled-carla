@@ -139,6 +139,10 @@ GENUS = {
     "spathodea": "tropical", "cassia": "tropical", "pongamia": "tropical", "melia": "tropical",
 }
 TREE_NUDGE_STEPS = (0.5, 1.0, 1.5)      # m: a mapped tree on a lane moves this far at most to a free spot
+# m: a tree's trunk stands at least this far from the water: its root flare reaches about 1 m round the trunk, and a
+# tree on the quay's edge hung its roots over the canal (DelftCentre's Oude Delft, film80, 2026-12-23); one closer
+# moves inland by TREE_NUDGE_STEPS like a tree on a lane, else is left out
+TREE_WATER_M = 1.2
 FURNITURE_NUDGE_STEPS = TREE_NUDGE_STEPS + (2.0, 2.5, 3.0)   # m: a mapped bench, bin or flagpole (smaller than a crown:
 # a bin beside a path the twin models 2-3 m wider than it is stays at the path, not left out: TU/e campus 4 of 64)
 BUSHES = ["SM_Bush_M_v1", "SM_Bush_M_v3", "SM_Bush_L_v1", "SM_Bush_L_v3", "SM_oldBush_01", "SM_longLeavesBush_01"]
@@ -1312,6 +1316,14 @@ def road_floor(px, py, pts, reach, clear=ROAD_CLEAR_M, grade=CORNER_GRADE):
     return float(np.min(pts[:, 2] - clear + grade * np.maximum(d - reach, 0.0)))
 
 
+def bank_zone(water_u, r=TREE_WATER_M):
+    """The water and the bank r m round it (prepared, for contains()): no tree trunk stands in it. None: no water."""
+    if water_u is None or water_u.is_empty:
+        return None
+    from shapely.prepared import prep
+    return prep(water_u.buffer(r))
+
+
 def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major=None):
     """Write scenery.json (placements) and buildings.json (footprints for the viewer) for a built map."""
     import carla
@@ -1516,6 +1528,7 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
             extra = poly.difference(osm_green) if osm_green is not None else poly
             green += [(g, kind) for g in getattr(extra, "geoms", [extra]) if g.geom_type == "Polygon"]
     water_u = unary_union(water) if water else None
+    water_near = bank_zone(water_u)      # trees keep off the banks
     green_u = unary_union([g for g, _ in green]) if green else None
     occ_tree = STRtree(occupied) if occupied else None
 
@@ -1525,10 +1538,10 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
         p = Point(x, y)
         return any(occupied[i].contains(p) for i in occ_tree.query(p))
 
-    def free(x, y, r=0.6, masks=None):
+    def free(x, y, r=0.6, masks=None, bank=False):
         if pl.on_lane(x, y, ground(x, y), masks) or inside_building(x, y):
             return False
-        if water_u is not None and water_u.contains(Point(x, y)):
+        if water_u is not None and (water_near if bank and water_near is not None else water_u).contains(Point(x, y)):
             return False
         return all(not pl.on_lane(x + dx, y + dy, 0.0, masks) for dx, dy in ((r, 0), (-r, 0), (0, r), (0, -r)))
 
@@ -1536,12 +1549,12 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
         """Where a mapped tree can stand: its own spot, or the nearest free one within TREE_NUDGE_STEPS (the map's lanes
         are wider than the street where they come from lane counts: 281 of Eindhoven's register trees fell on a
         driving lane of the twin), else None."""
-        if free(x, y, 0.4, pl.tree_masks):
+        if free(x, y, 0.4, pl.tree_masks, bank=True):
             return x, y
         for r in TREE_NUDGE_STEPS:
             for k in range(8):
                 a = k * math.pi / 4
-                if free(x + r * math.cos(a), y + r * math.sin(a), 0.4, pl.tree_masks):
+                if free(x + r * math.cos(a), y + r * math.sin(a), 0.4, pl.tree_masks, bank=True):
                     pl.counts["tree_moved"] += 1
                     return x + r * math.cos(a), y + r * math.sin(a)
         return None
@@ -1663,7 +1676,7 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
             added = 0
             for lat, lon, c in canopy_mod.crowns(can, mc["bbox"]):
                 x, y = geo.to_carla(lat, lon)
-                if near.any_within(x, y, gap) or not free(x, y, clear, pl.tree_masks):
+                if near.any_within(x, y, gap) or not free(x, y, clear, pl.tree_masks, bank=True):
                     continue
                 h = min(canopy_mod.MAX_M, canopy_mod.CALIBRATION[0] + canopy_mod.CALIBRATION[1] * c)
                 fam = canopy_family(h, lat0)
