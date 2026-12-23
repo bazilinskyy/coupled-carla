@@ -121,3 +121,37 @@ def test_no_departure_on_a_stub_road(tmp_path):
     text = rou.read_text()
     assert '<route edges="e_out"/>' in text and '<route edges="w_in ab e_out"/>' in text
     assert '<route edges="ab"/>' in text
+
+
+def test_no_arrival_on_a_sliver(tmp_path):
+    """A route whose last edge is shorter than ARRIVE_MIN_M (ZurichHB's 0.20 m edge -85: SUMO 1.28 segfaulted) carries
+    on over it to the next edge at least that long, straight on first; where nothing follows it ends on the last edge
+    at least that long before it (not before a departEdge). A 3 m stub is no sliver: a route ending there keeps it."""
+    pytest.importorskip("sumolib")
+    sliver = _net(0.0).replace('"0,0 3,0"', '"0,0 0.2,0"').replace('length="3.00"', 'length="0.20"')
+    (tmp_path / "map.net.xml").write_text(sliver)
+    rou = tmp_path / "car.rou.xml"
+    rou.write_text('<routes>\n'
+                   '  <vehicle id="a" depart="0"><route edges="w_in ab"/></vehicle>\n'               # 0.2 m sliver last
+                   '  <vehicle id="b" depart="1" departEdge="1"><route edges="w_in ab"/></vehicle>\n'
+                   '  <vehicle id="c" depart="2"><route edges="w_in"/></vehicle>\n'
+                   '</routes>\n')
+    assert stubjoin.clear_stub_departures([rou], tmp_path / "map.net.xml", log=lambda *a: None) == 2
+    text = rou.read_text()
+    assert '<vehicle id="a" depart="0"><route edges="w_in ab e_out"/>' in text
+    assert '<vehicle id="b" depart="1" departEdge="1"><route edges="w_in ab e_out"/>' in text
+    assert '<vehicle id="c" depart="2"><route edges="w_in"/>' in text
+    # nothing past the sliver: the route ends before it instead (never before its departEdge)
+    (tmp_path / "map.net.xml").write_text(sliver.replace(
+        '  <connection from="ab" to="e_out" fromLane="0" toLane="0" dir="s" state="M"/>\n', ""))
+    rou.write_text('<routes>\n'
+                   '  <vehicle id="a" depart="0"><route edges="w_in ab"/></vehicle>\n'
+                   '  <vehicle id="b" depart="1" departEdge="1"><route edges="w_in ab"/></vehicle>\n'
+                   '</routes>\n')
+    assert stubjoin.clear_stub_departures([rou], tmp_path / "map.net.xml", log=lambda *a: None) == 1
+    text = rou.read_text()
+    assert '<vehicle id="a" depart="0"><route edges="w_in"/>' in text
+    assert '<vehicle id="b" depart="1" departEdge="1"><route edges="w_in ab"/>' in text
+    (tmp_path / "map.net.xml").write_text(_net(0.0))                               # ab 3 m: no sliver
+    rou.write_text('<routes>\n  <vehicle id="e" depart="0"><route edges="w_in ab"/></vehicle>\n</routes>\n')
+    assert stubjoin.clear_stub_departures([rou], tmp_path / "map.net.xml", log=lambda *a: None) == 0

@@ -1032,7 +1032,10 @@ class Film:
             a = self.target_of(r.c) if name else None
             if a is None or not a.type_id.startswith("vehicle."):
                 continue
-            rd = self._ready.setdefault(r.name, egostart.Readiness(moving=bool(self.fc.get("start_moving", True))))
+            rd = self._ready.get(r.name)
+            if rd is None or rd.of != a.id:      # another choice of the camera starts its own count
+                rd = self._ready[r.name] = egostart.Readiness(moving=bool(self.fc.get("start_moving", True)))
+                rd.of = a.id
             p = self.parts.get(name)
             if p is not None and getattr(p.input, "ready", True) is False:
                 rd.update(t, (0.0, 0.0), False, "SUMO has not inserted it yet")
@@ -1047,6 +1050,8 @@ class Film:
             lane_z = wp.transform.location.z if wp is not None else None
             lat = math.hypot(wp.transform.location.x - loc.x, wp.transform.location.y - loc.y) - \
                 0.5 * float(getattr(wp, "lane_width", 0.0) or 0.0) if wp is not None else None
+            if a.attributes.get("number_of_wheels") == "2":
+                lat = None      # a bike on its cycle path is on its way there, however far from the driving lane
             ok, why = egostart.on_road(loc.z, lane_z, max(0.0, lat) if lat is not None else None)
             if not rd.update(t, (loc.x, loc.y), ok, why):
                 out.append((r.name, rd.why))
