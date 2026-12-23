@@ -270,3 +270,31 @@ def test_a_trial_with_station_participants_gets_the_control_channel(tmp_path):
         "trials": [{"duration_s": 5},
                    {"duration_s": 5, "participants": [{"role": "driver", "kind": "driver", "station": True}]}]}))
     assert needs_control(config.load(exp))       # was decided on the top-level list: run_trial raised at trial 1
+
+
+def test_light_frames_render_the_kept_frames_at_their_own_size_only_when_kept(tmp_path):
+    import yaml
+    from coupledcarla import config, look
+    light_frames, = _run_helpers("_light_frames")
+    exp = tmp_path / "x.yaml"
+    exp.write_text(yaml.safe_dump({"name": "x", "map": {"name": "x"}, "trials": [{"duration_s": 5}],
+                                   "simulation": {"capture": {"ev_bias": 0.5}}}))
+    cfg = config.load(exp)
+    cap = look.settings(cfg["simulation"])
+    assert look.capture_size((1280, 720), cap) == (2560, 1440) and look.render_interval(10, cap) == 0.1
+    light_frames(cfg)
+    tc = config.trial_config(cfg, cfg["trials"][0])
+    cap = look.settings(tc["simulation"])
+    assert cap["enabled"] and cap["ev_bias"] == 0.5          # capture's exposure and the rest stay
+    assert look.capture_size((1280, 720), cap) == (1280, 720) and look.render_interval(10, cap) == 10
+    off = {"simulation": {"capture": False}}
+    light_frames(off)
+    assert off["simulation"]["capture"] is False             # capture off is left off
+
+
+def test_the_city_smoke_test_saves_its_frames_with_the_light_camera():
+    src = (ROOT / "tools" / "test_cities.py").read_text()
+    assert '"--frames-every", "10", "--light-frames"' in src
+    tree = ast.parse((ROOT / "coupledcarla" / "run.py").read_text())     # run.py's main applies --light-frames
+    assert any(isinstance(n, ast.Call) and getattr(n.func, "id", None) == "_light_frames" for n in ast.walk(tree))
+    assert '"--light-frames"' in (ROOT / "coupledcarla" / "run.py").read_text()
