@@ -143,7 +143,7 @@ clips:
     place: Eindhoven, Vestdijk cycle path
     role: chase camera on a SUMO cyclist
     when: weekday 17:20, June
-    agents: cyclists on the real cycle network (Gazelle omafiets), buses, cars
+    agents: cyclists on the real cycle network, buses, cars
     notice: cyclists on the cycle track and the street beside it, overtaking each other
     experiment: experiments/eindhoven_centre.yaml
     time: "2026-06-17 17:20"
@@ -153,8 +153,11 @@ clips:
         - {role: watcher, kind: pedestrian, spawn: {lat: 51.440309, lon: 5.479315, heading: 0}}
     start_s: 60
     duration_s: 20
-    camera: {kind: follow, target: bike, near: {lat: 51.4403, lon: 5.4793}, offset: [-4.0, 0.0, 2.0],
-             look_ahead_m: 6, look_up_m: 0.9, smooth_s: 0.6}
+    # the city bike when the server's is free of its logo jacket (liveries.py), else the hybrid with its upright
+    # rider, the race bike last; 1 EV brighter than the defaults: the path lies in the trees' and houses' shade
+    camera: {kind: follow, target: "type:omafiets", else_target: ["type:crossbike", bike],
+             near: {lat: 51.4403, lon: 5.4793}, offset: [-4.0, 0.0, 2.0], look_ahead_m: 6, look_up_m: 0.9, smooth_s: 0.6,
+             attributes: {exposure_compensation: 0.3, exposure_max_bright: 13}}
 
   - name: delft_canal
     title: Cycling along a Delft canal
@@ -367,7 +370,7 @@ clips:
   - name: town03_pedestrian_ehmi
     title: Crossing in front of an automated car in Town03
     place: Town03, a crosswalk among houses
-    role: pedestrian
+    role: pedestrian, seen from the corner behind her
     when: midday
     agents: the AV with its eHMI (front, roof, road, eyes), SUMO traffic, CARLA AI walkers
     notice: the AV comes down the hill, shows I'M STOPPING and stops at the crosswalk, then GO AHEAD
@@ -376,11 +379,26 @@ clips:
     time: "2026-09-20 12:30"
     set:
       traffic: {cars_per_hour: 1800, walkers: {count: 15, radius_m: 100, ai: {count: 40, radius_m: 90}}}
-    start_s: 3
-    duration_s: 15
+    # she walks between the crosswalk's two painted lines (Town03's crosswalk at x 140 to 161, y -14.8 to -11.8)
+    patch:
+      participants:
+        pedestrian:
+          spawn: {x: 159.6, y: -13.3, heading: 270}
+          bot: {path_xy: [[136.5, -13.3]], start_s: 5, speed: 1.4, look: av1}
+    start_s: 5
+    duration_s: 14
     attributes: {bloom_intensity: 0.08}
-    camera: {kind: follow, target: pedestrian, offset: [0.22, 0, 0.72], look_ahead_m: 6, look_up_m: 0.7,
-             smooth_s: 0.4, look_at: av1, look_weight: 0.6, look_smooth_s: 0.4, look_max_m: 160, fov: 80}
+    # from the corner's pavement behind her, moving in (2026-12-23): she, the crosswalk and the AV stay within 25 deg of
+    # the middle from the hill to the stop; from her own eyes the AV left the picture and the crosswalk was never in it
+    camera:
+      kind: path
+      fov: 62
+      keys:
+        - {t: 0, x: 164.5, y: -9.5, height_m: 2.8, look: {x: 155.8, y: -22.5, height_m: 1.6}}
+        - {t: 5, x: 162.5, y: -9.5, height_m: 2.6, look: {x: 151.8, y: -20.3, height_m: 1.1}}
+        - {t: 8, x: 159.5, y: -9.4, height_m: 2.5, look: {x: 147.6, y: -18.6, height_m: 0.9}}
+        - {t: 11, x: 158.2, y: -9.4, height_m: 2.4, look: {x: 145.8, y: -17.7, height_m: 0.9}}
+        - {t: 14, x: 157.5, y: -9.4, height_m: 2.3, look: {x: 143.8, y: -14.9, height_m: 0.9}}
 
   - name: town10_four_views
     title: Four people in Town10
@@ -449,12 +467,14 @@ clips:
     set:
       traffic: {cars_per_hour: 1200, walkers: {count: 10, ai: {count: 30}}}
       participants:
-        - {role: driver, vehicle: vehicle.chevrolet.impala, input: autopilot, spawn: {x: 200.0, y: 59.5, heading: 90}}
-    hold: {driver: 30}
-    start_s: 30
-    duration_s: 20
+        # past the bus shelter at x 212, which shows a CARLA poster
+        - {role: driver, vehicle: vehicle.chevrolet.impala, input: autopilot, spawn: {x: 224.0, y: 59.5, heading: 90}}
+    # the light at the street's end (tls 222) is green for this arm from 96 to 138 s: 12 s of driving, then the turn
+    hold: {driver: 86}
+    start_s: 86
+    duration_s: 18
     camera: {kind: follow, target: driver, offset: [-7.0, 0, 2.2], look_ahead_m: 8, look_up_m: 1.2, smooth_s: 0.6,
-             attributes: {exposure_compensation: -1.2, exposure_min_bright: 8, exposure_max_bright: 12}}
+             attributes: {exposure_compensation: -0.4, exposure_min_bright: 8, exposure_max_bright: 12}}
 
     # CARLA 1.0 twin clips: render on a CARLA 1.0 server with the twin level
     #   (python tools/make_videos.py render twin_eindhoven --no-launch --port 2000)
