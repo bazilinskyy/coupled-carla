@@ -19,6 +19,11 @@ saves the assets only with --save; run list again afterwards, and copy the asset
 table compares, for every mesh the maps' sceneries, our data files, the CoupledCarla content and the twins' levels name,
 what the simple collision covers between 0.3 and 1.8 m with what the mesh itself shows there, and prints those whose
 body stands out more than EXCESS_M on a side (an invisible wall).
+
+    ... "tools/ue_tree_collision.py visible OUT.json [--save] [--only=...]"
+
+visible makes the meshes of VISIBLE (buildings and a fountain whose body stands 2-13 m out) collide with their own
+triangles instead.
 """
 import json
 import math
@@ -31,6 +36,7 @@ FIX_RATIO = 0.04                     # half a body's width at walking height ove
 KEEP = ("Cypress",)                  # leaves to the ground: their wide body is what is there
 TRUNK = (0.010, 0.025)               # a trunk's radius over its height, at least and at most (or 0.35 m: dwarf palms)
 EXCESS_M = 0.25                      # table: a body farther out than the mesh by this is an invisible wall
+VISIBLE = ("SM_Apt01_C", "SM_Apt28_A", "SM_Apt28_C", "SM_Mansion03", "SM_medicineBuilding02", "SM_Fountain_03", "SM_Skysc12")
 N = r"(-?[\d.]+(?:e-?\d+)?)"
 
 
@@ -306,6 +312,27 @@ def _table(path, only):
           f"{sum('err' in e for e in out.values())} unread", flush=True)
 
 
+def _visible(path, save, only):
+    import unreal
+    here = __file__.replace("\\", "/").rsplit("/tools/", 1)[0]
+    names = only or [n for n in _names(here)[0] if n.rsplit(".", 1)[-1] in VISIBLE and n.startswith("/Game/Carla/")]
+    out = {}
+    for n in names:
+        mesh = unreal.load_asset(n)
+        body = mesh.get_editor_property("body_setup")
+        was = str(body.get_editor_property("collision_trace_flag"))
+        body.modify()
+        body.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
+        if save:
+            mesh.modify()
+            unreal.EditorAssetLibrary.save_loaded_asset(mesh, only_if_is_dirty=False)
+        out[n] = [was, str(body.get_editor_property("collision_trace_flag")), mesh.get_num_triangles(0)]
+        print(f"TREECOLL visible {n}: {out[n]}{' saved' if save else ''}", flush=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(out, f)
+    print(f"TREECOLL VISIBLE DONE {len(out)}", flush=True)
+
+
 def _join(a, b):
     lo = [min(a[k] - a[k + 2], b[k] - b[k + 2]) for k in (0, 1)]
     hi = [max(a[k] + a[k + 2], b[k] + b[k + 2]) for k in (0, 1)]
@@ -317,5 +344,7 @@ if __name__ == "__main__":
     meshes = [m for a in sys.argv[1:] if a.startswith("--only=") for m in a[7:].split(",")]
     if args[0] == "table":
         _table(args[1], meshes)
+    elif args[0] == "visible":
+        _visible(args[1], "--save" in sys.argv, meshes)
     else:
         _editor(args[0], args[1], "--save" in sys.argv, meshes)
