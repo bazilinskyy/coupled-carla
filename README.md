@@ -1143,7 +1143,9 @@ that 13 of them keep in a second mesh, placed with the car. Sixteen of the 23 sh
 nearly all have a plate that reads "CARLA", and `static.prop.mesh` can change neither, so on 1.0
 (`simulation.parked.cars`): a trial that films parks plain cars as vehicle actors without physics, in the register's
 colours and with the country's number plates (`parking.ParkedCars`; every run the same car in the same stall, a stall
-with a van keeps a van, and a stall with the black saloon whose plate is blank keeps it); a live trial, where 430 such
+with a van keeps a van, and a stall with the black saloon whose plate is blank keeps it) within 60 m of the
+participants' routes, and keeps the static meshes farther off, where an emblem is 3 pixels wide (TU/e campus: 199
+actors film at 30.1 GB of a 32 GB card shared with other jobs, 430 ran it out of memory); a live trial, where 430 such
 actors would cost the server about 20 ms a tick, keeps static meshes but only those without an emblem
 (`parking.plain_stalls`, `data/vehicle_liveries.json`). `cars: vehicle` or `mesh` chooses one, and `traffic.liveries:
 allow` keeps all of CARLA's cars. On a baked level (`map.carla_level`) the level's

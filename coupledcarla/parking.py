@@ -1779,7 +1779,7 @@ BLANK_PLATES = {"SM_TeslaM3_parked"}        # plain meshes with a blank plate: t
 SPAWN_UP_M = 200.0
 ACTOR_M = 60.0              # vehicle actors stand within this of the participants' routes; the cars farther off stay
 # static meshes, their emblems and plates too small to read (an emblem 3 pixels wide in a 1080p film): 430 actors within
-# 250 m of a drive ran a 32 GB card out of memory in a film, 108 within 60 m of its route do not
+# 250 m of a drive ran a 32 GB card out of memory in a film, 199 within 60 m of its route do not
 _actors = set()             # ids of the parked cars that are vehicle actors (not traffic: crowdpeds._vehicles)
 
 

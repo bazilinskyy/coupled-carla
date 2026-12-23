@@ -218,8 +218,8 @@ DEFAULTS = {
                    "radius_m": 250.0,     # streamed within this distance of the participants
                    "occupancy": "auto",   # "auto": by zone and local hour (parking.PRESENCE), or a share 0-1
                    "cars": "auto",        # "vehicle": plain cars with the country's number plates in the register's
-                                          # colours where the server mounts plates (parking.ParkedCars; about 20 ms
-                                          # a server tick for 430 of them); "mesh": CARLA's static car meshes
+                                          # colours where the server mounts plates, within 60 m of the routes
+                                          # (parking.ACTOR_M; about 20 ms a server tick for 430 of them); "mesh": CARLA's static car meshes
                                           # without a maker's emblem (their plates read "CARLA"); "auto": vehicle in
                                           # a trial that films, else mesh
                    "town_layer": "auto"},  # CARLA towns' own parked cars: "auto" places Coupled CARLA's where the
