@@ -1,0 +1,29 @@
+# Mumbai (Fort), India (Asia, large, ~21,000,000 people, left-hand traffic). Generated from experiments/cities.yaml.
+name: mumbai
+city:
+  name: Mumbai (Fort)
+  country: India
+  continent: Asia
+  size: large
+  population: 21000000
+  lat: 18.9398
+  lon: 72.8355
+  drive: left
+map:
+  bbox:
+  - 18.93351
+  - 72.82885
+  - 18.94609
+  - 72.84215
+  lefthand: true
+traffic:
+  cars_per_hour: 3000
+  bikes_per_hour: auto
+  buses_per_hour: 20
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

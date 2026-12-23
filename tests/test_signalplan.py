@@ -94,6 +94,19 @@ def test_write_net_keeps_geometry(net, prog, tmp_path):
     assert "<param" not in text          # the bridge reads tlLogic params as CARLA landmarks
 
 
+def test_write_net_keeps_an_unregulated_junction_unregulated(prog, tmp_path):
+    # netconvert leaves a junction too complex for a right-of-way logic traffic_light_unregulated (Sydney: 48
+    # <request>s for 255 links); made traffic_light, SUMO quits ("invalid logic position of a link")
+    src = tmp_path / "unreg.net.xml"
+    src.write_text(CROSS.read_text().replace('id="C" type="traffic_light"', 'id="C" type="traffic_light_unregulated"'))
+    assert 'type="traffic_light_unregulated"' in src.read_text()
+    out = tmp_path / "t.net.xml"
+    signalplan.write_net(src, out, [prog])
+    assert junctions.read_net(out).junctions["C"]["type"] == "traffic_light_unregulated"
+    signalplan.write_net(src, out, [])                       # no controller: unregulated, no logic needed
+    assert junctions.read_net(out).junctions["C"]["type"] == "unregulated"
+
+
 def test_controllers_match_listed_junctions(net):
     xy = lambda lat, lon: (lon, lat)      # noqa: E731 - test coordinates: (x, y) = (lon, lat)
     cx, cy = net.junctions["C"]["x"], net.junctions["C"]["y"]

@@ -365,6 +365,13 @@ def build_scenery(cfg, out, meta, cmap=None, server_major=None, log=log):
             crowdpeds.overture_places(mc["bbox"], out / "real" / "overture_places.json")
         except Exception as err:  # noqa: BLE001 - the crowd fetches (or skips) them itself
             log(f"crowd places not fetched ({type(err).__name__}: {err})")
+        # the cycle network's OSM routes and ways (cycling.py): fetched by a map's first trial before, which then
+        # waited minutes for Overpass, or ran with random bike trips when it was down (Eindhoven, 2026-12-22)
+        try:
+            from . import cycling
+            cycling.osm_cycling(meta.get("bbox") or mc["bbox"], out / "real" / "osm_cycling.json")
+        except Exception as err:  # noqa: BLE001 - a trial fetches it itself
+            log(f"cycle routes not fetched ({type(err).__name__}: {err})")
     return meta
 
 

@@ -1,0 +1,29 @@
+# Lagos (Lagos Island), Nigeria (Africa, large, ~15,000,000 people, right-hand traffic). Generated from experiments/cities.yaml.
+name: lagos
+city:
+  name: Lagos (Lagos Island)
+  country: Nigeria
+  continent: Africa
+  size: large
+  population: 15000000
+  lat: 6.455
+  lon: 3.39
+  drive: right
+map:
+  bbox:
+  - 6.44871
+  - 3.38367
+  - 6.46129
+  - 3.39633
+  lefthand: false
+traffic:
+  cars_per_hour: 3000
+  bikes_per_hour: auto
+  buses_per_hour: 20
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

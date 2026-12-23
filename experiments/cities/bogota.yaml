@@ -1,0 +1,29 @@
+# Bogotá (La Candelaria), Colombia (South America, large, ~11,000,000 people, right-hand traffic). Generated from experiments/cities.yaml.
+name: bogota
+city:
+  name: Bogotá (La Candelaria)
+  country: Colombia
+  continent: South America
+  size: large
+  population: 11000000
+  lat: 4.5981
+  lon: -74.076
+  drive: right
+map:
+  bbox:
+  - 4.59181
+  - -74.08231
+  - 4.60439
+  - -74.06969
+  lefthand: false
+traffic:
+  cars_per_hour: 3000
+  bikes_per_hour: auto
+  buses_per_hour: 20
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300
