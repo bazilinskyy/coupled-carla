@@ -2394,6 +2394,56 @@ def full_crowns(meshes, items):
     return meshes, out
 
 
+# CARLA 1.0 trees whose collision at a walker's height is their crown's, not their trunk's (data/tree_collision_1.0.json,
+# measured by tools/ue_tree_collision.py): a hull of 5 x 3 m to each side on SM_QuercusRubra01_D, 7 m on SM_Ash01_B. As
+# stand-ins of the half-bare oaks they put an invisible wall 2-3 m round every third tree of a street: walkers pressed
+# into thin air on Salamanca's pavements for 20 s, and lanes were blocked too (2026-12-23). A tree that would reach over
+# TRUNK_MAX_M spawns as the same species' slim-bodied mesh at the same height, until a package has the fixed assets
+TRUNK_MAX_M = 1.0
+SLIM_10 = {_TREES_10 + f"{a}.{a}": (_TREES_10 + f"{b}.{b}", scale) for a, b, scale in (
+    ("SM_QuercusRubra01_D", "SM_QuercusRubra01_A", 0.842), ("SM_QuercusRubra01_B", "SM_QuercusRubra01_A", 0.876),
+    ("SM_Ash01_B", "SM_Ash01_A", 0.983))}
+_TREE_COLLISION = None
+
+
+def tree_body(mesh, scale=1.0, height_m=1.85):
+    """(cx, cy, r): the middle (m from the pivot, along the mesh's own x and y) and radius of what a tree's collision
+    covers up to a walker's height, at this scale; None for a mesh without a measure."""
+    global _TREE_COLLISION
+    if _TREE_COLLISION is None:
+        try:
+            _TREE_COLLISION = json.loads((Path(__file__).parent / "data" / "tree_collision_1.0.json").read_text())["meshes"]
+        except (OSError, ValueError, KeyError):
+            _TREE_COLLISION = {}
+    rows = _TREE_COLLISION.get(mesh)
+    if not rows or scale <= 0:
+        return None
+    z = height_m / scale                    # that height on the mesh itself: a crown's hull is wider farther up
+    row = next((r for r in rows if r[0] >= z - 1e-6), rows[-1])
+    _z, cx, cy, hx, hy = row
+    return cx * scale, cy * scale, max(hx, hy, 1.128 * math.sqrt(hx * hy)) * scale      # (a square's: of its area)
+
+
+def slim_trunks(meshes, items):
+    """(meshes, items) with every tree of SLIM_10 whose collision reaches over TRUNK_MAX_M as its slim stand-in."""
+    wide = {i for i, m in enumerate(meshes) if m in SLIM_10}
+    if not wide:
+        return meshes, items
+    meshes, out = list(meshes), []
+    index = {m: i for i, m in reversed(list(enumerate(meshes)))}
+    for it in items:
+        if it is not None and it[0] in wide:
+            body = tree_body(meshes[it[0]], float(it[5]))
+            if body is not None and math.hypot(body[0], body[1]) + body[2] > TRUNK_MAX_M:
+                mesh, scale = SLIM_10[meshes[it[0]]]
+                if mesh not in index:
+                    index[mesh] = len(meshes)
+                    meshes.append(mesh)
+                it = [index[mesh]] + list(it[1:5]) + [round(it[5] * scale, 3)] + list(it[6:])
+        out.append(it)
+    return meshes, out
+
+
 def _server_major(client):
     try:
         from .compat import server_major
@@ -2432,7 +2482,7 @@ class Scenery:
         data = data or json.loads((Path(mdir) / "scenery.json").read_text())   # data: e.g. parking.trial_data
         self.meshes = data["meshes"]
         self.prov_data = {"items": data["items"], "prov": data.get("prov")}     # provenance(): the trial's log
-        on_10 = any(m in REDIRECTS_10 or m in BROKEN_10 or m in THIN_10 for m in self.meshes) and \
+        on_10 = any(m in REDIRECTS_10 or m in BROKEN_10 or m in THIN_10 or m in SLIM_10 for m in self.meshes) and \
             _server_major(client) >= 1
         if on_10:
             # a map built before the catalogue fix names meshes that CARLA 1.0 moved (a redirector in the source tree,
@@ -2486,6 +2536,7 @@ class Scenery:
             items = season_mod.apply(items, data.get("leaf"), season, log)
         if on_10:               # half-bare trees as full-crowned ones (after the season's leaf states)
             self.meshes, items = full_crowns(self.meshes, items)
+            self.meshes, items = slim_trunks(self.meshes, items)
         # lamps that carry a light (CARLA 1.0 at night): mesh index -> blueprint id
         by_name = {path.rsplit(".", 1)[-1]: i for i, path in enumerate(self.meshes)}
         self.light_bp = {by_name[m]: bp for m, bp in (season.get("lights") or {}).items() if m in by_name}

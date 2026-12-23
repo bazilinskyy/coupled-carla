@@ -856,10 +856,26 @@ def scenery_props(mdir):
             items, paths = [], []
         if items:
             dims = mesh_dims()
+            from . import scenery               # the trees that will stand there (CARLA 1.0's stand-ins)
+            try:
+                paths, items = scenery.slim_trunks(*scenery.full_crowns(paths, items))
+            except Exception:  # noqa: BLE001 - an odd item: the trees as listed
+                pass
             for o in items:
                 try:
                     kind, x, y, yaw, sc_ = o[6], float(o[1]), float(o[2]), float(o[4]), float(o[5] or 1.0)
                 except (IndexError, TypeError, ValueError):
+                    continue
+                body = None
+                if kind == "tree":          # what its collision covers there, where measured (never under a trunk's)
+                    try:
+                        body = scenery.tree_body(paths[int(o[0])], sc_)
+                    except (IndexError, TypeError, ValueError):
+                        body = None
+                if body is not None:
+                    c, s_ = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+                    out.append((x + body[0] * c - body[1] * s_, y + body[0] * s_ + body[1] * c,
+                                max(body[2], POLE_KINDS["tree"] * max(sc_, 0.5))))
                     continue
                 if kind in POLE_KINDS:      # at the item's scale (twin_drones 2026-12-20: a walker stood 0.65 m from
                     out.append((x, y, POLE_KINDS[kind] * max(sc_, 0.5)))    # a 1.26x tree, 0.25 m read as its trunk)
