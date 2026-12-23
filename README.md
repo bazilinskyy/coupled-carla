@@ -1286,6 +1286,19 @@ barely changes. No fps cost measurable at 1080p on the RTX 5080.
 With the fix the profiles' 15 % leak lifts the shade above the photos (`CoupledReal`'s 5th percentile 35-60), so it
 should go once every server renders this way (shade78, 2026-12-20).
 
+**No mesh distance fields.** With hardware ray tracing, as above, nothing in our levels reads Unreal's mesh distance
+fields, but CARLA still built and uploaded them. `r.DistanceFields.SupportEvenIfHardwareRayTracingSupported=0` leaves
+them out: about 0.8 GB less GPU memory in the engine's own list (0.3 GB on the card's meter), a faster start, and the
+same picture (TUeCampus, EhvCity and Town10). It is read when the engine starts, so it has to be in the
+`DefaultEngine.ini` a package is made from or an editor tree runs with
+([`unreal/patches/DefaultEngine_DistanceFields.patch`](unreal/patches/DefaultEngine_DistanceFields.patch)). Servers
+with `server.lumen: stock` on a tree without the hit-lighting patch need the fields, so apply both or neither.
+
+**Clouds rebuilt at half resolution.** The volumetric clouds are the largest single cost on the GPU, 3 to 4.4 ms of an
+11 ms frame. Servers we start get `r.VolumetricRenderTarget.Mode 0`, Unreal's own default, instead of CARLA Epic's 2
+(`server.clouds: half`; `stock` keeps CARLA's): 1.5 ms less on TUeCampus, 1.1 and 3.6 ms at two places of Town10. The
+clouds are a little softer when enlarged; roof lines and leaves against the sky have no halos, standing or turning.
+
 **Trees that fit the climate.** A tree's family comes from the city's register (Eindhoven's bomen, NYC's street tree
 census and, since 2026-11-28, Amsterdam's bomen register: 366 trees with species and height class around the Dam,
 mostly elms) or OSM's genus/species, but CARLA's catalogue has palms and old town pines whose tufted crowns read as
@@ -5117,6 +5130,45 @@ Each SUMO vehicle in CARLA costs server time every tick: about 0.4 ms for a car 
 cyclist** (the bike carries an animated rider), which is why the level of detail matters. The base frame time at
 Epic is about 20 ms, which is the whole budget at 50 Hz; on an unshared GPU (or at `--quality Low`) the trial
 runs in real time. Map building takes 2-4 s per city plus the Overpass downloads.
+
+**The render thread no longer waits for the GPU (CARLA 1.0).**
+- **The cost.** At the end of every tick with a camera, CARLA's render thread stopped until the GPU had finished that
+  tick's images. A frame therefore took the render thread's time plus the GPU's, although the two can work side by
+  side: on TUeCampus 13-16 ms of every 25 ms were spent waiting, on a GPU that needed 7 ms.
+- **The change.** [`unreal/patches/ImageUtil_ReadbacksInFlight.patch`](unreal/patches/ImageUtil_ReadbacksInFlight.patch)
+  lets the render thread go on with the next tick while the GPU works on at most two
+  (`carla.Camera.ReadbacksInFlight 2`; 0 is the old behaviour). Every image is still delivered, complete, in order
+  and with the frame number of its own tick; in synchronous mode the image of tick k arrives without asking for tick
+  k+1. It is part of the server, so it needs a server or package built with the patch.
+- **Measured** with one 1920x1080 camera at Epic, one server switched back and forth, client on the same machine,
+  other jobs on the cards (2026-12-23). "Synchronous" is a host that ticks without waiting for each image, as
+  `coupledcarla.run` and the film cameras do; every image arrives.
+
+  | Level, machine | Server fps, asynchronous | Images/s at the client | Ticks and images/s, synchronous |
+  |---|---|---|---|
+  | TUeCampus, win5090 (RTX 5090, Windows) | 58-63 -> 104-115 | 58-63 -> 59-99 | 58-61 -> 100-105 |
+  | EhvCity, two streets, win5090 | 59-61 -> 110-117 | 59-61 -> 69-76 | 53-57 -> 76-77 |
+  | EhvCity, a third street, win5090 | 46-49 -> 71-77 | 19-33 -> 16-32 | 25-31 -> 34-36 |
+  | TUeCampus, lin5080-2 (RTX 5080, Linux) | 26-32 -> 46 | 26-32 -> 46 | 26-27 -> 46 |
+  OTHER_LEVELS
+- **Less gain** when the client is the limit: one that kept every raw image in memory went from 54 to 63 ticks/s on
+  TUeCampus and from 56 to 60 on EhvCity. Three 1080p cameras on win5090 took the server from 28 to 39 fps, while the
+  client got 26 images a second of each instead of 28; on the RTX 5080 12 -> 15 fps, all received.
+- **What it does not speed up.** A script that waits for the image of every tick before the next one (the stills
+  tools) stays as fast as it was, 39-41 ticks/s on TUeCampus: about 4 ms tick, 5 render thread, 9 GPU, 2 copy and 5
+  transfer. In asynchronous mode CARLA skips an image while the client still receives the one before (8 MB each), so
+  above 60-100 images a second the connection is the limit, and at EhvCity's third street already at 20-30.
+- **Driver input lag**, from just before `world.tick()` to the arrival of that tick's 1080p image. EhvCity on win5090:
+  31 -> 31 ms at 30 ticks/s, 33 -> 42 ms at 50, 34-44 -> 40 ms at 60. TUeCampus on the RTX 5080: 113-116 -> 36 ms at
+  30 ticks/s, which the old server could not always hold; asked for more than it can do (60), 92-117 -> 107 ms, or
+  86 ms with `carla.Camera.ReadbacksInFlight 1`, which is as fast.
+- **Check a server or package** with [`tools/readback_check.py`](tools/readback_check.py) (about 5 minutes): rgb,
+  depth, semantic, instance and lidar must show the tick in their header, and depth, semantic and lidar must be
+  bit-identical with the setting on and off.
+- **Windows hosts: at most 64 ticks/s.** CARLA's client sleeps while it waits for a tick, and Windows rounds a sleep up
+  to 15.6 ms unless the program asks for 1 ms: an empty synchronous loop made 64 ticks/s, and 435-476 with the 1 ms
+  timer. The host now asks for it (`compat.fine_timer`); a script of your own can call
+  `ctypes.windll.winmm.timeBeginPeriod(1)`.
 
 **Static scenery and CARLA's per-tick world state (CARLA 1.0).**
 - **The cost.** Every scenery mesh is a CARLA actor, and a stock server sends every actor to every client on every

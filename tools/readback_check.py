@@ -20,9 +20,11 @@ import queue
 import socket
 import sys
 import time
+from pathlib import Path
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 CVAR = "carla.Camera.ReadbacksInFlight"
 KINDS = {"rgb": ("camera.rgb", (1280, 720)), "depth": ("camera.depth", (1280, 720)),
          "semantic": ("camera.semantic_segmentation", (1280, 720)),
@@ -70,7 +72,7 @@ class Check:
         self.carla, self.a, self.bad, self.res = carla, args, [], []
         client = carla.Client(args.host, args.port)
         client.set_timeout(120)
-        self.world, self.lib = client.get_world(), None
+        self.client, self.world = client, client.get_world()
         self.lib = self.world.get_blueprint_library()
 
     def say(self, **k):
@@ -103,6 +105,10 @@ class Check:
             bp.set_attribute("points_per_second", "200000")
         return self.world.spawn_actor(bp, self.pose())
 
+    def move(self, sensors, tf):
+        """In one confirmed batch: a plain set_transform() is not awaited and can land after the tick that follows it."""
+        self.client.apply_batch_sync([self.carla.command.ApplyTransform(s.id, tf) for s in sensors], False)
+
     @staticmethod
     def end(sensors):
         for s in sensors:
@@ -131,8 +137,7 @@ class Check:
             got[k][i] = np.frombuffer(im.raw_data, np.uint8).copy()
             return int(abs(self.turned(im.transform) - 1.5 * i) > 0.05)
         for i in range(steps):
-            for s in rig.values():
-                s.set_transform(self.pose(0.1 * i, 1.5 * i))
+            self.move(rig.values(), self.pose(0.1 * i, 1.5 * i))
             f = self.world.tick()
             step[f] = i
             if wait:
@@ -169,11 +174,10 @@ class Check:
         rig, got = {k: self.spawn(k, (960, 540)) for k in kinds}, {k: [] for k in kinds}
         for k, s in rig.items():
             s.listen(lambda im, v=got[k]: v.append((im.frame, int(self.turned(im.transform) > 20),
-                                                    np.frombuffer(im.raw_data, np.uint8)[::16].copy())))
+                                                    np.frombuffer(im.raw_data, np.uint8).reshape(-1, 4)[::4].copy())))
         t0, i = time.time(), 0
         while time.time() - t0 < seconds:
-            for s in rig.values():
-                s.set_transform(self.pose(0.0, 40.0 * (i % 2 if hold is None else hold)))
+            self.move(rig.values(), self.pose(0.0, 40.0 * (i % 2 if hold is None else hold)))
             time.sleep(0.05)
             i += 1
         self.end(rig.values())
