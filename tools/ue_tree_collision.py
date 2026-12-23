@@ -13,7 +13,9 @@ list writes coupledcarla/data/tree_collision_1.0.json (scenery.tree_body reads i
 the middle and half sides (m, at scale 1) of what its simple collision covers from the ground up to z. fix gives every
 tree whose body is wider than FIX_RATIO of its height to a side a box round its trunk instead (its own surface at 0.7-1.4 m), and
 leaves alone and names a tree whose trunk it cannot read (credible),
-saves the assets only with --save; run list again afterwards, and copy the assets to every tree that packages.
+saves the assets only with --save; --boxes=FILE ({mesh: [centre x, y, half width, ...]} in m) writes these approved
+boxes, each only where the trunk measured there is the same; run list again afterwards, and copy the assets to every
+tree that packages.
 
     ... "tools/ue_tree_collision.py table OUT.json [--only=...]"
 
@@ -202,12 +204,15 @@ def trunk(points, height):
     return cx, cy, max(0.12, lo, r)
 
 
+SAME_M = 0.05               # --boxes: a trunk measured this close to the approved box is that trunk
+
+
 def credible(cx, cy, r):
     """Whether that can be a tree's trunk: at its pivot, and not a ring of leaves or a branch."""
     return math.hypot(cx, cy) <= OFF_M and r <= HALF_M
 
 
-def _editor(mode, path, save, only=()):
+def _editor(mode, path, save, only=(), boxes=None):
     import unreal
     here = __file__.replace("\\", "/").rsplit("/tools/", 1)[0]
     with open(here + "/coupledcarla/data/meshes_1.0.json", encoding="utf-8") as f:
@@ -236,6 +241,15 @@ def _editor(mode, path, save, only=()):
                       f"{r:.2f} m from {len(pts)} points)")
                 out[name] = rows
                 continue
+            if boxes is not None:          # the approved box itself: another machine's build lists the triangles in
+                want = boxes.get(name)     # another order, which moved three pines' centres 1-3 cm (2026-12-23)
+                if want is None or max(abs(a - b) for a, b in zip((cx, cy, r), want[:3])) > SAME_M:
+                    left.append(name)
+                    print(f"TREECOLL {name.rsplit('.', 1)[-1]}: LEFT AS IT IS: measured ({cx:.2f}, {cy:.2f}, half "
+                          f"{r:.2f} m), approved {want}")
+                    out[name] = rows
+                    continue
+                cx, cy, r = want[:3]
             geom = unreal.KAggregateGeom()
             geom.import_text(f"(BoxElems=((Center=(X={cx * 100:.3f},Y={cy * 100:.3f},Z={h * 50:.3f}),X={r * 200:.3f},"
                              f"Y={r * 200:.3f},Z={h * 100:.3f})))")
@@ -368,4 +382,6 @@ if __name__ == "__main__":
     elif args[0] == "visible":
         _visible(args[1], "--save" in sys.argv, meshes)
     else:
-        _editor(args[0], args[1], "--save" in sys.argv, meshes)
+        given = [a[8:] for a in sys.argv[1:] if a.startswith("--boxes=")]
+        boxes = json.load(open(given[0], encoding="utf-8")) if given else None
+        _editor(args[0], args[1], "--save" in sys.argv, meshes, boxes)

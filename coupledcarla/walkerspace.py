@@ -102,6 +102,14 @@ KEEP_SIDE_M = 4.0
 FOLLOW_M = 0.6              # a walker this close behind another (beyond their bodies) in its lane walks at its pace
 FOLLOW_GAP_M = 0.15         # ... it closes up to this far beyond the bodies (never nearer) ...
 FOLLOW_HEADWAY_S = 0.5      # ... at its pace + the gap left over this (scramble77, 2026-12-12)
+THINGS = (-3, -4)           # the groups of the standing things in avoid's others (crowdpeds._others: what held walkers,
+#                             the scenery's posts, bins, trunks): no people. They push nobody (round_things walks
+#                             round them): beside a kerb the pushes of a post, the kerb and the way on cancelled out,
+#                             and 19 of 56 walkers stood 12 s (2026-12-23 eindhoven_centre)
+ROUND_TRIES = ((0.42, 1.6, 75.0), (0.42, 0.8, 105.0), (0.33, 0.8, 105.0), (0.33, 0.45, 140.0))    # round_things: a
+#                             walker's centre this far off a thing's edge, looking this far, turning this much at most
+ROUND_DEG = (0.0, 10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 75.0, 90.0, 105.0, 120.0, 140.0)
+ROUND_SWAP_DEG = 40.0       # ... the other side than a moment ago only for a way this much straighter
 CONTACT_M = 0.05            # bodies (radii) this close count as touching: avoid lets a walker close on one no faster
                             # than it moves off
 LOOK_M = 7.0                # neighbours farther than this are left out of a walker's step
@@ -113,6 +121,76 @@ WALL_SIDE_COS = 0.3         # a side whose way leads this much towards a wall be
 
 def radius_of(type_id):
     return RADIUS["child" if type_id in CHILDREN else "adult"]
+
+
+def people(others):
+    """[(x, y)] of avoid's others that are people: RoadWall.wall has a walk along an edge wait for someone in it, who
+    moves on; one waiting for a lamp post waits for good (2026-12-23 eindhoven_centre)."""
+    return [o[:2] for o in others if len(o) < 5 or int(o[4]) not in THINGS]
+
+
+def round_things(walks, things, limits=(), keep_left=False):
+    """The ways round the standing things (posts, bins, trunks) for walks [(x, y, ex, ey, reach, side)]: a walker's
+    position, the unit direction it wants to walk, how far it still goes that way, and the side it went round last (-1
+    left, 1 right, 0 none). things [(x, y, radius)]. Returns [(ex, ey, side)]: the smallest turn off its way whose
+    next metres pass every thing (ROUND_TRIES) and come no nearer to an edge than its margin, or than it is now.
+    limits [(distance, margin, free)]: distance(points) -> [(d, ...)] (RoadWall.distance: the carriageway, the
+    buildings), free: per walk, whether that edge does not count for it. No such way: as it was."""
+    import numpy as np
+    out = [(w[2], w[3], 0) for w in walks]
+    T = np.array(things, float).reshape(-1, 3)
+    if not len(T) or not len(out):
+        return out
+    P = np.array([w[:2] for w in walks], float)
+    D = np.hypot(P[:, :1] - T[None, :, 0], P[:, 1:2] - T[None, :, 1]) - T[None, :, 2]
+    for i in np.nonzero((D < ROUND_TRIES[0][0] + ROUND_TRIES[0][1]).any(axis=1))[0]:
+        x, y, ex, ey, reach, last = walks[i]
+        n = math.hypot(ex, ey)
+        if n < 1e-6:
+            continue
+        ex, ey = ex / n, ey / n
+        t = T[D[i] < ROUND_TRIES[0][0] + ROUND_TRIES[0][1]]
+        vx, vy, gap = t[:, 0] - x, t[:, 1] - y, D[i][D[i] < ROUND_TRIES[0][0] + ROUND_TRIES[0][1]]
+        turns = []
+        for a in ROUND_DEG:
+            for sg in ((1,) if a == 0.0 else (1, -1)):
+                cost = a + (ROUND_SWAP_DEG if last and sg != last and a else 0.0) + \
+                    (3.0 if (sg < 0) != keep_left and a else 0.0)             # else the side people pass on
+                r = math.radians(a * sg)
+                c, s_ = math.cos(r), math.sin(r)
+                turns.append((cost, a, sg if a else 0, ex * c - ey * s_, ex * s_ + ey * c))
+        turns.sort()
+        now = [None] * len(limits)
+        done = False
+        for keep, look, most in ROUND_TRIES:
+            far = max(0.3, min(look, reach + 0.2))
+            for _c, a, sg, dx, dy in turns:
+                if a > most:
+                    continue
+                along = vx * dx + vy * dy
+                u = np.clip(along, 0.0, far)
+                off = np.hypot(vx - u * dx, vy - u * dy) - t[:, 2]
+                if ((off < keep) & (off < gap - 1e-3)).any():      # (one it stands closer to: away from it)
+                    continue
+                if a:                                  # its own way: the walls' rules hold for it as ever
+                    bad = False
+                    for j, (dist, margin, free) in enumerate(limits):
+                        if free is not None and free[i]:
+                            continue
+                        if now[j] is None:
+                            now[j] = float(dist([(x, y)])[0][0])
+                        q = dist([(x + dx * f, y + dy * f) for f in (0.35 * far, 0.7 * far, far)])
+                        if now[j] > 1e-9 and min(float(v[0]) for v in q) < min(margin, now[j]) - 0.02:
+                            bad = True
+                            break
+                    if bad:
+                        continue
+                out[i] = (float(dx), float(dy), sg or last)
+                done = True
+                break
+            if done:
+                break
+    return out
 
 
 def off_facade(walks, dist, road, skip, facade_m, share):
@@ -197,11 +275,12 @@ def avoid(reqs, others, keep_left=False, progress=0.0, horizon_s=HORIZON_S, bloc
             ex, ey = E[k, 0], E[k, 1]
             member = (gid[k] >= 0) & (O[m, 4].astype(int) == gid[k])
             Rb = rad[k] + O[m, 5]
+            thing = np.isin(O[m, 4].astype(int), THINGS)
             R = Rb + np.where(member, MEMBER_M, pers[k])
             cosf = -(x * ex + y * ey) / d                   # > 0: the other is in front
             w = ANISO + (1.0 - ANISO) * (1.0 + cosf) / 2.0
             mag = np.minimum(PUSH_MAX, REPEL * np.exp((R - d) / np.where(member, MEMBER_REACH, REACH)) * w)
-            mag = np.where(member & (d > R), 0.0, mag)      # members keep their formation (followers steer to it)
+            mag = np.where((member & (d > R)) | thing, 0.0, mag)  # members keep their formation (followers steer to it)
             F[:, 0] += np.bincount(k, mag * x / d, minlength=len(P))
             F[:, 1] += np.bincount(k, mag * y / d, minlength=len(P))
             # anticipation: time to contact with the bodies + 0.1 m, from my wanted and the other's velocity
@@ -211,7 +290,7 @@ def avoid(reqs, others, keep_left=False, progress=0.0, horizon_s=HORIZON_S, bloc
             Rc = Rb + 0.1
             c = d * d - Rc * Rc
             disc = b * b - a * c
-            ok = (~member) & (a > 1e-6) & (b < 0) & (c > 0) & (disc > 0)
+            ok = (~member) & (~thing) & (a > 1e-6) & (b < 0) & (c > 0) & (disc > 0)
             tau = np.where(ok, (-b - np.sqrt(np.maximum(disc, 0.0))) / np.maximum(a, 1e-9), np.inf)
             ok &= tau < horizon_s
             if ok.any():

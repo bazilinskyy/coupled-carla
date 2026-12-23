@@ -59,7 +59,7 @@ import math
 import random
 from pathlib import Path
 
-from .walkerspace import WALL_DEEP_M, WALL_M
+from .walkerspace import THINGS, WALL_DEEP_M, WALL_M, people
 
 DATA = Path(__file__).resolve().parent / "data"
 
@@ -783,7 +783,8 @@ def steer(px, py, gx, gy, v0, neighbours, keep_left=False, spacing=SPACING_M, a=
     return (fx / n, fy / n), min(n, slow, v0 * 1.3)
 
 
-def steer_many(reqs, others, keep_left=False, a=0.9, b=0.3, obstacles=(), road=None, exempt=()):
+def steer_many(reqs, others, keep_left=False, a=0.9, b=0.3, obstacles=(), road=None, exempt=(), walls=None,
+               sides=None):
     """steer() for many walkers at once (numpy): reqs [((x, y), (gx, gy), v0, spacing[, group[, leads]])] (leads: it
     leads its group, whose bodies then never stop it dead: walkerspace.avoid's member_block), others [(x, y, vx,
     vy[, group, radius])] (the
@@ -793,8 +794,9 @@ def steer_many(reqs, others, keep_left=False, a=0.9, b=0.3, obstacles=(), road=N
     front of a standing vehicle: that vehicle waits for it
     (yielding.SumoYield), so it steps aside out of the vehicle's path at STEP_ASIDE speed (2026-12-01: a bus stood in
     Shibuya's box for 200 s with the crowd frozen at its front bumper). road (walkerspace.RoadWall): the walkers not
-    exempt (on a crossing) keep off the carriageway, even its edge beside a vehicle (obstacles). Returns
-    [((dx, dy), speed)]."""
+    exempt (on a crossing) keep off the carriageway, even its edge beside a vehicle (obstacles). The standing things
+    among the others (walkerspace.THINGS) are walked round (round_things: off road and walls, the buildings); sides:
+    per walker the side it went round last, updated. Returns [((dx, dy), speed)]."""
     try:
         import numpy as np
     except ImportError:          # the same, one by one
@@ -811,7 +813,7 @@ def steer_many(reqs, others, keep_left=False, a=0.9, b=0.3, obstacles=(), road=N
     E = E / np.where(still, 1.0, dn)[:, None]
     # walkers among walkers: walkerspace.avoid (personal space, anticipation, keep side, following; the same step
     # as the kerb crowd's, over both crowds), the spacing as personal space beyond the bodies
-    from .walkerspace import avoid
+    from .walkerspace import avoid, round_things
     gids = [int(r[4]) if len(r) > 4 else -1 for r in reqs]
     O6 = np.zeros((len(O), 6))
     O6[:, :4] = O[:, :4]
@@ -822,6 +824,20 @@ def steer_many(reqs, others, keep_left=False, a=0.9, b=0.3, obstacles=(), road=N
             O6[j, 4] = o[4]
         if len(o) > 5:
             O6[j, 5] = o[5]
+    things = [(o[0], o[1], o[5]) for o in others if len(o) > 5 and int(o[4]) in THINGS]
+    if things:
+        try:
+            from .crowdpeds import CrowdSim
+            limits = [(w.distance, m, f) for w, m, f in (
+                (road, CrowdSim.KERB_WALL_M, [bool(e) for e in exempt] + [False] * (len(P) - len(exempt))),
+                (walls, CrowdSim.FACADE_M, None)) if w is not None]
+            rnd = round_things([(P[i, 0], P[i, 1], E[i, 0], E[i, 1], dn[i], sides[i] if sides else 0)
+                                for i in range(len(P))], things, limits, keep_left)
+            E = np.where(still[:, None], E, np.array([r[:2] for r in rnd], float).reshape(-1, 2))
+            if sides is not None:
+                sides[:] = [r[2] for r in rnd]
+        except Exception:  # noqa: BLE001 - a refinement: never stop the crowd for it
+            pass
     held = []
     res = avoid([(P[i, 0], P[i, 1], E[i, 0], E[i, 1], v0[i], gids[i], 0.25, max(0.1, sp[i] - 0.5))
                  for i in range(len(P))], O6.tolist(), keep_left=keep_left, progress=AVOID_PROGRESS,
@@ -908,7 +924,7 @@ def steer_many(reqs, others, keep_left=False, a=0.9, b=0.3, obstacles=(), road=N
         speed[step] = np.minimum(np.minimum(STEP_ASIDE, v0[step]), slow[step])
     out = [((float(dx), float(dy)), float(s)) for (dx, dy), s in zip(dirs, speed)]
     if road is not None:
-        out = road.wall(out, P, exempt, others=[o[:2] for o in others], cars=[o[:3] for o in obstacles])
+        out = road.wall(out, P, exempt, others=people(others), cars=[o[:3] for o in obstacles])
     return out
 
 
@@ -1144,8 +1160,8 @@ class Grid:
 # --- the walkers' model (no CARLA) --------------------------------------------------------------------------------------
 
 class Ped:
-    __slots__ = ("i", "site", "unit", "lead", "off", "kind", "v0", "vmax", "react", "photo", "umbrella", "child",
-                 "bike", "pos", "vel", "state", "end", "slot", "leg", "from_a", "lane", "start_at", "kerb_t",
+    __slots__ = ("i", "round", "site", "unit", "lead", "off", "kind", "v0", "vmax", "react", "photo", "umbrella",
+                 "child", "bike", "pos", "vel", "state", "end", "slot", "leg", "from_a", "lane", "start_at", "kerb_t",
                  "path", "path_i", "photo_until", "photo_done", "red", "red_at", "arrived_t", "face", "ran",
                  "started_in", "hidden_tries", "queued_t", "tag", "loiter", "wait_new", "retry_t", "prog", "slot_prog",
                  "held_until", "_offroad", "_off_wait", "_sidex", "stuck", "det", "det_ok", "wave")
@@ -1469,7 +1485,8 @@ class CrossingModel:
             self.pace[k] = max(PACE_MIN, r[len(r) // 2]) if len(r) >= PACE_N else 1.0
         grid = None                                         # steering: _steer_all
         self._dgrid = Grid([(q.pos[0], q.pos[1], self._gid(q), q.i) for q in self.peds if q.state != "gone"] +
-                           [(o[0], o[1], -2, -1) for o in self.extra_others or ()], cell=DENSITY_R_M)
+                           [(o[0], o[1], -2, -1) for o in self.extra_others or () if int(o[4]) not in THINGS],
+                           cell=DENSITY_R_M)
         cmds = {}
         for p in self.peds:
             if p.lead is None:
@@ -1490,11 +1507,14 @@ class CrossingModel:
             return
         others = [(p.pos[0], p.pos[1], p.vel[0], p.vel[1], self._gid(p), 0.25)
                   for p in self.peds if p.state != "gone"] + list(self.extra_others or ())
+        sides = [getattr(self.peds[i], "round", 0) for i, _c in go]
         out = steer_many([(self.peds[i].pos, self._detour(self.peds[i], c[1]), c[2], c[3], self._gid(self.peds[i]),
                            self.peds[i].lead is None and bool(self.members.get(i)))
                           for i, c in go], others,
                          self.keep_left, obstacles=list(self.obstacles) + list(self.fixtures), road=self.road,
-                         exempt=[self._on_crossing(self.peds[i]) for i, _c in go])
+                         exempt=[self._on_crossing(self.peds[i]) for i, _c in go], walls=self.walls, sides=sides)
+        for (i, _c), sd in zip(go, sides):
+            self.peds[i].round = sd
         out = self._off_walls(go, out, others)
         for (i, _c), res in zip(go, out):
             cmds[i] = ("walk", res[0], res[1])
@@ -1518,7 +1538,7 @@ class CrossingModel:
             road = self.road.distance(pos)[:, 0] if self.road is not None else None
             skip = [f or self._on_crossing(self.peds[i]) for f, (i, _c) in zip(free, go)]
             out = off_facade(out, dist, road, skip, CrowdSim.FACADE_M, CrowdSim.FACADE_OUT)
-            return self.walls.wall(out, pos, free, margin=CrowdSim.FACADE_M, others=[o[:2] for o in others])
+            return self.walls.wall(out, pos, free, margin=CrowdSim.FACADE_M, others=people(others))
         except Exception:  # noqa: BLE001 - a refinement: never stop the crowd for it
             return out
 

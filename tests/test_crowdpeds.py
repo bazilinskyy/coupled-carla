@@ -885,3 +885,36 @@ def test_kerb_points_against_a_facade_move_to_the_middle_of_the_pavement():
     cp.kerbs_off_facades([narrow], _square_wall(-50.0, 10.8, 50.0, 15.0), wall, (), said.append)
     assert -narrow.sides[0][0][1] == pytest.approx(10.4, abs=0.01)                  # 0.8 m: its middle
     assert cp.kerbs_off_facades([narrow], road, None) == 0
+
+
+def test_walkers_get_past_the_posts_beside_the_kerb(monkeypatch):
+    """2026-12-23 eindhoven_centre: once the crowd knew the posts, 19 of 56 walkers stood 12 s between a post and the
+    kerb (told 0 m/s by their own steering) and were taken out. One walk of 40 m along the kerb, past lamp posts, a
+    row of bollards and a bin, is walked at nearly the walker's pace, touching nothing and off the road."""
+    import sys
+    pytest.importorskip("shapely")
+    from shapely.geometry import box
+    from coupledcarla import walkerspace as ws
+    monkeypatch.setitem(sys.modules, "carla", _fake_carla())
+    road = ws.RoadWall([box(-20, 0.7, 220, 9.3)])                        # OpenDRIVE y = -CARLA y
+    posts = [(12.0, 0.0, 0.12), (17.0, -0.15, 0.12), (22.0, 0.2, 0.2), (27.0, 0.0, 0.1), (28.5, 0.0, 0.1),
+             (30.0, 0.0, 0.1), (35.0, 0.3, 0.35)]
+    seg = _street(crossings=())
+    for i, j, end in ((2, 20, 45.0), (18, 0, 5.0)):                     # the road on the left, then on the keep side
+        plan = [{"seg": 0, "side": 0, "i": i, "speed": 1.3, "legs": [("walk", 0, 0, i, j)]}]
+        sim = cp.CrowdSim(_World(), None, [seg], plan, {}, log=lambda m: None)
+        sim.road = road
+        sim.set_props(posts)
+        (a,) = sim.walkers
+        t, near, edge = 0.0, 9.0, 9.0
+        while (a.loc.x - end) * (j - i) < 0.0 and t < 60.0:
+            sim.step(t)
+            if a.ctl is not None and a.ctl.speed > 0:
+                d, v = a.ctl.direction, a.ctl.speed * 0.08
+                a.loc = _V(a.loc.x + d.x * v, a.loc.y + d.y * v)
+            near = min(near, min(math.hypot(a.loc.x - x, a.loc.y - y) - r for x, y, r in posts))
+            edge = min(edge, float(road.distance([(a.loc.x, a.loc.y)])[0][0]))
+            t += 0.08
+        assert t < 40.0 / 1.3 * 1.35, (t, a.loc.x, a.loc.y)
+        assert near > 0.25 and edge > 0.3, (near, edge)
+        assert not any(e[0] in ("crowd_stuck", "crowd_blocked") for e in sim.events)

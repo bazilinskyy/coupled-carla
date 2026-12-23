@@ -2452,6 +2452,10 @@ class CrowdSim:
     #                        a facade stood 0.59-0.83 m off its footprint, the kerb line beside it 0.45 m), and a walk
     #                        closer pushed the walker into the wall: it slid along it facing it, or stood there pushing
     FACADE_SIDE_M = 1.2    # a facade within this is the side a walker passes nobody on (walkerspace.avoid walls)
+    KERB_SIDE_M = 1.0      # ... and the kerb within this: KERB_WALL_M of it is the road wall's, and what is left is no
+    #                        room to pass a post in (2026-12-23 eindhoven_centre: walkers 0.7 m off the road went to
+    #                        pass posts on the keep side, the road's; the road wall took that sidestep out, and they
+    #                        crept to a stop beside the post until they were taken out)
     DOOR_M = 0.3           # a walk to a point this close to a building (a door) may go up to it
     CUT_M = 0.35           # the straight walk on to the next route point passing a building closer than this cuts its
     #                        corner: the walker goes on to the point it is at first (_cuts)
@@ -2577,7 +2581,7 @@ class CrowdSim:
         if not d:
             return False
         for o in self._others(crossings=True):
-            if o[4] in (-3, -4):            # held spots and the scenery's props are obstacles like a wall
+            if o[4] in walkerspace.THINGS:            # held spots and the scenery's props are obstacles like a wall
                 continue
             ox, oy = o[0] - x, o[1] - y
             r = math.hypot(ox, oy)
@@ -2793,6 +2797,7 @@ class CrowdSim:
         wants = [w for w in wants if not self.state[w[0]].get("hopeless")]
         if wants:
             others = self._others()
+            wants = self._round_things(wants, others, t)
             reqs = [(self.state[k]["pos"][0], self.state[k]["pos"][1], ex, ey, sp, self._gid(k, self.state[k]),
                      self.state[k]["radius"], None) for k, _a, ex, ey, sp in wants]
             sides, free = self._facades(wants)
@@ -2805,13 +2810,13 @@ class CrowdSim:
                 try:
                     out = self.road.wall(out, [self.state[k]["pos"] for k, *_ in wants],
                                          [self._wall_free(self.state[k]) for k, *_ in wants],
-                                         margin=self.KERB_WALL_M, others=[o[:2] for o in others])
+                                         margin=self.KERB_WALL_M, others=walkerspace.people(others))
                 except Exception:  # noqa: BLE001 - a refinement: never stop the crowd for it
                     pass
             if self.walls is not None and free is not None:   # nor into a facade: turned along it (RoadWall.wall)
                 try:
                     out = self.walls.wall(out, [self.state[k]["pos"] for k, *_ in wants], free,
-                                          margin=self.FACADE_M, others=[o[:2] for o in others])
+                                          margin=self.FACADE_M, others=walkerspace.people(others))
                 except Exception:  # noqa: BLE001 - a refinement: never stop the crowd for it
                     pass
             for (k, actor, ex, ey, sp), ((dx, dy), speed) in zip(wants, out):
@@ -2837,24 +2842,66 @@ class CrowdSim:
                 for aid, sp in (getattr(cc, "last_cmds", None) or {}).items():
                     w.write(f"{t:.2f};{aid};{sp:.2f};crossing\n")
 
-    def _facades(self, wants):
-        """(sides, free) for the wanted walks of _steer: per walker the unit way to a facade within FACADE_SIDE_M
-        (walkerspace.avoid passes nobody on that side), or None; and whether it may walk up to a building (inside a
-        footprint already: an arcade, a passage, a doorway; or bound for a point at one: a door), or (None, None)
-        without the building wall."""
-        if self.walls is None or not wants:
-            return None, None
+    def _round_things(self, wants, others, t):
+        """The wanted walks of _steer turned round the standing things in their way (walkerspace.round_things), kept
+        off the carriageway and the buildings as _steer keeps them. One feeling its way (_feel) goes on doing so."""
+        things = [(o[0], o[1], o[5]) for o in others if o[4] in walkerspace.THINGS]
+        if not things:
+            return wants
         try:
-            pos = [self.state[k]["pos"] for k, *_ in wants]
+            st_ = [self.state[k] for k, *_ in wants]
+            limits = []
+            if self.road is not None:
+                limits.append((self.road.distance, self.KERB_WALL_M, [self._wall_free(st) for st in st_]))
+            if self.walls is not None:
+                limits.append((self.walls.distance, self.FACADE_M, None))
+            walks = []
+            for (k, _a, ex, ey, _sp), st in zip(wants, st_):
+                tg = st.get("target") if st["follow"] is None else None
+                side, when = st.get("round") or (0, -1e9)
+                walks.append((*st["pos"], ex, ey, math.dist(tg, st["pos"]) if tg is not None else 2.0,
+                              side if t - when < 2.0 else 0))
+            res = walkerspace.round_things(walks, things, limits, self.keep_left)
+        except Exception:  # noqa: BLE001 - a refinement: walked as wanted
+            return wants
+        out = []
+        for w, st, (dx, dy, side) in zip(wants, st_, res):
+            if st.get("detour") is None and (dx, dy) != (w[2], w[3]):
+                st["round"] = (side, t)
+                w = (w[0], w[1], dx, dy, w[4])
+            out.append(w)
+        return out
+
+    def _facades(self, wants):
+        """(sides, free) for the wanted walks of _steer: per walker the unit way to a facade within FACADE_SIDE_M or,
+        nearer to its wall, the carriageway within KERB_SIDE_M (walkerspace.avoid passes nobody on that side), or
+        None; and whether it may walk up to a building (inside a footprint already: an arcade, a passage, a doorway;
+        or bound for a point at one: a door), None without the building wall."""
+        if not wants:
+            return None, None
+        pos = [self.state[k]["pos"] for k, *_ in wants]
+        kerb = [None] * len(wants)
+        if getattr(self, "road", None) is not None:
+            try:
+                kerb = [None if d <= 1e-9 or d >= self.KERB_SIDE_M or self._wall_free(self.state[w[0]])
+                        else (float(d) - self.KERB_WALL_M, -float(nx), -float(ny))
+                        for w, (d, nx, ny) in zip(wants, self.road.distance(pos))]
+            except Exception:  # noqa: BLE001 - a refinement: the crowd as before
+                pass
+        sides = [None if e is None else e[1:] for e in kerb]
+        if self.walls is None:
+            return sides, None
+        try:
             dist = self.walls.distance(pos)
             tg = [self.state[k].get("target") or self.state[k]["pos"] for k, *_ in wants]
             dt = self.walls.distance(tg)
         except Exception:  # noqa: BLE001 - a refinement: the crowd as before
-            return None, None
-        sides, free = [], []
-        for (d, nx, ny), (td, _tx, _ty), p, q in zip(dist, dt, pos, tg):
+            return sides, None
+        free = []
+        for i, ((d, nx, ny), (td, _tx, _ty), p, q) in enumerate(zip(dist, dt, pos, tg)):
             inside = d <= 1e-9
-            sides.append((-float(nx), -float(ny)) if not inside and d < self.FACADE_SIDE_M else None)
+            if not inside and d < self.FACADE_SIDE_M and (kerb[i] is None or d - self.FACADE_M <= kerb[i][0]):
+                sides[i] = (-float(nx), -float(ny))
             free.append(bool(inside or (td < self.DOOR_M and math.hypot(q[0] - p[0], q[1] - p[1]) < 3.0)))
         return sides, free
 

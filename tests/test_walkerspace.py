@@ -572,3 +572,35 @@ def test_pressing_finds_a_walker_sliding_into_a_facade_not_a_free_or_held_one():
     assert plain["press_list"][0][6] == "something"
     inside = ws.pressing(samples, intents, walls=lambda x, y, ux, uy: -1.0)   # standing in a footprint: an arcade
     assert inside["press_list"][0][6] == "arcade"
+
+
+def test_a_walker_turned_round_a_post_takes_the_side_with_room():
+    """2026-12-23 eindhoven_centre: walkers 0.7 m off the road stood in front of lamp posts: they went to pass on the
+    keep side, the road's, and the road wall took that away. The smallest clear turn, never onto the road's edge."""
+    pytest.importorskip("shapely")
+    from shapely.geometry import box
+    road = ws.RoadWall([box(-50, -20, 50, 0)], flip=False)
+    limits = [(road.distance, 0.6, None)]
+    ask = [(0.0, 0.7, 1.0, 0.0, 5.0, 0)]
+    for post in ((1.0, 0.7, 0.1), (1.0, 0.85, 0.1), (1.2, 0.6, 0.3)):
+        (dx, dy, side), = ws.round_things(ask, [post], limits)
+        assert dy > 0.2 and dx > 0.2 and side == 1                  # away from the road (y < 0), on along the street
+        off = abs((post[0]) * dy - (post[1] - 0.7) * dx) - post[2]
+        assert off > 0.3                                            # and clear of it
+    assert ws.round_things(ask, [(1.0, 2.0, 0.1)], limits)[0][:2] == (1.0, 0.0)       # beside the way: straight on
+    assert ws.round_things(ask, [(-1.0, 0.7, 0.1)], limits)[0][:2] == (1.0, 0.0)      # behind
+    assert ws.round_things(ask, [], limits)[0][:2] == (1.0, 0.0)
+    shut = [(1.0, y / 10.0, 0.3) for y in range(0, 60, 3)]          # a closed row: as it was
+    assert ws.round_things([(0.62, 0.7, 1.0, 0.0, 5.0, 0)], shut, [(road.distance, 0.6, None)])[0][0] <= 1.0
+    (_dx, dy, side), = ws.round_things([(0.0, 5.0, 1.0, 0.0, 5.0, -1)], [(1.0, 5.05, 0.1)], limits)
+    assert dy < 0 and side == -1                                    # the side it was on, not back and forth
+
+
+def test_things_push_nobody_and_are_never_walked_into():
+    req = [(0.0, 0.0, 1.0, 0.0, 1.3, -1, 0.25, None)]
+    me = (0.0, 0.0, 1.3, 0.0, -1, 0.25)
+    (d, sp), = ws.avoid(req, [me, (1.0, 0.45, 0.0, 0.0, -4, 0.12)])
+    assert d == (1.0, 0.0) and sp == pytest.approx(1.3)             # a post beside the way: no sidestep
+    (d, sp), = ws.avoid(req, [me, (0.38, 0.0, 0.0, 0.0, -4, 0.12)])
+    assert sp * d[0] < 0.05                                         # touching it: not on into it
+    assert ws.people([me, (1.0, 0.0, 0.0, 0.0, -4, 0.1), (2.0, 0.0, 0.0, 0.0, -3, 0.3)]) == [(0.0, 0.0)]
