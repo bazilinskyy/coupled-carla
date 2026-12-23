@@ -2,7 +2,8 @@
 # Their views stay in compare.csv but are left out of the summary, the realism index and `compare` A/B results:
 # a twin cannot match them however good it is. Looked at one by one (24 Nov 2026, the photos of rounds r40/r41 and
 # the Wikimedia Commons thumbnails); never deleted from the frozen sets. Kinds: indoors; a close-up of one object;
-# people filling the frame; a view from high up; sky only. Photos with no ground (road + sidewalk < 3 %) and no sky
+# people filling the frame; a view from high up; sky only; the ground only; not a street (open water, a stream's bed,
+# a railway platform); motion blur. Photos with no ground (road + sidewalk < 3 %) and no sky
 # (< 2 %) in their own labels are left out without being listed (realism_check.not_street).
 shibuya:
   com_95642078: indoors (Shibuya station, Inokashira line platforms)
@@ -32,3 +33,39 @@ muenster:
   com_136534678: indoors (a bell in the LWL museum)
 chernihiv:
   com_81866544: indoors (inside a minibus)
+# The four twins of score81, all 80 photos of each looked at on contact sheets (23 Dec 2026).
+amsterdam:
+  map_2201526043311460: close-up of one object (a gate's arch)
+  pan_75d932158a084bbf: indoors (a bicycle garage)
+  map_2945315512365865: indoors (a shopping arcade)
+  map_945215929547558: close-up of one object (a flower stall)
+  map_1146240411318090: close-up of one object (a festival flag)
+  map_1090160680195839: people filling the frame (the rider and his own handlebar)
+zurich:
+  map_623173596226815: not a street (the bed of a stream)
+  map_2194467760684215: not a street (under a bridge, at the water)
+  map_181702210529223: not a street (the river's water only)
+  map_1240615780741088: indoors (escalators of the main station)
+  com_96129888: indoors (the main station's train hall)
+  com_15380946: not a street (a station platform)
+  com_106569688: not a street (between two trains)
+  com_98055096: indoors (a hall)
+  com_158912141: indoors (a speaker in front of a wall)
+  com_121537921: close-up of one object (the station's name sign)
+  com_88831624: close-up of one object (a wall painting)
+  com_193854761: close-up of one object (a painting on a wall)
+  com_11383368: close-up of one object (an ornament)
+  com_11350492: close-up of one object (a hanging sign)
+  map_2855202144704506: close-up of one object (posters on a wall)
+  map_481926736596145: close-up of one object (a tram fills the frame)
+  map_1394229291511138: the ground only
+  map_174891634406003: the ground only
+  com_190623624: people filling the frame
+  map_2402481036794252: motion blur (through a tram's window)
+  com_4830204: sky only (sunset)
+helsinki:
+  map_865257292290174: indoors (the cycle tunnel under the station)
+  map_753001638695190: close-up of one object (a train)
+  map_761151739995827: not a street (open water)
+  map_502152370981285: not a street (from a boat)
+  map_161327729238401: not a street (from a boat)
