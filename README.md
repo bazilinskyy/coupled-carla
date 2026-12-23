@@ -4247,19 +4247,19 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   (97 texture assets with their normal and ORM maps), plus one badge material slot; one photo-sourced wheel
   cap also carried a parts shop's watermark, painted out the same way. Raised emblems and letters modelled into the
   mesh are taken out of the mesh itself: `data/mesh_badges.json` lists them for 39 meshes (the van first, Pavlo
-  2026-12-21; the lorry, minibus, fire engine, nine cars, the taxi and 18 parked meshes 2026-12-23) as boxes in the mesh's own
-  centimetres. An emblem is nearly always its own loose shell laid on a closed body, so `python -m tools.mesh_badges
+  2026-12-21; the lorry, minibus, fire engine, nine cars, the taxi and 17 parked meshes 2026-12-23) as boxes in
+  the mesh's own centimetres. An emblem is nearly always its own loose shell laid on a closed body, so `python -m tools.mesh_badges
   pick` finds the shells that lie wholly in a box, with the count they must have, and `tools/ue_mesh_badges.py`
   (in the editor: `dump`, `check`, `write`) deletes just those triangles in every LOD: no hole opens, and slots, UVs,
   normals, skin weights, collision and glass stay. Only the van's grille is open behind its star and gets a plain disc
   there. A mesh whose counts differ is left alone and named; `shells DUMP VIEW BOX` lists the shells of a new one.
-  The shape of a car stays as it is. Each badge is painted out in the CARLA 1.0 content itself, so every map and every client sees the
-  plain car: in the base colour and its normal and ORM maps (an embossed badge stays in the normal map otherwise),
+  The shape of a car stays as it is. Each badge is painted out in the CARLA 1.0 content itself, so every map and
+  every client sees the plain car: in the base colour and its normal and ORM maps (an embossed badge stays in the normal map otherwise),
   only the marks inside the badge's box are found (its colours clustered, and each patch of one colour that does
   not reach the box's edge is a mark, so the UV islands next to it stay) and inpainted from round them (OpenCV
   Telea; `fill` in the table chooses another way where that shows: `clone` lays a clean piece of the same worn panel
-  over a large script, `nearest` keeps the edge of two UV islands sharp, `flat` fills with one tone, `grey` takes the maker's blue out of a blank oval); a badge material
-  slot gets the plain chrome next to it. Number plates (the place's, randomised) and
+  over a large script, `nearest` keeps the edge of two UV islands sharp, `flat` fills with one tone, `grey` takes the
+  maker's blue out of a blank oval); a badge material slot gets the plain chrome next to it. Number plates (the place's, randomised) and
   generic TAXI, POLICE and PARAMEDIC wording stay. Code and captions name vehicles by kind: `badges.display_name(id)`
   (the table's name, else the stand-in's, else the kind from the blueprint's size class); blueprint ids are kept.
   Tools, from the repo's top folder:

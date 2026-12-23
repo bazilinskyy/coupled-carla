@@ -12,7 +12,7 @@ World.cast_ray so nothing stands between the cameras and the car and nothing han
 --badges films only the badge check's views: front and rear, from 6 m and from 2 m.
 --cockpit adds the steering wheel, close (HUBS), or the driver's view (cockpit.actor_eye; blueprints only).
 --parked also films the parked-car static meshes (data/parked_cars.json "1.0") as static.prop.mesh.
---street N places N vehicles (the clips' mix: every drivable car, van and two-wheeler) queued along the lanes in
+--street N places N vehicles (every car, van, lorry and bus the server's traffic may show, liveries.py) queued along the lanes in
 front of one camera at the kerb, for a street-level still.
 
 Writes OUT/<short>_<view>.jpg, OUT/<short>_sheet.jpg (the five views), OUT/closeups.json and OUT/sheet.jpg (one
@@ -50,6 +50,7 @@ HUBS = {"vehicle.lincoln.mkz": (0.52, -0.365, 0.925), "vehicle.mini.cooper": (0.
         "vehicle.fuso.mitsubishi": (2.569, -0.74, 1.93), "vehicle.tesla.model3": (0.413, -0.396, 0.83),
         "vehicle.nissan.patrol": (0.577, -0.455, 1.30), "vehicle.ue4.ford.mustang": (0.241, -0.245, 0.698),
         "vehicle.sprinter.mercedes": (1.678, -0.45, 1.50)}
+STREET_NOT = {"vehicle.firetruck.actors", "vehicle.ambulance.ford", "vehicle.dodgecop.charger", "vehicle.ue4.ford.crown"}
 CLOSE_VIEWS = {**DETAIL_VIEWS, **BADGE_VIEWS}
 NOMINAL = (3.2, 1.2)        # half length, half width (m) used to test a spot's clearance
 
@@ -320,15 +321,17 @@ def street(a, world, carla, lib, snap, centre, yaw, out, meta):
         w = getattr(wp, side)()
         if w is not None and w.lane_type == carla.LaneType.Driving:
             lanes.append(w)
-    # the traffic the clips can show: cars and vans, never a blocked livery (liveries.py: CarlaCola, CARLA bus)
+    # the traffic the clips can show on this server: cars, vans, the lorry and the bus, never a blocked livery; every
+    # model once before one comes again
     try:
         from coupledcarla import liveries
-        blocked = liveries.blocked_ids()
+        liveries.see(lib)
     except Exception:  # noqa: BLE001 - outside the repo: block nothing
-        liveries, blocked = None, set()
-    ids = a.ids or [b.id for b in lib.filter("vehicle.*")
-                    if b.has_attribute("base_type") and b.get_attribute("base_type").as_str().lower() in ("car", "van")
-                    and not (liveries and liveries.is_blocked(b.id, blocked))]
+        liveries = None
+    ids = a.ids or [b.id for b in lib.filter("vehicle.*") if b.has_attribute("base_type")
+                    and b.get_attribute("base_type").as_str().lower() in ("car", "van", "truck", "bus")
+                    and not (liveries and liveries.is_blocked(b.id)) and b.id not in STREET_NOT]
+    order = rng.sample(ids, len(ids))
     colours = ["30,60,140", "175,178,182", "18,18,20", "236,236,234", "120,20,20", "90,90,95", "200,200,200"]
     placed = []
     for i in range(a.street):
@@ -339,7 +342,7 @@ def street(a, world, carla, lib, snap, centre, yaw, out, meta):
             continue
         tf = nxt[0].transform
         tf.location.z += 0.3
-        bp = lib.find(rng.choice(ids))
+        bp = lib.find(order[len(placed) % len(order)])
         if bp.has_attribute("color"):
             bp.set_attribute("color", rng.choice(colours))
         v = world.try_spawn_actor(bp, tf)
