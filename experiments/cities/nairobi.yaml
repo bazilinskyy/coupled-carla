@@ -1,0 +1,29 @@
+# Nairobi (CBD), Kenya (Africa, large, ~4,400,000 people, left-hand traffic). Generated from experiments/cities.yaml.
+name: nairobi
+city:
+  name: Nairobi (CBD)
+  country: Kenya
+  continent: Africa
+  size: large
+  population: 4400000
+  lat: -1.2864
+  lon: 36.8172
+  drive: left
+map:
+  bbox:
+  - -1.29269
+  - 36.81091
+  - -1.28011
+  - 36.82349
+  lefthand: true
+traffic:
+  cars_per_hour: 3000
+  bikes_per_hour: auto
+  buses_per_hour: 20
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

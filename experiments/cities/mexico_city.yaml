@@ -1,0 +1,29 @@
+# Mexico City (Zócalo), Mexico (North America, large, ~21,800,000 people, right-hand traffic). Generated from experiments/cities.yaml.
+name: mexico_city
+city:
+  name: Mexico City (Zócalo)
+  country: Mexico
+  continent: North America
+  size: large
+  population: 21800000
+  lat: 19.4326
+  lon: -99.1332
+  drive: right
+map:
+  bbox:
+  - 19.42631
+  - -99.13987
+  - 19.43889
+  - -99.12653
+  lefthand: false
+traffic:
+  cars_per_hour: 3000
+  bikes_per_hour: auto
+  buses_per_hour: 20
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

@@ -160,6 +160,7 @@ class GapAcceptance:
         self.events = []        # (name, detail) for the trial's events
         self.count = 0
         self._types = {}
+        self._classes = {}      # vehicle type -> SUMO vehicle class
 
     # -- TraCI reads ----------------------------------------------------------------------------------------------
     def _type(self, vid):
@@ -246,6 +247,23 @@ class GapAcceptance:
         return {"id": fid, "ego_exit": ego_exit, "foe_dist": foe_dist, "foe_exit": foe_exit, "length": length,
                 "speed": speed, "accel": accel, "vmax": min(vtype_max, max(tr.vehicle.getAllowedSpeed(fid), speed))}
 
+    def _bike(self, vid):
+        tid = self.traci.vehicle.getTypeID(vid)
+        if tid not in self._classes:
+            try:
+                self._classes[tid] = self.traci.vehicletype.getVehicleClass(tid)
+            except AttributeError:      # a TraCI without it
+                self._classes[tid] = ""
+        return self._classes[tid] == "bicycle"
+
+    def _unregulated(self, lane):
+        """Whether the junction at the end of `lane` has no full right-of-way logic (unregulated types)."""
+        try:
+            kind = self.net.getLane(lane).getEdge().getToNode().getType()
+        except Exception:  # noqa: BLE001 - a lane the net does not know: as before
+            return False
+        return kind in ("traffic_light_unregulated", "unregulated")
+
     def _foes(self, vid, lane, via):
         """The vehicles `vid` must yield to at its next link, as gap_ok takes them; None: not judged here. Each
         vehicle on or approaching a link this one must yield to (bound for it) is judged at the two paths' conflict
@@ -256,13 +274,20 @@ class GapAcceptance:
         links = self._foe_links(lane, via)
         if links is None:
             return None
-        rows = {}
-        for row in tr.vehicle.getJunctionFoes(vid, LOOK_M):
-            fid, _ed, foe_dist, ego_exit, foe_exit, ego_lane, _fl, ego_response = row[:8]
-            if ego_lane == via and ego_response:      # else a later junction, or it yields to this one
-                rows[fid] = (ego_exit, foe_dist, foe_exit)
         rem = tr.lane.getLength(lane) - tr.vehicle.getLanePosition(vid)      # to the junction lane's start
         whole = rem + (tr.lane.getLength(via) if via.startswith(":") else 0.0)
+        rows = {}
+        # only this junction's rows are used: asked no further than through it. SUMO 1.29 segfaults on
+        # getJunctionFoes over a junction whose right-of-way logic is partial (traffic_light_unregulated: Sydney, 48
+        # <request>s for 255 links); there the whole-junction rule below judges
+        # A bicycle too: SUMO 1.29 segfaulted on getJunctionFoes(bike, 4.7 m) in the Sydney trial (sublane model, a
+        # bike lane into a priority junction; not reproduced without the CARLA bridge); its lane-shape conflict
+        # zones (_zone) judge it all the same
+        if not self._unregulated(lane) and not self._bike(vid):
+            for row in tr.vehicle.getJunctionFoes(vid, whole + 1.0):
+                fid, _ed, foe_dist, ego_exit, foe_exit, ego_lane, _fl, ego_response = row[:8]
+                if ego_lane == via and ego_response:      # else a later junction, or it yields to this one
+                    rows[fid] = (ego_exit, foe_dist, foe_exit)
         out, seen = [], {vid}
 
         def add(fid, d):

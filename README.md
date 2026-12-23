@@ -111,7 +111,7 @@ under CC0, CC BY 4.0, Licence Ouverte, ODbL or their open data terms). See
 |---|---|
 | **Any place** | `map.bbox: [south, west, north, east]` -> OSM download -> pruned road graph -> OpenDRIVE for CARLA + matching SUMO network, in seconds (2.6 s for 1.6 km of central Eindhoven, plus the download). Left- and right-hand traffic. |
 | **Real-world scenery** | Every map is filled from free open data: real terrain on the roads (AHN lidar in the Netherlands, AWS Terrain Tiles elsewhere), buildings at their real footprints and heights (3DBAG, IGN BD TOPO, NYC Open Data, PLATEAU, Overture Maps), OSM street trees by species and height (sized from Meta/WRI canopy heights where OSM has none), the Dutch BGT's ground surfaces and street furniture, parks, water, lamps, benches, bus shelters, bollards and road signs, and the weather and sun of a real place and time (Open-Meteo) ([Real-world scenery](#real-world-scenery-terrain-and-weather)). |
-| **19 cities** | Eindhoven plus 18 cities on six continents, from Tokyo and Cairo to Luang Prabang and Ushuaia ([Cities](#cities)). |
+| **31 cities** | Eindhoven plus 30 cities in 28 more countries on six continents, from Tokyo and Lagos to Luang Prabang and Suva ([Cities](#cities)). |
 | **CARLA's towns** | Town01-Town07 and Town10HD (CARLA 0.9.16; the 1.0 towns are not tested yet) with every feature: SUMO traffic that runs the towns' own traffic lights, parked cars, crowds and CARLA's AI walkers, stations, eHMIs, drones, sound, night lights (`map: {carla_town: Town10HD_Opt}`; [Standard CARLA maps](#standard-carla-maps)). |
 | **Traffic models** | SUMO drives everything that is not a participant: EIDM car following, the sublane lane-change model (cyclists and cars share and overtake), a Dutch-flavoured fleet with upright city bikes and buses, car demand fitted to open traffic counts where cities publish them (7 maps, SUMO's routeSampler), cyclists on the real cycle network at counted volumes. The participant's car is mirrored into SUMO, so traffic reacts to them. |
 | **Real public transport** | The bus lines of OpenStreetMap run on their real streets and stop at their real stops (16 of the 19 maps have OSM bus lines); where the city publishes a GTFS timetable (10 maps) they come as often as that timetable says for the trial's hour and day; at `time: now` the real buses start where they are at that moment (GTFS-Realtime, e.g. all of the Netherlands) ([Public transport](#public-transport)). |
@@ -463,18 +463,19 @@ Command-line options of `coupledcarla.run`: `--trial N` (repeatable), `--input a
 
 ## Cities
 
-Three per inhabited continent, by size, each a 1.4 km square around a central point
+Five per inhabited continent, from megacity to small town, each a 1.4 km square around a central point
 ([`experiments/cities.yaml`](experiments/cities.yaml); `python -m coupledcarla.cities` writes
-`experiments/cities/<slug>.yaml`). Traffic demand scales with the size class.
+`experiments/cities/<slug>.yaml`): 30 cities in 28 countries, 12 of them with left-hand traffic. Traffic demand
+scales with the size class.
 
 | Continent | Large | Medium | Small |
 |---|---|---|---|
-| Africa | 🇪🇬&nbsp;Cairo (Tahrir), ~22 M | 🇷🇼&nbsp;Kigali, ~1.7 M | 🇿🇦&nbsp;Stellenbosch, ~0.2 M (left-hand) |
-| Asia | 🇯🇵&nbsp;Tokyo (Shibuya), ~37 M (left-hand) | 🇹🇼&nbsp;Taipei (Main Station), ~2.6 M | 🇱🇦&nbsp;Luang Prabang, ~0.06 M |
-| Europe | 🇬🇧&nbsp;London (Westminster), ~9 M (left-hand) | 🇫🇷&nbsp;Lyon (Bellecour), ~0.5 M | 🇧🇪&nbsp;Leuven, ~0.1 M |
-| North America | 🇺🇸&nbsp;New York (Midtown), ~8.3 M | 🇺🇸&nbsp;Portland, Oregon, ~0.65 M | 🇺🇸&nbsp;Burlington, Vermont, ~0.045 M |
-| South America | 🇧🇷&nbsp;São Paulo (Sé), ~12 M | 🇺🇾&nbsp;Montevideo, ~1.3 M | 🇦🇷&nbsp;Ushuaia, ~0.08 M |
-| Oceania | 🇦🇺&nbsp;Sydney (CBD), ~5.3 M (left-hand) | 🇳🇿&nbsp;Auckland (CBD), ~1.7 M (left-hand) | 🇳🇨&nbsp;Nouméa, ~0.1 M |
+| Africa | 🇪🇬&nbsp;Cairo (Tahrir), ~22 M<br>🇳🇬&nbsp;Lagos (Lagos Island), ~15 M<br>🇰🇪&nbsp;Nairobi (CBD), ~4.4 M (left-hand) | 🇷🇼&nbsp;Kigali, ~1.7 M | 🇿🇦&nbsp;Stellenbosch, ~0.2 M (left-hand) |
+| Asia | 🇯🇵&nbsp;Tokyo (Shibuya), ~37 M (left-hand)<br>🇮🇳&nbsp;Mumbai (Fort), ~21 M (left-hand) | 🇹🇼&nbsp;Taipei (Main Station), ~2.6 M<br>🇰🇿&nbsp;Almaty, ~2.2 M | 🇱🇦&nbsp;Luang Prabang, ~0.06 M |
+| Europe | 🇬🇧&nbsp;London (Westminster), ~9 M (left-hand)<br>🇬🇷&nbsp;Athens (Syntagma), ~3.6 M | 🇫🇷&nbsp;Lyon (Bellecour), ~0.52 M | 🇧🇪&nbsp;Leuven, ~0.1 M<br>🇲🇹&nbsp;Valletta, ~0.006 M (left-hand) |
+| North America | 🇲🇽&nbsp;Mexico City (Zócalo), ~22 M<br>🇺🇸&nbsp;New York (Midtown), ~8.3 M | 🇯🇲&nbsp;Kingston (Downtown), ~1.2 M (left-hand)<br>🇺🇸&nbsp;Portland, Oregon, ~0.65 M | 🇺🇸&nbsp;Burlington, Vermont, ~0.045 M |
+| South America | 🇧🇷&nbsp;São Paulo (Sé), ~12 M<br>🇨🇴&nbsp;Bogotá (La Candelaria), ~11 M | 🇺🇾&nbsp;Montevideo, ~1.3 M | 🇬🇾&nbsp;Georgetown, ~0.2 M (left-hand)<br>🇦🇷&nbsp;Ushuaia, ~0.08 M |
+| Oceania | 🇦🇺&nbsp;Sydney (CBD), ~5.3 M (left-hand) | 🇳🇿&nbsp;Auckland (CBD), ~1.7 M (left-hand)<br>🇵🇬&nbsp;Port Moresby (Town), ~0.4 M (left-hand) | 🇫🇯&nbsp;Suva, ~0.18 M (left-hand)<br>🇳🇨&nbsp;Nouméa, ~0.1 M |
 
 Plus **Eindhoven** (city centre, station to the TU/e campus edge, 1.6 km), the reference use case
 ([`experiments/eindhoven_centre.yaml`](experiments/eindhoven_centre.yaml)). Populations are approximate and
@@ -484,7 +485,8 @@ Left-hand traffic works end to end: the map builder passes `--lefthand` to netco
 autopilot followed the left-hand OSM lanes' direction in 14 of 15 checked samples (the odd one at a junction).
 
 **Smoke test** of every map (40 s headless autopilot trial each; full table in
-[`docs/city_tests.md`](docs/city_tests.md)):
+[`docs/city_tests.md`](docs/city_tests.md)). The table below is the run of 2026-11-14, before the twelve cities
+added on 2026-12-22:
 
 Smoke test, 2026-11-14: 40 s headless autopilot trial per map, CARLA 0.9.16 at Epic, 50 Hz, on lin4080 (RTX 4080 SUPER, not shared at the time), with the real-world scenery, terrain and bus lines.
 
