@@ -398,9 +398,12 @@ def _foot(px, py, ax, ay, bx, by):
     return ax + u * dx, ay + u * dy
 
 
-def doors_for(segments, edges, min_m=2.0, max_m=15.0, every=4):
+def doors_for(segments, edges, min_m=1.0, max_m=15.0, every=4, free=None):
     """{(segment, side, sample): (x, y)} door points (CARLA x, y): every `every`-th kerb sample, the nearest point of
-    a building edge between min_m and max_m from it on the side away from the road, pulled 0.5 m out of the wall."""
+    a building edge between min_m and max_m from it on the side away from the road, pulled 0.5 m out of the wall.
+    free(kx, ky, x, y) -> bool (door_ways): only doors outdoors that the kerb sample reaches without going through a
+    house. With the facade itself nearer than min_m (then 2 m) the door came on the next wall behind it, 2.5 m inside
+    the house, and walkers came out of it there (twin_salamanca 2026-12-23)."""
     cell, grid = 20.0, {}
     for e in edges:
         for x, y in ((e[0], e[1]), (e[2], e[3]), ((e[0] + e[2]) / 2, (e[1] + e[3]) / 2)):
@@ -415,20 +418,39 @@ def doors_for(segments, edges, min_m=2.0, max_m=15.0, every=4):
                 kx, ky = kx, -ky                                    # geo -> CARLA
                 ox, oy = s.sides[1 - side][i]
                 ox, oy = ox, -oy
-                best = None
+                cands = []
                 gx, gy = int(kx // cell), int(ky // cell)
                 for dx in (-1, 0, 1):
                     for dy in (-1, 0, 1):
                         for e in grid.get((gx + dx, gy + dy), ()):
                             fx, fy = _foot(kx, ky, *e)
                             d = math.hypot(fx - kx, fy - ky)
-                            if min_m <= d <= max_m and (fx - kx) * (kx - ox) + (fy - ky) * (ky - oy) > 0 and \
-                                    (best is None or d < best[0]):
-                                best = (d, fx, fy)
-                if best:
-                    d, fx, fy = best
-                    out[(k, side, i)] = (fx + (kx - fx) * 0.5 / d, fy + (ky - fy) * 0.5 / d)
+                            if min_m <= d <= max_m and (fx - kx) * (kx - ox) + (fy - ky) * (ky - oy) > 0:
+                                cands.append((d, fx, fy))
+                for d, fx, fy in sorted(set(cands))[:4]:
+                    at = (fx + (kx - fx) * 0.5 / d, fy + (ky - fy) * 0.5 / d)
+                    if free is None or free(kx, ky, *at):
+                        out[(k, side, i)] = at
+                        break
     return out
+
+
+def door_ways(mdir):
+    """doors_for's free(kx, ky, x, y) for a map (CARLA x, y): the door point (x, y) lies in no building footprint, and
+    the straight way from the kerb sample to it goes through no building the crowd meets (crowdpeds.building_walls)."""
+    from . import crowdpeds
+    inside = crowdpeds.walls_of(mdir, to_carla=lambda x, y: (x, y), margin=0.0)
+    walls = crowdpeds.building_walls(mdir)
+
+    def free(kx, ky, x, y):
+        if inside is not None and inside(x, y):
+            return False
+        if walls is None:
+            return True
+        n = max(2, int(math.hypot(x - kx, y - ky) / 0.2))
+        d = walls.distance([(kx + (x - kx) * j / n, ky + (y - ky) * j / n) for j in range(n + 1)])[:, 0]
+        return bool(d[-1] > 1e-9 and (d[0] <= 1e-9 or (d > 1e-9).all()))
+    return free
 
 
 def add_doors_in(walkers, doors, duration_s, lc):
@@ -2065,7 +2087,7 @@ def dress_plan(tc, lc, mdir, geo, segments, att, params, walkers, duration_s, wo
     doors, outs = {}, []
     if act.get("doors", True) and (Path(mdir) / "buildings.json").exists():
         edges = building_edges(json.loads((Path(mdir) / "buildings.json").read_text()))
-        doors = doors_for(segments, edges)
+        doors = doors_for(segments, edges, free=door_ways(mdir))
         info["door_points"] = len(doors)
         info["doors_in"] = add_doors_in(walkers, doors, duration_s, lc)
         rng = rng_for(lc, "doors_out_where")
@@ -2098,7 +2120,7 @@ def make(tc, world, client, geo, mdir, crowd, sync, carla_sim, parked, parts, du
     if not city.doors_xy and (Path(mdir) / "buildings.json").exists() and crowd is not None and \
             getattr(crowd, "segments", None):
         city.doors_xy = list(doors_for(crowd.segments, building_edges(
-            json.loads((Path(mdir) / "buildings.json").read_text()))).values())
+            json.loads((Path(mdir) / "buildings.json").read_text())), free=door_ways(mdir)).values())
     log(f"living city: on ({lc['why']}), seed {lc['seed']}")
     return city
 

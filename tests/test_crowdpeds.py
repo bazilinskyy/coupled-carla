@@ -759,6 +759,26 @@ def test_two_walkers_planned_on_one_place_spawn_apart_along_the_walk(monkeypatch
     assert (sim.walkers[1].loc.x, sim.walkers[1].loc.y) == (5.0, 0.6)
 
 
+def test_nobody_starts_inside_a_building(monkeypatch):
+    """twin_salamanca 2026-12-23: 3-4 of 110 walkers started 0.5-2.5 m inside a house with every seed and pressed
+    against its walls from inside: friends placed beside a leader whose place had just been moved out of the facade."""
+    import sys
+    monkeypatch.setitem(sys.modules, "carla", _fake_carla())
+    seg = _street(n=9, width=8.0, crossings=(4,))
+    one = {"seg": 0, "side": 0, "i": 2, "speed": 1.3, "legs": [("walk", 0, 0, 2, 6)]}
+    friends = [one] + [dict(one, follow=(0, 0.7, 0.0), group=3), dict(one, follow=(0, -0.7, 0.0), group=3)]
+    for wall in (_square_wall(-5.0, 0.3, 40.0, 12.0), _square_wall(-5.0, -12.0, 40.0, -0.3),   # beside the kerb line
+                 _square_wall(-5.0, -0.5, 40.0, 12.0), _square_wall(-5.0, -12.0, 40.0, 1.4),   # over it
+                 _square_wall(3.0, -8.0, 7.2, 8.0)):                       # the place deep in a house, the walk not
+        sim = cp.CrowdSim(_World(), None, [seg], [dict(w) for w in friends], {}, log=lambda m: None, walls=wall)
+        at = [(w.loc.x, w.loc.y) for w in sim.walkers]
+        assert len(at) == 3 and (wall.distance(at)[:, 0] > 0.3).all(), at
+        assert min(math.dist(a, b) for i, a in enumerate(at) for b in at[:i]) > 0.5
+    deep = _square_wall(-60.0, -60.0, 60.0, 60.0)                           # nowhere outdoors: not spawned
+    sim = cp.CrowdSim(_World(), None, [seg], [dict(one)], {}, log=lambda m: None, walls=deep)
+    assert not sim.walkers
+
+
 def test_a_walker_not_yet_ticked_is_where_it_spawned_not_at_the_origin(monkeypatch):
     """Before CARLA's first tick a new walker reads 0, 0, 0: the crowd took it for standing at the map's origin, and
     the window's re-plan at the start put another walker on its place (twin_salamanca 2026-12-19)."""
@@ -821,7 +841,10 @@ def test_a_group_walks_in_a_line_and_spawns_clear_of_the_facade_on_a_narrow_pave
     assert not sim._narrow(5.0, 10.5)                                          # 3 m: room for two
     x, y = sim._out_of_wall(5.0, 9.9)
     assert x == pytest.approx(5.0) and y == pytest.approx(10.0 + sim.SPAWN_WALL_M, abs=0.02)
-    assert sim._out_of_wall(5.0, 5.0) == (5.0, 5.0)                            # deep in: meant to be there
+    assert sim._out_of_wall(5.0, 5.0)[1] == pytest.approx(10.0 + sim.SPAWN_WALL_M, abs=0.02) or \
+        sim.walls.distance([sim._out_of_wall(5.0, 5.0)])[0, 0] > 0.4           # deep in: out of it all the same
+    sim.road = _square_wall(-50.0, 6.0, 50.0, 8.0)
+    assert sim._out_of_wall(5.0, 5.0) == (5.0, 5.0)                            # a passage: the road runs through too
     assert sim._out_of_wall(5.0, 11.0) == (5.0, 11.0)
     sim.walls = None
     assert sim._out_of_wall(5.0, 9.9) == (5.0, 9.9) and not sim._narrow(5.0, 10.5)

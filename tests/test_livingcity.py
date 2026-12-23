@@ -137,6 +137,18 @@ def test_doors_are_on_the_building_side_and_walkers_go_in():
     assert all(w["legs"][-1] == ("vanish", "door") and w["legs"][-2][0] == "to" for w in ins)
 
 
+def test_a_door_is_on_the_facade_in_front_not_on_a_wall_inside_the_house(tmp_path):
+    """twin_salamanca 2026-12-23: with the facade 1.6 m from the kerb line, nearer than doors were looked for, the
+    door came on the wall between two houses, 2.5 m inside, and a walker came out of it there."""
+    import json
+    segs, _att, _walkers = _plan(1)
+    houses = [{"p": [[x, 1.6], [x + 12.0, 1.6], [x + 12.0, 14.0], [x, 14.0], [x, 1.6]]} for x in range(0, 204, 12)]
+    (tmp_path / "buildings.json").write_text(json.dumps(houses))
+    doors = lc.doors_for(segs, lc.building_edges(houses), free=lc.door_ways(tmp_path))
+    assert len(doors) > 10 and all(y < 1.6 for _x, y in doors.values())
+    assert len(doors) >= len(lc.doors_for(segs, lc.building_edges(houses))) - 2
+
+
 def test_walk_from_starts_where_asked_and_door_out_times():
     segs, att, _ = _plan(1)
     w = lc.walk_from(segs, att, PARAMS, 0, 1, 20, 1.4, 120, random.Random(1))

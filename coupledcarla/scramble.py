@@ -1338,6 +1338,7 @@ class CrossingModel:
             self._free_slot(q)
             self._reset(q)
             q.state, q.pos = "approach", self._behind(p, q)
+        self.outdoors(self.group(p))
 
     def _new_leave(self, p, progress=0.0):
         site = self.sites[p.site]
@@ -1349,6 +1350,32 @@ class CrossingModel:
         self._reset(p)
         for q in self.members.get(p.i, []):
             q.state, q.pos = "leave", self._behind(p, q)
+        self.outdoors(self.group(p))
+
+    def outdoors(self, peds=None):
+        """Walkers just placed (all without peds) in a building's footprint or against it: moved SPAWN_WALL_M off it,
+        else to their leader's or their path's first place outdoors (CrowdSim._out_of_wall is the kerb crowd's)."""
+        if self.walls is None:
+            return
+        from .crowdpeds import CrowdSim
+        for p in self.peds if peds is None else peds:
+            if p.pos is None or p.state == "gone":
+                continue
+            try:
+                m = CrowdSim.SPAWN_WALL_M
+                if float(self.walls.distance([p.pos])[0, 0]) >= m - 0.05:
+                    continue
+                o = tuple(float(v) for v in self.walls.off(p.pos[0], p.pos[1], m))
+                more = [p.lead.pos] if p.lead is not None and p.lead.pos is not None else list(p.path or [])[1:]
+                cands = [o] + [(x + 0.7 * math.cos(k * math.pi / 4), y + 0.7 * math.sin(k * math.pi / 4))
+                               for x, y in more[:6] for k in range(8)]
+                for c, d in zip(cands, self.walls.distance(cands)[:, 0]):
+                    if d >= m - 0.1 and (c is not o or math.hypot(o[0] - p.pos[0], o[1] - p.pos[1])
+                                         <= CrowdSim.SPAWN_WALL_FAR_M):
+                        p.pos = c
+                        break
+            except Exception:  # noqa: BLE001 - a refinement: where it was
+                return
 
     def _behind(self, p, q):
         """Where group member q stands beside its leader p when placed: along its path's first stretch (else along
@@ -2167,7 +2194,15 @@ class CrossingModel:
                   for q in self.peds if q is not p and q.state != "gone" and q.pos is not None]
         cands = [(x, y)] + [(x + r * math.cos(k * math.pi / 4.0), y + r * math.sin(k * math.pi / 4.0))
                             for r in REJOIN_RINGS_M for k in range(8)]
-        for cx, cy in cands:
+        indoors = [False] * len(cands)
+        if self.walls is not None:
+            try:
+                indoors = [bool(d <= 0.2) for d in self.walls.distance(cands)[:, 0]]
+            except Exception:  # noqa: BLE001 - a refinement: any spot
+                pass
+        for (cx, cy), house in zip(cands, indoors):
+            if house:
+                continue
             fx, fy = self._off_fixtures((cx, cy))
             if math.hypot(fx - cx, fy - cy) > 1e-6:
                 continue
@@ -3300,6 +3335,7 @@ def make(sim, tc, mdir, geo, signals, centres_xy, log=_log):
     lefthand = bool((tc.get("map") or {}).get("lefthand"))
     model = CrossingModel(sites, units, sc, sim.params, int(sc["seed"]), keep_left=lefthand, log=log)
     model.road, model.walls = road, facades
+    model.outdoors()
     try:
         model.props = props_along(sites, scenery_props(mdir))
     except Exception as err:  # noqa: BLE001 - a refinement: the crowd without it rather than none

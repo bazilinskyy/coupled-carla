@@ -2105,6 +2105,30 @@ def test_a_walker_crossing_a_side_street_at_its_corner_passes_the_road_wall():
     assert S.CrossingModel._on_crossing(me, paved)                   # by points on the street (_paved): crosses
 
 
+def test_nobody_at_a_crossing_starts_inside_a_house():
+    """twin_salamanca and twin_shibuya 2026-12-23: friends put beside a leader near a facade stood inside the house."""
+    shapely = pytest.importorskip("shapely")
+    from coupledcarla import walkerspace
+    site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
+    friend = {"kind": "friend", "speed": 1.2, "run": 2.5, "react": 0.8, "leader": True}
+    units = [[dict(friend) for _ in range(3)] for _ in range(30)]
+    model = S.CrossingModel([site], [units], {**S.settings({}), **TIMING}, {}, seed=1)
+    arms = [e.arm for c in site.corners for e in c]
+    side = [shapely.LineString(a).parallel_offset(s * 0.5, "left").buffer(0.1) for a in arms for s in (1, -1)]
+    ways = shapely.unary_union([shapely.LineString(a) for a in arms])
+    houses = [g for g in side if g.distance(ways) > 0.2]                    # thin houses right beside the ways
+    assert houses
+    big = shapely.box(model.peds[0].pos[0] - 1.0, model.peds[0].pos[1] - 1.0,
+                      model.peds[0].pos[0] + 1.0, model.peds[0].pos[1] + 1.0)
+    model.walls = walkerspace.RoadWall(houses + [big], flip=False)
+    model.outdoors()
+    assert (model.walls.distance([p.pos for p in model.peds])[:, 0] > 1e-9).all()
+    for p in model.peds[:30]:
+        if p.lead is None:
+            model._new_approach(p, progress=0.3)
+            assert (model.walls.distance([q.pos for q in model.group(p)])[:, 0] > 1e-9).all()
+
+
 def test_walkers_leaving_a_crossing_keep_off_the_houses():
     # twin_salamanca 2026-12-23, every seed: a walker leaving a corner along a kerb line 0.2 m off the houses pressed
     # into the facade 3 s in view: this crowd's walks were held off the carriageway only
