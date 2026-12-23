@@ -812,3 +812,21 @@ def test_a_walker_along_a_facade_drifts_to_the_middle_of_a_narrow_pavement():
     assert sim._off_facade([((1.0, 0.0), 0.0)], wants, [False]) == [((1.0, 0.0), 0.0)]          # standing
     sim.walls = None
     assert sim._off_facade([((1.0, 0.0), 1.1)], wants, None) == [((1.0, 0.0), 1.1)]
+
+
+def test_kerb_points_against_a_facade_move_to_the_middle_of_the_pavement():
+    wall, road = _square_wall(), _square_wall(-50.0, 11.6, 50.0, 15.0)              # CARLA y: facade 10, lanes 11.6
+    seg = cp.Segment("a", [(x, -10.18) for x in range(0, 10, 2)], [(x, -16.0) for x in range(0, 10, 2)], 2.0, [],
+                     (False, False), "", [True, True])
+    seg.sides[0][1] = (2, -5.0)                                                     # in the building: not ours
+    skip = {tuple(seg.sides[0][4])}
+    said = []
+    assert cp.kerbs_off_facades([seg], road, wall, skip, said.append) == 3 and "3 kerb points" in said[0]
+    ys = [-y for _x, y in seg.sides[0]]
+    assert ys[0] == ys[2] == ys[3] == pytest.approx(10.6, abs=0.01) and ys[1] == 5.0 and ys[4] == 10.18
+    assert all(y == -16.0 for _x, y in seg.sides[1])
+    narrow = cp.Segment("b", [(x, -10.1) for x in range(5)], [(x, -16.0) for x in range(5)], 1.0, [],
+                        (False, False), "", [True, True])
+    cp.kerbs_off_facades([narrow], _square_wall(-50.0, 10.8, 50.0, 15.0), wall, (), said.append)
+    assert -narrow.sides[0][0][1] == pytest.approx(10.4, abs=0.01)                  # 0.8 m: its middle
+    assert cp.kerbs_off_facades([narrow], road, None) == 0

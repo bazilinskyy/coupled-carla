@@ -457,6 +457,7 @@ class LaneIndex:
 
 KERB_BAD_SHARE = 0.3     # a side with this share of its samples on a lane is no kerb (walkable False)
 KERB_TRIM_MAX = 8        # samples trimmed at most from each end of a segment whose kerb ends lie on a lane
+KERB_FACADE_M = 0.6             # a kerb sample stands this far off a building where there is room (kerbs_off_facades)
 WALL_PULL_M = (0.3, 0.6, 0.9)    # a kerb sample in or at a building moves this far towards the road (first clear)
 WALL_PULL_KEEP_M = 1.0           # ... but stays this far off every lane (a car passing closer kills a walker on 1.0)
 WATER_PULL_M = (0.5, 1.0, 1.5)   # a kerb sample in the water (its road beside it on land) moves this far to the road
@@ -745,6 +746,37 @@ def kerbs_off_lanes(segments, lanes, drive=None, walls=None, log=_log, water=Non
         log(f"crowd: {moved} kerb points moved off vehicle lanes and lane islands, {len(stuck)} left out of the "
             f"walks (no pavement within {KERB_REACH_M:.0f} m), {len(gone)} kerb sides no kerb")
     return {tuple(segments[si].sides[side][i]) for si, side, i in stuck}
+
+
+def kerbs_off_facades(segments, road, buildings, skip=(), log=_log):
+    """Moves the crowd's kerb points (segments, net x, y) that stand outside a building but closer to it than
+    KERB_FACADE_M straight away from it, to KERB_FACADE_M or the middle between the facade and CARLA's vehicle lanes,
+    whichever is nearer (road, buildings: walkerspace.RoadWalls, CARLA x, y): the twins' facades stand about 0.3 m
+    out of their footprints, so a walk along points 0.18 m off one brushed the houses until a corner held the walker
+    (delft_canal 2026-12-23: 1.6 m of pavement). Never through another building. skip: net points left alone
+    (kerbs_off_lanes' stuck ones). The number moved."""
+    import numpy as np
+    keys = [(si, side, i) for si, sg in enumerate(segments) for side in (0, 1) if sg.walkable[side]
+            for i in range(len(sg.sides[side])) if tuple(sg.sides[side][i]) not in skip]
+    if not keys or buildings is None:
+        return 0
+    P = np.array([segments[si].sides[side][i] for si, side, i in keys], float) * np.array([1.0, -1.0])
+    d = buildings.distance(P)
+    room = road.distance(P)[:, 0] + d[:, 0] if road is not None else np.full(len(P), np.inf)
+    want = np.minimum(KERB_FACADE_M, room / 2)
+    near = np.nonzero((d[:, 0] > 1e-9) & (want - d[:, 0] > 0.03))[0]
+    if not len(near):
+        return 0
+    Q = P[near] + d[near, 1:3] * (want[near] - d[near, 0])[:, None]
+    better = buildings.distance(Q)[:, 0] > d[near, 0] + 0.02
+    for j, q, ok in zip(near, Q, better):
+        if ok:
+            si, side, i = keys[j]
+            segments[si].sides[side][i] = (float(q[0]), float(-q[1]))
+    n = int(better.sum())
+    if n:
+        log(f"crowd: {n} kerb points moved off facades, to the middle of a narrow pavement at most")
+    return n
 
 
 _LANE_WALLS = {}
@@ -1680,6 +1712,7 @@ def prepare(tc, mdir, geo_net, centres_xy, duration_s, night=False, log=_log, fe
         road, drive = lane_walls(mdir)
         if road is not None:
             kerb_off = kerbs_off_lanes(segs, road, drive, walls_of(mdir, margin=0.0), log, water=water)
+            kerbs_off_facades(segs, road, building_walls(mdir), kerb_off, log)
             link_corners(segs, LaneIndex(geo_net), walls_of(mdir), water)     # the corners of the moved kerb ends
     except Exception as err:  # noqa: BLE001 - a refinement: the kerbs as they were rather than no crowd
         log(f"crowd: kerbs not checked against map.xodr ({type(err).__name__}: {err})")
