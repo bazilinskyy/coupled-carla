@@ -184,3 +184,17 @@ def test_traffic_kind_by_sumo_class_on_carla10():
     # without a class: the experiment's names, as before
     assert compat.traffic_kind("vehicle.gazelle.omafiets", None, ["vehicle.gazelle.omafiets"], "x") == "bike"
     assert compat.traffic_kind("vehicle.mitsubishi.fusorosa", None, [], "vehicle.mitsubishi.fusorosa") == "bus"
+
+
+def test_fine_timer_only_on_windows_and_never_fails():
+    calls = []
+
+    class Winmm:
+        @staticmethod
+        def timeBeginPeriod(ms):
+            calls.append(ms)
+            return 0
+
+    assert compat.fine_timer(windows=False, winmm=Winmm) is False and calls == []
+    assert compat.fine_timer(windows=True, winmm=Winmm) is True and calls == [1]
+    assert compat.fine_timer(windows=True, winmm=object()) is False        # no such call: go on without
