@@ -76,7 +76,8 @@ CLIP_DEFAULTS = {
     "preview": {"start_s": None, "seconds": 3.5, "width": 480, "fps": 12, "quality": 55},
     "local": False,            # run station participants on the host as bots (run --local)
     "real_time": False,        # the runner's real-time sleep (stations: true, so bots keep up)
-    "set": {}, "patch": {}, "camera": None, "cameras": [], "hold": {}, "attributes": {},
+    # clips do not run in real time: CARLA's own full-resolution clouds, not the faster half (server.clouds)
+    "set": {"server": {"clouds": "stock"}}, "patch": {}, "camera": None, "cameras": [], "hold": {}, "attributes": {},
     "edit": "first",           # film with several cameras: first (only the first is shown) | cut (each in turn)
     "stations": {"views": [], "layout": [2, 2], "control_port": 2510},
     "segments": None,          # film: [[t0, t1], ...] trial-time spans shown one after the other (jump cuts)

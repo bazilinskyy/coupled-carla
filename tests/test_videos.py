@@ -412,3 +412,19 @@ def test_clip_qa_ignores_the_skipped_time():
     assert rep["problems"][0]["in_window"] is False
     clip_check.add_frame_numbers(rep, 90.0, 25.0, film.segment_frames([(90.0, 98.0), (127.0, 136.0)], 25.0))
     assert rep["problems"][1]["frame"] == 200 + 75
+
+
+def test_every_clip_is_filmed_with_carlas_own_clouds(tmp_path):
+    """server.clouds is "half" (a little softer) for speed; a clip does not run in real time (real74, 2026-12-23)."""
+    from coupledcarla import config, multigpu
+    half = multigpu.CLOUDS["half"][0]
+    for path in [mv.CLIPS] + sorted(mv.CLIPS.parent.glob("*clips*.yaml")):
+        for c in mv.load_clips(path):
+            exp = mv.derive_experiment(c, SERVER)
+            assert exp["server"]["clouds"] == "stock", c["name"]
+            assert half not in multigpu.console_commands(config._merge(config.DEFAULTS["server"], exp["server"]))
+    p = tmp_path / "clips.yaml"        # a clips file with a `set` of its own, in its defaults and in the clip
+    p.write_text("defaults: {set: {birds: {density: 1}}}\nclips:\n  - {name: a, experiment: "
+                 "experiments/places/delft_centre_twin.yaml, set: {server: {quality: High}}, camera: {kind: fixed}}\n")
+    (c,) = mv.load_clips(p)
+    assert c["set"] == {"server": {"clouds": "stock", "quality": "High"}, "birds": {"density": 1}}
