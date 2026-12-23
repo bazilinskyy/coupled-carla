@@ -34,6 +34,7 @@ OSM maps the separate cycle paths as their own ways. Pure parts (lines_of, graph
 """
 import json
 import math
+import re
 import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -41,7 +42,7 @@ from pathlib import Path
 VERSION = 5           # of the patch (net_source.json "cycle_tracks"): a net built before gets them on its next check
                       # (2: + keep_bikes_on_bike_lanes, cycle77 2026-12-12; 3: two-way tracks one side per direction; "all" in lane permissions;
                       # 4: no tunnels, nothing inside a twin's buildings or on the net's lanes, walls79 2026-12-21;
-                      # 5: joined junctions that grew over GROW_M keep their shape, net80 2026-12-23)
+                      # 5: a joined junction that grew over GROW_M and cut its track to a stub keeps its shape, net80 2026-12-23)
 SPEED = 6.0           # m/s on the tracks (cyclists ride at their own pace below it, drivermix.py)
 WIDTH = 2.0           # m per direction
 TWO_WAY_SIDE_M = 0.6  # a two-way track's directions ride this far right of its centre line: on one line, oncoming
@@ -50,7 +51,10 @@ JOIN_M = 14.0         # an end of a track this near a junction is joined to it
 GROW_M = 3.0          # ... and when netconvert then grows that junction's shape more than this past its old one, the
                       # junction keeps its old shape (grown; net80, 2026-12-23): to take in a track's end up to JOIN_M
                       # away it drew slivers over the roads (ZurichHB: junction 51.begin reached 22 m up road 260 and
-                      # cut its own track cyc_29 to a 0.2 m stub inside a car lane's path, where bikes stuck)
+                      # cut its own track cyc_29 to a 0.2 m stub inside a car lane's path, where bikes stuck) ...
+STUB_M = 2.0          # ... but only when that cut one of its tracks shorter than this: kept for every junction grown
+                      # over GROW_M, 17-56 per twin, the SUMO-only checks had more jams at them (Eindhoven teleports
+                      # 117 -> 145 over 2 seeds), as a track end left outside the junction makes long internal lanes
 MIN_EDGE_M = 3.0
 BUILDING_CLEAR_M = 0.4  # a track's lane centre keeps this far outside a twin's building footprints (a bike is 0.7 m
                         # wide; the clip QA's "building" counts a bike whose shrunk body has 2 corners inside)
@@ -371,6 +375,19 @@ def grown(before, after, grow_m=GROW_M):
     return out
 
 
+def stubs(net_path, edge_ids, ids, stub_m=STUB_M):
+    """The junctions of ``ids`` with an edge of ``edge_ids`` (the tracks) shorter than stub_m attached in the net."""
+    out = set()
+    for _, el in ET.iterparse(str(net_path)):
+        if el.tag == "edge" and el.get("id") in edge_ids:
+            ln = el.find("lane")
+            if ln is not None and float(ln.get("length", "1e9")) < stub_m:
+                out.update(j for j in (el.get("from"), el.get("to")) if j in ids)
+        if el.tag in ("edge", "junction"):
+            el.clear()
+    return out
+
+
 def _net_info(net_path):
     """Junctions {id: (x, y, z)} whose roads let bikes through, and lane points [(x, y, z)] for heights."""
     junctions, lane_pts, bike_nodes = {}, [], set()
@@ -493,7 +510,9 @@ def add(out, bbox, netconvert, extra_args=(), log=print):
                    "--edge-files", str(out / "cycletracks.edg.xml"), "--offset.disable-normalization", "true",
                    *extra_args, "-o", str(tmp))
     patch(nod, edg)
-    keep = grown(before, junction_shapes(tmp, used))
+    track_ids = set(re.findall(r'<edge id="(-?cyc_[^"]+)"', edg))
+    cut = stubs(tmp, track_ids, used)
+    keep = {j: v for j, v in grown(before, junction_shapes(tmp, cut)).items() if j in cut}
     if keep:                    # again, those junctions with their old shapes
         nod, edg, _ = plain(nodes, edges, junctions, lane_pts, lefthand=lefthand, keep=keep)
         patch(nod, edg)
@@ -501,7 +520,7 @@ def add(out, bbox, netconvert, extra_args=(), log=print):
     tmp.replace(net_path)
     s.update(tunnels_left_out=tunnels, in_buildings_m=round(in_bld), on_lanes_m=round(on_lanes))
     log(f"cycle tracks: {s['edges']} OSM cycle tracks ({s['length_km']} km) added to SUMO's net for bikes only, "
-        f"{s['joined']} junctions where they meet the roads ({len(keep)} kept their shape: grown over {GROW_M:g} m); {tunnels} tunnel ways left out, {round(in_bld)} m "
+        f"{s['joined']} junctions where they meet the roads ({len(keep)} kept their shape: grown over {GROW_M:g} m, a track cut under {STUB_M:g} m); {tunnels} tunnel ways left out, {round(in_bld)} m "
         f"inside the twin's buildings and {round(on_lanes)} m on top of the net's lanes cut out")
     return s
 

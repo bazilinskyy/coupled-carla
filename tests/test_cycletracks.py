@@ -78,6 +78,20 @@ def test_a_junction_a_track_grows_keeps_its_old_shape():
     assert 'id="J5"' not in nod                               # not joined: left as it is
 
 
+def test_only_a_junction_that_cut_its_track_to_a_stub_keeps_its_shape(tmp_path):
+    """net80: kept for every grown junction, the checks had more jams at them; now only where a track attached to it
+    came out shorter than STUB_M."""
+    net = tmp_path / "n.net.xml"
+    net.write_text('<net>\n'
+                   '  <edge id="cyc_1" from="J2" to="cyc_n1"><lane id="cyc_1_0" length="0.20"/></edge>\n'
+                   '  <edge id="cyc_2" from="cyc_n2" to="J1"><lane id="cyc_2_0" length="12.0"/></edge>\n'
+                   '  <edge id="r9" from="J1" to="J3"><lane id="r9_0" length="0.5"/></edge>\n'
+                   '  <junction id="J1" type="priority" shape="0,0 1,0 1,1"/>\n'
+                   '</net>\n')
+    assert C.stubs(net, {"cyc_1", "cyc_2"}, {"J1", "J2", "J3"}) == {"J2"}     # r9 is a road: not a track
+    assert C.stubs(net, {"cyc_1", "cyc_2"}, {"J1"}) == set()
+
+
 def test_road_width():
     assert C.road_width({"width": "7.5"}) == 7.5
     assert C.road_width({"lanes": "3"}) == pytest.approx(9.6)
