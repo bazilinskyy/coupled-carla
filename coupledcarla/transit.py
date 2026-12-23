@@ -886,7 +886,9 @@ def routes(map_dir, work, end_s, vtype, vtype_xml, when, pc, seed, net, live=Fal
         attrs = (f'id="{vid}" type="{vtype}" depart="{depart:.1f}" departLane="best" departPos="{pos:.1f}" '
                  f'departSpeed="0" '
                  f'color="{_line_rgb(line)}"')
-        line_attr = _x(line["ref"] or line["name"])
+        # SUMO refuses an empty line ("Attribute 'line' ... is empty"): a relation with neither ref nor name (Nairobi,
+        # OSM relation 15589384) takes its OSM id
+        line_attr = _x(line["ref"] or line["name"] or f"osm{line.get('osm_id', 'line')}")
         rou.append(f'  <vehicle {attrs} line="{line_attr}">')
         rou.append(f'    <route edges="{" ".join(edges)}"/>')
         for s in st_ids:

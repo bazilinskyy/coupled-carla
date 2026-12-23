@@ -1,0 +1,29 @@
+# Georgetown, Guyana (South America, small, ~200,000 people, left-hand traffic). Generated from experiments/cities.yaml.
+name: georgetown
+city:
+  name: Georgetown
+  country: Guyana
+  continent: South America
+  size: small
+  population: 200000
+  lat: 6.8045
+  lon: -58.1626
+  drive: left
+map:
+  bbox:
+  - 6.79821
+  - -58.16893
+  - 6.81079
+  - -58.15627
+  lefthand: true
+traffic:
+  cars_per_hour: 900
+  bikes_per_hour: auto
+  buses_per_hour: 4
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

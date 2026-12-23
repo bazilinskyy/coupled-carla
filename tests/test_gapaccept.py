@@ -192,6 +192,32 @@ def test_the_guard_counts_a_merging_vehicle_sumo_gives_no_conflict_area_for():
     assert "ego" in g.released
 
 
+def test_junction_foes_are_asked_only_through_the_next_junction_and_never_at_an_unregulated_one():
+    """Sydney (2026-12-23): SUMO 1.29 segfaulted on getJunctionFoes(v, 250) reaching a traffic_light_unregulated
+    junction (48 <request>s for 255 links)."""
+    asked = []
+    for kind in ("priority", "traffic_light_unregulated"):
+        tr = _Traci()
+        _left_turner(tr)
+        tr.add("near", "n", 40.0, speed=13.9, links=[("s_out", True, True, False, ":j_s", "M", "s", 20.0)])
+        tr.vehicle.getJunctionFoes = lambda v, d, kind=kind: asked.append((kind, d)) or []
+        net = _junction()
+        net.getLane("w").node.getType = lambda kind=kind: kind
+        g = ga.GapAcceptance(net, tr)
+        _run(g, tr, 3.0)
+        assert tr.veh["ego"]["mode"] == 31 and not g.released   # waits for "near" by the whole-junction rule too
+    assert asked and {k for k, _ in asked} == {"priority"}
+    assert max(d for _, d in asked) == pytest.approx(0.5 + 45.0 + 1.0)      # 0.5 m to the junction, 45 m through it
+    asked.clear()                                               # a bicycle: never asked (SUMO 1.29 segfault)
+    tr = _Traci()
+    _left_turner(tr)
+    tr.vehicle.getJunctionFoes = lambda v, d: asked.append(d) or []
+    tr.vehicletype.getVehicleClass = lambda t: "bicycle"
+    g = ga.GapAcceptance(_junction(), tr)
+    _run(g, tr, 3.0)
+    assert asked == [] and "ego" in g.released                  # nothing near: it goes
+
+
 def test_conflict_zones_of_a_crossing_and_a_merge():
     """Where two junction lanes' paths overlap (centre lines closer than the lanes' mean width), along each."""
     m0, m1, f0, f1 = ga.conflict_zone([(0, 0), (40, 0)], [(20, -20), (20, 20)], 3.0)

@@ -1,0 +1,29 @@
+# Almaty, Kazakhstan (Asia, medium, ~2,200,000 people, right-hand traffic). Generated from experiments/cities.yaml.
+name: almaty
+city:
+  name: Almaty
+  country: Kazakhstan
+  continent: Asia
+  size: medium
+  population: 2200000
+  lat: 43.2381
+  lon: 76.9452
+  drive: right
+map:
+  bbox:
+  - 43.23181
+  - 76.93657
+  - 43.24439
+  - 76.95383
+  lefthand: false
+traffic:
+  cars_per_hour: 2000
+  bikes_per_hour: auto
+  buses_per_hour: 10
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

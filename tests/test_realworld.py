@@ -46,6 +46,43 @@ def test_dem_merc_bilinear():
     assert d.sample(np.array([lat_mid]), np.array([lon_mid]))[0] == pytest.approx(127.5, abs=0.6)
 
 
+def test_terrarium_voids_are_filled_not_blurred_into_trenches(monkeypatch, tmp_path):
+    """Port Moresby (2026-12-23): lines of no-data pixels (RGB 0, 0, 0: -32768 m) in the terrain tiles, blurred into
+    trenches down to -1956 m; the map's base height became -1441 m."""
+    import io
+    from types import SimpleNamespace
+    from PIL import Image
+
+    def tile(url):
+        h = np.full((256, 256), 40.0)                    # 40 m everywhere ...
+        h[:, 100:104] = -32768.0                         # ... but a no-data line
+        h[:, 200] = -1967.0                              # and a 1-pixel line of pits (Port Moresby)
+        v = h + 32768.0
+        rgb = np.stack([v // 256, v % 256, np.zeros_like(v)], -1).astype(np.uint8)
+        buf = io.BytesIO()
+        Image.fromarray(rgb).save(buf, format="PNG")
+        return SimpleNamespace(content=buf.getvalue())
+    monkeypatch.setattr(rw, "_get_retry", tile)
+    d = rw._terrarium((-9.48, 147.14, -9.479, 147.141))
+    assert float(d.z.min()) == pytest.approx(40.0) and float(d.z.max()) == pytest.approx(40.0)
+    assert d.meta["voids"] == rw.TERRARIUM_VOIDS_VERSION
+    # a cache from before: fetched again
+    old = rw.Dem(np.full((8, 8), -1956.0), "merc", {"zoom": 15, "x0": 0, "y0": 0, "source": "terrarium"})
+    old.save(tmp_path / "dem.npz")
+    monkeypatch.setattr(rw, "_terrarium", lambda bbox: rw.Dem(np.full((8, 8), 40.0), "merc", {"zoom": 15, "x0": 0, "y0": 0}))
+    monkeypatch.setattr(rw, "in_netherlands", lambda bbox: False)
+    d2, src = rw.dem((-9.48, 147.14, -9.479, 147.141), tmp_path / "dem.npz")
+    assert src == "terrarium" and float(d2.z.min()) == 40.0
+
+
+def test_fill_voids_grows_in_from_the_edges():
+    z = np.array([[1.0, 2.0, 3.0], [4.0, -32768.0, 6.0], [7.0, 8.0, 9.0]])
+    out = rw._fill_voids(z, z < rw.TERRARIUM_VOID_M)
+    assert out[1, 1] == pytest.approx(5.0)                       # the mean of its eight neighbours
+    z = np.full((4, 4), -32768.0); z[0, 0] = 10.0
+    assert np.allclose(rw._fill_voids(z, z < rw.TERRARIUM_VOID_M), 10.0)
+
+
 def test_fill_holes_and_blur():
     z = np.ones((20, 20)) * 5.0
     z[5:9, 5:9] = np.nan

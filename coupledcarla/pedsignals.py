@@ -1142,11 +1142,12 @@ def prepare(map_dir, net_file, work, log=print, cfg=None):
     return None, "scramble.add.xml"
 
 
-SCRAMBLE_VERSION = 6       # 2: signalised two-edge nodes in the crossing join its controller (2026-11-29)
+SCRAMBLE_VERSION = 7       # 2: signalised two-edge nodes in the crossing join its controller (2026-11-29)
                            # 3: strict stages, inner-clear, box-clear before the all-pedestrian phase (2026-11-29)
                            # 4: the lights around a scramble junction in step with it (coordinate, 2026-12-01)
                            # 5: ... keeping at least COORD_MIN_SHARE of their own cycle (2026-12-01)
                            # 6: ... and short exit links emptied before the scramble's platoon (2026-12-15)
+                           # 7: unregulated junctions stay unregulated (signalplan.write_net, 2026-12-23)
                            # declared programmes (signalprogrammes.py, 2026-12-05) are in the key by their hash
 
 

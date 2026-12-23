@@ -32,7 +32,8 @@ OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.openstr
             "https://overpass.kumi.systems/api/interpreter",
             "https://overpass.private.coffee/api/interpreter",
             "https://maps.mail.ru/osm/tools/overpass/api/interpreter"]
-OVERTURE_RELEASE = "2026-10-21.0"
+OVERTURE_RELEASE = "2026-12-16.0"   # Overture keeps about two releases on S3: overture_release() takes the newest
+OVERTURE_RELEASES = "s3://overturemaps-us-west-2/release/*/theme=buildings/type=building/part-00000*"
 OVERTURE = "s3://overturemaps-us-west-2/release/{rel}/theme=buildings/type=building/*"
 THREEDBAG = "https://api.3dbag.nl/collections/pand/items"
 AHN_WCS = "https://service.pdok.nl/rws/ahn/wcs/v1_0"
@@ -371,6 +372,28 @@ def osm_towers(bbox, path):
 
 # --- buildings: Overture and 3DBAG ---------------------------------------------------------------------------
 
+_RELEASE = {}
+
+
+def overture_release(con, pinned=OVERTURE_RELEASE, log=None):
+    """The Overture release to read: the pinned one while the bucket still has it, else its newest (Overture drops
+    old releases after about two months: 2026-10-21.0 was gone by 2026-12-22 and every map quietly fell back to OSM's
+    buildings). con: a DuckDB connection with httpfs. Asked once per process."""
+    if pinned in _RELEASE:
+        return _RELEASE[pinned]
+    rel = pinned
+    try:
+        have = sorted({f.split("/release/", 1)[1].split("/", 1)[0]
+                       for (f,) in con.execute(f"SELECT file FROM glob('{OVERTURE_RELEASES}')").fetchall()})
+        if have and pinned not in have:
+            rel = have[-1]
+            (log or globals()["log"])(f"Overture release {pinned} is no longer on S3: {rel} (of {', '.join(have)})")
+    except Exception:  # noqa: BLE001 - listing failed: try the pinned one (the read says why if it fails)
+        pass
+    _RELEASE[pinned] = rel
+    return rel
+
+
 def overture_buildings(bbox, path, release=OVERTURE_RELEASE):
     """[{ring: [[lon, lat], ...], height, floors, cls, src}] from Overture Maps, or None without DuckDB."""
     if path.exists():
@@ -381,12 +404,13 @@ def overture_buildings(bbox, path, release=OVERTURE_RELEASE):
         log("Overture skipped: pip install duckdb")
         return None
     s, w, n, e = bbox
-    q = f"""SELECT height, num_floors, class, subtype, sources[1].dataset AS src, ST_AsGeoJSON(geometry) AS g
-            FROM read_parquet('{OVERTURE.format(rel=release)}', hive_partitioning=1)
-            WHERE bbox.xmin < {e} AND bbox.xmax > {w} AND bbox.ymin < {n} AND bbox.ymax > {s}"""
     try:
         con = duckdb.connect()
         con.execute("INSTALL httpfs; LOAD httpfs; INSTALL spatial; LOAD spatial; SET s3_region='us-west-2';")
+        release = overture_release(con, release)
+        q = f"""SELECT height, num_floors, class, subtype, sources[1].dataset AS src, ST_AsGeoJSON(geometry) AS g
+                FROM read_parquet('{OVERTURE.format(rel=release)}', hive_partitioning=1)
+                WHERE bbox.xmin < {e} AND bbox.xmax > {w} AND bbox.ymin < {n} AND bbox.ymax > {s}"""
         rows = con.execute(q).fetchall()
     except Exception as err:  # noqa: BLE001 - offline or S3 down: OSM's buildings (not cached: tried again next build)
         log(f"Overture failed ({type(err).__name__}: {err}); OSM buildings")
@@ -710,6 +734,47 @@ def _fill_holes(z):
     return np.where(np.isnan(z), np.nanmean(z), z)
 
 
+# Terrarium pixels with no data are RGB (0, 0, 0): -32768 m (nothing on Earth is below -11000 m). Port Moresby's
+# tiles (2026-12-23) also have 1-pixel lines of pits across the land (-1967 m between 4 m and 6 m); blurred, they
+# made trenches down to -1956 m and the map's base height -1441 m. A pixel (~5 m at zoom 15) TERRARIUM_PIT_M below
+# the median of its 5 x 5 neighbourhood is no terrain either.
+TERRARIUM_VOID_M = -11000.0
+TERRARIUM_PIT_M = 100.0
+TERRARIUM_VOIDS_VERSION = 2      # dem.npz caches of the terrain tiles from before the voids (2: and pits) were filled are refetched
+
+
+def _terrarium_voids(z):
+    """Boolean mask of a Terrarium mosaic's pixels with no data or in a pit (see TERRARIUM_PIT_M)."""
+    import warnings
+    void = z < TERRARIUM_VOID_M
+    win = np.lib.stride_tricks.sliding_window_view(np.pad(np.where(void, np.nan, z), 2, mode="edge"), (5, 5))
+    med = np.empty(z.shape)
+    for r0 in range(0, z.shape[0], 128):          # in row blocks: a city's mosaic x 25 would not fit
+        block = win[r0:r0 + 128].reshape(-1, z.shape[1], 25)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)      # all-NaN windows (inside a large void)
+            med[r0:r0 + 128] = np.nanmedian(block, axis=-1)
+    return void | (np.nan_to_num(med, nan=np.inf) - z > TERRARIUM_PIT_M)
+
+
+def _fill_voids(z, void):
+    """z with each void cell set to the mean of its valid neighbours, growing in from the edges of each hole."""
+    z, void = np.array(z, dtype=np.float64), np.array(void, dtype=bool)
+    if void.all():
+        return np.zeros_like(z)
+    while void.any():
+        val = np.pad(np.where(void, 0.0, z), 1)              # zero padding: nothing from beyond the grid
+        ok = np.pad((~void).astype(np.float64), 1)
+        h, w = z.shape
+        win = [(dy, dx) for dy in range(3) for dx in range(3) if (dy, dx) != (1, 1)]
+        s = sum(val[dy:dy + h, dx:dx + w] for dy, dx in win)
+        n = sum(ok[dy:dy + h, dx:dx + w] for dy, dx in win)
+        edge = void & (n > 0)
+        z[edge] = s[edge] / n[edge]
+        void = void & ~edge
+    return z
+
+
 def _box_blur(z, r):
     if r <= 0:
         return z
@@ -773,15 +838,24 @@ def _terrarium(bbox, zoom=15):
             a = np.asarray(Image.open(io.BytesIO(r.content)).convert("RGB"), dtype=np.float64)
             mosaic[(ty - ty0) * 256:(ty - ty0 + 1) * 256, (tx - tx0) * 256:(tx - tx0 + 1) * 256] = \
                 a[..., 0] * 256 + a[..., 1] + a[..., 2] / 256 - 32768
+    void = _terrarium_voids(mosaic)
+    if void.any():
+        log(f"elevation (terrarium): {int(void.sum())} void or pit pixels (no data, or {TERRARIUM_PIT_M:g} m and "
+            f"more below their 5 x 5 neighbourhood) filled from their neighbours")
+    mosaic = _fill_voids(mosaic, void)
     # most of the world is SRTM (30 m, a surface model): smooth out building and tree bumps
-    return Dem(_box_blur(mosaic, 4), "merc", {"zoom": zoom, "x0": tx0 * 256, "y0": ty0 * 256})
+    return Dem(_box_blur(mosaic, 4), "merc", {"zoom": zoom, "x0": tx0 * 256, "y0": ty0 * 256,
+                                                "voids": TERRARIUM_VOIDS_VERSION})
 
 
 def dem(bbox, path, source="auto"):
     """Dem for the box (cached as dem.npz), from AHN in the Netherlands, else the AWS Terrain Tiles."""
     if path.exists():
         d = Dem.load(path)
-        return d, d.meta.get("source", d.kind)
+        if not (d.meta.get("source") == "terrarium" and d.meta.get("voids", 0) < TERRARIUM_VOIDS_VERSION
+                and float(d.z.min()) < -300.0):      # a void's blurred trench (TERRARIUM_VOID_M): fetched again
+            return d, d.meta.get("source", d.kind)
+        log(f"elevation: cached terrain tiles with unfilled voids (down to {float(d.z.min()):.0f} m): fetched again")
     d = None
     if source in ("auto", "ahn") and in_netherlands(bbox):
         try:
