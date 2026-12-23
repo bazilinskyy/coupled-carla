@@ -2312,26 +2312,28 @@ BROKEN_10 = {_TREES_10 + "SM_Acer01_B.SM_Acer01_B": _TREES_10 + "SM_Sassafras01_
 # CARLA 1.0's maples and oaks (SM_Maple01, SM_Oak01) stand half bare in summer, with neon-green (maple) or pale yellow-
 # green (oak) leaves in the sun: the same at 12, 25 and 50 m, so the mesh and its leaf material, not a LOD (TU/e campus
 # film, 2026-12-23: 3,212 maples and 1,594 oaks of its 8,476 trees). They spawn as broadleaves of CARLA 1.0 with a full,
-# natural green crown, at the tree's own height (value: ((mesh, scale), ...): the heights of data/meshes_1.0.json; the red
-# oaks are 31-37 m trees at half size). An oak stays an oak where it is tall; where a tree has several stand-ins, every
-# tree of a block of CROWN_BLOCK_M takes the same one (full_crown), as streets are planted, and the next block may
-# differ. Kept in meshes10.TREES, so a rebuilt map has the same trees at the same places
+# natural green crown, at the tree's own height (value: ((mesh, scale), ...): the heights of data/meshes_1.0.json; the
+# red oaks are 31-37 m trees at half size). The walnuts (SM_Wallnut01) have black-brown leaves on pkg55, in June, and go
+# the same way. An oak stays an oak; where a tree has several stand-ins, every tree of a block of CROWN_BLOCK_M takes
+# the same one (full_crown), as streets are planted, and the next block may differ. Kept in meshes10.TREES, so a rebuilt map has the same trees at the same places
 CROWN_BLOCK_M = 80.0
 THIN_10 = {_TREES_10 + f"{thin}.{thin}": tuple((_TREES_10 + f"{full}.{full}", scale) for full, scale in to)
            for thin, to in {
     "SM_Maple01_L_A": (("SM_Sassafras01_A", 1.27), ("SM_QuercusRubra01_A", 0.45)),
     "SM_Maple01_L_D": (("SM_Sassafras01_B", 1.26), ("SM_QuercusRubra01_A", 0.445)),
     "SM_Maple01_L_E": (("SM_Sassafras01_C", 1.25), ("SM_QuercusRubra01_A", 0.43)),
-    "SM_Maple01_M_A": (("SM_Sassafras01_B", 0.67), ("SM_Wallnut01_A", 0.95)),
-    "SM_Maple01_M_D": (("SM_Sassafras01_C", 0.71), ("SM_Wallnut01_A", 0.97)),
-    "SM_Maple01_M_E": (("SM_Sassafras01_A", 0.67), ("SM_Wallnut01_A", 0.95)),
+    "SM_Maple01_M_A": (("SM_Sassafras01_B", 0.67), ("SM_QuercusRubra01_A", 0.237)),
+    "SM_Maple01_M_D": (("SM_Sassafras01_C", 0.71), ("SM_QuercusRubra01_D", 0.287)),
+    "SM_Maple01_M_E": (("SM_Sassafras01_A", 0.67), ("SM_QuercusRubra01_B", 0.271)),
     "SM_Maple01_S_D": (("SM_Sassafras01_A", 0.33),),
     "SM_Oak01_L_A": (("SM_QuercusRubra01_B", 0.525),),
     "SM_Oak01_L_D": (("SM_QuercusRubra01_D", 0.48),),
-    "SM_Oak01_M_A": (("SM_QuercusRubra01_B", 0.285), ("SM_Wallnut01_A", 1.0)),
-    "SM_Oak01_M_D": (("SM_QuercusRubra01_D", 0.30), ("SM_Wallnut01_A", 1.01)),
+    "SM_Oak01_M_A": (("SM_QuercusRubra01_B", 0.285),),
+    "SM_Oak01_M_D": (("SM_QuercusRubra01_D", 0.30),),
     "SM_Oak01_S_A": (("SM_Sassafras01_C", 0.40),),
-    "SM_Oak01_S_D": (("SM_Sassafras01_B", 0.365),)}.items()}
+    "SM_Oak01_S_D": (("SM_Sassafras01_B", 0.365),),
+    "SM_Wallnut01_A": (("SM_Sassafras01_B", 0.71),),
+    "SM_Wallnut01_B": (("SM_Sassafras01_C", 0.73),)}.items()}
 
 
 def full_crown(mesh, x, y):

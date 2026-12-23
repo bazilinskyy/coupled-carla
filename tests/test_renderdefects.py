@@ -167,8 +167,9 @@ def test_broken_meshes_have_a_catalogued_stand_in_of_their_size():
         for full, scale in to:
             assert thin in cat and full in cat and full not in scenery.THIN_10
             assert cat[full]["ext"][2] * scale == pytest.approx(cat[thin]["ext"][2], rel=0.03)  # the tree's height kept
-    placed = {m for f in ("maple", "oak") for m in meshes10.TREES[f] if "Maple01" in m or "Oak01" in m}
-    assert placed == {m.rsplit(".", 1)[-1] for m in scenery.THIN_10}      # every maple and oak a build places
+    placed = {m for f in ("maple", "oak", "walnut") for m in meshes10.TREES[f]
+              if any(s in m for s in ("Maple01", "Oak01", "Wallnut01"))}
+    assert placed == {m.rsplit(".", 1)[-1] for m in scenery.THIN_10}      # every maple, oak and walnut a build places
 
 
 def test_half_bare_trees_vary_by_block_not_within_a_street():

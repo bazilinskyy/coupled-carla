@@ -1577,11 +1577,12 @@ cast at render time) and `wide_fov` (render wider than 130 degrees, information 
 out views with a blocking flag in either round. The render also waits for the semantic camera's first labels, and its
 moving cars stay on the camera's own level (no cars on a deck over it). On CARLA 1.0 the scenery spawns a stand-in for
 meshes that render broken (`scenery.BROKEN_10`: the sugar maple SM_Acer01_B's crown of shards) and, for CARLA 1.0's
-maples and oaks, which stand half bare in summer with neon-green or yellow-green leaves (`scenery.THIN_10`: 57 % of the
-TU/e twin's 8,476 trees, 44 % of DelftCentre's 2,374), full-crowned broadleaves of the same height: tall oaks become red
-oaks at half size, maples sassafras or red oaks, small trees sassafras, red oaks or walnuts, one choice per species and
-80 m block (`full_crown`: an avenue is one species, a town is not). The mix becomes, on TUeCampus, sassafras 37 %, red
-oak 36 %, white ash 16 %, walnut 7 %, ash 4 %; on DelftCentre sassafras 42 %, red oak 22 %, white ash 20 %, walnut 17 %.
+maples and oaks, which stand half bare in summer with neon-green or yellow-green leaves, and walnuts, whose leaves are
+black-brown in June (`scenery.THIN_10`: 57 % of the TU/e twin's 8,476 trees, 44 % of DelftCentre's 2,374), full-crowned
+broadleaves of the same height: oaks become red oaks at a smaller size, maples sassafras or red oaks, walnuts sassafras,
+one choice per species and 80 m block (`full_crown`: an avenue is one species, a town is not). The mix becomes, on
+TUeCampus, red oak 43 %, sassafras 37 %, white ash 16 %, ash 4 %; on DelftCentre sassafras 42 %, red oak 39 %, white ash
+20 %.
 
 **Photo lenses (`coupledcarla/lens.py`).** The renders are pinhole images, but many street photos are not: action
 cameras, dash cameras and some phones record with barrel distortion, and ultra-wide phone photos reach 120 degrees.
