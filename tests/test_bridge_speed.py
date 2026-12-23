@@ -69,8 +69,14 @@ def mods(monkeypatch):
     ours = ("coupledcarla.bridge", "coupledcarla.ai", "coupledcarla.side", "coupledcarla.geo")
 
     def forget():
+        # also off their parent package: a stale coupledcarla.geo attribute is what `from coupledcarla import geo`
+        # returns, while `from .geo import ...` imports a fresh module, so a test patching the one missed the other
+        # (test_clipfix's bike test called the real nearest_waypoint, which imports carla)
         for m in [m for m in sys.modules if m.startswith(ours)]:
-            del sys.modules[m]
+            mod = sys.modules.pop(m)
+            parent, _, child = m.rpartition(".")
+            if getattr(sys.modules.get(parent), child, None) is mod:
+                delattr(sys.modules[parent], child)
     forget()
     ns = types.SimpleNamespace(
         carla=sys.modules["carla"],

@@ -1712,6 +1712,18 @@ def crossing_gate(bot, agents, parts, seed, log=print):
     return gate, watch
 
 
+def _light_frames(cfg):
+    """--light-frames: the saved frames' camera renders at their own size and only when a frame is kept (on 0.9.x),
+    keeping capture's exposure and no motion blur. The default capture camera (2x, 10 Hz, look.py) cost 1.5 ms per
+    tick at Eindhoven but ~60 ms per tick on the city maps (13,000-22,000 scenery meshes; Stellenbosch on lin5080-2,
+    Epic: real-time factor 0.22 with it, 0.84 without), so a smoke test's real-time factor measured the camera."""
+    sim = cfg.setdefault("simulation", {})
+    cap = sim.get("capture")
+    if cap is False or (isinstance(cap, dict) and cap.get("enabled") is False):
+        return                    # capture off: already only the kept frames, at their own size
+    sim["capture"] = {**(cap if isinstance(cap, dict) else {}), "supersample": 1, "render_hz": 0.0}
+
+
 def _make_local(participants):
     """--local: every station participant runs on the host as its bot (a driver on the autopilot)."""
     for p in participants:
@@ -1756,6 +1768,9 @@ def main():
     ap.add_argument("--headless", action="store_true", help="no window (autopilot input)")
     ap.add_argument("--duration", type=float, help="override each trial's duration_s")
     ap.add_argument("--frames-every", type=float, help="save the first participant's view every N s")
+    ap.add_argument("--light-frames", action="store_true",
+                    help="those frames at their own size, rendered only when kept (simulation.capture supersample 1, "
+                         "render_hz 0): a smoke test's real-time factor without the camera's cost")
     ap.add_argument("--record-audio", action="store_true",
                     help="write the first participant's soundscape, in simulation time, to audio.wav in the trial's "
                          "log folder (sound.record; see soundrec.py)")
@@ -1812,6 +1827,8 @@ def main():
         cfg["simulation"]["step"] = args.step
     if args.frames_every:
         cfg["logging"]["frames_every_s"] = args.frames_every
+    if args.light_frames:
+        _light_frames(cfg)
     if args.duration:
         for t in cfg["trials"]:
             t["duration_s"] = args.duration
