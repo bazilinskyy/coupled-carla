@@ -1,0 +1,287 @@
+{
+ "about": "Prints, emblems and embossed marks on the clothes of CARLA 1.0's walkers (and of the riders of its bikes, who are the same characters) and how each leaves the content. Found on 2026-12-23 (cyc82) by exporting every texture of every walker's material slots and looking at each in RGB. tools/clothes_marks.py paints them over, tools/ue_clothes_marks.py puts the textures back into the editor content. 'regions' are fractions of the texture (x0, y0, x1, y1); 'maps' the other textures with the same layout (n: normal, orm; the names that a texture set lacks are skipped). 'real': a real maker's or organisation's mark. A server whose content still has them does not spawn those walkers (data/walker_holds.json) nor the bike (data/vehicle_liveries.json).",
+ "checked": "2026-12-23",
+ "textures": [
+  {
+   "asset": "/Game/Carla/Static/Pedestrian/AfroF02_G2/00_IndividualComponents/Clothes/T_AfroF02_Clothes_B_d.T_AfroF02_Clothes_B_d",
+   "maps": [
+    "n",
+    "orm",
+    "T_AfroF02_Jacket_B_msk"
+   ],
+   "marks": [
+    {
+     "what": "NASA emblem on the back of the teal jacket (a real organisation's mark)",
+     "real": true,
+     "region": [
+      0.08691,
+      0.67773,
+      0.23047,
+      0.79785
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "what": "comic print with words on the shoes",
+     "real": false,
+     "region": [
+      0.76172,
+      0.0293,
+      0.97656,
+      0.25391
+     ],
+     "fill": "plain",
+     "colour": [
+      38,
+      92,
+      94
+     ],
+     "from": 60,
+     "maps": []
+    }
+   ]
+  },
+  {
+   "asset": "/Game/Carla/Static/Pedestrian/AfroF02_G2/00_IndividualComponents/Clothes/T_AfroF02_Clothes_C_d.T_AfroF02_Clothes_C_d",
+   "maps": [
+    "n",
+    "orm",
+    "T_AfroF02_Jacket_C_msk"
+   ],
+   "marks": [
+    {
+     "what": "CARLA emblem on the sleeve of the maroon bomber",
+     "real": false,
+     "region": [
+      0.16113,
+      0.02441,
+      0.19824,
+      0.06641
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "what": "CARLA lettering on its back",
+     "real": false,
+     "region": [
+      0.07812,
+      0.68652,
+      0.22559,
+      0.71777
+     ],
+     "fill": "inpaint"
+    }
+   ]
+  },
+  {
+   "asset": "/Game/Carla/Static/Pedestrian/AfroF03_G2/00_IndividualComponents/Clothes/T_AfroF03_Clothes_A_d.T_AfroF03_Clothes_A_d",
+   "maps": [
+    "n",
+    "orm"
+   ],
+   "marks": [
+    {
+     "what": "'Butterfly' name and butterfly on the insole (also a real maker's name)",
+     "real": true,
+     "region": [
+      0.71484,
+      0.56641,
+      0.75195,
+      0.60156
+     ],
+     "fill": "marks"
+    },
+    {
+     "what": "the same on the other insole view",
+     "real": true,
+     "region": [
+      0.73242,
+      0.8877,
+      0.77148,
+      0.94727
+     ],
+     "fill": "marks"
+    }
+   ]
+  },
+  {
+   "asset": "/Game/Carla/Static/Pedestrian/AfroF03_G2/00_IndividualComponents/Clothes/T_AfroF03_Clothes_B_d.T_AfroF03_Clothes_B_d",
+   "maps": [
+    "n",
+    "orm"
+   ],
+   "marks": [
+    {
+     "what": "'Butterfly' name and butterfly on the insole (also a real maker's name)",
+     "real": true,
+     "region": [
+      0.71484,
+      0.56641,
+      0.75195,
+      0.60156
+     ],
+     "fill": "marks"
+    },
+    {
+     "what": "the same on the other insole view",
+     "real": true,
+     "region": [
+      0.73242,
+      0.8877,
+      0.77148,
+      0.94727
+     ],
+     "fill": "marks"
+    }
+   ]
+  },
+  {
+   "asset": "/Game/Carla/Static/Pedestrian/AfroF03_G2/00_IndividualComponents/Clothes/T_AfroF03_Clothes_C_d.T_AfroF03_Clothes_C_d",
+   "maps": [
+    "n",
+    "orm"
+   ],
+   "marks": [
+    {
+     "what": "'Butterfly' name and butterfly on the insole (also a real maker's name)",
+     "real": true,
+     "region": [
+      0.71484,
+      0.56641,
+      0.75195,
+      0.60156
+     ],
+     "fill": "marks"
+    },
+    {
+     "what": "the same on the other insole view",
+     "real": true,
+     "region": [
+      0.73242,
+      0.8877,
+      0.77148,
+      0.94727
+     ],
+     "fill": "marks"
+    }
+   ]
+  },
+  {
+   "asset": "/Game/Carla/Static/Pedestrian/EuroM02_G2/00_IndividualComponents/Clothes/T_EuroM02_Clothes_A_d.T_EuroM02_Clothes_A_d",
+   "maps": [
+    "n",
+    "orm"
+   ],
+   "marks": [
+    {
+     "what": "star in a ring on the outer side of the shoe",
+     "real": false,
+     "region": [
+      0.74707,
+      0.05078,
+      0.77832,
+      0.08301
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "what": "star in a ring on the inner side of the shoe",
+     "real": false,
+     "region": [
+      0.75488,
+      0.12207,
+      0.78223,
+      0.15039
+     ],
+     "fill": "inpaint"
+    }
+   ]
+  },
+  {
+   "asset": "/Game/Carla/Static/Pedestrian/EuroM02_G2/00_IndividualComponents/Clothes/T_EuroM02_Clothes_B_d.T_EuroM02_Clothes_B_d",
+   "maps": [
+    "n",
+    "orm"
+   ],
+   "marks": [
+    {
+     "what": "star in a ring on the outer side of the shoe",
+     "real": false,
+     "region": [
+      0.74707,
+      0.05078,
+      0.77832,
+      0.08301
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "what": "star in a ring on the inner side of the shoe",
+     "real": false,
+     "region": [
+      0.75488,
+      0.12207,
+      0.78223,
+      0.15039
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "what": "embossed square with CARLA's C on the chest of the red jacket (its print went on 2026-12-23, data/vehicle_badges.json)",
+     "real": false,
+     "region": [
+      0.875,
+      0.833,
+      0.942,
+      0.903
+     ],
+     "fill": "inpaint",
+     "base": false
+    }
+   ]
+  },
+  {
+   "asset": "/Game/Carla/Static/Pedestrian/AmerM01_cop_G2/00_IndividualComponents/Clothes/T_Cop_Clothes_d.T_Cop_Clothes_d",
+   "maps": [
+    "n",
+    "orm",
+    "T_Cop_Jacket_msk"
+   ],
+   "marks": [
+    {
+     "what": "police shoulder patch close to New York City's",
+     "real": true,
+     "region": [
+      0.15527,
+      0.03418,
+      0.20312,
+      0.11035
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "what": "the same patch on the other sleeve",
+     "real": true,
+     "region": [
+      0.06934,
+      0.35059,
+      0.11719,
+      0.42578
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "what": "SPD on the back",
+     "real": false,
+     "region": [
+      0.05859,
+      0.70801,
+      0.24414,
+      0.79883
+     ],
+     "fill": "inpaint"
+    }
+   ]
+  }
+ ]
+}

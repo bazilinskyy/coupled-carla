@@ -10,8 +10,11 @@ emblem or name as raised geometry (rings, chevrons, a star, letters), which the 
 do not touch. Those models are in the same list, and the parked-car meshes with one under "parked": parking.py gives
 their stalls a plain car.
 
-Bicycles bring their rider with them (part of the blueprint's mesh): the omafiets' wears a jacket with a logo, so it is
-in the list too, and its share of traffic.bike_types goes evenly to the other bikes (spread).
+Bicycles bring their rider with them (part of the blueprint's mesh): the hybrid bicycle's wears a jacket with a real
+organisation's emblem (cyc82, 2026-12-23), so it is in the list too, and its share of traffic.bike_types goes to its
+stand-in (spread), the city bicycle, whose rider's jacket shows CARLA's own letter only. Content with the clothes
+cleaned (data/clothes_marks.json) has its own marker, and with it come many more riders (bikeriders.py). The same
+marker frees the walkers held for their clothes ("walkers"; data/walker_holds.json).
 
 Cleaned content (cars81, 2026-12-23): the emblems, the lorry's script and the bus's lettering are out of the meshes
 and textures (data/mesh_badges.json, data/vehicle_badges.json), but only in a CARLA 1.0 package built since. Such a
@@ -29,6 +32,8 @@ from pathlib import Path
 DATA = Path(__file__).resolve().parent / "data"
 _active = None        # blueprint ids blocked this trial (None: the file's list)
 _clean = frozenset()  # markers of cleaned content the server has (see())
+_asked = False        # whether a server told its content yet
+_old = False          # ... and whether it numbers its walkers as CARLA 0.9 does
 
 
 @lru_cache(maxsize=None)
@@ -62,10 +67,22 @@ def markers():
 def see(lib):
     """Take the server's word for its content: lib, its blueprint library (None: no server, everything stays
     blocked). Returns the markers it has. setup() afterwards applies them to the trial."""
-    global _clean
+    global _clean, _asked, _old
     want = markers()
+    _asked = lib is not None
+    _old = _asked and any(b.id == "walker.pedestrian.0001" for b in lib)      # CARLA 1.0 starts at 0015
     _clean = frozenset(b.id for b in lib if b.id in want) if lib is not None and want else frozenset()
     return _clean
+
+
+def seen():
+    """The markers of the server see() asked last (none without one)."""
+    return _clean
+
+
+def old_numbers():
+    """True when the server seen last numbers its walkers as CARLA 0.9 does."""
+    return _old
 
 
 def probe(host, port, log=None, timeout=20.0):
@@ -86,7 +103,7 @@ def probe(host, port, log=None, timeout=20.0):
 
 
 def freed(kind):
-    """The names ("blocked": blueprint ids, "parked": mesh names) this server's content has without emblems."""
+    """The names ("blocked": blueprint ids, "parked": mesh names, "walkers") this server's content has without emblems."""
     return {n for m in _clean for n in markers()[m].get(kind) or []}
 
 
@@ -123,7 +140,8 @@ def setup(tc, log=None):
         log(f"liveries: this server's content has {len(freed('blocked'))} models and {len(freed('parked'))} parked cars "
             "without their makers' emblems: they drive and park again")
     bikes = ((tc or {}).get("traffic") or {}).get("bike_types")
-    if isinstance(bikes, dict) and any(is_blocked(b) for b in bikes):
+    # without a server's word a blocked bike stays in the demand: compat.blueprint shows its stand-in if it must
+    if _asked and isinstance(bikes, dict) and any(is_blocked(b) for b in bikes):
         tc["traffic"]["bike_types"] = spread(bikes)      # SUMO's types, the bike window and the stills draw from it
     return _active
 

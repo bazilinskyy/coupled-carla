@@ -351,16 +351,16 @@ def test_imported_walkers_join_the_stock_catalogue():
 
 
 def test_held_walkers_are_never_spawned_unless_the_trial_lets_them(tmp_path, monkeypatch):
-    """data/walker_holds.json holds 0048 since 2026-12-23 (a logo on its hoodie); the imported 0100-0111 are out of it
+    """data/walker_holds.json holds 0048 since 2026-12-23 (a logo on its hoodie), and 0017, 0020 and 0031 (emblems); the imported 0100-0111 are out of it
     since 2026-12-13 (they looked right close up on win5090's editor content, tools/walker_lineup.py). A held walker is left out of the looks' catalogue and of
     every uniform pick; traffic.walkers.hold none or a list overrides the file."""
     rows = [r for r in wl.catalogue() if r["carla"] == "cc"]
     lib = _lib("1.0")
     for r in rows:
         lib.bps[r["blueprint"]] = _BP(r["blueprint"], r["carla_age"], r["carla_gender"])
-    assert set(wl.holds_from_file()) == {"walker.pedestrian.0048"}
+    assert set(wl.holds_from_file()) == {f"walker.pedestrian.{k}" for k in ("0017", "0020", "0031", "0048")}
     wl._hold = wl.held_ids({})                                                   # auto: the file's
-    assert len({w["id"] for w in wl.library_walkers(lib)}) == 36 + 12
+    assert len({w["id"] for w in wl.library_walkers(lib)}) == 33 + 12
     f = tmp_path / "walker_holds.json"                                           # the mechanism, with a held batch
     f.write_text(json.dumps({"held": {f"walker.pedestrian.{k:04d}": "test" for k in range(100, 112)}}))
     monkeypatch.setattr(wl, "HOLDS", f)

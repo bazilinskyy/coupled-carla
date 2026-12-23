@@ -118,15 +118,16 @@ class BridgeHelper(object):
         return random.choice(blueprints)
 
     @staticmethod
-    def get_carla_blueprint(sumo_actor, sync_color=False):
+    def get_carla_blueprint(sumo_actor, sync_color=False, actor_id=None):
         """
-        Returns an appropriate blueprint based on the received sumo actor.
+        Returns an appropriate blueprint based on the received sumo actor (actor_id: its SUMO id, for its rider).
         """
         blueprint_library = BridgeHelper.blueprint_library
         # coupled-carla: a type's variant (drivers.RED_RUNNER) or a vehicle's own copy (drivermix.py: <type>@<id>)
         type_id = sumo_actor.type_id.split('@')[0].split('#')[0]
 
-        from coupledcarla import liveries   # a logo-liveried model: its plain stand-in (compat.blueprint)
+        from coupledcarla import bikeriders, liveries   # a logo-liveried model: its plain stand-in (compat.blueprint)
+        type_id = bikeriders.for_vehicle(actor_id, type_id, blueprint_library)     # a cyclist: one of many riders
         if type_id in [bp.id for bp in blueprint_library] and not liveries.is_blocked(type_id):
             blueprint = blueprint_library.filter(type_id)[0]
             logging.debug('[BridgeHelper] sumo vtype %s found in carla blueprints', type_id)

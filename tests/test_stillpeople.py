@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from coupledcarla import stillpeople as SP
+from coupledcarla import bikeriders, stillpeople as SP
 from coupledcarla.crowdpeds import Segment
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
@@ -289,6 +289,9 @@ def fake_carla(refuse=()):
              BP("vehicle.tesla.model3", {"number_of_wheels": 4, "base_type": "car"})]
 
     class Lib:
+        def __iter__(self):
+            return iter(list(walkers) + list(bikes))
+
         def filter(self, pat):
             if pat.startswith("walker"):
                 return list(walkers)
@@ -345,6 +348,9 @@ def fake_carla(refuse=()):
 
 
 def _people(monkeypatch, refuse=(), rates=None, sites=None):
+    from coupledcarla import liveries
+    for k in ("_clean", "_asked", "_old"):            # what the fake server tells is gone after the test
+        monkeypatch.setattr(liveries, k, getattr(liveries, k))
     carla = fake_carla(refuse)
     monkeypatch.setitem(sys.modules, "carla", carla)
     client, world = carla.Client(), carla.World()
@@ -527,7 +533,7 @@ def test_walkers_cluster_instead_of_spreading_in_rows():
 
 
 def test_bikes_none_twice_in_a_view_while_one_is_left():
-    ids = sorted(SP.BIKE_RIDERS)
+    ids = sorted(bikeriders.STOCK_RIDER)
     for k in range(50):
         got = SP.pick_bikes(5, ids, random.Random(k))
         assert len(got) == 5 and len(set(got[:3])) == 3 and len(set(got[3:])) == 2

@@ -91,21 +91,40 @@ def test_the_parked_list_names_measured_meshes_and_plain_stand_ins():
     assert set(bad) <= set(parking.CARS_10)
 
 
-def test_the_logo_jackets_bike_shares_its_weight_and_its_walker_is_held():
-    # nearly every cyclist was the omafiets' rider in the red jacket with a logo (2026-12-23)
+def test_the_bike_with_a_real_emblem_gives_way_to_the_city_bike_and_its_walker_is_held():
+    # the hybrid bicycle's rider has a real organisation's emblem on the back (cyc82, 2026-12-23)
     from coupledcarla import walkerlooks
     tc = {"traffic": {"bike_types": {"vehicle.gazelle.omafiets": 4, "vehicle.bh.crossbike": 1,
                                      "vehicle.diamondback.century": 1}}}
     liveries.setup(tc)
+    assert tc["traffic"]["bike_types"]["vehicle.bh.crossbike"] == 1       # no server asked: the bridge swaps it
+    liveries.see(LIB10)
+    liveries.setup(tc)
     try:
-        assert tc["traffic"]["bike_types"] == {"vehicle.diamondback.century": 3, "vehicle.bh.crossbike": 3}
+        assert tc["traffic"]["bike_types"] == {"vehicle.gazelle.omafiets": 5, "vehicle.diamondback.century": 1}
         assert liveries.spread(tc["traffic"]["bike_types"]) == tc["traffic"]["bike_types"]
         keep = {"traffic": {"liveries": "allow", "bike_types": {"vehicle.gazelle.omafiets": 4}}}
         liveries.setup(keep)
         assert keep["traffic"]["bike_types"] == {"vehicle.gazelle.omafiets": 4}
     finally:
         liveries.setup(None)
-    assert walkerlooks.is_held("walker.pedestrian.0048", set(walkerlooks.holds_from_file()))
+    held = set(walkerlooks.holds_from_file())
+    assert walkerlooks.is_held("walker.pedestrian.0017", held) and walkerlooks.is_held("walker.pedestrian.0048", held)
+
+
+def test_the_marker_of_the_clean_clothes_frees_the_bike_and_the_walkers():
+    from coupledcarla import walkerlooks
+    walkerlooks._hold = walkerlooks.AUTO
+    try:
+        assert walkerlooks.is_held("walker.pedestrian.0017")
+        liveries.see(Lib([BP("static.prop.bike_riders_1")]))
+        liveries.setup(None)
+        assert not liveries.is_blocked("vehicle.bh.crossbike") and not walkerlooks.is_held("walker.pedestrian.0017")
+        assert liveries.is_blocked("vehicle.mini.cooper")                  # the other marker's
+        liveries.see(Lib([BP("walker.pedestrian.0001"), BP("walker.pedestrian.0041")]))     # a 0.9 server's numbers
+        assert walkerlooks.is_held("walker.pedestrian.0041") and not walkerlooks.is_held("walker.pedestrian.0017")
+    finally:
+        walkerlooks._hold = None
 
 
 def test_a_server_with_cleaned_content_has_its_models_back():
@@ -167,5 +186,5 @@ def test_the_marker_tool_adds_checks_and_removes(tmp_path):
     assert content_marker.main(args + ["--check"]) == 3
     assert content_marker.main(args) == 0 and content_marker.main(args) == 0        # twice: one entry
     names = [e["Name"] for e in json.loads(f.read_text())["Props"]]
-    assert names == ["Dumpster", MARK.rsplit(".", 1)[-1]] and content_marker.main(args + ["--check"]) == 0
+    assert names == ["Dumpster"] + [m.rsplit(".", 1)[-1] for m in liveries.markers()] and content_marker.main(args + ["--check"]) == 0
     assert content_marker.main(args + ["--remove"]) == 0 and content_marker.main(args + ["--check"]) == 3

@@ -1,6 +1,15 @@
 {
- "about": "Walker blueprints coupled-carla does not spawn for now (coupledcarla/walkerlooks.py: traffic.walkers.hold auto), {blueprint id: why}; list one when its content is wrong on a server in use, remove it once every server has the fixed content (check close up with tools/walker_lineup.py), or set traffic.walkers.hold none for a server that has it. The imported 0100-0111 looked right on win5090's editor content and the pkg49 package (their dark hair-card blobs were fixed 2026-11-29).",
+ "about": "Walker blueprints coupled-carla does not spawn for now (coupledcarla/walkerlooks.py: traffic.walkers.hold auto), {blueprint id: why}; list one when its content is wrong on a server in use, remove it once every server has the fixed content (check close up with tools/walker_lineup.py), or set traffic.walkers.hold none for a server that has it. The imported 0100-0111 looked right on win5090's editor content and the pkg49 package (their dark hair-card blobs were fixed 2026-11-29). A server whose content has the clothes without the marks (data/clothes_marks.json) says so by a marker prop and has the walkers named under it in data/vehicle_liveries.json's clean_in again. 'held_0.9': the same people under the numbers CARLA 0.9 gives them, taken over from 1.0 (not looked at on a 0.9 server).",
  "held": {
+  "walker.pedestrian.0017": "CARLA 1.0: blue track jacket with the emblem of a real organisation (NASA) large on the back (texture T_AfroF02_Clothes_B_d, cyc82 2026-12-23)",
+  "walker.pedestrian.0020": "CARLA 1.0: police officer whose shoulder patches look very much like New York City's (texture T_Cop_Clothes_d, cyc82 2026-12-23)",
+  "walker.pedestrian.0031": "CARLA 1.0: police officer whose shoulder patches look very much like New York City's (texture T_Cop_Clothes_d, cyc82 2026-12-23)",
   "walker.pedestrian.0048": "CARLA 1.0: red hoodie with a large white letter C logo on the chest (SK_EuroM02, twin_tue_campus and delft_canal 2026-12-23); goes again once the logo is off the texture in the content"
+ },
+ "held_0.9": {
+  "walker.pedestrian.0041": "= 1.0 0017: blue track jacket with the emblem of a real organisation (NASA) large on the back (texture T_AfroF02_Clothes_B_d, cyc82 2026-12-23)",
+  "walker.pedestrian.0032": "= 1.0 0020: police officer whose shoulder patches look very much like New York City's (texture T_Cop_Clothes_d, cyc82 2026-12-23)",
+  "walker.pedestrian.0030": "= 1.0 0031: police officer whose shoulder patches look very much like New York City's (texture T_Cop_Clothes_d, cyc82 2026-12-23)",
+  "walker.pedestrian.0038": "= 1.0 0048: jacket with a large letter C logo"
  }
 }

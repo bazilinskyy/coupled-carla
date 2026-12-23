@@ -48,7 +48,9 @@ null: no cap.
 Held walkers: data/walker_holds.json lists walker blueprints that must not be spawned for now (the 12 imported
 Rocketbox walkers 0100-0111 rendered dark hair-card blobs on the pkg45 content, 2026-11-28; the fix needs the content
 re-imported on the server). traffic.walkers.hold: auto (default: hold those of the file) | none (spawn every walker,
-for a server whose content is fixed) | [ids or id suffixes] (hold these instead). Every spawn path takes its walkers
+for a server whose content is fixed) | [ids or id suffixes] (hold these instead). With auto, a server that tells by a
+marker prop that its content is fixed (liveries.see; "walkers" in data/vehicle_liveries.json's clean_in) has them walk
+again, and CARLA 0.9, which numbers the same people differently, has a list of its own ("held_0.9"). Every spawn path takes its walkers
 through allowed(), with looks on or off. Next to each other, crowds avoid the same blueprint (choose(avoid=...)).
 """
 import csv
@@ -274,7 +276,7 @@ def street_for(tc, mdir=None, log=_log):
         iso3 = None
     key, how = place_at(lat, lon, iso3, data)
     s = street(key, data)
-    s["how"] = how
+    s["how"], s["iso3"] = how, iso3
     return s
 
 
@@ -291,16 +293,27 @@ def _attr(bp, name):
 
 
 HOLDS = DATA / "walker_holds.json"
+AUTO = "auto"
 _hold = None          # blueprint ids held this trial (None: from the file, set by setup())
 
 
-def holds_from_file():
-    """{blueprint id: why} of data/walker_holds.json ({} without it)."""
+@lru_cache(maxsize=None)
+def _holds(path):
     import json
     try:
-        return dict(json.loads(HOLDS.read_text()).get("held") or {})
+        return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+
+
+def holds_from_file():
+    """{blueprint id: why} of data/walker_holds.json for the server liveries.see saw last (none: CARLA 1.0 as Epic's
+    content ships it), less the walkers whose clothes its content has without the marks ({} without the file)."""
+    from . import liveries
+    if liveries.old_numbers():
+        return dict(_holds(HOLDS).get("held_0.9") or {})
+    free = liveries.freed("walkers")
+    return {k: v for k, v in (_holds(HOLDS).get("held") or {}).items() if k not in free}
 
 
 def held_ids(tc=None):
@@ -316,8 +329,8 @@ def held_ids(tc=None):
 
 def is_held(bp_id, held=None):
     held = _hold if held is None else held
-    if held is None:
-        held = set(holds_from_file())
+    if held is None or held == AUTO:          # asked anew: the server may have told its content since setup()
+        held = holds_from_file()
     bid = str(bp_id)
     return bid in held or bid.rsplit(".", 1)[-1] in held
 
@@ -336,10 +349,10 @@ def allowed(bps, held=None):
     return ok or bps
 
 
-def library_walkers(lib):
+def library_walkers(lib, held=None):
     """[{id, age, gender, wheelchair}] of the walker blueprints a server offers (held ones left out)."""
     out = []
-    for bp in allowed(sorted(lib.filter("walker.pedestrian.*"), key=lambda b: b.id)):
+    for bp in allowed(sorted(lib.filter("walker.pedestrian.*"), key=lambda b: b.id), held):
         out.append({"id": bp.id, "age": _attr(bp, "age").lower(), "gender": _attr(bp, "gender").lower(),
                     "wheelchair": _attr(bp, "can_use_wheelchair").lower() == "true"})
     return out
@@ -936,10 +949,11 @@ def setup(tc, mdir=None, log=_log):
     _bound.clear()
     _cfg = settings(tc)
     _cfg.setdefault("season", trial_season(tc))
-    _hold = held_ids(tc)
-    if _hold:
-        log(f"walker looks: {len(_hold)} walker blueprints held (traffic.walkers.hold, data/walker_holds.json): "
-            + ", ".join(sorted(_hold)[:12]))
+    now = held_ids(tc)
+    _hold = AUTO if (((tc or {}).get("traffic") or {}).get("walkers") or {}).get("hold", AUTO) == AUTO else now
+    if now:
+        log(f"walker looks: {len(now)} walker blueprints held (traffic.walkers.hold, data/walker_holds.json): "
+            + ", ".join(sorted(now)[:12]) + (" (unless the server's content has them clean)" if _hold == AUTO else ""))
     if not _cfg.get("enabled", True):
         _street = None
         log("walker looks: off (every walker blueprint equally likely)")
@@ -959,6 +973,11 @@ def setup(tc, mdir=None, log=_log):
     else:
         log(f"walker looks: {s['name']}")
     return s
+
+
+def country():
+    """The country (ISO3) setup() found this trial's map in, or None."""
+    return (_street or {}).get("iso3")
 
 
 def for_library(lib, seed=1, log=_log):

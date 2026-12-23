@@ -116,6 +116,27 @@
       "/Game/Carla/Static/Bicycle/CrossBike/T_CrossBike_Seat_n.T_CrossBike_Seat_n",
       "/Game/Carla/Static/Bicycle/CrossBike/T_CrossBike_Seat_orm.T_CrossBike_Seat_orm"
      ]
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Bicycle/CrossBike/T_CrossBike_Body_d.T_CrossBike_Body_d",
+     "regions": [
+      [
+       0.209,
+       0.574,
+       0.406,
+       0.684
+      ],
+      [
+       0.836,
+       0.27,
+       0.971,
+       0.507
+      ]
+     ],
+     "what": "two frame stickers with a real maker's initials, emblem and home town (cyc82)",
+     "fix": "blanked",
+     "fill": "flat"
     }
    ]
   },

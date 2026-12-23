@@ -35,7 +35,7 @@ def vehicle_class(type_id):
         return "walker"
     if any(k in t for k in ("ambulance", "police", "dodgecop", "firetruck")):
         return "emergency"
-    if any(k in t for k in ("omafiets", "crossbike", "century")):
+    if any(k in t for k in ("omafiets", "bike", "century")):
         return "bicycle"
     if any(k in t for k in ("vespa", "yamaha", "kawasaki", "harley")):
         return "motorcycle"
