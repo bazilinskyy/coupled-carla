@@ -477,6 +477,84 @@ TARGETS = [
 ]
 
 
+class BikeConflicts:
+    """Cyclists riding through each other and cyclists waiting inside a junction, from FCD records (x, y, angle, lane,
+    speed) of the bikes.
+
+    add_step(t, recs) once per FCD time step with the bikes' records. A pass is a pair of bikes whose centres come
+    within near_m while they ride opposed (headings more than 120 degrees apart): SUMO does not see bikes on two
+    crossing internal lanes of one junction as a conflict, so at Eindhoven's junction 134 bikes queuing for a red light
+    inside the junction were ridden through by the oncoming ones 0.00-0.09 m apart (film82, 2026-12-23). A wait is a
+    bike standing (under 0.1 m/s) on an internal lane (":<junction>_...") for at least wait_s in one go."""
+
+    def __init__(self, near_m=0.3, wait_s=2.0, opposed_deg=120.0):
+        self.near_m, self.wait_s, self.opposed_deg = near_m, wait_s, opposed_deg
+        self.pairs = {}                # (a, b) -> (t, distance, lane a, lane b) at the closest
+        self.standing = {}             # bike -> (since t, lane)
+        self.waits = {}                # bike -> [(junction, seconds)]
+
+    @staticmethod
+    def junction_of(lane):
+        return lane[1:].rsplit("_", 2)[0] if lane.startswith(":") else None
+
+    def add_step(self, t, recs):
+        g, pts = Grid(1.0), {}
+        for r in recs:
+            try:
+                x, y, a = float(r["x"]), float(r["y"]), float(r["angle"])
+            except (KeyError, ValueError):
+                continue
+            if not (math.isfinite(x) and math.isfinite(y) and math.isfinite(a)):
+                continue
+            vid, lane = r["id"], r.get("lane", "")
+            pts[vid] = (x, y, a, lane)
+            g.add(vid, x, y)
+            stand = float(r.get("speed", 0.0)) < 0.1 and lane.startswith(":")
+            prev = self.standing.get(vid)
+            if stand and prev is None:
+                self.standing[vid] = (t, lane)
+            elif not stand and prev is not None:
+                self._end_wait(vid, t)
+        for vid in [v for v in self.standing if v not in pts]:
+            self._end_wait(vid, t)
+        for vid, (x, y, a, lane) in pts.items():
+            for o in g.near(x, y):
+                if o <= vid:
+                    continue
+                ox, oy, oa, olane = pts[o]
+                d = math.hypot(x - ox, y - oy)
+                da = abs((a - oa + 180.0) % 360.0 - 180.0)
+                if d < self.near_m and da > self.opposed_deg:
+                    k = (vid, o)
+                    if k not in self.pairs or d < self.pairs[k][1]:
+                        self.pairs[k] = (t, round(d, 3), lane, olane)
+
+    def _end_wait(self, vid, t):
+        t0, lane = self.standing.pop(vid)
+        if t - t0 >= self.wait_s:
+            self.waits.setdefault(vid, []).append((self.junction_of(lane), round(t - t0, 1)))
+
+    def result(self, t_end=None):
+        if t_end is not None:
+            for vid in list(self.standing):
+                self._end_wait(vid, t_end)
+        places, inside = {}, 0
+        for (a, b), (t, d, la, lb) in self.pairs.items():
+            j = self.junction_of(la) or self.junction_of(lb) or f"{la}|{lb}"
+            places[j] = places.get(j, 0) + 1
+            inside += bool(self.junction_of(la) or self.junction_of(lb))
+        wj = {}
+        for vid, ws in self.waits.items():
+            for j, _s in ws:
+                wj[j] = wj.get(j, 0) + 1
+        return {"passes": len(self.pairs), "passes_in_junctions": inside,
+                "pass_places": sorted(places.items(), key=lambda kv: -kv[1])[:15],
+                "bikes_waiting_in_junctions": len(self.waits),
+                "waits": sum(len(w) for w in self.waits.values()),
+                "wait_s": round(sum(s for w in self.waits.values() for _j, s in w), 1),
+                "wait_places": sorted(wj.items(), key=lambda kv: -kv[1])[:15]}
+
+
 def _get(d, path):
     for k in path.split("/"):
         if not isinstance(d, dict) or k not in d:

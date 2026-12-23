@@ -418,7 +418,8 @@ def test_render_writes_the_people_of_each_view(tmp_path, monkeypatch):
     calls = []
 
     class Fake:
-        def __init__(self, client, world, tc, mdir, net, bbox, seed, scale, log=None, bike_scale=1.0):
+        def __init__(self, client, world, tc, mdir, net, bbox, seed, scale, log=None, bike_scale=1.0, **kw):
+            # **kw: StillPeople's later options (calibration, clustered, ...)
             self.loaded, self.last, self.scale = {"walkers": [], "bikes": []}, {}, (scale, bike_scale)
             calls.append(("init", self.scale))
 

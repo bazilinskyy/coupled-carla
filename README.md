@@ -4034,6 +4034,13 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   (before: 3-31 times per run).
 - **Stop lines before crosswalks** (`traffic.stop_lines`, default true): vehicles wait before a crosswalk at a
   junction, not on it ([Traffic lights](#traffic-lights)).
+- **Cyclists wait on their own road** (`traffic.bike_queues`, default true; `coupledcarla/bikequeue.py`): a bike-only
+  road shorter than one bike (under 3 m) that ends at a light left its stop line no room, so SUMO's cyclists waited
+  inside the junction before it, in the way of the cyclists crossing it (Eindhoven's junction 134 at Vestdijk:
+  0.2 m). Such a road, when only bike lanes lead onto it, gets a bicycle-only stop line (`<stopOffset>`) reaching
+  back over the junction before it, in the trial's net. Junctions, lights, programmes, lanes and map.xodr are
+  unchanged; the signal heads stay at the light. `tools/traffic_check.py` counts bikes riding through each other and
+  bikes standing inside a junction (`fcd.bike_conflicts`).
 - **Junctions without internal stops** (`map.internal_junctions`, default false). `tools/junction_check.py` found
   that most SUMO collisions hit a vehicle waiting at an internal junction (a turning vehicle's waiting point inside
   the junction). On junctions rebuilt from OpenDRIVE that point often lies within a neighbouring lane its path does
@@ -5532,6 +5539,7 @@ coupledcarla/
   signals.py         SUMO traffic lights drawn in CARLA, next light per participant
   signalfaces.py     a lit lens drawn round, cyclist and pedestrian pictograms (debug lines and the head meshes)
   stoplines.py       SUMO stop lines before the crosswalks at junctions (lane stopOffset)
+  bikequeue.py       cyclists wait for a light on their own road: short bike roads' stop lines moved back
   signalplan.py      a programme per junction: controllers matched to the city's signals, Dutch timings
   signaldata.py      real signal data: phase logs replayed (programme or exact), live feeds through TraCI
   inputs/            keyboard, G25 wheel (steering_wheel.py), autopilot
