@@ -4242,12 +4242,12 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   CARLA 1.0's vehicles are modelled on real cars, with their makers' ovals, roundels, stars and lettering in the
   textures: on the grilles, boot lids, wheel caps, steering wheels, tyre sidewalls, police door shields, motorcycle
   fairings and bicycle frames. The table lists every blueprint the clips can spawn (all of
-  `blueprint_sizes_1.0.json`) and every parked-car mesh (`parked_cars.json`), 59 in all, with a neutral name
-  ("large saloon", "small SUV", "taxi") and each badge found on it: 105 in 40 of them, in 45 textures
-  (97 texture assets with their normal and ORM maps), plus one badge material slot; one photo-sourced wheel
+  `blueprint_sizes_1.0.json`) and every parked-car mesh (`parked_cars.json`), 60 in all, with a neutral name
+  ("large saloon", "small SUV", "taxi") and each badge found on it: 213 in 48 of them, in 60 textures
+  (118 texture assets with their normal and ORM maps), plus one badge material slot; one photo-sourced wheel
   cap also carried a parts shop's watermark, painted out the same way. Raised emblems and letters modelled into the
-  mesh are taken out of the mesh itself: `data/mesh_badges.json` lists them for 39 meshes (the van first, Pavlo
-  2026-12-21; the lorry, minibus, fire engine, nine cars, the taxi and 17 parked meshes 2026-12-23) as boxes in
+  mesh are taken out of the mesh itself: `data/mesh_badges.json` lists them for 40 meshes (the van first, Pavlo
+  2026-12-21; the lorry, minibus, fire engine, nine cars, the taxi, the police car and 17 parked meshes 2026-12-23) as boxes in
   the mesh's own centimetres. An emblem is nearly always its own loose shell laid on a closed body, so `python -m tools.mesh_badges
   pick` finds the shells that lie wholly in a box, with the count they must have, and `tools/ue_mesh_badges.py`
   (in the editor: `dump`, `check`, `write`) deletes just those triangles in every LOD: no hole opens, and slots, UVs,

@@ -442,6 +442,13 @@
      ],
      "what": "model name lettering (CHARGER)",
      "fix": "blanked"
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/DodgeCharger/ChargerCop/SK_DodgeChargerCop.SK_DodgeChargerCop",
+     "what": "raised boot lettering, model lettering, grille letters",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
     }
    ]
   },
