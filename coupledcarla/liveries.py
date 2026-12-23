@@ -5,6 +5,11 @@ CARLA logo along its side, and its lorry (and 0.9's) the CarlaCola script, a par
 street has them, and the project shows no brands, so every spawner that turns a wanted model into a server blueprint
 (compat.blueprint, crowdtraffic.for_server, the SUMO bridge) skips a blocked one and uses its plain stand-ins.
 
+Maker's emblems (film80, 2026-12-23; Pavlo: no real brands anywhere): most of CARLA 1.0's cars carry their maker's
+emblem or name as raised geometry (rings, chevrons, a star, letters), which the painted-out textures of badges.py
+do not touch. Those models are in the same list, and the parked-car meshes with one under "parked": parking.py gives
+their stalls a plain car.
+
 traffic.liveries: block (default: the file's list) | allow (spawn them, e.g. to film CARLA's own models) |
 [blueprint ids] (block these instead). Set per trial by setup() (run.py); the default holds without it.
 """
@@ -25,11 +30,35 @@ def table():
         return {}
 
 
+@lru_cache(maxsize=None)
+def _file():
+    try:
+        return json.loads((DATA / "vehicle_liveries.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def allowed(tc):
+    """True when this trial shows CARLA's cars as they are (traffic.liveries: allow)."""
+    want = ((tc or {}).get("traffic") or {}).get("liveries", "block")
+    return want in (None, False, "allow", "off", "none", [])
+
+
+def parked_blocked():
+    """{parked-car mesh name: which emblem} of the file's "parked"."""
+    return dict(_file().get("parked") or {})
+
+
+def parked_plain():
+    """The parked-car mesh names without an emblem that stand in for those, closest first."""
+    return list(_file().get("parked_plain") or [])
+
+
 def blocked_ids(tc=None):
     """The blueprint ids traffic.liveries blocks (see the module doc)."""
-    want = (((tc or {}).get("traffic") or {}).get("liveries", "block"))
-    if want in (None, False, "allow", "off", "none", []):
+    if allowed(tc):
         return set()
+    want = ((tc or {}).get("traffic") or {}).get("liveries", "block")
     if isinstance(want, (list, tuple, set)):
         return {str(x) for x in want}
     return set(table())
@@ -40,7 +69,7 @@ def setup(tc, log=None):
     global _active
     _active = blocked_ids(tc)
     if log and _active:
-        log(f"liveries: {len(_active)} logo-liveried vehicle models kept out of traffic (data/vehicle_liveries.json): "
+        log(f"liveries: {len(_active)} vehicle models with a logo or a maker's emblem kept out of traffic (data/vehicle_liveries.json): "
             + ", ".join(sorted(_active)))
     return _active
 

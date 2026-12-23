@@ -4,7 +4,7 @@ import pytest
 from coupledcarla import compat, crowdtraffic as ct, drivers, liveries
 from tests.test_compat import BP, Lib
 
-LIB10 = Lib([BP("vehicle.lincoln.mkz", base_type="car", number_of_wheels=4),
+LIB10 = Lib([BP("vehicle.kia.niro", base_type="car", number_of_wheels=4),
              BP("vehicle.fuso.mitsubishi", base_type="bus", number_of_wheels=4),
              BP("vehicle.carlacola.actors", base_type="truck", number_of_wheels=4),
              BP("vehicle.firetruck.actors", base_type="truck", number_of_wheels=4),
@@ -32,7 +32,7 @@ def test_blocked_models_give_way_to_their_plain_stand_ins():
     assert compat.blueprint(LIB10, "vehicle.carlamotors.european_hgv", "truck").id == "vehicle.sprinter.mercedes"
     assert compat.blueprint(LIB10, "vehicle.carlamotors.carlacola", "delivery").id == "vehicle.sprinter.mercedes"
     assert compat.blueprint(LIB10, "vehicle.*").id != "vehicle.fuso.mitsubishi"
-    assert compat.blueprint(LIB10, "vehicle.lincoln.mkz").id == "vehicle.lincoln.mkz"
+    assert compat.blueprint(LIB10, "vehicle.kia.niro").id == "vehicle.kia.niro"
 
 
 def test_without_a_plain_stand_in_the_liveried_model_rather_than_a_car():
@@ -45,8 +45,8 @@ def test_allow_and_an_own_list():
     liveries.setup({"traffic": {"liveries": "allow"}})
     assert compat.blueprint(LIB10, "vehicle.mitsubishi.fusorosa").id == "vehicle.fuso.mitsubishi"
     assert ct.for_server("vehicle.carlamotors.european_hgv", 1) == "vehicle.carlacola.actors"
-    liveries.setup({"traffic": {"liveries": ["vehicle.lincoln.mkz"]}})
-    assert liveries.is_blocked("vehicle.lincoln.mkz") and not liveries.is_blocked("vehicle.fuso.mitsubishi")
+    liveries.setup({"traffic": {"liveries": ["vehicle.kia.niro"]}})
+    assert liveries.is_blocked("vehicle.kia.niro") and not liveries.is_blocked("vehicle.fuso.mitsubishi")
 
 
 def test_the_sumo_bus_is_sized_as_the_model_the_server_shows():
@@ -64,3 +64,23 @@ def test_place_mixes_on_carla_10_have_no_liveried_models():
         for table in ("lorries", "vans", "service", "motorcycles"):
             for bp in pv.get(table) or {}:
                 assert not liveries.is_blocked(ct.for_server(bp, 1)), (region, table, bp)
+
+
+def test_cars_with_a_makers_emblem_give_way_to_plain_ones():
+    lib = Lib(LIB10 + [BP(i, base_type="car", number_of_wheels=4) for i in
+                       ("vehicle.mini.cooper", "vehicle.tesla.model3", "vehicle.ue4.audi.tt",
+                        "vehicle.ue4.bmw.grandtourer")])
+    for wanted in ("vehicle.mini.cooper", "vehicle.tesla.model3", "vehicle.ue4.audi.tt", "vehicle.audi.tt",
+                   "vehicle.audi.a2"):
+        assert compat.blueprint(lib, wanted).id in ("vehicle.kia.niro", "vehicle.ue4.bmw.grandtourer"), wanted
+    # a server without a plain car (0.9) keeps its own
+    lib09 = Lib([BP("vehicle.tesla.model3", base_type="car", number_of_wheels=4)])
+    assert compat.blueprint(lib09, "vehicle.tesla.model3").id == "vehicle.tesla.model3"
+
+
+def test_the_parked_list_names_measured_meshes_and_plain_stand_ins():
+    from coupledcarla import parking
+    bad, plain = liveries.parked_blocked(), liveries.parked_plain()
+    names = {p.rsplit(".", 1)[-1] for p in parking.catalogue_sizes("1.0")}
+    assert bad and plain and set(bad) <= names and set(plain) <= names and not set(bad) & set(plain)
+    assert set(bad) <= set(parking.CARS_10)

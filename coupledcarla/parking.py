@@ -54,8 +54,13 @@ spawned as static.prop.mesh scenery in cells around the participants like the re
 has the paint it was made with, so the body type of each car is drawn from the register's fleet (fleet.py) and,
 within a body type, the mesh whose paint matches the register's colour shares is preferred. CARLA 1.0's paints are
 read from the meshes' materials (parked_cars.json "paint"); most of its parked cars keep their windows in a second
-mesh with the same pivot ("glass"), placed with the body as a companion slot. Vehicle actors with physics off could
-take any colour but cost the server per actor and tick like SUMO traffic.
+mesh with the same pivot ("glass"), placed with the body as a companion slot.
+
+Plain cars with real plates (film80, 2026-12-23; simulation.parked.cars): on CARLA 1.0 most of these meshes
+show their maker's emblem and all their plates read "CARLA" (California's design), and static.prop.mesh can change
+neither. So in a trial that films, where the server mounts number plates (plates.py), the parked cars are vehicle actors standing still without
+physics (ParkedCars): the plain models, the register's colours, the country's plates. Elsewhere, as in a live trial (the actors cost 20 ms a tick), a stall whose mesh has
+an emblem gets a plain mesh (plain_stalls; data/vehicle_liveries.json "parked").
 """
 import json
 import math
@@ -1766,6 +1771,143 @@ def trial_data(mdir, tc, log=print):
     return {"meshes": data["meshes"], "items": items, "cell_m": data.get("cell_m", 100.0), "catalog": data["catalog"]}
 
 
+PARKED_ROLE = "parked"      # role_name of the parked cars that are vehicle actors
+PLAIN_CARS = (("vehicle.kia.niro", 0.85), ("vehicle.ue4.bmw.grandtourer", 0.15))    # the plain 1.0 cars that fit a
+# stall (4.5 and 4.6 m; the stalls lie 4.9 m apart or more) and their shares: the second comes in blue only, about the
+# register's share of blue cars
+VAN_MESHES, PLAIN_VAN = {"SM_MercedesSprinter_Parked"}, "vehicle.sprinter.mercedes"     # (5.9 m: stalls that got a van)
+BLANK_PLATES = {"SM_TeslaM3_parked"}        # plain meshes with a blank plate: they stay, one more model in the street
+SPAWN_UP_M = 200.0
+_actors = set()             # ids of the parked cars that are vehicle actors (not traffic: crowdpeds._vehicles)
+
+
+def is_parked_actor(actor_id):
+    return actor_id in _actors
+
+
+def plain_stalls(data, tc, log=print):
+    """trial_data without makers' emblems: a stall whose static mesh has one (data/vehicle_liveries.json "parked")
+    gets a plain car's mesh, the same one every time, with that car's window glass. traffic.liveries: allow keeps
+    CARLA's cars."""
+    from . import liveries
+    names = [m.rsplit(".", 1)[-1] for m in data["meshes"]]
+    bad = {i for i, n in enumerate(names) if n in liveries.parked_blocked()}
+    if not bad or liveries.allowed(tc):
+        return data
+    cat = catalogue_sizes(data["catalog"])
+    by_name = {p.rsplit(".", 1)[-1]: p for p in cat}
+    plain = [by_name[n] for n in liveries.parked_plain() if n in by_name]
+    meshes, at, items, n = list(data["meshes"]), {}, [], 0
+
+    def index(path):
+        if path not in at:
+            if path not in meshes:
+                meshes.append(path)
+            at[path] = meshes.index(path)
+        return at[path]
+    gone = {(it[1], it[2]) for it in data["items"] if it[0] in bad}
+    for it in data["items"]:
+        if (it[1], it[2]) not in gone:
+            items.append(it)
+        elif it[0] in bad:          # (else the window glass of a car that goes)
+            n += 1
+            if plain:
+                p = plain[int(_u("plain", it[1], it[2]) * len(plain)) % len(plain)]
+                items.append([index(p)] + list(it[1:]))
+                if cat[p].get("glass"):
+                    items.append([index(cat[p]["glass"])] + list(it[1:]))
+    log(f"parked: {n} cars whose mesh shows a maker's emblem are plain ones (data/vehicle_liveries.json)"
+        if plain else f"parked: {n} cars whose mesh shows a maker's emblem left out: no plain mesh for this server")
+    return dict(data, meshes=meshes, items=items)
+
+
+def _glass_meshes(catalog):
+    return {c["glass"] for c in catalogue_sizes(catalog).values() if c.get("glass")}
+
+
+def _parked_cars(base):
+    class ParkedCars(base):
+        """The parked cars as vehicle actors that stand still (no physics): plain cars (PLAIN_CARS) in the register's
+        colours with the country's number plates. CARLA's static car meshes cannot take either: static.prop.mesh has
+        no material or plate attribute, and their plates read "CARLA". The bridge, the crowd and the logs know them
+        as parked cars, not traffic (on_spawn, is_parked_actor)."""
+
+        def __init__(self, client, world, mdir, sc, log=print, on_spawn=None, data=None):
+            from . import fleet
+            self.names = [m.rsplit(".", 1)[-1] for m in data["meshes"]]
+            seen, items = {}, []
+            for it in data["items"]:            # one car per stall: a mesh's window glass is an item of its own
+                car = seen.setdefault((it[1], it[2]), it)
+                if car is it or self.names[car[0]] in BLANK_PLATES:
+                    items.append(it)
+            self.lib = world.get_blueprint_library()
+            ids = {b.id for b in self.lib.filter("vehicle.*")}
+            self.cars = [(b, w) for b, w in PLAIN_CARS if b in ids]
+            self.van = PLAIN_VAN if PLAIN_VAN in ids else None
+            self.stays = {i for i, m in enumerate(data["meshes"])
+                          if self.names[i] in BLANK_PLATES or m in _glass_meshes(data["catalog"])}
+            self.painter = fleet.Painter({"colors": sc["colors"]} if sc.get("colors") else None)
+
+            def spawned(new):
+                _actors.update(new)
+                if on_spawn:
+                    on_spawn(new)
+            _actors.clear()
+            super().__init__(client, world, mdir, sc, log, on_spawn=spawned, data=dict(data, items=items))
+
+        def car_of(self, it):
+            """(blueprint id, colour) of a stall's car: the same on every run and as the camera comes back."""
+            import random
+            if self.van and self.names[it[0]] in VAN_MESHES:
+                bp_id = self.van
+            else:
+                bp_id = _pick([b for b, _ in self.cars], [w for _, w in self.cars], _u("car", it[1], it[2]))
+            self.painter.rng = random.Random(int(1e5 * _u("paint", it[1], it[2])))
+            return bp_id, self.painter(bp_id)
+
+        def car_at(self, x, y, reach=0.6):
+            """car_of the stall at (x, y), or None (none there, or a static mesh): livingcity.py's leaving car."""
+            it = next((i for i in self.prov_data["items"] if abs(i[1] - x) <= reach and abs(i[2] - y) <= reach
+                       and i[0] not in self.stays), None)
+            return self.car_of(it) if it is not None else None
+
+        def _mesh_cmd(self, it, tf):
+            import carla
+            from . import plates
+            if it[0] in self.stays:
+                return super()._mesh_cmd(it, tf)
+            bp_id, colour = self.car_of(it)
+            bp = self.lib.find(bp_id)
+            bp.set_attribute("role_name", PARKED_ROLE)
+            if bp.has_attribute("color"):
+                bp.set_attribute("color", colour)
+            plates.tag(bp)
+            # spawned above the roofs and moved down: a vehicle's spawn is refused where its box touches the kerb, a
+            # bollard or the next car (63 of 493 on the TU/e campus), a move is not
+            up = carla.Transform(carla.Location(x=tf.location.x, y=tf.location.y, z=tf.location.z + SPAWN_UP_M),
+                                 tf.rotation)
+            me = carla.command.FutureActor
+            return carla.command.SpawnActor(bp, up).then(carla.command.SetSimulatePhysics(me, False)).then(
+                carla.command.ApplyTransform(me, tf))
+    return ParkedCars
+
+
+def as_actors(world, tc):
+    """Whether this trial's parked cars are vehicle actors: simulation.parked.cars "vehicle", or "auto" in a trial
+    that films (430 of them cost the server about 20 ms a tick, no matter for a film, too much for a live trial),
+    where the server mounts the country's number plates and has a plain car, unless traffic.liveries lets CARLA's own
+    cars through."""
+    from . import liveries, plates
+    pc = (tc.get("simulation") or {}).get("parked") or {}
+    film = tc.get("film") or {}
+    films = bool(film.get("camera") or film.get("cameras"))
+    how = pc.get("cars", "auto")
+    if how == "mesh" or how != "vehicle" and not films or liveries.allowed(tc) or not plates.value_for(""):
+        return False
+    bps = [b for b in world.get_blueprint_library().filter("vehicle.*") if b.id in dict(PLAIN_CARS)]
+    return bool(bps) and all(b.has_attribute("license_plate") for b in bps)
+
+
 def scenery(client, world, mdir, tc, log=print, on_spawn=None):
     """A scenery.Scenery streaming the parked cars of this trial around the participants, or None."""
     from .scenery import Scenery
@@ -1773,5 +1915,13 @@ def scenery(client, world, mdir, tc, log=print, on_spawn=None):
     if not data or not data["items"]:
         return None
     pc = (tc.get("simulation") or {}).get("parked") or {}
+    if as_actors(world, tc):
+        log("parked: plain cars with the country's number plates (vehicle actors standing still)")
+        return _parked_cars(Scenery)(client, world, mdir, {"radius_m": float(pc.get("radius_m", 250.0)),
+                                                           "kinds": ["parked"], "colors": (tc.get("traffic") or {}).get("_car_colors")}, log,
+                                     on_spawn=on_spawn, data=data)
+    data = plain_stalls(data, tc, log)
+    if not data["items"]:
+        return None
     return Scenery(client, world, mdir, {"radius_m": float(pc.get("radius_m", 250.0)), "kinds": ["parked"]}, log,
                    on_spawn=on_spawn, data=data)

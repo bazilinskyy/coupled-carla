@@ -1,15 +1,121 @@
-{"about": "Vehicle blueprints kept out of traffic because their livery carries a logo or brand lettering (coupledcarla/liveries.py; the project's rule: no real brands, no adverts). 'plain': the stand-ins, closest first, used where the blocked model would have driven (the first one the server has). traffic.liveries: block (default) | allow | [blueprint ids to block instead]. Checked from CARLA's own catalogue stills (Docs/img/catalogue/vehicles) and the 1.0 content on win5090 (2026-12-13, outfits77).",
+{
+ "about": "Vehicle blueprints kept out of traffic because their livery carries a logo or brand lettering (coupledcarla/liveries.py; the project's rule: no real brands, no adverts). 'plain': the stand-ins, closest first, used where the blocked model would have driven (the first one the server has). traffic.liveries: block (default) | allow | [blueprint ids to block instead]. Checked from CARLA's own catalogue stills (Docs/img/catalogue/vehicles) and the 1.0 content on win5090 (2026-12-13, outfits77). Maker's emblems (film80, 2026-12-23): seen on pkg55 (film80, 2026-12-23: every blueprint and parked mesh rendered front and rear); the emblem is raised geometry of the body mesh, so the painted-out textures (data/vehicle_badges.json) do not remove it. An entry goes again once its emblem is out of the mesh in the content (tools/ue_mesh_badges.py, as for the large van) and a render shows it. Not listed on purpose: vehicle.firetruck.actors has a maker's star too, but no plain stand-in. 'parked': the static parked-car meshes with an emblem or a maker's or model name (parking.py puts a plain car in their stalls); 'parked_plain': the plain ones, closest first.",
  "blocked": {
   "vehicle.fuso.mitsubishi": {
    "carla": "1.0",
    "why": "large CARLA lettering and logo along its left side (twin_shibuya 2026-12-13); its bodywork material (MI_MitsubishiFusoRosa_Bodywork) uses one diffuse texture with the lettering, and the colour attribute only tints Base Color, so no colour gives a plain bus. CARLA 1.0 has no other bus: a bus line is shown by a plain passenger minibus (Mercedes Sprinter with side windows, as small-bus services use)",
-   "plain": ["vehicle.sprinter.mercedes"]},
+   "plain": [
+    "vehicle.sprinter.mercedes"
+   ]
+  },
   "vehicle.carlacola.actors": {
    "carla": "1.0",
    "why": "CarlaCola script across its box body, a parody of a real soft-drink brand's lettering; CARLA 1.0's only lorry, so lorries are shown as plain vans",
-   "plain": ["vehicle.sprinter.mercedes"]},
+   "plain": [
+    "vehicle.sprinter.mercedes"
+   ]
+  },
   "vehicle.carlamotors.carlacola": {
    "carla": "0.9",
    "why": "the same CarlaCola lettering on CARLA 0.9's box truck (by its name and the 0.9 catalogue; not rendered here)",
-   "plain": ["vehicle.carlamotors.european_hgv", "vehicle.mercedes.sprinter"]}
- }}
+   "plain": [
+    "vehicle.carlamotors.european_hgv",
+    "vehicle.mercedes.sprinter"
+   ]
+  },
+  "vehicle.mini.cooper": {
+   "carla": "1.0",
+   "why": "maker's emblem: winged roundel on the bonnet, model lettering on the boot",
+   "plain": [
+    "vehicle.kia.niro",
+    "vehicle.ue4.bmw.grandtourer"
+   ]
+  },
+  "vehicle.nissan.patrol": {
+   "carla": "1.0",
+   "why": "maker's emblem: maker's ring-and-bar emblem on the grille and the tailgate",
+   "plain": [
+    "vehicle.kia.niro",
+    "vehicle.ue4.bmw.grandtourer"
+   ]
+  },
+  "vehicle.lincoln.mkz": {
+   "carla": "1.0",
+   "why": "maker's emblem: maker's name in raised letters and the model name on the boot",
+   "plain": [
+    "vehicle.ue4.bmw.grandtourer",
+    "vehicle.kia.niro"
+   ]
+  },
+  "vehicle.tesla.model3": {
+   "carla": "1.0",
+   "why": "maker's emblem: maker's letter emblem on the bonnet and the boot",
+   "plain": [
+    "vehicle.ue4.bmw.grandtourer",
+    "vehicle.kia.niro"
+   ]
+  },
+  "vehicle.dodge.charger": {
+   "carla": "1.0",
+   "why": "maker's emblem: maker's name and model name in raised letters on the boot",
+   "plain": [
+    "vehicle.ue4.bmw.grandtourer",
+    "vehicle.kia.niro"
+   ]
+  },
+  "vehicle.ue4.audi.tt": {
+   "carla": "1.0",
+   "why": "maker's emblem: maker's four rings on the grille and the boot",
+   "plain": [
+    "vehicle.ue4.bmw.grandtourer",
+    "vehicle.kia.niro"
+   ]
+  },
+  "vehicle.ue4.mercedes.ccc": {
+   "carla": "1.0",
+   "why": "maker's emblem: maker's star on the grille and the boot",
+   "plain": [
+    "vehicle.ue4.bmw.grandtourer",
+    "vehicle.kia.niro"
+   ]
+  },
+  "vehicle.ue4.chevrolet.impala": {
+   "carla": "1.0",
+   "why": "maker's emblem: maker's cross emblem on the grille and the boot",
+   "plain": [
+    "vehicle.ue4.bmw.grandtourer",
+    "vehicle.kia.niro"
+   ]
+  },
+  "vehicle.ue4.ford.mustang": {
+   "carla": "1.0",
+   "why": "maker's emblem: maker's name in raised letters on the bonnet, emblems on the grille and the boot",
+   "plain": [
+    "vehicle.ue4.bmw.grandtourer",
+    "vehicle.kia.niro"
+   ]
+  }
+ },
+ "parked": {
+  "SM_AudiA2": "four rings, grille and boot",
+  "SM_AudiTT_Parked": "four rings, grille and boot",
+  "SM_EtronParked": "four rings, grille and boot",
+  "SM_CitroenC3_Parked": "double chevron, grille and boot",
+  "SM_MiniCooper_Parked": "winged roundel, bonnet; model lettering, boot",
+  "SM_MiniCooper_Old_Parked": "winged roundel, bonnet and boot",
+  "SM_SeatLeon_Parked": "letter emblem, boot",
+  "SM_ToyotaPrius_Parked": "three ellipses, grille and boot",
+  "SM_MercedesCCC_Parked": "star, grille and boot",
+  "SM_NissanPatrol_Parked": "ring and bar, grille and boot",
+  "SM_NissanPatrol_Old_Parked": "ring and bar, grille and boot",
+  "SM_LincolnMKZ_Parked": "maker's name and model name, boot",
+  "SM_ChevroletImpala_Parked": "cross emblem, grille and boot",
+  "SM_DodgeCharger_Parked": "maker's name and model name, boot",
+  "SM_VolkswagenT2_Parked": "roundel with two letters, front",
+  "SM_JeepWranglerRubicon_Parked": "model name on the bonnet's sides"
+ },
+ "parked_plain": [
+  "SM_BMWGranTourer_parked",
+  "SM_TeslaM3_parked"
+ ]
+}

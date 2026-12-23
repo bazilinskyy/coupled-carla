@@ -405,12 +405,13 @@ def car_types(reg, major=0):
     """Body-type shares -> weights over CARLA blueprints (major 1: CARLA 1.0's cars). Within a body type, a car whose
     make is in the register (reg["brand_body"]) gets that make's share of the body type; what the register's other
     makes hold is shared out evenly, so the mix is the register's as far as CARLA's few models allow."""
+    from . import liveries          # a model with a maker's emblem gives its share to its plain stand-ins (their size too)
     table = BODY_BLUEPRINTS_10 if major >= 1 else BODY_BLUEPRINTS
     makes = MAKES_10 if major >= 1 else {}
     total = sum(reg["body"].values()) or 1
     out = {}
     for body, n in reg["body"].items():
-        bps = table.get(body, [])
+        bps = liveries.expand(table.get(body, [])) if major >= 1 else table.get(body, [])
         if not bps:
             continue
         by_brand = (reg.get("brand_body") or {}).get(body) or {}

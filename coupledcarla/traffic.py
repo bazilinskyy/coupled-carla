@@ -103,6 +103,7 @@ def prepare(cfg, map_dir, work, duration_s, log=print):
     reg = fleet.registry(bbox) if tc.get("fleet", "auto") == "auto" else None
     if reg is None and pv is not None and tc.get("fleet", "auto") == "auto":
         reg = fleet.prior(pv)          # no open register: the region's body mix (place_vehicles.json)
+    tc["_car_colors"] = (reg or {}).get("colors")       # the parked cars' too (parking.ParkedCars)
     if reg:
         tc["car_types"] = fleet.car_types(reg, major)    # CARLA 1.0's own cars on a 1.0 client
         log(f"fleet: {reg['source']}: " + ", ".join(f"{k} {100 * v / sum(reg['body'].values()):.0f}%"

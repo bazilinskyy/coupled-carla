@@ -1139,7 +1139,14 @@ and one wider still gives way to a narrower model by the same weights (Salamanca
 those from the BGT), 3,180 taken at 03:00 and 3,541 at 14:00 on a weekday; every car off the lanes, RTF 0.991 ->
 0.988. CARLA 1.0 has its own measured set (`data/parked_cars.json` "1.0", made by `tools/parked_catalog.py` on a
 running server): 23 parked-car meshes, their paint read from each mesh's car-paint material, and the window glass
-that 13 of them keep in a second mesh, placed with the car. On a baked level (`map.carla_level`) the level's
+that 13 of them keep in a second mesh, placed with the car. Sixteen of the 23 show their maker's emblem or name and
+nearly all have a plate that reads "CARLA", and `static.prop.mesh` can change neither, so on 1.0
+(`simulation.parked.cars`): a trial that films parks plain cars as vehicle actors without physics, in the register's
+colours and with the country's number plates (`parking.ParkedCars`; every run the same car in the same stall, a stall
+with a van keeps a van, and a stall with the black saloon whose plate is blank keeps it); a live trial, where 430 such
+actors would cost the server about 20 ms a tick, keeps static meshes but only those without an emblem
+(`parking.plain_stalls`, `data/vehicle_liveries.json`). `cars: vehicle` or `mesh` chooses one, and `traffic.liveries:
+allow` keeps all of CARLA's cars. On a baked level (`map.carla_level`) the level's
 OpenDRIVE reaches the real kerbs and has its pavements as sidewalk lanes, so kerb cars stand only in its parking
 lanes (the Eindhoven twin has 10.7 km of them), on a shoulder 2.1-3.4 m wide where OSM tags parking on that side or
 the region's default has it, and in lay-bys beyond the kerb (BGT parkeervlak, OSM `parking=street_side` areas) where
@@ -1562,7 +1569,7 @@ not labels), `under_surface` (renders.csv `overhead_m` under 3 m: something soli
 cast at render time) and `wide_fov` (render wider than 130 degrees, information only). `realism_pick.py page` leaves
 out views with a blocking flag in either round. The render also waits for the semantic camera's first labels, and its
 moving cars stay on the camera's own level (no cars on a deck over it). On CARLA 1.0 the scenery spawns a stand-in for
-meshes that render broken (`scenery.BROKEN_10`: the sugar maple SM_Acer01_B's crown of shards).
+meshes that render broken (`scenery.BROKEN_10`: the sugar maple SM_Acer01_B's crown of shards) and full-crowned stand-ins for CARLA 1.0's maples that stand half bare in summer (`scenery.THIN_10`: variants D and E, 1,898 of the TU/e twin's 8,476 trees).
 **Photo lenses (`coupledcarla/lens.py`).** The renders are pinhole images, but many street photos are not: action
 cameras, dash cameras and some phones record with barrel distortion, and ultra-wide phone photos reach 120 degrees.
 Compared as they were, a distorted photo's outer third sat up to 45 % of its radius away from where the render put
@@ -4195,6 +4202,11 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   holds the lettering), and CARLA 1.0 has no other bus or lorry, so on 1.0 bus lines run as a plain white passenger
   minibus (the large van with side windows, `vehicle.sprinter.mercedes`, as small-bus services use; the SUMO bus is sized as it) and
   lorries as plain vans. A server without the stand-in keeps the listed model rather than a vehicle of another kind.
+  The same list holds the CARLA 1.0 cars whose maker's emblem or name is raised geometry of the body (rings, stars,
+  letters: nine of the traffic cars, seen front and rear on the package of 2026-12-22), which the painted-out textures
+  below do not reach: `fleet.car_types` gives their share, and their size in SUMO, to the plain compact crossover and
+  people carrier. Its `parked` list names the 16 parked-car meshes with one (see [Parked cars](#parked-cars)). An entry
+  goes once its emblem is out of the mesh. Not covered: the fire engine's star (no plain fire engine).
 - **No makers' badges** (`coupledcarla/badges.py`, `data/vehicle_badges.json`; Pavlo, 2026-12-20: "no real brands").
   CARLA 1.0's vehicles are modelled on real cars, with their makers' ovals, roundels, stars and lettering in the
   textures: on the grilles, boot lids, wheel caps, steering wheels, tyre sidewalls, police door shields, motorcycle

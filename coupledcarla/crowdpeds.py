@@ -37,7 +37,7 @@ import xml.etree.ElementTree as ET
 from functools import lru_cache
 from pathlib import Path
 
-from . import walkerspace
+from . import parking, walkerspace
 from .geo import nearest_waypoint
 
 DATA = Path(__file__).resolve().parent / "data" / "crowd_pedestrians.json"
@@ -2099,7 +2099,7 @@ class CrowdSim:
         out, self._ids = [], []
         skip = self.crossings.not_vehicles if self.crossings is not None else ()
         for v in self.world.get_actors().filter("vehicle.*"):
-            if v.id in skip:                      # a bicycle pushed by a crossing walker
+            if v.id in skip or parking.is_parked_actor(v.id):     # a bicycle pushed by a crossing walker, a parked car
                 continue
             try:
                 loc = v.get_location()

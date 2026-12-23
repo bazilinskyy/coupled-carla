@@ -2309,6 +2309,13 @@ _TREES_10 = "/Game/Carla/Static/Vegetation/00_LegacyAssets/Trees/"
 # r73a/r73j: Shibuya map_1421502014866373, Eindhoven map_919222835532568, TU/e map_1927560948214900 and the other
 # October views; realism round 75); SM_Sassafras01_C (12.8 m) renders right in the same rounds
 BROKEN_10 = {_TREES_10 + "SM_Acer01_B.SM_Acer01_B": _TREES_10 + "SM_Sassafras01_C.SM_Sassafras01_C"}
+# The maples' variants E (a few leaves on bare boughs) and D (an open crown) stand half bare in summer, the same at 12,
+# 25 and 50 m, so the mesh, not its LOD (TU/e campus film, 2026-12-23: 849 and 1,049 of its 8,476 trees); variant A is
+# the same tree with its full crown, within 4 % of their height
+# (kept in meshes10.TREES, so a rebuilt map draws the same trees at the same places; only the spawn changes)
+THIN_10 = {_TREES_10 + f"{bad}.{bad}": _TREES_10 + f"{good}.{good}" for bad, good in (
+    ("SM_Maple01_L_E", "SM_Maple01_L_A"), ("SM_Maple01_L_D", "SM_Maple01_L_A"),
+    ("SM_Maple01_M_E", "SM_Maple01_M_A"), ("SM_Maple01_M_D", "SM_Maple01_M_A"))}
 
 
 def _server_major(client):
@@ -2349,10 +2356,11 @@ class Scenery:
         data = data or json.loads((Path(mdir) / "scenery.json").read_text())   # data: e.g. parking.trial_data
         self.meshes = data["meshes"]
         self.prov_data = {"items": data["items"], "prov": data.get("prov")}     # provenance(): the trial's log
-        if any(m in REDIRECTS_10 or m in BROKEN_10 for m in self.meshes) and _server_major(client) >= 1:
+        swaps = {**BROKEN_10, **THIN_10}
+        if any(m in REDIRECTS_10 or m in swaps for m in self.meshes) and _server_major(client) >= 1:
             # a map built before the catalogue fix names meshes that CARLA 1.0 moved (a redirector in the source tree,
-            # which a cooked server does not follow), or meshes that render broken there (BROKEN_10)
-            self.meshes = [BROKEN_10.get(REDIRECTS_10.get(m, m), REDIRECTS_10.get(m, m)) for m in self.meshes]
+            # which a cooked server does not follow), or meshes that render broken or half bare there
+            self.meshes = [swaps.get(REDIRECTS_10.get(m, m), REDIRECTS_10.get(m, m)) for m in self.meshes]
         kinds = set(sc.get("kinds") or ["building", "tree", "bush", "lamp", "furniture", "sign", "ground", "water",
                                         "shared"])
         if kinds & {"furniture", "ground"}:     # streetlook.py's markings, surfaces, wear and roofs come with them

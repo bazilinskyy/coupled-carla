@@ -1324,12 +1324,12 @@ class LivingCity:
                               stalls_taken=sum(1 for s in stalls if s["taken"]))
 
     def _car_bp(self, mesh):
-        from . import parking
+        from . import liveries, parking
         for table in (getattr(parking, "CARS_09", {}), getattr(parking, "CARS_10", {})):
             got = table.get(mesh) or table.get(mesh.replace("_Opt", ""))
             if got and got[2]:
                 for bp in got[2]:
-                    if self.lib.filter(bp):
+                    if self.lib.filter(bp) and not liveries.is_blocked(bp):
                         return bp
         return None
 
@@ -1342,7 +1342,8 @@ class LivingCity:
         rng.shuffle(cands)
         carla = self.carla
         for s in cands[:10]:
-            bp_id = self._car_bp(s["mesh"])
+            same = getattr(self.parked, "car_at", lambda x, y: None)(s["x"], s["y"])    # a parked vehicle actor's own
+            bp_id = same[0] if same else self._car_bp(s["mesh"])                       # model and colour
             wp, _ = self._lane_beside(s["x"], s["y"])
             if bp_id is None or wp is None or abs(((s["yaw"] - wp.transform.rotation.yaw + 90) % 180) - 90) > 25:
                 continue
@@ -1350,6 +1351,8 @@ class LivingCity:
                 continue
             bp = self.lib.filter(bp_id)[0]
             bp.set_attribute("role_name", "parked")
+            if same and bp.has_attribute("color"):
+                bp.set_attribute("color", same[1])
             plates.tag(bp)
             car = self.world.try_spawn_actor(bp, carla.Transform(carla.Location(x=s["x"], y=s["y"],
                                                                                 z=wp.transform.location.z + 0.05),

@@ -275,3 +275,108 @@ def test_photoreal_leaves_car_parks_to_the_photo_mesh(tmp_path):
     assert "1 car park stalls left to the photo mesh" in logs[0]
     tc["map"]["photoreal"] = False
     assert len(parking.trial_data(tmp_path, tc, log=lambda m: None)["items"]) == 4
+
+
+def _data10(*names):
+    """trial_data of one stall per mesh name, 6 m apart, each with its window glass as an item of its own."""
+    cat = parking.catalogue_sizes("1.0")
+    path = {p.rsplit(".", 1)[-1]: p for p in cat}
+    meshes, items = [], []
+    for i, n in enumerate(names):
+        for p in [path[n]] + ([cat[path[n]]["glass"]] if cat[path[n]].get("glass") else []):
+            if p not in meshes:
+                meshes.append(p)
+            items.append([meshes.index(p), 6.0 * i, 2.0, 0.1, 90.0, 1.0, "parked"])
+    return {"meshes": meshes, "items": items, "cell_m": 100.0, "catalog": "1.0"}
+
+
+def test_plain_stalls_have_no_makers_emblem():
+    from coupledcarla import liveries
+    data = _data10("SM_AudiA2", "SM_MiniCooper_Parked", "SM_BMWGranTourer_parked", "SM_LincolnMKZ_Parked")
+    out = parking.plain_stalls(data, {}, log=lambda m: None)
+    shown = [out["meshes"][it[0]].rsplit(".", 1)[-1] for it in out["items"]]
+    assert not set(shown) & set(liveries.parked_blocked())
+    assert "SM_MiniCooper_Glass_Parked" not in shown and "SM_LincolnMKZ_Glass_Parked" not in shown
+    assert len({it[1] for it in out["items"]}) == 4                          # no stall emptied
+    assert shown.count("SM_TeslaM3_parked") == shown.count("SM_TeslaM3_parked_glass")
+    assert out == parking.plain_stalls(data, {}, log=lambda m: None)         # the same cars every time
+    assert parking.plain_stalls(data, {"traffic": {"liveries": "allow"}}) is data
+
+
+class _Bp:
+    def __init__(self, bp_id, *attrs):
+        self.id, self.attrs, self.set = bp_id, set(attrs), {}
+
+    def has_attribute(self, a):
+        return a in self.attrs
+
+    def set_attribute(self, a, v):
+        self.set[a] = v
+
+
+class _World:
+    def __init__(self, *bps):
+        self.bps = bps
+
+    def get_blueprint_library(self):
+        return self
+
+    def filter(self, pattern):
+        return [b for b in self.bps if b.id.startswith(pattern.rstrip("*"))]
+
+    def find(self, bp_id):
+        return next(b for b in self.bps if b.id == bp_id)
+
+
+def test_parked_cars_are_plain_vehicles_with_the_countrys_plates(monkeypatch):
+    import sys
+    from coupledcarla import plates
+    from types import ModuleType
+
+    class Cmd:
+        def __init__(self, *a):
+            self.a, self.next = a, []
+
+        def then(self, c):
+            self.next.append(c)
+            return self
+    carla = ModuleType("carla")
+    carla.command = SimpleNamespace(SpawnActor=Cmd, SetSimulatePhysics=Cmd, ApplyTransform=Cmd, FutureActor=0)
+    carla.Location = SimpleNamespace
+    carla.Transform = lambda location, rotation: SimpleNamespace(location=location, rotation=rotation)
+    tf = carla.Transform(carla.Location(x=1.0, y=2.0, z=3.0), "yaw")
+    monkeypatch.setitem(sys.modules, "carla", carla)
+    monkeypatch.setattr(plates, "_country", "nl")
+    vans = ("license_plate", "color", "role_name")
+    world = _World(_Bp("vehicle.kia.niro", *vans), _Bp("vehicle.sprinter.mercedes", *vans),
+                   _Bp("vehicle.ue4.bmw.grandtourer", "license_plate", "role_name"))
+    assert parking.as_actors(world, {"film": {"camera": {"kind": "follow"}}})
+    assert parking.as_actors(world, {"simulation": {"parked": {"cars": "vehicle"}}})
+    assert not parking.as_actors(world, {"film": {"camera": None}})      # a live trial: static meshes
+    assert not parking.as_actors(world, {"simulation": {"parked": {"cars": "mesh"}}, "film": {"cameras": [1]}})
+    assert not parking.as_actors(world, {"traffic": {"liveries": "allow"}, "film": {"cameras": [1]}})
+    assert not parking.as_actors(_World(_Bp("vehicle.kia.niro", "color")), {"film": {"cameras": [1]}})   # no plates on this server
+    assert not parking.as_actors(_World(), {"film": {"cameras": [1]}})
+
+    class Base:
+        def __init__(self, client, world, mdir, sc, log=print, on_spawn=None, data=None):
+            self.prov_data, self.on_spawn = {"items": data["items"]}, on_spawn
+
+        def _mesh_cmd(self, it, tf):
+            return "mesh"
+    got = []
+    data = _data10("SM_AudiA2", "SM_TeslaM3_parked", "SM_MercedesSprinter_Parked", "SM_LincolnMKZ_Parked")
+    p = parking._parked_cars(Base)(None, world, None, {"colors": {"black": 1}}, on_spawn=got.extend, data=data)
+    items = p.prov_data["items"]
+    assert [it[1] for it in items] == [0.0, 6.0, 6.0, 12.0, 18.0]       # one car per stall; the static car keeps glass
+    cmds = [p._mesh_cmd(it, tf) for it in items]
+    assert cmds[1] == cmds[2] == "mesh"
+    assert cmds[3].a[0].id == "vehicle.sprinter.mercedes"
+    for c in (cmds[0], cmds[3], cmds[4]):
+        assert c.a[0].set["role_name"] == "parked" and c.a[0].set["license_plate"].startswith("nl")
+        assert c.next[0].a == (0, False) and c.next[1].a == (0, tf)             # no physics, then moved to its stall
+        assert c.a[1].location.z == 3.0 + parking.SPAWN_UP_M
+    assert p.car_at(0.2, 2.0) == p.car_of(items[0]) and p.car_at(6.0, 2.0) is None and p.car_at(99, 0) is None
+    p.on_spawn([7, 8])
+    assert got == [7, 8] and parking.is_parked_actor(7) and not parking.is_parked_actor(9)
+    parking._actors.clear()
