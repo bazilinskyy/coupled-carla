@@ -307,6 +307,9 @@ SEM_RETRIES = 3        # render: later frames tried when a semantic frame is no 
 # ended three times on a 60 s time-out (62, 70 and 135 s stalls) and rendered 67 of 80 views, r75a's Shibuya run
 # 0 of 32 (135 s). A dead server still ends the run, after this long.
 RENDER_TIMEOUT = 300.0
+STILL_EVERY = 10        # render --still: ticks between the two pictures compared
+STILL_BLOCK = 16        # ... in blocks of this many pixels
+STILL_LEVELS = 20       # ... a block has changed when a colour channel's mean moved by more than this (of 255)
 CLEANUP_TIMEOUT = 30.0  # render: per call in the clean-up after a failed run (a dead server: minutes, not an hour)
 MAX_LABELS = 40        # more distinct values than this in a semantic frame: not labels (renderdefects.MAX_LABELS)
 
@@ -315,6 +318,47 @@ def _labels_ok(simg):
     """A semantic camera's frame holds labels (few distinct values in its red channel), not a picture."""
     s = np.frombuffer(simg.raw_data, np.uint8).reshape(simg.height, simg.width, 4)[..., 2]
     return len(np.unique(s)) <= MAX_LABELS
+
+
+def changed_pct(a, b, block=STILL_BLOCK, levels=STILL_LEVELS, top=0.4):
+    """Share (%) of picture blocks that differ clearly between two pictures (h, w, 3) of one view, without the upper
+    `top` of the frame (moving clouds): a texture or a mesh that streamed in, not noise or grain."""
+    def blocks(x):
+        g = np.asarray(x)[int(len(x) * top):].astype(np.float32)
+        h, w = g.shape[0] // block * block, g.shape[1] // block * block
+        return g[:h, :w].reshape(h // block, block, w // block, block, -1).mean((1, 3))
+    return float((np.abs(blocks(a) - blocks(b)).max(-1) > levels).mean() * 100)
+
+
+def wait_still(world, q, pct, max_ticks, every=STILL_EVERY):
+    """Ticks until the camera's picture (queue q) changes by at most pct % of its blocks over `every` ticks twice
+    running, or max_ticks: (ticks, last change in %, still). A level streams in by wall clock, not by ticks: a fixed
+    number of ticks after a jump caught placeholder textures and missing ground (EhvCity, 2026-12-23)."""
+    import queue
+
+    def picture(frame):
+        while True:
+            img = q.get(timeout=60.0)
+            if img.frame >= frame:
+                a = np.frombuffer(img.raw_data, np.uint8).reshape(img.height, img.width, 4)
+                return a[..., :3].copy()
+    n, calm, last, ch = 0, 0, None, 100.0
+    try:
+        last = picture(world.tick())
+        n = 1
+        while n < max_ticks:
+            for _ in range(every - 1):
+                world.tick()
+            now = picture(world.tick())
+            n += every
+            ch = changed_pct(last, now)
+            last = now
+            calm = calm + 1 if ch <= pct else 0
+            if calm >= 2:
+                return n, ch, True
+    except queue.Empty:
+        pass
+    return n, ch, False
 
 
 def cmd_render(args):
@@ -498,6 +542,18 @@ def cmd_render(args):
         weather_set = {k_.strip(): float(v_) for k_, v_ in (kv.split("=", 1) for kv in
                        getattr(args, "weather_set", "").split(",") if "=" in kv)}
         spectator = world.get_spectator()
+        if getattr(args, "prewalk", 0) > 0 and todo:
+            t_walk = time.time()
+            for v in todo:
+                x, y = geo.to_carla(v["lat"], v["lon"])
+                z = level_ground(world, cmap, x, y)[0] + v["height_m"]
+                tf = carla.Transform(carla.Location(x=x, y=y, z=z), carla.Rotation(yaw=heading_to_yaw(v["heading"])))
+                rgb, _, _ = camera((*wide[v["id"]][:2], round(wide[v["id"]][2], 2)))
+                rgb.set_transform(tf)
+                spectator.set_transform(tf)
+                for _ in range(args.prewalk):
+                    world.tick()
+            print(f"walked past {len(todo)} views in {time.time() - t_walk:.0f} s", flush=True)
         t_render = time.time()
         again = set()       # views whose frame did not come: tried once more at the end of the run (todo grows)
         for k, v in enumerate(todo):
@@ -588,6 +644,12 @@ def cmd_render(args):
             sem_ticks = SEM_WARMUP if k == 0 else 2
             for _ in range(max(0, n - sem_ticks)):
                 world.tick()
+            still = None
+            if getattr(args, "still", 0.0) > 0:
+                still = wait_still(world, q, args.still, args.still_max)
+                if not still[2]:
+                    print(f"{v['id']}: still changing after {still[0]} ticks ({still[1]:.1f} % of the picture)",
+                          flush=True)
             sq = queue.Queue()
             sem.listen(sq.put)
             for _ in range(sem_ticks - 1):
@@ -637,6 +699,8 @@ def cmd_render(args):
                          "sun_az": round(world.get_weather().sun_azimuth_angle, 1),
                          "fog_density": round(world.get_weather().fog_density, 1),
                          "overhead_m": "" if over is None else over,
+                         **({"still_ticks": still[0], "still_pct": round(still[1], 2), "still": int(still[2])}
+                            if still else {}),
                          "moving_cars": traffic.n if traffic is not None else 0, "walkers": n_walk, "cyclists": n_bike,
                          "walkers_expected": round(people.last.get("expected_walkers", 0.0), 2) if people else "",
                          "cyclists_expected": round(people.last.get("expected_bikes", 0.0), 2) if people else "",
@@ -1600,6 +1664,13 @@ def main():
     p.add_argument("--delta", type=float, default=0.05, help="fixed time step while rendering (s)")
     p.add_argument("--settle", type=int, default=30, help="ticks after each move (auto exposure adapts)")
     p.add_argument("--first-settle", type=int, default=150)
+    p.add_argument("--still", type=float, default=0.0, metavar="PCT",
+                   help="after the settle ticks, wait until at most PCT %% of the picture changes over "
+                        f"{STILL_EVERY} ticks, twice running (a level that streams in); 0: do not wait (default)")
+    p.add_argument("--still-max", type=int, default=400, help="--still: ticks to wait at most")
+    p.add_argument("--prewalk", type=int, default=0, metavar="TICKS",
+                   help="visit every view for this many ticks before the first one is kept, so that the server has "
+                        "loaded each place's textures once (an editor -game server shows placeholders at first)")
     p.add_argument("--ground-ticks", type=int, default=GROUND_TICKS,
                    help="ticks at most for the level's ground under a view to stream in before the camera is placed")
     p.add_argument("--profile", default="DashcamPhoto",

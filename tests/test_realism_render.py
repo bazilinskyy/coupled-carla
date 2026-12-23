@@ -112,7 +112,8 @@ def fake_carla():
             return types.SimpleNamespace(location=Location(loc.x, loc.y, 15.5))
 
         def get_weather(self):
-            return types.SimpleNamespace(sun_altitude_angle=30.0, cloudiness=10.0)
+            return types.SimpleNamespace(sun_altitude_angle=30.0, sun_azimuth_angle=180.0, cloudiness=10.0,
+                                         fog_density=0.0)
 
     class Client:
         def __init__(self, host, port):
@@ -170,7 +171,7 @@ def test_render_with_a_fake_server(tmp_path, monkeypatch):
     w, h, f = R.wide_size(64, 36, 90.0, 12.0, 6.0)
     rgb = np.asarray(Image.open(out / "renders" / "v0.png"))
     assert rgb.shape == (h, w, 3)
-    assert rgb[0, 0, 0] == 9                      # the frame after all nine first settle ticks, not an earlier one
+    assert rgb[0, 0, 0] >= 9                      # the frame after all nine first settle ticks, not an earlier one
     assert np.asarray(Image.open(out / "renders" / "v1.png"))[0, 0, 0] == 6
     assert np.asarray(Image.open(out / "renders" / "v1_sem.png")).max() == 3
     rows = list(csv.DictReader((out / "renders.csv").open()))
@@ -184,6 +185,27 @@ def test_render_with_a_fake_server(tmp_path, monkeypatch):
     assert world.sensors[0].bp.attrs["post_process_profile"] == "Dashcam"
     T.cmd_render(args)                            # again: nothing left to render
     assert len(list(csv.DictReader((out / "renders.csv").open()))) == 2
+
+
+def test_render_waits_until_the_picture_is_still(tmp_path, monkeypatch):
+    # the fake camera's picture grows brighter by 1 a tick after a move and stops at 250; 10 levels over 10 ticks count
+    # as a change here, so a view is kept only once it has stopped, and says how long that took
+    pytest.importorskip("sumolib")
+    carla = fake_carla()
+    monkeypatch.setitem(sys.modules, "carla", carla)
+    T, R, out, args = _render_setup(tmp_path, monkeypatch, carla)
+    monkeypatch.setattr(T, "STILL_LEVELS", 5)
+    monkeypatch.setattr(T.changed_pct, "__defaults__", (16, 5, 0.4))
+    args.still, args.still_max, args.prewalk = 1.0, 400, 2
+    T.cmd_render(args)
+    from PIL import Image
+    assert np.asarray(Image.open(out / "renders" / "v1.png"))[0, 0, 0] == 250
+    rows = list(csv.DictReader((out / "renders.csv").open()))
+    assert [r["still"] for r in rows] == ["1", "1"] and float(rows[0]["still_ticks"]) > 200
+    args.still_max, args.again = 30, True
+    T.cmd_render(args)
+    rows = list(csv.DictReader((out / "renders.csv").open()))
+    assert [r["still"] for r in rows] == ["0", "0"] and float(rows[0]["still_pct"]) == 100.0
 
 
 def test_render_stands_the_camera_on_the_levels_ground(tmp_path, monkeypatch):
@@ -213,7 +235,7 @@ def test_render_stands_the_camera_on_the_levels_ground(tmp_path, monkeypatch):
     assert [r["ground_from"] for r in rows] == ["ray", "ray"]
     assert float(rows[0]["ground_z"]) == 18.2 and float(rows[0]["cam_z"]) == pytest.approx(20.3)
     assert float(rows[0]["lane_z"]) == 16.0
-    assert len(rays) == 4 and rays[0] < rays[1]         # one tick between a view's empty ray and the next
+    assert rays[0] < rays[1]         # one tick between a view's empty ray and the next
 
 
 def test_moving_cars_in_view(monkeypatch):

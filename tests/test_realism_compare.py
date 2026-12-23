@@ -56,7 +56,8 @@ def test_the_exclusion_list_reads_and_says_why():
     ex = RC.load_exclusions(ROOT / "experiments" / "pilot" / "excluded_views.yaml")
     assert "station" in ex["com_95642078"] and len(ex) >= 20
     assert all(r.split(" (")[0].split(";")[0] in ("indoors", "close-up of one object", "people filling the frame",
-                                                  "from high up", "sky only") for r in ex.values())
+                                                  "from high up", "sky only", "not a street", "the ground only",
+                                                  "motion blur") for r in ex.values())
     assert RC.load_exclusions(None) == {} and RC.load_exclusions("/nonexistent.yaml") == {}
 
 
