@@ -4,6 +4,8 @@
     python tools/test_cities.py --report-only > docs/city_tests.md    # the table from the trials already in logs/
 
 A city whose map is not built (maps/<slug>/meta.json) gets a row "no map" and the others go on.
+A view is saved every 10 s with --light-frames (its own size, rendered only then): the default capture camera
+(2x at 10 Hz) costs ~60 ms per tick on these maps, so the real-time factor would measure the camera.
 """
 import argparse
 import json
@@ -26,7 +28,7 @@ def run_one(exp, log_path, duration):
     with open(log_path, "w") as log_file:   # a file, not a pipe: an orphaned server cannot block us
         proc = subprocess.Popen([sys.executable, "-m", "coupledcarla.run", str(exp), "--trial", "0", "--input",
                                  "autopilot", "--headless", "--view", "chase", "--duration",
-                                 str(duration), "--frames-every", "10"], cwd=ROOT, stdout=log_file,
+                                 str(duration), "--frames-every", "10", "--light-frames"], cwd=ROOT, stdout=log_file,
                                 stderr=subprocess.STDOUT, start_new_session=True)
         try:
             proc.wait(timeout=duration * 5 + 240)
@@ -105,7 +107,7 @@ def main():
             print(out[-2500:], file=sys.stderr)
     print(f"Smoke test, {time.strftime('%Y-%m-%d')}: {args.duration:.0f} s headless autopilot trial per map, "
           f"CARLA 0.9.16 at Epic, 50 Hz, on {args.host}, with the real-world "
-          "scenery, terrain and bus lines.\n")
+          "scenery, terrain and bus lines; a view saved every 10 s by a light camera (--light-frames).\n")
     print("| Map | Continent | Size | Traffic | Lane links | Buildings | Building heights | Relief (m) "
           "| Scenery meshes | Bus lines (with timetable) | SUMO vehicles shown | Real-time factor | Left road | Stuck | Put back on lane "
           "| Collisions | Result |")
