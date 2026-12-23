@@ -14,7 +14,7 @@ Per type: a copy of its bicycle's blueprint in the table's folder with
   the luggage a crate or panniers on the rear rack where the type has one ("luggage": import tools/street_props.py's
               SM_CC_NL_BikeCrate_* and SM_CC_NL_BikePanniers_* with tools/ue_street_props.py first)
 and an entry in VehicleParameters.json, copied from the stock bicycle's. The table's "both_sides" materials (hair that
-faces inwards in CARLA's mesh) become two-sided. --grip puts the points that CARLA's rider animation sends the wrists
+CARLA draws from one side only) become two-sided. --grip puts the points that CARLA's rider animation sends the wrists
 to (the bikes' HandlerLeftSocket and HandlerRightSocket) where the table's "grip" says, so that the palm lies on the
 grip and not the wrist. Idempotent; types and paints the table no longer has are deleted. Logs "[riders] ..." lines
 and a last "[riders] done N types, E errors". The server learns of the new content from the marker prop: run
@@ -109,7 +109,7 @@ def paint(folder, parent, colour, rgb, parameter):
 
 
 def both_sides(paths):
-    """CARLA's own hair materials of the table drawn from both sides."""
+    """CARLA's own hair materials of the table drawn from both sides: saved, and read back."""
     for p in paths:
         mi = EAL.load_asset(p)
         o = mi.get_editor_property("base_property_overrides")
