@@ -470,7 +470,7 @@
     {
      "where": "mesh",
      "asset": "/Game/Carla/Static/Truck/ActrosFiretruck/SK_ActrosFiretruck.SK_ActrosFiretruck",
-     "what": "raised grille star, steering wheel star",
+     "what": "raised grille star, bonnet star, steering wheel star",
      "fix": "removed",
      "tool": "tools/ue_mesh_badges.py"
     }

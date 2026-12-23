@@ -1626,6 +1626,21 @@
      "tris": 1248
     },
     {
+     "what": "bonnet star",
+     "boxes": [
+      [
+       387.88,
+       -3.63,
+       190.68,
+       388.83,
+       3.67,
+       197.96
+      ]
+     ],
+     "shells": 2,
+     "tris": 1868
+    },
+    {
      "what": "steering wheel star",
      "boxes": [
       [
