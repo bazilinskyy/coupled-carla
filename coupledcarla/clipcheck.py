@@ -221,7 +221,7 @@ def placed_only(blds, scenery_json):
         items = json.loads(Path(scenery_json).read_text()).get("items") or []
     except (OSError, ValueError, AttributeError):
         return blds
-    pts = [(o[1], o[2]) for o in items if o and o[-1] == "building"]
+    pts = [(o[1], o[2]) for o in items if len(o) > 6 and o[6] == "building"]
     if not pts:
         return blds
     grid = {}

@@ -158,6 +158,7 @@ CAR_KEEP_M = 0.9             # a walker keeps this far off a vehicle's side: CAR
                              # stays down) when a vehicle moving 0.5 m/s or more comes within its capsule + 50 cm
                              # (WalkerBase.cpp CheckVehicleImpact; 7 walkers beside creeping cars, 2026-11-29)
 FIX_KEEP_M = 0.3             # ... and this far off a pole, sign or bollard (fixture_discs): they go round it, close
+PROP_WAY_M = 3.0             # the scenery's pieces this close to a crossing crowd's ways are known to it (props_along)
 FIX_BODY_M = 0.25            # ... from the walker's centre: a body more (spots beside a leader: _off_fixtures)
 # Level of detail: a walking walker costs the server ~0.11 ms a tick (CARLA 1.0 character movement: 400 walking 45 ms,
 # lin5080 -nullrhi, 2026-12-03), one with physics off moved by a transform at each crowd step (every 4th tick) ~0.03
@@ -1198,6 +1199,8 @@ class CrossingModel:
         self._hidden = None
         self.extra_others = ()       # the kerb crowd's walkers [(x, y, vx, vy, group, radius)] (crowdpeds.CrowdSim)
         self.road = None             # walkerspace.RoadWall: CARLA's carriageway, a wall for those not crossing
+        self.walls = None            # walkerspace.RoadWall: the buildings (crowdpeds.building_walls), as the kerb crowd's
+        self.props = ()              # [(x, y, r)] the scenery's furniture, posts and trunks along the ways (make)
         self.pace = {}               # site -> the crowd on the road's median share of its own pace (_can_make)
         for k, (site, units) in enumerate(zip(sites, units_by_site)):
             for u, unit in enumerate(units):
@@ -1465,8 +1468,32 @@ class CrossingModel:
                           for i, c in go], others,
                          self.keep_left, obstacles=list(self.obstacles) + list(self.fixtures), road=self.road,
                          exempt=[self._on_crossing(self.peds[i]) for i, _c in go])
+        out = self._off_walls(go, out, others)
         for (i, _c), res in zip(go, out):
             cmds[i] = ("walk", res[0], res[1])
+
+    def _off_walls(self, go, out, others):
+        """The walks out of _steer_all's go kept off the buildings, as the kerb crowd's (CrowdSim._off_facade and
+        _steer): drawn off a facade closer than FACADE_M, never turned into one. This crowd knew only the
+        carriageway: walkers leaving a corner along a kerb line 0.2 m off the houses pressed into them
+        (twin_salamanca 2026-12-23, 3 s in view at one corner with every seed). One in a footprint (an arcade) or in
+        its last 3 m to a point at a building walks as it was."""
+        if self.walls is None or not go:
+            return out
+        from .crowdpeds import CrowdSim
+        from .walkerspace import off_facade
+        try:
+            pos = [self.peds[i].pos for i, _c in go]
+            dist, dt = self.walls.distance(pos), self.walls.distance([c[1] for _i, c in go])
+            free = [bool(d[0] <= 1e-9 or (e[0] < CrowdSim.DOOR_M and
+                                          math.hypot(c[1][0] - p[0], c[1][1] - p[1]) < 3.0))
+                    for d, e, p, (_i, c) in zip(dist, dt, pos, go)]
+            road = self.road.distance(pos)[:, 0] if self.road is not None else None
+            skip = [f or self._on_crossing(self.peds[i]) for f, (i, _c) in zip(free, go)]
+            out = off_facade(out, dist, road, skip, CrowdSim.FACADE_M, CrowdSim.FACADE_OUT)
+            return self.walls.wall(out, pos, free, margin=CrowdSim.FACADE_M, others=[o[:2] for o in others])
+        except Exception:  # noqa: BLE001 - a refinement: never stop the crowd for it
+            return out
 
     def _detour(self, p, target):
         """target turned by p's detour (_held) while it lasts, 2 m ahead that way; else target."""
@@ -2568,6 +2595,7 @@ class CrossingCrowd:
         site's height) for the model's steering."""
         from .geo import DROP_STEP_M, drops, fixtures
         if not hasattr(self.world, "cast_ray"):
+            self.model.fixtures = fixture_discs(self.model.props)
             return
         found, rims = [], []
         for st in self.model.sites:
@@ -2581,7 +2609,10 @@ class CrossingCrowd:
             # (2026-12-17 twin_shibuya: walkers queueing along the S corner's pavement edge were pushed over it,
             # 0.48 m down into a sunken patch, and could not climb back)
             rims += [(x, y, DROP_STEP_M * 0.6) for x, y in drops(self.world, pts, z)]
-        self.model.fixtures = fixture_discs(found + rims)
+        # the scenery's own pieces farther along the ways (make): the look above sees only the sites
+        props = [q for q in self.model.props
+                 if all(math.hypot(q[0] - f[0], q[1] - f[1]) > q[2] + f[2] + 0.1 for f in found)]
+        self.model.fixtures = fixture_discs(found + rims + props)
         self.log(f"crossings: {len(found)} poles, signs and other fixtures and {len(rims)} points at the edge of a fall "
                  f"in the ground round the sites: walkers go round them")
 
@@ -3152,13 +3183,28 @@ def carriageway(mdir):
         return None
 
 
+def props_along(sites, props, reach=PROP_WAY_M):
+    """Those of the scenery's props [(x, y, r)] (crowdpeds.scenery_props) within reach of a waiting spot or of the
+    pavement walked to and from the sites' kerb ends."""
+    if not props:
+        return []
+    pts = [(sl[0], sl[1]) for st in sites for sl in st.slots]
+    for st in sites:
+        for e in st.ends:
+            pts += [e.p] + along_polyline(e.arm, 1.0, LEAVE_M[1])
+    near = Grid([(q[0], q[1]) for q in pts], cell=reach)
+    return [q for q in props if any(math.hypot(a[0] - q[0], a[1] - q[1]) <= reach for a in near.near(q[0], q[1]))]
+
+
 def make(sim, tc, mdir, geo, signals, centres_xy, log=_log):
     """The CrossingCrowd for a CrowdSim (None without sites or with crossings off)."""
     sc = settings(tc)
     if not sc["enabled"]:
         return None
-    from .crowdpeds import DEFAULTS, LaneIndex, cycle_of, kerb_segments, walls_of, water_of
+    from .crowdpeds import (DEFAULTS, KERB_FACADE_M, LaneIndex, building_walls, cycle_of, kerb_segments, scenery_props,
+                            walls_of, water_of)
     walls, water = walls_of(mdir), water_of(mdir)
+    facades = getattr(sim, "walls", None) or building_walls(mdir)
     wc = {**DEFAULTS, **((tc.get("traffic") or {}).get("walkers") or {})}
     segs = kerb_segments(geo.net, walls=walls, water=water,
                          cycle=cycle_of(mdir, geo.net, log) if wc.get("off_cycle_paths", True) else None)
@@ -3201,7 +3247,19 @@ def make(sim, tc, mdir, geo, signals, centres_xy, log=_log):
             return False
         return clear_of_props(x, y)
 
-    def arm_fix(x, y):          # a pavement point inside a lane SUMO drives or on CARLA's carriageway (map.xodr):
+    def arm_fix(x, y):          # a pavement point off the lanes (off_lanes) and off the facades, as the kerb crowd's
+        nx, ny = off_lanes(x, y)    # (crowdpeds.kerbs_off_facades): to the middle of a narrow pavement at most
+        if facades is None:
+            return nx, ny
+        d, ux, uy = facades.distance([(nx, ny)])[0]
+        room = KERB_FACADE_M if road is None else (float(road.distance([(nx, ny)])[0, 0]) + d) / 2
+        gap = min(KERB_FACADE_M, room) - d
+        if d <= 1e-9 or gap <= 0.03:
+            return nx, ny
+        qx, qy = float(nx + ux * gap), float(ny + uy * gap)
+        return (qx, qy) if facades.distance([(qx, qy)])[0, 0] > d + 0.02 else (nx, ny)
+
+    def off_lanes(x, y):        # a pavement point inside a lane SUMO drives or on CARLA's carriageway (map.xodr):
         nx, ny = x, y           # moved off it, unless into a building
         if drive is not None:
             nx, ny = drive[0].push_off(x + drive[1][0], drive[1][1] - y, ARM_LANE_M)
@@ -3241,7 +3299,11 @@ def make(sim, tc, mdir, geo, signals, centres_xy, log=_log):
     units = [draw_units(s.target, rng, sc, s.kind, sim.params, move, rain, has_bike=has_bike) for s in sites]
     lefthand = bool((tc.get("map") or {}).get("lefthand"))
     model = CrossingModel(sites, units, sc, sim.params, int(sc["seed"]), keep_left=lefthand, log=log)
-    model.road = road
+    model.road, model.walls = road, facades
+    try:
+        model.props = props_along(sites, scenery_props(mdir))
+    except Exception as err:  # noqa: BLE001 - a refinement: the crowd without it rather than none
+        log(f"crossings: no scenery props ({type(err).__name__}: {err})")
     for s in sites:
         log(f"crossings: {s.kind} site at {s.centre[0]:.0f}, {s.centre[1]:.0f}: {len(s.corners)} corners, "
             f"{len(s.legs)} legs ({sum(lg.kind == 'diagonal' for lg in s.legs)} diagonal, "

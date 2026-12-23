@@ -182,7 +182,7 @@ def fix_items(data: dict, cat, climate: Climate) -> int:
     broad = [m for f in BROADLEAF for m in allowed(f)]
     changed = 0
     for it in data["items"]:
-        if not isinstance(it, list) or it[-1] != "tree":
+        if not isinstance(it, list) or len(it) < 7 or it[6] != "tree":
             continue
         name = names[it[0]]
         bad_pine = name in STONE_PINES and not climate.stone_pines

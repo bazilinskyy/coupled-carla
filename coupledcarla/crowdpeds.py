@@ -842,7 +842,10 @@ def scenery_props(mdir):
     its half width; a pole or trunk at its pivot), read once per map; [] without a scenery. The crowd walks round
     them (CrowdSim._others, _near_spot): it knew only what had held two walkers already (_held_spot), and the
     kerb line ran through a vending machine on Salamanca's plaza (2026-12-19: a walker pushed into it 9.4 s in
-    view in the released twin_salamanca, two more held there in a re-run)."""
+    view in the released twin_salamanca, two more held there in a re-run). An item's kind is its 7th entry, not its
+    last: a tilted one ends in its [pitch, roll] (2026-12-23: read as the kind, that list raised on every generated
+    map with one, and the crowds there knew no post, shelter or parked bike: walkers pressed into eindhoven_centre's
+    bus shelter 11 s)."""
     key = str(mdir)
     if key not in _PROPS:
         out = []
@@ -852,15 +855,10 @@ def scenery_props(mdir):
         except (OSError, ValueError, AttributeError, TypeError):
             items, paths = [], []
         if items:
-            dims = {}
-            for name in ("meshes_0.9.16.json", "meshes_1.0.json"):       # 1.0's measures win
-                try:
-                    dims.update(json.loads((DATA.parent / name).read_text()).get("meshes") or {})
-                except (OSError, ValueError, AttributeError):
-                    pass
+            dims = mesh_dims()
             for o in items:
                 try:
-                    kind, x, y, yaw, sc_ = o[-1], float(o[1]), float(o[2]), float(o[4]), float(o[5] or 1.0)
+                    kind, x, y, yaw, sc_ = o[6], float(o[1]), float(o[2]), float(o[4]), float(o[5] or 1.0)
                 except (IndexError, TypeError, ValueError):
                     continue
                 if kind in POLE_KINDS:      # at the item's scale (twin_drones 2026-12-20: a walker stood 0.65 m from
@@ -893,7 +891,9 @@ def building_walls(mdir):
     inbuildings.footprints_path), or None; read once per map. The crowd's walks keep off them (CrowdSim._steer, _cuts,
     _walled_off). Only a twin's own: its meshes are built from them (their facades stand ~0.3 m out), while OSM
     outlines (buildings.json) reach over the pavement on most maps, and walls of them left 12 of 120 walkers stuck on
-    eindhoven_centre (README, walkers' bodies)."""
+    eindhoven_centre (README, walkers' bodies). A generated map's walls are the building meshes its scenery.json puts
+    down (mesh_boxes): what a walker meets there, whatever OSM's outline says (290 of eindhoven_centre's 28,056 kerb
+    points lie in one, none of new_york_midtown's 29,232)."""
     key = str(mdir)
     if key not in _BUILDING_WALLS:
         wall = None
@@ -907,8 +907,49 @@ def building_walls(mdir):
                 from shapely.geometry import Polygon
                 shapes = [shapely.make_valid(Polygon(b[4])) for b in blds]
                 wall = walkerspace.RoadWall([g for g in shapes if not g.is_empty], flip=False)
+        elif mdir:
+            boxes = mesh_boxes(mdir)
+            if boxes:
+                wall = walkerspace.RoadWall(boxes, flip=False)
         _BUILDING_WALLS[key] = wall
     return _BUILDING_WALLS[key]
+
+
+def mesh_dims():
+    """{mesh path: {"ext", "off", ...}} of data/meshes_0.9.16.json and meshes_1.0.json (1.0's measures win)."""
+    dims = {}
+    for name in ("meshes_0.9.16.json", "meshes_1.0.json"):
+        try:
+            dims.update(json.loads((DATA.parent / name).read_text()).get("meshes") or {})
+        except (OSError, ValueError, AttributeError):
+            pass
+    return dims
+
+
+def mesh_boxes(mdir, kinds=("building",)):
+    """The boxes (shapely polygons, CARLA x, y) of the meshes of these kinds that the map's scenery.json puts down;
+    [] without a scenery or their sizes."""
+    try:
+        sc = json.loads((Path(mdir) / "scenery.json").read_text())
+        items, paths = sc.get("items") or [], sc.get("meshes") or []
+    except (OSError, ValueError, AttributeError, TypeError):
+        return []
+    from shapely.geometry import Polygon
+    dims, out = None, []
+    for o in items:
+        try:
+            if o[6] not in kinds:
+                continue
+            dims = mesh_dims() if dims is None else dims
+            m, k = dims[paths[int(o[0])]], float(o[5] or 1.0)
+            x, y, a = float(o[1]), float(o[2]), math.radians(float(o[4]))
+            ex, ey, ox, oy = m["ext"][0] * k, m["ext"][1] * k, m["off"][0] * k, m["off"][1] * k
+        except (IndexError, KeyError, TypeError, ValueError):
+            continue
+        c, s = math.cos(a), math.sin(a)
+        out.append(Polygon([(x + u * c - v * s, y + u * s + v * c) for u, v in
+                            ((ox + ex, oy + ey), (ox + ex, oy - ey), (ox - ex, oy - ey), (ox - ex, oy + ey))]))
+    return out
 
 
 def osm_crossings(osm_path):
@@ -2769,24 +2810,8 @@ class CrowdSim:
             dr = self.road.distance(pos)[:, 0] if self.road is not None else None
         except Exception:  # noqa: BLE001 - a refinement: walked as before
             return out
-        res = list(out)
-        for i, (((dx, dy), sp), (d, nx, ny)) in enumerate(zip(out, dw)):
-            if free[i] or sp <= 0.3 or self._wall_free(self.state[wants[i][0]]):
-                continue
-            gap = (self.FACADE_M if dr is None else min(self.FACADE_M, (float(d) + float(dr[i])) / 2)) - float(d)
-            if gap <= 0.03:
-                continue
-            want = min(self.FACADE_OUT, 1.5 * gap)          # the share of its walk that leads off the facade
-            a = dx * nx + dy * ny
-            if a >= want:
-                continue
-            lx, ly = dx - a * nx, dy - a * ny
-            lr = math.hypot(lx, ly)
-            f = math.sqrt(1.0 - want * want) / lr if lr > 1e-6 else 0.0
-            ux, uy = lx * f + want * nx, ly * f + want * ny
-            r = math.hypot(ux, uy)
-            res[i] = ((float(ux / r), float(uy / r)), sp)
-        return res
+        skip = [free[i] or self._wall_free(self.state[w[0]]) for i, w in enumerate(wants)]
+        return walkerspace.off_facade(out, dw, dr, skip, self.FACADE_M, self.FACADE_OUT)
 
     @staticmethod
     def _wall_free(st):

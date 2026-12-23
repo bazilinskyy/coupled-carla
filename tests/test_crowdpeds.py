@@ -694,6 +694,38 @@ def test_scenery_props_are_bodies_the_crowd_walks_round(tmp_path):
     assert len(bodies) == 2                            # the vending machine; the lamp 13 m away is left out
 
 
+def test_scenery_with_tilted_items_still_gives_the_crowd_its_props(tmp_path):
+    """eindhoven_centre 2026-12-23: 3,788 of its scenery items end in their tilt [pitch, roll], which was read as the
+    item's kind and raised: "no scenery props (TypeError)", and the walkers pressed into bus shelters, parked bikes
+    and signs (11 s in one shelter)."""
+    lamp = "/Game/Carla/Static/Static/SM_StreetLight03.SM_StreetLight03"
+    (tmp_path / "scenery.json").write_text(json.dumps({"meshes": [lamp], "items": [
+        [0, 1.0, 2.0, 0.0, 0.0, 1.0, "ground", [3.0, 1.5]], [0, 5.0, 2.0, 0.0, 0.0, 1.0, "surface", "a", [1.0, 0.0]],
+        [0, 150.0, 240.0, 0.0, 0.0, 1.0, "lamp"], [0, 160.0, 240.0, 0.0, 0.0, 1.0, "lamp", [2.0, 0.0]], [0, 1.0]]}))
+    r = cp.POLE_KINDS["lamp"]
+    assert cp.scenery_props(tmp_path) == [(150.0, 240.0, r), (160.0, 240.0, r)]
+
+
+def test_a_generated_map_s_building_meshes_are_walls(tmp_path):
+    """eindhoven_centre 2026-12-23: a walker pressed into SM_Apt31_A 6 s in view; the crowd had no building wall there
+    (OSM's outlines are none, see below). The meshes its scenery puts down are."""
+    pytest.importorskip("shapely")
+    dims = cp.mesh_dims()
+    path = next(p for p in dims if p.endswith("SM_Apt31_A"))
+    m, k = dims[path], 0.5
+    (tmp_path / "scenery.json").write_text(json.dumps({"meshes": [path], "items": [
+        [0, 100.0, 50.0, 0.0, 90.0, k, "building"], [0, 300.0, 50.0, 0.0, 0.0, k, "facade"]]}))
+    (tmp_path / "buildings.json").write_text(json.dumps([{"p": [[0, 0], [9, 0], [9, 9], [0, 9]]}]))
+    wall = cp.building_walls(tmp_path)
+    # yaw 90: the mesh's x is CARLA's y, its y is -x
+    cx, cy = 100.0 - m["off"][1] * k, 50.0 + m["off"][0] * k
+    ex, ey = m["ext"][1] * k, m["ext"][0] * k
+    d = wall.distance([(cx, cy), (cx + ex + 1.0, cy), (cx, cy - ey - 2.0), (4.0, 4.0)])
+    assert d[0][0] == 0.0 and abs(d[1][0] - 1.0) < 1e-6 and abs(d[2][0] - 2.0) < 1e-6
+    assert d[1][1] == pytest.approx(1.0) and d[2][2] == pytest.approx(-1.0)      # the ways off it
+    assert d[3][0] > 20.0                                        # OSM's outline at the origin is no wall
+
+
 def test_a_walker_whose_place_lies_behind_a_footprint_spawns_on_its_walk(monkeypatch):
     """twin_salamanca 2026-12-19: a walker's kerb place lay on the road side of a 0.3 m wide, 22 m long footprint and
     its walk on the other side; it slid along it its whole way, never reaching a point, and a car waiting for it

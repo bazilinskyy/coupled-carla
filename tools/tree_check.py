@@ -36,7 +36,7 @@ def check(mdir: Path, fetch: bool = True) -> dict:
     names = [m.rsplit("/", 1)[-1].split(".")[0] for m in sc["meshes"]]
     n = {"trees": 0, "palms": 0, "stone_pines": 0, "tropical": 0, "palm_like": 0}
     for it in sc["items"]:
-        if not isinstance(it, list) or it[-1] != "tree":
+        if not isinstance(it, list) or len(it) < 7 or it[6] != "tree":
             continue
         name = names[it[0]]
         n["trees"] += 1

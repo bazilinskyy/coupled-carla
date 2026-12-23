@@ -2105,6 +2105,46 @@ def test_a_walker_crossing_a_side_street_at_its_corner_passes_the_road_wall():
     assert S.CrossingModel._on_crossing(me, paved)                   # by points on the street (_paved): crosses
 
 
+def test_walkers_leaving_a_crossing_keep_off_the_houses():
+    # twin_salamanca 2026-12-23, every seed: a walker leaving a corner along a kerb line 0.2 m off the houses pressed
+    # into the facade 3 s in view: this crowd's walks were held off the carriageway only
+    pytest.importorskip("shapely")
+    from shapely.geometry import box
+    from coupledcarla.walkerspace import RoadWall
+    site = S.make_site("scramble", four_way(), (0.0, 0.0))
+    units = S.draw_units(12, random.Random(3), S.settings({}), "scramble", {}, S.movement("JPN"))
+    model = S.CrossingModel([site], [units], {**S.settings({}), **TIMING}, {}, seed=1)
+    model.walls = RoadWall([box(20.0, 8.0, 60.0, 30.0)], flip=False)         # houses with their front at y = 8
+    for p in model.peds:
+        p.state, p.pos, p.vel = "gone", (500.0 + 9 * p.i, 500.0), (0.0, 0.0)
+    a, b, c = [p for p in model.peds if p.lead is None][:3]
+    for p, pos in ((a, (30.0, 7.8)), (b, (40.0, 7.3)), (c, (50.0, 12.0))):
+        p.state, p.pos, p.path, p.path_i = "leave", pos, [(pos[0] + 20.0, 8.4)], 0
+    go = {a.i: ("go", (50.0, 8.4), 1.3, 0.7), b.i: ("go", (46.0, 12.0), 1.3, 0.7), c.i: ("go", (52.0, 5.0), 1.3, 0.7)}
+    model._steer_all(go)
+    (ax, ay), av = go[a.i][1], go[a.i][2]
+    assert ay < -0.1 and ax > 0.9 and av > 1.0            # against the front: on along it, drawn off it
+    (_bx, by), bv = go[b.i][1], go[b.i][2]
+    assert bv == 0.0 or by < 1e-6                         # its way leads into the houses: never into them
+    assert go[c.i][1][1] < -0.5 and go[c.i][2] > 1.0      # in an arcade: walks out as it wants
+
+
+def test_the_scenery_s_pieces_along_a_crossing_crowd_s_ways_are_known_to_it():
+    site = S.make_site("scramble", four_way(), (0.0, 0.0))
+    arm = max(site.ends, key=lambda e: S.polyline_length(e.arm))
+    x, y = S.point_along(arm.arm, 25.0)
+    far = max(max(abs(q[0]), abs(q[1])) for e in site.ends for q in e.arm) + 50.0
+    props = [(x + 0.5, y, 0.25), (far, far, 0.25)]
+    assert S.props_along([site], props) == props[:1] and S.props_along([site], []) == []
+    units = S.draw_units(4, random.Random(3), S.settings({}), "scramble", {}, S.movement("JPN"))
+    model = S.CrossingModel([site], [units], {**S.settings({}), **TIMING}, {}, seed=1)
+    model.props = props[:1]
+    crowd = S.CrossingCrowd.__new__(S.CrossingCrowd)
+    crowd.world, crowd.model, crowd.log = types.SimpleNamespace(), model, lambda *_: None
+    crowd._find_fixtures([])
+    assert [(f[0], f[1], f[9]) for f in model.fixtures] == props[:1]
+
+
 def test_a_queueing_walker_standing_on_the_road_steps_off_it():
     # 2026-12-13 twin_shibuya: a walker thrown onto the road by physics stood there in its queue for 18 s, in front
     # of the taxi on its green; a group member walked 16 m along the road to its leader

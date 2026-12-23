@@ -115,6 +115,31 @@ def radius_of(type_id):
     return RADIUS["child" if type_id in CHILDREN else "adult"]
 
 
+def off_facade(walks, dist, road, skip, facade_m, share):
+    """walks [((dx, dy), speed)] with those of walkers closer than facade_m to a building drawn away from it, by at
+    most share of the walk, to the middle of the pavement at most. dist: RoadWall.distance of the walkers to the
+    buildings; road: their distances to the carriageway, or None; skip: per walker, left as it is. RoadWall.wall only
+    keeps a walker from coming closer; one whose way lies against the houses brushed them all along the street."""
+    res = list(walks)
+    for i, (((dx, dy), sp), (d, nx, ny)) in enumerate(zip(walks, dist)):
+        if skip[i] or sp <= 0.3 or d <= 1e-9:
+            continue
+        gap = (facade_m if road is None else min(facade_m, (float(d) + float(road[i])) / 2)) - float(d)
+        if gap <= 0.03:
+            continue
+        want = min(share, 1.5 * gap)                    # the share of its walk that leads off the facade
+        a = dx * nx + dy * ny
+        if a >= want:
+            continue
+        lx, ly = dx - a * nx, dy - a * ny
+        lr = math.hypot(lx, ly)
+        f = math.sqrt(1.0 - want * want) / lr if lr > 1e-6 else 0.0
+        ux, uy = lx * f + want * nx, ly * f + want * ny
+        r = math.hypot(ux, uy)
+        res[i] = ((float(ux / r), float(uy / r)), sp)
+    return res
+
+
 def avoid(reqs, others, keep_left=False, progress=0.0, horizon_s=HORIZON_S, blocked_out=None,
           member_touch=False, member_block=None, walls=None):
     """One avoidance step for many walkers at once (numpy). reqs [(x, y, ex, ey, v0, group, radius, personal)]: a
