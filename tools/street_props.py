@@ -113,6 +113,31 @@ PALETTE = {
     "Stains": ((1.0, 1.0, 1.0), 0.0, 0.7, "stains"),
     "Litter": ((1.0, 1.0, 1.0), 0.0, 0.7, "litter"),
 }
+# brand80d: the vending machine, parking meter and post box in detail. "@worn": M_CC_Street_Worn, constant colour with
+# procedural wear in the object's own space (no texture): (.., "@worn", roughness variation, dirt amount, dirt height
+# above the foot in m, rain-streak amount). "@glass": M_CC_Street_Glass, translucent (.., "@glass", opacity).
+PALETTE.update({
+    "WornCabinet": ((0.20, 0.21, 0.21), 0.35, 0.42, "@worn", 0.12, 0.55, 0.30, 0.25),      # powder-coated steel
+    "WornAnthracite": ((0.035, 0.040, 0.045), 0.35, 0.50, "@worn", 0.12, 0.70, 0.25, 0.30),  # RAL 7016
+    "WornMeterGrey": ((0.26, 0.27, 0.28), 0.40, 0.40, "@worn", 0.12, 0.50, 0.25, 0.30),
+    "WornPostBox": ((0.030, 0.034, 0.038), 0.30, 0.50, "@worn", 0.15, 0.60, 0.35, 0.50),     # more weathered
+    "WornGalvanised": ((0.42, 0.42, 0.40), 0.90, 0.55, "@worn", 0.15, 0.70, 0.25, 0.35),
+    "PropGlass": ((0.30, 0.33, 0.33), 0.0, 0.04, "@glass", 0.18),     # outdoor glass with a light film of dust
+    "Seam": ((0.008, 0.008, 0.009), 0.0, 0.70),                 # gaps, gaskets, recesses
+    "KeySteel": ((0.45, 0.45, 0.45), 1.0, 0.38),                # brushed stainless keys
+    "ScreenDark": ((0.012, 0.016, 0.018), 0.0, 0.12),           # an LCD switched to its dark state; not emissive
+    "VendInterior": ((0.30, 0.30, 0.29), 0.0, 0.60),
+    "MeterBlue": ((0.0, 0.09, 0.24), 0.2, 0.40),                # a parking-sign blue, sRGB ~ (0, 84, 136), no letter
+    "SolarCell": ((0.010, 0.015, 0.030), 0.3, 0.15),
+    "PlateGrey": ((0.42, 0.42, 0.40), 0.0, 0.50),               # blank plates and price tags
+    "GoodsWater": ((0.30, 0.38, 0.40), 0.0, 0.15),              # still-water bottles (opaque: no refraction)
+    "CanAlu": ((0.55, 0.55, 0.57), 1.0, 0.30),
+})
+GOODS_RGB = {"Red": (0.22, 0.035, 0.03), "Blue": (0.03, 0.07, 0.20), "Green": (0.05, 0.14, 0.06),
+             "Orange": (0.40, 0.15, 0.03), "Cream": (0.45, 0.40, 0.29), "Brown": (0.12, 0.06, 0.03),
+             "Purple": (0.10, 0.04, 0.12), "Teal": (0.03, 0.15, 0.15)}
+PALETTE.update({f"Goods{k}": (v, 0.0, 0.45) for k, v in GOODS_RGB.items()})
+PALETTE.update({f"Bag{k}": (v, 0.6, 0.30) for k, v in GOODS_RGB.items()})      # metallised snack-bag film
 SIGN_KEYS = ["bakkerij", "cafe", "restaurant", "kapper", "apotheek", "mode", "fietsen", "bloemen", "supermarkt",
              "slagerij", "optiek", "snackbar", "lunchroom", "boeken", "schoenen", "winkel"]
 PALETTE.update({f"Sign_{k}": ((1.0, 1.0, 1.0), 0.0, 0.5, f"sign_{k}") for k in SIGN_KEYS})
@@ -406,81 +431,327 @@ def bin_post(colour="Anthracite"):
     return m, {}
 
 
+# -- detailed small furniture (brand80d): chamfered panels, seams, hinges, locks, worn paint -----------------------
+
+def poly(m, mat, pts, nrm, R=None, c=(0, 0, 0)):
+    """A flat convex polygon with normal nrm (its winding is put counter-clockwise seen from that side), turned by R
+    and moved by c; planar UVs (the worn and glass materials need none, the light-map build wants some)."""
+    P = np.asarray(pts, float)
+    n = np.asarray(nrm, float)
+    n = n / np.linalg.norm(n)
+    if np.dot(np.cross(P[1] - P[0], P[2] - P[0]), n) < 0:
+        P = P[::-1]
+    R = np.eye(3) if R is None else np.asarray(R, float)
+    k = int(np.argmax(np.abs(n)))
+    uv = P[:, [i for i in range(3) if i != k]]
+    idx = [i for j in range(1, len(P) - 1) for i in (0, j, j + 1)]
+    m.add(mat, P @ R.T + np.asarray(c, float), np.tile(n @ R.T, (len(P), 1)), uv, idx)
+
+
+def bevel_box(m, mat, centre, size, b=0.01, R=None):
+    """A box with 45-degree chamfers on all twelve edges and the eight corners (26 flat faces, 44 triangles): the
+    chamfers catch the light as a real folded or rounded steel edge does, which a sharp box never shows."""
+    h = np.asarray(size, float) / 2
+    b = min(b, *(0.45 * h))
+
+    def P(s, k):            # the corner of signs s, its vertex on the face of axis k
+        q = s * h - s * b
+        q[k] = s[k] * h[k]
+        return q
+    S = [np.array([sx, sy, sz], float) for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)]
+    for k in range(3):                                              # the six faces
+        u, v = [i for i in range(3) if i != k]
+        for sk in (-1, 1):
+            ring = []
+            for su, sv in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+                s = np.zeros(3)
+                s[k], s[u], s[v] = sk, su, sv
+                ring.append(P(s, k))
+            n = np.zeros(3)
+            n[k] = sk
+            poly(m, mat, ring, n, R, centre)
+    for k in range(3):                                              # the twelve edge chamfers
+        a_, c_ = [i for i in range(3) if i != k]
+        for sa in (-1, 1):
+            for sc in (-1, 1):
+                pts = []
+                for sk, first in ((-1, a_), (-1, c_), (1, c_), (1, a_)):
+                    s = np.zeros(3)
+                    s[k], s[a_], s[c_] = sk, sa, sc
+                    pts.append(P(s, first))
+                n = np.zeros(3)
+                n[a_], n[c_] = sa, sc
+                poly(m, mat, pts, n, R, centre)
+    for s in S:                                                     # the eight corners
+        poly(m, mat, [P(s, 0), P(s, 1), P(s, 2)], s, R, centre)
+
+
+def frame_panel(m, mat, x0, x1, z0, z1, y0, y1, hole, b=0.01, hole_mat=None):
+    """A slab x0..x1, z0..z1 (front at y1, model +y) with a rectangular opening hole = (hx0, hx1, hz0, hz1) and its
+    outer front edges chamfered by b: a door that carries a window. The opening's walls (hole_mat) run back to y0."""
+    hx0, hx1, hz0, hz1 = hole
+    hm = hole_mat or mat
+    for q in ((x0 + b, x1 - b, z0 + b, hz0), (x0 + b, x1 - b, hz1, z1 - b), (x0 + b, hx0, hz0, hz1),
+              (hx1, x1 - b, hz0, hz1)):                             # the front around the opening
+        poly(m, mat, [(q[0], y1, q[2]), (q[1], y1, q[2]), (q[1], y1, q[3]), (q[0], y1, q[3])], (0, 1, 0))
+    yb = y1 - b
+    poly(m, mat, [(x0, yb, z0), (x1, yb, z0), (x1 - b, y1, z0 + b), (x0 + b, y1, z0 + b)], (0, 1, -1))
+    poly(m, mat, [(x0, yb, z1), (x1, yb, z1), (x1 - b, y1, z1 - b), (x0 + b, y1, z1 - b)], (0, 1, 1))
+    poly(m, mat, [(x0, yb, z0), (x0, yb, z1), (x0 + b, y1, z1 - b), (x0 + b, y1, z0 + b)], (-1, 1, 0))
+    poly(m, mat, [(x1, yb, z0), (x1, yb, z1), (x1 - b, y1, z1 - b), (x1 - b, y1, z0 + b)], (1, 1, 0))
+    poly(m, mat, [(x0, y0, z0), (x1, y0, z0), (x1, yb, z0), (x0, yb, z0)], (0, 0, -1))     # outer sides
+    poly(m, mat, [(x0, y0, z1), (x1, y0, z1), (x1, yb, z1), (x0, yb, z1)], (0, 0, 1))
+    poly(m, mat, [(x0, y0, z0), (x0, y0, z1), (x0, yb, z1), (x0, yb, z0)], (-1, 0, 0))
+    poly(m, mat, [(x1, y0, z0), (x1, y0, z1), (x1, yb, z1), (x1, yb, z0)], (1, 0, 0))
+    poly(m, hm, [(hx0, y0, hz0), (hx1, y0, hz0), (hx1, y1, hz0), (hx0, y1, hz0)], (0, 0, 1))  # the opening's walls
+    poly(m, hm, [(hx0, y0, hz1), (hx1, y0, hz1), (hx1, y1, hz1), (hx0, y1, hz1)], (0, 0, -1))
+    poly(m, hm, [(hx0, y0, hz0), (hx0, y0, hz1), (hx0, y1, hz1), (hx0, y1, hz0)], (1, 0, 0))
+    poly(m, hm, [(hx1, y0, hz0), (hx1, y0, hz1), (hx1, y1, hz1), (hx1, y1, hz0)], (-1, 0, 0))
+
+
+def extrude_x(m, mat, pts, x0, x1, smooth=()):
+    """A convex profile pts [(y, z), ...] (counter-clockwise seen from +x) extruded from x0 to x1, with end caps;
+    the vertices listed in smooth get averaged normals (a rounded lid or hood instead of facets)."""
+    P = [np.array(p, float) for p in pts]
+    n = len(P)
+    en = []
+    for k in range(n):
+        e = P[(k + 1) % n] - P[k]
+        en.append(np.array([0.0, e[1], -e[0]]) / max(1e-9, np.hypot(*e)))
+    for k in range(n):
+        a, b_ = P[k], P[(k + 1) % n]
+        na = en[k] if k not in smooth else (en[k] + en[k - 1]) / np.linalg.norm(en[k] + en[k - 1])
+        nb = en[k] if (k + 1) % n not in smooth else (en[k] + en[(k + 1) % n]) / np.linalg.norm(en[k] + en[(k + 1) % n])
+        V = [(x0, a[0], a[1]), (x1, a[0], a[1]), (x1, b_[0], b_[1]), (x0, b_[0], b_[1])]
+        m.add(mat, V, [na, na, nb, nb], [(0, a[1]), (1, a[1]), (1, b_[1]), (0, b_[1])], [0, 2, 1, 0, 3, 2])
+    for x, nx in ((x1, 1.0), (x0, -1.0)):
+        poly(m, mat, [(x, p[0], p[1]) for p in P], (nx, 0, 0))
+
+
+def seam_rect(m, x0, x1, z0, z1, y, w=0.004, mat="Seam"):
+    """A door's or panel's gap: four thin dark strips on a front at y (model +y), proud by 1 mm."""
+    for c, sz in ((((x0 + x1) / 2, z0), (x1 - x0 + w, w)), (((x0 + x1) / 2, z1), (x1 - x0 + w, w)),
+                  ((x0, (z0 + z1) / 2), (w, z1 - z0)), ((x1, (z0 + z1) / 2), (w, z1 - z0))):
+        poly(m, mat, [(c[0] - sz[0] / 2, y + 0.001, c[1] - sz[1] / 2), (c[0] + sz[0] / 2, y + 0.001, c[1] - sz[1] / 2),
+                      (c[0] + sz[0] / 2, y + 0.001, c[1] + sz[1] / 2), (c[0] - sz[0] / 2, y + 0.001, c[1] + sz[1] / 2)],
+             (0, 1, 0))
+
+
+def cyl_lock(m, c, axis=(0, 1, 0), r=0.014):
+    """A cylinder lock: a chrome ring standing 12 mm out of the panel at c along axis, its key slot dark."""
+    c, ax = np.asarray(c, float), np.asarray(axis, float)
+    tube(m, "Chrome", c, c + ax * 0.012, r, seg=12)
+    tube(m, "Seam", c + ax * 0.012, c + ax * 0.0125, r * 0.25, seg=4, caps=False)
+    up = np.array([0, 0, 1.0]) if abs(ax[2]) < 0.9 else np.array([1.0, 0, 0])
+    side = np.cross(ax, up)
+    k = c + ax * 0.0122
+    poly(m, "Seam", [k - side * 0.002 - up * r * 0.6, k + side * 0.002 - up * r * 0.6, k + side * 0.002 + up * r * 0.6,
+                     k - side * 0.002 + up * r * 0.6], ax)
+
+
+def hinge(m, c, length=0.07, r=0.010, mat="WornAnthracite"):
+    """A door hinge's barrel, vertical, centred at c."""
+    c = np.asarray(c, float)
+    tube(m, mat, c - (0, 0, length / 2), c + (0, 0, length / 2), r, seg=8)
+
+
+def bolts(m, pts, z, r=0.011, h=0.009):
+    """Hexagon bolt heads on a foot plate (galvanised)."""
+    for x, y in pts:
+        tube(m, "Galvanised", (x, y, z), (x, y, z + h), r, seg=6)
+
+
+def coil(m, c, y0, y1, rc, turns, mat="Galvanised", rw=0.0025, seg_turn=8):
+    """A vending machine's wire spiral: a helix about the line (c[0], y, c[1]), y0..y1, radius rc."""
+    n = max(2, int(round(turns * seg_turn)))
+    pts = [np.array([c[0] + rc * math.cos(2 * math.pi * turns * k / n), y0 + (y1 - y0) * k / n,
+                     c[1] + rc * math.sin(2 * math.pi * turns * k / n)]) for k in range(n + 1)]
+    for a, b_ in zip(pts, pts[1:]):
+        tube(m, mat, a, b_, rw, seg=3, caps=False)
+
+
+def bottle(m, x, y, z, h, r, body, cap):
+    tube(m, body, (x, y, z), (x, y, z + 0.62 * h), r, seg=8, caps=False)
+    tube(m, body, (x, y, z + 0.62 * h), (x, y, z + 0.80 * h), r, 0.40 * r, seg=8, caps=False)
+    tube(m, body, (x, y, z + 0.80 * h), (x, y, z + 0.91 * h), 0.38 * r, seg=8, caps=False)
+    tube(m, cap, (x, y, z + 0.91 * h), (x, y, z + h), 0.44 * r, seg=8)
+
+
+# muted packaging colours (base colour at most 0.5 linear: nothing reads as a light in daylight), plain, no print
+GOODS = ["GoodsRed", "GoodsBlue", "GoodsGreen", "GoodsOrange", "GoodsCream", "GoodsBrown", "GoodsPurple", "GoodsTeal"]
+# LODs of the three detailed props (share of triangles, screen size): the full mesh to a few metres (as BIKE_LODS)
+SMALL_PROP_LODS = [[1.0, 1.0], [0.45, 0.15], [0.15, 0.05]]
+
+
 def vending_machine():
-    """A neutral outdoor vending machine (drinks and snacks), no brand, label or lettering: a steel cabinet 0.90 x
-    0.80 m and 1.83 m high on a plinth, its front (model +y) a dark window with four shelves of plain-coloured
-    bottles and packs, a keypad panel with a small screen and a card slot, and the pickup flap below. OSM
-    amenity=vending_machine (streetlook.furniture); stands in for CARLA's SM_CarlaCola (data/branded_props.json)."""
+    """A neutral outdoor vending machine (drinks and snacks), no brand, label or lettering, from the general
+    proportions of such machines (no particular maker's or operator's design): a steel cabinet 0.90 x 0.80 m and
+    1.86 m high on a plinth with levelling feet, a deep front door (model +y) hung on three hinges with a cylinder
+    lock, carrying the window: a glass pane in a rubber gasket over five recessed shelves of plain-coloured goods
+    (bottles, cans in wire spirals, snack bags, bars, cartons); on its right a small screen, a steel keypad, a card
+    reader, a coin slot and the coin return; the pickup flap and a vent below. Worn paint (M_CC_Street_Worn:
+    roughness varies, rain streaks, dirt at the foot). OSM amenity=vending_machine (streetlook.furniture); stands in
+    for CARLA's SM_CarlaCola (data/branded_props.json)."""
     m, I = Mesh(), np.eye(3)
-    obox(m, "Anthracite", (0, 0, 0.04), (0.88, 0.78, 0.08), I)                         # plinth
-    obox(m, "BinGrey", (0, -0.02, 0.955), (0.90, 0.76, 1.75), I)                       # cabinet, front at y 0.36
-    obox(m, "Anthracite", (0, -0.02, 1.845), (0.92, 0.78, 0.03), I)                    # roof cap
-    obox(m, "SignalBlack", (-0.15, 0.365, 1.12), (0.58, 0.01, 1.16), I)                # the window's dark inside
-    for x in (-0.445, 0.145):                                                          # its frame
-        obox(m, "Galvanised", (x, 0.375, 1.12), (0.02, 0.03, 1.18), I)
-    for z in (0.53, 1.71):
-        obox(m, "Galvanised", (-0.15, 0.375, z), (0.61, 0.03, 0.02), I)
-    goods = ["FrameRed", "FrameGreen", "SignalYellow", "SignalWhite", "FrameNavy", "LampHousing"]
-    for r, z in enumerate((0.60, 0.88, 1.16, 1.44)):
-        obox(m, "Galvanised", (-0.15, 0.375, z), (0.56, 0.03, 0.01), I)                # shelf
-        for k in range(6):
-            h = 0.18 if r % 2 == 0 else 0.12                                           # bottles, then packs
-            obox(m, goods[(k + 2 * r) % len(goods)], (-0.385 + 0.094 * k, 0.38, z + 0.005 + h / 2),
-                 (0.07, 0.03, h), I)
-    obox(m, "SignalBlack", (0.30, 0.365, 1.22), (0.20, 0.01, 0.34), I)                 # keypad panel
-    obox(m, "LensWhite", (0.30, 0.372, 1.33), (0.13, 0.006, 0.07), I)                  # its screen
+    for x, y in ((-0.38, -0.36), (0.38, -0.36), (-0.38, 0.30), (0.38, 0.30)):            # levelling feet
+        tube(m, "Galvanised", (x, y, 0.0), (x, y, 0.012), 0.022, seg=8)
+    bevel_box(m, "WornAnthracite", (0, -0.03, 0.046), (0.86, 0.72, 0.068), 0.008)       # plinth
+    bevel_box(m, "WornCabinet", (0, -0.18, 0.95), (0.90, 0.46, 1.74), 0.018)            # cabinet y -0.41..0.05
+    bevel_box(m, "WornAnthracite", (0, -0.01, 1.84), (0.92, 0.80, 0.04), 0.012)         # roof cap
+    obox(m, "Seam", (0, 0.055, 0.95), (0.896, 0.012, 1.712), I)                         # the gap behind the door
+    H = (-0.40, 0.14, 0.62, 1.74)                                                      # the window
+    frame_panel(m, "WornCabinet", -0.442, 0.442, 0.10, 1.80, 0.06, 0.36, H, 0.014, hole_mat="VendInterior")
+    poly(m, "VendInterior", [(H[0], 0.062, H[2]), (H[1], 0.062, H[2]), (H[1], 0.062, H[3]), (H[0], 0.062, H[3])],
+         (0, 1, 0))                                                                    # the back wall
+    poly(m, "PropGlass", [(H[0], 0.346, H[2]), (H[1], 0.346, H[2]), (H[1], 0.346, H[3]), (H[0], 0.346, H[3])],
+         (0, 1, 0))                                                                    # the pane
+    for c, sz in ((((H[0] + H[1]) / 2, H[2] + 0.006), (H[1] - H[0], 0.012)),
+                  (((H[0] + H[1]) / 2, H[3] - 0.006), (H[1] - H[0], 0.012)),
+                  ((H[0] + 0.006, (H[2] + H[3]) / 2), (0.012, H[3] - H[2])),
+                  ((H[1] - 0.006, (H[2] + H[3]) / 2), (0.012, H[3] - H[2]))):          # its rubber gasket
+        obox(m, "Seam", (c[0], 0.350, c[1]), (sz[0], 0.010, sz[1]), I)
+    xc, w = (H[0] + H[1]) / 2, H[1] - H[0] - 0.02
+    rows = [0.65, 0.865, 1.08, 1.295, 1.51]
+    for z in rows:                                                                     # shelves
+        obox(m, "Galvanised", (xc, 0.19, z), (w, 0.26, 0.010), I)
+        obox(m, "Seam", (xc, 0.322, z + 0.006), (w, 0.008, 0.026), I)                  # the price rail, blank
+    # row 0: bottles on the tray, row 1: cans in spirals, row 2: snack bags, row 3: bars, row 4: cartons
+    for k in range(5):
+        x = H[0] + 0.065 + 0.102 * k
+        body = "GoodsWater" if k % 2 == 0 else GOODS[k % len(GOODS)]
+        bottle(m, x, 0.26, rows[0] + 0.005, 0.20, 0.031, body, GOODS[(k + 3) % len(GOODS)])
+        poly(m, "PlateGrey", [(x - 0.014, 0.3265, rows[0] + 0.0), (x + 0.014, 0.3265, rows[0] + 0.0),
+                              (x + 0.014, 0.3265, rows[0] + 0.012), (x - 0.014, 0.3265, rows[0] + 0.012)], (0, 1, 0))
+    for r, (z, n, rc, kind) in enumerate(((rows[1], 6, 0.040, "can"), (rows[2], 5, 0.048, "bag"),
+                                          (rows[3], 7, 0.034, "bar"))):
+        pitch = (w - 0.02) / n
+        for k in range(n):
+            x = H[0] + 0.02 + pitch * (k + 0.5)
+            coil(m, (x, z + 0.008 + rc), 0.07, 0.31, rc, 2.5)
+            poly(m, "PlateGrey", [(x - 0.012, 0.3265, z), (x + 0.012, 0.3265, z), (x + 0.012, 0.3265, z + 0.012),
+                                  (x - 0.012, 0.3265, z + 0.012)], (0, 1, 0))
+            col = GOODS[(k * 3 + r) % len(GOODS)]
+            for j in range(2):                                                         # two in each spiral
+                y = 0.31 - 0.096 * (j + 0.5)
+                if kind == "can":
+                    tube(m, col, (x, y, z + 0.006), (x, y, z + 0.121), 0.032, seg=10, caps=False)
+                    tube(m, "CanAlu", (x, y, z + 0.121), (x, y, z + 0.126), 0.029, seg=10)
+                elif kind == "bag":
+                    bevel_box(m, "Bag" + col[5:], (x, y, z + 0.085), (0.085, 0.032, 0.150), 0.010)
+                    obox(m, "Bag" + col[5:], (x, y, z + 0.163), (0.080, 0.006, 0.014), I)     # the crimped seal
+                else:
+                    obox(m, col, (x, y, z + 0.068), (0.058, 0.022, 0.120), I)
+    for k in range(6):
+        x = H[0] + 0.06 + 0.0868 * k
+        for j in range(2):
+            obox(m, GOODS[(k + 5) % len(GOODS)], (x, 0.27 - 0.10 * j, rows[4] + 0.090), (0.064, 0.044, 0.170), I)
+        poly(m, "PlateGrey", [(x - 0.014, 0.3265, rows[4]), (x + 0.014, 0.3265, rows[4]),
+                              (x + 0.014, 0.3265, rows[4] + 0.012), (x - 0.014, 0.3265, rows[4] + 0.012)], (0, 1, 0))
+    px = 0.29                                                                          # the control panel
+    obox(m, "Seam", (px, 0.362, 1.56), (0.150, 0.006, 0.080), I)                       # screen bezel
+    obox(m, "ScreenDark", (px, 0.366, 1.56), (0.128, 0.004, 0.058), I)                 # screen, not lit
+    bevel_box(m, "WornAnthracite", (px, 0.365, 1.38), (0.125, 0.012, 0.165), 0.004)    # keypad plate
     for i in range(3):
         for j in range(4):
-            obox(m, "ReflectWhite", (0.265 + 0.035 * i, 0.372, 1.26 - 0.035 * j), (0.025, 0.006, 0.025), I)
-    obox(m, "BinBlack", (0.30, 0.372, 1.08), (0.07, 0.006, 0.02), I)                   # card slot
-    obox(m, "BinBlack", (-0.15, 0.37, 0.30), (0.56, 0.02, 0.18), I)                    # pickup flap
-    return m, {}
+            bevel_box(m, "KeySteel", (px - 0.034 + 0.034 * i, 0.374, 1.435 - 0.036 * j), (0.026, 0.008, 0.024),
+                      0.0025)
+    bevel_box(m, "BinBlack", (px, 0.376, 1.24), (0.095, 0.032, 0.062), 0.006)         # card reader
+    obox(m, "Seam", (px, 0.3925, 1.245), (0.064, 0.002, 0.005), I)                     # its slot
+    obox(m, "ScreenDark", (px, 0.362, 1.15), (0.075, 0.006, 0.065), I)                 # contactless pad, plain
+    obox(m, "Chrome", (px, 0.363, 1.05), (0.050, 0.008, 0.075), I)                     # coin slot plate
+    obox(m, "Seam", (px, 0.3675, 1.055), (0.005, 0.002, 0.040), I)
+    obox(m, "Seam", (px, 0.3615, 0.93), (0.075, 0.004, 0.055), I)                      # coin return
+    obox(m, "Chrome", (px, 0.366, 0.905), (0.080, 0.012, 0.006), I)
+    cyl_lock(m, (0.40, 0.36, 0.98))
+    obox(m, "Seam", (0.40, 0.3605, 0.90), (0.024, 0.002, 0.090), I)                     # handle recess
+    for z in (0.30, 0.95, 1.60):
+        hinge(m, (-0.448, 0.345, z), 0.08, 0.011, "WornCabinet")
+    obox(m, "Seam", (xc, 0.3605, 0.36), (0.46, 0.002, 0.17), I)                        # pickup flap's opening
+    bevel_box(m, "WornAnthracite", (xc, 0.366, 0.36), (0.44, 0.012, 0.15), 0.004, rot(roll=math.radians(6)))
+    obox(m, "Seam", (xc, 0.375, 0.41), (0.30, 0.004, 0.010), I)                        # its pull edge
+    for k in range(6):                                                                 # vent
+        obox(m, "Seam", (0, 0.3605, 0.14 + 0.014 * k), (0.70, 0.002, 0.006), I)
+    return m, {"lods": SMALL_PROP_LODS}
 
 
 def parking_meter():
-    """A pay-and-display parking meter as Dutch streets have them (parkeerautomaat), plain, no operator's name: an
-    anthracite foot 0.70 m high under a grey cabinet 0.40 x 0.32 m to 1.55 m, a rain hood, and on the front
-    (model +y) the screen, a keypad, a card slot and the ticket tray. OSM amenity=vending_machine with
-    vending=parking_tickets (streetlook.furniture)."""
+    """A pay-and-display parking meter as Dutch streets have them (parkeerautomaat), from general proportions, no
+    operator's name or design: a bolted galvanised foot plate, an anthracite pedestal 0.70 m high with its cash
+    door, a grey cabinet 0.40 x 0.30 m to 1.42 m with a front door (seams, two hinges, a lock), and a sloped rain
+    hood with a small solar panel to 1.58 m. On the front (model +y): a plain blue panel (no letter), a small screen
+    under glass, a steel keypad, a card reader and a contactless pad, a coin slot and the ticket outlet with its
+    flap. Worn paint (M_CC_Street_Worn). OSM amenity=vending_machine with vending=parking_tickets
+    (streetlook.furniture)."""
     m, I = Mesh(), np.eye(3)
-    obox(m, "Anthracite", (0, 0, 0.35), (0.26, 0.22, 0.70), I)                         # foot
-    obox(m, "BinGrey", (0, 0, 1.125), (0.40, 0.32, 0.85), I)                           # cabinet, front at y 0.16
-    obox(m, "Anthracite", (0, 0.02, 1.565), (0.44, 0.38, 0.03), I)                     # rain hood
-    obox(m, "SignalBlack", (0, 0.165, 1.24), (0.30, 0.01, 0.46), I)                    # front panel
-    obox(m, "LensWhite", (0, 0.172, 1.38), (0.18, 0.006, 0.10), I)                     # screen
+    bevel_box(m, "WornGalvanised", (0, 0, 0.006), (0.34, 0.28, 0.012), 0.004)          # foot plate
+    bolts(m, [(sx * 0.14, sy * 0.11) for sx in (-1, 1) for sy in (-1, 1)], 0.012)
+    bevel_box(m, "WornAnthracite", (0, 0, 0.357), (0.26, 0.22, 0.69), 0.02)            # pedestal
+    seam_rect(m, -0.09, 0.09, 0.25, 0.60, 0.11)                                        # its cash door
+    cyl_lock(m, (0.06, 0.11, 0.56), r=0.011)
+    bevel_box(m, "WornMeterGrey", (0, 0, 1.06), (0.40, 0.30, 0.72), 0.02)              # cabinet, front y 0.15
+    extrude_x(m, "WornAnthracite", [(-0.17, 1.40), (0.185, 1.40), (0.185, 1.425), (0.172, 1.445), (0.150, 1.458),
+                                    (-0.17, 1.578)], -0.222, 0.222, smooth=(3, 4))       # sloped rain hood
+    d = np.array([-0.32, 0.12]) / math.hypot(0.32, 0.12)                                # up the slope (y, z)
+    nrm = np.array([0.0, 0.12, 0.32]) / math.hypot(0.12, 0.32)                          # its outward normal
+    p0 = np.array([0.0, 0.150, 1.458]) + 0.003 * nrm
+    a_, b_ = p0 + np.array([0, d[0], d[1]]) * 0.03, p0 + np.array([0, d[0], d[1]]) * 0.30
+    poly(m, "SolarCell", [(-0.18, a_[1], a_[2]), (0.18, a_[1], a_[2]), (0.18, b_[1], b_[2]), (-0.18, b_[1], b_[2])],
+         nrm)                                                                          # small solar panel
+    seam_rect(m, -0.172, 0.172, 0.735, 1.385, 0.15)                                        # the front door
+    for z in (0.85, 1.28):
+        hinge(m, (-0.204, 0.13, z), 0.06, 0.009, "WornMeterGrey")
+    cyl_lock(m, (0.20, 0.06, 1.10), axis=(1, 0, 0), r=0.012)
+    bevel_box(m, "MeterBlue", (0, 0.153, 1.335), (0.30, 0.006, 0.085), 0.002)          # plain blue panel
+    obox(m, "Seam", (0, 0.152, 1.215), (0.165, 0.004, 0.095), I)                       # screen well
+    obox(m, "ScreenDark", (0, 0.1545, 1.215), (0.130, 0.002, 0.060), I)                # screen, not lit
+    for c, sz in (((0, 1.256), (0.165, 0.014)), ((0, 1.174), (0.165, 0.014)), ((-0.0755, 1.215), (0.014, 0.07)),
+                  ((0.0755, 1.215), (0.014, 0.07))):                                   # its bezel
+        obox(m, "WornAnthracite", (c[0], 0.156, c[1]), (sz[0], 0.010, sz[1]), I)
+    poly(m, "PropGlass", [(-0.069, 0.159, 1.181), (0.069, 0.159, 1.181), (0.069, 0.159, 1.249), (-0.069, 0.159, 1.249)],
+         (0, 1, 0))                                                                    # under glass
+    obox(m, "Seam", (-0.085, 0.152, 1.055), (0.105, 0.004, 0.115), I)                   # keypad
     for i in range(3):
         for j in range(4):
-            obox(m, "ReflectWhite", (-0.04 + 0.04 * i, 0.172, 1.27 - 0.035 * j), (0.03, 0.006, 0.025), I)
-    obox(m, "BinBlack", (0.10, 0.172, 1.20), (0.06, 0.006, 0.02), I)                   # card slot
-    obox(m, "BinBlack", (0, 0.17, 0.80), (0.20, 0.02, 0.08), I)                        # ticket tray
-    return m, {}
+            bevel_box(m, "KeySteel", (-0.115 + 0.030 * i, 0.157, 1.097 - 0.028 * j), (0.022, 0.008, 0.019), 0.002)
+    bevel_box(m, "BinBlack", (0.085, 0.166, 1.085), (0.080, 0.030, 0.052), 0.006)      # card reader
+    obox(m, "Seam", (0.085, 0.1815, 1.09), (0.055, 0.002, 0.004), I)
+    obox(m, "ScreenDark", (0.085, 0.152, 1.005), (0.062, 0.006, 0.052), I)             # contactless pad, plain
+    obox(m, "Chrome", (0.085, 0.153, 0.925), (0.040, 0.008, 0.055), I)                 # coin slot
+    obox(m, "Seam", (0.085, 0.1575, 0.93), (0.004, 0.002, 0.032), I)
+    obox(m, "Seam", (0, 0.151, 0.80), (0.165, 0.004, 0.055), I)                        # ticket outlet
+    bevel_box(m, "WornAnthracite", (0, 0.158, 0.80), (0.155, 0.010, 0.048), 0.003, rot(roll=math.radians(10)))
+    return m, {"lods": SMALL_PROP_LODS}
 
 
 def post_box():
-    """A plain post box on a post, no emblem, lettering or postal company's colours: an anthracite steel box 0.46 x
-    0.34 m and 0.56 m high on a galvanised post, its top 1.30 m, a rounded lid, and on the front (model +y) the
-    letter slot under a small rain hood and a blank collection-times plate. OSM amenity=post_box
-    (streetlook.furniture); stands in for CARLA's SM_MailBox (data/branded_props.json)."""
+    """A plain post box on a post, from the general proportions of street letter boxes, no emblem, lettering or
+    postal company's colours: a galvanised post on a bolted foot plate, a mounting plate, an anthracite steel box
+    0.46 x 0.32 m and 0.54 m high with a rounded overhanging lid (top 1.33 m), and on the front (model +y) the letter
+    slot under a hinged flap, the emptying door (seams, two hinges, a lock) and a blank collection-times plate.
+    Worn paint with rain streaks (M_CC_Street_Worn). OSM amenity=post_box (streetlook.furniture); stands in for
+    CARLA's SM_MailBox (data/branded_props.json)."""
     m, I = Mesh(), np.eye(3)
-    obox(m, "Galvanised", (0, -0.02, 0.40), (0.08, 0.08, 0.80), I)                     # post
-    obox(m, "Anthracite", (0, 0, 0.99), (0.46, 0.34, 0.56), I)                         # box, front at y 0.17
-    n = 8
-    for k in range(n):                                                                 # rounded lid along x
-        a0, a1 = math.pi * k / n, math.pi * (k + 1) / n
-        y0, z0 = 0.17 * math.cos(a0), 1.27 + 0.05 * math.sin(a0)
-        y1, z1 = 0.17 * math.cos(a1), 1.27 + 0.05 * math.sin(a1)
-        obox(m, "Anthracite", (0, (y0 + y1) / 2, (z0 + z1) / 2), (0.46, math.hypot(y1 - y0, z1 - z0), 0.012),
-             rot(roll=math.atan2(z1 - z0, y1 - y0)))
-    for x in (-0.23, 0.23):                                                            # the lid's ends
-        pts = [(0.17 * math.cos(math.pi * k / n), 1.27 + 0.05 * math.sin(math.pi * k / n)) for k in range(n + 1)]
-        for k in range(n):
-            (ya, za), (yb, zb) = pts[k], pts[k + 1]
-            quad(m, "Anthracite", [(x, 0, 1.27), (x, ya, za), (x, yb, zb), (x, yb, zb)], (1 if x > 0 else -1, 0, 0),
-                 both=True)
-    obox(m, "BinBlack", (0, 0.172, 1.14), (0.26, 0.006, 0.025), I)                     # letter slot
-    obox(m, "Anthracite", (0, 0.19, 1.165), (0.30, 0.04, 0.012), rot(roll=math.radians(-15)))   # its rain hood
-    obox(m, "ReflectWhite", (0, 0.172, 0.93), (0.16, 0.004, 0.10), I)                  # blank times plate
-    return m, {}
+    bevel_box(m, "WornGalvanised", (0, -0.02, 0.005), (0.18, 0.18, 0.010), 0.003)      # foot plate
+    bolts(m, [(sx * 0.065, -0.02 + sy * 0.065) for sx in (-1, 1) for sy in (-1, 1)], 0.010, r=0.009, h=0.008)
+    bevel_box(m, "WornGalvanised", (0, -0.02, 0.37), (0.08, 0.08, 0.72), 0.006)        # post
+    bevel_box(m, "WornGalvanised", (0, -0.02, 0.724), (0.22, 0.16, 0.012), 0.003)      # mounting plate
+    bevel_box(m, "WornPostBox", (0, 0, 1.0), (0.46, 0.32, 0.54), 0.015)                # box z 0.73..1.27
+    n = 10
+    arc_pts = [(0.005 + 0.18 * math.cos(math.pi * k / n), 1.268 + 0.062 * math.sin(math.pi * k / n))
+               for k in range(n + 1)]
+    extrude_x(m, "WornPostBox", [(-0.175, 1.262), (0.185, 1.262)] + arc_pts,
+              -0.24, 0.24, smooth=tuple(range(3, 2 + n)))                              # rounded lid
+    obox(m, "Seam", (0, 0.1605, 1.17), (0.25, 0.004, 0.032), I)                        # letter slot
+    s15, c15 = math.sin(math.radians(15)), math.cos(math.radians(15))
+    bevel_box(m, "WornPostBox", (0, 0.166 + 0.024 * s15, 1.195 - 0.024 * c15), (0.27, 0.008, 0.048), 0.003,
+              rot(roll=math.radians(15)))                                              # its flap, hinged at the top
+    tube(m, "WornPostBox", (-0.135, 0.166, 1.195), (0.135, 0.166, 1.195), 0.005, seg=6)  # the flap's hinge rod
+    seam_rect(m, -0.20, 0.20, 0.77, 1.11, 0.16)                                        # emptying door
+    for z in (0.83, 1.05):
+        hinge(m, (-0.233, 0.145, z), 0.06, 0.009, "WornPostBox")
+    cyl_lock(m, (0.165, 0.16, 1.07), r=0.012)
+    bevel_box(m, "PlateGrey", (0, 0.1625, 0.92), (0.15, 0.005, 0.09), 0.002)           # blank collection plate
+    return m, {"lods": SMALL_PROP_LODS}
 
 
 def flagpole(h=8.0):
@@ -2006,6 +2277,10 @@ Data the shapes and the choices follow (facts, not copied works):
   trademark and no photo is in them (open street photos were looked at for the style only). Letters: Noto Sans CJK JP
   Bold and Noto Serif CJK JP Bold (Adobe / Google, SIL Open Font Licence 1.1; subsets with only the characters drawn
   in `unreal/StreetProps/fonts`, licence beside them), DejaVu Sans / Serif and STIX (free licences, from matplotlib).
+- Vending machine, parking meter, post box (brand80d, 2026-12-23): general proportions of outdoor drink and snack
+  machines, Dutch pay-and-display meters and street letter boxes on posts (common knowledge of the type; no photo,
+  drawing or model of a particular maker or operator was used), so no brand, lettering, emblem or livery; their
+  wear is procedural (M_CC_Street_Worn) and their glass a translucent material (M_CC_Street_Glass), no texture.
 - Considered and not used: Sketchfab "City parking asset Amsterdammertje" (ustoopia, CC BY 4.0) and "Dutch Traffic
   Light" (tickinggears, CC BY 4.0); the procedural ones are exact in size, light and need no attribution in the
   package.

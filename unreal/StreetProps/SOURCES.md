@@ -22,6 +22,10 @@ Data the shapes and the choices follow (facts, not copied works):
   trademark and no photo is in them (open street photos were looked at for the style only). Letters: Noto Sans CJK JP
   Bold and Noto Serif CJK JP Bold (Adobe / Google, SIL Open Font Licence 1.1; subsets with only the characters drawn
   in `unreal/StreetProps/fonts`, licence beside them), DejaVu Sans / Serif and STIX (free licences, from matplotlib).
+- Vending machine, parking meter, post box (brand80d, 2026-12-23): general proportions of outdoor drink and snack
+  machines, Dutch pay-and-display meters and street letter boxes on posts (common knowledge of the type; no photo,
+  drawing or model of a particular maker or operator was used), so no brand, lettering, emblem or livery; their
+  wear is procedural (M_CC_Street_Worn) and their glass a translucent material (M_CC_Street_Glass), no texture.
 - Considered and not used: Sketchfab "City parking asset Amsterdammertje" (ustoopia, CC BY 4.0) and "Dutch Traffic
   Light" (tickinggears, CC BY 4.0); the procedural ones are exact in size, light and need no attribution in the
   package.
@@ -46,9 +50,9 @@ Data the shapes and the choices follow (facts, not copied works):
 | SM_CC_Any_Leaves_A | `/Game/CoupledCarla/Street/Any/Road/SM_CC_Any_Leaves_A` | 2.00 x 2.00 x 0.00 | 2 | - | wear_leaves | MIT (procedural) |
 | SM_CC_Any_Litter_A | `/Game/CoupledCarla/Street/Any/Road/SM_CC_Any_Litter_A` | 1.50 x 1.50 x 0.00 | 2 | - | litter | MIT (procedural) |
 | SM_CC_Any_Oil_A | `/Game/CoupledCarla/Street/Any/Road/SM_CC_Any_Oil_A` | 1.20 x 1.60 x 0.00 | 2 | - | wear_oil | MIT (procedural) |
-| SM_CC_Any_ParkingMeter | `/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_ParkingMeter` | 0.44 x 0.38 x 1.58 | 228 | - | a plain pay-and-display parking meter (OSM vending=parking_tickets) | MIT (procedural) |
+| SM_CC_Any_ParkingMeter | `/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_ParkingMeter` | 0.44 x 0.36 x 1.58 | 1252 | - | a plain pay-and-display parking meter (OSM vending=parking_tickets) | MIT (procedural) |
 | SM_CC_Any_Patch_A | `/Game/CoupledCarla/Street/Any/Road/SM_CC_Any_Patch_A` | 2.40 x 1.40 x 0.00 | 2 | - | wear_patch | MIT (procedural) |
-| SM_CC_Any_PostBox | `/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_PostBox` | 0.46 x 0.39 x 1.33 | 220 | - | a plain post box, no emblem or postal livery (OSM amenity=post_box; not CARLA's SM_MailBox) | MIT (procedural) |
+| SM_CC_Any_PostBox | `/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_PostBox` | 0.48 x 0.36 x 1.33 | 574 | - | a plain post box, no emblem or postal livery (OSM amenity=post_box; not CARLA's SM_MailBox) | MIT (procedural) |
 | SM_CC_Any_Pothole_A | `/Game/CoupledCarla/Street/Any/Road/SM_CC_Any_Pothole_A` | 0.90 x 0.90 x 0.00 | 2 | - | wear_pothole | MIT (procedural) |
 | SM_CC_Any_Puddle_A | `/Game/CoupledCarla/Street/Any/Road/SM_CC_Any_Puddle_A` | 1.40 x 1.00 x 0.00 | 2 | - | puddle | MIT (procedural) |
 | SM_CC_Any_RoofAC | `/Game/CoupledCarla/Street/Any/Building/SM_CC_Any_RoofAC` | 1.00 x 0.60 x 0.93 | 60 | - | roof_ac | MIT (procedural) |
@@ -78,7 +82,7 @@ Data the shapes and the choices follow (facts, not copied works):
 | SM_CC_Any_StopLine45 | `/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_StopLine45` | 0.45 x 1.00 x 0.00 | 2 | - | stop line piece, 45 cm deep, 1 m across | MIT (procedural) |
 | SM_CC_Any_StopLine50 | `/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_StopLine50` | 0.50 x 1.00 x 0.00 | 2 | - | stop line piece, 50 cm deep, 1 m across | MIT (procedural) |
 | SM_CC_Any_StopLine60 | `/Game/CoupledCarla/Street/Any/RoadLine/SM_CC_Any_StopLine60` | 0.60 x 1.00 x 0.00 | 2 | - | stop line piece, 60 cm deep, 1 m across | MIT (procedural) |
-| SM_CC_Any_VendingMachine | `/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_VendingMachine` | 0.92 x 0.81 x 1.86 | 624 | - | a neutral vending machine, no brand (OSM amenity=vending_machine; not CARLA's SM_CarlaCola) | MIT (procedural) |
+| SM_CC_Any_VendingMachine | `/Game/CoupledCarla/Street/Any/Static/SM_CC_Any_VendingMachine` | 0.92 x 0.80 x 1.86 | 5704 | - | a neutral vending machine, no brand (OSM amenity=vending_machine; not CARLA's SM_CarlaCola) | MIT (procedural) |
 | SM_CC_DE_ABoard_1 | `/Game/CoupledCarla/Street/DE/Static/SM_CC_DE_ABoard_1` | 0.60 x 0.50 x 1.00 | 8 | - | chalk A-board | MIT (procedural) |
 | SM_CC_DE_ABoard_2 | `/Game/CoupledCarla/Street/DE/Static/SM_CC_DE_ABoard_2` | 0.60 x 0.50 x 1.00 | 8 | - | chalk A-board | MIT (procedural) |
 | SM_CC_DE_AdColumn_1 | `/Game/CoupledCarla/Street/DE/Static/SM_CC_DE_AdColumn_1` | 1.40 x 1.40 x 3.68 | 1100 | - | Morris column with local event posters (invented) | MIT (procedural) |
