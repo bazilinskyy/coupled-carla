@@ -1,0 +1,408 @@
+diff --git a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/Sensor/ImageUtil.cpp b/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/Sensor/ImageUtil.cpp
+index b06df21..6c26f49 100644
+--- a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/Sensor/ImageUtil.cpp
++++ b/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/Sensor/ImageUtil.cpp
+@@ -17,9 +17,24 @@
+ #include <Misc/App.h>
+ #include <util/ue-header-guard-end.h>
+ 
++#if PLATFORM_WINDOWS
++#include <Windows/WindowsHWrapper.h>
++#endif
++
++#include <atomic>
+ #include <chrono>
+ #include <thread>
+ 
++static TAutoConsoleVariable<int32> CVarCarlaCameraReadbacksInFlight(
++    TEXT("carla.Camera.ReadbacksInFlight"),
++    2,
++    TEXT("How many ticks of camera images the GPU may still be working on while the\n")
++    TEXT("render thread goes on with the next tick. Images are delivered complete and in\n")
++    TEXT("order as soon as the GPU has finished them; none is dropped.\n")
++    TEXT(" 0: the render thread waits for the GPU at the end of every tick, so a frame\n")
++    TEXT("    costs the render thread's time plus the GPU's instead of the longer one."),
++    ECVF_Default);
++
+ template <typename F>
+ class ScopedCallback
+ {
+@@ -269,9 +284,8 @@ namespace ImageUtil
+     // drive GPU submission -- RHIThread/RHISubmission sit idle and the game
+     // thread freezes behind it at FFrameEndSync).
+     //
+-    // Blocking callers (all raster cameras) are delivered by
+-    // FlushBatchedReadbacks() at the end of the sensor tick: one GPU sync for
+-    // the whole camera batch. The historical per-camera flush + query-wait
++    // Blocking callers (all raster cameras) are delivered in one batch per
++    // tick, once the GPU has finished it: see FlushBatchedReadbacks(). The historical per-camera flush + query-wait
+     // right here drained the entire GPU pipeline once per camera per frame
+     // (~13 ms each, resolution-independent), serializing the render thread
+     // and starving the GPU (~58% SM utilization at 5 cameras).
+@@ -338,82 +352,217 @@ namespace ImageUtil
+     });
+   }
+ 
+-  // Blocking readbacks recorded this tick, waiting for the single per-tick
+-  // GPU sync in FlushBatchedReadbacks(). Render-thread access only.
++  // Readbacks of one tick, in the order the sensors recorded them.
++  struct FReadbackBatch
++  {
++    TArray<ReadImageDataContext> Readbacks;
++    // Written behind the copies. Null: never submitted on its own, so the
++    // delivery has to synchronize with the GPU first.
++    FGPUFenceRHIRef Fence;
++
++    bool IsFinished() const
++    {
++      return Fence.IsValid() &&
++          Fence->NumPendingWriteCommands.GetValue() == 0 && Fence->Poll();
++    }
++  };
++
++  // Blocking readbacks recorded this tick, collected by FlushBatchedReadbacks().
++  // Render-thread access only, as the batches in flight.
+   static TArray<ReadImageDataContext> GBatchedReadbacks;
+ 
++  // Batches the GPU may still be working on, oldest first.
++  static TArray<FReadbackBatch> GReadbacksInFlight;
++
+   static void ReadImageDataAddToBatch(ReadImageDataContext&& Context)
+   {
+     check(IsInRenderingThread());
+     GBatchedReadbacks.Add(MoveTemp(Context));
+   }
+ 
+-  void FlushBatchedReadbacks()
++  static void DeliverReadbacks(TArray<ReadImageDataContext>& Batch)
+   {
+-    ENQUEUE_RENDER_COMMAND(FlushBatchedReadbacksCmd)(
+-      [](FRHICommandListImmediate& CmdList)
++    // Lock() needs the render thread, but the copies are complete: it is a
++    // cheap CPU-side map. Decode + delivery is per-sensor independent (each
++    // callback owns its pixel buffer and data stream), so it runs wide.
++    struct FMappedReadback
+     {
+-      if (GBatchedReadbacks.IsEmpty())
+-        return;
+-      TArray<ReadImageDataContext> Batch = MoveTemp(GBatchedReadbacks);
+-      GBatchedReadbacks.Reset();
+-
+-      // One GPU sync for the whole batch. Every camera's capture and copy is
+-      // already recorded ahead of this point in render-command order, so a
+-      // single flush + query-wait guarantees all of them completed -- the same
+-      // per-tick "all sensors delivered" guarantee the old per-camera wait
+-      // gave, at one pipeline drain per tick instead of one per camera.
++      void* Data = nullptr;
++      int32 RowPitch = 0;
++      int32 BufferHeight = 0;
++    };
++    TArray<FMappedReadback> Mapped;
++    Mapped.SetNum(Batch.Num());
++    for (int32 Index = 0; Index < Batch.Num(); ++Index)
++    {
++      Mapped[Index].Data = Batch[Index].Readback->Lock(
++        Mapped[Index].RowPitch, &Mapped[Index].BufferHeight);
++    }
++    {
++      TRACE_CPUPROFILER_EVENT_SCOPE_STR("FlushBatchedReadbacks Deliver");
++      ParallelFor(Batch.Num(), [&](int32 Index)
+       {
++        if (Mapped[Index].Data != nullptr)
++        {
++          Batch[Index].Callback(
++            Mapped[Index].Data,
++            Mapped[Index].RowPitch,
++            Mapped[Index].BufferHeight,
++            Batch[Index].Format,
++            Batch[Index].Size);
++        }
++      });
++    }
++    for (int32 Index = 0; Index < Batch.Num(); ++Index)
++    {
++      if (Mapped[Index].Data != nullptr)
++        Batch[Index].Readback->Unlock();
++      if (Batch[Index].Pool && Batch[Index].SlotIndex != INDEX_NONE)
++        Batch[Index].Pool->Release(Batch[Index].SlotIndex);
++    }
++  }
++
++  // Deliver, oldest first, every batch the GPU has finished, and wait for the
++  // oldest ones while more than MaxInFlight are left.
++  static void DeliverFinishedReadbacks(
++    FRHICommandListImmediate& CmdList,
++    int32 MaxInFlight)
++  {
++    check(IsInRenderingThread());
++    while (!GReadbacksInFlight.IsEmpty())
++    {
++      if (!GReadbacksInFlight[0].IsFinished())
++      {
++        if (GReadbacksInFlight.Num() <= MaxInFlight)
++          return;
+         TRACE_CPUPROFILER_EVENT_SCOPE_STR("FlushBatchedReadbacks Sync");
+-        static thread_local auto RenderQueryPool =
+-            RHICreateRenderQueryPool(RQT_AbsoluteTime);
+-        auto Query = RenderQueryPool->AllocateQuery();
+-        CmdList.EndRenderQuery(Query.GetQuery());
+-        CmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+-        uint64 DeltaTime;
+-        RHIGetRenderQueryResult(Query.GetQuery(), DeltaTime, true);
+-        Query.ReleaseQuery();
++        if (GReadbacksInFlight[0].Fence.IsValid())
++        {
++          GReadbacksInFlight[0].Fence->Wait(CmdList, FRHIGPUMask::All());
++        }
++        else
++        {
++          // One GPU sync for the whole batch. Every camera's capture and copy
++          // is already recorded ahead of this point in render-command order,
++          // so a single flush + query-wait guarantees all of them completed.
++          static thread_local auto RenderQueryPool =
++              RHICreateRenderQueryPool(RQT_AbsoluteTime);
++          auto Query = RenderQueryPool->AllocateQuery();
++          CmdList.EndRenderQuery(Query.GetQuery());
++          CmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
++          uint64 DeltaTime;
++          RHIGetRenderQueryResult(Query.GetQuery(), DeltaTime, true);
++          Query.ReleaseQuery();
++        }
+       }
++      // Off the list first: a delivery must not see its own batch again.
++      FReadbackBatch Batch = MoveTemp(GReadbacksInFlight[0]);
++      GReadbacksInFlight.RemoveAt(0);
++      DeliverReadbacks(Batch.Readbacks);
++    }
++  }
+ 
+-      // Lock() needs the render thread, but after the sync it is a cheap
+-      // CPU-side map. Decode + delivery is per-sensor independent (each
+-      // callback owns its pixel buffer and data stream), so it runs wide.
+-      struct FMappedReadback
+-      {
+-        void* Data = nullptr;
+-        int32 RowPitch = 0;
+-        int32 BufferHeight = 0;
+-      };
+-      TArray<FMappedReadback> Mapped;
+-      Mapped.SetNum(Batch.Num());
+-      for (int32 Index = 0; Index < Batch.Num(); ++Index)
++  // Sleep for about 0.1 ms (0.5 ms on Windows). std::this_thread::sleep_for
++  // lasts a whole timer tick there, up to 15.6 ms in a process without a
++  // visible window, as this server is with -RenderOffScreen.
++  static void ShortSleep()
++  {
++#if PLATFORM_WINDOWS && defined(CREATE_WAITABLE_TIMER_HIGH_RESOLUTION)
++    struct FHighResolutionTimer
++    {
++      HANDLE Handle = ::CreateWaitableTimerExW(
++          nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
++      ~FHighResolutionTimer() { if (Handle != nullptr) ::CloseHandle(Handle); }
++    };
++    static thread_local FHighResolutionTimer Timer;
++    LARGE_INTEGER DueTime;
++    DueTime.QuadPart = -1000;  // relative, in units of 100 ns
++    if (Timer.Handle != nullptr &&
++        ::SetWaitableTimer(Timer.Handle, &DueTime, 0, nullptr, nullptr, 0))
++    {
++      ::WaitForSingleObject(Timer.Handle, INFINITE);
++      return;
++    }
++#endif
++    std::this_thread::sleep_for(std::chrono::microseconds(100));
++  }
++
++  // Engine ticks started so far, see NotifyTickStarted().
++  static std::atomic<uint32> GTicksStarted = 0;
++
++  void NotifyTickStarted()
++  {
++    ++GTicksStarted;
++  }
++
++  // The render thread has nothing to do until the next tick starts. In
++  // synchronous mode that can take as long as the client likes, and it may be
++  // waiting for these very images: deliver them the moment the GPU is done.
++  // Returns as soon as the next tick starts, whose flush looks again.
++  //
++  // This is not a loop on a worker thread because without an interrupt thread
++  // (r.Vulkan.Submission.UseInterruptThread=0, CARLA's default) a fence is
++  // only completed by a thread that submits work or waits for the GPU.
++  static void DeliverReadbacksUntilNextTick(
++    FRHICommandListImmediate& CmdList,
++    uint32 Tick)
++  {
++    TRACE_CPUPROFILER_EVENT_SCOPE_STR("FlushBatchedReadbacks Idle");
++    const auto Deadline =
++        std::chrono::steady_clock::now() + std::chrono::seconds(1);
++    while (!GReadbacksInFlight.IsEmpty() && GTicksStarted.load() == Tick)
++    {
++      if (!GReadbacksInFlight[0].IsFinished())
+       {
+-        Mapped[Index].Data = Batch[Index].Readback->Lock(
+-          Mapped[Index].RowPitch, &Mapped[Index].BufferHeight);
++        ShortSleep();
++        CmdList.ImmediateFlush(
++            EImmediateFlushType::DispatchToRHIThread, ERHISubmitFlags::SubmitToGPU);
+       }
++      DeliverFinishedReadbacks(CmdList,
++          std::chrono::steady_clock::now() < Deadline ? MAX_int32 : 0);
++    }
++  }
++
++  void FlushBatchedReadbacks()
++  {
++    ENQUEUE_RENDER_COMMAND(FlushBatchedReadbacksCmd)(
++      [Tick = GTicksStarted.load()](FRHICommandListImmediate& CmdList)
++    {
++      const int32 MaxInFlight = FMath::Max(
++          CVarCarlaCameraReadbacksInFlight.GetValueOnRenderThread(), 0);
++      if (!GBatchedReadbacks.IsEmpty())
+       {
+-        TRACE_CPUPROFILER_EVENT_SCOPE_STR("FlushBatchedReadbacks Deliver");
+-        ParallelFor(Batch.Num(), [&](int32 Index)
++        FReadbackBatch& Batch = GReadbacksInFlight.AddDefaulted_GetRef();
++        Batch.Readbacks = MoveTemp(GBatchedReadbacks);
++        GBatchedReadbacks.Reset();
++        if (MaxInFlight > 0)
+         {
+-          if (Mapped[Index].Data != nullptr)
+-          {
+-            Batch[Index].Callback(
+-              Mapped[Index].Data,
+-              Mapped[Index].RowPitch,
+-              Mapped[Index].BufferHeight,
+-              Batch[Index].Format,
+-              Batch[Index].Size);
+-          }
+-        });
++          Batch.Fence = RHICreateGPUFence(TEXT("CarlaCameraReadbacks"));
++          CmdList.WriteGPUFence(Batch.Fence);
++          CmdList.ImmediateFlush(
++              EImmediateFlushType::DispatchToRHIThread, ERHISubmitFlags::SubmitToGPU);
++        }
+       }
+-      for (int32 Index = 0; Index < Batch.Num(); ++Index)
++      DeliverFinishedReadbacks(CmdList, MaxInFlight);
++      DeliverReadbacksUntilNextTick(CmdList, Tick);
++    });
++  }
++
++  void DrainBatchedReadbacks()
++  {
++    check(IsInGameThread());
++    ENQUEUE_RENDER_COMMAND(DrainBatchedReadbacksCmd)(
++      [](FRHICommandListImmediate& CmdList)
++    {
++      if (!GBatchedReadbacks.IsEmpty())
+       {
+-        if (Mapped[Index].Data != nullptr)
+-          Batch[Index].Readback->Unlock();
+-        if (Batch[Index].Pool && Batch[Index].SlotIndex != INDEX_NONE)
+-          Batch[Index].Pool->Release(Batch[Index].SlotIndex);
++        GReadbacksInFlight.AddDefaulted_GetRef().Readbacks =
++            MoveTemp(GBatchedReadbacks);
++        GBatchedReadbacks.Reset();
+       }
++      DeliverFinishedReadbacks(CmdList, 0);
+     });
++    FlushRenderingCommands();
+   }
+ 
+   bool ReadImageDataAsync(
+diff --git a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/Sensor/ImageUtil.h b/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/Sensor/ImageUtil.h
+index 15aed14..67cabfb 100644
+--- a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/Sensor/ImageUtil.h
++++ b/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/Sensor/ImageUtil.h
+@@ -155,14 +155,27 @@ namespace ImageUtil
+ 
+ 
+ 
+-  // Synchronize the GPU once and deliver every blocking readback recorded
+-  // since the previous flush. One pipeline drain per tick for all cameras
+-  // together, instead of the historical drain-per-camera, while keeping the
+-  // per-tick "all sensors delivered" simulation guarantee.
++  // Submit every blocking readback recorded since the previous flush as one
++  // batch. It is delivered when the GPU has finished it, in order and without
++  // dropping any image, while the render thread goes on with the next tick
++  // (carla.Camera.ReadbacksInFlight batches at most; 0 waits for the GPU here,
++  // one pipeline drain per tick for all cameras together).
+   void FlushBatchedReadbacks();
+ 
+ 
+ 
++  // An engine tick starts (in synchronous mode: the client asked for it). Until
++  // then the render thread stays with the readbacks in flight.
++  void NotifyTickStarted();
++
++
++
++  // Wait for the GPU and deliver every readback still pending. Their callbacks
++  // hold the sensor, so a sensor calls this before it goes. Game thread only.
++  void DrainBatchedReadbacks();
++
++
++
+   // Asynchronously reads the contents of the specified AShaderBasedSensor
+   // and calls the provided Callback. Uses ReadImageDataAsync underneath.
+   bool ReadSensorImageDataAsync(
+diff --git a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/Sensor/Sensor.cpp b/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/Sensor/Sensor.cpp
+index ca80493..4ae5b29 100644
+--- a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/Sensor/Sensor.cpp
++++ b/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/Sensor/Sensor.cpp
+@@ -143,6 +143,10 @@ void ASensor::EndPlay(EEndPlayReason::Type EndPlayReason)
+     FSensorManager& SensorManager = CurrentEpisode->GetSensorManager();
+     SensorManager.DeRegisterSensor(this);
+   }
++
++  // Images of the last ticks may still be on their way from the GPU, and their
++  // delivery uses this sensor.
++  ImageUtil::DrainBatchedReadbacks();
+ }
+ 
+ void ASensor::PostPhysTickInternal(UWorld *World, ELevelTick TickType, [[maybe_unused]] float DeltaSeconds)
+diff --git a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/Sensor/SensorManager.cpp b/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/Sensor/SensorManager.cpp
+index fa8c981..106f924 100644
+--- a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/Sensor/SensorManager.cpp
++++ b/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/Sensor/SensorManager.cpp
+@@ -34,9 +34,8 @@ void FSensorManager::PostPhysTick(UWorld *World, ELevelTick TickType, float Delt
+   {
+     Sensor->PostPhysTickInternal(World, TickType, DeltaSeconds);
+   }
+-  // Every camera above only recorded its GPU copy; synchronize the GPU once
+-  // and deliver the whole batch (one pipeline drain per tick instead of one
+-  // per camera).
++  // Every camera above only recorded its GPU copy; submit them as one batch,
++  // delivered when the GPU has finished it.
+   ImageUtil::FlushBatchedReadbacks();
+ 
+   if (LidarSubsystem != nullptr) 
+diff --git a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/Game/CarlaEngine.cpp b/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/Game/CarlaEngine.cpp
+index a408346..cb50ba8 100644
+--- a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/Game/CarlaEngine.cpp
++++ b/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/Game/CarlaEngine.cpp
+@@ -20,6 +20,7 @@
+ #include "Carla/OpenDrive/OpenDriveGenerator.h"
+ #include "Carla/Traffic/TrafficLightManager.h"
+ #include "Carla/Actor/ActorData.h"
++#include "Carla/Sensor/ImageUtil.h"
+ #include "Carla/Sensor/Sensor.h"
+ 
+ #include <util/disable-ue4-macros.h>
+@@ -880,6 +881,7 @@ void FCarlaEngine::OnPreTick(UWorld *World, ELevelTick TickType, float DeltaSeco
+ 
+   if (!bIsPrimaryServer)
+   {
++    ImageUtil::NotifyTickStarted();
+     const carla::multigpu::PreTickAction Action = carla::multigpu::DecidePreTick(
+         bLoadMapPending,
+         CurrentEpisode != nullptr,
+@@ -968,6 +970,7 @@ void FCarlaEngine::OnPreTick(UWorld *World, ELevelTick TickType, float DeltaSeco
+     FThreadHeartBeat::Get().HeartBeat();
+   }
+   while (bSynchronousMode && !Server.TickCueReceived());
++  ImageUtil::NotifyTickStarted();
+ 
+   // load_world() only schedules the travel, for the next engine frame: this
+   // frame still belongs to the world being left, and is never sent.

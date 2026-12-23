@@ -17,6 +17,7 @@ import time
 
 import carla  # pylint: disable=import-error
 
+from ...compat import fine_timer
 from .constants import INVALID_ACTOR_ID, SPAWN_OFFSET_Z
 
 ROAD_RECHECK_M = 0.3   # coupled-carla: road_z asks CARLA again when SUMO's height moved this much since its check
@@ -37,6 +38,7 @@ class CarlaSimulation(object):
     CarlaSimulation is responsible for the management of the carla simulation.
     """
     def __init__(self, host, port, step_length):
+        fine_timer()             # coupled-carla: Windows: world.tick() at more than 64 ticks/s
         self.client = carla.Client(host, port)
         self.client.set_timeout(120.0)  # coupled-carla: 2 s is too short; the first ticks may wait ~40 s while the server builds the pedestrian navmesh of a generated world
 

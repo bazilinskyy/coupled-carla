@@ -127,6 +127,9 @@ DEFAULTS = {
                                      # photos, not black; shade78 2026-12-20), "stock" = the server's own ini
                                      # (our trees and pkg54+ carry the same values there since shade79,
                                      # 2026-12-21; older packages and stock CARLA do not)
+        "clouds": "half",            # volumetric clouds in the servers we start (multigpu.CLOUDS): "half" = rebuilt at
+                                     # half resolution (1.1-3.6 ms per frame less, the same picture at full size;
+                                     # fps82 2026-12-23), "stock" = CARLA's Epic setting, for close-ups of the sky
         "omit_static_actors": False, # True: start our server with -carla-omit-static-actors, which leaves static
                                      # props out of the per-tick world state on a cc-static-snapshot build (needs
                                      # its client wheel, checked: staticactors.py). A server from upstream ue58-dev
