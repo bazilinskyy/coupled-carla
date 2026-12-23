@@ -1609,7 +1609,9 @@ the spawned tree's collision really covers (`scenery.tree_body`), and `tools/ue_
 gives the assets themselves a box round the trunk in an editor tree, for the next package (`list` measures them again).
 Which of the two a server has is measured, not assumed: each such tree is put up once high over the map and rays are
 shot at it (`scenery.measure_trees`; a ray meets the same simple collision as a walker, while a walker spawned inside it
-is moved out, not refused); with a trunk-sized body it stays its own species. `ue_tree_collision.py table OUT.json` lists every other mesh the maps place whose body stands out from it.
+is moved out, not refused); with a trunk-sized body it stays its own species. An editor server builds the body of a mesh it
+loads for the first time a few ticks later, so the measuring waits for every tree to answer (40 ticks or 20 s at
+most); one that never does counts as wide. `ue_tree_collision.py table OUT.json` lists every other mesh the maps place whose body stands out from it.
 
 **Nobody starts inside a house.** 3-4 of Salamanca's 110 walkers did, 0.5-2.5 m in, and pressed against the walls from
 inside (2026-12-23). Friends spawned beside a leader who had just been moved out of a facade: they now take its other side
@@ -1617,6 +1619,10 @@ or walk in a line with it. Doors came on the next wall behind a facade nearer th
 five maps lay inside houses, now none (`livingcity.door_ways`). A place in a footprint is left for the walk's first
 point outdoors (`CrowdSim._out_of_wall`; a crossing's walkers: `CrossingModel.outdoors`), except in a passage the road
 runs through as well; a walker with no such place is not spawned.
+
+**Round a post, not up to it.** A walker whose way leads into a post, bin or trunk turns by the smallest angle that clears
+it, and never towards a kerb or a facade with no room (`walkerspace.round_things`, in both crowds). Things push nobody and
+are never waited for; only people are.
 
 **Photo lenses (`coupledcarla/lens.py`).** The renders are pinhole images, but many street photos are not: action
 cameras, dash cameras and some phones record with barrel distortion, and ultra-wide phone photos reach 120 degrees.
