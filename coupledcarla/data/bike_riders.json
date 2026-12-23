@@ -471,12 +471,6 @@
    "frame": "Black"
   },
   {
-   "id": "vehicle.roadbike.0037",
-   "bike": "road",
-   "rider": "walker.pedestrian.0037",
-   "frame": "Navy"
-  },
-  {
    "id": "vehicle.roadbike.0043",
    "bike": "road",
    "rider": "walker.pedestrian.0043",

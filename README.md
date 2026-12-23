@@ -4244,7 +4244,7 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   `stock` keeps CARLA's own three; cyc82, 2026-12-23). A CARLA bicycle comes with its rider in one blueprint, and CARLA
   1.0 has three, so every cyclist was one of three people. CARLA's pedestrians share the riders' skeleton, so
   `tools/ue_bike_riders.py` (in the editor) puts them, in their own clothes, on the three bicycles in the frame colours
-  of the parked ones (black, navy, grey, green, red): 56 bicycles with rider (38 city, 10 racing, 8 hybrid), 30
+  of the parked ones (black, navy, grey, green, red): 55 bicycles with rider (38 city, 9 racing, 8 hybrid), 30
   people, 38 outfits, 13 of the city bicycles with a crate or panniers (a share we chose, not a count). SUMO keeps
   CARLA's three bicycles as its vehicle types, so demand, logs and results do not depend on the content; only the
   blueprint shown changes. A cyclist gets a rider when it first comes into view and keeps it for the trial. Riders
@@ -4270,9 +4270,10 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
     (`tools/rider_check.py`) went from 4.2 to 1.9 cm in the median and from 6.6 to 3.5 cm in the worst case. The
     fingers do not close round the city bicycle's grips: they point along the frame and CARLA's hands curl across it,
     so the palms lie on them.
-  - *Far away.* CARLA's coarser versions of the walker meshes draw the jacket with the trousers' material, so clothes are
-    only exchanged as whole outfits, and riders in the two outfits that change colour with distance (`0026`, `0034`)
-    keep the full mesh (`near`).
+  - *Far away.* CARLA's coarser versions of the walker meshes draw the jacket with the trousers' material, so clothes
+    are only exchanged as whole outfits. The yellow jacket of `0026` and `0034` turns dark brown and orange at about
+    15 m and is yellow again at 30 m: riders in it keep the full mesh (`near`), and on foot the two are held on every
+    package (`data/walker_holds.json`).
   - `tools/rider_check.py` films every rider close up from all sides on a running server and measures, on the
     skeletons, how far palms and feet are from grips and pedals.
 - **No emblems on clothes** (`data/clothes_marks.json`, `tools/clothes_marks.py`, `tools/ue_clothes_marks.py`; cyc82,

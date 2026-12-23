@@ -182,8 +182,7 @@ def build(t, table, classes):
 def register(table, done):
     d, key, bom = registry("VehicleParameters.json")
     ident = {f"vehicle.{e['Make']}.{e['Model']}".lower(): e for e in d[key]}
-    ours = {t["id"] for t in table["types"]}
-    entries = [e for e in d[key] if f"vehicle.{e['Make']}.{e['Model']}".lower() not in ours]
+    entries = [e for e in d[key] if not e["Class"].startswith(table["folder"] + "/")]     # dropped types go too
     for t in table["types"]:
         if t["id"] not in done:
             continue

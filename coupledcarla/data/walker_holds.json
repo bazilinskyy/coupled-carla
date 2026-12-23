@@ -3,7 +3,9 @@
  "held": {
   "walker.pedestrian.0017": "CARLA 1.0: blue track jacket with the emblem of a real organisation (NASA) large on the back (texture T_AfroF02_Clothes_B_d, cyc82 2026-12-23)",
   "walker.pedestrian.0020": "CARLA 1.0: police officer whose shoulder patches look very much like New York City's (texture T_Cop_Clothes_d, cyc82 2026-12-23)",
+  "walker.pedestrian.0026": "CARLA 1.0: at about 15 m his yellow jacket is drawn dark brown, near and from about 30 m on it is yellow: CARLA's own coarser mesh has the materials the wrong way round (cyc82 2026-12-23, real74's decision: held on every package; as a cyclist he keeps the near mesh and rides)",
   "walker.pedestrian.0031": "CARLA 1.0: police officer whose shoulder patches look very much like New York City's (texture T_Cop_Clothes_d, cyc82 2026-12-23)",
+  "walker.pedestrian.0034": "CARLA 1.0: at about 15 m his yellow jacket is drawn orange, near and from about 30 m on it is yellow: CARLA's own coarser mesh has the materials the wrong way round (cyc82 2026-12-23, real74's decision: held on every package; as a cyclist he keeps the near mesh and rides)",
   "walker.pedestrian.0048": "CARLA 1.0: red hoodie with a large white letter C logo on the chest (SK_EuroM02, twin_tue_campus and delft_canal 2026-12-23); goes again once the logo is off the texture in the content",
   "walker.pedestrian.0102": "imported (Rocketbox Male_Adult_09): a cartoon figure close to a known game's, with words, on the T-shirt (texture m017_body_color, cyc82 2026-12-23)",
   "walker.pedestrian.0110": "imported (Rocketbox Male_Adult_17): a maker's name with a leaping animal on the chest of the track jacket (texture m022_body_color, cyc82 2026-12-23)"
