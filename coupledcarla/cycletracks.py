@@ -38,14 +38,19 @@ import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-VERSION = 4           # of the patch (net_source.json "cycle_tracks"): a net built before gets them on its next check
+VERSION = 5           # of the patch (net_source.json "cycle_tracks"): a net built before gets them on its next check
                       # (2: + keep_bikes_on_bike_lanes, cycle77 2026-12-12; 3: two-way tracks one side per direction; "all" in lane permissions;
-                      # 4: no tunnels, nothing inside a twin's buildings or on the net's lanes, walls79 2026-12-21)
+                      # 4: no tunnels, nothing inside a twin's buildings or on the net's lanes, walls79 2026-12-21;
+                      # 5: joined junctions that grew over GROW_M keep their shape, net80 2026-12-23)
 SPEED = 6.0           # m/s on the tracks (cyclists ride at their own pace below it, drivermix.py)
 WIDTH = 2.0           # m per direction
 TWO_WAY_SIDE_M = 0.6  # a two-way track's directions ride this far right of its centre line: on one line, oncoming
                       # bikes passed 3-9 cm apart in CARLA (Delft's cyc_46 / -cyc_46, audit77 2026-12-13)
 JOIN_M = 14.0         # an end of a track this near a junction is joined to it
+GROW_M = 3.0          # ... and when netconvert then grows that junction's shape more than this past its old one, the
+                      # junction keeps its old shape (grown; net80, 2026-12-23): to take in a track's end up to JOIN_M
+                      # away it drew slivers over the roads (ZurichHB: junction 51.begin reached 22 m up road 260 and
+                      # cut its own track cyc_29 to a 0.2 m stub inside a car lane's path, where bikes stuck)
 MIN_EDGE_M = 3.0
 BUILDING_CLEAR_M = 0.4  # a track's lane centre keeps this far outside a twin's building footprints (a bike is 0.7 m
                         # wide; the clip QA's "building" counts a bike whose shrunk body has 2 corners inside)
@@ -326,6 +331,46 @@ def _length(pts):
     return sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(pts, pts[1:]))
 
 
+def junction_shapes(net_path, ids=None):
+    """{junction id: shape string} of the net's (non-internal) junctions, or of ``ids`` only."""
+    out = {}
+    for _, el in ET.iterparse(str(net_path)):
+        if el.tag == "junction" and el.get("type") != "internal" and (ids is None or el.get("id") in ids):
+            out[el.get("id")] = el.get("shape") or ""
+        el.clear()
+    return out
+
+
+def _poly(shape):
+    from shapely.geometry import Polygon
+    pts = [tuple(float(v) for v in p.split(",")[:2]) for p in (shape or "").split()]
+    if len(pts) < 3:
+        return None
+    p = Polygon(pts).buffer(0)
+    return None if p.is_empty else p
+
+
+def grown(before, after, grow_m=GROW_M):
+    """{junction id: old shape} of the junctions whose shape in ``after`` reaches more than grow_m past their shape in
+    ``before`` (both {id: shape string}); a junction with no area before (a road's end) counts from its old outline."""
+    from shapely.geometry import LineString, Point
+    out = {}
+    for jid, old in before.items():
+        new = after.get(jid)
+        if not old or not new:
+            continue
+        po = _poly(old)
+        if po is None:
+            pts = [tuple(float(v) for v in p.split(",")[:2]) for p in old.split()]
+            po = LineString(pts) if len(pts) > 1 else (Point(pts[0]) if pts else None)
+        if po is None:
+            continue
+        reach = max((po.distance(Point(float(q.split(",")[0]), float(q.split(",")[1]))) for q in new.split()), default=0.0)
+        if reach > grow_m:
+            out[jid] = old
+    return out
+
+
 def _net_info(net_path):
     """Junctions {id: (x, y, z)} whose roads let bikes through, and lane points [(x, y, z)] for heights."""
     junctions, lane_pts, bike_nodes = {}, [], set()
@@ -361,9 +406,10 @@ class _Grid:
         return best[0]
 
 
-def plain(nodes, edges, junctions, lane_pts, join_m=JOIN_M, lefthand=False):
+def plain(nodes, edges, junctions, lane_pts, join_m=JOIN_M, lefthand=False, keep=None):
     """Plain-XML text of the new nodes and edges: ends joined to nearby junctions, heights from the lanes; a two-way
-    track's directions TWO_WAY_SIDE_M to their right of its line (lefthand: to their left)."""
+    track's directions TWO_WAY_SIDE_M to their right of its line (lefthand: to their left). ``keep`` {junction id:
+    shape}: these junctions keep this shape (see grown). The summary's "junction_ids" are the joined junctions."""
     side = -TWO_WAY_SIDE_M if lefthand else TWO_WAY_SIDE_M
     jgrid = _Grid([(x, y, z, jid) for jid, (x, y, z) in junctions.items()])
     lgrid = _Grid(lane_pts, cell=10.0)
@@ -387,6 +433,10 @@ def plain(nodes, edges, junctions, lane_pts, join_m=JOIN_M, lefthand=False):
     for nid, (x, y) in nodes.items():
         if nid not in rename:
             nod.append(f'  <node id="{nid}" x="{x:.2f}" y="{y:.2f}" z="{z_at(x, y):.2f}" type="priority"/>')
+    for jid, shp in sorted((keep or {}).items()):
+        if jid in used:
+            x, y, z = junctions[jid]
+            nod.append(f'  <node id="{jid}" x="{x:.2f}" y="{y:.2f}" z="{z:.2f}" shape="{shp}"/>')
     nod.append('</nodes>')
     edg = ['<edges>']
     k = 0
@@ -404,7 +454,7 @@ def plain(nodes, edges, junctions, lane_pts, join_m=JOIN_M, lefthand=False):
             edg.append(f'  <edge id="-cyc_{k}" from="{fb}" to="{fa}" {attrs} shape="{shape_of(back)}"/>')
         k += 1
     edg.append('</edges>')
-    return "\n".join(nod) + "\n", "\n".join(edg) + "\n", {"edges": k, "joined": len(used),
+    return "\n".join(nod) + "\n", "\n".join(edg) + "\n", {"edges": k, "joined": len(used), "junction_ids": used,
                                                         "length_km": round(sum(_length(e[2]) for e in edges) / 1000, 2)}
 
 
@@ -430,17 +480,28 @@ def add(out, bbox, netconvert, extra_args=(), log=print):
         return None
     junctions, lane_pts = _net_info(net_path)
     head = net_path.read_text(errors="replace")[:4000]
-    nod, edg, s = plain(nodes, edges, junctions, lane_pts, lefthand='lefthand="true"' in head)
-    (out / "cycletracks.nod.xml").write_text(nod)
-    (out / "cycletracks.edg.xml").write_text(edg)
+    lefthand = 'lefthand="true"' in head
+    nod, edg, s = plain(nodes, edges, junctions, lane_pts, lefthand=lefthand)
+    used = s.pop("junction_ids")
+    before = junction_shapes(net_path, used)
     tmp = out / "map.net.cycletracks.xml"
-    netconvert("--sumo-net-file", str(net_path), "--node-files", str(out / "cycletracks.nod.xml"),
-               "--edge-files", str(out / "cycletracks.edg.xml"), "--offset.disable-normalization", "true",
-               *extra_args, "-o", str(tmp))
+
+    def patch(nod, edg):
+        (out / "cycletracks.nod.xml").write_text(nod)
+        (out / "cycletracks.edg.xml").write_text(edg)
+        netconvert("--sumo-net-file", str(net_path), "--node-files", str(out / "cycletracks.nod.xml"),
+                   "--edge-files", str(out / "cycletracks.edg.xml"), "--offset.disable-normalization", "true",
+                   *extra_args, "-o", str(tmp))
+    patch(nod, edg)
+    keep = grown(before, junction_shapes(tmp, used))
+    if keep:                    # again, those junctions with their old shapes
+        nod, edg, _ = plain(nodes, edges, junctions, lane_pts, lefthand=lefthand, keep=keep)
+        patch(nod, edg)
+    s["shapes_kept"] = len(keep)
     tmp.replace(net_path)
     s.update(tunnels_left_out=tunnels, in_buildings_m=round(in_bld), on_lanes_m=round(on_lanes))
     log(f"cycle tracks: {s['edges']} OSM cycle tracks ({s['length_km']} km) added to SUMO's net for bikes only, "
-        f"{s['joined']} junctions where they meet the roads; {tunnels} tunnel ways left out, {round(in_bld)} m "
+        f"{s['joined']} junctions where they meet the roads ({len(keep)} kept their shape: grown over {GROW_M:g} m); {tunnels} tunnel ways left out, {round(in_bld)} m "
         f"inside the twin's buildings and {round(on_lanes)} m on top of the net's lanes cut out")
     return s
 
