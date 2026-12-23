@@ -793,3 +793,22 @@ def test_a_group_walks_in_a_line_and_spawns_clear_of_the_facade_on_a_narrow_pave
     assert sim._out_of_wall(5.0, 11.0) == (5.0, 11.0)
     sim.walls = None
     assert sim._out_of_wall(5.0, 9.9) == (5.0, 9.9) and not sim._narrow(5.0, 10.5)
+
+
+def test_a_walker_along_a_facade_drifts_to_the_middle_of_a_narrow_pavement():
+    sim = cp.CrowdSim.__new__(cp.CrowdSim)
+    sim.walls, sim.road = _square_wall(), _square_wall(-50.0, 11.6, 50.0, 15.0)      # facade y 10, carriageway y 11.6
+    sim.state = [{"pos": (0.0, 10.18), "crossing": False, "target": (8.0, 10.18), "tgt_road": False}]
+    wants = [(0, None, 1.0, 0.0, 1.1)]
+    x, y = 0.0, 10.18
+    for _ in range(100):                                    # 5 s of walking east
+        sim.state[0]["pos"] = (x, y)
+        ((dx, dy), sp), = sim._off_facade([((1.0, 0.0), 1.1)], wants, [False])
+        assert abs(dx * dx + dy * dy - 1.0) < 1e-6 and sp == 1.1 and 0.0 <= dy <= sim.FACADE_OUT + 1e-6
+        x, y = x + dx * sp * 0.05, y + dy * sp * 0.05
+    assert 10.5 < y <= 10.61 and x > 5.0
+    sim.state[0]["pos"] = (0.0, 10.18)
+    assert sim._off_facade([((1.0, 0.0), 1.1)], wants, [True]) == [((1.0, 0.0), 1.1)]           # bound for a door
+    assert sim._off_facade([((1.0, 0.0), 0.0)], wants, [False]) == [((1.0, 0.0), 0.0)]          # standing
+    sim.walls = None
+    assert sim._off_facade([((1.0, 0.0), 1.1)], wants, None) == [((1.0, 0.0), 1.1)]

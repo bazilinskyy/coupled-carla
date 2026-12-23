@@ -2407,7 +2407,8 @@ facade pushed against it for the rest of the trial. Now, for every crowd on ever
   (`crowdpeds._narrow`) a group walks in a line, not abreast: in delft_canal the friend on the road side pushed the
   leader along the facade into the next house, 0.2 m farther out, where it walked on the spot. Kerb samples that no pull
   towards the road brings out of a building are no pavement (`clean_kerbs`: a tenth of DelftCentre's lay in houses whose
-  fronts stand at the road's edge, and a walker roamed in one), and nobody spawns in or against a facade.
+  fronts stand at the road's edge, and a walker roamed in one), and nobody spawns in or against a facade. A walker
+  whose way lies against the houses walks 0.6 m off them, or in the middle of a narrower pavement (`_off_facade`).
 - *Walls, kerbs and remembered spots (2026-12-13).* The kerb crowd keeps its centre 0.6 m off CARLA's vehicle
   lanes (map.xodr's driving, bus, parking, cycle and shoulder lanes, and netconvert's "restricted" lanes at 30 km/h
   or more, its bus-only lanes; the slower ones are shared foot and cycle paths): a walk that would take it closer is turned along the edge or waits. Its kerb

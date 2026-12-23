@@ -2323,6 +2323,7 @@ class CrowdSim:
     #                        corner: the walker goes on to the point it is at first (_cuts)
     KERB_WALL_M = 0.6      # walkers off a crossing keep their centre this far off CARLA's carriageway (RoadWall: a
     #                        walker on a corner's edge, 0.23 m from a passing car, 2026-12-13 twin_salamanca)
+    FACADE_OUT = 0.35      # a walker closer to a facade leaves it with at most this share of its walk (_off_facade)
     ABREAST_M = 0.75       # between two friends side by side (walkerspace.FORMATION): _narrow
     SPAWN_WALL_M = 0.45    # nobody spawns closer to a building than this (_out_of_wall) ...
     SPAWN_WALL_IN_M = 1.6  # ... nor in one, unless it would have to move farther than this
@@ -2663,6 +2664,7 @@ class CrowdSim:
                 out = walkerspace.avoid(reqs, others, keep_left=self.keep_left, walls=sides)
             except Exception:  # noqa: BLE001 - numpy missing or a bad value: walked as wanted
                 out = [((ex, ey), sp) for _k, _a, ex, ey, sp in wants]
+            out = self._off_facade(out, wants, free)
             if self.road is not None:     # off the carriageway unless crossing (walkerspace.RoadWall)
                 try:
                     out = self.road.wall(out, [self.state[k]["pos"] for k, *_ in wants],
@@ -2719,6 +2721,38 @@ class CrowdSim:
             sides.append((-float(nx), -float(ny)) if not inside and d < self.FACADE_SIDE_M else None)
             free.append(bool(inside or (td < self.DOOR_M and math.hypot(q[0] - p[0], q[1] - p[1]) < 3.0)))
         return sides, free
+
+    def _off_facade(self, out, wants, free):
+        """The walks of _steer with those along a facade closer than FACADE_M drawn away from it, to the middle of
+        the pavement at most: RoadWall.wall only keeps a walker from coming closer, so one whose way lay against the
+        houses brushed them all along the street until a doorstep or a facade's corner held it (delft_canal
+        2026-12-23: 20 s at 0.18 m off, on 1.6 m of pavement, then on the spot)."""
+        if self.walls is None or free is None:
+            return out
+        try:
+            pos = [self.state[k]["pos"] for k, *_ in wants]
+            dw = self.walls.distance(pos)
+            dr = self.road.distance(pos)[:, 0] if self.road is not None else None
+        except Exception:  # noqa: BLE001 - a refinement: walked as before
+            return out
+        res = list(out)
+        for i, (((dx, dy), sp), (d, nx, ny)) in enumerate(zip(out, dw)):
+            if free[i] or sp <= 0.3 or self._wall_free(self.state[wants[i][0]]):
+                continue
+            gap = (self.FACADE_M if dr is None else min(self.FACADE_M, (float(d) + float(dr[i])) / 2)) - float(d)
+            if gap <= 0.03:
+                continue
+            want = min(self.FACADE_OUT, 1.5 * gap)          # the share of its walk that leads off the facade
+            a = dx * nx + dy * ny
+            if a >= want:
+                continue
+            lx, ly = dx - a * nx, dy - a * ny
+            lr = math.hypot(lx, ly)
+            f = math.sqrt(1.0 - want * want) / lr if lr > 1e-6 else 0.0
+            ux, uy = lx * f + want * nx, ly * f + want * ny
+            r = math.hypot(ux, uy)
+            res[i] = ((float(ux / r), float(uy / r)), sp)
+        return res
 
     @staticmethod
     def _wall_free(st):
