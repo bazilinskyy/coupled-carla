@@ -210,24 +210,47 @@ def apply(out, netconvert, extra_args=(), log=print):
 
 def clear_stub_departures(route_files, net_file, log=print):
     """Routes (<route edges=...> in the vehicles of these files) that start on edges shorter than DEPART_MIN_M start
-    on the first edge at least that long (when one follows). Returns how many routes were changed."""
+    on the first edge at least that long (when one follows), and routes that end on such edges end on the last edge
+    at least that long (when one comes before, and after a departEdge). Returns how many routes were changed.
+
+    The ends too (net80, 2026-12-23): a car arriving on ZurichHB's 0.20 m edge -85 with its own lane-change
+    parameters (the sublane model, laneChangeModel.lcAssertive set over TraCI) made SUMO 1.28 segfault on the step it
+    entered the edge (traffic_check seed 7, reproduced from a TraCI trace and bisected to that one vehicle)."""
     import re
     import sumolib
     net = sumolib.net.readNet(str(net_file), withInternal=False, withPedestrianConnections=False)
     length = {e.getID(): e.getLength() for e in net.getEdges()}
-    pat = re.compile(r'(<route\b[^>]*\bedges=")([^"]+)(")')
-    total = 0
+    pat = re.compile(r'(<vehicle\b[^>]*>\s*)?(<route\b[^>]*\bedges=")([^"]+)(")')
+    total, starts, ends = 0, 0, 0
+
+    def short(e):
+        return length.get(e, DEPART_MIN_M) < DEPART_MIN_M
 
     def trim(m):
-        nonlocal total
-        edges = m.group(2).split()
+        nonlocal total, starts, ends
+        veh = m.group(1) or ""
+        edges = m.group(3).split()
+        changed = False
         k = 0
-        while k < len(edges) - 1 and length.get(edges[k], DEPART_MIN_M) < DEPART_MIN_M:
+        while k < len(edges) - 1 and short(edges[k]):
             k += 1
-        if k == 0 or length.get(edges[k], 0.0) < DEPART_MIN_M:
+        if k > 0 and length.get(edges[k], 0.0) >= DEPART_MIN_M and "departEdge=" not in veh:
+            edges = edges[k:]
+            starts += 1
+            changed = True
+        dep = re.search(r'\bdepartEdge="(\d+)"', veh)
+        first = int(dep.group(1)) if dep else 0
+        j = len(edges)
+        while j - 1 > first and short(edges[j - 1]):
+            j -= 1
+        if j < len(edges) and length.get(edges[j - 1], 0.0) >= DEPART_MIN_M:
+            edges = edges[:j]
+            ends += 1
+            changed = True
+        if not changed:
             return m.group(0)
         total += 1
-        return m.group(1) + " ".join(edges[k:]) + m.group(3)
+        return veh + m.group(2) + " ".join(edges) + m.group(4)
 
     for f in route_files:
         f = Path(f)
@@ -235,7 +258,10 @@ def clear_stub_departures(route_files, net_file, log=print):
         new = pat.sub(trim, text)
         if new != text:
             f.write_text(new)
-    if total:
-        log(f"stub roads: {total} route(s) start on the first edge of at least {DEPART_MIN_M:g} m instead of a "
+    if starts:
+        log(f"stub roads: {starts} route(s) start on the first edge of at least {DEPART_MIN_M:g} m instead of a "
             f"shorter one (SUMO stacks cars inserted on a lane shorter than they are)")
+    if ends:
+        log(f"stub roads: {ends} route(s) end on the last edge of at least {DEPART_MIN_M:g} m instead of a shorter one "
+            f"(a car arriving on a 0.2 m edge made SUMO segfault)")
     return total

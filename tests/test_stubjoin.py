@@ -121,3 +121,23 @@ def test_no_departure_on_a_stub_road(tmp_path):
     text = rou.read_text()
     assert '<route edges="e_out"/>' in text and '<route edges="w_in ab e_out"/>' in text
     assert '<route edges="ab"/>' in text
+
+
+def test_no_arrival_on_a_stub_road(tmp_path):
+    """A route that ends on a stub ends on the last edge at least DEPART_MIN_M long before it; not before a departEdge
+    (the warm-up's start further along), and not when nothing long comes before the stub."""
+    pytest.importorskip("sumolib")
+    (tmp_path / "map.net.xml").write_text(_net(0.0))
+    rou = tmp_path / "car.rou.xml"
+    rou.write_text('<routes>\n'
+                   '  <vehicle id="a" depart="0"><route edges="w_in ab"/></vehicle>\n'               # 3 m stub last
+                   '  <vehicle id="b" depart="1" departEdge="1"><route edges="w_in ab"/></vehicle>\n'  # starts on it
+                   '  <vehicle id="c" depart="2"><route edges="ab"/></vehicle>\n'
+                   '  <vehicle id="d" depart="3"><route edges="ab e_out ab"/></vehicle>\n'          # both ends
+                   '</routes>\n')
+    assert stubjoin.clear_stub_departures([rou], tmp_path / "map.net.xml", log=lambda *a: None) == 2
+    text = rou.read_text()
+    assert '<vehicle id="a" depart="0"><route edges="w_in"/>' in text
+    assert '<vehicle id="b" depart="1" departEdge="1"><route edges="w_in ab"/>' in text
+    assert '<route edges="ab"/>' in text
+    assert '<vehicle id="d" depart="3"><route edges="e_out"/>' in text
