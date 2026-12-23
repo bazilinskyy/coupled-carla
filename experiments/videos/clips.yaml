@@ -2,6 +2,8 @@
 # (coupledcarla/film.py) or bot stations (kind: stations, views composed into a grid), keeps frames on a grid of
 # simulation time from start_s (trial time) for duration_s, and encodes a short mp4 with a poster and a preview.
 #   python tools/make_videos.py render <name>      (one clip)      python tools/make_videos.py render --all
+# Ego cars: ids CARLA 1.0 has or maps (compat.ALIASES); an old 0.9 id it lacks (toyota.prius, seat.leon, citroen.c3)
+# became the same stand-in in every clip (re-film round 82, 2026-12-23).
 defaults:
   fps: 25
   size: [1920, 1080]          # full HD (frames rendered 2x supersampled, see film.py capture)
@@ -29,7 +31,7 @@ clips:
     hold: {driver: 96}
     # a planned route (SUMO driver, sumodriver.py): Fellenoord, across Kennedyplein to the John F. Kennedylaan, on
     # towards Fuutlaan; the car enters SUMO at its spawn when the hold ends, with the rush hour already going
-    patch: {participants: {driver: {route: [[51.44479, 5.48053], [51.4423, 5.4852]], vehicle: vehicle.toyota.prius}}}
+    patch: {participants: {driver: {route: [[51.44479, 5.48053], [51.4423, 5.4852]], vehicle: vehicle.mercedes.coupe_2020}}}
     start_s: 100
     duration_s: 20
     camera: {kind: follow, target: driver, offset: [-8.5, 0, 3.4], look_ahead_m: 12, look_up_m: 1.5, smooth_s: 0.8}
@@ -130,16 +132,18 @@ clips:
           airframe: consumer
           mode: position
           view: fpv
-          gimbal_pitch_deg: -36
-          spawn: {lat: 51.44090, lon: 5.48740, heading: 355}     # over Nachtegaallaan south of the zebra, facing it
-          bot: {path: [[51.44090, 5.48740, 22], [51.44115, 5.48736, 22]], speed: 2, start_s: 0, land: false}
+          gimbal_pitch_deg: -42
+          # above Nachtegaallaan's carriageway, 24-28 m south of the zebra: no house or tree between (the start of the
+          # clip up to round 81, 10 m further east among the houses' gardens, showed a dark wall)
+          spawn: {lat: 51.44125, lon: 5.48726, heading: 0}
+          bot: {path: [[51.44125, 5.48726, 22], [51.44129, 5.48726, 22]], speed: 0.5, start_s: 0, land: false}
 
   - name: eindhoven_cyclist
     title: Riding with Dutch cyclists
     place: Eindhoven, Vestdijk cycle path
     role: chase camera on a SUMO cyclist
     when: weekday 17:20, June
-    agents: cyclists on the real cycle network (Gazelle omafiets), buses, cars
+    agents: cyclists on the real cycle network, buses, cars
     notice: cyclists on the cycle track and the street beside it, overtaking each other
     experiment: experiments/eindhoven_centre.yaml
     time: "2026-06-17 17:20"
@@ -149,8 +153,11 @@ clips:
         - {role: watcher, kind: pedestrian, spawn: {lat: 51.440309, lon: 5.479315, heading: 0}}
     start_s: 60
     duration_s: 20
-    camera: {kind: follow, target: bike, near: {lat: 51.4403, lon: 5.4793}, offset: [-4.0, 0.0, 2.0],
-             look_ahead_m: 6, look_up_m: 0.9, smooth_s: 0.6}
+    # the city bike when the server's is free of its logo jacket (liveries.py), else the hybrid with its upright
+    # rider, the race bike last; 1 EV brighter than the defaults: the path lies in the trees' and houses' shade
+    camera: {kind: follow, target: "type:omafiets", else_target: ["type:crossbike", bike],
+             near: {lat: 51.4403, lon: 5.4793}, offset: [-4.0, 0.0, 2.0], look_ahead_m: 6, look_up_m: 0.9, smooth_s: 0.6,
+             attributes: {exposure_compensation: 0.3, exposure_max_bright: 13}}
 
   - name: delft_canal
     title: Cycling along a Delft canal
@@ -172,7 +179,8 @@ clips:
       traffic:
         bikes_per_hour: 2400
         cars_per_hour: 250
-        seed: 42
+        # 7, not 42: 42 let a car pass bikes at 0.1 m and a bike brush the lens (no-render QA, 2026-12-23)
+        seed: 7
         cycling: {window: {per_km: 36}}
     patch:
       participants:
@@ -182,7 +190,7 @@ clips:
           # junction) and on along it (-106: 250 m of route for the bike window's far part), from just north of
           # the Bagijnhofbrug: a stepped footbridge whose deck the level lacks until a re-bake with
           # carla-digitaltwins' footbridge decks, so it stays behind the camera
-          vehicle: vehicle.gazelle.omafiets
+          vehicle: vehicle.diamondback.century      # the omafiets' rider wears a logo jacket (liveries.py)
           input: autopilot
           view: chase
           speed_kmh: 15
@@ -246,7 +254,7 @@ clips:
     experiment: experiments/chernihiv.yaml
     time: "2026-09-16 17:00"
     hold: {driver: 60}
-    patch: {participants: {driver: {route: [[51.4968, 31.2885], [51.4912, 31.2985]], vehicle: vehicle.seat.leon}}}
+    patch: {participants: {driver: {route: [[51.4968, 31.2885], [51.4912, 31.2985]], vehicle: vehicle.kia.niro}}}
     start_s: 64
     duration_s: 20
     camera: {kind: follow, target: driver, offset: [-8.5, 0, 3.4], look_ahead_m: 12, look_up_m: 1.5, smooth_s: 0.8}
@@ -283,7 +291,7 @@ clips:
     set:
       simulation: {sun_altitude: -12}
       participants:
-        - {role: driver, vehicle: vehicle.citroen.c3, input: autopilot, spawn: {lat: 45.75780, lon: 4.83350}}
+        - {role: driver, vehicle: vehicle.bmw.grandtourer, input: autopilot, spawn: {lat: 45.75780, lon: 4.83350}}
     hold: {driver: 37}
     start_s: 40
     duration_s: 20
@@ -356,13 +364,13 @@ clips:
         - {role: driver, vehicle: vehicle.dodge.charger_2020, input: autopilot, spawn: {x: -5.5, y: 130.2, heading: 270}}
     hold: {driver: 38}
     start_s: 38
-    duration_s: 20
+    duration_s: 18           # to 56 s: from 57 s on a banner of a real museum hangs over the street
     camera: {kind: follow, target: driver, offset: [-8.5, 0, 3.4], look_ahead_m: 12, look_up_m: 1.5, smooth_s: 0.8}
 
   - name: town03_pedestrian_ehmi
     title: Crossing in front of an automated car in Town03
     place: Town03, a crosswalk among houses
-    role: pedestrian
+    role: pedestrian, seen from behind her
     when: midday
     agents: the AV with its eHMI (front, roof, road, eyes), SUMO traffic, CARLA AI walkers
     notice: the AV comes down the hill, shows I'M STOPPING and stops at the crosswalk, then GO AHEAD
@@ -371,11 +379,29 @@ clips:
     time: "2026-09-20 12:30"
     set:
       traffic: {cars_per_hour: 1800, walkers: {count: 15, radius_m: 100, ai: {count: 40, radius_m: 90}}}
-    start_s: 3
-    duration_s: 15
+    # she walks between the crosswalk's two painted lines (Town03's crosswalk at x 140 to 161, y -14.8 to -11.8)
+    patch:
+      participants:
+        pedestrian:
+          spawn: {x: 159.6, y: -13.3, heading: 270}
+          bot: {path_xy: [[136.5, -13.3]], start_s: 5, speed: 1.4, look: av1}
+    start_s: 5
+    duration_s: 14
     attributes: {bloom_intensity: 0.08}
-    camera: {kind: follow, target: pedestrian, offset: [0.22, 0, 0.72], look_ahead_m: 6, look_up_m: 0.7,
-             smooth_s: 0.4, look_at: av1, look_weight: 0.6, look_smooth_s: 0.4, look_max_m: 160, fov: 80}
+    # from behind her at the junction's near side, moving in (2026-12-23): she, the crosswalk and the AV stay within
+    # 16 deg of the middle from the hill to the stop; from her own eyes the AV left the picture and the crosswalk was
+    # never in it. West of x 160.5, as the corner's wall (x 160 to 172) hides the hill from farther east
+    camera:
+      kind: path
+      fov: 56
+      keys:
+        - {t: 0, x: 160.3, y: -6.0, height_m: 3.0, look: {x: 158.9, y: -17.9, height_m: 1.2}}
+        - {t: 2, x: 160.1, y: -6.2, height_m: 2.9, look: {x: 156.5, y: -17.7, height_m: 1.2}}
+        - {t: 4, x: 159.9, y: -6.5, height_m: 2.8, look: {x: 154.5, y: -17.2, height_m: 1.3}}
+        - {t: 6, x: 159.5, y: -6.9, height_m: 2.7, look: {x: 152.4, y: -16.6, height_m: 1.4}}
+        - {t: 9, x: 158.6, y: -7.8, height_m: 2.6, look: {x: 149.5, y: -15.6, height_m: 1.5}}
+        - {t: 12, x: 158.0, y: -8.3, height_m: 2.5, look: {x: 148.1, y: -15.1, height_m: 1.4}}
+        - {t: 14, x: 157.6, y: -8.6, height_m: 2.4, look: {x: 146.8, y: -13.6, height_m: 1.4}}
 
   - name: town10_four_views
     title: Four people in Town10
@@ -389,7 +415,7 @@ clips:
     attributes: {exposure_compensation: 0.9, exposure_max_bright: 13, bloom_intensity: 0.08}   # the towers' shade
     time: "2026-09-20 12:30"
     start_s: 4
-    duration_s: 20
+    duration_s: 14          # to 18 s: from 22.5 s on the pedestrian, across the avenue, faces a wall
     caption: {title: "Four people in Town10", line: "CARLA Town10HD  ·  four bot stations in one world"}
     # the AV's roof eHMI pulses in its passenger's view by design: frame QA leaves pops and flicker out there
     frame_qa: {ignore_regions: [{view: av_passenger, box: [0.33, 0.0, 0.67, 0.25]}]}
@@ -444,12 +470,14 @@ clips:
     set:
       traffic: {cars_per_hour: 1200, walkers: {count: 10, ai: {count: 30}}}
       participants:
-        - {role: driver, vehicle: vehicle.chevrolet.impala, input: autopilot, spawn: {x: 200.0, y: 59.5, heading: 90}}
-    hold: {driver: 30}
-    start_s: 30
-    duration_s: 20
+        # past the bus shelter at x 220, which shows a CARLA poster (the camera hangs 7 m back)
+        - {role: driver, vehicle: vehicle.chevrolet.impala, input: autopilot, spawn: {x: 232.0, y: 59.5, heading: 90}}
+    # the light at the street's end (tls 222) is green for this arm from 96 to 138 s: 11 s of driving, then the turn
+    hold: {driver: 87}
+    start_s: 87
+    duration_s: 18
     camera: {kind: follow, target: driver, offset: [-7.0, 0, 2.2], look_ahead_m: 8, look_up_m: 1.2, smooth_s: 0.6,
-             attributes: {exposure_compensation: -1.2, exposure_min_bright: 8, exposure_max_bright: 12}}
+             attributes: {exposure_compensation: -0.4, exposure_min_bright: 8, exposure_max_bright: 12}}
 
     # CARLA 1.0 twin clips: render on a CARLA 1.0 server with the twin level
     #   (python tools/make_videos.py render twin_eindhoven --no-launch --port 2000)
@@ -556,7 +584,7 @@ clips:
     experiment: experiments/salamanca_twin.yaml
     time: "2026-09-22 12:30"
     set: {simulation: {camera_profile: CoupledReal}}
-    patch: {participants: {driver: {vehicle: vehicle.mini.cooper_s_2021}}}
+    patch: {participants: {driver: {vehicle: vehicle.audi.tt}}}
     hold:
       driver: 20
     start_s: 25
@@ -570,7 +598,7 @@ clips:
     when: midday
     agents: SUMO cars on the left, buses and cyclists; the scramble's crowd (waiting at the kerbs, crossing in every
       direction on the all-pedestrian phase)
-    notice: the taxi drives up to the scramble crossing, stops at its red and waits through the all-pedestrian phase
+    notice: the car drives up to the scramble crossing, stops at its red and waits through the all-pedestrian phase
       of the measured signal programme (walk 37 s, flashing 10 s, 4 s all red, 140 s cycle), then goes on its green;
       jump cuts trim the wait (marked +N s)
     experiment: experiments/shibuya_twin.yaml
@@ -592,7 +620,8 @@ clips:
     patch:
       participants:
         driver:
-          vehicle: vehicle.ford.crown
+          # not the Crown any more: 1.0's is an American cab (OFF DUTY roof sign), which no Tokyo taxi is
+          vehicle: vehicle.lincoln.mkz_2020
           color: "32,42,72"
           spawn: {lat: 35.659482, lon: 139.702220, heading: 266}
           # across the box in the left lane (342_1 -> 3_1) and left at the next light (edge 67): the right lane's

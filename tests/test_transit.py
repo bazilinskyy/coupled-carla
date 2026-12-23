@@ -135,6 +135,17 @@ def test_trial_routes_spread_buses_and_keep_stops(tmp_path):
     assert T.routes(tmp_path, tmp_path, 600, "bus", "", datetime(2026, 11, 15, 8), {}, 1, _Net()) is None
 
 
+def test_a_line_without_ref_or_name_gets_its_osm_id(tmp_path):
+    import json
+    data = {"lines": [{"osm_id": 15589384, "ref": "", "name": "", "interval_min": 10, "edges": ["a", "b"],
+                       "stops": []}], "stops": [], "gtfs": {}, "feeds": []}
+    (tmp_path / "transit.json").write_text(json.dumps(data))
+    T.routes(tmp_path, tmp_path, 600, "bus", '<vType id="bus" vClass="bus"/>', datetime(2026, 11, 16, 8), {}, 1,
+             _Net())
+    lines = {v.get("line") for v in ET.parse(tmp_path / "pt.rou.xml").getroot().findall("vehicle")}
+    assert lines == {"osm15589384"}       # SUMO refuses line=""
+
+
 def test_line_name_matching():
     assert T._key("都０１（Ｔ０１）") == T._key("都01(T01)") == "都01(T01)"
     assert T._base("都01(T01)") == "都01"

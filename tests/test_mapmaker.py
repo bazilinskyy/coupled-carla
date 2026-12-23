@@ -108,9 +108,7 @@ def test_driving_side():
         assert mm.driving_side(cc) == "left", cc
     for cc in ("US", "NL", "FR", "KR", "CN", "BR", "EG", "RW", "AS", "VU", None, ""):
         assert mm.driving_side(cc) == "right", cc
-    codes = {"Egypt": "EG", "Rwanda": "RW", "South Africa": "ZA", "Japan": "JP", "Taiwan": "TW", "Laos": "LA",
-             "United Kingdom": "GB", "France": "FR", "Belgium": "BE", "USA": "US", "Brazil": "BR", "Uruguay": "UY",
-             "Argentina": "AR", "Australia": "AU", "New Zealand": "NZ", "New Caledonia": "NC"}
+    from coupledcarla.cities import ISO2 as codes
     for c in yaml.safe_load((REPO / "experiments" / "cities.yaml").read_text())["cities"]:
         assert mm.driving_side(codes[c["country"]]) == c["drive"], c["name"]
         assert mm.CONTINENT[codes[c["country"]]] == c["continent"], c["name"]
