@@ -1,0 +1,29 @@
+# Athens (Syntagma), Greece (Europe, large, ~3,600,000 people, right-hand traffic). Generated from experiments/cities.yaml.
+name: athens
+city:
+  name: Athens (Syntagma)
+  country: Greece
+  continent: Europe
+  size: large
+  population: 3600000
+  lat: 37.9755
+  lon: 23.7348
+  drive: right
+map:
+  bbox:
+  - 37.96921
+  - 23.72682
+  - 37.98179
+  - 23.74278
+  lefthand: false
+traffic:
+  cars_per_hour: 3000
+  bikes_per_hour: auto
+  buses_per_hour: 20
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

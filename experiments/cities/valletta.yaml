@@ -1,0 +1,29 @@
+# Valletta, Malta (Europe, small, ~6,000 people, left-hand traffic). Generated from experiments/cities.yaml.
+name: valletta
+city:
+  name: Valletta
+  country: Malta
+  continent: Europe
+  size: small
+  population: 6000
+  lat: 35.8989
+  lon: 14.5146
+  drive: left
+map:
+  bbox:
+  - 35.89261
+  - 14.50684
+  - 35.90519
+  - 14.52236
+  lefthand: true
+traffic:
+  cars_per_hour: 900
+  bikes_per_hour: auto
+  buses_per_hour: 4
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

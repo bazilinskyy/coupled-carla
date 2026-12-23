@@ -1,0 +1,29 @@
+# Suva, Fiji (Oceania, small, ~185,000 people, left-hand traffic). Generated from experiments/cities.yaml.
+name: suva
+city:
+  name: Suva
+  country: Fiji
+  continent: Oceania
+  size: small
+  population: 185000
+  lat: -18.1416
+  lon: 178.4419
+  drive: left
+map:
+  bbox:
+  - -18.14789
+  - 178.43528
+  - -18.13531
+  - 178.44852
+  lefthand: true
+traffic:
+  cars_per_hour: 900
+  bikes_per_hour: auto
+  buses_per_hour: 4
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

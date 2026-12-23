@@ -1033,13 +1033,14 @@ def overture_places(bbox, path, release=None):
     except ImportError:
         _log("Overture places skipped: pip install duckdb")
         return None
-    from .realworld import OVERTURE_RELEASE
+    from .realworld import OVERTURE_RELEASE, overture_release
     s, w, n, e = bbox
     try:
         con = duckdb.connect()
         con.execute("INSTALL httpfs; LOAD httpfs; INSTALL spatial; LOAD spatial; SET s3_region='us-west-2';")
+        rel = overture_release(con, release or OVERTURE_RELEASE, _log)
         q = f"""SELECT taxonomy.hierarchy[1], basic_category, taxonomy.primary, confidence, ST_Y(geometry), ST_X(geometry)
-                FROM read_parquet('{OVERTURE_PLACES.format(rel=release or OVERTURE_RELEASE)}', hive_partitioning=1)
+                FROM read_parquet('{OVERTURE_PLACES.format(rel=rel)}', hive_partitioning=1)
                 WHERE bbox.xmin < {e} AND bbox.xmax > {w} AND bbox.ymin < {n} AND bbox.ymax > {s}
                   AND (operating_status IS NULL OR operating_status = 'open')"""
         rows = con.execute(q).fetchall()

@@ -469,3 +469,20 @@ def test_crossing_crowd_appears_only_unseen():
     cc.hidden = lambda x, y, occ: True            # the living city's answer wins when it is set
     assert cc._unseen(60.0, 5.0)
     assert L.unseen([], 1.0, 1.0)                 # nobody looks
+
+
+def test_participant_lights_without_a_server_round_trip():
+    import types
+    from coupledcarla import reactions
+    asked = []
+    actor = types.SimpleNamespace(id=7, get_light_state=lambda: asked.append(1) or 16)
+    r = reactions.Reactions.__new__(reactions.Reactions)
+    r.sync = types.SimpleNamespace(carla=types.SimpleNamespace(frame_lights={7: 32}))
+    keyboard = types.SimpleNamespace(actor=actor, role="driver", input=types.SimpleNamespace(lights=2))
+    assert r._part_lights(0.0, keyboard) == 32                    # the bridge read it this frame
+    r.sync.carla.frame_lights = {}
+    assert r._part_lights(0.0, keyboard) == 2                     # the blinkers its input sets
+    autopilot = types.SimpleNamespace(actor=actor, role="driver", input=object())
+    assert r._part_lights(0.0, autopilot) == 0                    # sets none
+    station = types.SimpleNamespace(actor=actor, role="station", input=None)
+    assert [r._part_lights(t / 10, station) for t in range(25)] == [16] * 25 and len(asked) == 3   # once a second

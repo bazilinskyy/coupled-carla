@@ -1404,7 +1404,13 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
         log(f"scenery: {pl.counts['building'] + pl.counts['landmark']} building meshes for {len(blds)} footprints ({'+'.join(bsrc)})")
 
     # OSM features
-    osm = rw.osm_scenery(mc["bbox"], rdir / "osm_scenery.json")
+    try:
+        osm = rw.osm_scenery(mc["bbox"], rdir / "osm_scenery.json")
+    except Exception as err:  # noqa: BLE001 - Overpass down: the buildings above still count (Sydney and Ushuaia,
+        # 2026-12-22: the whole scenery, buildings included, was lost); nothing cached, so a rebuild fetches them
+        log(f"scenery: OSM trees, green areas and street furniture not fetched ({type(err).__name__}: {err}); "
+            f"buildings kept; redo with --scenery when Overpass answers")
+        osm = {}
     els = osm.get("elements", [])
     # the city's own tree and street-light registers (fuller than OSM where they exist): they replace OSM's
     # trees within 3 m of one of theirs, and all OSM and guessed lamps

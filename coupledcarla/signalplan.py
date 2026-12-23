@@ -35,7 +35,8 @@ from pathlib import Path
 
 from . import junctions as J
 
-VERSION = 11                       # bump when the design changes: the cached nets are rebuilt
+VERSION = 12                       # bump when the design changes: the cached nets are rebuilt
+                                   # (12: unregulated junctions stay unregulated, 2026-12-23)
 DATA = Path(__file__).parent / "data" / "signals"
 
 # --- Dutch timings ----------------------------------------------------------------------------------------------
@@ -955,7 +956,8 @@ def tl_logic_xml(prog, program_id="dutch"):
 def write_net(src, dst, programs):
     """map.net.xml -> dst with the given controllers' programmes in place of every traffic light it had: the
     connections of each controller's links get its tl and linkIndex, its nodes become traffic_light junctions, all
-    other tl attributes and tlLogics go. Nothing else changes."""
+    other tl attributes and tlLogics go (a traffic_light_unregulated junction stays unregulated). Nothing else
+    changes."""
     tree = ET.parse(str(src))
     root = tree.getroot()
     for el in root.findall("tlLogic"):
@@ -979,10 +981,16 @@ def write_net(src, dst, programs):
         elif el.tag == "junction":
             if first_junction is None:
                 first_junction = i
+            # traffic_light_unregulated: netconvert found the junction too complex for a right-of-way logic (its
+            # <request>s cover only some links; Sydney: 48 of 255). Made traffic_light, SUMO stops: "invalid logic
+            # position of a link". It stays unregulated, also without a controller.
+            unreg = el.get("type") == "traffic_light_unregulated"
             if el.get("id") in nodes and el.get("type") != "internal":
-                el.set("type", "traffic_light")
+                el.set("type", "traffic_light_unregulated" if unreg else "traffic_light")
             elif el.get("type") == "traffic_light":
                 el.set("type", "priority")
+            elif unreg:
+                el.set("type", "unregulated")
     at = first_junction if first_junction is not None else len(root)
     for prog in reversed(programs):
         root.insert(at, tl_logic_xml(prog))
