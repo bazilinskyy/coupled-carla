@@ -1,5 +1,5 @@
 {
- "about": "The riders and bicycles made from CARLA 1.0's own content (cyc82, 2026-12-23): each type is one of CARLA's three bicycles in another frame colour with one of CARLA's pedestrians on it, who shares the riders' skeleton (Skel_Pedestrian_G2). tools/ue_bike_riders.py builds a blueprint per type in the editor content, coupledcarla/bikeriders.py spreads the traffic's bicycles over them on a server that has them (it says so by the prop 'marker'). 'rider': the walker whose body and clothes the rider has, so data/walker_looks.csv tells who fits the place and the season; 'clothes': materials by slot name in place of that walker's own (the same cut, from another CARLA character), with 'looks' the outfit it then is in walker_looks.csv's terms. Such clothes are a whole outfit of one CARLA character: from a few metres on, CARLA's meshes draw the jacket with the trousers' material. 'near': the rider keeps his nearest mesh, as the coarser ones have the wrong clothes in CARLA's own content. 'lean': how far the riders bend forward (degrees), 'grip': the point their wrists are put on (cm on the handlebar's bone). 'paint_like': the paint the frame gets, coloured anew, where CARLA's blueprint sets the colour of the bicycle's own at every spawn. Frame colours follow streetlife.BIKE_COLOUR_SHARE, as the parked bikes do.",
+ "about": "The riders and bicycles made from CARLA 1.0's own content (cyc82, 2026-12-23): each type is one of CARLA's three bicycles in another frame colour with one of CARLA's pedestrians on it, who shares the riders' skeleton (Skel_Pedestrian_G2). tools/ue_bike_riders.py builds a blueprint per type in the editor content, coupledcarla/bikeriders.py spreads the traffic's bicycles over them on a server that has them (it says so by the prop 'marker'). 'rider': the walker whose body and clothes the rider has, so data/walker_looks.csv tells who fits the place and the season; 'clothes': materials by slot name in place of that walker's own (the same cut, from another CARLA character), with 'looks' the outfit it then is in walker_looks.csv's terms. Such clothes are a whole outfit of one CARLA character: from a few metres on, CARLA's meshes draw the jacket with the trousers' material. 'near': the rider keeps his nearest mesh, as the coarser ones have the wrong clothes in CARLA's own content. 'lean': how far the riders bend forward (degrees), 'grip': the point their wrists are put on (cm on the handlebar's bone). 'paint_like': the paint the frame gets, coloured anew, where CARLA's blueprint sets the colour of the bicycle's own at every spawn. 'both_sides': CARLA's hair materials to draw from both sides, for riders and pedestrians alike: the hair of 0045 and 0046 faces inwards in CARLA's mesh, so one saw the bare head through its near side and the far side from within. Frame colours follow streetlife.BIKE_COLOUR_SHARE, as the parked bikes do.",
  "marker": "static.prop.bike_riders_1",
  "folder": "/Game/Carla/Blueprints/Vehicles/2Wheeled/CC_Riders",
  "materials": "/Game/CoupledCarla/Bikes",
@@ -112,6 +112,9 @@
    ]
   }
  },
+ "both_sides": [
+  "/Game/Carla/Static/GenericMaterials/Pedestrian/Hair/MI_Hair01"
+ ],
  "types": [
   {
    "id": "vehicle.citybike.0015",

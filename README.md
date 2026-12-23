@@ -4274,6 +4274,8 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
     are only exchanged as whole outfits. The yellow jacket of `0026` and `0034` turns dark brown and orange at about
     15 m and is yellow again at 30 m: riders in it keep the full mesh (`near`), and on foot the two are held on every
     package (`data/walker_holds.json`).
+  - *Hair.* The balding man's hair (`0045`, `0046`) faces inwards in CARLA's mesh: one looked through its near side at the
+    bare head and saw the far side from within. A package with the riders draws it from both sides, on foot too.
   - `tools/rider_check.py` films every rider close up from all sides on a running server and measures, on the
     skeletons, how far palms and feet are from grips and pedals.
 - **No emblems on clothes** (`data/clothes_marks.json`, `tools/clothes_marks.py`, `tools/ue_clothes_marks.py`; cyc82,

@@ -1,7 +1,7 @@
 """Builds the riders and bicycles of data/bike_riders.json in a CARLA 1.0 editor content tree.
 
-Editor Python (headless; back up first: Content/Carla/Config/VehicleParameters.json and, with --grip, the three bike
-meshes SK_LeisureBike, SK_RoadBike and SK_CrossBike):
+Editor Python (headless; back up first: Content/Carla/Config/VehicleParameters.json, the table's "both_sides" and, with
+--grip, the three bike meshes SK_LeisureBike, SK_RoadBike and SK_CrossBike):
     UnrealEditor-Cmd <CarlaUnreal.uproject> -run=pythonscript \\
         -script="<abs>/tools/ue_bike_riders.py [--grip] [--only ID ...]"
 
@@ -13,11 +13,12 @@ Per type: a copy of its bicycle's blueprint in the table's folder with
               colour, a child of the bicycle's own paint (or of "paint_like") with only its colour changed
   the luggage a crate or panniers on the rear rack where the type has one ("luggage": import tools/street_props.py's
               SM_CC_NL_BikeCrate_* and SM_CC_NL_BikePanniers_* with tools/ue_street_props.py first)
-and an entry in VehicleParameters.json, copied from the stock bicycle's. --grip puts the points that
-CARLA's rider animation sends the wrists to (the bikes' HandlerLeftSocket and HandlerRightSocket) where the table's
-"grip" says, so that the palm lies on the grip and not the wrist. Idempotent; types and paints the table no longer has
-are deleted. Logs "[riders] ..." lines and a last "[riders] done N types, E
-errors". The server learns of the new content from the marker prop: run tools/content_marker.py afterwards.
+and an entry in VehicleParameters.json, copied from the stock bicycle's. The table's "both_sides" materials (hair that
+faces inwards in CARLA's mesh) become two-sided. --grip puts the points that CARLA's rider animation sends the wrists
+to (the bikes' HandlerLeftSocket and HandlerRightSocket) where the table's "grip" says, so that the palm lies on the
+grip and not the wrist. Idempotent; types and paints the table no longer has are deleted. Logs "[riders] ..." lines
+and a last "[riders] done N types, E errors". The server learns of the new content from the marker prop: run
+tools/content_marker.py afterwards.
 """
 import json
 import os
@@ -105,6 +106,21 @@ def paint(folder, parent, colour, rgb, parameter):
     EAL.save_loaded_asset(mi, only_if_is_dirty=False)
     MADE.add(path)
     return mi
+
+
+def both_sides(paths):
+    """CARLA's own hair materials of the table drawn from both sides."""
+    for p in paths:
+        mi = EAL.load_asset(p)
+        o = mi.get_editor_property("base_property_overrides")
+        if not (o.get_editor_property("override_two_sided") and o.get_editor_property("two_sided")):
+            o.set_editor_property("override_two_sided", True)
+            o.set_editor_property("two_sided", True)
+            mi.set_editor_property("base_property_overrides", o)
+            MEL.update_material_instance(mi)
+            EAL.save_loaded_asset(mi, only_if_is_dirty=False)
+        o = mi.get_editor_property("base_property_overrides")
+        log(f"{p}: two-sided {o.get_editor_property('override_two_sided') and o.get_editor_property('two_sided')}")
 
 
 def luggage(bp, bike, name):
@@ -277,6 +293,7 @@ def main():
             errors += 1
             log(f"ERROR {t['id']}: {type(err).__name__}: {err}")
     if not only:
+        both_sides(table.get("both_sides", ()))
         register(table, done)
         if not errors:
             tidy(table)
