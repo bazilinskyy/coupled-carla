@@ -141,7 +141,8 @@ GENUS = {
 TREE_NUDGE_STEPS = (0.5, 1.0, 1.5)      # m: a mapped tree on a lane moves this far at most to a free spot
 # m: a tree's trunk stands at least this far from the water: its root flare reaches about 1 m round the trunk, and a
 # tree on the quay's edge hung its roots over the canal (DelftCentre's Oude Delft, film80, 2026-12-23); one closer
-# moves inland by TREE_NUDGE_STEPS like a tree on a lane, else is left out
+# moves inland by TREE_NUDGE_STEPS like a tree on a lane; a mapped tree with no such spot (a narrow quay) stays where
+# it really stands, a canopy tree (its place inferred) is left out
 TREE_WATER_M = 1.2
 FURNITURE_NUDGE_STEPS = TREE_NUDGE_STEPS + (2.0, 2.5, 3.0)   # m: a mapped bench, bin or flagpole (smaller than a crown:
 # a bin beside a path the twin models 2-3 m wider than it is stays at the path, not left out: TU/e campus 4 of 64)
@@ -1316,6 +1317,22 @@ def road_floor(px, py, pts, reach, clear=ROAD_CLEAR_M, grade=CORNER_GRADE):
     return float(np.min(pts[:, 2] - clear + grade * np.maximum(d - reach, 0.0)))
 
 
+def tree_spot(x, y, free):
+    """Where a mapped tree can stand: its own spot, or the nearest free one within TREE_NUDGE_STEPS (the map's lanes
+    are wider than the street where they come from lane counts: 281 of Eindhoven's register trees fell on a driving
+    lane of the twin), off the bank (TREE_WATER_M) where there is room, else on it: a real tree on a narrow quay is
+    not left out for its roots. None: no spot. free(x, y, bank): whether a trunk can stand there."""
+    for bank in (True, False):
+        if free(x, y, bank):
+            return x, y
+        for r in TREE_NUDGE_STEPS:
+            for k in range(8):
+                a = k * math.pi / 4
+                if free(x + r * math.cos(a), y + r * math.sin(a), bank):
+                    return x + r * math.cos(a), y + r * math.sin(a)
+    return None
+
+
 def bank_zone(water_u, r=TREE_WATER_M):
     """The water and the bank r m round it (prepared, for contains()): no tree trunk stands in it. None: no water."""
     if water_u is None or water_u.is_empty:
@@ -1545,19 +1562,11 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
             return False
         return all(not pl.on_lane(x + dx, y + dy, 0.0, masks) for dx, dy in ((r, 0), (-r, 0), (0, r), (0, -r)))
 
-    def tree_spot(x, y):
-        """Where a mapped tree can stand: its own spot, or the nearest free one within TREE_NUDGE_STEPS (the map's lanes
-        are wider than the street where they come from lane counts: 281 of Eindhoven's register trees fell on a
-        driving lane of the twin), else None."""
-        if free(x, y, 0.4, pl.tree_masks, bank=True):
-            return x, y
-        for r in TREE_NUDGE_STEPS:
-            for k in range(8):
-                a = k * math.pi / 4
-                if free(x + r * math.cos(a), y + r * math.sin(a), 0.4, pl.tree_masks, bank=True):
-                    pl.counts["tree_moved"] += 1
-                    return x + r * math.cos(a), y + r * math.sin(a)
-        return None
+    def spot_of_tree(x, y):
+        got = tree_spot(x, y, lambda a, b, bank: free(a, b, 0.4, pl.tree_masks, bank=bank))
+        if got is not None and got != (x, y):
+            pl.counts["tree_moved"] += 1
+        return got
 
     def furniture_spot(x, y):
         """Where a mapped bench, bin or flagpole can stand: its own spot, or the nearest free one within
@@ -1593,7 +1602,7 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
         for el in els:
             t = el.get("tags", {})
             if el["type"] == "node" and t.get("natural") == "tree":
-                spot = tree_spot(*geo.to_carla(el["lat"], el["lon"]))
+                spot = spot_of_tree(*geo.to_carla(el["lat"], el["lon"]))
                 if spot is None:
                     pl.counts["tree_dropped"] += 1
                     continue

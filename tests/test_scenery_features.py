@@ -398,3 +398,18 @@ def test_trees_keep_off_the_canal_bank():
     assert zone.contains(Point(5, 50)) and zone.contains(Point(10.8, 50))
     assert not zone.contains(Point(10 + scenery.TREE_WATER_M + 0.3, 50))
     assert scenery.bank_zone(None) is None
+
+
+def test_a_real_tree_on_a_narrow_quay_stays():
+    """Room inland: off the bank. None (a lane 1 m from the water): the mapped tree keeps its own spot."""
+    from shapely.geometry import Point, box
+    from coupledcarla import scenery
+    water = box(0, 0, 10, 100)
+    zone = scenery.bank_zone(water)
+
+    def free(lane_from):
+        return lambda x, y, bank: x < lane_from and not (zone if bank else water).contains(Point(x, y))
+    x, y = scenery.tree_spot(10.4, 50.0, free(30.0))
+    assert not zone.contains(Point(x, y)) and 0 < x - 10.4 <= max(scenery.TREE_NUDGE_STEPS)
+    assert scenery.tree_spot(10.4, 50.0, free(11.0)) == (10.4, 50.0)
+    assert scenery.tree_spot(5.0, 50.0, free(30.0)) is None
