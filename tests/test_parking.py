@@ -389,3 +389,22 @@ def test_parked_cars_are_plain_vehicles_with_the_countrys_plates(monkeypatch):
     assert len(items) == 11 + 2 * 9                                             # the static ones with their glass
     assert near.car_at(60.0, 2.0) and near.car_at(66.0, 2.0) is None
     parking._actors.clear()
+
+
+def test_a_server_with_cleaned_content_parks_more_models(monkeypatch):
+    from coupledcarla import liveries
+    ids = [b for b, _ in parking.PLAIN_CARS + parking.FREED_CARS]
+    assert {b for b, _ in parking.FREED_CARS} <= set(liveries.table())
+
+    class Base:
+        def __init__(self, *a, **k):
+            pass
+    marker = "static.prop.unbranded_vehicles_1"
+    monkeypatch.setattr(liveries, "_clean", frozenset())
+    bps = [_Bp(b, "license_plate", "color") for b in ids[:-1]] + [_Bp(ids[-1], "color")]
+    data = _data10(*["SM_LincolnMKZ_Parked"] * 4)
+    p = parking._parked_cars(Base)(None, _World(*bps), None, {}, data=data)
+    assert [b for b, _ in p.cars] == [b for b, _ in parking.PLAIN_CARS]
+    monkeypatch.setattr(liveries, "_clean", frozenset([marker]))
+    p = parking._parked_cars(Base)(None, _World(*bps), None, {}, data=data)
+    assert [b for b, _ in p.cars] == ids[:-1]                               # the last takes no number plate

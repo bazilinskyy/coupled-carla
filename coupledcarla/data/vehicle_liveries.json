@@ -1,5 +1,5 @@
 {
- "about": "Vehicle blueprints kept out of traffic because their livery carries a logo or brand lettering (coupledcarla/liveries.py; the project's rule: no real brands, no adverts). 'plain': the stand-ins, closest first, used where the blocked model would have driven (the first one the server has). traffic.liveries: block (default) | allow | [blueprint ids to block instead]. Checked from CARLA's own catalogue stills (Docs/img/catalogue/vehicles) and the 1.0 content on win5090 (2026-12-13, outfits77). Maker's emblems (film80, 2026-12-23): seen on pkg55 (film80, 2026-12-23: every blueprint and parked mesh rendered front and rear); the emblem is raised geometry of the body mesh, so the painted-out textures (data/vehicle_badges.json) do not remove it. An entry goes again once its emblem is out of the mesh in the content (tools/ue_mesh_badges.py, as for the large van) and a render shows it. Not listed on purpose: vehicle.firetruck.actors has a maker's star too, but no plain stand-in. 'parked': the static parked-car meshes with an emblem or a maker's or model name (parking.py puts a plain car in their stalls); 'parked_plain': the plain ones, closest first.",
+ "about": "Vehicle blueprints kept out of traffic because their livery carries a logo or brand lettering (coupledcarla/liveries.py; the project's rule: no real brands, no adverts). 'plain': the stand-ins, closest first, used where the blocked model would have driven (the first one the server has). traffic.liveries: block (default) | allow | [blueprint ids to block instead]. Checked from CARLA's own catalogue stills (Docs/img/catalogue/vehicles) and the 1.0 content on win5090 (2026-12-13, outfits77). Maker's emblems (film80, 2026-12-23): seen on pkg55 (film80, 2026-12-23: every blueprint and parked mesh rendered front and rear); the emblem is raised geometry of the body mesh, so the painted-out textures (data/vehicle_badges.json) do not remove it. 'clean_in': the content that has them without emblems (cars81, 2026-12-23: tools/ue_mesh_badges.py, tools/ue_vehicle_badges.py), told by a prop only that content's registry has (tools/content_marker.py adds it): there the models and parked meshes it names are used again; any other server, an older package, keeps them blocked. A model is named there only when a render showed it clean, front and rear. Not listed on purpose: vehicle.firetruck.actors has a maker's star too, but no plain stand-in. 'parked': the static parked-car meshes with an emblem or a maker's or model name (parking.py puts a plain car in their stalls); 'parked_plain': the plain ones, closest first.",
  "blocked": {
   "vehicle.fuso.mitsubishi": {
    "carla": "1.0",
@@ -125,5 +125,40 @@
  "parked_plain": [
   "SM_BMWGranTourer_parked",
   "SM_TeslaM3_parked"
- ]
+ ],
+ "clean_in": {
+  "static.prop.unbranded_vehicles_1": {
+   "blocked": [
+    "vehicle.fuso.mitsubishi",
+    "vehicle.carlacola.actors",
+    "vehicle.mini.cooper",
+    "vehicle.nissan.patrol",
+    "vehicle.lincoln.mkz",
+    "vehicle.tesla.model3",
+    "vehicle.dodge.charger",
+    "vehicle.ue4.audi.tt",
+    "vehicle.ue4.mercedes.ccc",
+    "vehicle.ue4.chevrolet.impala",
+    "vehicle.ue4.ford.mustang"
+   ],
+   "parked": [
+    "SM_AudiA2",
+    "SM_AudiTT_Parked",
+    "SM_EtronParked",
+    "SM_CitroenC3_Parked",
+    "SM_MiniCooper_Parked",
+    "SM_MiniCooper_Old_Parked",
+    "SM_SeatLeon_Parked",
+    "SM_ToyotaPrius_Parked",
+    "SM_MercedesCCC_Parked",
+    "SM_NissanPatrol_Parked",
+    "SM_NissanPatrol_Old_Parked",
+    "SM_LincolnMKZ_Parked",
+    "SM_ChevroletImpala_Parked",
+    "SM_DodgeCharger_Parked",
+    "SM_VolkswagenT2_Parked",
+    "SM_JeepWranglerRubicon_Parked"
+   ]
+  }
+ }
 }

@@ -4226,8 +4226,18 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   The same list holds the CARLA 1.0 cars whose maker's emblem or name is raised geometry of the body (rings, stars,
   letters: nine of the traffic cars, seen front and rear on the package of 2026-12-22), which the painted-out textures
   below do not reach: `fleet.car_types` gives their share, and their size in SUMO, to the plain compact crossover and
-  people carrier. Its `parked` list names the 16 parked-car meshes with one (see [Parked cars](#parked-cars)). An entry
-  goes once its emblem is out of the mesh. Not covered: the fire engine's star (no plain fire engine).
+  people carrier. Its `parked` list names the 16 parked-car meshes with one (see [Parked cars](#parked-cars)).
+  **Content without the emblems** (2026-12-23): the emblems, letters and model names are out of those meshes, and the
+  lorry's script, the minibus's lettering, the steering wheels' emblems and the "CARLA" plates out of the textures
+  (next item), but only in a CARLA 1.0 package built since. Blueprint ids and mesh names stay the same, so the server
+  has to say which content it has: that package's prop registry holds one extra prop
+  (`static.prop.unbranded_vehicles_1`; the file's `clean_in` names it and the models it frees). `run.py` asks a
+  running server before the demand is drawn (`liveries.probe`): with the prop the listed cars, the lorry and the
+  minibus drive and park again; without it (an older package, 0.9, no server yet) everything stays blocked. A server
+  that a trial starts itself is asked once it is up: its parked cars and stand-ins then use the freed models, the
+  traffic drawn before keeps the plain ones. After editing a content tree, `python -m tools.content_marker CONTENT_DIR`
+  adds the prop (`--check`, `--remove`), so it is cooked with the meshes. A model is named under `clean_in` only when
+  a render showed it clean, front and rear.
 - **No makers' badges** (`coupledcarla/badges.py`, `data/vehicle_badges.json`; Pavlo, 2026-12-20: "no real brands").
   CARLA 1.0's vehicles are modelled on real cars, with their makers' ovals, roundels, stars and lettering in the
   textures: on the grilles, boot lids, wheel caps, steering wheels, tyre sidewalls, police door shields, motorcycle
@@ -4235,15 +4245,21 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   `blueprint_sizes_1.0.json`) and every parked-car mesh (`parked_cars.json`), 59 in all, with a neutral name
   ("large saloon", "small SUV", "taxi") and each badge found on it: 105 in 40 of them, in 45 textures
   (97 texture assets with their normal and ORM maps), plus one badge material slot; one photo-sourced wheel
-  cap also carried a parts shop's watermark, painted out the same way. Raised emblems modelled into the mesh (the
-  van's grille star and the letters on its rear door, Pavlo 2026-12-21) are taken out of the mesh itself
-  (`tools/ue_mesh_badges.py` + `python -m tools.mesh_badges`, LOD0 of the van and its parked mesh): the star is a
-  plain matte disc of its size in the grille's own material, the letters are gone and the door is smooth; nothing
-  else of the van changes. Each badge is painted out in the CARLA 1.0 content itself, so every map and every client sees the
+  cap also carried a parts shop's watermark, painted out the same way. Raised emblems and letters modelled into the
+  mesh are taken out of the mesh itself: `data/mesh_badges.json` lists them for 39 meshes (the van first, Pavlo
+  2026-12-21; the lorry, minibus, fire engine, nine cars, the taxi and 18 parked meshes 2026-12-23) as boxes in the mesh's own
+  centimetres. An emblem is nearly always its own loose shell laid on a closed body, so `python -m tools.mesh_badges
+  pick` finds the shells that lie wholly in a box, with the count they must have, and `tools/ue_mesh_badges.py`
+  (in the editor: `dump`, `check`, `write`) deletes just those triangles in every LOD: no hole opens, and slots, UVs,
+  normals, skin weights, collision and glass stay. Only the van's grille is open behind its star and gets a plain disc
+  there. A mesh whose counts differ is left alone and named; `shells DUMP VIEW BOX` lists the shells of a new one.
+  The shape of a car stays as it is. Each badge is painted out in the CARLA 1.0 content itself, so every map and every client sees the
   plain car: in the base colour and its normal and ORM maps (an embossed badge stays in the normal map otherwise),
   only the marks inside the badge's box are found (its colours clustered, and each patch of one colour that does
   not reach the box's edge is a mark, so the UV islands next to it stay) and inpainted from round them (OpenCV
-  Telea); a badge material slot gets the plain chrome next to it. Number plates (the place's, randomised) and
+  Telea; `fill` in the table chooses another way where that shows: `clone` lays a clean piece of the same worn panel
+  over a large script, `nearest` keeps the edge of two UV islands sharp, `flat` fills with one tone, `grey` takes the maker's blue out of a blank oval); a badge material
+  slot gets the plain chrome next to it. Number plates (the place's, randomised) and
   generic TAXI, POLICE and PARAMEDIC wording stay. Code and captions name vehicles by kind: `badges.display_name(id)`
   (the table's name, else the stand-in's, else the kind from the blueprint's size class); blueprint ids are kept.
   Tools, from the repo's top folder:
@@ -4255,7 +4271,8 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   (the asset files the fixes change) and `tools/ue_vehicle_badges.py OUT_DIR [--dry-run]` (in the editor: re-imports
   those PNGs over the same textures, keeping their settings, and sets the slots). A new vehicle fails the check until
   it is filmed close up (`tools/vehicle_closeups.py`: front, rear, both sides and three-quarter at 2-3 m in daylight,
-  `--detail` adds the grille from 1 m and the rear door from 1.5 m)
+  `--detail` adds the grille from 1 m and the rear door from 1.5 m, `--badges` films front and rear from 6 m and 2 m,
+  `--cockpit` the steering wheel)
   and listed.
 - **No brand in our asset names** (Pavlo, 2026-12-20; 2026-12-22). Our own props are named by what they show, never
   after a company: the Dutch subscription bike with a plain blue front tyre is `SM_CC_NL_Bike_BlueTyre` /

@@ -132,6 +132,56 @@ def test_marks_go_and_the_uv_island_crossing_the_region_stays(tmp_path):
     assert out.getpixel((80, 100))[0] > 150 and out.getpixel((130, 100))[0] < 60   # island kept, letter gone
 
 
+def test_clone_lays_a_clean_piece_over_the_mark(tmp_path):
+    np = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    from PIL import Image
+    a = np.random.default_rng(1).integers(90, 110, (200, 200, 3)).astype("uint8")
+    a[60:90, 40:160] = 240                                                   # lettering on a worn surface
+    Image.fromarray(a).save(tmp_path / "a.png")
+    vb.blank(tmp_path / "a.png", [[0.15, 0.25, 0.85, 0.5]], tmp_path / "b.png", fill="clone", sample=[0.15, 0.6])
+    b = np.array(Image.open(tmp_path / "b.png"))
+    assert b.max() < 125 and b[60:90, 40:160].std() > 3                      # gone, and as rough as before
+    assert (b[:45] == a[:45]).all()
+    with pytest.raises(ValueError):
+        vb.blank(tmp_path / "a.png", [[0.1, 0.1, 0.9, 0.9]], tmp_path / "c.png", fill="clone", sample=[0.5, 0.5])
+
+
+def test_nearest_keeps_an_island_edge_sharp(tmp_path):
+    np = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    from PIL import Image
+    a = np.full((100, 100, 3), 40, "uint8")
+    a[:, 50:] = 250
+    a[45:55, 40:60] = 150                                                    # a mark across the edge
+    Image.fromarray(a).save(tmp_path / "a.png")
+    vb.blank(tmp_path / "a.png", [[0.3, 0.3, 0.7, 0.7]], tmp_path / "b.png", fill="nearest")
+    assert set(np.unique(np.array(Image.open(tmp_path / "b.png")))) == {40, 250}
+
+
+def test_marks_of_the_base_colour_go_from_another_map(tmp_path):
+    np = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    from PIL import Image
+    d, orm = np.full((100, 100, 3), 60, "uint8"), np.full((100, 100, 3), 60, "uint8")
+    d[45:55, 45:55], orm[45:55, 45:55] = 220, 75                             # too faint in the ORM map to find there
+    Image.fromarray(d).save(tmp_path / "d.png")
+    Image.fromarray(orm).save(tmp_path / "orm.png")
+    vb.blank(tmp_path / "orm.png", [[0.3, 0.3, 0.7, 0.7]], tmp_path / "o.png", mask_png=tmp_path / "d.png")
+    assert np.array(Image.open(tmp_path / "o.png")).max() <= 62
+
+
+def test_grey_takes_the_colour_and_keeps_the_shade(tmp_path):
+    from PIL import Image
+    im = Image.new("RGB", (40, 40), (20, 60, 130))
+    im.paste((90, 92, 90), (20, 0, 40, 40))
+    im.save(tmp_path / "a.png")
+    vb.blank(tmp_path / "a.png", [[0, 0, 1, 0.5]], tmp_path / "b.png", fill="grey")
+    b = Image.open(tmp_path / "b.png")
+    assert len(set(b.getpixel((5, 5)))) == 1 and 50 < b.getpixel((5, 5))[0] < 62
+    assert b.getpixel((30, 5)) == (90, 92, 90) and b.getpixel((5, 30)) == (20, 60, 130)
+
+
 def test_touched_files_are_content_relative():
     assert vb.content_file(TEX) == "Carla/Static/Car/X/T_X_Wheel_d.uasset"
     assert vb.content_file("/Engine/X.X") is None

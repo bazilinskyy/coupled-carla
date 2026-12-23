@@ -1,0 +1,1828 @@
+{
+ "about": "Makers' emblems and lettering that CARLA 1.0's vehicle meshes model as raised geometry, for tools/ue_mesh_badges.py (reads and edits the meshes in the editor) and tools/mesh_badges.py (picks the triangles from its dumps). Per mesh the edits: boxes (x0, y0, z0, x1, y1, z1 in the mesh's own cm, x forward, y right, z up) that wholly hold the emblem's loose shells (connected pieces) in LOD0 and nothing else; largest: only the largest shell in each box; shells and tris: how many shells and triangles they must hold (a mesh with other counts is left alone, one with none left is already clean); disc: a plain disc put in the emblem's place where the body has no closed surface behind it. Coarser LODs follow by the same boxes. The body behind every emblem listed without a disc is closed, so no hole opens (checked 2026-12-23, cars81). Shapes of cars stay.",
+ "checked": "2026-12-23",
+ "meshes": {
+  "/Game/Carla/Static/Bus/MitsubishiFusoRosa/SK_MitsubishiFusoRosa": {
+   "edits": [
+    {
+     "what": "nose emblem",
+     "boxes": [
+      [
+       344.91,
+       -7.25,
+       120.93,
+       347.69,
+       7.29,
+       133.72
+      ]
+     ],
+     "shells": 4,
+     "tris": 3270
+    },
+    {
+     "what": "nose lettering",
+     "boxes": [
+      [
+       342.79,
+       -45.63,
+       108.94,
+       345.69,
+       44.85,
+       115.53
+      ]
+     ],
+     "shells": 4,
+     "tris": 9314
+    },
+    {
+     "what": "rear window lettering",
+     "boxes": [
+      [
+       -448.94,
+       54.17,
+       221.81,
+       -448.41,
+       101.42,
+       229.69
+      ]
+     ],
+     "shells": 7,
+     "tris": 1138
+    },
+    {
+     "what": "rear engine badge",
+     "boxes": [
+      [
+       -450.94,
+       -87.83,
+       98.73,
+       -450.84,
+       -69.29,
+       102.43
+      ]
+     ],
+     "shells": 1,
+     "tris": 2
+    },
+    {
+     "what": "rear window stickers",
+     "boxes": [
+      [
+       -448.95,
+       -106.11,
+       219.42,
+       -448.52,
+       -86.53,
+       227.27
+      ]
+     ],
+     "shells": 2,
+     "tris": 40
+    }
+   ]
+  },
+  "/Game/Carla/Static/Car/4Wheeled/AudiA2/Parked/SM_AudiA2": {
+   "edits": [
+    {
+     "what": "grille emblem",
+     "boxes": [
+      [
+       175.85,
+       -11.7,
+       75.49,
+       178.16,
+       14.8,
+       84.04
+      ]
+     ],
+     "shells": 1,
+     "tris": 1140
+    },
+    {
+     "what": "boot emblem",
+     "boxes": [
+      [
+       -176.32,
+       -8.43,
+       98.18,
+       -172.14,
+       11.62,
+       103.55
+      ]
+     ],
+     "shells": 1,
+     "tris": 1140
+    }
+   ]
+  },
+  "/Game/Carla/Static/Car/4Wheeled/AudiETron/Parked/SM_EtronParked": {
+   "edits": [
+    {
+     "what": "grille emblem",
+     "boxes": [
+      [
+       235.35,
+       -13.71,
+       69.0,
+       242.15,
+       16.25,
+       80.18
+      ]
+     ],
+     "shells": 27,
+     "tris": 920
+    }
+   ]
+  },
+  "/Game/Carla/Static/Car/4Wheeled/AudiTT/Parked/SM_AudiTT_Parked": {
+   "edits": [
+    {
+     "what": "grille emblem",
+     "boxes": [
+      [
+       195.5,
+       -13.06,
+       63.16,
+       197.92,
+       15.03,
+       72.5
+      ]
+     ],
+     "shells": 1,
+     "tris": 1140
+    },
+    {
+     "what": "boot emblem",
+     "boxes": [
+      [
+       -202.52,
+       -10.53,
+       82.02,
+       -198.23,
+       11.34,
+       88.69
+      ]
+     ],
+     "shells": 1,
+     "tris": 1140
+    }
+   ]
+  },
+  "/Game/Carla/Static/Car/4Wheeled/AudiTT/SK_AudiTT": {
+   "edits": [
+    {
+     "what": "grille rings",
+     "boxes": [
+      [
+       195.5,
+       -13.06,
+       63.16,
+       197.92,
+       15.03,
+       72.5
+      ]
+     ],
+     "shells": 1,
+     "tris": 1140
+    },
+    {
+     "what": "boot rings",
+     "boxes": [
+      [
+       -202.52,
+       -10.53,
+       82.02,
+       -198.23,
+       11.34,
+       88.69
+      ]
+     ],
+     "shells": 1,
+     "tris": 1140
+    }
+   ]
+  },
+  "/Game/Carla/Static/Car/4Wheeled/ChevroletImpala/Parked/SM_ChevroletImpala_Parked": {
+   "edits": [
+    {
+     "what": "grille emblem",
+     "boxes": [
+      [
+       257.23,
+       -7.2,
+       58.73,
+       258.83,
+       7.75,
+       64.77
+      ]
+     ],
+     "shells": 1,
+     "tris": 160
+    },
+    {
+     "what": "boot emblem",
+     "boxes": [
+      [
+       -253.91,
+       -7.2,
+       87.98,
+       -252.16,
+       7.75,
+       94.03
+      ]
+     ],
+     "shells": 1,
+     "tris": 160
+    }
+   ]
+  },
+  "/Game/Carla/Static/Car/4Wheeled/ChevroletImpala/SK_ChevroletImpala": {
+   "edits": [
+    {
+     "what": "grille emblem",
+     "boxes": [
+      [
+       257.23,
+       -7.2,
+       58.73,
+       258.83,
+       7.75,
+       64.77
+      ]
+     ],
+     "shells": 29,
+     "tris": 160
+    },
+    {
+     "what": "boot emblem",
+     "boxes": [
+      [
+       -253.91,
+       -7.2,
+       87.98,
+       -252.16,
+       7.75,
+       94.03
+      ]
+     ],
+     "shells": 30,
+     "tris": 120
+    }
+   ]
+  },
+  "/Game/Carla/Static/Car/4Wheeled/CitroenC3/Parked/SM_CitroenC3_Parked": {
+   "edits": [
+    {
+     "what": "grille emblem",
+     "boxes": [
+      [
+       174.73,
+       -9.14,
+       76.67,
+       184.63,
+       10.8,
+       86.41
+      ]
+     ],
+     "shells": 2,
+     "tris": 64
+    },
+    {
+     "what": "boot emblem",
+     "boxes": [
+      [
+       -186.6,
+       -4.83,
+       93.43,
+       -183.41,
+       5.93,
+       101.03
+      ]
+     ],
+     "shells": 2,
+     "tris": 64
+    }
+   ]
+  },
+  "/Game/Carla/Static/Car/4Wheeled/DodgeCharger/Charger/SK_DodgeCharger": {
+   "edits": [
+    {
+     "what": "boot lettering",
+     "boxes": [
+      [
+       -237.76,
+       -27.3,
+       97.28,
+       -236.05,
+       28.37,
+       99.16
+      ]
+     ],
+     "shells": 5,
+     "tris": 2116
+    },
+    {
+     "what": "model lettering",
+     "boxes": [
+      [
+       -239.84,
+       -50.97,
+       82.51,
+       -234.54,
+       -30.97,
+       84.17
+      ]
+     ],
+     "shells": 7,
+     "tris": 3092
+    },
+    {
+     "what": "grille letters",
+     "boxes": [
+      [
+       238.64,
+       -39.74,
+       62.57,
+       240.84,
+       -33.42,
+       65.97
+      ],
+      [
+       238.77,
+       -39.58,
+       62.62,
+       241.4,
+       -33.6,
+       65.91
+      ],
+      [
+       238.25,
+       -41.19,
+       62.82,
+       239.92,
+       -36.59,
+       64.47
+      ],
+      [
+       238.47,
+       -41.02,
+       62.9,
+       240.52,
+       -36.77,
+       64.39
+      ],
+      [
+       239.55,
+       -37.04,
+       64.03,
+       241.89,
+       -31.27,
+       65.73
+      ],
+      [
+       239.43,
+       -37.06,
+       63.99,
+       241.18,
+       -31.24,
+       65.77
+      ],
+      [
+       239.39,
+       -39.34,
+       62.69,
+       241.29,
+       -33.85,
+       65.84
+      ],
+      [
+       239.12,
+       -40.81,
+       63.0,
+       240.36,
+       -37.0,
+       64.29
+      ],
+      [
+       240.0,
+       -36.93,
+       64.11,
+       241.78,
+       -31.44,
+       65.65
+      ]
+     ],
+     "largest": true,
+     "shells": 9,
+     "tris": 11560
+    }
+   ]
+  },
+  "/Game/Carla/Static/Car/4Wheeled/DodgeCharger/Parked/SM_DodgeCharger_Parked": {
+   "edits": [
+    {
+     "what": "boot lettering",
+     "boxes": [
+      [
+       -237.76,
+       -27.3,
+       97.28,
+       -236.05,
+       28.37,
+       99.16
+      ]
+     ],
+     "shells": 5,
+     "tris": 2116
+    },
+    {
+     "what": "model lettering",
+     "boxes": [
+      [
+       -239.84,
+       -50.97,
+       82.51,
+       -234.54,
+       -30.97,
+       84.17
+      ]
+     ],
+     "shells": 7,
+     "tris": 3092
+    },
+    {
+     "what": "grille letters",
+     "boxes": [
+      [
+       238.64,
+       -39.74,
+       62.57,
+       240.84,
+       -33.42,
+       65.97
+      ],
+      [
+       238.77,
+       -39.58,
+       62.62,
+       241.4,
+       -33.6,
+       65.91
+      ],
+      [
+       238.25,
+       -41.19,
+       62.82,
+       239.92,
+       -36.59,
+       64.47
+      ],
+      [
+       238.47,
+       -41.02,
+       62.9,
+       240.52,
+       -36.77,
+       64.39
+      ],
+      [
+       239.55,
+       -37.04,
+       64.03,
+       241.89,
+       -31.27,
+       65.73
+      ],
+      [
+       239.43,
+       -37.06,
+       63.99,
+       241.18,
+       -31.24,
+       65.77
+      ],
+      [
+       239.39,
+       -39.34,
+       62.69,
+       241.29,
+       -33.85,
+       65.84
+      ],
+      [
+       239.12,
+       -40.81,
+       63.0,
+       240.36,
+       -37.0,
+       64.29
+      ],
+      [
+       240.0,
+       -36.93,
+       64.11,
+       241.78,
+       -31.44,
+       65.65
+      ]
+     ],
+     "largest": true,
+     "shells": 9,
+     "tris": 11560
+    }
+   ]
+  },
+  "/Game/Carla/Static/Car/4Wheeled/FordCrown02/Parked/SM_FordCrown02_Parked": {
+   "edits": [
+    {
+     "what": "model name on the boot",
+     "boxes": [
+      [
+       -239.14,
+       -54.9,
+       69.08,
+       -237.26,
+       -37.88,
+       70.33
+      ]
+     ],
+     "shells": 13,
+     "tris": 2681
+    }
+   ]
+  },
+  "/Game/Carla/Static/Car/4Wheeled/FordCrown02/SK_FordCrown2024": {
+   "edits": [
+    {
+     "what": "model name on the boot",
+     "boxes": [
+      [
+       -239.14,
+       -54.9,
+       69.08,
+       -237.26,
+       -37.88,
+       70.33
+      ]
+     ],
+     "shells": 13,
+     "tris": 2687
+    }
+   ]
+  },
+  "/Game/Carla/Static/Car/4Wheeled/JeepWranglerRubicon/Parked/SM_JeepWranglerRubicon_Parked": {
+   "edits": [
+    {
+     "what": "model lettering left",
+     "boxes": [
+      [
+       76.36,
+       -69.92,
+       104.44,
+       141.17,
+       -54.48,
+       113.68
+      ]
+     ],
+     "shells": 7,
+     "tris": 223
+    },
+    {
+     "what": "model lettering right",
+     "boxes": [
+      [
+       76.31,
+       56.75,
+       102.96,
+       140.96,
+       69.97,
+       114.41
+      ]
+     ],
+     "shells": 7,
+     "tris": 223
+    }
+   ]
+  },
+  "/Game/Carla/Static/Car/4Wheeled/LincolnMKZ/Parked/SM_LincolnMKZ_Parked": {
+   "edits": [
+    {
+     "what": "grille emblem cross",
+     "boxes": [
+      [
+       237.18,
+       -2.62,
+       63.06,
+       240.35,
+       2.68,
+       74.58
+      ]
+     ],
+     "largest": true,
+     "shells": 1,
+     "tris": 598
+    },
+    {
+     "what": "boot lettering",
+     "boxes": [
+      [
+       -235.47,
+       -29.61,
+       100.75,
+       -231.73,
+       30.13,
+       103.31
+      ]
+     ],
+     "shells": 7,
+     "tris": 4916
+    },
+    {
+     "what": "model lettering",
+     "boxes": [
+      [
+       -232.34,
+       -48.92,
+       86.86,
+       -229.25,
+       -37.85,
+       89.48
+      ]
+     ],
+     "shells": 3,
+     "tris": 2643
+    },
+    {
+     "what": "wheel caps",
+     "boxes": [
+      [
+       -140.73,
+       -88.58,
+       34.91,
+       147.99,
+       88.58,
+       39.31
+      ]
+     ],
+     "shells": 12,
+     "tris": 4832
+    }
+   ]
+  },
+  "/Game/Carla/Static/Car/4Wheeled/LincolnMKZ/SK_LincolnMKZ": {
+   "edits": [
+    {
+     "what": "grille emblem cross",
+     "boxes": [
+      [
+       237.18,
+       -2.62,
+       63.06,
+       240.35,
+       2.68,
+       74.58
+      ]
+     ],
+     "largest": true,
+     "shells": 1,
+     "tris": 598
+    },
+    {
+     "what": "boot lettering",
+     "boxes": [
+      [
+       -235.47,
+       -29.61,
+       100.75,
+       -231.73,
+       30.13,
+       103.31
+      ]
+     ],
+     "shells": 7,
+     "tris": 4916
+    },
+    {
+     "what": "model lettering",
+     "boxes": [
+      [
+       -232.34,
+       -48.92,
+       86.86,
+       -229.25,
+       -37.85,
+       89.48
+      ]
+     ],
+     "shells": 3,
+     "tris": 2643
+    },
+    {
+     "what": "wheel caps",
+     "boxes": [
+      [
+       -140.73,
+       -88.58,
+       34.91,
+       147.99,
+       88.58,
+       39.31
+      ]
+     ],
+     "shells": 12,
+     "tris": 4888
+    }
+   ]
+  },
+  "/Game/Carla/Static/Car/4Wheeled/MercedesCCC/Parked/SM_MercedesCCC_Parked": {
+   "edits": [
+    {
+     "what": "grille star",
+     "boxes": [
+      [
+       228.77,
+       -7.3,
+       59.6,
+       231.31,
+       6.92,
+       71.93
+      ]
+     ],
+     "shells": 1,
+     "tris": 384
+    },
+    {
+     "what": "boot star",
+     "boxes": [
+      [
+       -227.22,
+       -3.99,
+       81.01,
+       -225.19,
+       3.99,
+       88.75
+      ]
+     ],
+     "shells": 2,
+     "tris": 312
+    },
+    {
+     "what": "wheel caps",
+     "boxes": [
+      [
+       -131.32,
+       -87.29,
+       32.75,
+       157.27,
+       87.29,
+       37.35
+      ]
+     ],
+     "shells": 4,
+     "tris": 120
+    }
+   ]
+  },
+  "/Game/Carla/Static/Car/4Wheeled/MercedesCCC/SK_MercedesCCC": {
+   "edits": [
+    {
+     "what": "grille star",
+     "boxes": [
+      [
+       228.77,
+       -7.3,
+       59.6,
+       231.31,
+       6.92,
+       71.93
+      ]
+     ],
+     "shells": 1,
+     "tris": 384
+    },
+    {
+     "what": "boot star",
+     "boxes": [
+      [
+       -227.22,
+       -3.99,
+       81.01,
+       -225.19,
+       3.99,
+       88.75
+      ]
+     ],
+     "shells": 2,
+     "tris": 312
+    },
+    {
+     "what": "wheel caps",
+     "boxes": [
+      [
+       -131.32,
+       -87.29,
+       32.75,
+       157.27,
+       87.29,
+       37.35
+      ]
+     ],
+     "shells": 4,
+     "tris": 120
+    },
+    {
+     "what": "steering wheel star",
+     "boxes": [
+      [
+       40.32,
+       -39.57,
+       89.6,
+       41.75,
+       -34.8,
+       93.51
+      ]
+     ],
+     "shells": 1,
+     "tris": 30
+    }
+   ]
+  },
+  "/Game/Carla/Static/Car/4Wheeled/MiniCooper/Parked/SM_MiniCooper_Old_Parked": {
+   "edits": [
+    {
+     "what": "grille emblem",
+     "boxes": [
+      [
+       171.42,
+       -8.56,
+       77.95,
+       177.44,
+       8.42,
+       83.65
+      ]
+     ],
+     "shells": 2,
+     "tris": 292
+    },
+    {
+     "what": "boot emblem",
+     "boxes": [
+      [
+       -174.56,
+       -8.55,
+       94.77,
+       -169.27,
+       8.43,
+       101.15
+      ]
+     ],
+     "shells": 1,
+     "tris": 292
+    }
+   ]
+  },
+  "/Game/Carla/Static/Car/4Wheeled/MiniCooper/Parked/SM_MiniCooper_Parked": {
+   "edits": [
+    {
+     "what": "bonnet emblem",
+     "boxes": [
+      [
+       197.13,
+       -10.92,
+       90.01,
+       205.76,
+       10.92,
+       96.1
+      ]
+     ],
+     "shells": 5,
+     "tris": 2900
+    },
+    {
+     "what": "grille letter",
+     "boxes": [
+      [
+       210.6,
+       -51.9,
+       70.42,
+       214.6,
+       -45.57,
+       77.12
+      ]
+     ],
+     "shells": 1,
+     "tris": 490
+    },
+    {
+     "what": "boot emblem",
+     "boxes": [
+      [
+       -216.05,
+       -7.03,
+       100.65,
+       -213.89,
+       7.03,
+       106.66
+      ]
+     ],
+     "shells": 5,
+     "tris": 2875
+    },
+    {
+     "what": "model lettering",
+     "boxes": [
+      [
+       -218.13,
+       44.13,
+       80.18,
+       -217.44,
+       60.42,
+       86.24
+      ]
+     ],
+     "shells": 7,
+     "tris": 1458
+    }
+   ]
+  },
+  "/Game/Carla/Static/Car/4Wheeled/MiniCooper/SK_MiniCooper": {
+   "edits": [
+    {
+     "what": "bonnet emblem",
+     "boxes": [
+      [
+       197.13,
+       -10.92,
+       90.01,
+       205.76,
+       10.92,
+       96.1
+      ]
+     ],
+     "shells": 5,
+     "tris": 2900
+    },
+    {
+     "what": "grille letter",
+     "boxes": [
+      [
+       210.6,
+       -51.9,
+       70.42,
+       214.6,
+       -45.57,
+       77.12
+      ]
+     ],
+     "shells": 1,
+     "tris": 490
+    },
+    {
+     "what": "boot emblem",
+     "boxes": [
+      [
+       -216.05,
+       -7.03,
+       100.65,
+       -213.89,
+       7.03,
+       106.66
+      ]
+     ],
+     "shells": 5,
+     "tris": 2900
+    },
+    {
+     "what": "model lettering",
+     "boxes": [
+      [
+       -218.13,
+       44.13,
+       80.18,
+       -217.44,
+       60.42,
+       86.24
+      ]
+     ],
+     "shells": 7,
+     "tris": 1458
+    }
+   ]
+  },
+  "/Game/Carla/Static/Car/4Wheeled/Mustang/Parked/SM_Mustang_Parked": {
+   "edits": [
+    {
+     "what": "bonnet lettering",
+     "boxes": [
+      [
+       220.04,
+       -31.39,
+       83.68,
+       223.71,
+       31.39,
+       84.76
+      ]
+     ],
+     "shells": 4,
+     "tris": 230
+    }
+   ]
+  },
+  "/Game/Carla/Static/Car/4Wheeled/Mustang/SK_Mustang": {
+   "edits": [
+    {
+     "what": "bonnet lettering",
+     "boxes": [
+      [
+       220.04,
+       -31.39,
+       83.68,
+       223.71,
+       31.39,
+       84.76
+      ]
+     ],
+     "shells": 4,
+     "tris": 231
+    },
+    {
+     "what": "grille emblem",
+     "boxes": [
+      [
+       222.14,
+       -3.55,
+       69.55,
+       223.16,
+       3.55,
+       76.22
+      ]
+     ],
+     "shells": 58,
+     "tris": 310
+    },
+    {
+     "what": "boot emblem",
+     "boxes": [
+      [
+       -229.16,
+       -4.93,
+       66.52,
+       -227.78,
+       4.93,
+       75.77
+      ]
+     ],
+     "shells": 58,
+     "tris": 310
+    }
+   ]
+  },
+  "/Game/Carla/Static/Car/4Wheeled/NissanPatrol/Parked/SM_NissanPatrol_Old_Parked": {
+   "edits": [
+    {
+     "what": "grille emblem",
+     "boxes": [
+      [
+       201.27,
+       -7.75,
+       90.67,
+       206.14,
+       7.77,
+       103.4
+      ]
+     ],
+     "shells": 1,
+     "tris": 396
+    },
+    {
+     "what": "boot emblem",
+     "boxes": [
+      [
+       -207.62,
+       -57.1,
+       115.28,
+       -204.1,
+       -49.13,
+       121.51
+      ]
+     ],
+     "shells": 1,
+     "tris": 396
+    }
+   ]
+  },
+  "/Game/Carla/Static/Car/4Wheeled/NissanPatrol/Parked/SM_NissanPatrol_Parked": {
+   "edits": [
+    {
+     "what": "grille emblem",
+     "boxes": [
+      [
+       266.05,
+       -9.22,
+       93.92,
+       271.86,
+       9.19,
+       109.11
+      ]
+     ],
+     "shells": 2,
+     "tris": 784
+    },
+    {
+     "what": "tailgate emblem",
+     "boxes": [
+      [
+       -264.67,
+       -4.82,
+       131.41,
+       -262.32,
+       5.17,
+       139.94
+      ]
+     ],
+     "shells": 2,
+     "tris": 908
+    },
+    {
+     "what": "wheel caps",
+     "boxes": [
+      [
+       -154.74,
+       -103.88,
+       39.73,
+       -145.19,
+       -103.07,
+       49.28
+      ],
+      [
+       -154.74,
+       103.07,
+       39.73,
+       -145.19,
+       103.88,
+       49.28
+      ],
+      [
+       173.06,
+       -103.88,
+       39.73,
+       182.61,
+       -103.07,
+       49.28
+      ],
+      [
+       173.06,
+       103.07,
+       39.73,
+       182.61,
+       103.88,
+       49.28
+      ]
+     ],
+     "shells": 8,
+     "tris": 4232
+    }
+   ]
+  },
+  "/Game/Carla/Static/Car/4Wheeled/NissanPatrol/SK_NissanPatrol": {
+   "edits": [
+    {
+     "what": "grille emblem",
+     "boxes": [
+      [
+       266.05,
+       -9.22,
+       93.92,
+       271.86,
+       9.19,
+       109.11
+      ]
+     ],
+     "shells": 2,
+     "tris": 784
+    },
+    {
+     "what": "tailgate emblem",
+     "boxes": [
+      [
+       -264.67,
+       -4.82,
+       131.41,
+       -262.32,
+       5.17,
+       139.94
+      ]
+     ],
+     "shells": 2,
+     "tris": 908
+    },
+    {
+     "what": "wheel caps",
+     "boxes": [
+      [
+       -154.74,
+       -103.88,
+       39.73,
+       -145.19,
+       -103.07,
+       49.28
+      ],
+      [
+       -154.74,
+       103.07,
+       39.73,
+       -145.19,
+       103.88,
+       49.28
+      ],
+      [
+       173.06,
+       -103.88,
+       39.73,
+       182.61,
+       -103.07,
+       49.28
+      ],
+      [
+       173.06,
+       103.07,
+       39.73,
+       182.61,
+       103.88,
+       49.28
+      ]
+     ],
+     "shells": 8,
+     "tris": 4232
+    }
+   ]
+  },
+  "/Game/Carla/Static/Car/4Wheeled/SeatLeon/Parked/SM_SeatLeon_Parked": {
+   "edits": [
+    {
+     "what": "grille emblem",
+     "boxes": [
+      [
+       199.81,
+       -4.13,
+       62.84,
+       202.44,
+       4.33,
+       68.89
+      ]
+     ],
+     "shells": 2,
+     "tris": 272
+    },
+    {
+     "what": "boot emblem",
+     "boxes": [
+      [
+       -203.15,
+       -5.09,
+       92.17,
+       -201.07,
+       3.38,
+       98.38
+      ]
+     ],
+     "shells": 2,
+     "tris": 272
+    }
+   ]
+  },
+  "/Game/Carla/Static/Car/4Wheeled/TeslaModel3UE58/Meshes/SM_Model3_Body": {
+   "edits": [
+    {
+     "what": "bonnet emblem",
+     "boxes": [
+      [
+       206.71,
+       -4.55,
+       64.87,
+       215.37,
+       4.59,
+       69.72
+      ]
+     ],
+     "shells": 2,
+     "tris": 5998
+    },
+    {
+     "what": "boot emblem",
+     "boxes": [
+      [
+       -235.49,
+       -4.55,
+       88.12,
+       -233.64,
+       4.59,
+       97.49
+      ]
+     ],
+     "shells": 2,
+     "tris": 6024
+    },
+    {
+     "what": "steering wheel emblem",
+     "boxes": [
+      [
+       40.53,
+       -42.77,
+       80.65,
+       42.84,
+       -36.77,
+       86.55
+      ]
+     ],
+     "shells": 2,
+     "tris": 2426
+    }
+   ]
+  },
+  "/Game/Carla/Static/Car/4Wheeled/TeslaModel3UE58/Meshes/SM_Model3_CaliperFL": {
+   "edits": [
+    {
+     "what": "caliper lettering",
+     "boxes": [
+      [
+       -15.87,
+       -7.66,
+       -2.97,
+       -14.09,
+       -7.56,
+       4.68
+      ]
+     ],
+     "shells": 5,
+     "tris": 81
+    }
+   ]
+  },
+  "/Game/Carla/Static/Car/4Wheeled/TeslaModel3UE58/Meshes/SM_Model3_CaliperFR": {
+   "edits": [
+    {
+     "what": "caliper lettering",
+     "boxes": [
+      [
+       -15.51,
+       8.56,
+       -2.94,
+       -13.73,
+       8.66,
+       4.7
+      ]
+     ],
+     "shells": 5,
+     "tris": 81
+    }
+   ]
+  },
+  "/Game/Carla/Static/Car/4Wheeled/TeslaModel3UE58/Meshes/SM_Model3_WheelFL": {
+   "edits": [
+    {
+     "what": "cap emblem",
+     "boxes": [
+      [
+       -1.73,
+       -11.0,
+       -1.84,
+       1.73,
+       -10.86,
+       1.58
+      ]
+     ],
+     "shells": 2,
+     "tris": 2424
+    },
+    {
+     "what": "tyre maker lettering",
+     "boxes": [
+      [
+       -10.74,
+       -12.61,
+       25.91,
+       10.59,
+       -12.36,
+       29.81
+      ]
+     ],
+     "shells": 24,
+     "tris": 99936
+    },
+    {
+     "what": "tyre model lettering",
+     "boxes": [
+      [
+       23.54,
+       -12.61,
+       -1.01,
+       30.44,
+       -12.36,
+       17.93
+      ]
+     ],
+     "shells": 42,
+     "tris": 5352
+    }
+   ]
+  },
+  "/Game/Carla/Static/Car/4Wheeled/TeslaModel3UE58/Meshes/SM_Model3_WheelFR": {
+   "edits": [
+    {
+     "what": "cap emblem",
+     "boxes": [
+      [
+       -1.73,
+       10.86,
+       -1.84,
+       1.73,
+       11.0,
+       1.58
+      ]
+     ],
+     "shells": 2,
+     "tris": 2424
+    },
+    {
+     "what": "tyre maker lettering",
+     "boxes": [
+      [
+       -10.59,
+       12.36,
+       25.91,
+       10.74,
+       12.61,
+       29.81
+      ]
+     ],
+     "shells": 24,
+     "tris": 99936
+    },
+    {
+     "what": "tyre model lettering",
+     "boxes": [
+      [
+       23.43,
+       12.36,
+       -1.01,
+       30.46,
+       12.61,
+       18.0
+      ]
+     ],
+     "shells": 42,
+     "tris": 5352
+    }
+   ]
+  },
+  "/Game/Carla/Static/Car/4Wheeled/TeslaModel3UE58/Meshes/SM_Model3_WheelRL": {
+   "edits": [
+    {
+     "what": "cap emblem",
+     "boxes": [
+      [
+       -1.73,
+       -11.0,
+       -1.84,
+       1.73,
+       -10.86,
+       1.58
+      ]
+     ],
+     "shells": 2,
+     "tris": 2424
+    },
+    {
+     "what": "tyre maker lettering",
+     "boxes": [
+      [
+       -10.74,
+       -12.61,
+       25.91,
+       10.59,
+       -12.36,
+       29.81
+      ]
+     ],
+     "shells": 24,
+     "tris": 99936
+    },
+    {
+     "what": "tyre model lettering",
+     "boxes": [
+      [
+       23.54,
+       -12.61,
+       -1.01,
+       30.44,
+       -12.36,
+       17.93
+      ]
+     ],
+     "shells": 42,
+     "tris": 5352
+    }
+   ]
+  },
+  "/Game/Carla/Static/Car/4Wheeled/TeslaModel3UE58/Meshes/SM_Model3_WheelRR": {
+   "edits": [
+    {
+     "what": "cap emblem",
+     "boxes": [
+      [
+       -1.73,
+       10.86,
+       -1.84,
+       1.73,
+       11.0,
+       1.58
+      ]
+     ],
+     "shells": 2,
+     "tris": 2424
+    },
+    {
+     "what": "tyre maker lettering",
+     "boxes": [
+      [
+       -10.59,
+       12.36,
+       25.91,
+       10.74,
+       12.61,
+       29.81
+      ]
+     ],
+     "shells": 24,
+     "tris": 99936
+    },
+    {
+     "what": "tyre model lettering",
+     "boxes": [
+      [
+       23.43,
+       12.36,
+       -1.01,
+       30.46,
+       12.61,
+       18.0
+      ]
+     ],
+     "shells": 42,
+     "tris": 5352
+    }
+   ]
+  },
+  "/Game/Carla/Static/Car/4Wheeled/ToyotaPrius/Parked/SM_ToyotaPrius_Parked": {
+   "edits": [
+    {
+     "what": "grille emblem",
+     "boxes": [
+      [
+       218.94,
+       -8.46,
+       52.38,
+       222.19,
+       7.69,
+       63.51
+      ]
+     ],
+     "shells": 3,
+     "tris": 582
+    },
+    {
+     "what": "boot emblem",
+     "boxes": [
+      [
+       -218.47,
+       -4.0,
+       92.58,
+       -216.41,
+       3.97,
+       98.04
+      ]
+     ],
+     "shells": 3,
+     "tris": 582
+    }
+   ]
+  },
+  "/Game/Carla/Static/Truck/ActrosFiretruck/SK_ActrosFiretruck": {
+   "edits": [
+    {
+     "what": "grille star",
+     "boxes": [
+      [
+       392.35,
+       -13.9,
+       133.16,
+       394.01,
+       12.99,
+       156.94
+      ]
+     ],
+     "shells": 1,
+     "tris": 1248
+    },
+    {
+     "what": "steering wheel star",
+     "boxes": [
+      [
+       315.29,
+       -76.61,
+       228.49,
+       320.86,
+       -69.7,
+       232.84
+      ]
+     ],
+     "shells": 1,
+     "tris": 63
+    }
+   ]
+  },
+  "/Game/Carla/Static/Truck/CarlaCola/SK_CarlaCola": {
+   "edits": [
+    {
+     "what": "grille star",
+     "boxes": [
+      [
+       392.35,
+       -13.9,
+       133.16,
+       394.01,
+       12.99,
+       156.94
+      ]
+     ],
+     "shells": 1,
+     "tris": 1248
+    },
+    {
+     "what": "bonnet star",
+     "boxes": [
+      [
+       387.88,
+       -3.63,
+       190.68,
+       388.83,
+       3.67,
+       197.96
+      ]
+     ],
+     "shells": 2,
+     "tris": 1868
+    },
+    {
+     "what": "steering wheel star",
+     "boxes": [
+      [
+       315.29,
+       -76.61,
+       228.49,
+       320.86,
+       -69.7,
+       232.84
+      ]
+     ],
+     "shells": 1,
+     "tris": 63
+    }
+   ]
+  },
+  "/Game/Carla/Static/Truck/MercedesSprinter/Parked/SM_MercedesSprinter_Parked": {
+   "edits": [
+    {
+     "what": "grille star",
+     "boxes": [
+      [
+       286.55,
+       -8.85,
+       81.35,
+       290.45,
+       7.45,
+       95.25
+      ]
+     ],
+     "shells": 1,
+     "tris": 160,
+     "disc": {
+      "centre": [
+       290.342,
+       -0.682,
+       86.401
+      ],
+      "normal": [
+       0.97256,
+       -0.00054,
+       0.23264
+      ],
+      "radius": 9.05,
+      "uv": [
+       0.45919,
+       0.61423
+      ],
+      "mat": 0,
+      "bones_at": [
+       291.936,
+       -2.593,
+       76.675
+      ]
+     }
+    },
+    {
+     "what": "model lettering",
+     "boxes": [
+      [
+       -293.05,
+       -80.6,
+       100.55,
+       -288.55,
+       -45.85,
+       102.55
+      ]
+     ],
+     "shells": 8,
+     "tris": 3674
+    }
+   ]
+  },
+  "/Game/Carla/Static/Truck/MercedesSprinter/SK_MercedesSprinter": {
+   "edits": [
+    {
+     "what": "grille star",
+     "boxes": [
+      [
+       286.55,
+       -8.85,
+       81.35,
+       290.45,
+       7.45,
+       95.25
+      ]
+     ],
+     "shells": 1,
+     "tris": 160,
+     "disc": {
+      "centre": [
+       290.342,
+       -0.682,
+       86.401
+      ],
+      "normal": [
+       0.97256,
+       -0.00054,
+       0.23264
+      ],
+      "radius": 9.05,
+      "uv": [
+       0.43768,
+       0.62994
+      ],
+      "mat": 0,
+      "bones_at": [
+       291.936,
+       -2.593,
+       76.675
+      ]
+     }
+    },
+    {
+     "what": "model lettering",
+     "boxes": [
+      [
+       -293.05,
+       -80.6,
+       100.55,
+       -288.55,
+       -45.85,
+       102.55
+      ]
+     ],
+     "shells": 8,
+     "tris": 3708
+    }
+   ]
+  },
+  "/Game/Carla/Static/Truck/VolkswagenT2/Parked/SM_VolkswagenT2_Parked": {
+   "edits": [
+    {
+     "what": "grille emblem",
+     "boxes": [
+      [
+       213.04,
+       -16.8,
+       84.51,
+       222.38,
+       16.8,
+       118.1
+      ]
+     ],
+     "shells": 1,
+     "tris": 1426
+    }
+   ]
+  }
+ }
+}

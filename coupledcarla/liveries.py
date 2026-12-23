@@ -13,6 +13,12 @@ their stalls a plain car.
 Bicycles bring their rider with them (part of the blueprint's mesh): the omafiets' wears a jacket with a logo, so it is
 in the list too, and its share of traffic.bike_types goes evenly to the other bikes (spread).
 
+Cleaned content (cars81, 2026-12-23): the emblems, the lorry's script and the bus's lettering are out of the meshes
+and textures (data/mesh_badges.json, data/vehicle_badges.json), but only in a CARLA 1.0 package built since. Such a
+server says so itself: its prop registry has an extra prop (the file's "clean_in" names it), which see() looks for in
+the server's blueprint library. The models listed there are free on such a server; on any other, and as long as no
+server was asked, they stay blocked.
+
 traffic.liveries: block (default: the file's list) | allow (spawn them, e.g. to film CARLA's own models) |
 [blueprint ids] (block these instead). Set per trial by setup() (run.py); the default holds without it.
 """
@@ -22,6 +28,7 @@ from pathlib import Path
 
 DATA = Path(__file__).resolve().parent / "data"
 _active = None        # blueprint ids blocked this trial (None: the file's list)
+_clean = frozenset()  # markers of cleaned content the server has (see())
 
 
 @lru_cache(maxsize=None)
@@ -47,9 +54,46 @@ def allowed(tc):
     return want in (None, False, "allow", "off", "none", [])
 
 
+def markers():
+    """The props that tell cleaned content: {blueprint id: {"blocked": [...], "parked": [...]}} it makes free."""
+    return dict(_file().get("clean_in") or {})
+
+
+def see(lib):
+    """Take the server's word for its content: lib, its blueprint library (None: no server, everything stays
+    blocked). Returns the markers it has. setup() afterwards applies them to the trial."""
+    global _clean
+    want = markers()
+    _clean = frozenset(b.id for b in lib if b.id in want) if lib is not None and want else frozenset()
+    return _clean
+
+
+def probe(host, port, log=None, timeout=20.0):
+    """see() a server that already runs, before the demand is drawn (run.py makes it before it starts its own
+    server; that one is asked once it is up). No server, or one that does not answer: everything stays blocked."""
+    see(None)
+    import socket
+    try:
+        socket.create_connection((host, port), timeout=2).close()
+        import carla
+        client = carla.Client(host, port)
+        client.set_timeout(timeout)
+        return see(client.get_world().get_blueprint_library())
+    except (OSError, RuntimeError) as err:
+        if log and not isinstance(err, OSError):
+            log(f"liveries: the server did not tell its content ({err}): models with an emblem stay out")
+        return _clean
+
+
+def freed(kind):
+    """The names ("blocked": blueprint ids, "parked": mesh names) this server's content has without emblems."""
+    return {n for m in _clean for n in markers()[m].get(kind) or []}
+
+
 def parked_blocked():
-    """{parked-car mesh name: which emblem} of the file's "parked"."""
-    return dict(_file().get("parked") or {})
+    """{parked-car mesh name: which emblem} of the file's "parked" (less those the server has clean)."""
+    free = freed("parked")
+    return {k: v for k, v in (_file().get("parked") or {}).items() if k not in free}
 
 
 def parked_plain():
@@ -64,7 +108,7 @@ def blocked_ids(tc=None):
     want = ((tc or {}).get("traffic") or {}).get("liveries", "block")
     if isinstance(want, (list, tuple, set)):
         return {str(x) for x in want}
-    return set(table())
+    return set(table()) - freed("blocked")
 
 
 def setup(tc, log=None):
@@ -72,8 +116,12 @@ def setup(tc, log=None):
     global _active
     _active = blocked_ids(tc)
     if log and _active:
-        log(f"liveries: {len(_active)} vehicle models with a logo or a maker's emblem kept out of traffic (data/vehicle_liveries.json): "
+        log(f"liveries: {len(_active)} vehicle models with a logo or a maker's emblem kept out of traffic "
+            "(data/vehicle_liveries.json): "
             + ", ".join(sorted(_active)))
+    if log and _clean:
+        log(f"liveries: this server's content has {len(freed('blocked'))} models and {len(freed('parked'))} parked cars "
+            "without their makers' emblems: they drive and park again")
     bikes = ((tc or {}).get("traffic") or {}).get("bike_types")
     if isinstance(bikes, dict) and any(is_blocked(b) for b in bikes):
         tc["traffic"]["bike_types"] = spread(bikes)      # SUMO's types, the bike window and the stills draw from it
@@ -92,7 +140,7 @@ def spread(weights, blocked=None):
 
 
 def is_blocked(bp_id, blocked=None):
-    blocked = (_active if _active is not None else set(table())) if blocked is None else blocked
+    blocked = (_active if _active is not None else blocked_ids()) if blocked is None else blocked
     return str(bp_id).split("#")[0] in blocked
 
 

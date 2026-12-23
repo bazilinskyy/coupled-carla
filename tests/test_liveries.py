@@ -11,10 +11,15 @@ LIB10 = Lib([BP("vehicle.kia.niro", base_type="car", number_of_wheels=4),
              BP("vehicle.sprinter.mercedes", base_type="van", number_of_wheels=4)])
 
 
+MARK = "static.prop.unbranded_vehicles_1"
+
+
 @pytest.fixture(autouse=True)
 def _default():
+    liveries.see(None)
     liveries.setup(None)
     yield
+    liveries.see(None)
     liveries.setup(None)
 
 
@@ -101,3 +106,66 @@ def test_the_logo_jackets_bike_shares_its_weight_and_its_walker_is_held():
     finally:
         liveries.setup(None)
     assert walkerlooks.is_held("walker.pedestrian.0048", set(walkerlooks.holds_from_file()))
+
+
+def test_a_server_with_cleaned_content_has_its_models_back():
+    lib = Lib(list(LIB10) + [BP("vehicle.mini.cooper", base_type="car", number_of_wheels=4), BP(MARK)])
+    assert liveries.is_blocked("vehicle.mini.cooper")                       # before the server was asked
+    assert liveries.see(lib) == {MARK}
+    said = []
+    liveries.setup({}, said.append)
+    free = liveries.markers()[MARK]
+    assert not [b for b in free["blocked"] if liveries.is_blocked(b)]
+    assert liveries.is_blocked("vehicle.carlamotors.carlacola")             # 0.9's lorry is not in that content
+    assert compat.blueprint(lib, "vehicle.mini.cooper").id == "vehicle.mini.cooper"
+    assert compat.blueprint(lib, "vehicle.carlamotors.european_hgv", "truck").id == "vehicle.carlacola.actors"
+    assert ct.for_server("vehicle.mitsubishi.fusorosa", 1) == "vehicle.fuso.mitsubishi"
+    assert not set(liveries.parked_blocked()) & set(free["parked"])
+    assert any("without their makers' emblems" in x for x in said)
+
+
+def test_an_older_package_keeps_them_blocked():
+    assert liveries.see(LIB10) == frozenset()
+    liveries.setup({})
+    assert liveries.is_blocked("vehicle.mini.cooper") and "SM_AudiA2" in liveries.parked_blocked()
+    # a clean server first, then an older one: nothing is left over from the first
+    liveries.see(Lib([BP(MARK)]))
+    liveries.setup({})
+    liveries.see(LIB10)
+    liveries.setup({})
+    assert liveries.is_blocked("vehicle.mini.cooper")
+
+
+def test_no_server_to_ask_keeps_them_blocked():
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    liveries.see(Lib([BP(MARK)]))
+    assert liveries.probe("127.0.0.1", port) == frozenset()
+
+
+def test_an_own_list_blocks_also_on_cleaned_content():
+    liveries.see(Lib([BP(MARK)]))
+    liveries.setup({"traffic": {"liveries": ["vehicle.mini.cooper"]}})
+    assert liveries.is_blocked("vehicle.mini.cooper") and not liveries.is_blocked("vehicle.nissan.patrol")
+
+
+def test_the_cleaned_models_are_listed_ones():
+    for m in liveries.markers().values():
+        assert set(m["blocked"]) <= set(liveries.table())
+        assert set(m["parked"]) <= set(liveries._file()["parked"])
+
+
+def test_the_marker_tool_adds_checks_and_removes(tmp_path):
+    import json
+    from tools import content_marker
+    f = tmp_path / "Carla" / "Config" / "PropParameters.json"
+    f.parent.mkdir(parents=True)
+    f.write_text(json.dumps({"Props": [{"Name": "Dumpster", "Mesh": "/Game/X.X"}]}))
+    args = [str(tmp_path)]
+    assert content_marker.main(args + ["--check"]) == 3
+    assert content_marker.main(args) == 0 and content_marker.main(args) == 0        # twice: one entry
+    names = [e["Name"] for e in json.loads(f.read_text())["Props"]]
+    assert names == ["Dumpster", MARK.rsplit(".", 1)[-1]] and content_marker.main(args + ["--check"]) == 0
+    assert content_marker.main(args + ["--remove"]) == 0 and content_marker.main(args + ["--check"]) == 3

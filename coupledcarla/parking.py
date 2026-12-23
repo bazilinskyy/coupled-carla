@@ -1774,6 +1774,10 @@ def trial_data(mdir, tc, log=print):
 PARKED_ROLE = "parked"      # role_name of the parked cars that are vehicle actors
 PLAIN_CARS = (("vehicle.kia.niro", 0.55), ("vehicle.ue4.bmw.grandtourer", 0.45))    # the plain 1.0 cars that fit a
 # stall (4.5 and 4.6 m; the stalls lie 4.9 m apart or more) and their shares: a compact crossover and a people carrier
+# more of them on a server whose content has them without emblems (liveries.see; 4.2 to 4.7 m): a small hatchback, two
+# saloons and a coupe
+FREED_CARS = (("vehicle.mini.cooper", 0.4), ("vehicle.tesla.model3", 0.2), ("vehicle.ue4.mercedes.ccc", 0.15),
+              ("vehicle.ue4.audi.tt", 0.1))
 VAN_MESHES, PLAIN_VAN = {"SM_MercedesSprinter_Parked"}, "vehicle.sprinter.mercedes"     # (5.9 m: stalls that got a van)
 BLANK_PLATES = {"SM_TeslaM3_parked"}        # plain meshes with a blank plate: they stay, one more model in the street
 SPAWN_UP_M = 200.0
@@ -1835,7 +1839,7 @@ def _parked_cars(base):
         as parked cars, not traffic (on_spawn, is_parked_actor)."""
 
         def __init__(self, client, world, mdir, sc, log=print, on_spawn=None, data=None, paths=None):
-            from . import fleet
+            from . import fleet, liveries
             self.paths = [[(p[0], p[1]) for p in path] for path in paths or [] if path]
             self._near = {}
             self.names = [m.rsplit(".", 1)[-1] for m in data["meshes"]]
@@ -1845,8 +1849,12 @@ def _parked_cars(base):
                 if car is it or self.names[car[0]] in BLANK_PLATES or not self.near(it):
                     items.append(it)
             self.lib = world.get_blueprint_library()
-            ids = {b.id for b in self.lib.filter("vehicle.*")}
+            bps = {b.id: b for b in self.lib.filter("vehicle.*")}
+            ids = set(bps)
+            free = liveries.freed("blocked")
             self.cars = [(b, w) for b, w in PLAIN_CARS if b in ids]
+            self.cars += [(b, w) for b, w in FREED_CARS if b in free and b in ids
+                          and bps[b].has_attribute("license_plate")]
             self.van = PLAIN_VAN if PLAIN_VAN in ids else None
             self.stays = {i for i, m in enumerate(data["meshes"])
                           if self.names[i] in BLANK_PLATES or m in _glass_meshes(data["catalog"])}

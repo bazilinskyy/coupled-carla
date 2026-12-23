@@ -1,6 +1,6 @@
 {
- "about": "Every vehicle the clips can spawn (CARLA 1.0 blueprints, data/blueprint_sizes_1.0.json, and the parked-car meshes, data/parked_cars.json) with the makers' badges, emblems and lettering found on it and how each is neutralised in the CARLA 1.0 content (coupledcarla/badges.py; tools/vehicle_badges.py checks a tree, tools/ue_vehicle_badges.py applies the fixes). texture: regions (fractions x0, y0, x1, y1 of the texture) filled with the median of a ring round them (ring: its share of the region's size), in the base colour and its normal/ORM maps (maps) so an embossed badge goes too; slot: the material slot gets fix_material; component: the part is hidden in game; mesh: the badge modelled in the mesh itself is removed or flattened (tools/ue_mesh_badges.py, LOD0 of a skeletal or static mesh, nothing else of it changes). display: the neutral name a vehicle is shown by. Found 2026-12-20 (brands78) from the editor's texture exports (tools/ue_vehicle_inventory.py, tools/texture_wordmarks.py) and close daylight renders (tools/vehicle_closeups.py). Not counted as brands: number plates (randomised per country by the server) and generic TAXI/POLICE/PARAMEDIC wording.",
- "checked": "2026-12-20",
+ "about": "Every vehicle the clips can spawn (CARLA 1.0 blueprints, data/blueprint_sizes_1.0.json, and the parked-car meshes, data/parked_cars.json) with the makers' badges, emblems and lettering found on it and how each is neutralised in the CARLA 1.0 content (coupledcarla/badges.py; tools/vehicle_badges.py checks a tree, tools/ue_vehicle_badges.py applies the fixes). texture: regions (fractions x0, y0, x1, y1 of the texture) filled with the median of a ring round them (ring: its share of the region's size), in the base colour and its normal/ORM maps (maps) so an embossed badge goes too. fill: how, when the default (marks: only the marks found in the region, inpainted) would show: inpaint, flat (one tone, from sample), nearest (each mark takes the closest clean pixel, so UV islands keep their edges), clone (a clean piece of the same panel, its corner at sample), grey (the region loses its colour, keeps its shade: a blank oval in a maker's blue); marks_of asset: the marks are found in the base colour, for maps where they are too faint; slot: the material slot gets fix_material; component: the part is hidden in game; mesh: the badge modelled in the mesh itself is removed or flattened (data/mesh_badges.json, tools/ue_mesh_badges.py; nothing else of the mesh changes). display: the neutral name a vehicle is shown by. Found 2026-12-20 (brands78) from the editor's texture exports (tools/ue_vehicle_inventory.py, tools/texture_wordmarks.py) and close daylight renders (tools/vehicle_closeups.py). Not counted as brands: number plates (randomised per country by the server) and generic TAXI/POLICE/PARAMEDIC wording.",
+ "checked": "2026-12-23",
  "vehicles": {
   "vehicle.ambulance.ford": {
    "display": "ambulance",
@@ -66,6 +66,21 @@
       "/Game/Carla/Static/Truck/Ambulance/Materials/T_Ambulance_Details03_orm.T_Ambulance_Details03_orm"
      ],
      "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Truck/Ambulance/Materials/T_Ambulance_Details03_d.T_Ambulance_Details03_d",
+     "regions": [
+      [
+       0.59,
+       0.03,
+       0.67,
+       0.07
+      ]
+     ],
+     "what": "blue of the blank oval (grille)",
+     "fix": "blanked",
+     "fill": "grey"
     }
    ]
   },
@@ -106,8 +121,149 @@
   },
   "vehicle.carlacola.actors": {
    "display": "box lorry",
-   "badges": [],
-   "note": "never spawned: CarlaCola livery, kept out by liveries.py"
+   "badges": [
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Truck/CarlaCola/Materials/T_CarlaCola_Details04_d.T_CarlaCola_Details04_d",
+     "regions": [
+      [
+       0.107,
+       0.0625,
+       0.495,
+       0.112
+      ]
+     ],
+     "what": "drink maker's script on the box's sides (clean strips of the same panel laid over it)",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Truck/CarlaCola/Materials/T_CarlaCola_Details04_orm.T_CarlaCola_Details04_orm"
+     ],
+     "fill": "clone",
+     "sample": [
+      0.107,
+      0.005
+     ]
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Truck/CarlaCola/Materials/T_CarlaCola_Details04_d.T_CarlaCola_Details04_d",
+     "regions": [
+      [
+       0.107,
+       0.105,
+       0.495,
+       0.16
+      ]
+     ],
+     "what": "drink maker's script on the box's sides (clean strips of the same panel laid over it)",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Truck/CarlaCola/Materials/T_CarlaCola_Details04_orm.T_CarlaCola_Details04_orm"
+     ],
+     "fill": "clone",
+     "sample": [
+      0.107,
+      0.168
+     ]
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Truck/CarlaCola/Materials/T_CarlaCola_Details04_d.T_CarlaCola_Details04_d",
+     "regions": [
+      [
+       0.1,
+       0.288,
+       0.495,
+       0.335
+      ]
+     ],
+     "what": "drink maker's script on the box's sides (clean strips of the same panel laid over it)",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Truck/CarlaCola/Materials/T_CarlaCola_Details04_orm.T_CarlaCola_Details04_orm"
+     ],
+     "fill": "clone",
+     "sample": [
+      0.1,
+      0.2395
+     ]
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Truck/CarlaCola/Materials/T_CarlaCola_Details04_d.T_CarlaCola_Details04_d",
+     "regions": [
+      [
+       0.1,
+       0.328,
+       0.495,
+       0.39
+      ]
+     ],
+     "what": "drink maker's script on the box's sides (clean strips of the same panel laid over it)",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Truck/CarlaCola/Materials/T_CarlaCola_Details04_orm.T_CarlaCola_Details04_orm"
+     ],
+     "fill": "clone",
+     "sample": [
+      0.1,
+      0.389
+     ]
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Truck/CarlaCola/Materials/T_CarlaCola_Details04_d.T_CarlaCola_Details04_d",
+     "regions": [
+      [
+       0.495,
+       0.58,
+       0.655,
+       0.7
+      ],
+      [
+       0.585,
+       0.865,
+       0.665,
+       0.945
+      ],
+      [
+       0.787,
+       0.563,
+       0.88,
+       0.701
+      ],
+      [
+       0.787,
+       0.7,
+       0.88,
+       0.84
+      ],
+      [
+       0.787,
+       0.65,
+       0.88,
+       0.76
+      ]
+     ],
+     "what": "slogan, bottle and recycling sign on the rear doors",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Truck/CarlaCola/Materials/T_CarlaCola_Details04_orm.T_CarlaCola_Details04_orm"
+     ],
+     "fill": "clone",
+     "sample": [
+      0.56,
+      0.05
+     ]
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Truck/CarlaCola/SK_CarlaCola.SK_CarlaCola",
+     "what": "raised grille star, bonnet star, steering wheel star",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
+    }
+   ]
   },
   "vehicle.diamondback.century": {
    "display": "road bicycle",
@@ -219,6 +375,28 @@
       "/Game/Carla/Static/Car/4Wheeled/DodgeCharger/Charger/Materials/T_DodgeCharger_Details01_n.T_DodgeCharger_Details01_n",
       "/Game/Carla/Static/Car/4Wheeled/DodgeCharger/Charger/Materials/T_DodgeCharger_Details01_ormh.T_DodgeCharger_Details01_ormh"
      ]
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/DodgeCharger/Charger/Materials/T_DodgeCharger_Details01_d.T_DodgeCharger_Details01_d",
+     "regions": [
+      [
+       0.8022,
+       0.5894,
+       0.8102,
+       0.5916
+      ]
+     ],
+     "what": "maker's name on the steering wheel's hub",
+     "fix": "blanked",
+     "fill": "inpaint"
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/DodgeCharger/Charger/SK_DodgeCharger.SK_DodgeCharger",
+     "what": "raised boot lettering, model lettering, grille letters",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
     }
    ]
   },
@@ -288,17 +466,139 @@
       "/Game/Carla/Static/Truck/ActrosFiretruck/Materials/T_ActrosFiretruck_Details02_orm.T_ActrosFiretruck_Details02_orm"
      ],
      "fill": "inpaint"
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Truck/ActrosFiretruck/SK_ActrosFiretruck.SK_ActrosFiretruck",
+     "what": "raised grille star, steering wheel star",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
     }
    ]
   },
   "vehicle.fuso.mitsubishi": {
    "display": "minibus",
-   "badges": [],
-   "note": "never spawned: CARLA livery, kept out by liveries.py"
+   "badges": [
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Bus/MitsubishiFusoRosa/Materials/T_MitsubishiFusoRosa_Bodywork_05_d.T_MitsubishiFusoRosa_Bodywork_05_d",
+     "regions": [
+      [
+       0.63,
+       0.595,
+       0.78,
+       0.643
+      ],
+      [
+       0.236,
+       0.825,
+       0.335,
+       0.866
+      ],
+      [
+       0.342,
+       0.185,
+       0.426,
+       0.2125
+      ]
+     ],
+     "what": "CARLA lettering (both sides and rear)",
+     "fix": "blanked"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Bus/MitsubishiFusoRosa/Materials/T_MitsubishiFusoRosa_Bodywork_05_d.T_MitsubishiFusoRosa_Bodywork_05_d",
+     "regions": [
+      [
+       0.1055,
+       0.7566,
+       0.163,
+       0.7655
+      ]
+     ],
+     "what": "web address on the side",
+     "fix": "blanked",
+     "fill": "flat",
+     "sample": [
+      0.1,
+      0.77,
+      0.17,
+      0.775
+     ]
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Bus/MitsubishiFusoRosa/Materials/T_MitsubishiFusoRosa_Details_d.T_MitsubishiFusoRosa_Details_d",
+     "regions": [
+      [
+       0.017,
+       0.014,
+       0.163,
+       0.163
+      ]
+     ],
+     "what": "CARLA emblem",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Bus/MitsubishiFusoRosa/Materials/T_MitsubishiFusoRosa_Details_orm.T_MitsubishiFusoRosa_Details_orm"
+     ],
+     "marks_of": "asset"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Bus/MitsubishiFusoRosa/Materials/T_MitsubishiFusoRosa_Details_d.T_MitsubishiFusoRosa_Details_d",
+     "regions": [
+      [
+       0.618,
+       0.3705,
+       0.6415,
+       0.392
+      ],
+      [
+       0.139,
+       0.606,
+       0.1628,
+       0.6345
+      ]
+     ],
+     "what": "maker's three-diamond emblem (steering wheel and wheel caps)",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Bus/MitsubishiFusoRosa/Materials/T_MitsubishiFusoRosa_Details_n.T_MitsubishiFusoRosa_Details_n",
+      "/Game/Carla/Static/Bus/MitsubishiFusoRosa/Materials/T_MitsubishiFusoRosa_Details_orm.T_MitsubishiFusoRosa_Details_orm"
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Bus/MitsubishiFusoRosa/SK_MitsubishiFusoRosa.SK_MitsubishiFusoRosa",
+     "what": "raised nose emblem, nose lettering, rear window lettering, rear engine badge, rear window stickers",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
+    }
+   ]
   },
   "vehicle.gazelle.omafiets": {
    "display": "upright city bicycle",
-   "badges": []
+   "badges": [
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Pedestrian/EuroM02_G2/00_IndividualComponents/Clothes/T_EuroM02_Clothes_B_d.T_EuroM02_Clothes_B_d",
+     "regions": [
+      [
+       0.885,
+       0.843,
+       0.932,
+       0.893
+      ]
+     ],
+     "what": "C logo on the rider's red jacket (also worn by walkers)",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Pedestrian/EuroM02_G2/00_IndividualComponents/Clothes/T_EuroM02_Clothes_B_msk.T_EuroM02_Clothes_B_msk"
+     ]
+    }
+   ]
   },
   "vehicle.harley-davidson.low_rider": {
    "display": "cruiser motorcycle",
@@ -465,6 +765,104 @@
       "/Game/Carla/Static/Car/4Wheeled/LincolnMKZ/Materials/T_LincolnMKZ_Interior01_n.T_LincolnMKZ_Interior01_n",
       "/Game/Carla/Static/Car/4Wheeled/LincolnMKZ/Materials/T_LincolnMKZ_Interior01_ormh.T_LincolnMKZ_Interior01_ormh"
      ]
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/LincolnMKZ/Materials/T_LincolnMKZ_Interior01_d.T_LincolnMKZ_Interior01_d",
+     "regions": [
+      [
+       0.7435,
+       0.2947,
+       0.8155,
+       0.3125
+      ],
+      [
+       0.7435,
+       0.2863,
+       0.7575,
+       0.2947
+      ],
+      [
+       0.7574,
+       0.2908,
+       0.7645,
+       0.2947
+      ],
+      [
+       0.7644,
+       0.2925,
+       0.799,
+       0.2947
+      ],
+      [
+       0.7989,
+       0.2895,
+       0.8155,
+       0.2947
+      ]
+     ],
+     "what": "maker's emblem on the steering wheel's hub",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Car/4Wheeled/LincolnMKZ/Materials/T_LincolnMKZ_Interior01_n.T_LincolnMKZ_Interior01_n",
+      "/Game/Carla/Static/Car/4Wheeled/LincolnMKZ/Materials/T_LincolnMKZ_Interior01_ormh.T_LincolnMKZ_Interior01_ormh"
+     ],
+     "fill": "flat",
+     "sample": [
+      0.76,
+      0.314,
+      0.8,
+      0.33
+     ]
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/LincolnMKZ/Materials/T_LincolnMKZ_Interior02_d.T_LincolnMKZ_Interior02_d",
+     "regions": [
+      [
+       0.4515,
+       0.81,
+       0.4825,
+       0.8415
+      ]
+     ],
+     "what": "maker's emblem on the wheel caps",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Car/4Wheeled/LincolnMKZ/Materials/T_LincolnMKZ_Interior02_orm.T_LincolnMKZ_Interior02_orm"
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/LincolnMKZ/Materials/T_LincolnMKZ_Interior01_d.T_LincolnMKZ_Interior01_d",
+     "regions": [
+      [
+       0.2692,
+       0.486,
+       0.3085,
+       0.5205
+      ]
+     ],
+     "what": "CARLA emblem between the dials",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Car/4Wheeled/LincolnMKZ/Materials/T_LincolnMKZ_Interior01_ormh.T_LincolnMKZ_Interior01_ormh"
+     ],
+     "fill": "flat",
+     "sample": [
+      0.312,
+      0.475,
+      0.32,
+      0.483
+     ]
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/LincolnMKZ/SK_LincolnMKZ.SK_LincolnMKZ",
+     "what": "raised grille emblem cross, boot lettering, model lettering, wheel caps",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
     }
    ]
   },
@@ -566,6 +964,46 @@
       "/Game/Carla/Static/Car/4Wheeled/MiniCooper/Materials/T_MiniCooper_Details02_n.T_MiniCooper_Details02_n",
       "/Game/Carla/Static/Car/4Wheeled/MiniCooper/Materials/T_MiniCooper_Details02_orm.T_MiniCooper_Details02_orm"
      ]
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/MiniCooper/Materials/T_MiniCooper_Details01_d.T_MiniCooper_Details01_d",
+     "regions": [
+      [
+       0.7295,
+       0.1098,
+       0.7538,
+       0.1222
+      ]
+     ],
+     "what": "maker's winged emblem on the steering wheel's hub",
+     "fix": "blanked",
+     "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/MiniCooper/Materials/T_MiniCooper_Details02_d.T_MiniCooper_Details02_d",
+     "regions": [
+      [
+       0.5935,
+       0.1214,
+       0.6415,
+       0.1415
+      ]
+     ],
+     "what": "outline of the winged emblem on the boot",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Car/4Wheeled/MiniCooper/Materials/T_MiniCooper_Details02_orm.T_MiniCooper_Details02_orm"
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/MiniCooper/SK_MiniCooper.SK_MiniCooper",
+     "what": "raised bonnet emblem, grille letter, boot emblem, model lettering",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
     }
    ]
   },
@@ -643,6 +1081,73 @@
       "/Game/Carla/Static/Car/4Wheeled/NissanPatrol/Materials/T_Interior_NissanPatrol2021_n.T_Interior_NissanPatrol2021_n",
       "/Game/Carla/Static/Car/4Wheeled/NissanPatrol/Materials/T_Interior_NissanPatrol2021_ormh.T_Interior_NissanPatrol2021_ormh"
      ]
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/NissanPatrol/Materials/T_Interior_NissanPatrol2021_d.T_Interior_NissanPatrol2021_d",
+     "regions": [
+      [
+       0.3805,
+       0.7055,
+       0.3965,
+       0.7195
+      ]
+     ],
+     "what": "maker's emblem on the steering wheel's hub",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Car/4Wheeled/NissanPatrol/Materials/T_Interior_NissanPatrol2021_ormh.T_Interior_NissanPatrol2021_ormh"
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/NissanPatrol/Materials/T_outside_02_NissanPatrol2021_d.T_outside_02_NissanPatrol2021_d",
+     "regions": [
+      [
+       0.294,
+       0.6645,
+       0.331,
+       0.6755
+      ]
+     ],
+     "what": "maker's name under the front emblem",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Car/4Wheeled/NissanPatrol/Materials/T_outside_02_NissanPatrol2021_orm.T_outside_02_NissanPatrol2021_orm"
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/NissanPatrol/Materials/T_outside_02_NissanPatrol2021_d.T_outside_02_NissanPatrol2021_d",
+     "regions": [
+      [
+       0.7575,
+       0.4255,
+       0.8255,
+       0.4455
+      ]
+     ],
+     "what": "maker's name on the grille's middle bar, behind the emblem",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Car/4Wheeled/NissanPatrol/Materials/T_outside_02_NissanPatrol2021_orm.T_outside_02_NissanPatrol2021_orm"
+     ],
+     "fill": "flat",
+     "sample": [
+      0.7555,
+      0.43,
+      0.7585,
+      0.44
+     ]
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/NissanPatrol/SK_NissanPatrol.SK_NissanPatrol",
+     "what": "raised grille emblem, tailgate emblem, wheel caps",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
     }
    ]
   },
@@ -958,6 +1463,132 @@
       "/Game/Carla/Static/Car/4Wheeled/FordCrown02/Materials/T_FordCrown02_Details02_n.T_FordCrown02_Details02_n",
       "/Game/Carla/Static/Car/4Wheeled/FordCrown02/Materials/T_FordCrown02_Details02_orm.T_FordCrown02_Details02_orm"
      ]
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/FordCrown02/Materials/T_FordCrown02_Details02_d.T_FordCrown02_Details02_d",
+     "regions": [
+      [
+       0.5995,
+       0.8605,
+       0.667,
+       0.8945
+      ],
+      [
+       0.6045,
+       0.8945,
+       0.667,
+       0.9073
+      ],
+      [
+       0.672,
+       0.744,
+       0.729,
+       0.776
+      ]
+     ],
+     "what": "CARLA government phone sticker and model name (boot)",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Car/4Wheeled/FordCrown02/Materials/T_FordCrown02_Details02_orm.T_FordCrown02_Details02_orm"
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/FordCrown02/Materials/T_FordCrown02_Details02_d.T_FordCrown02_Details02_d",
+     "regions": [
+      [
+       0.657,
+       0.9535,
+       0.6985,
+       0.9685
+      ]
+     ],
+     "what": "FLEXFUEL badge (boot)",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Car/4Wheeled/FordCrown02/Materials/T_FordCrown02_Details02_n.T_FordCrown02_Details02_n"
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/FordCrown02/Materials/T_FordCrown02_Details02_d.T_FordCrown02_Details02_d",
+     "regions": [
+      [
+       0.475,
+       0.459,
+       0.515,
+       0.495
+      ],
+      [
+       0.571,
+       0.465,
+       0.608,
+       0.507
+      ],
+      [
+       0.122,
+       0.113,
+       0.162,
+       0.137
+      ]
+     ],
+     "what": "OFF DUTY on the roof light, CARLA letters behind the grille badge",
+     "fix": "blanked"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/FordCrown02/Materials/T_FordCrown02_Bodywork_d.T_FordCrown02_Bodywork_d",
+     "regions": [
+      [
+       0.296,
+       0.228,
+       0.36,
+       0.307
+      ]
+     ],
+     "what": "taxi company's phone number (boot lid)",
+     "fix": "blanked",
+     "fill": "flat"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/FordCrown01/Materials/T_FordCrown01_Details_d.T_FordCrown01_Details_d",
+     "regions": [
+      [
+       0.09,
+       0.15,
+       0.14,
+       0.25
+      ]
+     ],
+     "what": "blue of the blank oval",
+     "fix": "blanked",
+     "fill": "grey"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/FordCrown02/Materials/T_FordCrown02_Details02_d.T_FordCrown02_Details02_d",
+     "regions": [
+      [
+       0.73,
+       0.22,
+       1.0,
+       0.36
+      ]
+     ],
+     "what": "blue of the blank ovals (grille and boot)",
+     "fix": "blanked",
+     "fill": "grey"
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/FordCrown02/SK_FordCrown2024.SK_FordCrown2024",
+     "what": "raised model name on the boot",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
     }
    ]
   },
@@ -977,6 +1608,55 @@
      ],
      "what": "model name on the dashboard screen",
      "fix": "blanked"
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/TeslaModel3UE58/Meshes/SM_Model3_Body.SM_Model3_Body",
+     "what": "raised bonnet emblem, boot emblem, steering wheel emblem",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/TeslaModel3UE58/Meshes/SM_Model3_WheelFL.SM_Model3_WheelFL",
+     "what": "raised cap emblem, tyre maker lettering, tyre model lettering",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/TeslaModel3UE58/Meshes/SM_Model3_WheelFR.SM_Model3_WheelFR",
+     "what": "raised cap emblem, tyre maker lettering, tyre model lettering",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/TeslaModel3UE58/Meshes/SM_Model3_WheelRL.SM_Model3_WheelRL",
+     "what": "raised cap emblem, tyre maker lettering, tyre model lettering",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/TeslaModel3UE58/Meshes/SM_Model3_WheelRR.SM_Model3_WheelRR",
+     "what": "raised cap emblem, tyre maker lettering, tyre model lettering",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/TeslaModel3UE58/Meshes/SM_Model3_CaliperFL.SM_Model3_CaliperFL",
+     "what": "raised caliper lettering",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/TeslaModel3UE58/Meshes/SM_Model3_CaliperFR.SM_Model3_CaliperFR",
+     "what": "raised caliper lettering",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
     }
    ]
   },
@@ -1018,6 +1698,13 @@
       "/Game/Carla/Static/Car/4Wheeled/AudiTT/Materials/T_AudiTT_Wheels_n.T_AudiTT_Wheels_n",
       "/Game/Carla/Static/Car/4Wheeled/AudiTT/Materials/T_AudiTT_Wheels_orm.T_AudiTT_Wheels_orm"
      ]
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/AudiTT/SK_AudiTT.SK_AudiTT",
+     "what": "raised grille rings, boot rings",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
     }
    ]
   },
@@ -1069,6 +1756,13 @@
       "/Game/Carla/Static/Car/4Wheeled/ChevroletImpala/Materials/T_ChevroletImpala_Wheels_n.T_ChevroletImpala_Wheels_n",
       "/Game/Carla/Static/Car/4Wheeled/ChevroletImpala/Materials/T_ChevroletImpala_Wheels_orm.T_ChevroletImpala_Wheels_orm"
      ]
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/ChevroletImpala/SK_ChevroletImpala.SK_ChevroletImpala",
+     "what": "raised grille emblem, boot emblem",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
     }
    ]
   },
@@ -1146,6 +1840,53 @@
       "/Game/Carla/Static/Car/4Wheeled/FordCrown01/Materials/T_FordCrown01_Details_n.T_FordCrown01_Details_n",
       "/Game/Carla/Static/Car/4Wheeled/FordCrown01/Materials/T_FordCrown01_Details_orm.T_FordCrown01_Details_orm"
      ]
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/FordCrown01/Materials/T_FordCrown01_Details_d.T_FordCrown01_Details_d",
+     "regions": [
+      [
+       0.0625,
+       0.4295,
+       0.078,
+       0.4505
+      ],
+      [
+       0.0955,
+       0.4295,
+       0.1112,
+       0.4505
+      ],
+      [
+       0.0618,
+       0.4905,
+       0.078,
+       0.5115
+      ],
+      [
+       0.0955,
+       0.4905,
+       0.1118,
+       0.5115
+      ]
+     ],
+     "what": "OFF DUTY on the roof light",
+     "fix": "blanked"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/FordCrown01/Materials/T_FordCrown01_Details_d.T_FordCrown01_Details_d",
+     "regions": [
+      [
+       0.09,
+       0.15,
+       0.14,
+       0.25
+      ]
+     ],
+     "what": "blue of the blank oval",
+     "fix": "blanked",
+     "fill": "grey"
     }
    ]
   },
@@ -1206,6 +1947,66 @@
       "/Game/Carla/Static/Car/4Wheeled/Mustang/Materials/T_Mustang_Details_orm.T_Mustang_Details_orm"
      ],
      "marks_max": 0.1
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/Mustang/Materials/T_Mustang_Details_n.T_Mustang_Details_n",
+     "regions": [
+      [
+       0.077,
+       0.302,
+       0.144,
+       0.3435
+      ]
+     ],
+     "what": "CARLA emblem embossed in the boot badge",
+     "fix": "blanked",
+     "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/Mustang/Materials/T_Mustang_Details_n.T_Mustang_Details_n",
+     "regions": [
+      [
+       0.2285,
+       0.2945,
+       0.245,
+       0.3245
+      ]
+     ],
+     "what": "CARLA emblem embossed in the grille badge",
+     "fix": "blanked",
+     "fill": "clone",
+     "sample": [
+      0.2095,
+      0.2945
+     ]
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/Mustang/Materials/T_Mustang_Details_n.T_Mustang_Details_n",
+     "regions": [
+      [
+       0.2445,
+       0.2945,
+       0.261,
+       0.3245
+      ]
+     ],
+     "what": "CARLA emblem embossed in the grille badge (right half)",
+     "fix": "blanked",
+     "fill": "clone",
+     "sample": [
+      0.2625,
+      0.2945
+     ]
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/Mustang/SK_Mustang.SK_Mustang",
+     "what": "raised bonnet lettering, grille emblem, boot emblem",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
     }
    ]
   },
@@ -1230,6 +2031,31 @@
       "/Game/Carla/Static/Car/4Wheeled/MercedesCCC/Materials/T_MercedesCCC_Interior_ormh.T_MercedesCCC_Interior_ormh"
      ],
      "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/MercedesCCC/Materials/T_MercedesCCC_Interior_d.T_MercedesCCC_Interior_d",
+     "regions": [
+      [
+       0.597,
+       0.328,
+       0.6225,
+       0.352
+      ]
+     ],
+     "what": "maker's star on the wheel caps",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Car/4Wheeled/MercedesCCC/Materials/T_MercedesCCC_Interior_ormh.T_MercedesCCC_Interior_ormh"
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/MercedesCCC/SK_MercedesCCC.SK_MercedesCCC",
+     "what": "raised grille star, boot star, wheel caps, steering wheel star",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
     }
    ]
   },
@@ -1388,12 +2214,81 @@
      ],
      "what": "maker's emblem on the wheel caps",
      "fix": "blanked"
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/AudiA2/Parked/SM_AudiA2.SM_AudiA2",
+     "what": "raised grille emblem, boot emblem",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
     }
    ]
   },
   "/Game/Carla/Static/Car/4Wheeled/AudiETron/Parked/SM_EtronParked.SM_EtronParked": {
    "display": "electric SUV",
-   "badges": []
+   "badges": [
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/AudiETron/Materials/T_AudiETron_Wheels_D.T_AudiETron_Wheels_D",
+     "regions": [
+      [
+       0.9268,
+       0.495,
+       0.954,
+       0.522
+      ]
+     ],
+     "what": "maker's four rings on the wheel caps",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Car/4Wheeled/AudiETron/Materials/T_AudiETron_Wheels_ORM.T_AudiETron_Wheels_ORM"
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/AudiETron/Materials/T_AudiETron_Wheels_N.T_AudiETron_Wheels_N",
+     "regions": [
+      [
+       0.9305,
+       0.4985,
+       0.9502,
+       0.518
+      ]
+     ],
+     "what": "maker's four rings embossed on the wheel caps",
+     "fix": "blanked",
+     "fill": "flat",
+     "sample": [
+      0.9,
+      0.505,
+      0.915,
+      0.515
+     ]
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/AudiETron/Materials/T_AudiETron_Bodywork_D.T_AudiETron_Bodywork_D",
+     "regions": [
+      [
+       0.263,
+       0.574,
+       0.3065,
+       0.6075
+      ]
+     ],
+     "what": "maker's four rings on the boot",
+     "fix": "blanked",
+     "fill": "nearest"
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/AudiETron/Parked/SM_EtronParked.SM_EtronParked",
+     "what": "raised grille emblem",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
+    }
+   ]
   },
   "/Game/Carla/Static/Car/4Wheeled/AudiTT/Parked/SM_AudiTT_Parked.SM_AudiTT_Parked": {
    "display": "small coupe",
@@ -1411,6 +2306,13 @@
      ],
      "what": "maker's emblem on the wheel caps",
      "fix": "blanked"
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/AudiTT/Parked/SM_AudiTT_Parked.SM_AudiTT_Parked",
+     "what": "raised grille emblem, boot emblem",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
     }
    ]
   },
@@ -1443,7 +2345,15 @@
   },
   "/Game/Carla/Static/Car/4Wheeled/ChevroletImpala/Parked/SM_ChevroletImpala_Parked.SM_ChevroletImpala_Parked": {
    "display": "classic saloon",
-   "badges": []
+   "badges": [
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/ChevroletImpala/Parked/SM_ChevroletImpala_Parked.SM_ChevroletImpala_Parked",
+     "what": "raised grille emblem, boot emblem",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
+    }
+   ]
   },
   "/Game/Carla/Static/Car/4Wheeled/CitroenC3/Parked/SM_CitroenC3_Parked.SM_CitroenC3_Parked": {
    "display": "small hatchback",
@@ -1482,6 +2392,13 @@
      "what": "a parts shop's watermark in the photo",
      "fix": "blanked",
      "fill": "inpaint"
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/CitroenC3/Parked/SM_CitroenC3_Parked.SM_CitroenC3_Parked",
+     "what": "raised grille emblem, boot emblem",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
     }
    ]
   },
@@ -1527,6 +2444,28 @@
       "/Game/Carla/Static/Car/4Wheeled/DodgeCharger/Charger/Materials/T_DodgeCharger_Details01_n.T_DodgeCharger_Details01_n",
       "/Game/Carla/Static/Car/4Wheeled/DodgeCharger/Charger/Materials/T_DodgeCharger_Details01_ormh.T_DodgeCharger_Details01_ormh"
      ]
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/DodgeCharger/Charger/Materials/T_DodgeCharger_Details01_d.T_DodgeCharger_Details01_d",
+     "regions": [
+      [
+       0.8022,
+       0.5894,
+       0.8102,
+       0.5916
+      ]
+     ],
+     "what": "maker's name on the steering wheel's hub",
+     "fix": "blanked",
+     "fill": "inpaint"
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/DodgeCharger/Parked/SM_DodgeCharger_Parked.SM_DodgeCharger_Parked",
+     "what": "raised boot lettering, model lettering, grille letters",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
     }
    ]
   },
@@ -1604,6 +2543,53 @@
       "/Game/Carla/Static/Car/4Wheeled/FordCrown01/Materials/T_FordCrown01_Details_n.T_FordCrown01_Details_n",
       "/Game/Carla/Static/Car/4Wheeled/FordCrown01/Materials/T_FordCrown01_Details_orm.T_FordCrown01_Details_orm"
      ]
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/FordCrown01/Materials/T_FordCrown01_Details_d.T_FordCrown01_Details_d",
+     "regions": [
+      [
+       0.0625,
+       0.4295,
+       0.078,
+       0.4505
+      ],
+      [
+       0.0955,
+       0.4295,
+       0.1112,
+       0.4505
+      ],
+      [
+       0.0618,
+       0.4905,
+       0.078,
+       0.5115
+      ],
+      [
+       0.0955,
+       0.4905,
+       0.1118,
+       0.5115
+      ]
+     ],
+     "what": "OFF DUTY on the roof light",
+     "fix": "blanked"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/FordCrown01/Materials/T_FordCrown01_Details_d.T_FordCrown01_Details_d",
+     "regions": [
+      [
+       0.09,
+       0.15,
+       0.14,
+       0.25
+      ]
+     ],
+     "what": "blue of the blank oval",
+     "fix": "blanked",
+     "fill": "grey"
     }
    ]
   },
@@ -1720,12 +2706,146 @@
       "/Game/Carla/Static/Car/4Wheeled/FordCrown02/Materials/T_FordCrown02_Details02_n.T_FordCrown02_Details02_n",
       "/Game/Carla/Static/Car/4Wheeled/FordCrown02/Materials/T_FordCrown02_Details02_orm.T_FordCrown02_Details02_orm"
      ]
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/FordCrown02/Materials/T_FordCrown02_Details02_d.T_FordCrown02_Details02_d",
+     "regions": [
+      [
+       0.5995,
+       0.8605,
+       0.667,
+       0.8945
+      ],
+      [
+       0.6045,
+       0.8945,
+       0.667,
+       0.9073
+      ],
+      [
+       0.672,
+       0.744,
+       0.729,
+       0.776
+      ]
+     ],
+     "what": "CARLA government phone sticker and model name (boot)",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Car/4Wheeled/FordCrown02/Materials/T_FordCrown02_Details02_orm.T_FordCrown02_Details02_orm"
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/FordCrown02/Materials/T_FordCrown02_Details02_d.T_FordCrown02_Details02_d",
+     "regions": [
+      [
+       0.657,
+       0.9535,
+       0.6985,
+       0.9685
+      ]
+     ],
+     "what": "FLEXFUEL badge (boot)",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Car/4Wheeled/FordCrown02/Materials/T_FordCrown02_Details02_n.T_FordCrown02_Details02_n"
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/FordCrown02/Materials/T_FordCrown02_Details02_d.T_FordCrown02_Details02_d",
+     "regions": [
+      [
+       0.475,
+       0.459,
+       0.515,
+       0.495
+      ],
+      [
+       0.571,
+       0.465,
+       0.608,
+       0.507
+      ],
+      [
+       0.122,
+       0.113,
+       0.162,
+       0.137
+      ]
+     ],
+     "what": "OFF DUTY on the roof light, CARLA letters behind the grille badge",
+     "fix": "blanked"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/FordCrown02/Materials/T_FordCrown02_Bodywork_d.T_FordCrown02_Bodywork_d",
+     "regions": [
+      [
+       0.296,
+       0.228,
+       0.36,
+       0.307
+      ]
+     ],
+     "what": "taxi company's phone number (boot lid)",
+     "fix": "blanked",
+     "fill": "flat"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/FordCrown01/Materials/T_FordCrown01_Details_d.T_FordCrown01_Details_d",
+     "regions": [
+      [
+       0.09,
+       0.15,
+       0.14,
+       0.25
+      ]
+     ],
+     "what": "blue of the blank oval",
+     "fix": "blanked",
+     "fill": "grey"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/FordCrown02/Materials/T_FordCrown02_Details02_d.T_FordCrown02_Details02_d",
+     "regions": [
+      [
+       0.73,
+       0.22,
+       1.0,
+       0.36
+      ]
+     ],
+     "what": "blue of the blank ovals (grille and boot)",
+     "fix": "blanked",
+     "fill": "grey"
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/FordCrown02/Parked/SM_FordCrown02_Parked.SM_FordCrown02_Parked",
+     "what": "raised model name on the boot",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
     }
    ]
   },
   "/Game/Carla/Static/Car/4Wheeled/JeepWranglerRubicon/Parked/SM_JeepWranglerRubicon_Parked.SM_JeepWranglerRubicon_Parked": {
    "display": "small off-roader",
-   "badges": []
+   "badges": [
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/JeepWranglerRubicon/Parked/SM_JeepWranglerRubicon_Parked.SM_JeepWranglerRubicon_Parked",
+     "what": "raised model lettering left, model lettering right",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
+    }
+   ]
   },
   "/Game/Carla/Static/Car/4Wheeled/LincolnMKZ/Parked/SM_LincolnMKZ_Parked.SM_LincolnMKZ_Parked": {
    "display": "large saloon",
@@ -1765,12 +2885,136 @@
       "/Game/Carla/Static/Car/4Wheeled/LincolnMKZ/Materials/T_LincolnMKZ_Interior01_n.T_LincolnMKZ_Interior01_n",
       "/Game/Carla/Static/Car/4Wheeled/LincolnMKZ/Materials/T_LincolnMKZ_Interior01_ormh.T_LincolnMKZ_Interior01_ormh"
      ]
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/LincolnMKZ/Materials/T_LincolnMKZ_Interior01_d.T_LincolnMKZ_Interior01_d",
+     "regions": [
+      [
+       0.7435,
+       0.2947,
+       0.8155,
+       0.3125
+      ],
+      [
+       0.7435,
+       0.2863,
+       0.7575,
+       0.2947
+      ],
+      [
+       0.7574,
+       0.2908,
+       0.7645,
+       0.2947
+      ],
+      [
+       0.7644,
+       0.2925,
+       0.799,
+       0.2947
+      ],
+      [
+       0.7989,
+       0.2895,
+       0.8155,
+       0.2947
+      ]
+     ],
+     "what": "maker's emblem on the steering wheel's hub",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Car/4Wheeled/LincolnMKZ/Materials/T_LincolnMKZ_Interior01_n.T_LincolnMKZ_Interior01_n",
+      "/Game/Carla/Static/Car/4Wheeled/LincolnMKZ/Materials/T_LincolnMKZ_Interior01_ormh.T_LincolnMKZ_Interior01_ormh"
+     ],
+     "fill": "flat",
+     "sample": [
+      0.76,
+      0.314,
+      0.8,
+      0.33
+     ]
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/LincolnMKZ/Materials/T_LincolnMKZ_Interior02_d.T_LincolnMKZ_Interior02_d",
+     "regions": [
+      [
+       0.4515,
+       0.81,
+       0.4825,
+       0.8415
+      ]
+     ],
+     "what": "maker's emblem on the wheel caps",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Car/4Wheeled/LincolnMKZ/Materials/T_LincolnMKZ_Interior02_orm.T_LincolnMKZ_Interior02_orm"
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/LincolnMKZ/Materials/T_LincolnMKZ_Interior01_d.T_LincolnMKZ_Interior01_d",
+     "regions": [
+      [
+       0.2692,
+       0.486,
+       0.3085,
+       0.5205
+      ]
+     ],
+     "what": "CARLA emblem between the dials",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Car/4Wheeled/LincolnMKZ/Materials/T_LincolnMKZ_Interior01_ormh.T_LincolnMKZ_Interior01_ormh"
+     ],
+     "fill": "flat",
+     "sample": [
+      0.312,
+      0.475,
+      0.32,
+      0.483
+     ]
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/LincolnMKZ/Parked/SM_LincolnMKZ_Parked.SM_LincolnMKZ_Parked",
+     "what": "raised grille emblem cross, boot lettering, model lettering, wheel caps",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
     }
    ]
   },
   "/Game/Carla/Static/Car/4Wheeled/MercedesCCC/Parked/SM_MercedesCCC_Parked.SM_MercedesCCC_Parked": {
    "display": "mid-size coupe",
-   "badges": []
+   "badges": [
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/MercedesCCC/Materials/T_MercedesCCC_Interior_d.T_MercedesCCC_Interior_d",
+     "regions": [
+      [
+       0.597,
+       0.328,
+       0.6225,
+       0.352
+      ]
+     ],
+     "what": "maker's star on the wheel caps",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Car/4Wheeled/MercedesCCC/Materials/T_MercedesCCC_Interior_ormh.T_MercedesCCC_Interior_ormh"
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/MercedesCCC/Parked/SM_MercedesCCC_Parked.SM_MercedesCCC_Parked",
+     "what": "raised grille star, boot star, wheel caps",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
+    }
+   ]
   },
   "/Game/Carla/Static/Car/4Wheeled/MiniCooper/Parked/SM_MiniCooper_Old_Parked.SM_MiniCooper_Old_Parked": {
    "display": "small hatchback",
@@ -1804,6 +3048,13 @@
      "what": "maker's roundel badge (bonnet and boot)",
      "fix": "blanked",
      "fill": "inpaint"
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/MiniCooper/Parked/SM_MiniCooper_Old_Parked.SM_MiniCooper_Old_Parked",
+     "what": "raised grille emblem, boot emblem",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
     }
    ]
   },
@@ -1905,6 +3156,46 @@
       "/Game/Carla/Static/Car/4Wheeled/MiniCooper/Materials/T_MiniCooper_Details02_n.T_MiniCooper_Details02_n",
       "/Game/Carla/Static/Car/4Wheeled/MiniCooper/Materials/T_MiniCooper_Details02_orm.T_MiniCooper_Details02_orm"
      ]
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/MiniCooper/Materials/T_MiniCooper_Details01_d.T_MiniCooper_Details01_d",
+     "regions": [
+      [
+       0.7295,
+       0.1098,
+       0.7538,
+       0.1222
+      ]
+     ],
+     "what": "maker's winged emblem on the steering wheel's hub",
+     "fix": "blanked",
+     "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/MiniCooper/Materials/T_MiniCooper_Details02_d.T_MiniCooper_Details02_d",
+     "regions": [
+      [
+       0.5935,
+       0.1214,
+       0.6415,
+       0.1415
+      ]
+     ],
+     "what": "outline of the winged emblem on the boot",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Car/4Wheeled/MiniCooper/Materials/T_MiniCooper_Details02_orm.T_MiniCooper_Details02_orm"
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/MiniCooper/Parked/SM_MiniCooper_Parked.SM_MiniCooper_Parked",
+     "what": "raised bonnet emblem, grille letter, boot emblem, model lettering",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
     }
    ]
   },
@@ -1965,6 +3256,66 @@
       "/Game/Carla/Static/Car/4Wheeled/Mustang/Materials/T_Mustang_Details_orm.T_Mustang_Details_orm"
      ],
      "marks_max": 0.1
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/Mustang/Materials/T_Mustang_Details_n.T_Mustang_Details_n",
+     "regions": [
+      [
+       0.077,
+       0.302,
+       0.144,
+       0.3435
+      ]
+     ],
+     "what": "CARLA emblem embossed in the boot badge",
+     "fix": "blanked",
+     "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/Mustang/Materials/T_Mustang_Details_n.T_Mustang_Details_n",
+     "regions": [
+      [
+       0.2285,
+       0.2945,
+       0.245,
+       0.3245
+      ]
+     ],
+     "what": "CARLA emblem embossed in the grille badge",
+     "fix": "blanked",
+     "fill": "clone",
+     "sample": [
+      0.2095,
+      0.2945
+     ]
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/Mustang/Materials/T_Mustang_Details_n.T_Mustang_Details_n",
+     "regions": [
+      [
+       0.2445,
+       0.2945,
+       0.261,
+       0.3245
+      ]
+     ],
+     "what": "CARLA emblem embossed in the grille badge (right half)",
+     "fix": "blanked",
+     "fill": "clone",
+     "sample": [
+      0.2625,
+      0.2945
+     ]
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/Mustang/Parked/SM_Mustang_Parked.SM_Mustang_Parked",
+     "what": "raised bonnet lettering",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
     }
    ]
   },
@@ -1985,6 +3336,13 @@
      "what": "maker's emblem on the wheel caps",
      "fix": "blanked",
      "fill": "inpaint"
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/NissanPatrol/Parked/SM_NissanPatrol_Old_Parked.SM_NissanPatrol_Old_Parked",
+     "what": "raised grille emblem, boot emblem",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
     }
    ]
   },
@@ -2077,6 +3435,73 @@
      "what": "maker's emblem on the wheel caps",
      "fix": "blanked",
      "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/NissanPatrol/Materials/T_Interior_NissanPatrol2021_d.T_Interior_NissanPatrol2021_d",
+     "regions": [
+      [
+       0.3805,
+       0.7055,
+       0.3965,
+       0.7195
+      ]
+     ],
+     "what": "maker's emblem on the steering wheel's hub",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Car/4Wheeled/NissanPatrol/Materials/T_Interior_NissanPatrol2021_ormh.T_Interior_NissanPatrol2021_ormh"
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/NissanPatrol/Materials/T_outside_02_NissanPatrol2021_d.T_outside_02_NissanPatrol2021_d",
+     "regions": [
+      [
+       0.294,
+       0.6645,
+       0.331,
+       0.6755
+      ]
+     ],
+     "what": "maker's name under the front emblem",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Car/4Wheeled/NissanPatrol/Materials/T_outside_02_NissanPatrol2021_orm.T_outside_02_NissanPatrol2021_orm"
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/NissanPatrol/Materials/T_outside_02_NissanPatrol2021_d.T_outside_02_NissanPatrol2021_d",
+     "regions": [
+      [
+       0.7575,
+       0.4255,
+       0.8255,
+       0.4455
+      ]
+     ],
+     "what": "maker's name on the grille's middle bar, behind the emblem",
+     "fix": "blanked",
+     "maps": [
+      "/Game/Carla/Static/Car/4Wheeled/NissanPatrol/Materials/T_outside_02_NissanPatrol2021_orm.T_outside_02_NissanPatrol2021_orm"
+     ],
+     "fill": "flat",
+     "sample": [
+      0.7555,
+      0.43,
+      0.7585,
+      0.44
+     ]
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/NissanPatrol/Parked/SM_NissanPatrol_Parked.SM_NissanPatrol_Parked",
+     "what": "raised grille emblem, tailgate emblem, wheel caps",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
     }
    ]
   },
@@ -2097,6 +3522,13 @@
      "what": "maker's emblem on the wheel caps",
      "fix": "blanked",
      "fill": "inpaint"
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/SeatLeon/Parked/SM_SeatLeon_Parked.SM_SeatLeon_Parked",
+     "what": "raised grille emblem, boot emblem",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
     }
    ]
   },
@@ -2140,6 +3572,13 @@
      "what": "maker's emblem on the wheel caps",
      "fix": "blanked",
      "fill": "inpaint"
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Car/4Wheeled/ToyotaPrius/Parked/SM_ToyotaPrius_Parked.SM_ToyotaPrius_Parked",
+     "what": "raised grille emblem, boot emblem",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
     }
    ]
   },
@@ -2359,6 +3798,52 @@
      "what": "maker's roundel on the nose",
      "fix": "blanked",
      "fill": "inpaint"
+    },
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/Truck/VolkswagenT2/Materials/T_VolkswagenT2_Bodywork_d.T_VolkswagenT2_Bodywork_d",
+     "regions": [
+      [
+       0.748,
+       0.879,
+       0.785,
+       0.916
+      ]
+     ],
+     "what": "shadow of the maker's roundel on the nose",
+     "fix": "blanked",
+     "fill": "inpaint"
+    },
+    {
+     "where": "mesh",
+     "asset": "/Game/Carla/Static/Truck/VolkswagenT2/Parked/SM_VolkswagenT2_Parked.SM_VolkswagenT2_Parked",
+     "what": "raised grille emblem",
+     "fix": "removed",
+     "tool": "tools/ue_mesh_badges.py"
+    }
+   ]
+  },
+  "_shared": {
+   "badges": [
+    {
+     "where": "texture",
+     "asset": "/Game/Carla/Static/GenericMaterials/Vehicles/Licenseplates/T_LicensePlate_d.T_LicensePlate_d",
+     "regions": [
+      [
+       0.295,
+       0.3,
+       0.745,
+       0.44
+      ],
+      [
+       0.165,
+       0.44,
+       0.85,
+       0.692
+      ]
+     ],
+     "what": "California and CARLA on the plates of the parked cars and the older cars",
+     "fix": "blanked"
     }
    ]
   }

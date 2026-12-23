@@ -30,6 +30,7 @@ from coupledcarla import badges  # noqa: E402
 SUSPECT = re.compile(r"(logo|badge|emblem|brand|decal|sticker|letter|lettering)", re.I)
 MARK_CONTRAST = 40.0  # RGB distance between a mark's colour and the surface's (lettering is far above it)
 MARKS_MAX = 0.03    # share of a region marks_mask may still find after the fix (inpainting leaves a few specks)
+GREY_FROM = 12      # fill "grey": pixels whose channels differ by more have a colour to lose
 FLAT_STD = 6.0      # luma standard deviation (0-255) of a blanked region; a badge or lettering is far above it
 
 
@@ -190,6 +191,15 @@ def ring_fill(px, w, h, region, margin=0.35):
     return tuple(sorted(c[i] for c in ring)[len(ring) // 2] for i in range(len(ring[0])))
 
 
+def region_median(px, w, h, region):
+    """Per channel median of a region."""
+    x0, y0, x1, y1 = _box(region, w, h)
+    vals = [px[x, y] for y in range(y0, y1) for x in range(x0, x1)]
+    if isinstance(vals[0], int):
+        return sorted(vals)[len(vals) // 2]
+    return tuple(sorted(c[i] for c in vals)[len(vals) // 2] for i in range(len(vals[0])))
+
+
 def _box(r, w, h):
     return (int(r[0] * w), int(r[1] * h), max(int(r[0] * w) + 1, int(r[2] * w)), max(int(r[1] * h) + 1, int(r[3] * h)))
 
@@ -251,38 +261,91 @@ def marks_left(png, region):
     return float((m > 0).mean()) if m.size else 0.0
 
 
-def blank(src_png, regions, dst_png, margin=0.35, fill="marks"):
+def clone(a, boxes, corner, rim=0.06):
+    """Image array a with the piece of the same size at corner (x, y) laid over each box: its tones shifted by the
+    difference of the two rims' medians, blended in over the outer rim (a share of the box's shorter side). In order: a later
+    box may cover the seam between two before it."""
+    import numpy as np
+    out = a.astype(np.float32)
+    out = out if out.ndim == 3 else out[..., None]
+    src = out.copy()
+    for (x0, y0, x1, y1) in boxes:
+        hh, ww = y1 - y0, x1 - x0
+        piece, under = src[corner[1]:corner[1] + hh, corner[0]:corner[0] + ww], out[y0:y1, x0:x1].copy()
+        if piece.shape != under.shape:
+            raise ValueError(f"the clean piece at {corner} runs off the texture ({ww}x{hh})")
+        r = max(2, int(rim * min(hh, ww)))
+        yy, xx = np.mgrid[0:hh, 0:ww]
+        edge = np.minimum(np.minimum(yy, hh - 1 - yy), np.minimum(xx, ww - 1 - xx))
+        ring = edge < r
+        shift = np.median(under[ring], axis=0) - np.median(piece[ring], axis=0)
+        k = np.clip((edge + 1) / r, 0, 1)[..., None]
+        out[y0:y1, x0:x1] = under * (1 - k) + (piece + shift) * k
+    out = np.clip(out + 0.5, 0, 255).astype(np.uint8)
+    return out if a.ndim == 3 else out[..., 0]
+
+
+def blank(src_png, regions, dst_png, margin=0.35, fill="marks", mask_png=None, sample=None):
     """src_png with the badges in each region (fractions x0, y0, x1, y1) painted over, with OpenCV's Telea
     inpainting carrying the surrounding colours in. fill "marks": only the marks inside the region (marks_mask,
     grown by 2 px), so UV islands that cross it stay as they are; "inpaint": the whole region; "flat" (also the
-    fallback without cv2): the per-channel median of the ring round the region (margin times its size)."""
+    fallback without cv2): the per-channel median of the ring round the region (margin times its size).
+    mask_png: look for the marks in this image instead (a badge's base colour, for its normal and ORM maps, where
+    the same letters stand out less). sample: a region whose median colour fills "flat" ones (a badge that touches
+    another UV island, whose ring would not be the surface under it); for fill "clone" the top left corner of a
+    clean piece of the same surface, which is laid over the region (tones matched at the rim, soft edge): large
+    marks on a worn surface, where inpainting shows. fill "nearest": the marks take the nearest colour (a mark
+    across the edge of two UV islands, which stays sharp). fill "grey": the region's coloured pixels lose their
+    colour and keep their shade (a blank oval in a maker's blue)."""
     from PIL import Image
     im = Image.open(src_png)
     im.load()
     w, h = im.size
     boxes = [_box(r, w, h) for r in regions]
     cv2 = None
-    if fill in ("marks", "inpaint"):
+    if fill in ("marks", "inpaint", "nearest", "clone"):
         try:
             import cv2  # noqa: F811
             import numpy as np
         except ImportError:
             cv2 = None
-    if cv2 is not None:
+    if fill == "grey":
+        px = im.load()
+        for (x0, y0, x1, y1) in boxes:
+            for y in range(y0, y1):
+                for x in range(x0, x1):
+                    r, g, b = px[x, y][:3]
+                    if max(r, g, b) - min(r, g, b) > GREY_FROM:
+                        px[x, y] = (round(0.3 * r + 0.59 * g + 0.11 * b),) * 3 + tuple(px[x, y][3:])
+    elif cv2 is not None and fill == "clone":
+        im = Image.fromarray(clone(np.array(im if im.mode in ("L", "RGB", "RGBA") else im.convert("RGBA")), boxes,
+                                   (int(sample[0] * w), int(sample[1] * h))))
+    elif cv2 is not None:
         a = np.array(im if im.mode in ("L", "RGB", "RGBA") else im.convert("RGBA"))
         mask = np.zeros((h, w), np.uint8)
+        look = a
+        if mask_png and fill != "inpaint":
+            base = Image.open(mask_png)
+            look = np.array((base if base.mode in ("L", "RGB", "RGBA") else base.convert("RGBA")).resize((w, h)))
         for (x0, y0, x1, y1) in boxes:
-            if fill == "marks":
-                mask[y0:y1, x0:x1] |= marks_mask(a, (x0, y0, x1, y1))
+            if fill != "inpaint":
+                mask[y0:y1, x0:x1] |= marks_mask(look, (x0, y0, x1, y1))
             else:
                 mask[y0:y1, x0:x1] = 255
-        if fill == "marks":   # marks grown by 2 px (their soft edges), still inside their boxes
+        if fill != "inpaint":   # marks grown by 2 px (their soft edges), still inside their boxes
             inside = np.zeros_like(mask)
             for (x0, y0, x1, y1) in boxes:
                 inside[y0:y1, x0:x1] = 255
             mask = cv2.dilate(mask, np.ones((5, 5), np.uint8)) & inside
-        rad = max(3, int(0.08 * max(min(x1 - x0, y1 - y0) for x0, y0, x1, y1 in boxes)))
-        if a.ndim == 2:
+        # at most 12 px: the time grows with its square (a 400 px bottle took minutes) and more shows no difference
+        rad = min(12, max(3, int(0.08 * max(min(x1 - x0, y1 - y0) for x0, y0, x1, y1 in boxes))))
+        if fill == "nearest":
+            _d, near = cv2.distanceTransformWithLabels(mask, cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
+            at = np.zeros(int(near.max()) + 1, int)
+            clean = np.flatnonzero(mask == 0)
+            at[near.reshape(-1)[clean]] = clean
+            out = a.reshape(h * w, -1)[at[near.reshape(-1)]].reshape(a.shape)
+        elif a.ndim == 2:
             out = cv2.inpaint(a, mask, rad, cv2.INPAINT_TELEA)
         else:
             out = a.copy()
@@ -293,7 +356,7 @@ def blank(src_png, regions, dst_png, margin=0.35, fill="marks"):
     else:
         px = im.load()
         for r, (x0, y0, x1, y1) in zip(regions, boxes):
-            col = ring_fill(px, w, h, r, margin)
+            col = ring_fill(px, w, h, r, margin) if sample is None else region_median(px, w, h, sample)
             if col is None:
                 continue
             for y in range(y0, y1):
@@ -347,9 +410,12 @@ def main(argv=None):
         work = {}
         for _vid, b in fixes():
             if b["where"] == "texture":
+                how = (float(b.get("ring", 0.35)), b.get("fill", "marks"), tuple(b.get("sample") or ()),
+                       b["asset"] if b.get("marks_of") == "asset" else "")
                 for t in [b["asset"]] + list(b.get("maps") or []):
-                    work.setdefault(leaf(t), []).extend(((r, float(b.get("ring", 0.35)), b.get("fill", "marks"))
-                                                         for r in b.get("regions") or []))
+                    for r in b.get("regions") or []:
+                        if (r, how) not in work.setdefault(leaf(t), []):
+                            work[leaf(t)].append((r, how))
         for name, rs in sorted(work.items()):
             src = Path(a.inv_dir) / "tex" / f"{name}.png"
             if not src.exists():
@@ -357,8 +423,10 @@ def main(argv=None):
                 continue
             dst = Path(a.out_dir) / f"{name}.png"
             cur = src
-            for ring, fill in sorted({(m, f) for _r, m, f in rs}):
-                cur = blank(cur, [r for r, m, f in rs if (m, f) == (ring, fill)], dst, ring, fill)
+            for how in dict.fromkeys(h for _r, h in rs):   # in the table's order
+                ring, fill, sample, base = how
+                cur = blank(cur, [r for r, h in rs if h == how], dst, ring, fill,
+                            Path(a.inv_dir) / "tex" / f"{leaf(base)}.png" if base else None, sample or None)
             print(dst)
         return 0
     if a.cmd == "names":

@@ -9,6 +9,8 @@ and a front three-quarter view at 2 m from the front corner, where grille badges
 World.cast_ray so nothing stands between the cameras and the car and nothing hangs over it.
 
 --detail adds two close views: the grille from 1 m and the rear door from 1.5 m.
+--badges films only the badge check's views: front and rear, from 6 m and from 2 m.
+--cockpit adds the steering wheel, close (HUBS), or the driver's view (cockpit.actor_eye; blueprints only).
 --parked also films the parked-car static meshes (data/parked_cars.json "1.0") as static.prop.mesh.
 --street N places N vehicles (the clips' mix: every drivable car, van and two-wheeler) queued along the lanes in
 front of one camera at the kerb, for a street-level still.
@@ -35,6 +37,20 @@ VIEWS = {"front": (0.0, 2.5, 55.0), "rear": (180.0, 2.5, 55.0), "left": (90.0, 3
          "right": (-90.0, 3.0, 80.0), "front34": (35.0, 2.0, 60.0)}
 # --detail adds close views of where makers put their badges: name: (bearing, extra (m), fov, camera z, aim z)
 DETAIL_VIEWS = {"grille": (0.0, 1.0, 40.0, 0.95, 0.85), "rearclose": (180.0, 1.5, 60.0, 1.15, 1.0)}
+# --badges: the badge check's views, front and rear square on from 6 m beyond the bumper (3.2 m across the picture),
+# and the same two from 2 m, 0.9 m up, where a raised emblem or letters would still be readable
+BADGE_VIEWS = {"front6m": (0.0, 6.0, 30.0, 1.2, 0.75), "rear6m": (180.0, 6.0, 30.0, 1.2, 0.75),
+               "front2m": (0.0, 2.0, 50.0, 1.2, 0.8), "rear2m": (180.0, 2.0, 50.0, 1.2, 0.85)}
+COCKPIT = (65.0, -24.0)     # --cockpit: field of view and pitch, from the driver's eye down onto the wheel's hub
+# the steering wheels' hubs (m, vehicle frame: x forward, y right, z up; from the meshes, cars81): there the cockpit
+# view stands 0.42 m behind and 0.2 m above the hub and looks at it, as the driver's eye sees over some of them
+HUBS = {"vehicle.lincoln.mkz": (0.52, -0.365, 0.925), "vehicle.mini.cooper": (0.287, -0.407, 1.02),
+        "vehicle.ue4.mercedes.ccc": (0.414, -0.375, 0.918), "vehicle.dodge.charger": (0.42, -0.38, 1.027),
+        "vehicle.carlacola.actors": (3.166, -0.733, 2.304), "vehicle.firetruck.actors": (3.166, -0.733, 2.304),
+        "vehicle.fuso.mitsubishi": (2.569, -0.74, 1.93), "vehicle.tesla.model3": (0.413, -0.396, 0.83),
+        "vehicle.nissan.patrol": (0.577, -0.455, 1.30), "vehicle.ue4.ford.mustang": (0.241, -0.245, 0.698),
+        "vehicle.sprinter.mercedes": (1.678, -0.45, 1.50)}
+CLOSE_VIEWS = {**DETAIL_VIEWS, **BADGE_VIEWS}
 NOMINAL = (3.2, 1.2)        # half length, half width (m) used to test a spot's clearance
 
 
@@ -43,7 +59,7 @@ def short_name(bid):
 
 
 def cam_transform(carla, centre, yaw, ext, view):
-    bearing, extra, _fov, cam_z, aim_z = VIEWS[view] + (CAM_Z, AIM_Z) if view in VIEWS else DETAIL_VIEWS[view]
+    bearing, extra, _fov, cam_z, aim_z = VIEWS[view] + (CAM_Z, AIM_Z) if view in VIEWS else CLOSE_VIEWS[view]
     b = math.radians(yaw + bearing)
     # distance from the centre to the box's edge along this bearing, plus the extra metres
     cb, sb = abs(math.cos(math.radians(bearing))), abs(math.sin(math.radians(bearing)))
@@ -54,13 +70,26 @@ def cam_transform(carla, centre, yaw, ext, view):
     return carla.Transform(c, carla.Rotation(pitch=pitch, yaw=(yaw + bearing + 180.0) % 360))
 
 
+def cockpit_transform(carla, v):
+    from coupledcarla import cockpit
+    tf = v.get_transform()
+    r = tf.rotation
+    if v.type_id in HUBS:
+        x, y, z = HUBS[v.type_id]
+        return carla.Transform(tf.transform(carla.Location(x=x - 0.42, y=y, z=z + 0.2)),
+                               carla.Rotation(pitch=r.pitch - 25.5, yaw=r.yaw, roll=r.roll))
+    x, y, z, _pitch = cockpit.actor_eye(v, "driver", False, "1.0")
+    return carla.Transform(tf.transform(carla.Location(x=x, y=y, z=z)),
+                           carla.Rotation(pitch=r.pitch + COCKPIT[1], yaw=r.yaw, roll=r.roll))
+
+
 def clear(world, carla, centre, yaw):
     """Nothing between any camera and the nominal car, nothing above the car or the cameras, ground under each."""
     for z in (0.3, 1.0, 1.8, 2.5):
         if world.cast_ray(carla.Location(x=centre.x, y=centre.y, z=centre.z + z),
                           carla.Location(x=centre.x, y=centre.y, z=centre.z + 12.0)):
             return False
-    for view in VIEWS:
+    for view in (*VIEWS, "front6m", "rear6m"):
         tf = cam_transform(carla, centre, yaw, NOMINAL, view)
         c = tf.location
         for z in (0.4, 1.0, 1.6):
@@ -109,6 +138,8 @@ def main(argv=None):
     ap.add_argument("--parked", action="store_true", help="also the parked-car static meshes")
     ap.add_argument("--only-parked", action="store_true")
     ap.add_argument("--detail", action="store_true", help="also close views of the grille and the rear door")
+    ap.add_argument("--badges", action="store_true", help="only the badge check's views: front and rear from 6 m and 2 m")
+    ap.add_argument("--cockpit", action="store_true", help="also the steering wheel from the driver's eye")
     ap.add_argument("--street", type=int, default=0, help="a street still with N vehicles instead")
     ap.add_argument("--spot", help="x,y,z,yaw instead of searching")
     ap.add_argument("--sun-alt", type=float, default=50.0)
@@ -234,8 +265,12 @@ def main(argv=None):
                 c = v.get_transform().transform(bb.location)
                 c = carla.Location(x=c.x, y=c.y, z=centre.z)
                 rec["extent"] = [round(bb.extent.x, 2), round(bb.extent.y, 2), round(bb.extent.z, 2)]
-                views = list(VIEWS) + (list(DETAIL_VIEWS) if a.detail else [])
-                ims = snap([(cam_transform(carla, c, yaw, ext, vw), {**VIEWS, **DETAIL_VIEWS}[vw][2]) for vw in views])
+                views = list(BADGE_VIEWS) if a.badges else list(VIEWS) + (list(DETAIL_VIEWS) if a.detail else [])
+                shots = [(cam_transform(carla, c, yaw, ext, vw), {**VIEWS, **CLOSE_VIEWS}[vw][2]) for vw in views]
+                if a.cockpit and kind == "bp":
+                    views.append("cockpit")
+                    shots.append((cockpit_transform(carla, v), COCKPIT[0]))
+                ims = snap(shots)
             finally:
                 v.destroy()
                 world.tick()

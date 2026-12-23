@@ -571,6 +571,7 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
         tc["map"]["bbox"] = json.loads((mdir / "meta.json").read_text())["bbox"]
     plates.setup(tc, mdir, log)                # country number plates on the vehicles (plates.py)
     walkerlooks.setup(tc, mdir, log)           # walkers that look like the people of the place (walkerlooks.py)
+    liveries.probe(tc["server"]["host"], tc["server"]["port"], log)    # a running server: is its content clean?
     liveries.setup(tc, log)                    # no logo-liveried vehicles in traffic (liveries.py)
     look.resolve_auto(tc, log)                 # camera_profile "auto": the place's fitted look (look.py)
     town = tc["map"].get("carla_town")       # a CARLA standard map (towns.py)
@@ -621,6 +622,9 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
 
     server = Server(tc["server"], log)
     client = server.start()
+    if server.proc is not None:       # started here: its content is known only now (the demand is drawn without it)
+        liveries.see(client.get_world().get_blueprint_library())
+        liveries.setup(tc, log)
     look.DEBUG_COMPRESS = compat.server_major(client) == 0     # debug colours (traffic lights, eHMIs): look.py
     sync = view = recorder = world = logger = drone_world = ship_world = film = host_audio = photo = navw = city = react = None
     bird_world = None
