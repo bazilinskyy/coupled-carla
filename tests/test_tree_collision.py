@@ -92,47 +92,64 @@ def test_the_table_finds_a_body_wider_than_the_mesh_and_reads_a_turned_box():
 
 
 class _Solid:
-    """A server that refuses a walker within a tree's body: half sizes per mesh (m), a walker 0.2 m round."""
+    """A server whose rays meet a tree's body: (cx, cy, half x, half y) per mesh (m)."""
 
-    def __init__(self, bodies, solid=True):
-        self.bodies, self.solid, self.trees, self.spawned = bodies, solid, [], 0
+    def __init__(self, bodies, rays=True):
+        self.bodies, self.rays, self.trees, self.spawned = bodies, rays, [], 0
 
     def get_blueprint_library(self):
         import types
         prop = types.SimpleNamespace(id="static.prop.mesh", at={})
         prop.set_attribute = prop.at.__setitem__
-        return types.SimpleNamespace(find=lambda _n: prop, filter=lambda _p: [types.SimpleNamespace(id="walker")])
+        return types.SimpleNamespace(find=lambda _n: prop)
 
     def try_spawn_actor(self, bp, tf):
         import types
-        x, y = tf.location.x, tf.location.y
         self.spawned += 1
-        if bp.id == "walker":
-            if self.solid and any(abs(x - tx) < hx + 0.2 and abs(y - ty) < hy + 0.2 for tx, ty, hx, hy in self.trees):
-                return None
-            return types.SimpleNamespace(destroy=lambda: None)
-        self.trees.append((x, y) + self.bodies[bp.at["mesh_path"]])
+        cx, cy, hx, hy = self.bodies[bp.at["mesh_path"]]
+        self.trees.append((tf.location.x + cx, tf.location.y + cy, hx, hy))
         return types.SimpleNamespace(destroy=self.trees.pop)
+
+    def cast_ray(self, a, b):
+        import types
+        out = []
+        for cx, cy, hx, hy in self.trees if self.rays else ():
+            t0, t1 = 0.0, 1.0
+            for p, d, lo, hi in ((a.x, b.x - a.x, cx - hx, cx + hx), (a.y, b.y - a.y, cy - hy, cy + hy)):
+                if abs(d) < 1e-9:
+                    if not lo <= p <= hi:
+                        t0 = 2.0
+                    continue
+                u, v = sorted(((lo - p) / d, (hi - p) / d))
+                t0, t1 = max(t0, u), min(t1, v)
+            if t0 <= t1:
+                out.append(types.SimpleNamespace(location=types.SimpleNamespace(
+                    x=a.x + t0 * (b.x - a.x), y=a.y + t0 * (b.y - a.y), z=a.z)))
+        return out
 
 
 def test_the_trees_real_bodies_are_measured_on_the_server(monkeypatch):
-    """A package with trunk-sized bodies (pkg56 on) keeps the oak species; an older one gets the slim stand-ins."""
+    """A package with trunk-sized bodies (pkg56 on) keeps the oak species; an older one gets the slim stand-ins, and so
+    does a server that gives no answer: a wrong "narrow" would bring the invisible walls back."""
+    import copy
     import types
     carla = types.ModuleType("carla")
     carla.Location = lambda x=0.0, y=0.0, z=0.0: types.SimpleNamespace(x=x, y=y, z=z)
     carla.Transform = lambda location=None, rotation=None: types.SimpleNamespace(location=location)
     monkeypatch.setitem(sys.modules, "carla", carla)
+    scenery.tree_body(RED_OAK)
+    table = copy.deepcopy(scenery._TREE_COLLISION)
     items = [[0, 10.0, 20.0, 0.0, 0.0, 1.0, "tree"], [0, 30.0, 20.0, 0.0, 0.0, 0.5, "tree"]]
-    for bodies, solid, kept in (({RED_OAK: (0.35, 0.35)}, True, True), ({RED_OAK: (5.2, 2.9)}, True, False),
-                                ({RED_OAK: (5.2, 2.9)}, False, False)):       # (a server that refuses nothing)
-        monkeypatch.setattr(scenery, "_MEASURED", {})
+    for body, rays, kept in (((0.1, -0.1, 0.45, 0.45), True, True), ((0.12, -0.23, 5.19, 2.87), True, False),
+                             ((0.1, -0.1, 0.45, 0.45), False, False)):
+        monkeypatch.setattr(scenery, "_TREE_COLLISION", copy.deepcopy(table))
         monkeypatch.setattr(scenery, "_PROBED", set())
-        world = _Solid(bodies, solid)
+        world = _Solid({RED_OAK: body}, rays)
         meshes, got = scenery.trial_trees([RED_OAK], items, world)
         assert ([meshes[it[0]] for it in got] == [RED_OAK] * 2) == kept and not world.trees
-        if kept:
-            x, y, r = scenery.tree_body(RED_OAK, 0.5)
-            assert (x, y) == (0.0, 0.0) and 0.17 <= r <= 0.33
+        if rays:
+            x, y, r = scenery.tree_body(RED_OAK, 1.0)
+            assert (x, y) == pytest.approx(body[:2], abs=0.13) and r == pytest.approx(max(body[2:]), abs=0.45)
         n = world.spawned
         scenery.trial_trees([RED_OAK], items, world)                       # once per process
         assert world.spawned == n

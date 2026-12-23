@@ -1607,9 +1607,9 @@ SM_Ash01_B's 8 m. Nothing shows it, but walkers and cars stop at it: 16-56 % of 
 spawns as the same species' slim-bodied mesh at the same height (`scenery.slim_trunks`), the crowd walks round what
 the spawned tree's collision really covers (`scenery.tree_body`), and `tools/ue_tree_collision.py fix OUT.json --save`
 gives the assets themselves a box round the trunk in an editor tree, for the next package (`list` measures them again).
-Which of the two a server has is measured, not assumed: each such tree is put up once high over the map and a walker
-beside it (`scenery.measure_trees`: CARLA refuses a walker in something solid); with a trunk-sized body it stays its own
-species. `ue_tree_collision.py table OUT.json` lists every other mesh the maps place whose body stands out from it.
+Which of the two a server has is measured, not assumed: each such tree is put up once high over the map and rays are
+shot at it (`scenery.measure_trees`; a ray meets the same simple collision as a walker, while a walker spawned inside it
+is moved out, not refused); with a trunk-sized body it stays its own species. `ue_tree_collision.py table OUT.json` lists every other mesh the maps place whose body stands out from it.
 
 **Nobody starts inside a house.** 3-4 of Salamanca's 110 walkers did, 0.5-2.5 m in, and pressed against the walls from
 inside (2026-12-23). Friends spawned beside a leader who had just been moved out of a facade: they now take its other side

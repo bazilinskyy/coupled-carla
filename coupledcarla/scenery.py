@@ -2415,8 +2415,6 @@ def tree_body(mesh, scale=1.0, height_m=1.85):
             _TREE_COLLISION = json.loads((Path(__file__).parent / "data" / "tree_collision_1.0.json").read_text())["meshes"]
         except (OSError, ValueError, KeyError):
             _TREE_COLLISION = {}
-    if mesh in _MEASURED and scale > 0:     # on this trial's server (measure_trees)
-        return tuple(v * scale for v in _MEASURED[mesh])
     rows = _TREE_COLLISION.get(mesh)
     if not rows or scale <= 0:
         return None
@@ -2426,63 +2424,75 @@ def tree_body(mesh, scale=1.0, height_m=1.85):
     return cx * scale, cy * scale, max(hx, hy, 1.128 * math.sqrt(hx * hy)) * scale      # (a square's: of its area)
 
 
-_MEASURED = {}          # mesh -> (cx, cy, r) at scale 1: trees whose body measure_trees found trunk-sized on this server
 _PROBED = set()
 PROBE_UP_M = 900.0      # the trees are measured this far over the map: nothing else is there
-PROBE_M = (0.55, 0.7, 0.85, 1.0, 1.2)      # a walker's distance from the trunk's middle, tried from near to far
-WALKER_R_M = 0.2        # about its capsule's radius
+PROBE_FROM_M = 18.0     # rays start this far from the pivot
+PROBE_OFF_M = tuple(k * 0.25 for k in range(-8, 9)) + tuple(q * k for k in (2.5, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0)
+                                                          for q in (-1, 1))      # ... and pass it at these distances
+
+
+def _ray_box(world, x0, z):
+    """(cx, cy, hx, hy): the box round what is solid at height z of what stands at (x0, 0), from rays from four sides
+    (world.cast_ray meets the simple collision, as a walker's capsule does); None when nothing is hit."""
+    import carla
+    xs, ys = [], []
+    for sx, sy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        for off in PROBE_OFF_M:
+            a = (x0 - sx * PROBE_FROM_M + sy * off, -sy * PROBE_FROM_M + sx * off)
+            b = (x0 + sx * PROBE_FROM_M + sy * off, sy * PROBE_FROM_M + sx * off)
+            hits = world.cast_ray(carla.Location(x=a[0], y=a[1], z=z), carla.Location(x=b[0], y=b[1], z=z))
+            if hits:
+                q = min(hits, key=lambda h: (h.location.x - a[0]) ** 2 + (h.location.y - a[1]) ** 2).location
+                xs.append(float(q.x) - x0)
+                ys.append(float(q.y))
+    if len(xs) < 4:
+        return None
+    return (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2, (max(xs) - min(xs)) / 2, (max(ys) - min(ys)) / 2
 
 
 def measure_trees(world, meshes, log=None):
-    """The real size of the bodies of these trees on the server that runs, where data/tree_collision_1.0.json has one
-    wider than TRUNK_MAX_M: packages from pkg56 on carry trunk-sized ones (tools/ue_tree_collision.py), older ones and
-    the official CARLA 1.0 a crown's. CARLA refuses to spawn a walker in something solid, so each tree is put up high
-    over the map once per process and a walker beside it, on the side its wide body reaches farthest: refused there,
-    the table's size stands; let in, the nearest place that lets one in gives the trunk's. Without an answer (a test
-    double, a mesh the server lacks) the table stands as well."""
+    """The real size of these trees' bodies on the server that runs, in place of data/tree_collision_1.0.json's, for
+    those the table has wider than TRUNK_MAX_M: packages from pkg56 on carry trunk-sized ones
+    (tools/ue_tree_collision.py), older ones and the official CARLA 1.0 a crown's. Each such tree is put up high over
+    the map once per process and measured with rays (_ray_box). A walker spawned beside it tells nothing: CARLA moves
+    it out of a solid instead of refusing it (lin5080-2 2026-12-23: let in at the trunk of SM_Ash01_B, 3.4 m lower).
+    Without an answer (a test double, a mesh the server lacks) the table stands."""
     todo = []
     for m in meshes:
         if m not in _PROBED and "/Trees/" in m:
             _PROBED.add(m)
             body = tree_body(m, 1.0)
             if body is not None and math.hypot(body[0], body[1]) + body[2] > TRUNK_MAX_M:
-                todo.append((m, body))
+                todo.append(m)
     if not todo:
         return
     try:
         import carla
-        lib = world.get_blueprint_library()
-        prop = lib.find("static.prop.mesh")
-        walker = sorted(lib.filter("walker.pedestrian.*"), key=lambda b: b.id)[0]
+        prop = world.get_blueprint_library().find("static.prop.mesh")
     except Exception:  # noqa: BLE001 - no such server: the table
         return
-
-    def fits(x, y):
-        a = world.try_spawn_actor(walker, carla.Transform(carla.Location(x=x, y=y, z=PROBE_UP_M + 1.0)))
-        if a is not None:
-            a.destroy()
-        return a is not None
-    slim = []
-    for k, (m, (cx, cy, r)) in enumerate(todo):
+    slim, n = [], 0
+    for k, m in enumerate(todo):
         tree = None
         try:
             x0 = 60.0 * k
-            if not fits(x0 + 25.0, 0.0):        # no walker even in free air: no measure
-                return
             prop.set_attribute("mesh_path", m)
             prop.set_attribute("scale", "1.0")
             tree = world.try_spawn_actor(prop, carla.Transform(carla.Location(x=x0, y=0.0, z=PROBE_UP_M)))
             if tree is None:
                 continue
-            n = math.hypot(cx, cy)
-            ways = [(cx / n, cy / n)] if n > 0.3 else [(1.0, 0.0), (0.0, 1.0)]
-            wide = max(1.4, 0.6 * (n + r))
-            if fits(x0, 0.0) or not all(fits(x0 + ux * wide, uy * wide) for ux, uy in ways):
-                continue                        # (let in on the trunk itself: this server refuses nothing)
-            d = next((d for d in PROBE_M if all(fits(x0 + ux * d, uy * d) for ux, uy in
-                                                ((1, 0), (0, 1), (-1, 0), (0, -1)))), PROBE_M[-1] + 0.2)
-            _MEASURED[m] = (0.0, 0.0, round(d - WALKER_R_M, 2))
-            slim.append(m.rsplit(".", 1)[-1])
+            rows = []
+            for z in (1.85, 3.0, 4.5, 7.0):         # (the table's heights: a walker's on smaller trees)
+                box = _ray_box(world, x0, PROBE_UP_M + z)
+                if box is not None:
+                    rows.append([z] + [round(v, 2) for v in box])
+            if len(rows) < 4:
+                continue
+            _TREE_COLLISION[m] = rows
+            n += 1
+            body = tree_body(m, 1.0)
+            if math.hypot(body[0], body[1]) + body[2] <= TRUNK_MAX_M:
+                slim.append(m.rsplit(".", 1)[-1])
         except Exception:  # noqa: BLE001 - a refinement: the table
             continue
         finally:
@@ -2492,8 +2502,8 @@ def measure_trees(world, meshes, log=None):
                 except RuntimeError:
                     pass
     if log is not None:
-        log(f"scenery: {len(todo)} tree meshes with a crown for a body measured: {len(slim)} have a trunk's here"
-            + (f" ({', '.join(slim[:8])})" if slim else ""))
+        log(f"scenery: bodies of {n} of {len(todo)} wide tree meshes measured on this server: {len(slim)} have a "
+            f"trunk's" + (f" ({', '.join(slim[:8])})" if slim else ""))
 
 
 def trial_trees(meshes, items, world=None, log=None):
