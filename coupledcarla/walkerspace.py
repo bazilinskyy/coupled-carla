@@ -109,6 +109,9 @@ THINGS = (-3, -4)           # the groups of the standing things in avoid's other
 ROUND_TRIES = ((0.42, 1.6, 75.0), (0.42, 0.8, 105.0), (0.33, 0.8, 105.0), (0.33, 0.45, 140.0))    # round_things: a
 #                             walker's centre this far off a thing's edge, looking this far, turning this much at most
 ROUND_DEG = (0.0, 10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 75.0, 90.0, 105.0, 120.0, 140.0)
+ROUND_WIDE_M = 0.5          # a thing wider than this, or several no walker fits between: one piece (_past_wide)
+ROUND_REACH_M = 8.0         # ... of the pieces within this of the walker
+ROUND_SWAP_M = 2.0          # ... the other end than a moment ago only for a way this much shorter
 ROUND_SWAP_DEG = 40.0       # ... the other side than a moment ago only for a way this much straighter
 CONTACT_M = 0.05            # bodies (radii) this close count as touching: avoid lets a walker close on one no faster
                             # than it moves off
@@ -129,13 +132,72 @@ def people(others):
     return [o[:2] for o in others if len(o) < 5 or int(o[4]) not in THINGS]
 
 
+def _past_wide(walk, T, limits, i, keep_left, keep):
+    """The way past the wide obstacle straight ahead of a walk (round_things), as (ex, ey, side), or None: no wide one
+    there, or no room at either end. The things a walker (keep off each) does not fit between are one obstacle; the way
+    leads past its end with room beside the edges (limits), the shorter one. Looking 1.6 m ahead, walkers in front of
+    a 3.9 m bus shelter standing across the pavement with one end at the kerb turned to the kerb, found no room there,
+    turned back and so on, for 18 s until the trial's end (twin_salamanca 2026-12-24)."""
+    import numpy as np
+    x, y, ex, ey, reach, last = walk
+    V = T[:, :2] - (x, y)
+    D = np.hypot(V[:, 0], V[:, 1])
+    near = np.nonzero(D - T[:, 2] < ROUND_REACH_M)[0]
+    T, V, D = T[near], V[near], D[near]
+    u = np.clip(V[:, 0] * ex + V[:, 1] * ey, 0.0, min(ROUND_TRIES[0][1], reach))
+    ahead = V[:, 0] * ex + V[:, 1] * ey > 0
+    hit = np.nonzero((np.hypot(V[:, 0] - u * ex, V[:, 1] - u * ey) < T[:, 2] + keep) & ahead)[0]
+    if not len(hit):
+        return None
+    piece, todo = np.zeros(len(T), bool), [int(hit[np.argmin(D[hit] - T[hit, 2])])]
+    piece[todo] = True
+    while todo:
+        k = todo.pop()
+        new = np.nonzero(~piece & (np.hypot(T[:, 0] - T[k, 0], T[:, 1] - T[k, 1]) - T[:, 2] - T[k, 2] < 2 * keep))[0]
+        piece[new] = True
+        todo += [int(j) for j in new]
+    T, V, D = T[piece], V[piece], D[piece]
+    if len(T) == 1 and T[0, 2] < ROUND_WIDE_M:
+        return None
+    gx, gy = x + ex * reach, y + ey * reach
+    if (np.hypot(T[:, 0] - gx, T[:, 1] - gy) < T[:, 2] + keep).any():        # it goes to a place at the obstacle
+        return None
+    R, best = T[:, 2] + keep, None
+    off = np.degrees(np.arctan2(ex * V[:, 1] - ey * V[:, 0], ex * V[:, 0] + ey * V[:, 1]))        # > 0: to its right
+    half = np.degrees(np.arcsin(np.minimum(1.0, R / np.maximum(D, 1e-6))))
+    for sg in (1, -1):
+        turn = sg * off + half
+        k = int(np.argmax(turn))
+        if not 0.0 < turn[k] < 170.0:
+            continue
+        a = math.radians(float(turn[k]) * sg)
+        dx, dy = ex * math.cos(a) - ey * math.sin(a), ex * math.sin(a) + ey * math.cos(a)
+        qx, qy = T[k, 0] - dy * sg * R[k], T[k, 1] + dx * sg * R[k]                       # beside its end
+        room = True
+        for dist, margin, free in limits:
+            if free is not None and free[i]:
+                continue
+            d = [float(v[0]) for v in dist([(x, y), ((x + qx) / 2, (y + qy) / 2), (qx, qy)])]
+            if d[0] > 1e-9 and min(d[1:]) < min(margin, d[0]) - 0.02:
+                room = False
+                break
+        if not room:
+            continue
+        way = math.hypot(qx - x, qy - y) + math.hypot(gx - qx, gy - qy) + \
+            (ROUND_SWAP_M if last and sg != last else 0.0) + (0.1 if (sg < 0) != keep_left else 0.0)
+        if best is None or way < best[0]:
+            best = (way, float(dx), float(dy), sg)
+    return None if best is None else best[1:]
+
+
 def round_things(walks, things, limits=(), keep_left=False):
     """The ways round the standing things (posts, bins, trunks) for walks [(x, y, ex, ey, reach, side)]: a walker's
     position, the unit direction it wants to walk, how far it still goes that way, and the side it went round last (-1
     left, 1 right, 0 none). things [(x, y, radius)]. Returns [(ex, ey, side)]: the smallest turn off its way whose
     next metres pass every thing (ROUND_TRIES) and come no nearer to an edge than its margin, or than it is now.
     limits [(distance, margin, free)]: distance(points) -> [(d, ...)] (RoadWall.distance: the carriageway, the
-    buildings), free: per walk, whether that edge does not count for it. No such way: as it was."""
+    buildings), free: per walk, whether that edge does not count for it. No such way: as it was. A wide obstacle or a
+    row without gaps is passed at its end with room (_past_wide)."""
     import numpy as np
     out = [(w[2], w[3], 0) for w in walks]
     T = np.array(things, float).reshape(-1, 3)
@@ -162,6 +224,13 @@ def round_things(walks, things, limits=(), keep_left=False):
         turns.sort()
         now = [None] * len(limits)
         done = False
+        for keep in (ROUND_TRIES[0][0], ROUND_TRIES[-1][0]):
+            w = _past_wide((x, y, ex, ey, reach, last), T, limits, i, keep_left, keep)
+            if w is not None:
+                break
+        if w is not None:
+            out[i] = w
+            continue
         for keep, look, most in ROUND_TRIES:
             far = max(0.3, min(look, reach + 0.2))
             for _c, a, sg, dx, dy in turns:

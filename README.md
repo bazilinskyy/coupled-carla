@@ -1622,7 +1622,9 @@ runs through as well; a walker with no such place is not spawned.
 
 **Round a post, not up to it.** A walker whose way leads into a post, bin or trunk turns by the smallest angle that clears
 it, and never towards a kerb or a facade with no room (`walkerspace.round_things`, in both crowds). Things push nobody and
-are never waited for; only people are.
+are never waited for; only people are. A wide obstacle, or a row no walker fits between, is
+passed as one piece, at its end with room (`walkerspace._past_wide`): Salamanca's crossing walkers turned back and forth
+for 18 s before a 3.9 m bus shelter across the pavement whose other end stands at the kerb.
 
 **Photo lenses (`coupledcarla/lens.py`).** The renders are pinhole images, but many street photos are not: action
 cameras, dash cameras and some phones record with barrel distortion, and ultra-wide phone photos reach 120 degrees.

@@ -604,3 +604,29 @@ def test_things_push_nobody_and_are_never_walked_into():
     (d, sp), = ws.avoid(req, [me, (0.38, 0.0, 0.0, 0.0, -4, 0.12)])
     assert sp * d[0] < 0.05                                         # touching it: not on into it
     assert ws.people([me, (1.0, 0.0, 0.0, 0.0, -4, 0.1), (2.0, 0.0, 0.0, 0.0, -3, 0.3)]) == [(0.0, 0.0)]
+
+
+def test_walkers_pass_a_shelter_across_the_pavement_at_its_end_with_room():
+    """2026-12-24 twin_salamanca: a bus shelter 3.9 m across the pavement, one end 0.1 m from the kerb. Walkers on the
+    kerb line turned to the kerb, back, and so on in front of it, five of them until the trial's end."""
+    pytest.importorskip("shapely")
+    from shapely.geometry import box
+    road = ws.RoadWall([box(-50, -20, 50, 0)], flip=False)
+    shelter = [(0.0, 1.07, 0.95), (0.0, 2.06, 0.95), (0.0, 3.05, 0.95)]            # as crowdpeds.scenery_props has it
+    limits = [(road.distance, 0.6, None)]
+    for x, gx in ((-6.0, 8.0), (6.0, -8.0)):
+        for y in (0.8, 1.5, 2.6):
+            px, py, side, t = x, y, 0, 0.0
+            while (gx - px) * (1 if gx > 0 else -1) > 2.0 and t < 40.0:
+                d = math.hypot(gx - px, 1.0 - py)
+                (dx, dy, side), = ws.round_things([(px, py, (gx - px) / d, (1.0 - py) / d, d, side)], shelter, limits)
+                px, py, t = px + dx * 1.3 * 0.08, py + dy * 1.3 * 0.08, t + 0.08
+                assert min(math.hypot(px - a, py - b) - r for a, b, r in shelter) > 0.25, (x, y, px, py)
+                assert road.distance([(px, py)])[0][0] > 0.5
+            assert t < 16.0, (x, y, t, px, py)
+    # a row of parked bikes without a gap: past its end too, not into it and back; a single post: the small turn
+    row = [(0.0, 0.5 * k, 0.3) for k in range(9)]
+    (dx, dy, side), = ws.round_things([(-1.5, 3.0, 1.0, 0.0, 9.0, 0)], row)
+    assert dy > 0.5 and side == 1
+    (dx, dy, _s), = ws.round_things([(-1.5, 0.0, 1.0, 0.0, 9.0, 0)], [(0.0, 0.1, 0.15)])
+    assert 0.0 < abs(dy) < 0.5
