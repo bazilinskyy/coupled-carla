@@ -5,7 +5,9 @@ has the same mesh turned by 90 degrees (its long side is Y: the only one of the 
 1.0 every shelter stood across its pavement: on Eindhoven's Vestdijk it reached to 0.7 m from the middle of the bus lane
 and pushed a passing car aside, on Salamanca's walkers pressed into them (both 2026-12-24). Here the long side of the
 mesh, read from the catalogue, goes along the nearest lane cars or buses drive on, at build time and once on an older
-scenery.json (sceneryfeatures "shelters_along_kerb"). A turned shelter that would reach over a lane, a cycle path, a
+scenery.json (sceneryfeatures "shelters_along_kerb"). The open side goes to the road: on 1.0 that is local -X (read
+from the mesh: its back wall stands at x +0.5 m, the bench at 0 to 0.4 m before it), on 0.9.16 local +Y, so until now a
+shelter that stood along its kerb showed the road its back. A turned shelter that would reach over a lane, a cycle path, a
 building or another street thing moves to the nearest spot where it does not (MOVE_M).
 """
 import math
@@ -105,8 +107,8 @@ def facing(x, y, z, near):
 
 def fix_items(data, cat, roads, paths=(), buses=None):
     """Turns the shelters of a scenery.json's data (in place). roads: odroutline.parse's; paths: shapely polygons of
-    cycle paths the OpenDRIVE lacks (CARLA x, y); buses: as in lanes_of. Returns {"shelters", "turned", "moved", "tight"}: tight ones found no
-    clear spot and stand turned where they were."""
+    cycle paths the OpenDRIVE lacks (CARLA x, y); buses: as in lanes_of. Returns {"shelters", "turned", "moved",
+    "tight"}: tight ones found no clear spot and stand turned where they were."""
     from shapely.geometry import Point
     from shapely.strtree import STRtree
     from .placement import LANE_DZ, LanePoints
@@ -119,7 +121,7 @@ def fix_items(data, cat, roads, paths=(), buses=None):
     if not mine or MESH not in cat.by_name:
         return out
     ext = cat.by_name[MESH][1]["ext"]
-    turn = 0.0 if ext[1] > ext[0] else 90.0         # the open side: local X with the long side along Y, else local -Y
+    turn = 180.0 if ext[1] > ext[0] else 270.0      # the open side: local -X with the long side along Y, else local +Y
     rows = lanes_of(roads, step=1.0, buses=buses)
     near, cars = _grid(rows), LanePoints([q[:4] for q in rows])
     bikes = LanePoints([q[:4] for q in lanes_of(roads, lambda typ, w: typ == "biking", 1.0)])

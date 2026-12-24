@@ -40,8 +40,9 @@ def test_a_shelter_stands_along_the_kerb_and_opens_to_the_road(version):
         along, across = _span(data, version)
         assert along == pytest.approx(3.9, abs=0.1) and across[1] - across[0] == pytest.approx(1.9, abs=0.1)
         assert min(abs(v) for v in across) >= 3.2 + shelters.KERB_M - 0.1
-        assert data["items"][0][4] == (front if version == "1.0" else (front + 90) % 360)
-        assert n["turned"] == (version == "1.0") and n["tight"] == 0
+        # the back wall and the bench are at local +X on 1.0 and at local -Y on 0.9.16: they face away from the road
+        assert data["items"][0][4] == ((front + 180) % 360 if version == "1.0" else (front - 90) % 360)
+        assert n["turned"] == 1 and n["tight"] == 0
         assert shelters.fix_items(data, scenery.Catalog(version), roads)["turned"] == 0       # once is enough
 
 
@@ -60,7 +61,7 @@ def test_a_turned_shelter_keeps_clear_of_lanes_paths_houses_and_posts():
     # no room at all: it stands along the kerb where it was, and the lane rule decides
     data = _data(0.0, -7.0)
     n = shelters.fix_items(data, scenery.Catalog("1.0"), roads, [box(0, -30.0, 100, -7.1)])
-    assert n["tight"] == 1 and data["items"][0][2] == -7.0 and data["items"][0][4] == 90.0
+    assert n["tight"] == 1 and data["items"][0][2] == -7.0 and data["items"][0][4] == 270.0
 
 
 def test_a_footway_is_not_its_road_and_far_roads_do_not_count():
@@ -69,7 +70,7 @@ def test_a_footway_is_not_its_road_and_far_roads_do_not_count():
                                                           width=2.0)))[0]
     data = _data(0.0, 6.0)
     shelters.fix_items(data, scenery.Catalog("1.0"), roads)
-    assert data["items"][0][4] == 270.0
+    assert data["items"][0][4] == 90.0
     data = _data(12.0, 60.0)
     assert shelters.fix_items(data, scenery.Catalog("1.0"), roads)["turned"] == 0 and data["items"][0][4] == 12.0
 
@@ -102,4 +103,4 @@ def test_an_older_map_is_fixed_once(tmp_path):
     order = list(sf.FEATURES)       # first turned and moved, then the lane rule
     assert order.index("shelters_along_kerb") < order.index("furniture_off_lanes")
     json.dumps(data)
-    assert math.isclose(data["items"][0][4], 270.0)
+    assert math.isclose(data["items"][0][4], 90.0)
