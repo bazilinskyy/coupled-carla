@@ -481,20 +481,28 @@ def test_a_bus_pointing_backwards_is_turned_round():
 
 
 def test_glide_slides_onto_the_target():
-    pose, arrived, n = (0.0, 0.0, 0.0, 0.0), False, 0
-    while not arrived and n < 100:
-        pose, arrived = animate.glide(pose, (1.2, 0.0, 0.0, 30.0))
-        n += 1
-    assert arrived and n >= 6 and pose == (1.2, 0.0, 0.0, 30.0)
+    g, xs, arrived = animate.Glide((0.0, 0.0, 0.0, 0.0), (1.2, 0.0, 0.0, 30.0)), [0.0], False
+    while not arrived and len(xs) < 500:
+        pose, arrived = g.step((1.2, 0.0, 0.0, 30.0))
+        xs.append(pose[0])
+    assert arrived and pose == (1.2, 0.0, 0.0, 30.0) and 1.0 < 0.02 * len(xs) < 8.0
+    v = [(b - a) / 0.02 for a, b in zip(xs, xs[1:])]
+    assert all(b >= a for a, b in zip(xs, xs[1:])) and max(v) < 1.0           # no overshoot, a walking pace at most
+    assert max(abs(b - a) / 0.02 for a, b in zip([0.0] + v, v)) < 1.05 * animate.GLIDE_ACC   # and no jerk
+    # the same way back beside a target that drives on: what is off dies away as it did, the drive is kept
+    g = animate.Glide((0.0, 1.2, 0.0, 0.0), (0.0, 0.0, 0.0, 0.0))
+    ys = [g.step((0.1 * k, 0.0, 0.0, 0.0))[0] for k in range(1, 200)]
+    assert all(abs(p[0] - 0.1 * (k + 1)) < 1e-9 for k, p in enumerate(ys)) and abs(ys[-1][1]) < 0.05
     # a body that settled 6 cm above its pose with physics comes down over ticks, not in one (it showed as a bounce)
-    pose, zs = (0.0, 0.0, 0.06, 0.0), []
+    still = (0.0, 0.0, 0.0, 0.0)
+    g, zs = animate.Glide((0.0, 0.0, 0.06, 0.0), still), []
     for _ in range(20):
-        pose, arrived = animate.glide(pose, (0.0, 0.0, 0.0, 0.0))
+        pose, arrived = g.step(still)
         zs.append(pose[2])
     assert arrived and max(a - b for a, b in zip([0.06] + zs, zs)) <= animate.GLIDE_DZ_M + 1e-9
-    pose, _ = animate.glide((0.0, 0.0, 1.0, 0.0), (0.0, 0.0, 0.0, 0.0))      # a metre off: over CATCH_TICKS
+    pose, _ = animate.Glide((0.0, 0.0, 1.0, 0.0), still).step(still)          # a metre off: over CATCH_TICKS
     assert pose[2] == pytest.approx(1.0 - 1.0 / animate.CATCH_TICKS)
-    pose, _ = animate.glide((0.0, 0.0, 5.0, 0.0), (0.0, 0.0, 0.0, 0.0))      # another level: at once
+    pose, _ = animate.Glide((0.0, 0.0, 5.0, 0.0), still).step(still)          # another level: at once
     assert pose[2] == pytest.approx(0.0)
 
 

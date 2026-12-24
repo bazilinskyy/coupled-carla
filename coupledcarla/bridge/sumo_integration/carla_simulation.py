@@ -58,7 +58,7 @@ class CarlaSimulation(object):
         self.snapshot = None     # coupled-carla: the world snapshot after the last tick (poses of physics actors)
         self._physics = set()    # coupled-carla: SUMO vehicles moved with physics on (bridge/animate.py)
         self._teleports, self._unstable = {}, {}     # coupled-carla: recent follow teleports; placed-until frame
-        self._glide = {}         # coupled-carla: vehicles sliding back onto their pose: {id: (x, y, z, yaw) shown}
+        self._glide = {}         # coupled-carla: vehicles sliding back onto their pose: {id: animate.Glide}
         self._still = {}         # coupled-carla: animated vehicles standing since frame (placed after STILL_TICKS)
         self._snapped_still = set()      # coupled-carla: ... and placed so
         self._shown = {}                 # coupled-carla: vehicle -> last frame it was placed on its pose (physics off)
@@ -353,8 +353,8 @@ class CarlaSimulation(object):
 
     def place_vehicle(self, vehicle_id, transform, lights=None):
         """coupled-carla: synchronize_vehicle, switching physics off first for a vehicle that followed with it. A vehicle
-        whose shown pose is off its target (it followed with physics and fell behind) slides onto it at most
-        animate.GLIDE_M per tick and animate.GLIDE_DEG of heading (_glide), instead of jumping."""
+        whose shown pose is off its target (it followed with physics and fell behind) is
+        brought onto it gently (_glide: animate.Glide), instead of jumping."""
         from .. import animate  # pylint: disable=import-outside-toplevel
         # on CARLA's road, as a followed vehicle is (follow_vehicle), not at netconvert's height: switching between
         # the two showed as a 6 cm hop of a car standing at a light (eindhoven_rush_hour 2026-12-12); only when near
@@ -369,7 +369,10 @@ class CarlaSimulation(object):
             snap = self.snapshot.find(vehicle_id) if self.snapshot is not None else None
             if snap is not None:
                 t = snap.get_transform()
-                self._glide[vehicle_id] = (t.location.x, t.location.y, t.location.z, t.rotation.yaw)
+                loc = transform.location
+                self._glide[vehicle_id] = animate.Glide(
+                    (t.location.x, t.location.y, t.location.z, t.rotation.yaw),
+                    (loc.x, loc.y, loc.z, transform.rotation.yaw), getattr(self, 'step_length', None) or 0.02)
                 self.__dict__.setdefault('_glide_tilt', {})[vehicle_id] = (t.rotation.pitch, t.rotation.roll)
         elif vehicle_id not in self._glide:
             loc = transform.location
@@ -379,7 +382,7 @@ class CarlaSimulation(object):
         g = self._glide.get(vehicle_id)
         if g is not None:
             loc, rot = transform.location, transform.rotation
-            pose, done = animate.glide(g, (loc.x, loc.y, loc.z, rot.yaw))
+            pose, done = g.step((loc.x, loc.y, loc.z, rot.yaw))
             # pitch and roll too turn from the shown ones at most GLIDE_DEG a tick: from a car's physics pose onto
             # SUMO's they snapped 5 -> 16 deg in one tick on a steep junction (kigali_hills 2026-12-13)
             tilts = self.__dict__.setdefault('_glide_tilt', {})
@@ -390,7 +393,6 @@ class CarlaSimulation(object):
                 self._glide.pop(vehicle_id, None)
                 tilts.pop(vehicle_id, None)
             else:
-                self._glide[vehicle_id] = pose
                 tilts[vehicle_id] = tilt
                 transform = carla.Transform(carla.Location(pose[0], pose[1], pose[2]),
                                             carla.Rotation(tilt[0], pose[3], tilt[1]))

@@ -627,9 +627,11 @@ def test_a_glide_up_a_steep_street_keeps_up_without_steps():
     from coupledcarla.bridge import animate
     shown = (0.0, 0.0, 0.0, 0.0)
     worst = 0.0
-    for i in range(1, 150):
+    for i in range(1, 400):
         target = (0.5 + 0.125 * i, 0.0, 0.14 * (0.5 + 0.125 * i) - 0.1, 0.0)    # 6 m/s up 14 %, 0.5 m and 0.1 m off
-        pose, done = animate.glide(shown, target)
+        if i == 1:
+            g = animate.Glide(shown, target)
+        pose, done = g.step(target)
         worst = max(worst, abs(pose[2] - shown[2]))
         shown = pose
         if done:
@@ -679,7 +681,7 @@ def test_a_vehicle_leaving_physics_turns_its_pitch_and_roll_gradually(mods, monk
     sim.road_z = lambda *a: None
     sim.synchronize_vehicle = lambda i, tf, lights=None: sent.append((tf.rotation.pitch, tf.rotation.roll)) or True
     target = c.Transform(c.Location(0.1, 0.0, 1.0), c.Rotation(pitch=16.0, yaw=0.0, roll=-11.0))
-    for _ in range(6):
+    for _ in range(100):
         sim.place_vehicle(1, target)
     assert sent[0] == (pytest.approx(5.0 + animate.GLIDE_DEG), pytest.approx(-1.0 - animate.GLIDE_DEG))
     assert sent[-1] == (pytest.approx(16.0), pytest.approx(-11.0)) and 1 not in sim._glide

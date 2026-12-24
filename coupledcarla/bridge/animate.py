@@ -856,8 +856,11 @@ def standing_lane_yaw(yaw, lane, tangent, chord=None):
     return ly if STANDING_YAW_DEG < abs(wrap_deg(ly - yaw)) < STANDING_YAW_MAX else None
 
 
-GLIDE_M = 0.2       # a vehicle off its pose slides back at most this far per tick (10 m/s at 50 Hz) ...
-GLIDE_DEG = 4.0     # ... and turns at most this much per tick
+GLIDE_ACC = 2.5     # m/s^2: a vehicle off its pose is brought back no harder than this (Glide) ...
+GLIDE_YAW = 60.0    # deg/s^2: ... and turned no harder
+GLIDE_MIN_S, GLIDE_MAX_S = 0.12, 1.0     # its time constant (s) for the smallest and the largest way back
+GLIDE_DONE_M, GLIDE_DONE_DEG = 0.001, 0.05  # there: put on its pose (1 cm in one tick is 25 m/s^2)
+GLIDE_DEG = 4.0     # its pitch and roll turn at most this much per tick
 GLIDE_DZ_FAR_M = 0.3   # (a shown pose within this height of physics' start hands over from there; PLACED_ROAD_DZ_M)
 GLIDE_DZ_M = 0.01   # ... and rises or sinks at most this much per tick (0.5 m/s): a car that settled on its wheels with
 #                     physics stood 5-7 cm off SUMO's height and dropped onto it in one tick, in view (twin_tue_campus)
@@ -898,17 +901,31 @@ def placed_z(prev, target, step_dz=GLIDE_DZ_M, grade=PLACED_GRADE):
     return prev[2] + max(-lim, min(lim, dz))
 
 
-def glide(shown, target, step_m=GLIDE_M, step_deg=GLIDE_DEG, step_dz=GLIDE_DZ_M, grade=PLACED_GRADE):
-    """One tick of sliding a shown pose (x, y, z, yaw) onto a target pose: (new pose, arrived). The height moves at
-    most step_dz + grade x the ground moved this tick (a vertical snap shows as a bounce; without the grade a car
-    gliding up a 14 % street fell behind its rising target and caught up 0.2 m at a time, every 0.5 s: kigali_hills
-    2026-12-13), the ground position at most step_m."""
-    dx, dy, dz = target[0] - shown[0], target[1] - shown[1], target[2] - shown[2]
-    d = math.hypot(dx, dy)
-    dyaw = wrap_deg(target[3] - shown[3])
-    k = min(1.0, step_m / d) if d > 0 else 1.0
-    vz = height_step(dz, d * k, step_dz, grade)     # far off in height (knocked up, a SUMO height step): over
-    if d <= step_m and abs(dyaw) <= step_deg and abs(dz) <= vz:      # CATCH_TICKS, not 0.2 m a tick (a bounce)
-        return tuple(target), True
-    yaw = shown[3] + max(-step_deg, min(step_deg, dyaw))
-    return (shown[0] + dx * k, shown[1] + dy * k, shown[2] + max(-vz, min(vz, dz)), yaw), False
+class Glide:
+    """A shown pose (x, y, z, yaw) brought back onto a moving target pose, one step() a tick. How far it is off dies away
+    like a well-damped spring, no faster than GLIDE_ACC (GLIDE_YAW of heading): slid back 0.2 m a tick, a truck that a
+    house corner had held back shot sideways at 10 m/s, in view (twin_salamanca 2026-12-24). The height moves at most
+    step_dz + grade x the ground moved this tick (a vertical snap shows as a bounce; without the grade a car gliding up
+    a 14 % street fell behind its rising target and caught up 0.2 m at a time, every 0.5 s: kigali_hills 2026-12-13)."""
+
+    def __init__(self, shown, target, dt=0.02):
+        self.dt, self.pose = dt, tuple(shown)
+        self.off = [shown[0] - target[0], shown[1] - target[1], wrap_deg(shown[3] - target[3])]
+        self.rate = [0.0, 0.0, 0.0]
+        self.tau = max(GLIDE_MIN_S, min(GLIDE_MAX_S, max(math.sqrt(math.hypot(*self.off[:2]) / GLIDE_ACC),
+                                                         math.sqrt(abs(self.off[2]) / GLIDE_YAW))))
+
+    def step(self, target, step_dz=GLIDE_DZ_M, grade=PLACED_GRADE):
+        """(the pose to show this tick, arrived)."""
+        k, h = math.exp(-self.dt / self.tau), self.dt
+        for i in range(3):
+            u = self.rate[i] + self.off[i] / self.tau
+            self.off[i], self.rate[i] = k * (self.off[i] + u * h), k * (self.rate[i] - u * h / self.tau)
+        x, y = target[0] + self.off[0], target[1] + self.off[1]
+        dz = target[2] - self.pose[2]
+        vz = height_step(dz, math.hypot(x - self.pose[0], y - self.pose[1]), step_dz, grade)
+        if math.hypot(*self.off[:2]) <= GLIDE_DONE_M and abs(self.off[2]) <= GLIDE_DONE_DEG and abs(dz) <= vz:
+            self.pose = tuple(target)
+            return self.pose, True
+        self.pose = (x, y, self.pose[2] + max(-vz, min(vz, dz)), target[3] + self.off[2])
+        return self.pose, False

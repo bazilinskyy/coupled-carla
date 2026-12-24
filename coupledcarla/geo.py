@@ -130,6 +130,30 @@ def prop_near(world, x, y, z, r, heights=PROP_HEIGHTS, dirs=PROP_DIRS):
     return False
 
 
+WALLED_H_M = 1.0            # walled(): m over the ground
+WALLED_SIDE_M = 0.35       # ... and this far to either side: a pole on the way is walked round, a wall is not
+
+
+def walled(world, a, b, za, zb, h=WALLED_H_M, side=WALLED_SIDE_M):
+    """Whether something a walker cannot pass or step round (a facade, a fence, a wall: not ground, road users or a
+    pole) stands between a and b (x, y) at h over the ground at za and zb: the straight line and one to either side of
+    it are all blocked, seen from a or from b (a ray that starts inside a mesh misses it). False without cast_ray."""
+    import carla
+    L = math.hypot(b[0] - a[0], b[1] - a[1])
+    if L < 1e-3:
+        return False
+    nx, ny = -(b[1] - a[1]) / L, (b[0] - a[0]) / L
+    for o in (0.0, side, -side):
+        p = carla.Location(x=a[0] + nx * o, y=a[1] + ny * o, z=za + h)
+        q = carla.Location(x=b[0] + nx * o, y=b[1] + ny * o, z=zb + h)
+        try:
+            if not any(hit_label(k) not in PROP_PASS for u, v in ((p, q), (q, p)) for k in world.cast_ray(u, v) or ()):
+                return False
+        except (AttributeError, RuntimeError):      # an older server without cast_ray
+            return False
+    return True
+
+
 FIXTURE_STEP_M = 0.1       # scan lines this far apart (fixtures()): Shibuya's NE traffic light pole is 0.14 by 0.1 m,
                            # and lines 0.25 m apart went past it
 FIXTURE_HEIGHTS = (0.6,)   # m over the ground: a bollard's height; poles, signs and trunks reach it too

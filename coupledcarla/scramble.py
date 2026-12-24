@@ -83,12 +83,14 @@ DEFAULTS = {
 }
 REACH_M = 40.0               # kerb ends this close to a junction's centre belong to it
 CORNER_MAX_M = 35.0          # two kerb ends of one block corner are at most this far apart
+STREET_M = 5.0               # a carriageway this wide between two kerb ends parts them into two corners
 MAX_LEG_M = 70.0
 PROGRESS = 0.55              # steering keeps at least this share of the walking speed towards the goal
 AVOID_PROGRESS = 0.3         # ... among other walkers (walkerspace.avoid): a dense crowd still moves, but gives way
 SPACING_M = 0.95             # between waiting walkers (about 1.1 per m2, a dense waiting crowd); CARLA's walkers
                              # collide with each other's skeletal meshes, and closer crowds cost the server dearly
                              # (Shibuya twin, -nullrhi, 420 walkers at 0.75 m: 750 ms per tick; README)
+ARM_MIN_M = 3.0              # a kerb end whose pavement a wall shuts nearer than this is left out (make_site)
 ARM_M = 18.0                 # waiting spots along this much kerb from each kerb end
 ROW_DELAY_S = 0.45           # start-up delay per row behind the kerb
 START_WAVE_S = 0.04          # and per metre along it
@@ -137,6 +139,7 @@ SPOT_ROAD_M = 1.2            # waiting spots keep this far off every lane and ju
                              # from a passing car's side is about 0.85 m from a walker's centre)
 SLOT_PROP_M = 0.45          # waiting spots keep this far (centre) off a pole, sign, bollard or bench (geo.prop_near):
                              # a walker's body is about 0.3 m round, and one queued against a pole never got away
+SLOT_FALL_M = 0.2            # ... and off a step down this high (a kerb is 0.15 m at most) ...
 SLOT_DROP_M = 0.5            # ... and this far off the edge of a fall in the ground (geo.drop_near)
 SLOT_GAP = 0.85              # waiting spots of different kerb ends (a corner's two arms) keep this far apart
 LANDING_M = 2.5              # waiting spots this near the end of a band that crossers are still walking towards are
@@ -279,11 +282,12 @@ def published(lat, lon):
 class KerbEnd:
     """The junction end of one side of a road's kerb (CARLA x, y): p the point, arm the kerb going away from the
     junction ([(x, y)], from p), back the unit vector away from the road (into the pavement)."""
-    __slots__ = ("seg", "side", "p", "arm", "back", "corner", "k")
+    __slots__ = ("seg", "side", "p", "arm", "back", "corner", "k", "across")
 
     def __init__(self, seg, side, p, arm, back):
         self.seg, self.side, self.p, self.arm, self.back = seg, side, p, arm, back
         self.corner, self.k = None, None
+        self.across = []             # the kerb ends facing it over a street that has no kerbs of its own (corners_of)
 
 
 class Leg:
@@ -415,6 +419,7 @@ class Site:
         self.slots = []            # [(x, y, end k, row, along)]
         self.order = {}            # end k -> slot indices of its corner, best first for a walker crossing from it
         self.legs_from = {}        # corner -> legs starting there (both directions: (leg, from_a))
+        self.shut = 0              # kerb ends left out: a wall along the kerb (make_site)
         self.arm_fix = None        # (x, y) -> where a pavement point really lies, off the carriageway (make_site)
 
     def order_slots(self):
@@ -436,18 +441,23 @@ class Site:
                 for e, (x, y) in ((lg.a, lg.line[0]), (lg.b, lg.line[1])):
                     self.order[(e.k, lg.k)] = near(by_corner.get(e.corner, []), x, y)
 
-    def build_slots(self, rows, spacing=SPACING_M, arm_m=ARM_M, ok=None):
+    def build_slots(self, rows, spacing=SPACING_M, arm_m=ARM_M, ok=None, walled=None):
         """Waiting spots along each kerb end's arm, rows deep behind the kerb, kerb-side rows first: only where
         ok(x, y) (CARLA x, y: on the pavement, not on a lane nor in or against a building: the rows behind the kerb
         ran into the facades of Shibuya's narrow pavements, 2026-11-29), and at least SLOT_GAP from the spots of
-        the other ends (a corner's two arms meet at the corner)."""
+        the other ends (a corner's two arms meet at the corner), and none behind a wall (walled(a, b)) seen from
+        the kerb."""
         self.slots = []
         cand = []
         for e in self.ends:
             pts = along_polyline(e.arm, spacing, arm_m)
             for s, (x, y, hx, hy) in enumerate(pts):
                 bx, by = e.back
-                for r in range(rows):
+                deep = rows
+                while walled is not None and deep > 1 and \
+                        walled((x, y), (x + bx * (deep - 1) * spacing, y + by * (deep - 1) * spacing)):
+                    deep -= 1
+                for r in range(deep):
                     cand.append((x + bx * r * spacing, y + by * r * spacing, e.k, r, s * spacing))
         cand.sort(key=lambda c: (c[3], c[4]))           # the kerb row first, then outward along the arm
         cell = {}
@@ -556,9 +566,42 @@ def fix_arm(arm, fix, step=1.0):
     return [pts[0]] + [fix(x, y) for x, y in pts[1:]]
 
 
-def corners_of(ends, centre):
+def cut_arm(arm, walled, piece=4):
+    """The pavement polyline arm (points about a metre apart: fix_arm) up to the first wall across it (walled(a, b):
+    whether a walker cannot get from CARLA a to b), looked for over `piece` points at a time."""
+    if walled is None or len(arm) < 2:
+        return arm
+    for i in range(0, len(arm) - 1, piece):
+        j = min(len(arm) - 1, i + piece)
+        if walled(arm[i], arm[j]):
+            k = next((k for k in range(i, j) if walled(arm[k], arm[k + 1])), None)
+            if k is not None:                       # (else the bend between them is open)
+                return arm[:k + 1]
+    return arm
+
+
+def street_between(a, b, fix, wide=STREET_M, step=0.5):
+    """Whether a street of at least `wide` m lies between CARLA a and b (two kerb ends): the straight line walked in
+    steps, each point moved onto the pavement by fix (Site.arm_fix), jumps from one kerb to the other. A line that
+    only cuts a kerb's bend moves along it instead."""
+    L = math.hypot(b[0] - a[0], b[1] - a[1])
+    n = max(1, int(math.ceil(L / step)))
+    last = None
+    for k in range(n + 1):
+        q = fix(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n)
+        if last is not None and math.hypot(q[0] - last[0], q[1] - last[1]) >= wide + step:
+            return True
+        last = q
+    return False
+
+
+def corners_of(ends, centre, fix=None):
     """Groups the kerb ends into block corners: consecutive ends around the centre that belong to different roads
-    and are within CORNER_MAX_M; sets each end's corner index; returns [[ends]]."""
+    and are within CORNER_MAX_M, with no street between them (street_between, by fix); sets each end's corner index;
+    returns [[ends]]. Shibuya's south street has no kerbs of its own in the OSM net, so the corners on its two sides,
+    22 m apart, counted as one: people walked over it during the cars' green to leave or to queue on its other side,
+    the crowd stood packed at its edge and a bus waited for them in the box through the whole walk (2026-12-24
+    twin_shibuya_scramble)."""
     if not ends:
         return []
     cx, cy = centre
@@ -574,6 +617,10 @@ def corners_of(ends, centre):
     for k in range(m if m > 2 else m - 1):
         a, b = order[k], order[(k + 1) % m]
         if a.seg != b.seg and math.hypot(a.p[0] - b.p[0], a.p[1] - b.p[1]) <= CORNER_MAX_M:
+            if fix is not None and street_between(a.p, b.p, fix):
+                a.across.append(b)
+                b.across.append(a)
+                continue
             parent[find(id(a))] = find(id(b))
     groups = {}
     for e in order:
@@ -587,7 +634,8 @@ def corners_of(ends, centre):
 
 def legs_of(ends, corners, kind):
     """A scramble site's legs: every pair of corners by their closest pair of kerb ends (a side crossing when both
-    ends are the two kerbs of one road, else a diagonal); a busy site's: each road's two kerb ends."""
+    ends are the two kerbs of one road, or face each other over a street without kerbs of its own:
+    KerbEnd.across, corners_of; else a diagonal); a busy site's: each road's two kerb ends."""
     legs = []
     if kind == "scramble":
         for i in range(len(corners)):
@@ -596,7 +644,7 @@ def legs_of(ends, corners, kind):
                            key=lambda ab: math.hypot(ab[0].p[0] - ab[1].p[0], ab[0].p[1] - ab[1].p[1]))
                 d = math.hypot(a.p[0] - b.p[0], a.p[1] - b.p[1])
                 if 3.0 <= d <= MAX_LEG_M:
-                    k = "side" if a.seg == b.seg else "diagonal"
+                    k = "side" if a.seg == b.seg or b in a.across else "diagonal"
                     legs.append(Leg(a, b, k, LEG_WIDTH[k]))
     else:
         by_seg = {}
@@ -608,14 +656,28 @@ def legs_of(ends, corners, kind):
     return legs
 
 
-def make_site(kind, segments, centre, name="", reach=REACH_M, rows=4, carla=True, ok=None, arm_fix=None):
+def make_site(kind, segments, centre, name="", reach=REACH_M, rows=4, carla=True, ok=None, arm_fix=None, walled=None):
     """A Site from crowdpeds kerb segments, or None when it has no leg. ok(x, y): where a walker may wait;
-    arm_fix(x, y) -> (x, y): where a pavement point beyond the kerb end really lies (off the driving lanes)."""
+    arm_fix(x, y) -> (x, y): where a pavement point beyond the kerb end really lies (off the driving lanes);
+    walled(a, b): whether CARLA's level has a wall between two points. The pavements end at the first wall across
+    them, and a kerb end walled in at once (under ARM_MIN_M: the far side of Town10's south street has a wall along the
+    kerb, a building stands over a pavement in Lyon) is no place to cross to (2026-12-24)."""
     ends = kerb_ends(segments, centre, reach, carla)
     if arm_fix is not None:
         for e in ends:
             e.arm = fix_arm(e.arm, arm_fix)
-    corners = corners_of(ends, centre)
+    shut = 0
+    if walled is not None:
+        keep = []
+        for e in ends:
+            arm = cut_arm(e.arm, walled)
+            if len(arm) < len(e.arm) and polyline_length(arm) < ARM_MIN_M:
+                shut += 1
+                continue
+            e.arm = arm
+            keep.append(e)
+        ends = keep
+    corners = corners_of(ends, centre, arm_fix)
     legs = legs_of(ends, corners, kind)
     if not legs:
         return None
@@ -627,8 +689,8 @@ def make_site(kind, segments, centre, name="", reach=REACH_M, rows=4, carla=True
     for e in ends:
         e.corner = remap[e.corner]
     site = Site(kind, centre, ends, corners, legs, name)
-    site.arm_fix = arm_fix
-    site.build_slots(rows, ok=ok)
+    site.arm_fix, site.shut = arm_fix, shut
+    site.build_slots(rows, ok=ok, walled=walled)
     return site
 
 
@@ -3136,7 +3198,7 @@ class CrossingCrowd:
 # --- set-up for a trial ----------------------------------------------------------------------------------------------
 
 def find_sites(tc, mdir, geo, signals, segments, centres_xy, params, pois=(), log=_log, fetch=True, spot_ok=None,
-               arm_fix=None):
+               arm_fix=None, walled=None):
     """The trial's crossing sites (CARLA x, y): scramble junctions (OSM, or a light with an all-pedestrian phase),
     then busy signalised junctions near the participants and their routes (centres_xy), with their crowd sizes."""
     sc = settings(tc)
@@ -3169,7 +3231,7 @@ def find_sites(tc, mdir, geo, signals, segments, centres_xy, params, pois=(), lo
     ways = None
     for (cx, cy), ll in scr:
         site = make_site("scramble", segments, (cx, cy), name="scramble", rows=int(sc["rows"]), ok=spot_ok,
-                         arm_fix=arm_fix)
+                         arm_fix=arm_fix, walled=walled)
         if site is None:
             log(f"crossings: scramble junction at {cx:.0f}, {cy:.0f} has no kerbs around it")
             continue
@@ -3207,7 +3269,7 @@ def find_sites(tc, mdir, geo, signals, segments, centres_xy, params, pois=(), lo
             if any(math.hypot(x - s.centre[0], y - s.centre[1]) < 25.0 for s in sites):
                 continue
             site = make_site("busy", segments, (x, y), name=f"busy {t}", reach=30.0, rows=min(3, int(sc["rows"])),
-                             ok=spot_ok, arm_fix=arm_fix)
+                             ok=spot_ok, arm_fix=arm_fix, walled=walled)
             if site is None:
                 continue
             site.tls = [t]
@@ -3313,7 +3375,7 @@ def make(sim, tc, mdir, geo, signals, centres_xy, log=_log):
                 props["map"] = world.get_map()
             z = level_ground(world, props["map"], x, y)[0]
             near = prop_near(world, x, y, z, SLOT_PROP_M)
-            fall = not near and drop_near(world, x, y, z, SLOT_DROP_M)
+            fall = not near and drop_near(world, x, y, z, SLOT_DROP_M, drop=SLOT_FALL_M)
         except (AttributeError, RuntimeError):
             return True
         props["dropped"] += bool(near)
@@ -3329,6 +3391,25 @@ def make(sim, tc, mdir, geo, signals, centres_xy, log=_log):
         if drive is not None and drive[0].on_lane(x + drive[1][0], drive[1][1] - y, SPOT_ROAD_M):
             return False
         return clear_of_props(x, y)
+
+    heights = {}
+
+    def walled(a, b):           # a facade, fence or wall between two pavement points in CARLA's level (geo.walled)
+        if world is None or not hasattr(world, "cast_ray"):
+            return False
+        from .geo import level_ground, walled as wall_there
+        try:
+            if props["map"] is None:
+                props["map"] = world.get_map()
+            z = []
+            for p in (a, b):
+                key = (round(p[0], 1), round(p[1], 1))
+                if key not in heights:
+                    heights[key] = level_ground(world, props["map"], p[0], p[1])[0]
+                z.append(heights[key])
+            return wall_there(world, a, b, z[0], z[1])
+        except (AttributeError, RuntimeError):
+            return False
 
     def arm_fix(x, y):          # a pavement point off the lanes (off_lanes) and off the facades, as the kerb crowd's
         nx, ny = off_lanes(x, y)    # (crowdpeds.kerbs_off_facades): to the middle of a narrow pavement at most
@@ -3360,12 +3441,15 @@ def make(sim, tc, mdir, geo, signals, centres_xy, log=_log):
     for x, y, w in ext.get("pois") or []:
         pois.append((x, -y, w))
     sites = find_sites(tc, mdir, geo, signals, segs, centres_xy, sim.params, pois, log, spot_ok=spot_ok,
-                       arm_fix=arm_fix)
+                       arm_fix=arm_fix, walled=walled)
+    shut = sum(s.shut for s in sites)
+    if shut:
+        log(f"crossings: {shut} kerb ends left out: a wall in CARLA's level shuts their pavement within {ARM_MIN_M:g} m")
     if props["dropped"]:
         log(f"crossings: {props['dropped']} waiting spots left out: a pole, sign or other fixture within "
             f"{SLOT_PROP_M:.2f} m")
     if props.get("falls"):
-        log(f"crossings: {props['falls']} waiting spots left out: a fall in the ground within {SLOT_DROP_M:.2f} m")
+        log(f"crossings: {props['falls']} waiting spots left out: a fall in the ground of {SLOT_FALL_M:g} m or more within {SLOT_DROP_M:.2f} m")
     sites = [s for s in sites if s.target > 0]
     if not sites:
         log("crossings: no busy or scramble crossing near the participants")

@@ -187,6 +187,78 @@ def test_scramble_site_four_way():
     assert first[3] == 0 and math.dist(first[:2], e.p) < 1.0
 
 
+def test_a_street_without_kerbs_parts_the_corners():
+    """Shibuya's south street has no kerbs of its own in the OSM net: the corners on its two sides counted as one, and
+    people walked over it during the cars' green (2026-12-24)."""
+    segs = four_way()
+    k = max(range(len(segs)), key=lambda i: segs[i].mid(segs[i].n // 2)[1])    # the north road's kerbs are missing
+    ends = S.kerb_ends([segs[k]], (0.0, 0.0), carla=False)
+    left, right = min(e.p[0] for e in ends), max(e.p[0] for e in ends)
+    three = [s for i, s in enumerate(segs) if i != k]
+
+    def fix(x, y):                                            # arm_fix: off that road the nearest way
+        if y <= 0 or not left < x < right:
+            return x, y
+        return (left - 0.5 if x - left < right - x else right + 0.5), y
+    assert len(S.make_site("scramble", three, (0.0, 0.0), carla=False).corners) == 3       # as it was
+    site = S.make_site("scramble", three, (0.0, 0.0), carla=False, arm_fix=fix)
+    assert len(site.corners) == 4 and all(len(c) <= 2 for c in site.corners)
+    over = [lg for lg in site.legs if lg.b in lg.a.across]
+    assert len(over) == 1 and over[0].kind == "side"          # it is crossed on the walk like the other roads
+    assert sum(lg.kind == "side" for lg in site.legs) == 4
+    # a line that cuts a kerb's bend stays one corner, as does one over an alley
+    assert not S.street_between((0.0, 0.0), (20.0, 0.0), lambda x, y: (x, min(0.0, abs(x - 10.0) / 5.0 - 2.0)))
+    alley = lambda x, y: (x, y) if not 8 < x < 12 else (7.5 if x < 10 else 12.5, y)  # noqa: E731
+    assert not S.street_between((0.0, 0.0), (20.0, 0.0), alley)
+
+
+def test_pavements_end_at_walls():
+    """The far side of Town10's south street has a wall along the kerb (2026-12-24: a pair walked along it on the road
+    for the whole clip), and in Lyon a building stands over a pavement 12 m on."""
+    segs = four_way()
+    open_site = S.make_site("busy", segs, (0.0, 0.0), carla=False)
+    e0 = next(e for e in open_site.ends if abs(e.p[0]) > abs(e.p[1]))               # beside the east or west road
+    sx = 1.0 if e0.p[0] > 0 else -1.0
+
+    def wall_at(x):                                           # a wall across everything that far along that road
+        return lambda a, b: min(a[0] * sx, b[0] * sx) < x <= max(a[0] * sx, b[0] * sx)
+    far = S.make_site("busy", segs, (0.0, 0.0), carla=False, arm_fix=lambda x, y: (x, y), walled=wall_at(20.0))
+    assert len(far.ends) == len(open_site.ends) and far.shut == 0
+    arm = next(e.arm for e in far.ends if e.p == e0.p)
+    assert 18.0 < abs(arm[-1][0]) <= 20.0
+    start = abs(e0.p[0])
+    near = S.make_site("busy", segs, (0.0, 0.0), carla=False, arm_fix=lambda x, y: (x, y), walled=wall_at(start + 1.5))
+    assert near.shut == 2 and len(near.ends) == len(open_site.ends) - 2 and len(near.legs) == len(open_site.legs) - 1
+    # waiting spots only as deep as the pavement is open: a wall 1.5 m behind every kerb (the arms themselves are open:
+    # no metre of them is blocked)
+    site = S.make_site("busy", segs, (0.0, 0.0), rows=4, carla=False, arm_fix=lambda x, y: (x, y),
+                       walled=lambda a, b: math.hypot(b[0] - a[0], b[1] - a[1]) >= 1.5)
+    assert site.shut == 0
+    assert max(sl[3] for sl in open_site.slots) == 3 and max(sl[3] for sl in site.slots) == 1
+
+
+def test_walled_looks_past_a_pole(monkeypatch):
+    import sys
+    from coupledcarla import geo
+    monkeypatch.setitem(sys.modules, "carla", types.SimpleNamespace(
+        Location=lambda x, y, z: types.SimpleNamespace(x=x, y=y, z=z)))
+
+    class World:
+        def __init__(self, half, label):
+            self.half, self.label = half, label
+
+        def cast_ray(self, p, q):                             # something across x = 5, |y| <= half
+            if (p.x - 5.0) * (q.x - 5.0) < 0 and abs(p.y) <= self.half:
+                return [types.SimpleNamespace(location=types.SimpleNamespace(x=5.0, y=p.y, z=p.z), label=self.label)]
+            return []
+    a, b = (0.0, 0.0), (10.0, 0.0)
+    assert geo.walled(World(3.0, "Buildings"), a, b, 0.0, 0.0)
+    assert not geo.walled(World(0.1, "Poles"), a, b, 0.0, 0.0)              # a pole is walked round
+    assert not geo.walled(World(3.0, "Car"), a, b, 0.0, 0.0)               # what drives away is no wall
+    assert not geo.walled(World(3.0, "Buildings"), a, (4.0, 0.0), 0.0, 0.0)
+    assert not geo.walled(object(), a, b, 0.0, 0.0)                         # an older server
+
+
 def test_busy_site_crosses_each_road():
     site = S.make_site("busy", four_way(), (0.0, 0.0), carla=False)
     assert len(site.legs) == 4 and all(lg.kind == "busy" and lg.a.seg == lg.b.seg for lg in site.legs)
