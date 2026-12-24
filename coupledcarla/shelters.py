@@ -21,6 +21,7 @@ KERB_M = 0.3        # kept free between a shelter and a lane cars or buses drive
 PATH_M = 0.1        # and a cycle path
 MOVE_M = 2.5        # a turned shelter moves at most this far away from the road, and 2 m along it
 REACH_M = 30.0      # a lane further away than this is not its road
+FAR_M = (4.0, 8.0)    # one left in a lane or on a cycle path looks this far back and along, and goes when that fails
 THINGS = ("tree", "lamp", "furniture", "sign", "shared")
 
 
@@ -108,16 +109,17 @@ def facing(x, y, z, near):
 def fix_items(data, cat, roads, paths=(), buses=None):
     """Turns the shelters of a scenery.json's data (in place). roads: odroutline.parse's; paths: shapely polygons of
     cycle paths the OpenDRIVE lacks (CARLA x, y); buses: as in lanes_of. Returns {"shelters", "turned", "moved",
-    "tight"}: tight ones found no clear spot and stand turned where they were."""
+    "tight", "out"}: tight ones found no clear spot and stand turned where they were, off the lanes and cycle paths;
+    those that could not even do that are taken out."""
     from shapely.geometry import Point
     from shapely.strtree import STRtree
     from .placement import LANE_DZ, LanePoints
-    from .sceneryfeatures import footprint
+    from .sceneryfeatures import drop_items, footprint
     names = [m.rsplit(".", 1)[-1] for m in data.get("meshes") or ()]
     items = data.get("items") or []
     mine = [i for i, it in enumerate(items)
             if isinstance(it, list) and len(it) > 6 and it[6] == "furniture" and names[it[0]] == MESH]
-    out = {"shelters": len(mine), "turned": 0, "moved": 0, "tight": 0}
+    out = {"shelters": len(mine), "turned": 0, "moved": 0, "tight": 0, "out": 0}
     if not mine or MESH not in cat.by_name:
         return out
     ext = cat.by_name[MESH][1]["ext"]
@@ -134,12 +136,21 @@ def fix_items(data, cat, roads, paths=(), buses=None):
                     and it[6] in THINGS and i not in set_])
     steps = sorted(((a, b) for a in [k * 0.25 for k in range(-2, int(MOVE_M / 0.25) + 1)]
                     for b in (0.0, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5, 2.0, -2.0)), key=lambda q: math.hypot(*q))
+    far = sorted(((a * 0.5, b * 0.5) for a in range(-1, int(FAR_M[0] * 2) + 1)
+                  for b in range(-int(FAR_M[1] * 2), int(FAR_M[1] * 2) + 1)), key=lambda q: math.hypot(*q))
+
+    def in_the_way(poly, z):
+        return cars.hits(poly, 0.0, z) or bikes.hits(poly, 0.0, z) or \
+            (tree is not None and any(paths[int(k)].intersects(poly) for k in tree.query(poly)))
+    gone = []
     for i in mine:
         it = items[i]
         x, y, z = float(it[1]), float(it[2]), float(it[3])
         front = facing(x, y, z, near)
-        if front is None:
-            continue
+        if front is None:           # no road near: it keeps its direction, off the cycle paths all the same
+            if not in_the_way(footprint(cat, data, it), z):
+                continue
+            front = (it[4] - turn) % 360
         yaw = round((front + turn) % 360, 1)
         if abs((yaw - it[4] + 180) % 360 - 180) > 1.0:
             out["turned"] += 1
@@ -148,16 +159,19 @@ def fix_items(data, cat, roads, paths=(), buses=None):
                   and p.distance(Point(x, y)) < 8.0]
         posts = [Point(q[0], q[1]) for q in things(x, y, 8.0) if abs(q[2] - z) < LANE_DZ]
         c, s, spot = math.cos(math.radians(front)), math.sin(math.radians(front)), None
-        for strict in (True, False):
-            for a, b in steps:
+        for strict, where in ((True, steps), (False, steps), (False, far)):
+            if where is far and not in_the_way(footprint(cat, data, it), z):
+                break
+            kerb, path = (0.0, 0.0) if where is far else (KERB_M, PATH_M)
+            for a, b in where:
                 q = list(it)
                 q[1], q[2] = x - c * a - s * b, y - s * a + c * b
                 poly = footprint(cat, data, q)
-                if cars.hits(poly.buffer(KERB_M), 0.0, z) or bikes.hits(poly.buffer(PATH_M), 0.0, z) or \
+                if cars.hits(poly.buffer(kerb), 0.0, z) or bikes.hits(poly.buffer(path), 0.0, z) or \
                         any(poly.intersects(h) for h in houses):
                     continue
-                if tree is not None and any(paths[int(k)].distance(poly) < PATH_M
-                                            for k in tree.query(poly.buffer(PATH_M))):
+                if tree is not None and any(paths[int(k)].distance(poly) <= path
+                                            for k in tree.query(poly.buffer(path))):
                     continue
                 if strict and any(poly.distance(p) < 0.2 for p in posts):
                     continue
@@ -165,11 +179,18 @@ def fix_items(data, cat, roads, paths=(), buses=None):
                 break
             if spot is not None:
                 break
-        if spot is None:
+        if spot is None and in_the_way(footprint(cat, data, it), z):
+            out["out"] += 1
+            gone.append(i)
+        elif spot is None:
             out["tight"] += 1
         elif math.hypot(spot[1] - x, spot[2] - y) > 0.01:
             it[1], it[2] = round(spot[1], 2), round(spot[2], 2)
             out["moved"] += 1
+    if gone:
+        drop_items(data, gone)
+        if "furniture" in data.get("counts", {}):
+            data["counts"]["furniture"] -= len(gone)
     return out
 
 
@@ -187,4 +208,5 @@ def cycle_paths(mdir):
 
 def phrase(n):
     return (f"bus shelters along the kerb: {n['turned']} of {n['shelters']} turned, {n['moved']} moved clear of a lane, "
-            f"cycle path, building or post" + (f", {n['tight']} without a clear spot" if n["tight"] else ""))
+            f"cycle path, building or post" + (f", {n['tight']} without a clear spot" if n["tight"] else "") +
+            (f", {n['out']} taken out: no spot off the lanes and cycle paths" if n.get("out") else ""))

@@ -58,10 +58,18 @@ def test_a_turned_shelter_keeps_clear_of_lanes_paths_houses_and_posts():
     assert n["moved"] == 1 and hi <= -6.4 - shelters.KERB_M + 0.1 and lo >= -9.6 + shelters.PATH_M - 1e-6
     from shapely.geometry import Point
     assert poly.distance(Point(50.0, -7.9)) >= 0.2 - 1e-6 and data["items"][1][:3] == [1, 50.0, -7.9]
-    # no room at all: it stands along the kerb where it was, and the lane rule decides
+    # no clear spot, but off the lanes and the path where it is: it stays, turned
+    data = _data(0.0, -7.7)
+    n = shelters.fix_items(data, scenery.Catalog("1.0"), roads, [box(0, -30.0, 100, -8.75)])
+    assert n["tight"] == 1 and n["out"] == 0 and data["items"][0][2] == -7.7 and data["items"][0][4] == 270.0
+    # the path is only 10 m long here: past its end there is room
+    data = _data(0.0, -7.0)
+    n = shelters.fix_items(data, scenery.Catalog("1.0"), roads, [box(44.0, -30.0, 54.0, -7.1)])
+    assert n["moved"] == 1 and n["out"] == 0 and 4.0 < abs(data["items"][0][1] - 50.0) <= 8.0
+    # no room at all: never in a lane or on a cycle path, so it goes
     data = _data(0.0, -7.0)
     n = shelters.fix_items(data, scenery.Catalog("1.0"), roads, [box(0, -30.0, 100, -7.1)])
-    assert n["tight"] == 1 and data["items"][0][2] == -7.0 and data["items"][0][4] == 270.0
+    assert n["out"] == 1 and n["tight"] == 0 and data["items"] == [] and data["counts"]["furniture"] == 0
 
 
 def test_a_footway_is_not_its_road_and_far_roads_do_not_count():
@@ -73,6 +81,11 @@ def test_a_footway_is_not_its_road_and_far_roads_do_not_count():
     assert data["items"][0][4] == 90.0
     data = _data(12.0, 60.0)
     assert shelters.fix_items(data, scenery.Catalog("1.0"), roads)["turned"] == 0 and data["items"][0][4] == 12.0
+    # far from any road, but on a cycle path: it steps off it
+    from shapely.geometry import box
+    data = _data(0.0, 60.0)
+    n = shelters.fix_items(data, scenery.Catalog("1.0"), roads, [box(0, 59.0, 100, 61.0)])
+    assert n["moved"] == 1 and n["turned"] == 0 and not 58.0 < data["items"][0][2] < 62.0 and data["items"][0][4] == 0.0
 
 
 def test_furniture_in_a_bus_lane_is_taken_out(tmp_path):

@@ -67,10 +67,10 @@ diff --git a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGe
 +        ++Uses.FindOrAdd(TPair<FIntVector, FIntVector>(B, A));
 +      }
 +    }
-+    // CARLA's kerb material: 1 m of kerb is 1 in U; the stone's front lies
-+    // between V 0.667 (its top edge) and 0.468
-+    constexpr double TopV = 0.667;
-+    constexpr double BottomV = 0.468;
++    // CARLA's kerb material as SM_Town15_Curb_0 uses it: 1 m of kerb is 1 in
++    // U, the stone's front runs from V 0.84 (its top edge) down to 1.0
++    constexpr double TopV = 0.845;
++    constexpr double BottomV = 0.995;
 +    const FVector Down(0.0, 0.0, -Depth);
 +    for (int32 T = 0; T + 2 < Top.Triangles.Num(); T += 3)
 +    {

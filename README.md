@@ -924,7 +924,8 @@ has a kerb face in CARLA's concrete kerb material (no collision, so nothing walk
 **Bus shelters stand along the kerb, open to the road** (2026-12-24, `coupledcarla/shelters.py`): CARLA 1.0's
 `SM_BusStop` is 0.9.16's turned by 90 degrees, so on every map built for 1.0 the shelters stood across the pavement, one
 of them 0.7 m from the middle of a bus lane, where it pushed passing cars aside; on 0.9.16 they stood along the kerb with
-their backs to the road. They are turned at build time and once on older maps, and one that would reach over a lane, a cycle path, a building or a post moves to the nearest clear spot.
+their backs to the road. They are turned at build time and once on older maps, and one that would reach over a lane, a cycle path, a building or a post moves to the nearest clear spot;
+one that finds no place off the lanes and cycle paths is taken out (9 of about 350 on the 18 maps).
 The rule that takes furniture out of driving lanes now holds for bus lanes too (OpenDRIVE says only "restricted" for a
 bus lane, a footway and a pedestrian street alike; the map's SUMO net tells them apart).
 
