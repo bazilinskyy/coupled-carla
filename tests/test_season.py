@@ -333,6 +333,25 @@ def test_scenery_refused_light_lamp_stands_as_mesh(monkeypatch, tmp_path):
     assert sc.n == 3 and sc.n_lights == 0 and any("refused" in m for m in msgs)
 
 
+def test_flat_things_on_the_road_have_no_body(monkeypatch, tmp_path):
+    """2026-12-24: three cars jumped 5 cm up and 0.2 m aside on litter that lay 8 cm over a bus lane."""
+    _fake_carla(monkeypatch)
+    kinds = ["wear", "tree", "surface", "marking", "furniture", "leaves", "puddle", "ground"]
+    (tmp_path / "scenery.json").write_text(json.dumps({"meshes": ["/Game/x/M.M"], "cell_m": 100.0, "items": [
+        [0, 10.0 * k, 10.0, 0.0, 0.0, 1.0, kind] for k, kind in enumerate(kinds)]}))
+    client, world, off, msgs = _Client(), _World(), [], []
+    world.get_actors = lambda ids: [SimpleNamespace(set_collisions=lambda on, i=i: off.append((i, on))) for i in ids]
+    sc = scenery.Scenery(client, world, tmp_path, {"radius_m": 600.0}, msgs.append, season={"state": "autumn"})
+    sc.update([SimpleNamespace(x=0.0, y=0.0)])
+    assert {on for _i, on in off} == {False}
+    assert sorted(kinds[round(client.alive[i].tf.location.x / 10)] for i, _on in off) == sorted(
+        scenery.NO_BODY - {"puddle"})         # (puddles: in the rain only)
+    world.get_actors = lambda ids: [SimpleNamespace()]          # a server without set_collisions: said once, no stop
+    sc = scenery.Scenery(client, world, tmp_path, {"radius_m": 600.0}, msgs.append, season={"state": "autumn"})
+    sc.update([SimpleNamespace(x=0.0, y=0.0)])
+    assert sum("keep their collision" in m for m in msgs) == 1
+
+
 def test_scenery_daylight_unchanged(monkeypatch, tmp_path):
     _fake_carla(monkeypatch)
     _scenery_json(tmp_path)

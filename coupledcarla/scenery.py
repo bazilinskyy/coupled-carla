@@ -2637,12 +2637,16 @@ def red_in_surface(world) -> bool:
         return False
 
 
+NO_BODY = frozenset(("marking", "surface", "wear", "leaves", "puddle"))     # flat overlays: nothing drives into them
+
+
 class Scenery:
     """Spawns scenery.json's placements in cells around focus points and removes them behind.
 
     season (season.for_trial): deciduous trees in autumn colour, bare stand-ins or left out by the trial's date,
     and on CARLA 1.0 at night lamps spawned as the street-light blueprints that carry a light, in the cells within
     lights_radius_m of a participant."""
+    said_bodies = False
 
     def __init__(self, client, world, mdir, sc, log=print, on_spawn=None, season=None, data=None):
         self.client, self.world, self.log, self.on_spawn = client, world, log, on_spawn
@@ -2832,10 +2836,25 @@ class Scenery:
                         self.n_lamp_specs += nightlights.apply_lamp_lights(
                             self.world, self.lamps[key], self.lamp_index, self.lamp_scale, self.lamp_colours,
                             self.log)
+        self._no_bodies([r.actor_id for it, r in zip(items, res) if not r.error and it[6] in NO_BODY])
         self.loaded.setdefault(key, []).extend(ids)
         self.n += len(ids)
         if self.on_spawn:
             self.on_spawn(ids)
+
+    def _no_bodies(self, ids):
+        """Flat things on the road have no body: a car near the participant drives on CARLA's physics, and its wheels
+        hit litter that lay 8 cm over a bus lane (the pavement's height beside it): 5 cm up and 0.2 m aside in one
+        tick, at the same spot in 3 of 25 cars (Vestdijk, 2026-12-24). The road under them carries everybody."""
+        if not ids:
+            return
+        try:
+            for a in self.world.get_actors(ids):
+                a.set_collisions(False)
+        except (AttributeError, RuntimeError) as err:       # an older server: they stay as they were
+            if not self.said_bodies:
+                self.log(f"scenery: flat things on the road keep their collision ({err})")
+            self.said_bodies = True
 
     def _note_refused(self, items, res):
         """Logs each mesh the server refuses, the first time: static.prop.mesh fails silently for a mesh the
