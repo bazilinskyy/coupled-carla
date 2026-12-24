@@ -158,6 +158,7 @@ CAR_KEEP_M = 0.9             # a walker keeps this far off a vehicle's side: CAR
                              # stays down) when a vehicle moving 0.5 m/s or more comes within its capsule + 50 cm
                              # (WalkerBase.cpp CheckVehicleImpact; 7 walkers beside creeping cars, 2026-11-29)
 FIX_KEEP_M = 0.3             # ... and this far off a pole, sign or bollard (fixture_discs): they go round it, close
+PROP_POINT_M = 0.3          # a point of a way this close to a piece of the scenery cannot be reached: left out
 PROP_WAY_M = 3.0             # the scenery's pieces this close to a crossing crowd's ways are known to it (props_along)
 FIX_BODY_M = 0.25            # ... from the walker's centre: a body more (spots beside a leader: _off_fixtures)
 # Level of detail: a walking walker costs the server ~0.11 ms a tick (CARLA 1.0 character movement: 400 walking 45 ms,
@@ -1216,6 +1217,7 @@ class CrossingModel:
         self.extra_others = ()       # the kerb crowd's walkers [(x, y, vx, vy, group, radius)] (crowdpeds.CrowdSim)
         self.road = None             # walkerspace.RoadWall: CARLA's carriageway, a wall for those not crossing
         self.walls = None            # walkerspace.RoadWall: the buildings (crowdpeds.building_walls), as the kerb crowd's
+        self._pgrid = None           # (props, their grid): _props_near
         self.props = ()              # [(x, y, r)] the scenery's furniture, posts and trunks along the ways (make)
         self.pace = {}               # site -> the crowd on the road's median share of its own pace (_can_make)
         for k, (site, units) in enumerate(zip(sites, units_by_site)):
@@ -1507,6 +1509,9 @@ class CrossingModel:
             return
         others = [(p.pos[0], p.pos[1], p.vel[0], p.vel[1], self._gid(p), 0.25)
                   for p in self.peds if p.state != "gone"] + list(self.extra_others or ())
+        have = {(o[0], o[1]) for o in others if int(o[4]) in THINGS}
+        others += [(x, y, 0.0, 0.0, THINGS[-1], r) for x, y, r in self._props_near([self.peds[i].pos for i, _c in go])
+                   if (x, y) not in have]
         sides = [getattr(self.peds[i], "round", 0) for i, _c in go]
         out = steer_many([(self.peds[i].pos, self._detour(self.peds[i], c[1]), c[2], c[3], self._gid(self.peds[i]),
                            self.peds[i].lead is None and bool(self.members.get(i)))
@@ -1518,6 +1523,28 @@ class CrossingModel:
         out = self._off_walls(go, out, others)
         for (i, _c), res in zip(go, out):
             cmds[i] = ("walk", res[0], res[1])
+
+    def _props_near(self, pts, reach=PROP_WAY_M + 1.0):
+        """The scenery's pieces (props) with their centre within reach of one of pts."""
+        if not self.props:
+            return []
+        if self._pgrid is None or self._pgrid[0] is not self.props:
+            g = {}
+            for q in self.props:
+                g.setdefault((int(q[0] // reach), int(q[1] // reach)), []).append(tuple(q[:3]))
+            self._pgrid = (self.props, g)
+        g = self._pgrid[1]
+        cells = {(int(x // reach) + i, int(y // reach) + j) for x, y in pts for i in (-1, 0, 1) for j in (-1, 0, 1)}
+        return [q for c in sorted(cells) for q in g.get(c, ())]
+
+    def _in_prop(self, xy):
+        """Whether a walker cannot stand at xy for a piece of the scenery."""
+        return any(math.hypot(x - xy[0], y - xy[1]) < r + PROP_POINT_M for x, y, r in self._props_near([xy]))
+
+    def _behind_prop(self, p):
+        """Whether p's next point lies in a piece of the scenery: on to the one after it. Not its waiting spot, the
+        last of "toslot": left out from afar, p would wait where it is."""
+        return not (p.state == "toslot" and p.path_i >= len(p.path) - 1) and self._in_prop(p.path[p.path_i])
 
     def _off_walls(self, go, out, others):
         """The walks out of _steer_all's go kept off the buildings, as the kerb crowd's (CrowdSim._off_facade and
@@ -1801,7 +1828,8 @@ class CrossingModel:
                 return ("stand", None)
         if p.state in ("approach", "leave", "toslot"):
             while p.path_i < len(p.path) and (math.hypot(p.path[p.path_i][0] - p.pos[0],
-                                                         p.path[p.path_i][1] - p.pos[1]) < 0.8 or self._stalled(p, t)):
+                                                         p.path[p.path_i][1] - p.pos[1]) < 0.8 or self._stalled(p, t)
+                                              or self._behind_prop(p)):
                 p.path_i += 1
                 p.prog = None
             if p.path_i >= len(p.path):
@@ -2236,7 +2264,7 @@ class CrossingModel:
         stand (2026-12-17 twin_shibuya: a friend whose spot beside its waiting leader fell on the SE corner's pole
         crept round the pole at 0.1-0.4 m/s for 9 s and never got there)."""
         x, y = float(tgt[0]), float(tgt[1])
-        for o in self.fixtures:
+        for o in [*self.fixtures, *fixture_discs(self._props_near([tgt]))]:
             fx, fy, r = o[0], o[1], o[9]
             need = r + FIX_KEEP_M + FIX_BODY_M
             dx, dy = x - fx, y - fy
@@ -2650,7 +2678,7 @@ class CrossingCrowd:
         site's height) for the model's steering."""
         from .geo import DROP_STEP_M, drops, fixtures
         if not hasattr(self.world, "cast_ray"):
-            self.model.fixtures = fixture_discs(self.model.props)
+            self.model.fixtures = []            # the scenery's pieces: the model's props (_steer_all)
             return
         found, rims = [], []
         for st in self.model.sites:
@@ -2664,10 +2692,10 @@ class CrossingCrowd:
             # (2026-12-17 twin_shibuya: walkers queueing along the S corner's pavement edge were pushed over it,
             # 0.48 m down into a sunken patch, and could not climb back)
             rims += [(x, y, DROP_STEP_M * 0.6) for x, y in drops(self.world, pts, z)]
-        # the scenery's own pieces farther along the ways (make): the look above sees only the sites
-        props = [q for q in self.model.props
-                 if all(math.hypot(q[0] - f[0], q[1] - f[1]) > q[2] + f[2] + 0.1 for f in found)]
-        self.model.fixtures = fixture_discs(found + rims + props)
+        # not the scenery's own pieces: known with their size as the model's props, and walked round as such (_steer_all)
+        found = [f for f in found if all(math.hypot(q[0] - f[0], q[1] - f[1]) > q[2] + f[2] + 0.1
+                                         for q in self.model.props)]
+        self.model.fixtures = fixture_discs(found + rims)
         self.log(f"crossings: {len(found)} poles, signs and other fixtures and {len(rims)} points at the edge of a fall "
                  f"in the ground round the sites: walkers go round them")
 

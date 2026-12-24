@@ -1625,6 +1625,8 @@ it, and never towards a kerb or a facade with no room (`walkerspace.round_things
 are never waited for; only people are. A wide obstacle, or a row no walker fits between, is
 passed as one piece, at its end with room (`walkerspace._past_wide`): Salamanca's crossing walkers turned back and forth
 for 18 s before a 3.9 m bus shelter across the pavement whose other end stands at the kerb.
+The crossing crowd now knows every scenery piece along its way with its real size too (before, a wide one was a few poles
+in a row to it), and leaves out points of its way that lie inside one.
 
 **Photo lenses (`coupledcarla/lens.py`).** The renders are pinhole images, but many street photos are not: action
 cameras, dash cameras and some phones record with barrel distortion, and ultra-wide phone photos reach 120 degrees.

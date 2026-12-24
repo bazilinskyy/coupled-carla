@@ -2166,7 +2166,57 @@ def test_the_scenery_s_pieces_along_a_crossing_crowd_s_ways_are_known_to_it():
     crowd = S.CrossingCrowd.__new__(S.CrossingCrowd)
     crowd.world, crowd.model, crowd.log = types.SimpleNamespace(), model, lambda *_: None
     crowd._find_fixtures([])
-    assert [(f[0], f[1], f[9]) for f in model.fixtures] == props[:1]
+    assert model.fixtures == [] and model._props_near([(x, y)]) == props[:1]      # walked round with its own size
+    assert model._props_near([(x + 40.0, y)]) == [] and model._in_prop((x + 0.4, y)) and not model._in_prop((x - 1, y))
+    tx, ty = model._off_fixtures((x + 0.4, y))            # a friend's spot beside its leader: clear of it too
+    assert math.hypot(tx - x - 0.5, ty - y) >= 0.25 + S.FIX_KEEP_M
+
+
+def test_crossing_walkers_pass_a_shelter_on_their_way_and_skip_points_inside_it():
+    """2026-12-24 twin_salamanca: walkers to and from a crossing pressed for 3-6 s into a bus shelter across the
+    pavement: their steering took it for poles in a row, and the points of their way inside it were aimed at."""
+    pytest.importorskip("shapely")
+    from shapely.geometry import box
+    from coupledcarla.walkerspace import RoadWall
+    site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
+    units = S.draw_units(6, random.Random(3), S.settings({}), "scramble", {}, S.movement("JPN"))
+    shelter = [(0.0, 1.07, 0.95), (0.0, 2.06, 0.95), (0.0, 3.05, 0.95)]
+    for x0, y0 in ((-7.0, 1.0), (-7.0, 2.2), (7.0, 1.0), (7.0, 2.8)):
+        model = S.CrossingModel([site], [units], {**S.settings({}), **TIMING}, {}, seed=1)
+        model.road, model.props = RoadWall([box(-50, -20, 50, 0)], flip=False), shelter
+        crowd = S.CrossingCrowd.__new__(S.CrossingCrowd)
+        crowd.world, crowd.model, crowd.log = types.SimpleNamespace(), model, lambda *_: None
+        crowd._find_fixtures([])
+        for q in model.peds:
+            q.state = "gone"
+        p = next(q for q in model.peds if q.lead is None)
+        way = 1 if x0 < 0 else -1
+        p.state, p.pos, p.path_i, p.v0 = "leave", (x0, y0), 0, 1.3
+        p.path = [(way * float(x), 1.0) for x in range(-6, 13)]
+        t, pos, near = 0.0, (x0, y0), 9.0
+        while pos[0] * way < 4.0 and t < 40.0:
+            c = model.step(t, {p.i: pos}, lambda s, lg: (True, 0.0), vehicles=lambda: [], dt=0.08)[p.i]
+            if c[0] == "walk":                            # held by the shelter's body as CARLA's capsule is
+                q = (pos[0] + c[1][0] * c[2] * 0.08, pos[1] + c[1][1] * c[2] * 0.08)
+                near = min([near] + [math.hypot(q[0] - a, q[1] - b) - r for a, b, r in shelter])
+                if all(math.hypot(q[0] - a, q[1] - b) >= r + 0.2 for a, b, r in shelter):
+                    pos = q
+            t += 0.08
+        assert t < 20.0 and near > 0.2, (x0, y0, t, near, pos)
+
+
+def test_a_waiting_spot_at_a_piece_of_the_scenery_is_not_skipped_from_afar():
+    site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
+    units = S.draw_units(4, random.Random(3), S.settings({}), "scramble", {}, S.movement("JPN"))
+    model = S.CrossingModel([site], [units], {**S.settings({}), **TIMING}, {}, seed=1)
+    model.props = [(5.0, 0.0, 0.3), (9.0, 0.0, 0.3)]
+    p = model.peds[0]
+    p.path, p.path_i, p.state = [(5.0, 0.0), (9.0, 0.0)], 0, "toslot"
+    assert model._behind_prop(p)
+    p.path_i = 1
+    assert not model._behind_prop(p)
+    p.state = "leave"
+    assert model._behind_prop(p)
 
 
 def test_a_queueing_walker_standing_on_the_road_steps_off_it():
