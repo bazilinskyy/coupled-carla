@@ -90,6 +90,8 @@ AVOID_PROGRESS = 0.3         # ... among other walkers (walkerspace.avoid): a de
 SPACING_M = 0.95             # between waiting walkers (about 1.1 per m2, a dense waiting crowd); CARLA's walkers
                              # collide with each other's skeletal meshes, and closer crowds cost the server dearly
                              # (Shibuya twin, -nullrhi, 420 walkers at 0.75 m: 750 ms per tick; README)
+AISLE_ROW = 0.7              # rows nearer than this share of a row to the aisle behind the crowd hold no waiting spot
+AISLE_OUT_M = 1.5            # past the last waiting spot the aisle is back on the arm within about this
 ARM_MIN_M = 3.0              # a kerb end whose pavement a wall shuts nearer than this is left out (make_site)
 ARM_M = 18.0                 # waiting spots along this much kerb from each kerb end
 ROW_DELAY_S = 0.45           # start-up delay per row behind the kerb
@@ -204,7 +206,7 @@ PIN_MPS = 0.5                # in the map (crossers never give way: _give_way): 
 PIN_BACK_M = 0.6             # the way it came at WAKE_SLIDE_MPS and gets physics back there (_wake_spot). twin_shibuya
                              # crowd78 2026-12-15: 10964 pushed at 3-9 km/h against something at the west crosswalk's
                              # end for 38 s in view, within 1 cm, while the crowd walked past it
-LIP_S, LIP_MOVE_M = 0.6, 0.1     # one that gets no farther its way than this in this time, nobody LIP_ROOM_M ahead, is
+LIP_S, LIP_SHARE = 0.6, 0.5      # one that gets under this share of its way in this time, nobody LIP_ROOM_M ahead, is
 LIP_ROOM_M = 0.8             # looked at for a kerb face standing past its pavement (geo.lip_between): it steps over
 LIP_KERB_M = 0.3             # (the two grounds no farther apart than this)
 LIP_STEP_M = 0.6             # it, this far on, as it would slide back. Shibuya's north-west corner, 2026-12-24
@@ -286,11 +288,12 @@ def published(lat, lon):
 class KerbEnd:
     """The junction end of one side of a road's kerb (CARLA x, y): p the point, arm the kerb going away from the
     junction ([(x, y)], from p), back the unit vector away from the road (into the pavement)."""
-    __slots__ = ("seg", "side", "p", "arm", "back", "corner", "k", "across")
+    __slots__ = ("seg", "side", "p", "arm", "back", "corner", "k", "across", "aisle")
 
     def __init__(self, seg, side, p, arm, back):
         self.seg, self.side, self.p, self.arm, self.back = seg, side, p, arm, back
         self.corner, self.k = None, None
+        self.aisle = None            # the way along the arm behind the waiting rows (Site.build_slots); None: the arm
         self.across = []             # the kerb ends facing it over a street that has no kerbs of its own (corners_of)
 
 
@@ -450,23 +453,48 @@ class Site:
         ok(x, y) (CARLA x, y: on the pavement, not on a lane nor in or against a building: the rows behind the kerb
         ran into the facades of Shibuya's narrow pavements, 2026-11-29), and at least SLOT_GAP from the spots of
         the other ends (a corner's two arms meet at the corner), and none behind a wall (walled(a, b)) seen from
-        the kerb."""
+        the kerb.
+        The row nearest the houses stays free: the aisle of those who come and go (KerbEnd.aisle, way_along). They
+        walked along the kerb, through the front row: at Shibuya's corners walkers leaving stood 20-40 % of their
+        time in the waiting crowd, one of them the whole red against another (2026-12-24)."""
         self.slots = []
         cand = []
+        known = {}
+
+        def free(x, y):
+            k = (round(x, 3), round(y, 3))
+            if k not in known:
+                known[k] = ok is None or bool(ok(x, y))
+            return known[k]
         for e in self.ends:
             pts = along_polyline(e.arm, spacing, arm_m)
+            behind = []                      # each station's last free row of its first run of them, or None: one row
             for s, (x, y, hx, hy) in enumerate(pts):
                 bx, by = e.back
                 deep = rows
                 while walled is not None and deep > 1 and \
                         walled((x, y), (x + bx * (deep - 1) * spacing, y + by * (deep - 1) * spacing)):
                     deep -= 1
-                for r in range(deep):
-                    cand.append((x + bx * r * spacing, y + by * r * spacing, e.k, r, s * spacing))
+                if walled is None or deep == rows and not walled((x, y), (x + bx * rows * spacing,
+                                                                          y + by * rows * spacing)):
+                    deep += 1                # (a row more than wait: the aisle behind them on a wide pavement)
+                run = [r for r in range(deep) if free(x + bx * r * spacing, y + by * r * spacing)]
+                run = [r for k, r in enumerate(run) if r - run[0] == k]
+                behind.append(run[-1] if len(run) >= 2 else None)
+            aisle = aisle_rows(behind)
+            for s, (x, y, hx, hy) in enumerate(pts):
+                for r in range(rows):
+                    if aisle is None or r < aisle[s] - AISLE_ROW:
+                        cand.append((x + bx * r * spacing, y + by * r * spacing, e.k, r, s * spacing))
+            e.aisle = None
+            if aisle is not None:
+                done = spacing * (len(pts) - 1)
+                e.aisle = [(x + bx * a * spacing, y + by * a * spacing) for (x, y, _h, _k), a in zip(pts, aisle)]
+                e.aisle += [q for q, d in zip(e.arm, lengths(e.arm)) if d > done + AISLE_OUT_M]
         cand.sort(key=lambda c: (c[3], c[4]))           # the kerb row first, then outward along the arm
         cell = {}
         for c in cand:
-            if ok is not None and not ok(c[0], c[1]):
+            if not free(c[0], c[1]):
                 continue
             gx, gy = int(c[0] // 2.0), int(c[1] // 2.0)
             if any(o[2] != c[2] and (o[0] - c[0]) ** 2 + (o[1] - c[1]) ** 2 < SLOT_GAP ** 2
@@ -479,6 +507,38 @@ class Site:
         for lg in self.legs:
             self.legs_from.setdefault(lg.a.corner, []).append((lg, True))
             self.legs_from.setdefault(lg.b.corner, []).append((lg, False))
+
+
+def aisle_rows(behind):
+    """The aisle's row at each station of an arm (a fraction between two): the middle one of the last free rows of
+    the stations round it (behind: None where a pole or a gate leaves one row or none), eased. None: the pavement is
+    too narrow for people waiting and a way behind them along most of it."""
+    known = [b for b in behind if b is not None]
+    if len(known) < 2 or 2 * len(known) < len(behind):
+        return None
+    out = []
+    for i in range(len(behind)):
+        r = 2
+        near = []
+        while not near:
+            near = sorted(b for b in behind[max(0, i - r):i + r + 1] if b is not None)
+            r += 1
+        out.append(float(near[(len(near) - 1) // 2]))
+    return [sum(out[max(0, i - 1):i + 2]) / len(out[max(0, i - 1):i + 2]) for i in range(len(out))]
+
+
+def lengths(pts):
+    """The distance along the polyline at each of its points."""
+    out = [0.0]
+    for a, b in zip(pts, pts[1:]):
+        out.append(out[-1] + math.hypot(b[0] - a[0], b[1] - a[1]))
+    return out[:len(pts)]
+
+
+def way_along(e, dist):
+    """The way along kerb end e's pavement up to dist m, behind those who wait there (KerbEnd.aisle, else the arm)."""
+    pts = e.aisle or e.arm
+    return path_upto(pts, min(polyline_length(pts), dist))
 
 
 def along_polyline(pts, step, max_m):
@@ -1410,7 +1470,9 @@ class CrossingModel:
             # (2026-12-12 twin_shibuya: 3-4 walkers stacked on one spot for 100 s): somewhere along it, never on
             # another walker
             d0 = min(arm * self.rng.uniform(0.55, 1.0), self.rng.uniform(*APPROACH_M))
-            path = path_upto(e.arm, d0)[::-1]                 # from d0 along the pavement to the kerb end
+            path = way_along(e, d0)[::-1]                     # from d0 along the pavement to the kerb end
+            if e.aisle:
+                path.append(tuple(e.arm[0][:2]))
             p.path = path_from(path, progress * polyline_length(path))
             if self._free_start(p.path[0], p):
                 break
@@ -1428,7 +1490,7 @@ class CrossingModel:
         site = self.sites[p.site]
         e = self.rng.choice(site.ends)
         self._choose_leg(p, e.corner)
-        path = path_upto(e.arm, min(polyline_length(e.arm), self.rng.uniform(*LEAVE_M)))
+        path = way_along(e, self.rng.uniform(*LEAVE_M))
         p.path = path_from(path, progress * polyline_length(path))
         p.path_i, p.pos, p.state, p.loiter = 1, p.path[0], "leave", e.corner
         self._reset(p)
@@ -2037,11 +2099,11 @@ class CrossingModel:
             a, b = self._leg_ends(p)
             need = math.hypot(b[0] - p.pos[0], b[1] - p.pos[1]) / p.vmax
             walk_left = remaining - self.tim(p.site)["clear_s"] - self.tim(p.site)["flash_s"]
-            if stg == "walk" and walk_left > 2.0 and self._can_make(p, remaining):
+            if stg == "walk" and walk_left > 2.0 and self._can_make(p, remaining) and self._gap(p, moving=True):
                 self._cross_start(p, t)
                 return self._cross(p, t, st, None)
             if stg == "flash" and p.kind not in ("older", "family") and self.rng.random() < 0.2 and \
-                    need / 0.8 < remaining - 1.0:
+                    need / 0.8 < remaining - 1.0 and self._gap(p, moving=True):
                 self._cross_start(p, t, "late")
                 return self._cross(p, t, st, None)
             p.face = self._leg_yaw(p)
@@ -2166,7 +2228,7 @@ class CrossingModel:
         if self.rng.random() >= LEAVE_SHARE and self._chain(p, dest, t):
             return ("stand", p.face)
         e = self.rng.choice(site.corners[dest.corner])
-        p.path = self._paved(p, path_upto(e.arm, min(polyline_length(e.arm), self.rng.uniform(*LEAVE_M))))
+        p.path = self._paved(p, way_along(e, self.rng.uniform(*LEAVE_M)))
         p.path_i, p.state, p.loiter = 0, "leave", dest.corner
         for q in self.members.get(p.i, []):
             q.state = "leave"
@@ -2999,16 +3061,18 @@ class CrossingCrowd:
         return True
 
     def _lip(self, i, a, c, p, t):
-        """Whether walker i, told to walk (c), is held by a kerb's lip alone: under LIP_MOVE_M its way in LIP_S, nobody
-        within LIP_ROOM_M ahead, and geo.lip_between says so. Looked at once per LIP_S."""
+        """Whether walker i, told to walk (c), is held by a kerb's lip alone, standing or sliding along it: under
+        LIP_SHARE of its way in LIP_S, nobody within LIP_ROOM_M ahead, and geo.lip_between says so. Looked at once per LIP_S."""
         lips = self.__dict__.setdefault("_lips", {})
         (dx, dy), ref = c[1], lips.get(i)
-        if ref is None or (p[0] - ref[0]) * dx + (p[1] - ref[1]) * dy > LIP_MOVE_M:
+        if ref is None:
             lips[i] = (p[0], p[1], t)
             return False
         if t - ref[2] < LIP_S:
             return False
         lips[i] = (p[0], p[1], t)
+        if (p[0] - ref[0]) * dx + (p[1] - ref[1]) * dy > LIP_SHARE * float(c[2]) * (t - ref[2]):
+            return False
         world = getattr(self, "world", None)
         if world is None or not hasattr(world, "cast_ray"):
             return False

@@ -234,7 +234,33 @@ def test_pavements_end_at_walls():
     site = S.make_site("busy", segs, (0.0, 0.0), rows=4, carla=False, arm_fix=lambda x, y: (x, y),
                        walled=lambda a, b: math.hypot(b[0] - a[0], b[1] - a[1]) >= 1.5)
     assert site.shut == 0
-    assert max(sl[3] for sl in open_site.slots) == 3 and max(sl[3] for sl in site.slots) == 1
+    assert max(sl[3] for sl in open_site.slots) == 3
+    assert max(sl[3] for sl in site.slots) == 0                 # two rows deep: one waits, the other is the way past
+
+
+def test_a_way_stays_free_behind_the_waiting_crowd():
+    """Shibuya 2026-12-24: walkers leaving a corner went along the kerb, through the front row of those waiting, and
+    stood among them for the whole red."""
+    open_site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
+    gate = open_site.ends[0].arm[0]
+    for depth, waiting in ((2.5, 1.0), (3.4, 2.0), (9.0, 3.0)):           # m of pavement behind the kerb -> last row
+        def ok(x, y, depth=depth):
+            if math.hypot(x - gate[0], y - gate[1]) < 0.5:
+                return False                                              # a pole by one kerb end changes nothing
+            return any(-0.05 <= (x - q[0]) * e.back[0] + (y - q[1]) * e.back[1] <= depth and
+                       abs((x - q[0]) * e.back[1] - (y - q[1]) * e.back[0]) < 1.5
+                       for e in open_site.ends for q in S.along_polyline(e.arm, 0.5, 18.0))
+        site = S.make_site("scramble", four_way(), (0.0, 0.0), rows=4, carla=False, ok=ok)
+        assert max(sl[3] for sl in site.slots) == waiting
+        for e in site.ends:
+            way = S.way_along(e, 25.0)
+            assert abs(S.polyline_length(way) - 25.0) < 0.1
+            assert all(math.hypot(sl[0] - q[0], sl[1] - q[1]) > 0.7 for sl in site.slots if sl[2] == e.k
+                       for q in S.along_polyline(way, 0.3, 17.0))        # nobody waits on it
+    thin = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False,
+                       ok=lambda x, y: any(math.hypot(x - q[0], y - q[1]) < 0.3 for e in open_site.ends
+                                           for q in S.along_polyline(e.arm, 0.2, 18.0)))
+    assert thin.slots and all(e.aisle is None for e in thin.ends)         # one row of room: as it was
 
 
 def test_walled_looks_past_a_pole(monkeypatch):

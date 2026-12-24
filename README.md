@@ -2254,6 +2254,9 @@ direction at once, both diagonals included.
   fence across it in CARLA's level (`geo.walled`: rays 1 m over the ground; a pole is walked round), a kerb end whose
   pavement is shut within 3 m is no place to cross to (Town10's south kerb runs along a wall), and nobody waits behind a
   wall or within 0.5 m of a step down of 0.2 m or more.
+  The row nearest the houses stays free of waiting people: those who leave or arrive walk there (`KerbEnd.aisle`; until
+  2026-12-24 along the kerb, through the front row, and at Shibuya's corners they stood 20-40 % of their time among
+  them). Someone who arrives during the walk looks for cars still driving across before stepping out, as those waiting do.
 - **The wave.** On walk each starts after a reaction time (lognormal, median 0.7 s for commuters to 1.8 s for
   people on their phone) plus 0.45 s per row behind the kerb and 0.04 s per metre along it. They cross with a lane
   offset inside the leg's width (5 m, diagonals 7 m), step to the traffic's side (left in left-hand countries) for
@@ -2307,6 +2310,10 @@ direction at once, both diagonals included.
   along its kerb) keep 1 m off SUMO's lanes and CARLA's map.xodr carriageway (0.4 m where a building stands closer):
   walkers who have crossed walk on the pavement by points every metre, not along the road's edge round a corner's
   waiting crowd; a side street between a corner's kerb ends is crossed straight (`scramble.CrossingModel._paved`).
+  The way off the carriageway leads off all of it (`walkerspace.RoadWall.push`): until 2026-12-24 it led from one lane onto
+  the next in the middle of a junction (31-52 % of the points on the carriageways of six maps), and three friends who
+  had crossed at Shibuya circled 80 s there while a bus stood for them. A walker whose feet are held by a kerb's face
+  that stands a few centimetres past its pavement steps over it (`geo.lip_between`).
   Walkers who are not crossing (to a spot, queueing, leaving, the kerb crowd's walks) never step onto CARLA's
   carriageway: after the avoidance step a walk that would bring a walker within 0.3 m of map.xodr's carriageway,
   closer than it is, is turned along the edge or stopped (`walkerspace.RoadWall`, in both crowds' steering, every
