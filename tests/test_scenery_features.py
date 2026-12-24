@@ -74,13 +74,13 @@ def test_status_only_where_the_feature_applies(tmp_path):
                                                                       "poles_off_cycle_paths"]
     osm_map = {"name": "lyon", "bbox": [45.7, 4.8, 45.8, 4.9]}        # generated map: signage is for twins
     assert sf.status(old, osm_map, tmp_path) == [("parked_bikes", 0, sf.FEATURES["parked_bikes"]["version"]),
-                                                   ("poles_off_cycle_paths", 0, 1)]     # parked bikes everywhere (thinned)
+                                                   ("poles_off_cycle_paths", 0, 2)]     # parked bikes everywhere (thinned)
     off = dict(TWIN["map"], scenery={"signage": False, "screens": False, "parked_bikes": False})
-    assert sf.status(old, off, tmp_path) == [("poles_off_cycle_paths", 0, 1)]
+    assert sf.status(old, off, tmp_path) == [("poles_off_cycle_paths", 0, 2)]
     assert sf.status(dict(old, features=sf.stamp()), TWIN["map"], tmp_path) == []
     older = dict(old, features={"signage": 0, "parked_bikes": sf.FEATURES["parked_bikes"]["version"], "tree_climate": 3,
                                 "furniture_off_lanes": 2, "shark_teeth": 2, "bike_stands": 1, "neutral_names": 1,
-                                "wear_by_surface": 1, "poles_off_cycle_paths": 1, "shelters_along_kerb": 1})
+                                "wear_by_surface": 1, "poles_off_cycle_paths": 2, "shelters_along_kerb": 1})
     assert sf.status(older, TWIN["map"], tmp_path) == [("signage", 0, 1), ("signs_at_kerb", 0, 1)]
     assert sf.status(dict(older, features=dict(older["features"], signs_at_kerb=1)), TWIN["map"], tmp_path) == \
         [("signage", 0, 1)]
@@ -246,7 +246,7 @@ def test_ensure_takes_furniture_off_the_lanes_of_an_older_file(tmp_path, monkeyp
     data = dict(_furniture(), features={"signage": 1, "parked_bikes": sf.FEATURES["parked_bikes"]["version"],
                                         "tree_climate": 3, "shark_teeth": 2, "bike_stands": 1,
                                         "signs_at_kerb": 1, "grass_blades": 1, "neutral_names": 1,
-                                        "wear_by_surface": 1, "poles_off_cycle_paths": 1, "ground_under_ways": 1,
+                                        "wear_by_surface": 1, "poles_off_cycle_paths": 2, "ground_under_ways": 1,
                                         "shelters_along_kerb": 1})
     m = _map(tmp_path, data)
     seen = []

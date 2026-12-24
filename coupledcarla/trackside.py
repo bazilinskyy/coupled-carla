@@ -3,8 +3,10 @@
 Municipal registers give a pole or a trunk to a few decimetres, and the map's cycle paths come from another source
 (the BGT, or SUMO's lanes), so on Eindhoven's Vestdijk lamp posts stood on the edge of the red cycle track (2026-12-24).
 A lamp or tree on a cycle path or nearer than GAP_M to its edge moves out to that distance, by the shortest way, MOVE_M
-at most. It never lands on a carriageway or in a parking bay, in or against a building, in water, on a line the crowd
-walks along or a net's footway or crossing (Taken), or against another pole. One without such a spot stays and is named
+at most, or ON_MOVE_M when its middle stands on the path itself (Eindhoven's twin: a trunk 1.2 m into the track had free
+ground 1.7 m away, and a cyclist rode into it, 2026-12-24). It never lands
+on a carriageway or in a parking bay, in or against a building, in water, on a line the crowd walks along or a net's
+footway or crossing (Taken), or against another pole. One without such a spot stays and is named
 in the log. Trees that stand close together stay: they are the registers' own (Vestdijk's rows have a trunk every 3 m).
 
 Written into the scenery (scenery.build; older scenery.json files before a trial: feature "poles_off_cycle_paths",
@@ -15,7 +17,8 @@ from pathlib import Path
 
 KINDS = ("lamp", "tree")
 GAP_M = 0.35        # from the pole's or trunk's middle to the path's edge
-MOVE_M = 1.0        # at most
+MOVE_M = 1.0        # at most ...
+ON_MOVE_M = 2.0     # ... for one that stands on the path itself, in the riders' way
 APART_M = 0.6       # from another lamp or tree
 ROAD_M = 0.25       # from a carriageway's or parking bay's edge
 HOUSE_M = 0.3       # from a wall
@@ -160,7 +163,8 @@ def clear(items, tracks, taken):
     out, moved, left = list(items), 0, []
     for k in on_tracks(items, gap):
         it = items[k]
-        spot = next(((x, y) for r in range(1, int(MOVE_M / 0.05) + 1) for q in range(24)
+        far = ON_MOVE_M if gap(it[1], it[2]) < 0.0 else MOVE_M
+        spot = next(((x, y) for r in range(1, int(far / 0.05 + 0.5) + 1) for q in range(24)
                      for x, y in [(it[1] + 0.05 * r * math.cos(math.pi * q / 12),
                                    it[2] + 0.05 * r * math.sin(math.pi * q / 12))]
                      if gap(x, y) >= GAP_M and alone(x, y, it) and taken.free(x, y)), None)
@@ -202,5 +206,6 @@ def fix_items(data, mdir):
                 r[0], r[1] = b[1], b[2]
     data["items"] = out
     names = [f"{data['meshes'][out[k][0]].rsplit('.', 1)[-1]} ({out[k][1]:.1f}, {out[k][2]:.1f})" for k in left]
-    return (f"{moved} moved beside the path, {len(left)} without a free spot within {MOVE_M:g} m left"
+    return (f"{moved} moved beside the path, {len(left)} without a free spot within {MOVE_M:g} m "
+            f"({ON_MOVE_M:g} m from on the path) left"
             + (": " + ", ".join(names) if names else ""))

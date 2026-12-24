@@ -503,9 +503,10 @@ FEATURES = {
         "infer": _ways_infer,
     },
     "poles_off_cycle_paths": {
-        "version": 1, "since": "2026-12-24", "kind": "in_place",
+        "version": 2, "since": "2026-12-24", "kind": "in_place",
         "what": "lamp posts and trees beside the cycle path: one a register put on its edge moves up to "
-                "trackside.MOVE_M off it, never onto a carriageway, a walking line or into a building "
+                "trackside.MOVE_M off it (2: one standing on the path itself up to ON_MOVE_M), never onto a carriageway, a "
+                "walking line or into a building "
                 "(trackside.fix_items)",
         "applies": lambda mc, sc, place: True, "infer": _poles_infer,
     },

@@ -56,10 +56,20 @@ def test_a_moved_pole_never_lands_on_a_road_a_walking_line_in_a_building_or_in_w
                     continue
                 n[1] += 1
                 p = Point(b[1], b[2])
-                assert PATH.distance(p) >= T.GAP_M - 0.02 and math.hypot(a[1] - b[1], a[2] - b[2]) <= T.MOVE_M + 0.02
+                assert PATH.distance(p) >= T.GAP_M - 0.02 and math.hypot(a[1] - b[1], a[2] - b[2]) <= \
+                    (T.ON_MOVE_M if abs(a[2]) < 2.0 else T.MOVE_M) + 0.02
                 least = {"roads": T.ROAD_M, "houses": T.HOUSE_M, "walks": T.WALK_M, "wet": 0.0}[what]
                 assert thing.distance(p) >= least - 0.02 and (what == "walks" or not thing.contains(p))
     assert min(n) > 10                                                      # both kinds of outcome were tried
+
+
+def test_a_trunk_in_the_riders_way_moves_further_than_one_beside_the_path():
+    """Eindhoven's twin 2026-12-24: a cyclist rode into a tree 1.2 m into the track; its next free ground was 1.7 m
+    away."""
+    out, moved, left = T.clear([_lamp(10, 0.8, "tree")], [PATH], FREE)
+    assert (moved, left) == (1, []) and out[0][2] >= 2.0 + T.GAP_M - 0.02
+    walk = LineString([(0, 2.9), (60, 2.9)])                 # free only from 3.5 m on: 1.4 m from the pole beside it
+    assert T.clear([_lamp(10, 2.1)], [PATH], T.Taken(walks=[walk]))[1] == 0
 
 
 def test_poles_do_not_move_against_another_pole():
