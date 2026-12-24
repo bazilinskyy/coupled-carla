@@ -148,7 +148,6 @@ clips:
     experiment: experiments/eindhoven_centre.yaml
     time: "2026-06-17 17:20"
     set:
-      scenery: {radius_m: 140, near_radius_m: 50}
       # per_km 36: Delft's measured count (delft_canal below), not one of the Vestdijk:
       # a busy Dutch cycle path. Seed 11, not 42: riders beside the camera all the way
       # (no-render QA and trial takes, 2026-12-24)
