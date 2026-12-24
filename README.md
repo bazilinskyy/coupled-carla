@@ -774,8 +774,9 @@ server's content has `MI_Surface_red_asphalt`, `tools/ue_paving.py`). Elsewhere 
 turned with each piece of a path, at most 3 m wide and only where they lie within it. Each strip has the
 road's slope, shorter ones where the road bends (`streetlook.lay_red`, 2026-12-24: they lay level, and on
 `eindhoven_centre` 48 % of the red was under the road, seen as grey rectangles across Vestdijk's cycle track; now 1 %,
-none by more than 1 cm), and markings, leaves and puddles are lifted onto the red at spawn (`streetlook.over_red`). Side
-by side they are as wide as the path. Lamp posts and trees that a register puts on a cycle path or its edge
+none by more than 1 cm), and markings, leaves and puddles are lifted onto the red at spawn (`streetlook.over_red`). Each
+is as wide as the path or the road's own cycle lane is there, with smaller ones at bends, forks and ends (path without
+red on `eindhoven_centre`: 6.4 % before, 0.9 % now; red past the paths' edges: 19,600 m2 before, 2,000 m2 now). Lamp posts and trees that a register puts on a cycle path or its edge
 move to 0.35 m beside it, 1 m at most and never onto a carriageway, a walking line or into a building; those without
 such a spot stay and are named in the log (`trackside.py`, scenery feature `poles_off_cycle_paths`, once per map:
 113 moved on `eindhoven_centre`, median 0.3 m, 13 stayed). **Asphalt kinds on generated maps' carriageways (opt-in, `map.asphalt_surfaces: true`)** (CARLA 1.0,

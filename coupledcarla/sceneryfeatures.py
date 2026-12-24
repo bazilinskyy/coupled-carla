@@ -1001,9 +1001,13 @@ def fix_in_place(feature, data, mc, mdir, log=print):
     raise ValueError(f"no in-place fix for {feature}")
 
 
-def _rebuild(cfg, mdir, server_major, log):
+POLES_IN_BUILD = [True]
+
+
+def _rebuild(cfg, mdir, server_major, log, trees=True):
     """A fresh scenery build (scenery.build, offline, no parked cars) of the map; returns its data and puts the old
-    scenery.json back (the caller writes the merged one)."""
+    scenery.json back (the caller writes the merged one). trees: its trees are wanted (else trackside.py's minute for
+    the poles beside cycle paths is saved)."""
     from . import mapbuild
     mdir = Path(mdir)
     f, b = mdir / "scenery.json", mdir / "buildings.json"
@@ -1019,10 +1023,12 @@ def _rebuild(cfg, mdir, server_major, log):
         if "failed" in s or "not read" in s or "WARNING" in s:
             log(f"scenery rebuild: {s}")
     try:
+        POLES_IN_BUILD[0] = trees
         with no_network():
             mapbuild.build_scenery(cfg2, mdir, dict(meta), server_major=server_major, log=quiet)
         return json.loads(f.read_text())
     finally:
+        POLES_IN_BUILD[0] = True
         f.write_bytes(keep)
         if keep_b is not None:
             b.write_bytes(keep_b)
@@ -1049,7 +1055,8 @@ def update(cfg, mdir, missing, server_major=None, log=print, rebuild=None):
             ready.append(k)
     if ready:
         t0 = time.time()
-        new = (rebuild or (lambda c, m: _rebuild(c, m, server_major, log)))(cfg, mdir)
+        new = (rebuild or (lambda c, m: _rebuild(c, m, server_major, log,
+                                                    any(q[0] == "trees" for q in missing))))(cfg, mdir)
         for k in ready:
             r = merge_layer(data, new, k)
             done.append(k)

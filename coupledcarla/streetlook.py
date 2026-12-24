@@ -477,6 +477,9 @@ RED_MESH = "SM_CC_NL_RedAsphalt"     # a flat strip, 1 x 6 m at scale 1
 RED_LIFT_M = 0.005     # a red strip lies this far over the highest road under it: CARLA's own lane lines are 1.5 cm over
                        # the road (AOpenDriveGenerator.DecalZOffset) and must stay on top
 RED_SAG_M = 0.008      # a road that bends more than this from the strip's plane (a ramp's foot or top): shorter strips
+RED_LAP_M = 0.15        # strips side by side lie this much over each other: no grey slit between them where a path bends
+RED_ON = 0.88           # a strip lies at least this share on its path, else smaller ones take its place
+RIM_M = 0.6             # the road's cycle lane is red this far past the registered path's edge
 RED_MIN_W = 0.5        # but none narrower than this
 
 
@@ -508,10 +511,10 @@ def lay_red(pl, height, x, y, z, yaw, w, prov):
     if sag > RED_SAG_M and w / 2 >= RED_MIN_W:
         n = 0
         for a in (-1.5 * w, 1.5 * w):
-            for b in (-0.25 * w, 0.25 * w):
+            for b in (-0.25 * w + 0.01, 0.25 * w - 0.01):      # (2 cm over each other: positions are in whole cm)
                 px, py = x + c * a - s * b, y + s * a + c * b
                 h = height(px, py, z + slope * a)
-                n += lay_red(pl, height, px, py, z0 + slope * a if h is None else h, yaw, w / 2, prov)
+                n += lay_red(pl, height, px, py, z0 + slope * a if h is None else h, yaw, w / 2 + 0.02, prov)
         return n
     pitch = math.degrees(math.atan(slope))
     pl.add("surface", RED_MESH, x, y, yaw, w, z=z0 + RED_LIFT_M, tilt=(pitch, 0.0) if abs(pitch) >= 0.01 else None,
@@ -614,11 +617,11 @@ def red_cycle_lanes(pl, cat, cmap, xodr, skip=(), carla=None):
             tf = mid.transform
             rows = max(1, math.ceil(lw / w - 0.15))
             if rows > 1:        # side by side they are as wide as the lane, not wider
-                w = lw / rows
+                w = (lw + (rows - 1) * RED_LAP_M) / rows
             yaw = math.radians(tf.rotation.yaw)
             rx, ry = -math.sin(yaw), math.cos(yaw)          # across the lane (CARLA: y to the right)
             for j in range(rows):
-                off = (j + 0.5) * lw / rows - lw / 2 if rows > 1 else 0.0
+                off = w / 2 + j * (w - RED_LAP_M) - lw / 2 if rows > 1 else 0.0
                 x, y = tf.location.x + rx * off, tf.location.y + ry * off
                 if tree is not None:
                     p = Point(x, y)
@@ -656,21 +659,25 @@ def _rect_pieces(geom, main_dir, min_len=3.0, fill=0.8, depth=0):
     return out
 
 
-def red_cycle_paths(pl, cat, cmap, carla, geo, bgt_data, seg_m=12.0, max_w=3.0, min_inside=0.75):
+def red_cycle_paths(pl, cat, cmap, carla, geo, bgt_data, seg_m=12.0, max_w=3.0, min_inside=0.75, xodr=None):
     """Red asphalt over the BGT's cycle paths (wegdeel fietspad, gesloten verharding: Dutch cycle paths are red
     asphalt) as overlay strips, for levels and servers without red in their road surface (a baked twin's own
     cycle paths come from carla-digitaltwins tools/cycle_paths.py, a generated map's from road_surfaces.py: then
     the scenery leaves these out). Each polygon is cut into pieces about seg_m long along its main direction; each
     piece is covered by strips turned to the piece's own direction (until 2026-11-29 to the whole polygon's: an L-
     or S-shaped path got slabs at wrong angles across the road), at most max_w wide (the 1 x 6 m strip scaled to the
-    width, one per 5.7 widths), and a strip that would lie less than min_inside within the path is left out. A
+    width, one per 5.7 widths), and a strip that would lie less than RED_ON on the path gives way
+    to smaller ones. A
     piece that is no rectangle (a bend, the crossing piece over a verge) is cut further into straight bits
     (_rect_pieces); a bit shorter than six path widths gets narrower strips side by side, so the red follows the
     BGT's shape (round 3: one 3 m x 18 m strip lay as a wedge across the verge at the Nachtegaallaan zebra). At the
-    surface's height and slope (lay_red; the lane there, else the ground). Returns (strips, the cycle path
-    polygons)."""
+    surface's height and slope (lay_red; the lane there, else the ground). xodr: the map's OpenDRIVE, whose cycle
+    lanes along a path are red to their own edge (RIM_M past the path's), not grey beside it. Returns (strips, the
+    cycle path polygons)."""
     from shapely.geometry import Polygon, box
     from shapely import affinity
+    from shapely.ops import unary_union
+    from shapely.strtree import STRtree
     if RED_MESH not in cat or not bgt_data:
         return 0, []
     n, polys = 0, []
@@ -685,6 +692,18 @@ def red_cycle_paths(pl, cat, cmap, carla, geo, bgt_data, seg_m=12.0, max_w=3.0, 
     def height_at(x, y, z):
         h = near(x, y, z)
         return h if h is not None else pl.ground(x, y)
+
+    lanes = _biking_outlines(xodr) if xodr else []
+    lane_tree = STRtree(lanes) if lanes else None
+
+    def with_lanes(poly):
+        """The path with the part of the road's cycle lanes that runs along its edge."""
+        if lane_tree is None:
+            return poly
+        rim = poly.buffer(RIM_M, join_style=2)
+        got = [lanes[int(k)].intersection(rim) for k in lane_tree.query(rim)]
+        got = unary_union([poly] + [g for g in got if g.area > 0.0]).buffer(0)
+        return max(getattr(got, "geoms", [got]), key=lambda g: g.area)
 
     def main_dir(geom):
         rect = list(geom.minimum_rotated_rectangle.exterior.coords)
@@ -701,6 +720,7 @@ def red_cycle_paths(pl, cat, cmap, carla, geo, bgt_data, seg_m=12.0, max_w=3.0, 
             if poly.is_empty or poly.area < 4:
                 continue
             polys.append(poly)
+            poly = with_lanes(poly)
             ang = main_dir(poly)
             c = poly.centroid
             flat_ = affinity.rotate(poly, -ang, origin=c)        # main direction along x
@@ -724,37 +744,67 @@ def red_cycle_paths(pl, cat, cmap, carla, geo, bgt_data, seg_m=12.0, max_w=3.0, 
                     length = max(0.5, px1 - px0)
                     width = part.area / length
 
-                    def lay(w, rows, k):
-                        """[(x, y)] of k x rows strips w wide over the bit (bit frame), or None if one sticks out."""
-                        spots = []
+                    def across(x):
+                        """(y0, y1) of the bit at x, or None."""
+                        mid = pf.intersection(box(x - 0.05, py0 - 1, x + 0.05, py1 + 1))
+                        return None if mid.is_empty else (mid.bounds[1], mid.bounds[3])
+
+                    def share(x, y, w):
+                        strip = box(x - 3.0 * w, y - 0.5 * w, x + 3.0 * w, y + 0.5 * w)
+                        return strip.intersection(whole).area / strip.area
+
+                    def put(x, y, w):
+                        """[(x, y, w)]: this strip, or where it would stick out over the road or the pavement four of
+                        half the size, down to RED_MIN_W; one that small slides back along the path from its end."""
+                        on = share(x, y, w)
+                        if on >= RED_ON:
+                            return [(x, y, w)]
+                        if on <= 0:
+                            return []
+                        if w / 2 < RED_MIN_W:
+                            back = [(x + k * w, y, w) for k in (-0.75, 0.75, -1.5, 1.5, -2.25, 2.25, -3.0, 3.0)]
+                            return [(x, y, w)] if on >= min_inside else \
+                                [q for q in back if share(*q) >= RED_ON][:1]
+                        return [q for a in (-1.5 * w, 1.5 * w) for b in (-0.25 * w + 0.01, 0.25 * w - 0.01)
+                                for q in put(x + a, y + b, w / 2 + 0.02)]
+
+                    def lay(w):
+                        """[(x, y, w)] of strips about w wide after each other, side by side where the bit is wider.
+                        Each as wide as the path is there: the path's mean width left grey slits between them and
+                        along its edge (Vestdijk 2026-12-24)."""
+                        spots, k = [], max(1, math.ceil(length / (6.0 * w) - 0.05))
                         for i in range(k):
                             cx_ = px0 + (i + 0.5) * length / k
-                            mid = pf.intersection(box(cx_ - 0.05, py0 - 1, cx_ + 0.05, py1 + 1))
-                            if mid.is_empty:
+                            at = across(cx_)
+                            if at is None:
                                 continue
-                            my0, my1 = mid.bounds[1], mid.bounds[3]
-                            for j in range(rows):
-                                cy_ = my0 + (j + 0.5) * (my1 - my0) / rows if rows > 1 else mid.centroid.y
-                                strip = box(cx_ - 3.0 * w, cy_ - 0.5 * w, cx_ + 3.0 * w, cy_ + 0.5 * w)
-                                if strip.intersection(whole).area < min_inside * strip.area:
-                                    return None     # would stick out over the road or the pavement
-                                spots.append((cx_, cy_))
+                            half = 0.4 * length / k
+                            ends = [q for q in (across(cx_ - half), across(cx_ + half)) if q] + [at]
+                            my0 = max(at[0] - RED_LAP_M, min(q[0] for q in ends))
+                            my1 = min(at[1] + RED_LAP_M, max(q[1] for q in ends))
+                            rows = max(1, math.ceil((my1 - my0) / w - 0.15))
+                            sw = max(0.5, (my1 - my0 + (rows - 1) * RED_LAP_M) / rows)
+                            m = max(1, math.ceil(length / k / (6.0 * sw) - 0.05))      # narrower here: shorter, more
+                            for q in range(m):
+                                sx = cx_ + ((q + 0.5) / m - 0.5) * length / k
+                                for j in range(rows):
+                                    cy_ = my0 + sw / 2 + j * (sw - RED_LAP_M) if rows > 1 else (my0 + my1) / 2
+                                    spots += put(sx, cy_, sw)
                         return spots
                     w = max(0.8, min(max_w, width))
-                    rows = max(1, math.ceil(width / w - 0.15))
-                    if rows > 1:            # side by side as wide as the path (a 4 m path got 2 x 3 m of red, 0.5 m
-                        w = width / rows    # over each edge, with the lamp posts beside it standing on it)
-                    spots = lay(w, rows, max(1, math.ceil(length / (6.0 * w) - 0.05)))
-                    if not spots:           # a bend or a fork: strips as long as the bit, side by side across it
-                        w = max(0.5, min(w, length / 6.0))
-                        rows = max(1, math.ceil(width / w - 0.15))
-                        if rows > 1:
-                            w = width / rows
-                        spots = lay(w, rows, max(1, math.ceil(length / (6.0 * w) - 0.05))) or []
-                    for cx_, cy_ in spots:
+                    for cx_, cy_, w in lay(w):
                         p = affinity.rotate(Point_(cx_, cy_), pa, origin=pc)
                         n += lay_red(pl, height_at, p.x, p.y, height(p.x, p.y), pa, w, ("register", "bgt_fietspad"))
     return n, polys
+
+
+def _biking_outlines(xodr):
+    """The outlines [shapely polygon] (CARLA x, y) of an OpenDRIVE text's cycle lanes."""
+    from shapely.geometry import Polygon
+    from . import odroutline
+    got = [Polygon([(x, -y) for x, y in o]).buffer(0) for r in odroutline.parse(str(xodr))[0]
+           for o in odroutline.lane_outlines(r, {"biking"})]
+    return [g for g in got if not g.is_empty]
 
 
 def Point_(x, y):
@@ -1081,7 +1131,7 @@ def add_to_scenery(pl, cat, cmap, carla, geo, mc, sc, mdir, els, blds, look, log
         pl.counts["surface_red_cycle"] = 0
         said.append("red cycle paths in the level itself")
     elif look.region == "NL" and _on(sc, "red_cycle"):
-        m, polys = red_cycle_paths(pl, cat, cmap, carla, geo, bgt_data)
+        m, polys = red_cycle_paths(pl, cat, cmap, carla, geo, bgt_data, xodr=xodr if xodr.exists() else None)
         n = red_cycle_lanes(pl, cat, cmap, xodr, polys, carla) if xodr.exists() else 0
         pl.counts["surface_red_cycle"] = n + m
         said.append(f"red asphalt: {m} strips on {len(polys)} BGT cycle paths, {n} on the map's other cycle lanes")

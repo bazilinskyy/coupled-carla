@@ -97,24 +97,56 @@ def test_no_path_no_change(tmp_path):
     assert T.clear(items, [], FREE) == (items, 0, []) and "no SUMO net" in T.fix_items({"items": items}, tmp_path)
 
 
-def test_red_is_as_wide_as_the_path():
-    """A 4 m path got two 3 m strips side by side, half a metre over each edge."""
+def _red_on(ring_m, monkeypatch=None, lanes=None):
+    """(the red's outline, the path) for a BGT cycle path of these metres, on flat ground."""
+    from shapely import affinity
+    from shapely.geometry import Polygon, box
+    from shapely.ops import unary_union
+
     from coupledcarla import scenery, streetlook
 
     class Pl:
-        items = []
+        def __init__(self):
+            self.items = []
 
         def ground(self, x, y):
             return 0.0
 
         def add(self, kind, mesh, x, y, yaw, w, **k):
-            self.items.append((x, y, w))
+            self.items.append(affinity.rotate(box(x - 3 * w, y - w / 2, x + 3 * w, y + w / 2), yaw, origin=(x, y)))
     pl = Pl()
+    if lanes is not None:
+        monkeypatch.setattr(streetlook, "_biking_outlines", lambda xodr: lanes)
     geo = SimpleNamespace(to_carla=lambda lat, lon: (lon * 1000.0, lat * 1000.0))
     carla = SimpleNamespace(LaneType=SimpleNamespace(Any=0), Location=lambda **k: k)
-    ring = [[0.0, 0.0], [0.06, 0.0], [0.06, 0.004], [0.0, 0.004], [0.0, 0.0]]
+    ring = [[x / 1000.0, y / 1000.0] for x, y in ring_m]
     data = {"surfaces": [{"c": "wegdeel", "f": "fietspad", "v": "gesloten verharding", "r": [ring]}]}
     streetlook.red_cycle_paths(pl, scenery.Catalog("1.0"), SimpleNamespace(get_waypoint=lambda *a, **k: None), carla,
-                               geo, data)
-    assert pl.items and min(y - w / 2 for _x, y, w in pl.items) >= -0.05
-    assert max(y + w / 2 for _x, y, w in pl.items) <= 4.05
+                               geo, data, xodr="map.xodr" if lanes is not None else None)
+    return unary_union(pl.items), Polygon(ring_m)
+
+
+def test_red_is_as_wide_as_the_path():
+    """A 4 m path got two 3 m strips side by side, half a metre over each edge."""
+    red, path = _red_on([(0, 0), (60, 0), (60, 4), (0, 4)])
+    x0, y0, x1, y1 = red.bounds
+    assert y0 >= -0.05 and y1 <= 4.05 and path.difference(red).area < 0.01 * path.area
+
+
+def test_no_slits_in_the_red_of_a_path_that_widens_or_bends():
+    """Vestdijk 2026-12-24: strips of the path's mean width, spaced by its local width, left grey slits between the
+    rows and a grey band along the edge."""
+    bend = [(40 * math.sin(a / 20), 40 - 40 * math.cos(a / 20)) for a in range(21)]
+    bend += [(35.8 * math.sin(a / 20), 40 - 35.8 * math.cos(a / 20)) for a in range(20, -1, -1)]
+    for ring in ([(0, 0), (60, 0), (60, 5.2), (0, 3.6)], bend):
+        red, path = _red_on(ring)
+        bare = path.difference(red)
+        assert bare.area < 0.02 * path.area, bare.area / path.area
+        assert bare.intersection(path.buffer(-0.5)).area < 0.05          # none inside, between the rows
+        assert red.difference(path.buffer(0.45)).area < 0.03 * path.area
+
+
+def test_red_reaches_the_edge_of_the_roads_own_cycle_lane(monkeypatch):
+    from shapely.geometry import box
+    red, _path = _red_on([(0, 0), (60, 0), (60, 4), (0, 4)], monkeypatch, [box(0, 0.5, 60, 4.4), box(0, 9, 60, 11)])
+    assert 4.35 <= red.bounds[3] <= 4.45 and red.bounds[1] >= -0.05      # the lane along it, not the one 5 m off

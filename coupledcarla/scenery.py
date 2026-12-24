@@ -2324,9 +2324,11 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
                                 on_cycle=signkerb.cycle_lookup(mdir, log))
     if n_kerb:
         log(f"scenery: {n_kerb} sign posts moved from the walking width to the kerb strip")
-    try:        # lamp posts and trees a register put on the edge of a cycle path: beside it (trackside.py)
-        from . import trackside
-        log(f"scenery: lamp posts and trees on the cycle paths: {trackside.fix_items(out, mdir)}")
+    try:        # lamp posts and trees a register put on the edge of a cycle path: beside it (trackside.py; not in a
+        # rebuild for another layer, sceneryfeatures._rebuild: it takes a minute and its poles are not used)
+        if sceneryfeatures.POLES_IN_BUILD[0]:
+            from . import trackside
+            log(f"scenery: lamp posts and trees on the cycle paths: {trackside.fix_items(out, mdir)}")
     except Exception as err:  # noqa: BLE001 - they stay, and an older-file check tries again
         out["features"]["poles_off_cycle_paths"] = 0
         log(f"scenery: lamp posts and trees on the cycle paths not checked ({type(err).__name__}: {err})")
