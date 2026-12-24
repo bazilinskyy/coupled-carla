@@ -2247,6 +2247,12 @@ direction at once, both diagonals included.
   different roads are one block corner. A scramble site joins every pair of corners (side crossings and diagonals),
   a busy site crosses each approach road. Walkers arrive along the pavements and take the free spot nearest their
   leg's kerb end: rows 0.95 m apart along 18 m of kerb, 4 deep, so the crowd builds from the crossing outward.
+  Kerb ends on the two sides of a carriageway are two corners, also where that street has no kerbs of its own in the net
+  (`scramble.street_between`, 5 m; Shibuya's south street joined two corners into one until 2026-12-24: people walked
+  over it on the cars' green, and a bus stood in the box waiting for them). A pavement ends at the first wall, facade or
+  fence across it in CARLA's level (`geo.walled`: rays 1 m over the ground; a pole is walked round), a kerb end whose
+  pavement is shut within 3 m is no place to cross to (Town10's south kerb runs along a wall), and nobody waits behind a
+  wall or within 0.5 m of a step down of 0.2 m or more.
 - **The wave.** On walk each starts after a reaction time (lognormal, median 0.7 s for commuters to 1.8 s for
   people on their phone) plus 0.45 s per row behind the kerb and 0.04 s per metre along it. They cross with a lane
   offset inside the leg's width (5 m, diagonals 7 m), step to the traffic's side (left in left-hand countries) for
@@ -4160,6 +4166,8 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   road's height above SUMO's is kept rather than the height itself (down an 18° ramp a taxi went in 0.3 m steps),
   asked again at once when SUMO's height moves 0.3 m (its steps at junctions). A vehicle slid back from physics
   turns its pitch and roll at most 4° a tick as well (they snapped 5° -> 16° on a steep junction).
+  Its way back sideways and in heading dies away without overshoot at 2.5 m/s² at most (`animate.Glide`; it was 0.2 m a
+  tick, 10 m/s: a truck held back 1.2 m by a house corner in a narrow Salamanca street shot sideways, 2026-12-24).
   A followed car more than 0.5 m above CARLA's road under its SUMO pose, or rolled over 15°, is climbing a kerb, a
   bank or a parked car: it is placed and slid back like one off its pose (kigali_hills: a car turning beside a steep
   junction climbed its bank, rose 1.2 m, rolled 37° and fell back 1.4 m before the 3 m / 40° limits put it back).
