@@ -762,7 +762,7 @@ def red_cycle_paths(pl, cat, cmap, carla, geo, bgt_data, seg_m=12.0, max_w=3.0, 
                         if on <= 0:
                             return []
                         if w / 2 < RED_MIN_W:
-                            back = [(x + k * w, y, w) for k in (-0.75, 0.75, -1.5, 1.5, -2.25, 2.25, -3.0, 3.0)]
+                            back = [(x + k * w, y, w) for j in range(1, 8) for k in (-0.75 * j, 0.75 * j)]
                             return [(x, y, w)] if on >= min_inside else \
                                 [q for q in back if share(*q) >= RED_ON][:1]
                         return [q for a in (-1.5 * w, 1.5 * w) for b in (-0.25 * w + 0.01, 0.25 * w - 0.01)

@@ -150,3 +150,31 @@ def test_red_reaches_the_edge_of_the_roads_own_cycle_lane(monkeypatch):
     from shapely.geometry import box
     red, _path = _red_on([(0, 0), (60, 0), (60, 4), (0, 4)], monkeypatch, [box(0, 0.5, 60, 4.4), box(0, 9, 60, 11)])
     assert 4.35 <= red.bounds[3] <= 4.45 and red.bounds[1] >= -0.05      # the lane along it, not the one 5 m off
+
+
+# Eindhoven's Vestdijk, as the BGT (open data) draws its cycle path, in metres: the path the slits were seen on
+VESTDIJK = [(265.96, 341.5), (196.86, 228.69), (147.11, 144.46), (140.77, 134.87), (136.78, 129.61), (131.81, 123.93),
+            (126.82, 118.76), (121.57, 113.89), (112.9, 106.94), (94.42, 94.22), (91.32, 97.56), (110.18, 110.56),
+            (118.8, 117.46), (124.11, 122.43), (129.17, 127.73), (134.17, 133.6), (137.88, 138.6), (143.75, 147.59),
+            (195.72, 235.6), (261.96, 343.58), (262.18, 344.79), (261.57, 345.75), (269.24, 343.79), (267.58, 343.42)]
+BARE_MOST = 0.02
+PATHS = {
+    "vestdijk": VESTDIJK,
+    "narrow": [(0, 0), (50, 0), (50, 1.6), (0, 1.6)],
+    "slanted ends": [(0, 0), (60, 0), (66, 4), (6, 4)],
+    "corner": [(0, 0), (40, 0), (40, 40), (36, 40), (36, 4), (0, 4)],
+    "fork": [(0, 0), (30, 0), (60, -18), (62, -14.6), (33, 2), (62, 17.4), (60, 20.8), (30, 4), (0, 4)],
+    "widening": [(0, 0), (80, 0), (80, 7), (0, 2.4)],
+}
+
+
+@pytest.mark.parametrize("name", PATHS)
+def test_no_part_of_a_cycle_path_stays_without_red(name):
+    """The share of the path's surface that no strip covers, and what of it lies inside the path (a slit between two
+    rows), where the ragged rim does not count. The strips of 93a241f, withdrawn for their slits, fail here."""
+    red, path = _red_on(PATHS[name])
+    bare = path.difference(red)
+    inside = bare.intersection(path.buffer(-0.4)).area
+    assert bare.area < BARE_MOST * path.area, f"{100 * bare.area / path.area:.1f} % of the path has no red"
+    assert inside < 0.004 * path.area, f"{inside:.2f} m2 without red inside the path"
+    assert red.difference(path.buffer(0.45)).area < 0.03 * path.area
