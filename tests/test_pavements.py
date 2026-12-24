@@ -129,6 +129,15 @@ def test_lift_moves_props_onto_the_pavement(tmp_path):
     assert P.lift_for(tmp_path) is None
 
 
+def test_lift_reaches_things_deep_under_the_pavement_but_not_a_lower_street(tmp_path):
+    """Eindhoven's Vestdijk 2026-12-24: racks stored 0.62 m under the pavement stayed there, sunk to the saddles."""
+    P._SLABS[str(tmp_path)] = [(box(0, 0, 10, 2), 4.38)]
+    items = [[0, 5, 1, 3.76, 0, 1.0, "furniture"], [0, 6, 1, 2.9, 0, 1.0, "tree"], [0, 5, 1, 1.5, 0, 1.0, "lamp"]]
+    assert P.lift_for(tmp_path)(items) == 2
+    assert [it[3] for it in items] == [4.38, 4.38, 1.5]
+    P._SLABS.pop(str(tmp_path))
+
+
 def test_pavements_for_skips_maps_without_osm(tmp_path):
     text = _xodr(_road("1", 0, 0, 0.0, 100))
     assert P.pavements_for(tmp_path, text, {}, log=lambda m: None) == (text, 0)

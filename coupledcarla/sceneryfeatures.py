@@ -366,10 +366,11 @@ FEATURES = {
         "applies": _stalls_applies, "infer": _stalls_infer,
     },
     "red_cycle_shape": {
-        "version": 1, "since": "2026-12-13", "kind": "layer",
+        "version": 2, "since": "2026-12-24", "kind": "layer",
         "what": "red cycle-path strips that follow the path: a BGT cycle path's bends, forks and crossing pieces in "
                 "straight bits with narrower strips side by side, and narrower strips on a cycle lane's bends (no "
-                "wedges over verges; streetlook.red_cycle_paths, red_cycle_lanes)",
+                "wedges over verges; streetlook.red_cycle_paths, red_cycle_lanes), each with the road's slope (2: level "
+                "strips let the road through as grey rectangles; streetlook.lay_red)",
         "sources": ("bgt_fietspad", "cycle_lane"), "replaces": (),
         "replaces_items": (("streetlook", "_RedAsphalt"),),
         "counts": ("surface_red_cycle",),

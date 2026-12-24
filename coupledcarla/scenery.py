@@ -652,7 +652,9 @@ class Placer:
         g = self.ground(cx, cy) if z is None else z
         x, y, zz, yaw = self.cat.place(mesh, cx, cy, g, yaw, scale, sink, *(tilt or (0.0, 0.0)), anchor=anchor)
         idx = self.mesh_index.setdefault(mesh, len(self.mesh_index))
-        item = [idx, round(x, 2), round(y, 2), round(zz, 2), round(yaw % 360, 1), round(scale, 3), kind]
+        # (a road surface to the millimetre: CARLA's lane lines on it are 1.5 cm over the road, streetlook.lay_red)
+        item = [idx, round(x, 2), round(y, 2), round(zz, 3 if kind == "surface" else 2), round(yaw % 360, 1),
+                round(scale, 3), kind]
         if tilt or centre:
             item.append([round(tilt[0], 2), round(tilt[1], 2)] if tilt else [0.0, 0.0])
         if centre:      # where the mesh is (Town03 ground meshes have their pivot 100-400 m away): its cell
@@ -2688,6 +2690,11 @@ class Scenery:
             n = sum(1 for it in items if it is not None and it[0] in red)
             items = [None if it is not None and it[0] in red else it for it in items]
             log(f"scenery: {n} red cycle-path strips left out: the level has its red cycle paths in the road surface")
+        elif red and on_10:
+            from .streetlook import over_red
+            items, n = over_red(items, self.meshes, Catalog(data.get("catalog", "1.0")))
+            if n:
+                log(f"scenery: {n} markings, leaves and puddles lifted onto the red cycle paths under them")
         season = season or {}
         if season.get("state", "leaf") != "leaf":
             from . import season as season_mod

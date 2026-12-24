@@ -473,16 +473,116 @@ def along(cmap, lanes, step):
 BEND_DEG = 8.0     # a red strip on a cycle lane may follow a bend this much over its length; more: narrower strips
 
 
-def red_cycle_lanes(pl, cat, cmap, xodr, skip=()):
+RED_MESH = "SM_CC_NL_RedAsphalt"     # a flat strip, 1 x 6 m at scale 1
+RED_LIFT_M = 0.005     # a red strip lies this far over the highest road under it: CARLA's own lane lines are 1.5 cm over
+                       # the road (AOpenDriveGenerator.DecalZOffset) and must stay on top
+RED_SAG_M = 0.008      # a road that bends more than this from the strip's plane (a ramp's foot or top): shorter strips
+RED_MIN_W = 0.5        # but none narrower than this
+
+
+def _plane(us, zs):
+    """(height at u = 0, slope, sag) of the straight line that lies on the heights zs at us and under none of them;
+    sag: how far the lowest of them is under it."""
+    n = len(us)
+    mu, mz = sum(us) / n, sum(zs) / n
+    var = sum((u - mu) ** 2 for u in us)
+    b = sum((u - mu) * (z - mz) for u, z in zip(us, zs)) / var if var > 0 else 0.0
+    res = [z - mz - b * (u - mu) for u, z in zip(us, zs)]
+    return mz - b * mu + max(res), b, max(res) - min(res)
+
+
+def lay_red(pl, height, x, y, z, yaw, w, prov):
+    """One red strip (w wide, 6 w long, along yaw) on the road, with the road's slope: height(x, y, z) -> the road's
+    height near z there, or None. The strips lay level at their middle's height until 2026-12-24, so on any slope
+    the road came up through one half of each: a grey rectangle across the red every 12 m on Eindhoven's Vestdijk.
+    Where the road is no plane (RED_SAG_M), four strips of half the size take its place. Returns the strips laid."""
+    c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+    us, zs = [], []
+    for k in range(-6, 7):
+        u = k / 6.0 * 3.0 * w
+        h = z if k == 0 else height(x + c * u, y + s * u, z)
+        if h is not None and abs(h - z) < 0.12 * abs(u) + 0.15:        # else another level (a bridge's road)
+            us.append(u)
+            zs.append(h)
+    z0, slope, sag = _plane(us, zs)
+    if sag > RED_SAG_M and w / 2 >= RED_MIN_W:
+        n = 0
+        for a in (-1.5 * w, 1.5 * w):
+            for b in (-0.25 * w, 0.25 * w):
+                px, py = x + c * a - s * b, y + s * a + c * b
+                h = height(px, py, z + slope * a)
+                n += lay_red(pl, height, px, py, z0 + slope * a if h is None else h, yaw, w / 2, prov)
+        return n
+    pitch = math.degrees(math.atan(slope))
+    pl.add("surface", RED_MESH, x, y, yaw, w, z=z0 + RED_LIFT_M, tilt=(pitch, 0.0) if abs(pitch) >= 0.01 else None,
+           prov=prov)
+    return 1
+
+
+ON_RED = {"marking", "wear", "leaves", "puddle"}      # flat things that lie on a red strip, not under it
+OVER_RED_M = 0.006
+
+
+def over_red(items, meshes, cat, reach=0.6):
+    """(items, how many moved): the flat things (ON_RED) that a red cycle strip covers, moved up to OVER_RED_M over
+    it (a marking and a strip each lie on the road by their own reckoning, and a third of eindhoven_centre's block
+    markings on cycle paths were under the red). Up to `reach`: a junction's roads cross at
+    heights up to half a metre apart; deeper is another level."""
+    names = [m.rsplit(".", 1)[-1] for m in meshes]
+    red = {i for i, m in enumerate(names) if m == RED_MESH}
+    if not red or RED_MESH not in cat:
+        return items, 0
+    m = cat.by_name[RED_MESH][1]
+    low = m["off"][2] - m["ext"][2]
+    grid = {}
+    for it in items:
+        if it is None or it[0] not in red:
+            continue
+        c, s = math.cos(math.radians(it[4])), math.sin(math.radians(it[4]))
+        strip = (it[1], it[2], it[3] + low * it[5], c, s, it[5],
+                 math.tan(math.radians(it[7][0])) if len(it) > 7 and it[7] else 0.0)
+        for cell in {(int((it[1] + a / 4 * 3 * it[5] * c) // 4), int((it[2] + a / 4 * 3 * it[5] * s) // 4))
+                     for a in range(-4, 5)}:
+            grid.setdefault(cell, []).append(strip)
+    out, n = list(items), 0
+    for k, it in enumerate(items):
+        if it is None or it[6] not in ON_RED or names[it[0]] not in cat:
+            continue
+        i, j = int(it[1] // 4), int(it[2] // 4)
+        top = None
+        for x, y, z, c, s, w, slope in {q for a in (-1, 0, 1) for b in (-1, 0, 1) for q in grid.get((i + a, j + b), ())}:
+            u, v = (it[1] - x) * c + (it[2] - y) * s, (it[2] - y) * c - (it[1] - x) * s
+            if abs(u) <= 3.0 * w + 0.2 and abs(v) <= w / 2 + 0.2:
+                h = z + u * slope
+                top = h if top is None or h > top else top
+        if top is None:
+            continue
+        b = cat.by_name[names[it[0]]][1]
+        up = top + OVER_RED_M - (it[3] + it[5] * (b["off"][2] - b["ext"][2]))
+        if 0.0 < up < reach:
+            out[k] = it[:3] + [round(it[3] + up, 3)] + it[4:]
+            n += 1
+    return out, n
+
+
+def _road_height(cmap, carla):
+    """height(x, y, z) for lay_red from the map's lanes."""
+    def height(x, y, z):
+        wp = cmap.get_waypoint(carla.Location(x=x, y=y, z=z), project_to_road=False, lane_type=carla.LaneType.Any)
+        return wp.transform.location.z if wp is not None else None
+    return height
+
+
+def red_cycle_lanes(pl, cat, cmap, xodr, skip=(), carla=None):
     """Red asphalt strips along the map's cycle lanes (OpenDRIVE lane type biking), as Dutch fietspaden are: one
     strip of the lane's width and six widths long every 5.7 widths (a little overlap on curves). Where six widths
     do not fit, on a bend (the lane turns more than BEND_DEG over the strip) or at the lane's end, the strips are
     narrower and lie side by side across the lane (round 3: on a junction's curved cycle connection one 3 m x 18 m
-    strip lay as a wedge across the verge)."""
-    name = "SM_CC_NL_RedAsphalt"
-    if name not in cat:
+    strip lay as a wedge across the verge). Each lies on the road's slope (lay_red)."""
+    if RED_MESH not in cat:
         return 0
     n = 0
+    height = _road_height(cmap, carla) if carla is not None else lambda x, y, z: None
     tree = None
     if skip:
         from shapely.geometry import Point
@@ -522,9 +622,8 @@ def red_cycle_lanes(pl, cat, cmap, xodr, skip=()):
                     p = Point(x, y)
                     if any(skip[i].contains(p) for i in tree.query(p)):
                         continue        # a BGT cycle path already covered
-                pl.add("surface", name, x, y, tf.rotation.yaw, w if rows > 1 else lw, z=tf.location.z,
-                       prov=("inferred", "cycle_lane"))
-                n += 1
+                n += lay_red(pl, height, x, y, tf.location.z, tf.rotation.yaw, w if rows > 1 else lw,
+                             ("inferred", "cycle_lane"))
             s += 5.7 * w
     return n
 
@@ -566,18 +665,24 @@ def red_cycle_paths(pl, cat, cmap, carla, geo, bgt_data, seg_m=12.0, max_w=3.0, 
     piece that is no rectangle (a bend, the crossing piece over a verge) is cut further into straight bits
     (_rect_pieces); a bit shorter than six path widths gets narrower strips side by side, so the red follows the
     BGT's shape (round 3: one 3 m x 18 m strip lay as a wedge across the verge at the Nachtegaallaan zebra). At the
-    surface's height (the lane there, else the ground). Returns (strips, the cycle path polygons)."""
+    surface's height and slope (lay_red; the lane there, else the ground). Returns (strips, the cycle path
+    polygons)."""
     from shapely.geometry import Polygon, box
     from shapely import affinity
-    name = "SM_CC_NL_RedAsphalt"
-    if name not in cat or not bgt_data:
+    if RED_MESH not in cat or not bgt_data:
         return 0, []
     n, polys = 0, []
     any_lane = carla.LaneType.Any
 
+    near = _road_height(cmap, carla)
+
     def height(x, y):
         wp = cmap.get_waypoint(carla.Location(x=x, y=y), project_to_road=False, lane_type=any_lane)
         return wp.transform.location.z if wp is not None else pl.ground(x, y)
+
+    def height_at(x, y, z):
+        h = near(x, y, z)
+        return h if h is not None else pl.ground(x, y)
 
     def main_dir(geom):
         rect = list(geom.minimum_rotated_rectangle.exterior.coords)
@@ -642,8 +747,7 @@ def red_cycle_paths(pl, cat, cmap, carla, geo, bgt_data, seg_m=12.0, max_w=3.0, 
                         spots = lay(w, rows, max(1, math.ceil(length / (6.0 * w) - 0.05))) or []
                     for cx_, cy_ in spots:
                         p = affinity.rotate(Point_(cx_, cy_), pa, origin=pc)
-                        pl.add("surface", name, p.x, p.y, pa, w, z=height(p.x, p.y), prov=("register", "bgt_fietspad"))
-                        n += 1
+                        n += lay_red(pl, height_at, p.x, p.y, height(p.x, p.y), pa, w, ("register", "bgt_fietspad"))
     return n, polys
 
 
@@ -972,7 +1076,7 @@ def add_to_scenery(pl, cat, cmap, carla, geo, mc, sc, mdir, els, blds, look, log
         said.append("red cycle paths in the level itself")
     elif look.region == "NL" and _on(sc, "red_cycle"):
         m, polys = red_cycle_paths(pl, cat, cmap, carla, geo, bgt_data)
-        n = red_cycle_lanes(pl, cat, cmap, xodr, polys) if xodr.exists() else 0
+        n = red_cycle_lanes(pl, cat, cmap, xodr, polys, carla) if xodr.exists() else 0
         pl.counts["surface_red_cycle"] = n + m
         said.append(f"red asphalt: {m} strips on {len(polys)} BGT cycle paths, {n} on the map's other cycle lanes")
     wear = sc.get("road_wear", "auto")

@@ -1105,10 +1105,14 @@ def pavements_for(mdir, xodr_text, mc=None, log=print, server_major=1):
 LIFT_SKIP = {"building", "ground", "water", "roof", "facade", "marking", "puddle"}
 
 
+LIFT_REACH_M = 2.0  # what stands this far under a pavement's top or less stands on it: there is no headroom to stand below
+
+
 def lift_for(mdir):
     """f(items) for Scenery: scenery.json items (CARLA x, y, z) standing on the ground where pavements_for laid a
-    pavement are moved up onto it (not buildings, ground tiles, water, roofs, facades, road paint). None without
-    pavements. Returns the number of items moved."""
+    pavement are moved up onto it (not buildings, ground tiles, water, roofs, facades, road paint). LIFT_REACH_M was
+    0.6 m until 2026-12-24: where the ground lies deeper under the road, 414 bikes, trees, lamps and other things of
+    eindhoven_centre stayed in the pavement. None without pavements. Returns the number of items moved."""
     slabs = _SLABS.get(str(Path(mdir)))
     if not slabs:
         return None
@@ -1125,7 +1129,7 @@ def lift_for(mdir):
             p = Point(it[1], it[2])
             for k in tree.query(p):
                 g, top = slabs[int(k)]
-                if top - 0.6 < it[3] < top - 0.02 and g.contains(p):
+                if top - LIFT_REACH_M < it[3] < top - 0.02 and g.contains(p):
                     it[3] = round(top, 2)
                     n += 1
                     break

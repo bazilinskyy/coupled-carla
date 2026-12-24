@@ -322,6 +322,64 @@ def test_red_cycle_paths_turn_with_an_l_shaped_path(cat10):
         assert (y <= 2.5 + 0.1) or (x >= 57.5 - 0.1)     # on the path
 
 
+def _red_over_road(cat10, road, w=3.0, yaw=0.0):
+    """Lay one red strip over road(u) (u: metres along it) and return (strips, [strip's height - road's, along them])."""
+    import math
+    from coupledcarla.scenery import Placer
+    pl = Placer.__new__(Placer)
+    pl.cat, pl.items, pl.bases, pl.mesh_index, pl.prov_of = cat10, [], [], {}, {}
+    pl.counts = __import__("collections").defaultdict(int)
+    c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+    n = streetlook.lay_red(pl, lambda x, y, z: road(x * c + y * s), 0.0, 0.0, road(0.0), yaw, w, ("inferred", "t"))
+    top = cat10.by_name[streetlook.RED_MESH][1]
+    gaps = []
+    for it in pl.items:
+        X, Y, Z = scenery._axes(it[7][0] if len(it) > 7 else 0.0, it[4], 0.0)
+        for k in range(-8, 9):
+            lx, lz = k / 8.0 * 3.0 * it[5], it[5] * (top["off"][2] - top["ext"][2])
+            x, y, z = (it[1 + i] + lx * X[i] + lz * Z[i] for i in range(3))
+            gaps.append((x * c + y * s, z - road(x * c + y * s)))
+    assert n == len(pl.items)
+    return pl.items, gaps
+
+
+@pytest.mark.parametrize("yaw", [0.0, 34.5, 214.5])
+def test_red_strips_lie_on_a_sloping_road(cat10, yaw):
+    """2026-12-24: the strips lay level, so the road came up through half of each as a grey rectangle."""
+    items, gaps = _red_over_road(cat10, lambda u: 4.0 + 0.02 * u, yaw=yaw)
+    assert len(items) == 1 and all(0.0 <= g <= 0.015 for _u, g in gaps)      # CARLA's lines: 0.015
+    items, gaps = _red_over_road(cat10, lambda u: 4.0, yaw=yaw)
+    assert len(items) == 1 and len(items[0]) == 7 and all(0.0 <= g <= 0.01 for _u, g in gaps)      # level: no tilt
+
+
+def test_red_strips_are_shorter_where_the_road_bends(cat10):
+    items, gaps = _red_over_road(cat10, lambda u: 4.0 + 0.06 * max(0.0, u))         # the foot of a 6 % ramp
+    assert len(items) > 1 and min(it[5] for it in items) >= streetlook.RED_MIN_W
+    assert all(-0.005 <= g <= 0.06 for _u, g in gaps)
+    assert min(u for u, _g in gaps) == pytest.approx(-9.0, abs=0.1) and max(u for u, _g in gaps) == pytest.approx(
+        9.0, abs=0.1)
+    items, gaps = _red_over_road(cat10, lambda u: 4.0 if u < 5 else 9.0)            # a bridge over its end: not climbed
+    assert len(items) == 1 and max(abs(g) for u, g in gaps if u < 5) <= 0.03
+
+
+def test_markings_lie_on_the_red_not_under_it(cat10):
+    red, block, tree = (f"/Game/x/{n}.{n}" for n in (streetlook.RED_MESH, "SM_CC_NL_BlockMarking", "SM_CC_Any_Bollard"))
+    b = cat10.by_name["SM_CC_NL_BlockMarking"][1]
+    low = b["off"][2] - b["ext"][2]
+    items = [[0, 0.0, 0.0, 4.0, 0.0, 3.0, "surface", [1.0, 0.0]],
+             [1, 6.0, 0.5, 4.0, 0.0, 1.0, "marking"],           # on the strip's high end (+0.10 m): under it
+             [1, -6.0, 0.5, 4.0, 0.0, 1.0, "marking"],          # on its low end: over it already
+             [1, 6.0, 4.0, 4.0, 0.0, 1.0, "marking"],           # beside it
+             [1, 6.0, 0.5, 1.0, 0.0, 1.0, "marking"],           # a street under a bridge
+             [2, 6.0, 0.5, 4.0, 0.0, 1.0, "furniture"], None]
+    out, n = streetlook.over_red(items, [red, block, tree], cat10)
+    assert n == 1 and [k for k, (a, c) in enumerate(zip(items, out)) if a != c] == [1]
+    r = cat10.by_name[streetlook.RED_MESH][1]
+    surface = 4.0 + 3.0 * (r["off"][2] - r["ext"][2]) + 6.0 * 0.017455
+    assert out[1][3] + low == pytest.approx(surface + streetlook.OVER_RED_M, abs=0.002)
+    assert streetlook.over_red(items, ["/Game/x/A.A", block, tree], cat10) == (items, 0)
+
+
 def test_no_red_strips_when_the_level_has_them_in_its_surface():
     from coupledcarla import scenery as sc_mod
 

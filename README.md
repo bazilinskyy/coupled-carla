@@ -771,7 +771,10 @@ cycle paths and OpenDRIVE biking lanes cut into its own surface meshes, flush, a
 built before the re-bake: `scenery.red_in_surface` reads the server's OpenDRIVE). Generated maps get
 `<material surface="red_asphalt">` on their Dutch biking lanes with `map.red_cycle_surface: true` (off until the
 server's content has `MI_Surface_red_asphalt`, `tools/ue_paving.py`). Elsewhere the strips stay as a fallback, now
-turned with each piece of a path, at most 3 m wide and only where they lie within it. **Asphalt kinds on generated maps' carriageways (opt-in, `map.asphalt_surfaces: true`)** (CARLA 1.0,
+turned with each piece of a path, at most 3 m wide and only where they lie within it. Each strip has the
+road's slope, shorter ones where the road bends (`streetlook.lay_red`, 2026-12-24: they lay level, and on
+`eindhoven_centre` 48 % of the red was under the road, seen as grey rectangles across Vestdijk's cycle track; now 2 %,
+none by more than 1 cm), and markings, leaves and puddles are lifted onto the red at spawn (`streetlook.over_red`). **Asphalt kinds on generated maps' carriageways (opt-in, `map.asphalt_surfaces: true`)** (CARLA 1.0,
 2026-12-12, realism round 77; Pavlo: the road "has no real texture"). Off by default: in round r77ga against r77gb
 (the same views without it) the material came out pale, glossy and too smooth next to CARLA's own Town15 asphalt
 (cracks, grit), its repair patches pale blotches; it needs a matt roughness and darker patches before it is turned
