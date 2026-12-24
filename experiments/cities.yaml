@@ -10,6 +10,10 @@ size_traffic:               # demand by size class
   large: {cars_per_hour: 3000, buses_per_hour: 20}
   medium: {cars_per_hour: 2000}
   small: {cars_per_hour: 900, buses_per_hour: 4}
+# busy: true on a city whose SUMO holds 500 or more vehicles at a time (the 40 s smoke trial, lin5080-2, 2026-12-24),
+# where the SUMO step alone took ~16 ms of the 20 ms tick: its experiment gets these switches (bridge/pipeline.py;
+# New York, RTF 0.34 -> 0.46)
+busy_sumo: {sumo_step: 0.1, sumo_thread: true, sumo_near: true}
 cities:
   # Africa
   - {slug: cairo, name: "Cairo (Tahrir)", country: Egypt, continent: Africa, size: large, population: 22000000, lat: 30.0444, lon: 31.2357, drive: right}
@@ -24,14 +28,14 @@ cities:
   - {slug: mumbai, name: "Mumbai (Fort)", country: India, continent: Asia, size: large, population: 21000000, lat: 18.9398, lon: 72.8355, drive: left}
   - {slug: almaty, name: Almaty, country: Kazakhstan, continent: Asia, size: medium, population: 2200000, lat: 43.2381, lon: 76.9452, drive: right}
   # Europe (besides Eindhoven, experiments/eindhoven_centre.yaml)
-  - {slug: london_westminster, name: "London (Westminster)", country: United Kingdom, continent: Europe, size: large, population: 9000000, lat: 51.5080, lon: -0.1281, drive: left}
-  - {slug: lyon, name: "Lyon (Bellecour)", country: France, continent: Europe, size: medium, population: 520000, lat: 45.7578, lon: 4.8320, drive: right}
+  - {slug: london_westminster, name: "London (Westminster)", country: United Kingdom, continent: Europe, size: large, population: 9000000, lat: 51.5080, lon: -0.1281, drive: left, busy: true}
+  - {slug: lyon, name: "Lyon (Bellecour)", country: France, continent: Europe, size: medium, population: 520000, lat: 45.7578, lon: 4.8320, drive: right, busy: true}
   - {slug: leuven, name: Leuven, country: Belgium, continent: Europe, size: small, population: 100000, lat: 50.8789, lon: 4.7005, drive: right}
   - {slug: athens, name: "Athens (Syntagma)", country: Greece, continent: Europe, size: large, population: 3600000, lat: 37.9755, lon: 23.7348, drive: right}
   - {slug: valletta, name: Valletta, country: Malta, continent: Europe, size: small, population: 6000, lat: 35.8989, lon: 14.5146, drive: left}
   # North America
-  - {slug: new_york_midtown, name: "New York (Midtown)", country: USA, continent: North America, size: large, population: 8300000, lat: 40.7549, lon: -73.9840, drive: right}
-  - {slug: portland_or, name: "Portland, Oregon", country: USA, continent: North America, size: medium, population: 650000, lat: 45.5189, lon: -122.6793, drive: right}
+  - {slug: new_york_midtown, name: "New York (Midtown)", country: USA, continent: North America, size: large, population: 8300000, lat: 40.7549, lon: -73.9840, drive: right, busy: true}
+  - {slug: portland_or, name: "Portland, Oregon", country: USA, continent: North America, size: medium, population: 650000, lat: 45.5189, lon: -122.6793, drive: right, busy: true}
   - {slug: burlington_vt, name: "Burlington, Vermont", country: USA, continent: North America, size: small, population: 45000, lat: 44.4778, lon: -73.2121, drive: right}
   - {slug: mexico_city, name: "Mexico City (Zócalo)", country: Mexico, continent: North America, size: large, population: 21800000, lat: 19.4326, lon: -99.1332, drive: right}
   - {slug: kingston, name: "Kingston (Downtown)", country: Jamaica, continent: North America, size: medium, population: 1200000, lat: 17.9714, lon: -76.7920, drive: left}
@@ -43,7 +47,7 @@ cities:
   - {slug: georgetown, name: Georgetown, country: Guyana, continent: South America, size: small, population: 200000, lat: 6.8045, lon: -58.1626, drive: left}
   # Oceania
   - {slug: sydney, name: "Sydney (CBD)", country: Australia, continent: Oceania, size: large, population: 5300000, lat: -33.8731, lon: 151.2065, drive: left}
-  - {slug: auckland, name: "Auckland (CBD)", country: New Zealand, continent: Oceania, size: medium, population: 1700000, lat: -36.8485, lon: 174.7633, drive: left}
+  - {slug: auckland, name: "Auckland (CBD)", country: New Zealand, continent: Oceania, size: medium, population: 1700000, lat: -36.8485, lon: 174.7633, drive: left, busy: true}
   - {slug: noumea, name: Nouméa, country: New Caledonia, continent: Oceania, size: small, population: 100000, lat: -22.2758, lon: 166.4580, drive: right}
   - {slug: port_moresby, name: "Port Moresby (Town)", country: Papua New Guinea, continent: Oceania, size: medium, population: 400000, lat: -9.4780, lon: 147.1500, drive: left}
   - {slug: suva, name: Suva, country: Fiji, continent: Oceania, size: small, population: 185000, lat: -18.1416, lon: 178.4419, drive: left}

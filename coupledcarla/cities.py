@@ -50,6 +50,8 @@ def experiment(c, cat):
         "map": {"bbox": bbox(c["lat"], c["lon"], cat["size_km"]), "lefthand": c["drive"] == "left",
                 **c.get("map", {})},
         "traffic": traffic,
+        # busy: SUMO every few ticks, in a thread, asked only about what is near (catalogue's busy_sumo)
+        **({"simulation": dict(cat["busy_sumo"])} if c.get("busy") else {}),
         "participants": [{"role": "driver", "vehicle": "vehicle.lincoln.mkz_2020", "input": "keyboard",
                           "view": "driver"}],   # no spawn: a random spawn point of the map
         "trials": [{"duration_s": 300}],
