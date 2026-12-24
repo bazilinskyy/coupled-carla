@@ -1540,6 +1540,49 @@ def test_a_walker_waiting_for_room_in_view_follows_a_queue_moving_off():
     assert sx <= 0.0
 
 
+def test_a_walker_steps_over_a_kerb_face_that_stands_past_its_pavement(monkeypatch):
+    """Shibuya's north-west corner 2026-12-24: the kerb's face ends 2-8 cm over the pavement; five walkers pushed
+    against it for 3-5 s each, in view."""
+    import sys
+    from coupledcarla import scramble as S
+    ns = types.SimpleNamespace
+    loc = lambda x, y, z: ns(x=x, y=y, z=z)  # noqa: E731
+    monkeypatch.setitem(sys.modules, "carla", ns(Location=loc))
+
+    class World:                                    # road at 0.0 for x < 5, pavement at 0.15 beyond, a face up to `top`
+        top, label = 0.22, "Sidewalks"
+
+        def cast_ray(self, p, q):
+            if abs(p.x - q.x) < 1e-6 and abs(p.y - q.y) < 1e-6:
+                return [ns(location=loc(p.x, p.y, 0.0 if p.x < 5.0 else 0.15), label="Roads")]
+            if (p.x - 5.0) * (q.x - 5.0) < 0 and p.z < self.top:
+                return [ns(location=loc(5.0, p.y, p.z), label=self.label)]
+            return []
+    cc = S.CrossingCrowd.__new__(S.CrossingCrowd)
+    cc.carla = ns(Location=loc, WalkerControl=lambda **k: k,
+                  command=ns(SetSimulatePhysics=lambda i, on: ("physics", i, on)))
+    queued = []
+    cc.world, cc._lod, cc.events, cc.send, cc.queue = World(), {}, [], (lambda a, c: None), queued.append
+    cc._ground = None
+    actor = ns(id=7, get_location=lambda: loc(4.9, 0.0, 0.15 + S.WALKER_HALF_M))
+    walk, at = ("walk", (1.0, 0.0), 1.2), (4.9, 0.0)
+
+    def push(others=()):
+        cc._pos_now = {0: at, **{k + 1: o for k, o in enumerate(others)}}
+        cc._pins, cc._lips, cc._lod = {}, {}, {}
+        return [cc._unpin(0, actor, walk, at, 0.1 * k) for k in range(9)].count(True)
+    assert push([(5.5, 0.1)]) == 0                              # someone stands there: it waits
+    assert push([(4.2, 0.0)]) == 1                              # (behind it: no matter)
+    assert cc.events[-1][0] == "crossing_lip" and ("physics", 7, False) in queued
+    assert cc._wake_aim[0] == (4.9 + S.LIP_STEP_M, 0.0)         # over it, onto the pavement
+    World.top = 2.0
+    assert push() == 0                                          # a wall is no lip
+    World.top = 0.15
+    assert push() == 0                                          # nor is a plain kerb
+    World.top, World.label = 0.22, "Pedestrians"
+    assert push() == 0
+
+
 def test_a_walker_wedged_in_the_map_slides_back_and_walks_on():
     # crowd78 twin_shibuya 2026-12-15: crosser 10964 pushed at 3-9 km/h against something at the west crosswalk's
     # end for 38 s in view, within 1 cm, while the crowd walked past it (crossers never give way)

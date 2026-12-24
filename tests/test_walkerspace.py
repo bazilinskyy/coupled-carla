@@ -630,3 +630,20 @@ def test_walkers_pass_a_shelter_across_the_pavement_at_its_end_with_room():
     assert dy > 0.5 and side == 1
     (dx, dy, _s), = ws.round_things([(-1.5, 0.0, 1.0, 0.0, 9.0, 0)], [(0.0, 0.1, 0.15)])
     assert 0.0 < abs(dy) < 0.5
+
+
+def test_the_way_off_a_junction_of_many_lanes_leads_off_all_of_them():
+    """Shibuya 2026-12-24: three friends who had crossed circled 80 s round a seam between two lanes 4 m out on the
+    road: the way off led from one lane onto the next (half the points on the scramble's carriageway)."""
+    from shapely.geometry import box
+    lanes = [box(-20, -14 + 3.5 * k, 20, -10.55 + 3.5 * k) for k in range(8)]          # 28 m wide, 5 cm seams
+    lanes += [box(-14 + 3.5 * k, -30, -10.45 + 3.5 * k, 30) for k in range(8)]         # and as wide a road across it
+    road, rng = ws.RoadWall(lanes, flip=False), random.Random(1)
+    for m in (0.0, 0.3, 1.2):
+        for _ in range(60):
+            p = (rng.uniform(-13, 13), rng.uniform(-13, 13))
+            q = road.off(*p, m)
+            assert not road.on(*q, max(0.0, m - 0.02)), (p, q, m)
+            least = min(math.dist(p, (sx * (14 + m), sy * (14 + m))) for sx in (-1, 1) for sy in (-1, 1))
+            assert math.dist(p, q) <= least + 0.3                                      # to the nearest corner
+    assert road.off(0.0, 40.0, 0.3) == (0.0, 40.0)

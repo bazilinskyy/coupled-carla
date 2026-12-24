@@ -154,6 +154,28 @@ def walled(world, a, b, za, zb, h=WALLED_H_M, side=WALLED_SIDE_M):
     return True
 
 
+LIP_M = (0.03, 0.06, 0.1)   # m over the higher ground: where a lip is looked for ...
+LIP_OVER_M = (0.3, 0.6, 1.0)   # ... and what must be free over it
+
+
+def lip_between(world, a, b, za, zb):
+    """Whether only a low lip keeps a walker's feet from getting from a to b (x, y), the ground at za and zb: a face
+    that ends LIP_M over the higher ground, nothing above it. A twin's kerb faces can stand a few centimetres past the
+    pavement they belong to (Shibuya's north-west corner: 2-8 cm): a vertical ray sees none of it, and a walker's
+    capsule stays on its edge. Walkers and vehicles do not count. False without cast_ray."""
+    import carla
+    z = max(za, zb)
+
+    def met(h):
+        p, q = carla.Location(x=a[0], y=a[1], z=z + h), carla.Location(x=b[0], y=b[1], z=z + h)
+        return {hit_label(k) for u, v in ((p, q), (q, p)) for k in world.cast_ray(u, v) or ()}
+    try:
+        return any(met(h) & GROUND_LABELS for h in LIP_M) and \
+            not any(met(h) - (PROP_PASS - GROUND_LABELS) for h in LIP_OVER_M)
+    except (AttributeError, RuntimeError):      # an older server without cast_ray
+        return False
+
+
 FIXTURE_STEP_M = 0.1       # scan lines this far apart (fixtures()): Shibuya's NE traffic light pole is 0.14 by 0.1 m,
                            # and lines 0.25 m apart went past it
 FIXTURE_HEIGHTS = (0.6,)   # m over the ground: a bollard's height; poles, signs and trunks reach it too

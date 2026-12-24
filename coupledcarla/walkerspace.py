@@ -440,6 +440,7 @@ WALL_WAIT = 0.2             # what is left of a walk along the wall below this s
 WALL_ROOM_M = 0.5           # ... and one turned along it waits rather than come closer than this to another walker
 WALL_DEEP_M = 0.5           # ... when it is at least this far onto it (one at the kerb's edge walks as it was)
 WALL_OFF = 0.6              # a walker on the carriageway (not crossing) walks at least this share of its walk off it
+OUT_M = 30.0                # how far the way out of a junction's whole carriageway is looked for (RoadWall._out)
 WALL_CAR_M = 4.0            # ... one at the kerb's edge too, when a vehicle's body is this close (it needs the lane's edge)
 
 
@@ -466,9 +467,13 @@ class RoadWall:
 
     def push(self, x, y, margin=0.0, tries=4):
         """(x, y) moved off the carriageway to margin m beyond its edge, the nearest way out (unchanged when
-        farther already)."""
+        farther already). Out of the shapes it touches first, a few times over; still on the carriageway then (the
+        middle of a junction's many lanes: from one onto the next and back), out of all of it (_out). Three friends
+        who had crossed Shibuya's diagonal circled 80 s round such a seam 4 m out on the road, a bus standing for
+        them through its green, then in the box through the next walk (2026-12-24)."""
         from shapely.geometry import Point
         from shapely.ops import nearest_points, unary_union
+        x0, y0 = x, y
         for _ in range(tries):
             p = Point(x, y)
             hit = self.tree.query(p, predicate="dwithin", distance=margin)
@@ -482,7 +487,27 @@ class RoadWall:
             if n < 1e-6:
                 break
             x, y = q.x + dx / n * (margin + 1e-3), q.y + dy / n * (margin + 1e-3)
+        if self.near(x, y, max(0.0, margin - 0.01)):
+            return self._out(x0, y0, margin) or (x, y)
         return x, y
+
+    def _out(self, x, y, margin):
+        """The nearest point margin m off every shape (in their coordinates), slits narrower than twice that (0.2 m
+        at least) between them counted as carriageway; None within OUT_M of none."""
+        from shapely.geometry import Point, box
+        from shapely.ops import nearest_points, unary_union
+        cache = self.__dict__.setdefault("_whole", {})
+        key = (int(x // 10), int(y // 10), round(margin, 2))
+        g = cache.get(key)
+        if g is None:
+            cell = box(key[0] * 10 - OUT_M, key[1] * 10 - OUT_M, key[0] * 10 + 10 + OUT_M, key[1] * 10 + 10 + OUT_M)
+            grown = unary_union([self.shapes[i].buffer(max(margin, 0.1) + 1e-3) for i in self.tree.query(cell)])
+            g = cache[key] = grown if margin >= 0.1 else grown.buffer(margin - 0.1)
+        p = Point(x, y)
+        if not g.contains(p):
+            return x, y
+        q = nearest_points(g.boundary, p)[0]
+        return (q.x, q.y) if math.hypot(q.x - x, q.y - y) <= OUT_M else None
 
     def on(self, x, y, margin=0.0):
         """Whether CARLA x, y lies on, or within margin m of, the carriageway."""

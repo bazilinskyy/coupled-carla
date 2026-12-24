@@ -204,6 +204,10 @@ PIN_MPS = 0.5                # in the map (crossers never give way: _give_way): 
 PIN_BACK_M = 0.6             # the way it came at WAKE_SLIDE_MPS and gets physics back there (_wake_spot). twin_shibuya
                              # crowd78 2026-12-15: 10964 pushed at 3-9 km/h against something at the west crosswalk's
                              # end for 38 s in view, within 1 cm, while the crowd walked past it
+LIP_S, LIP_MOVE_M = 0.6, 0.1     # one that gets no farther its way than this in this time, nobody LIP_ROOM_M ahead, is
+LIP_ROOM_M = 0.8             # looked at for a kerb face standing past its pavement (geo.lip_between): it steps over
+LIP_KERB_M = 0.3             # (the two grounds no farther apart than this)
+LIP_STEP_M = 0.6             # it, this far on, as it would slide back. Shibuya's north-west corner, 2026-12-24
 TURN_DPS = 180.0             # a walker moved without physics turns at most this fast (deg/s) and keeps its heading
 TURN_MIN_M = 0.01            # ... when it moves less than this in a tick
 
@@ -2957,30 +2961,69 @@ class CrossingCrowd:
         pins = self.__dict__.setdefault("_pins", {})
         if p is None or c[0] != "walk" or float(c[2]) < PIN_MPS or i in self._lod:
             pins.pop(i, None)
+            self.__dict__.setdefault("_lips", {}).pop(i, None)
             return False
+        if self._lip(i, a, c, p, t):
+            self._slide(i, a, (p[0] + c[1][0] * LIP_STEP_M, p[1] + c[1][1] * LIP_STEP_M), p, t)
+            self.stepped = getattr(self, "stepped", 0) + 1
+            self.events.append(("crossing_lip", f"walker {i} steps over a kerb's lip at {p[0]:.1f}, {p[1]:.1f}"))
+            return True
         ref = pins.get(i)
         if ref is None or math.hypot(p[0] - ref[0], p[1] - ref[1]) > PIN_M:
             pins[i] = (p[0], p[1], t)
             return False
         if t - ref[2] < PIN_S:
             return False
-        pins.pop(i, None)
-        carla = self.carla
-        dx, dy = c[1]
-        try:
-            z = a.get_location().z
-        except RuntimeError:
+        if not self._slide(i, a, (p[0] - c[1][0] * PIN_BACK_M, p[1] - c[1][1] * PIN_BACK_M), p, t):
             return False
-        self._lod[i] = z - self._ground(*p) if self._ground is not None else None
-        self.__dict__.setdefault("_wake_aim", {})[i] = (p[0] - dx * PIN_BACK_M, p[1] - dy * PIN_BACK_M)
-        self.__dict__.setdefault("_wake", {})[i] = t - WAKE_WAIT_S
-        self.__dict__.setdefault("_unpinning", set()).add(i)
-        (self.send or (lambda actor, ctl: actor.apply_control(ctl)))(a, carla.WalkerControl(speed=0.0))
-        self._command(carla.command.SetSimulatePhysics(a.id, False), lambda: a.set_simulate_physics(False))
         self.unpinned = getattr(self, "unpinned", 0) + 1
         self.events.append(("crossing_unpinned", f"walker {i} wedged at {p[0]:.1f}, {p[1]:.1f} for {PIN_S:.0f} s: "
                                                  f"slides {PIN_BACK_M:.1f} m back"))
         return True
+
+    def _slide(self, i, a, to, p, t):
+        """Walker i at p slides to `to` without physics and gets it back there (_far, _wake_spot)."""
+        carla = self.carla
+        try:
+            z = a.get_location().z
+        except RuntimeError:
+            return False
+        for d in ("_pins", "_lips"):
+            self.__dict__.setdefault(d, {}).pop(i, None)
+        self._lod[i] = z - self._ground(*p) if self._ground is not None else None
+        self.__dict__.setdefault("_wake_aim", {})[i] = to
+        self.__dict__.setdefault("_wake", {})[i] = t - WAKE_WAIT_S
+        self.__dict__.setdefault("_unpinning", set()).add(i)
+        (self.send or (lambda actor, ctl: actor.apply_control(ctl)))(a, carla.WalkerControl(speed=0.0))
+        self._command(carla.command.SetSimulatePhysics(a.id, False), lambda: a.set_simulate_physics(False))
+        return True
+
+    def _lip(self, i, a, c, p, t):
+        """Whether walker i, told to walk (c), is held by a kerb's lip alone: under LIP_MOVE_M its way in LIP_S, nobody
+        within LIP_ROOM_M ahead, and geo.lip_between says so. Looked at once per LIP_S."""
+        lips = self.__dict__.setdefault("_lips", {})
+        (dx, dy), ref = c[1], lips.get(i)
+        if ref is None or (p[0] - ref[0]) * dx + (p[1] - ref[1]) * dy > LIP_MOVE_M:
+            lips[i] = (p[0], p[1], t)
+            return False
+        if t - ref[2] < LIP_S:
+            return False
+        lips[i] = (p[0], p[1], t)
+        world = getattr(self, "world", None)
+        if world is None or not hasattr(world, "cast_ray"):
+            return False
+        for j, q in (self._pos_now or {}).items():
+            if j != i and q is not None and math.hypot(q[0] - p[0], q[1] - p[1]) < LIP_ROOM_M and \
+                    (q[0] - p[0]) * dx + (q[1] - p[1]) * dy > 0.0:
+                return False
+        from .geo import lip_between
+        to = (p[0] + dx * LIP_STEP_M, p[1] + dy * LIP_STEP_M)
+        try:
+            z = a.get_location().z
+        except RuntimeError:
+            return False
+        za, zb = self._floor(p[0], p[1], z), self._floor(to[0], to[1], z)
+        return za is not None and zb is not None and abs(za - zb) <= LIP_KERB_M and lip_between(world, p, to, za, zb)
 
     _pos_now = None       # this crowd step's walker positions {i: (x, y)} (step), for _wake_spot
 
