@@ -56,7 +56,7 @@ def test_derived_experiment():
     assert exp["server"]["port"] == 2500 and exp["server"]["launch"] is True
     assert exp["simulation"]["time"] == c["time"] and exp["simulation"]["weather"] == c["weather"]
     assert exp["simulation"]["real_time"] is False
-    assert exp["traffic"]["cars_per_hour"] == 2400 and exp["traffic"]["bikes_per_hour"] == 3000
+    assert exp["traffic"]["cars_per_hour"] == 1600 and exp["traffic"]["bikes_per_hour"] == 1500
     assert exp["logging"]["carla_recorder"] is False and exp["logging"]["frames_every_s"] == 0
     f = exp["film"]
     assert f["start_s"] == c["start_s"] and f["duration_s"] == c["duration_s"] and f["fps"] == 25
