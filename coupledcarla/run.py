@@ -24,7 +24,7 @@ from pathlib import Path
 import carla
 import yaml
 
-from . import analysis, compat, config, crowdpeds, crowdwindow, drivermix, inputs, livingcity, look, mapbuild, \
+from . import analysis, bikeriders, compat, config, crowdpeds, crowdwindow, drivermix, inputs, livingcity, look, mapbuild, \
     nightlights, parking, photoreal, reactions, realworld, season, soundrec, study, towns, traffic
 from .ai import DEFAULT_EHMI, MutualGaze, PathWalker, ScriptedCar, ScriptedWalker, SumoYield, draw_ehmi
 from . import ehmi_design, ehmi_inside, farring, levels, levelxodr, livemap, multigpu, placement, plates, \
@@ -572,6 +572,8 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
     plates.setup(tc, mdir, log)                # country number plates on the vehicles (plates.py)
     walkerlooks.setup(tc, mdir, log)           # walkers that look like the people of the place (walkerlooks.py)
     liveries.probe(tc["server"]["host"], tc["server"]["port"], log)    # a running server: is its content clean?
+    bikeriders.setup(tc)                       # who rides the bicycles (bikeriders.py), and which kinds there are
+    bikeriders.count(tc, walkerlooks.country(), log)
     liveries.setup(tc, log)                    # no logo-liveried vehicles in traffic (liveries.py)
     look.resolve_auto(tc, log)                 # camera_profile "auto": the place's fitted look (look.py)
     town = tc["map"].get("carla_town")       # a CARLA standard map (towns.py)

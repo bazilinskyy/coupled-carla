@@ -107,7 +107,7 @@ def outfit_stats(ids, looks, riders=()):
 
 
 def check_place(args, p, rnd_dir, mdir, log=print):
-    from coupledcarla import config
+    from coupledcarla import bikeriders, config
     from coupledcarla.geo import Geo
     tc = config.load(str(ROOT / p["twin"]))
     bbox = json.loads((mdir / "meta.json").read_text())["bbox"]
@@ -129,7 +129,7 @@ def check_place(args, p, rnd_dir, mdir, log=print):
                if args.hold == "none" or not WL.is_held(e["id"])]
     street = WL.street_for(tc, mdir, log=lambda m: None)
     res = {"old": [], "new": [], "spread_only": []}
-    bike_ids = sorted(SP.BIKE_RIDERS)
+    bike_ids = sorted(bikeriders.STOCK_RIDER)
     for r in rows:
         v = views.get(r["id"])
         if v is None:
@@ -152,7 +152,7 @@ def check_place(args, p, rnd_dir, mdir, log=print):
                 bids = [brng.choices(["vehicle.gazelle.omafiets", "vehicle.bh.crossbike",
                                       "vehicle.diamondback.century"], [4, 1, 1])[0] for _ in pl["bikes"]]
                 ids = old_dress(looks, pl["walkers"], rng)
-            riders = [SP.BIKE_RIDERS[b] for b in bids if b in SP.BIKE_RIDERS]
+            riders = [bikeriders.rider_of(b) for b in bids if bikeriders.rider_of(b)]
             rep, colmax, women, red = outfit_stats(ids, looks, riders)
             close = close_repeats(ids, pl["walkers"])
             top = max(street["mix"], key=street["mix"].get) if street.get("mix") else None
@@ -221,7 +221,7 @@ def main(argv=None):
                     "do by default); none: the server has the fixed imported walkers (traffic.walkers.hold none)")
     ap.add_argument("--json", default=None, help="write the per-view numbers here")
     args = ap.parse_args(argv)
-    from coupledcarla import config
+    from coupledcarla import bikeriders, config
     cfg = RS.load(args.pilot)
     allres = {}
     for p in RS.places(cfg, args.places):

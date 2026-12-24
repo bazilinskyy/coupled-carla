@@ -95,12 +95,11 @@
     "vehicle.kia.niro"
    ]
   },
-  "vehicle.gazelle.omafiets": {
+  "vehicle.bh.crossbike": {
    "carla": "1.0",
-   "why": "its rider wears a red jacket with a large letter C logo (walker 0048's outfit, in the mesh of the bike's blueprint: no attribute changes it), and with 4 of 6 bikes nearly every cyclist was the same person (delft_canal, twin_tue_campus 2026-12-23). Goes again once the logo is off the jacket's texture; data/walker_holds.json holds the walker",
+   "why": "its rider's teal jacket shows the emblem of a real organisation (NASA) large on the back, and its frame a real maker's stickers (cyc82, 2026-12-23: seen close up on lin5080-2; in the textures T_AfroF02_Clothes_B_d and T_CrossBike_Body_d). The city bicycle stands in: its rider's jacket shows CARLA's own letter only, and Dutch streets are full of city bicycles",
    "plain": [
-    "vehicle.diamondback.century",
-    "vehicle.bh.crossbike"
+    "vehicle.gazelle.omafiets"
    ]
   }
  },
@@ -158,6 +157,20 @@
     "SM_DodgeCharger_Parked",
     "SM_VolkswagenT2_Parked",
     "SM_JeepWranglerRubicon_Parked"
+   ]
+  },
+  "static.prop.bike_riders_1": {
+   "blocked": [
+    "vehicle.bh.crossbike"
+   ],
+   "parked": [],
+   "walkers": [
+    "walker.pedestrian.0017",
+    "walker.pedestrian.0020",
+    "walker.pedestrian.0031",
+    "walker.pedestrian.0048",
+    "walker.pedestrian.0102",
+    "walker.pedestrian.0110"
    ]
   }
  }

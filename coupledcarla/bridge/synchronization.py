@@ -229,7 +229,7 @@ class SimulationSynchronization(object):
                 if lod:   # everything about it now (traci fills the results at once, without a step)
                     self.sumo.subscribe(sumo_actor_id)
                 sumo_actor = self.sumo.get_actor(sumo_actor_id)
-                carla_blueprint = BridgeHelper.get_carla_blueprint(sumo_actor, self.sync_vehicle_color)
+                carla_blueprint = BridgeHelper.get_carla_blueprint(sumo_actor, self.sync_vehicle_color, sumo_actor_id)
                 if carla_blueprint is None:
                     self.sumo.unsubscribe(sumo_actor_id)
                     self._sumo_live.discard(sumo_actor_id)
@@ -793,7 +793,7 @@ class SimulationSynchronization(object):
         if lod:
             self.sumo.subscribe(sumo_actor_id)
         sumo_actor = self.sumo.read_actor(sumo_actor_id)
-        carla_blueprint = BridgeHelper.get_carla_blueprint(sumo_actor, self.sync_vehicle_color)
+        carla_blueprint = BridgeHelper.get_carla_blueprint(sumo_actor, self.sync_vehicle_color, sumo_actor_id)
         if carla_blueprint is None:
             self.sumo.unsubscribe(sumo_actor_id)
             self._sumo_live.discard(sumo_actor_id)

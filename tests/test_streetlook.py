@@ -116,7 +116,7 @@ def test_manifest_matches_catalogue_and_generator(cat10):
         assert H == pytest.approx(2 * ext[2])
         assert all(slot in sp.PALETTE for slot in spec["slots"]), n
         assert folder in ("Pole", "Static", "TrafficLight", "RoadLine", "Road", "Building", "SideWalk",
-                          "Terrain")     # tagger labels
+                          "Terrain", "Bicycle")     # tagger labels
     # the conventions the placement relies on: lamp arms towards +x, bench seat and bin slot towards Unreal -y,
     # signal lenses towards Unreal +y, shark-teeth tips towards +x, everything standing on z = 0
     lamp = data["meshes"]["SM_CC_NL_LampArm9"]
@@ -125,8 +125,8 @@ def test_manifest_matches_catalogue_and_generator(cat10):
     assert all(c[1] > 0 for c in head["lenses"]) and head["off"][1] > 0
     for n, spec in data["meshes"].items():
         assert spec["off"][2] - spec["ext"][2] == pytest.approx(0.0, abs=0.06) or "Signal" in n or "ShopSign" in n \
-            or "Screen" in n or "SignV" in n or any(k in n for k in ("Fascia", "Kanban", "Tenant", "_Billboard")), \
-            n       # (wall-mounted: their pivot at mid-height)
+            or "Screen" in n or "SignV" in n or any(k in n for k in ("Fascia", "Kanban", "Tenant", "_Billboard", "Panniers")), \
+            n       # (wall-mounted: their pivot at mid-height; panniers hang from the rack)
 
 
 class FakePlacer:

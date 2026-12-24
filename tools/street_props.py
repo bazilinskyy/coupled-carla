@@ -106,6 +106,11 @@ PALETTE = {
     "Poster_B": ((1.0, 1.0, 1.0), 0.0, 0.6, "poster_b"),
     "Poster_C": ((1.0, 1.0, 1.0), 0.0, 0.6, "poster_c"),
     "SignBack": ((0.05, 0.05, 0.055), 0.4, 0.5),
+    "CrateBlack": ((0.014, 0.014, 0.015), 0.0, 0.55),       # polypropylene
+    "CrateGrey": ((0.16, 0.165, 0.17), 0.0, 0.55),
+    "PannierBlack": ((0.016, 0.016, 0.018), 0.0, 0.8),          # coated polyester
+    "PannierBlue": ((0.018, 0.035, 0.085), 0.0, 0.8),
+    "BagStrap": ((0.05, 0.05, 0.05), 0.0, 0.7),
     "Clinker": ((1.0, 1.0, 1.0), 0.0, 0.8, "clinker"),      # red-brown clay road clinkers, herringbone
     "Sett": ((1.0, 1.0, 1.0), 0.0, 0.75, "sett"),           # grey granite setts (cobbles)
     "Grime": ((1.0, 1.0, 1.0), 0.0, 0.9, "grime"),
@@ -1505,6 +1510,55 @@ def dutch_bike(frame="FrameBlack", step_through=True, front_tyre="TyreBlack", le
 BIKE_LODS = [[1.0, 1.0], [0.5, 0.1], [0.2, 0.035]]
 
 
+# -- what people carry on their bicycles (cyc82): origin on top of the rear rack, x forward -------------------------
+
+def bike_crate(colour="CrateBlack"):
+    """A plastic crate strapped to the rear rack, 0.40 x 0.30 x 0.24 m (the common folding crate's footprint): open
+    top, a rim, slotted sides."""
+    m = Mesh()
+    lx, ly, h, t = 0.40, 0.30, 0.24, 0.008
+    bevel_box(m, colour, (0, 0, 0.012), (lx - 0.02, ly - 0.02, 0.016), 0.004)
+    for z, d in ((0.045, 0.07), (0.125, 0.05), (0.215, 0.05)):               # three bands round the slots
+        for s in (1, -1):
+            bevel_box(m, colour, (0, s * (ly / 2 - t / 2), z), (lx, t, d), 0.002)
+            bevel_box(m, colour, (s * (lx / 2 - t / 2), 0, z), (t, ly - 2 * t, d), 0.002)
+    for s in (1, -1):                                                        # the uprights between the slots
+        for x in np.linspace(-lx / 2 + 0.015, lx / 2 - 0.015, 9):
+            bevel_box(m, colour, (x, s * (ly / 2 - t / 2), h / 2), (0.012, t, h - 0.02), 0.002)
+        for y in np.linspace(-ly / 2 + 0.05, ly / 2 - 0.05, 5):
+            bevel_box(m, colour, (s * (lx / 2 - t / 2), y, h / 2), (t, 0.012, h - 0.02), 0.002)
+        bevel_box(m, colour, (0, s * (ly / 2 + 0.002), h - 0.006), (lx + 0.02, 0.018, 0.012), 0.003)
+        bevel_box(m, colour, (s * (lx / 2 + 0.002), 0, h - 0.006), (0.018, ly + 0.02, 0.012), 0.003)
+        bevel_box(m, "BagStrap", (0.09 * s, 0, 0.022), (0.022, ly - 0.03, 0.004), 0.001)
+    return m, {}
+
+
+def bike_panniers(colour="PannierBlack"):
+    """A pair of soft panniers over the rear rack, each 0.38 long, 0.32 high and 0.13 m deep, bulging, with a flap."""
+    m = Mesh()
+    bevel_box(m, colour, (0, 0, 0.006), (0.30, 0.17, 0.008), 0.003)          # the bridge over the rack
+    for s in (1, -1):
+        rings = []
+        for u, k in ((0.0, 0.55), (0.12, 0.86), (0.35, 1.0), (0.65, 1.0), (0.88, 0.86), (1.0, 0.55)):
+            x = 0.19 - 0.38 * u
+            top, bot = 0.0 - 0.012 * (1 - k), -0.33 + 0.07 * (1 - k)
+            ring = []
+            for a in np.linspace(0, 2 * math.pi, 20, endpoint=False):
+                cy, cz = math.cos(a), math.sin(a)
+                sy = math.copysign(abs(cy) ** 0.55, cy)
+                sz = math.copysign(abs(cz) ** 0.55, cz)
+                deep = 0.062 * k * (1.0 + 0.10 * (1 - sz) / 2)               # fuller at the bottom
+                ring.append((x, s * (0.150 + deep * sy), (top + bot) / 2 + (top - bot) / 2 * sz))
+            rings.append(ring)
+        loft(m, colour, rings)
+        bevel_box(m, colour, (0, s * 0.150, 0.004), (0.33, 0.15, 0.012), 0.004)               # flap, top
+        bevel_box(m, colour, (0, s * 0.226, -0.06), (0.33, 0.010, 0.13), 0.004)               # flap, hanging
+        for x in (-0.09, 0.09):                                              # two straps with plain buckles
+            bevel_box(m, "BagStrap", (x, s * 0.2335, -0.085), (0.024, 0.005, 0.18), 0.001)
+            bevel_box(m, "Chrome", (x, s * 0.237, -0.130), (0.032, 0.004, 0.022), 0.001)
+    return m, {}
+
+
 def ad_column(poster="Poster_A"):
     """A Morris (advertising) column, "reclamezuil": a 1.2 m drum of posters (a texture of three posters around it)
     on a dark green plinth under a fluted cornice and a dome, 3.6 m."""
@@ -1752,6 +1806,11 @@ def specs():
         add(f"Bike_{col}", "NL", "Static", "bike", lambda slot=slot: dutch_bike(slot, True))
         add(f"BikeMen_{col}", "NL", "Static", "bike", lambda slot=slot: dutch_bike(slot, False))
     # renamed 2026-12-22 (no brand in an asset name: data/asset_renames.json)
+    # what cyclists carry on the rear rack (bikeriders.py's city bicycles; tools/ue_bike_riders.py)
+    add("BikeCrate_Black", "NL", "Bicycle", "bike_luggage", lambda: bike_crate("CrateBlack"))
+    add("BikeCrate_Grey", "NL", "Bicycle", "bike_luggage", lambda: bike_crate("CrateGrey"))
+    add("BikePanniers_Black", "NL", "Bicycle", "bike_luggage", lambda: bike_panniers("PannierBlack"))
+    add("BikePanniers_Blue", "NL", "Bicycle", "bike_luggage", lambda: bike_panniers("PannierBlue"))
     add("Bike_BlueTyre", "NL", "Static", "bike_bluetyre", lambda: dutch_bike("FrameBlack", True, "TyreBlue"))
     add("BikeMen_BlueTyre", "NL", "Static", "bike_bluetyre", lambda: dutch_bike("FrameBlack", False, "TyreBlue"))
     for col in EBIKE_COLOURS:       # city e-bikes, step-through (4.2 million of the about 23 million Dutch bikes, 2024)

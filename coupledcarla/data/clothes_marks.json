@@ -1,0 +1,562 @@
+{
+ "about": "Prints, emblems and embossed marks on the clothes of CARLA 1.0's walkers (and of the riders of its bikes, who are the same characters) and how each leaves the content. Found on 2026-12-23 (cyc82) by exporting every texture of every walker's material slots and looking at each in RGB. tools/clothes_marks.py paints them over, tools/ue_clothes_marks.py puts the textures back into the editor content. 'regions' are fractions of the texture (x0, y0, x1, y1); 'maps' the other textures with the same layout (n: normal, orm; the names that a texture set lacks are skipped; a mark's own 'maps' instead of its texture's), 'weave' the top left corner of clean cloth copied into the normal map so that a knit stays a knit, 'polygon' and 'laces' the outline of a print and the laces over it (x0, y0, x1, y1, width). 'real': a real maker's or organisation's mark. A server whose content still has them does not spawn those walkers (data/walker_holds.json) nor the bike (data/vehicle_liveries.json).",
+ "checked": "2026-12-23",
+ "textures": [
+  {
+   "asset": "/Game/Carla/Static/Pedestrian/AfroF02_G2/00_IndividualComponents/Clothes/T_AfroF02_Clothes_B_d.T_AfroF02_Clothes_B_d",
+   "maps": [
+    "n",
+    "orm",
+    "T_AfroF02_Jacket_B_msk"
+   ],
+   "marks": [
+    {
+     "what": "NASA emblem on the back of the teal jacket (a real organisation's mark)",
+     "real": true,
+     "region": [
+      0.08691,
+      0.67773,
+      0.23047,
+      0.79785
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "what": "comic print with words on the shoes",
+     "real": false,
+     "region": [
+      0.76465,
+      0.05794,
+      0.97982,
+      0.24349
+     ],
+     "fill": "plain",
+     "colour": [
+      38,
+      92,
+      94
+     ],
+     "maps": [],
+     "polygon": [
+      [
+       0.84798,
+       0.05794
+      ],
+      [
+       0.88542,
+       0.06868
+      ],
+      [
+       0.93099,
+       0.06543
+      ],
+      [
+       0.96354,
+       0.0752
+      ],
+      [
+       0.97982,
+       0.10091
+      ],
+      [
+       0.97754,
+       0.13086
+      ],
+      [
+       0.95508,
+       0.15755
+      ],
+      [
+       0.93229,
+       0.18359
+      ],
+      [
+       0.91862,
+       0.20312
+      ],
+      [
+       0.89909,
+       0.20833
+      ],
+      [
+       0.87891,
+       0.22461
+      ],
+      [
+       0.86426,
+       0.24349
+      ],
+      [
+       0.82487,
+       0.2373
+      ],
+      [
+       0.82715,
+       0.21159
+      ],
+      [
+       0.83333,
+       0.1888
+      ],
+      [
+       0.83008,
+       0.16276
+      ],
+      [
+       0.82227,
+       0.14714
+      ],
+      [
+       0.79948,
+       0.13151
+      ],
+      [
+       0.76465,
+       0.10872
+      ],
+      [
+       0.7832,
+       0.07682
+      ],
+      [
+       0.81055,
+       0.07617
+      ],
+      [
+       0.83594,
+       0.06836
+      ]
+     ],
+     "laces": [
+      [
+       0.85124,
+       0.1263,
+       0.86654,
+       0.16048,
+       0.00781
+      ],
+      [
+       0.86328,
+       0.1224,
+       0.88053,
+       0.15397,
+       0.00781
+      ],
+      [
+       0.87858,
+       0.11458,
+       0.89518,
+       0.14681,
+       0.00781
+      ],
+      [
+       0.89258,
+       0.10938,
+       0.9082,
+       0.13867,
+       0.00781
+      ],
+      [
+       0.90723,
+       0.10417,
+       0.92025,
+       0.13281,
+       0.00781
+      ]
+     ],
+     "lace_colour": [
+      42,
+      32,
+      31
+     ]
+    }
+   ]
+  },
+  {
+   "asset": "/Game/Carla/Static/Pedestrian/AfroF02_G2/00_IndividualComponents/Clothes/T_AfroF02_Clothes_C_d.T_AfroF02_Clothes_C_d",
+   "maps": [
+    "n",
+    "orm",
+    "T_AfroF02_Jacket_C_msk"
+   ],
+   "marks": [
+    {
+     "what": "CARLA emblem on the sleeve of the maroon bomber",
+     "real": false,
+     "region": [
+      0.16309,
+      0.02588,
+      0.19873,
+      0.06592
+     ],
+     "fill": "inpaint",
+     "weave": [
+      0.12305,
+      0.04883
+     ]
+    },
+    {
+     "what": "CARLA lettering on its back",
+     "real": false,
+     "region": [
+      0.07812,
+      0.68652,
+      0.22559,
+      0.71777
+     ],
+     "fill": "inpaint",
+     "weave": [
+      0.07812,
+      0.7207
+     ]
+    }
+   ]
+  },
+  {
+   "asset": "/Game/Carla/Static/Pedestrian/AfroF03_G2/00_IndividualComponents/Clothes/T_AfroF03_Clothes_A_d.T_AfroF03_Clothes_A_d",
+   "maps": [
+    "n",
+    "orm"
+   ],
+   "marks": [
+    {
+     "what": "'Butterfly' name and butterfly on the insole (also a real maker's name)",
+     "real": true,
+     "region": [
+      0.71484,
+      0.56641,
+      0.75195,
+      0.60156
+     ],
+     "fill": "marks",
+     "maps": [
+      "n"
+     ]
+    },
+    {
+     "what": "the same on the other insole view",
+     "real": true,
+     "region": [
+      0.73242,
+      0.8877,
+      0.77148,
+      0.94727
+     ],
+     "fill": "marks",
+     "maps": [
+      "n"
+     ]
+    }
+   ]
+  },
+  {
+   "asset": "/Game/Carla/Static/Pedestrian/AfroF03_G2/00_IndividualComponents/Clothes/T_AfroF03_Clothes_B_d.T_AfroF03_Clothes_B_d",
+   "maps": [
+    "n",
+    "orm"
+   ],
+   "marks": [
+    {
+     "what": "'Butterfly' name and butterfly on the insole (also a real maker's name)",
+     "real": true,
+     "region": [
+      0.71484,
+      0.56641,
+      0.75195,
+      0.60156
+     ],
+     "fill": "marks",
+     "maps": [
+      "n"
+     ]
+    },
+    {
+     "what": "the same on the other insole view",
+     "real": true,
+     "region": [
+      0.73242,
+      0.8877,
+      0.77148,
+      0.94727
+     ],
+     "fill": "marks",
+     "maps": [
+      "n"
+     ]
+    }
+   ]
+  },
+  {
+   "asset": "/Game/Carla/Static/Pedestrian/AfroF03_G2/00_IndividualComponents/Clothes/T_AfroF03_Clothes_C_d.T_AfroF03_Clothes_C_d",
+   "maps": [
+    "n",
+    "orm"
+   ],
+   "marks": [
+    {
+     "what": "'Butterfly' name and butterfly on the insole (also a real maker's name)",
+     "real": true,
+     "region": [
+      0.71484,
+      0.56641,
+      0.75195,
+      0.60156
+     ],
+     "fill": "marks",
+     "maps": [
+      "n"
+     ]
+    },
+    {
+     "what": "the same on the other insole view",
+     "real": true,
+     "region": [
+      0.73242,
+      0.8877,
+      0.77148,
+      0.94727
+     ],
+     "fill": "marks",
+     "maps": [
+      "n"
+     ]
+    }
+   ]
+  },
+  {
+   "asset": "/Game/Carla/Static/Pedestrian/EuroM02_G2/00_IndividualComponents/Clothes/T_EuroM02_Clothes_A_d.T_EuroM02_Clothes_A_d",
+   "maps": [
+    "n",
+    "orm"
+   ],
+   "marks": [
+    {
+     "what": "star in a ring on the outer side of the shoe",
+     "real": false,
+     "region": [
+      0.74707,
+      0.05078,
+      0.77832,
+      0.08301
+     ],
+     "fill": "marks",
+     "maps": []
+    },
+    {
+     "what": "star in a ring on the inner side of the shoe",
+     "real": false,
+     "region": [
+      0.75488,
+      0.12207,
+      0.78223,
+      0.15039
+     ],
+     "fill": "marks",
+     "maps": []
+    }
+   ]
+  },
+  {
+   "asset": "/Game/Carla/Static/Pedestrian/EuroM02_G2/00_IndividualComponents/Clothes/T_EuroM02_Clothes_B_d.T_EuroM02_Clothes_B_d",
+   "maps": [
+    "n",
+    "orm"
+   ],
+   "marks": [
+    {
+     "what": "star in a ring on the outer side of the shoe",
+     "real": false,
+     "region": [
+      0.74707,
+      0.05078,
+      0.77832,
+      0.08301
+     ],
+     "fill": "marks",
+     "maps": []
+    },
+    {
+     "what": "star in a ring on the inner side of the shoe",
+     "real": false,
+     "region": [
+      0.75488,
+      0.12207,
+      0.78223,
+      0.15039
+     ],
+     "fill": "marks",
+     "maps": []
+    },
+    {
+     "what": "embossed square with CARLA's C on the chest of the red jacket (its print went on 2026-12-23, data/vehicle_badges.json)",
+     "real": false,
+     "region": [
+      0.875,
+      0.833,
+      0.942,
+      0.903
+     ],
+     "fill": "inpaint",
+     "base": false
+    }
+   ]
+  },
+  {
+   "asset": "/Game/Carla/Static/Pedestrian/AmerM01_cop_G2/00_IndividualComponents/Clothes/T_Cop_Clothes_d.T_Cop_Clothes_d",
+   "maps": [
+    "n",
+    "orm",
+    "T_Cop_Jacket_msk"
+   ],
+   "marks": [
+    {
+     "what": "police shoulder patch close to New York City's",
+     "real": true,
+     "region": [
+      0.15527,
+      0.03418,
+      0.20312,
+      0.11035
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "what": "the same patch on the other sleeve",
+     "real": true,
+     "region": [
+      0.06934,
+      0.35059,
+      0.11719,
+      0.42578
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "what": "SPD on the back",
+     "real": false,
+     "region": [
+      0.05859,
+      0.70801,
+      0.24414,
+      0.79883
+     ],
+     "fill": "inpaint"
+    }
+   ]
+  },
+  {
+   "asset": "/Game/Carla/Static/Pedestrian/AmerM01_cop_G2/00_IndividualComponents/Clothes/T_Cop_Details_d.T_Cop_Details_d",
+   "maps": [
+    "n",
+    "orm"
+   ],
+   "marks": [
+    {
+     "what": "cap badge: a city's arms with two figures and a number",
+     "real": true,
+     "region": [
+      0.197,
+      0.828,
+      0.269,
+      0.913
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "what": "seal in the middle of the breast badge",
+     "real": true,
+     "region": [
+      0.77148,
+      0.23438,
+      0.80859,
+      0.26855
+     ],
+     "fill": "inpaint"
+    }
+   ]
+  },
+  {
+   "asset": "/Game/Carla/Static/Pedestrian/CC_RB_Male_Adult_09/m017_body_color.m017_body_color",
+   "maps": [],
+   "marks": [
+    {
+     "what": "cartoon figure close to a known game's, with words, on the chest",
+     "real": true,
+     "region": [
+      0.44,
+      0.532,
+      0.584,
+      0.68
+     ],
+     "fill": "inpaint"
+    },
+    {
+     "what": "the same words at the hem",
+     "real": true,
+     "region": [
+      0.546,
+      0.785,
+      0.614,
+      0.829
+     ],
+     "fill": "inpaint"
+    }
+   ]
+  },
+  {
+   "asset": "/Game/Carla/Static/Pedestrian/CC_RB_Male_Adult_17/m022_body_color.m022_body_color",
+   "maps": [],
+   "marks": [
+    {
+     "what": "maker's name with a leaping animal on the chest",
+     "real": true,
+     "region": [
+      0.521,
+      0.4965,
+      0.563,
+      0.52
+     ],
+     "fill": "marks"
+    },
+    {
+     "what": "what is left of the animal's lower edge",
+     "real": true,
+     "region": [
+      0.531,
+      0.505,
+      0.544,
+      0.5122
+     ],
+     "fill": "inpaint"
+    }
+   ]
+  },
+  {
+   "asset": "/Game/Carla/Static/Pedestrian/AfroF01_G2/00_IndividualComponents/Clothes/T_AfroF01_Jacket_C_d.T_AfroF01_Jacket_C_d",
+   "maps": [],
+   "marks": [
+    {
+     "what": "no mark: the green turtleneck that CARLA's mesh lets through the shoulders of the red jacket (walker 0043), now in the jacket's red",
+     "real": false,
+     "region": [
+      0.0,
+      0.32,
+      0.245,
+      0.945
+     ],
+     "fill": "recolour",
+     "from": [
+      45,
+      110,
+      35
+     ],
+     "colour": [
+      165,
+      8,
+      8
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,530 @@
+{
+ "about": "The riders and bicycles made from CARLA 1.0's own content (cyc82, 2026-12-23): each type is one of CARLA's three bicycles in another frame colour with one of CARLA's pedestrians on it, who shares the riders' skeleton (Skel_Pedestrian_G2). tools/ue_bike_riders.py builds a blueprint per type in the editor content, coupledcarla/bikeriders.py spreads the traffic's bicycles over them on a server that has them (it says so by the prop 'marker'). 'rider': the walker whose body and clothes the rider has, so data/walker_looks.csv tells who fits the place and the season; 'clothes': materials by slot name in place of that walker's own (the same cut, from another CARLA character), with 'looks' the outfit it then is in walker_looks.csv's terms. Such clothes are a whole outfit of one CARLA character: from a few metres on, CARLA's meshes draw the jacket with the trousers' material. 'near': the rider keeps his nearest mesh, as the coarser ones have the wrong clothes in CARLA's own content. 'lean': how far the riders bend forward (degrees), 'grip': the point their wrists are put on (cm on the handlebar's bone). 'paint_like': the paint the frame gets, coloured anew, where CARLA's blueprint sets the colour of the bicycle's own at every spawn. 'both_sides': CARLA's hair materials to draw from both sides, for riders and pedestrians alike. MI_Hair01 (0045, 0046) faces inwards in CARLA's mesh, so one saw the bare head through its near side and the far side from within; of MI_Hair04 (0015, 0016) the far fringe was missing from behind, and it is made rougher too (Roughness 0.5): with CARLA's value the sun put white specks on it that flickered as they turned. Frame colours follow streetlife.BIKE_COLOUR_SHARE, as the parked bikes do.",
+ "marker": "static.prop.bike_riders_1",
+ "folder": "/Game/Carla/Blueprints/Vehicles/2Wheeled/CC_Riders",
+ "materials": "/Game/CoupledCarla/Bikes",
+ "bikes": {
+  "city": {
+   "stock": "vehicle.gazelle.omafiets",
+   "blueprint": "/Game/Carla/Blueprints/Vehicles/2Wheeled/LeisureBike/BP_LeisureBike",
+   "paint": [
+    "MI_Blue"
+   ],
+   "guards": [
+    "MI_White"
+   ],
+   "parameter": "Base Color Value",
+   "display": "upright city bicycle",
+   "rack": [
+    -65.0,
+    0.0,
+    78.0
+   ],
+   "lean": 2.0
+  },
+  "road": {
+   "stock": "vehicle.diamondback.century",
+   "blueprint": "/Game/Carla/Blueprints/Vehicles/2Wheeled/RoadBike/BP_RoadBike",
+   "paint": [
+    "MI_RoadBike_Blue"
+   ],
+   "guards": [],
+   "parameter": "Base Color Value",
+   "display": "road bicycle",
+   "lean": 26.0,
+   "paint_like": "/Game/Carla/Static/Car/GeneralMaterials/00_Legacy/MI_Blue"
+  },
+  "cross": {
+   "stock": "vehicle.bh.crossbike",
+   "blueprint": "/Game/Carla/Blueprints/Vehicles/2Wheeled/CrossBike/BP_CrossBike",
+   "paint": [
+    "MI_CrossBike_Body"
+   ],
+   "guards": [],
+   "parameter": "Base Color Value",
+   "display": "hybrid bicycle",
+   "lean": 2.0,
+   "paint_like": "/Game/Carla/Static/Car/GeneralMaterials/00_Legacy/MI_Blue"
+  }
+ },
+ "frames": {
+  "Black": [
+   0.012,
+   0.012,
+   0.013
+  ],
+  "Navy": [
+   0.012,
+   0.022,
+   0.065
+  ],
+  "Grey": [
+   0.16,
+   0.165,
+   0.17
+  ],
+  "Green": [
+   0.012,
+   0.05,
+   0.03
+  ],
+  "Red": [
+   0.18,
+   0.012,
+   0.012
+  ]
+ },
+ "grip": {
+  "city": {
+   "Left": [
+    -7.0,
+    0.0,
+    5.5
+   ],
+   "Right": [
+    -6.1,
+    -0.15,
+    5.1
+   ]
+  },
+  "road": {
+   "Left": [
+    -1.8,
+    0.0,
+    8.7
+   ],
+   "Right": [
+    -1.4,
+    -0.2,
+    7.8
+   ]
+  },
+  "cross": {
+   "Left": [
+    -4.2,
+    0.0,
+    7.8
+   ],
+   "Right": [
+    -3.5,
+    -0.2,
+    7.1
+   ]
+  }
+ },
+ "both_sides": {
+  "/Game/Carla/Static/GenericMaterials/Pedestrian/Hair/MI_Hair01": {},
+  "/Game/Carla/Static/GenericMaterials/Pedestrian/Hair/MI_Hair04": {
+   "Roughness": 0.5
+  }
+ },
+ "types": [
+  {
+   "id": "vehicle.citybike.0015",
+   "bike": "city",
+   "rider": "walker.pedestrian.0015",
+   "frame": "Black"
+  },
+  {
+   "id": "vehicle.citybike.0016",
+   "bike": "city",
+   "rider": "walker.pedestrian.0016",
+   "frame": "Navy",
+   "luggage": "SM_CC_NL_BikePanniers_Black"
+  },
+  {
+   "id": "vehicle.citybike.0017",
+   "bike": "city",
+   "rider": "walker.pedestrian.0017",
+   "frame": "Grey"
+  },
+  {
+   "id": "vehicle.citybike.0019",
+   "bike": "city",
+   "rider": "walker.pedestrian.0019",
+   "frame": "Green",
+   "luggage": "SM_CC_NL_BikeCrate_Black"
+  },
+  {
+   "id": "vehicle.citybike.0021",
+   "bike": "city",
+   "rider": "walker.pedestrian.0021",
+   "frame": "Black"
+  },
+  {
+   "id": "vehicle.citybike.0022",
+   "bike": "city",
+   "rider": "walker.pedestrian.0022",
+   "frame": "Red"
+  },
+  {
+   "id": "vehicle.citybike.0023",
+   "bike": "city",
+   "rider": "walker.pedestrian.0023",
+   "frame": "Black",
+   "luggage": "SM_CC_NL_BikePanniers_Blue"
+  },
+  {
+   "id": "vehicle.citybike.0024",
+   "bike": "city",
+   "rider": "walker.pedestrian.0024",
+   "frame": "Navy"
+  },
+  {
+   "id": "vehicle.citybike.0025",
+   "bike": "city",
+   "rider": "walker.pedestrian.0025",
+   "frame": "Black"
+  },
+  {
+   "id": "vehicle.citybike.0026",
+   "bike": "city",
+   "rider": "walker.pedestrian.0026",
+   "frame": "Grey",
+   "luggage": "SM_CC_NL_BikeCrate_Grey",
+   "near": true
+  },
+  {
+   "id": "vehicle.citybike.0027",
+   "bike": "city",
+   "rider": "walker.pedestrian.0027",
+   "frame": "Black"
+  },
+  {
+   "id": "vehicle.citybike.0028",
+   "bike": "city",
+   "rider": "walker.pedestrian.0028",
+   "frame": "Green"
+  },
+  {
+   "id": "vehicle.citybike.0029",
+   "bike": "city",
+   "rider": "walker.pedestrian.0029",
+   "frame": "Navy",
+   "luggage": "SM_CC_NL_BikePanniers_Black"
+  },
+  {
+   "id": "vehicle.citybike.0030",
+   "bike": "city",
+   "rider": "walker.pedestrian.0030",
+   "frame": "Black"
+  },
+  {
+   "id": "vehicle.citybike.0032",
+   "bike": "city",
+   "rider": "walker.pedestrian.0032",
+   "frame": "Red"
+  },
+  {
+   "id": "vehicle.citybike.0033",
+   "bike": "city",
+   "rider": "walker.pedestrian.0033",
+   "frame": "Black",
+   "luggage": "SM_CC_NL_BikeCrate_Black"
+  },
+  {
+   "id": "vehicle.citybike.0034",
+   "bike": "city",
+   "rider": "walker.pedestrian.0034",
+   "frame": "Grey",
+   "near": true
+  },
+  {
+   "id": "vehicle.citybike.0035",
+   "bike": "city",
+   "rider": "walker.pedestrian.0035",
+   "frame": "Black"
+  },
+  {
+   "id": "vehicle.citybike.0036",
+   "bike": "city",
+   "rider": "walker.pedestrian.0036",
+   "frame": "Navy",
+   "luggage": "SM_CC_NL_BikePanniers_Blue"
+  },
+  {
+   "id": "vehicle.citybike.0037",
+   "bike": "city",
+   "rider": "walker.pedestrian.0037",
+   "frame": "Black"
+  },
+  {
+   "id": "vehicle.citybike.0039",
+   "bike": "city",
+   "rider": "walker.pedestrian.0039",
+   "frame": "Green"
+  },
+  {
+   "id": "vehicle.citybike.0040",
+   "bike": "city",
+   "rider": "walker.pedestrian.0040",
+   "frame": "Black",
+   "luggage": "SM_CC_NL_BikeCrate_Grey"
+  },
+  {
+   "id": "vehicle.citybike.0041",
+   "bike": "city",
+   "rider": "walker.pedestrian.0041",
+   "frame": "Red"
+  },
+  {
+   "id": "vehicle.citybike.0042",
+   "bike": "city",
+   "rider": "walker.pedestrian.0042",
+   "frame": "Grey"
+  },
+  {
+   "id": "vehicle.citybike.0043",
+   "bike": "city",
+   "rider": "walker.pedestrian.0043",
+   "frame": "Black",
+   "luggage": "SM_CC_NL_BikePanniers_Black"
+  },
+  {
+   "id": "vehicle.citybike.0045",
+   "bike": "city",
+   "rider": "walker.pedestrian.0045",
+   "frame": "Navy"
+  },
+  {
+   "id": "vehicle.citybike.0046",
+   "bike": "city",
+   "rider": "walker.pedestrian.0046",
+   "frame": "Black"
+  },
+  {
+   "id": "vehicle.citybike.0047",
+   "bike": "city",
+   "rider": "walker.pedestrian.0047",
+   "frame": "Green",
+   "luggage": "SM_CC_NL_BikeCrate_Black"
+  },
+  {
+   "id": "vehicle.citybike.0048",
+   "bike": "city",
+   "rider": "walker.pedestrian.0048",
+   "frame": "Black"
+  },
+  {
+   "id": "vehicle.citybike.0042b",
+   "bike": "city",
+   "rider": "walker.pedestrian.0042",
+   "frame": "Navy",
+   "clothes": {
+    "_defaultMat31b": "MI_AfroF01_Jacket_B",
+    "Cloths03_PANTS": "MI_AfroF01_Pants_D"
+   },
+   "looks": {
+    "outfit": "1.0:0015",
+    "colour": "brown",
+    "warmth": "mid"
+   }
+  },
+  {
+   "id": "vehicle.citybike.0042c",
+   "bike": "city",
+   "rider": "walker.pedestrian.0042",
+   "frame": "Black",
+   "clothes": {
+    "_defaultMat31b": "MI_AfroF01_Jacket_A",
+    "Cloths03_PANTS": "MI_AfroF01_Pants_D"
+   },
+   "looks": {
+    "outfit": "1.0:0016",
+    "colour": "brown",
+    "warmth": "mid"
+   },
+   "luggage": "SM_CC_NL_BikePanniers_Blue"
+  },
+  {
+   "id": "vehicle.citybike.0043b",
+   "bike": "city",
+   "rider": "walker.pedestrian.0043",
+   "frame": "Grey",
+   "clothes": {
+    "_defaultMat31b": "MI_AfroF01_Jacket_C",
+    "Cloths03_PANTS": "MI_AfroF01_Pants_B"
+   },
+   "looks": {
+    "outfit": "cc:0043b",
+    "colour": "red",
+    "warmth": "warm"
+   }
+  },
+  {
+   "id": "vehicle.citybike.0045b",
+   "bike": "city",
+   "rider": "walker.pedestrian.0045",
+   "frame": "Black",
+   "clothes": {
+    "cazadora_low1": "MI_AfroF02_Jacket_B",
+    "phongClothing": "MI_AfroF02_Pants_B"
+   },
+   "looks": {
+    "outfit": "1.0:0017",
+    "colour": "blue",
+    "warmth": "mid"
+   }
+  },
+  {
+   "id": "vehicle.citybike.0046b",
+   "bike": "city",
+   "rider": "walker.pedestrian.0046",
+   "frame": "Red",
+   "clothes": {
+    "jacket": "MI_AmerM01_Shirt_B",
+    "phongClothing": "MI_AmerM01_Shoes_B"
+   },
+   "looks": {
+    "outfit": "1.0:0029",
+    "colour": "grey",
+    "warmth": "mid"
+   },
+   "luggage": "SM_CC_NL_BikeCrate_Grey"
+  },
+  {
+   "id": "vehicle.citybike.0046c",
+   "bike": "city",
+   "rider": "walker.pedestrian.0046",
+   "frame": "Black",
+   "clothes": {
+    "jacket": "MI_AmerM01_Jacket_A",
+    "phongClothing": "MI_AmerM01_Pants_A"
+   },
+   "looks": {
+    "outfit": "1.0:0030",
+    "colour": "blue",
+    "warmth": "mid"
+   }
+  },
+  {
+   "id": "vehicle.citybike.0046d",
+   "bike": "city",
+   "rider": "walker.pedestrian.0046",
+   "frame": "Navy",
+   "clothes": {
+    "jacket": "MI_AmerM01_Jacket_B",
+    "phongClothing": "MI_AmerM01_Jacket_B"
+   },
+   "looks": {
+    "outfit": "1.0:0028",
+    "colour": "dark",
+    "warmth": "mid"
+   }
+  },
+  {
+   "id": "vehicle.citybike.0047b",
+   "bike": "city",
+   "rider": "walker.pedestrian.0047",
+   "frame": "Green",
+   "clothes": {
+    "phong27": "MI_EuroM02_Jacket_A",
+    "phong28_pants": "MI_EuroM02_Pants_B"
+   },
+   "looks": {
+    "outfit": "cc:0047b",
+    "colour": "maroon",
+    "warmth": "mid"
+   },
+   "luggage": "SM_CC_NL_BikePanniers_Black"
+  },
+  {
+   "id": "vehicle.roadbike.0016",
+   "bike": "road",
+   "rider": "walker.pedestrian.0016",
+   "frame": "Black"
+  },
+  {
+   "id": "vehicle.roadbike.0019",
+   "bike": "road",
+   "rider": "walker.pedestrian.0019",
+   "frame": "Navy"
+  },
+  {
+   "id": "vehicle.roadbike.0025",
+   "bike": "road",
+   "rider": "walker.pedestrian.0025",
+   "frame": "Black"
+  },
+  {
+   "id": "vehicle.roadbike.0027",
+   "bike": "road",
+   "rider": "walker.pedestrian.0027",
+   "frame": "Green"
+  },
+  {
+   "id": "vehicle.roadbike.0030",
+   "bike": "road",
+   "rider": "walker.pedestrian.0030",
+   "frame": "Black"
+  },
+  {
+   "id": "vehicle.roadbike.0033",
+   "bike": "road",
+   "rider": "walker.pedestrian.0033",
+   "frame": "Red"
+  },
+  {
+   "id": "vehicle.roadbike.0035",
+   "bike": "road",
+   "rider": "walker.pedestrian.0035",
+   "frame": "Black"
+  },
+  {
+   "id": "vehicle.roadbike.0043",
+   "bike": "road",
+   "rider": "walker.pedestrian.0043",
+   "frame": "Grey"
+  },
+  {
+   "id": "vehicle.roadbike.0046",
+   "bike": "road",
+   "rider": "walker.pedestrian.0046",
+   "frame": "Black"
+  },
+  {
+   "id": "vehicle.crossbike.0015",
+   "bike": "cross",
+   "rider": "walker.pedestrian.0015",
+   "frame": "Black"
+  },
+  {
+   "id": "vehicle.crossbike.0026",
+   "bike": "cross",
+   "rider": "walker.pedestrian.0026",
+   "frame": "Black",
+   "near": true
+  },
+  {
+   "id": "vehicle.crossbike.0029",
+   "bike": "cross",
+   "rider": "walker.pedestrian.0029",
+   "frame": "Black"
+  },
+  {
+   "id": "vehicle.crossbike.0032",
+   "bike": "cross",
+   "rider": "walker.pedestrian.0032",
+   "frame": "Red"
+  },
+  {
+   "id": "vehicle.crossbike.0034",
+   "bike": "cross",
+   "rider": "walker.pedestrian.0034",
+   "frame": "Black",
+   "near": true
+  },
+  {
+   "id": "vehicle.crossbike.0042",
+   "bike": "cross",
+   "rider": "walker.pedestrian.0042",
+   "frame": "Grey"
+  },
+  {
+   "id": "vehicle.crossbike.0045",
+   "bike": "cross",
+   "rider": "walker.pedestrian.0045",
+   "frame": "Black"
+  }
+ ]
+}

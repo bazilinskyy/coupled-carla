@@ -27,7 +27,7 @@ from the place's own data and never from the photo being compared:
                 the kerb at the place's CROWD walking speed (mid-stride in the still); dressed per view
                 (walkerlooks.Looks.dress_view): no outfit twice while the place's pool has another, colours and
                 bodies spread, women and men balanced, warmth by the season; bikes of traffic.bike_types, alike
-                likely and none twice in a view, their riders (BIKE_RIDERS) counted as people of the view
+                likely and none twice in a view, their riders (bikeriders.py) counted as people of the view
   the view      inside the camera's field of view (+ `MARGIN_DEG`), from `NEAR_M` (nobody blocks the lens) to `FAR_M`;
                 a Poisson draw around the expected number, seeded by the view's id (A/B rounds see the same people)
 
@@ -62,11 +62,9 @@ HOT_BOOST = 4.0        # a kerb sample at one is 1 + this times as likely a cent
 ALONG_JITTER_M = STEP_M / 2   # off the kerb samples' grid
 AWAY_JITTER_M = 0.6    # and a little further onto the pavement
 SIGHT_END_M = 1.0      # the last metre of the line of sight to a walker is not checked (it stands at a facade)
-# a CARLA bicycle comes with its rider: these are the 1.0 walkers whose outfit each rider wears (catalogue stills,
-# Docs/img/catalogue/vehicles), so a view with an omafiets does not also get walker 0048 walking past in the same
-# red jacket; the stills draw the bikes alike (each is a person, not a share of the fleet), no bike twice in a view
-BIKE_RIDERS = {"vehicle.gazelle.omafiets": "walker.pedestrian.0048", "vehicle.bh.crossbike": "walker.pedestrian.0017",
-               "vehicle.diamondback.century": "walker.pedestrian.0038"}
+# a CARLA bicycle comes with its rider, who wears a walker's outfit (bikeriders.rider_of), so a view with an omafiets
+# does not also get walker 0048 walking past in the same red jacket; on a server without more riders (bikeriders.py)
+# the stills draw the three bikes alike (each is a person, not a share of the fleet), no bike twice in a view
 
 
 # --- pure: the places people can be -------------------------------------------------------------------------------
@@ -550,7 +548,7 @@ def plan_view(walk, bikes, rates, vid, cam_xy, yaw, hfov, local_time="", lat=Non
 
 def pick_bikes(n, bike_ids, rng):
     """n bike blueprint ids of bike_ids for one view, all alike likely, none twice while one is left (a bike brings
-    its rider: BIKE_RIDERS)."""
+    its rider: bikeriders.rider_of)."""
     out, pool = [], []
     for _ in range(int(n)):
         if not pool:
@@ -565,11 +563,12 @@ def pick_bikes(n, bike_ids, rng):
 def dress(walkers, bike_ids, looks, rng, local_time="", lat=None):
     """Blueprint ids for a view's walkers (plan_walkers' dicts, grouped by "unit"), by looks.dress_view (no outfit
     twice in the view while the place's pool has another, colours and bodies spread, warmth by the season) with the
-    view's bike riders (BIKE_RIDERS) already in it. Returns ([bp id or None per walker], the view's InView)."""
+    view's bike riders (bikeriders.rider_of) already in it. Returns ([bp id or None per walker], the view's InView)."""
+    from . import bikeriders
     from . import walkerlooks as WL
     view = WL.InView()
     for b in bike_ids:
-        rid = BIKE_RIDERS.get(b)
+        rid = bikeriders.rider_of(b)
         e = next((x for x in looks.entries if x["id"] == rid), None) if rid else None
         if e is not None and getattr(looks, "version", "1.0") == "1.0":
             view.add(e)
@@ -712,10 +711,13 @@ class StillPeople:
                     else peoplecal.load(calibration))
         self.sight = sight_for_map(mdir, log) if sight == "auto" else sight
         self.clustered = bool(clustered)
-        from . import walkerlooks
+        from . import bikeriders, liveries, walkerlooks
         self.looks = walkerlooks
+        liveries.see(self.lib)
         try:
             walkerlooks.setup(self.tc, mdir, log)
+            bikeriders.setup(self.tc)
+            bikeriders.count(self.tc, walkerlooks.country(), log)
         except Exception as err:  # noqa: BLE001 - every walker equally likely
             log(f"people: no walker looks ({type(err).__name__}: {err})")
         self.walker_bps = walkerlooks.allowed(sorted(self.lib.filter("walker.pedestrian.*"), key=lambda b: b.id))
@@ -743,8 +745,7 @@ class StillPeople:
         try:
             p = plan_view(self.walk, self.bikes, self.rates, vid, (cam.x, cam.y), yaw, hfov, local_time, lat, lon,
                           motors, self.seed, self.scale, self.bike_scale, self.sight, self.cal, self.clustered)
-            p["bike_bps"] = pick_bikes(len(p["bikes"]), [b.id for b, _ in self.bike_bps],
-                                       random.Random(f"{self.seed}:{vid}:bikes"))
+            p["bike_bps"] = self._pick_bikes(len(p["bikes"]), random.Random(f"{self.seed}:{vid}:bikes"))
         except Exception as err:  # noqa: BLE001 - the view without people
             self.log(f"{vid}: no people ({type(err).__name__}: {err})")
             return 0, 0
@@ -758,6 +759,18 @@ class StillPeople:
         except Exception as err:  # noqa: BLE001
             self.log(f"{vid}: cyclists left out ({type(err).__name__}: {err})")
         return len(self.loaded["walkers"]), len(self.loaded["bikes"])
+
+    def _pick_bikes(self, n, rng):
+        """n bike blueprint ids for a view: with bikeriders' riders on the server the kinds by their weights and a
+        rider of the place on each, none twice; else pick_bikes."""
+        from . import bikeriders
+        if not bikeriders.active() or not self.bike_bps:
+            return pick_bikes(n, [b.id for b, _ in self.bike_bps], rng)
+        out = []
+        for _ in range(int(n)):
+            kind = rng.choices([b.id for b, _ in self.bike_bps], [w for _, w in self.bike_bps])[0]
+            out.append(bikeriders.draw(kind, self.lib, rng, avoid=tuple(out)))
+        return out
 
     def _blueprints(self, vid, plan, bike_ids, local_time="", lat=None):
         """A walker blueprint per walker of the plan: the trial's looks dressed for the view (dress), else the
@@ -817,6 +830,7 @@ class StillPeople:
             self.client.apply_batch_sync(ctl, False)
 
     def _spawn_bikes(self, vid, plan, bike_ids=None):
+        from . import bikeriders
         carla = self.carla
         if not plan or not self.bike_bps:
             return
@@ -828,7 +842,7 @@ class StillPeople:
             z = self._ground(b["x"], b["y"])
             if z is None:
                 continue
-            bp = by_id.get(bid) or self.bike_bps[0][0]
+            bp = by_id.get(bid) or (self.lib.find(bid) if bid in bikeriders.types() else self.bike_bps[0][0])
             if bp.has_attribute("color"):
                 vals = bp.get_attribute("color").recommended_values
                 if vals:

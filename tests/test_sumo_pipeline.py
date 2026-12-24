@@ -259,7 +259,7 @@ def _bridge(mods, monkeypatch, sumo, ratio, threaded=False, near=False, radius=1
     from test_bridge_speed import _sync
     c = mods.carla
     monkeypatch.setattr(mods.sync.BridgeHelper, "offset", (0.0, 0.0))
-    monkeypatch.setattr(mods.sync.BridgeHelper, "get_carla_blueprint", staticmethod(lambda a, color=False: "bp"))
+    monkeypatch.setattr(mods.sync.BridgeHelper, "get_carla_blueprint", staticmethod(lambda a, *_a: "bp"))
     carla_sim = _RecCarla()
     s = _sync(mods, sumo, carla_sim, c.Location(0.0, 0.0, 0.0))
     s.radius = radius

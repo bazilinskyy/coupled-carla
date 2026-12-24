@@ -348,6 +348,10 @@ DEFAULTS = {
         },
         "bike_types": {"vehicle.gazelle.omafiets": 4, "vehicle.bh.crossbike": 1,
                        "vehicle.diamondback.century": 1},     # a blocked one's weight goes to its stand-ins (liveries)
+                                     # left as it is, a map in the Netherlands gets the kinds of bicycle counted there
+                                     # on a server that has the riders below (bikeriders.NL_COUNT)
+        "bike_riders": "auto",       # many riders and frame colours where the server has them (bikeriders.py);
+                                     # "stock": CARLA's own three
         "bus_type": "vehicle.mitsubishi.fusorosa",
         "liveries": "block",         # logo-liveried models (CARLA 1.0's CARLA-lettered Fuso bus, the CarlaCola
                                      # lorries: data/vehicle_liveries.json) give way to plain stand-ins (liveries.py);
