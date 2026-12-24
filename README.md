@@ -936,7 +936,8 @@ strips across the carriageway at the stones' real size. Gutters get a dirt band,
 (cracks, patches, potholes, oil, puddles), never on bricks or setts: `streetlook.stone_paved` knows them from OSM's
 `surface` and the BGT's open paving (on Delft's clinkers oil stains read as ragged patches of asphalt). Maps built
 before 2026-12-23 lose the misplaced ones before their next trial (feature `wear_by_surface`: 2,464 on DelftCentre,
-2,344 on TUeCampus); litter and
+2,344 on TUeCampus). Flat things on the road (markings, strips, litter, leaves, puddles) have no collision body, so cars on
+CARLA's physics do not climb them; litter and
 gum stains lie around bins, benches, cafes and stations; puddles stand in the gutters only when the road is wet. Dutch
 city bikes (step-through and diamond frames, five colours, 12 % subscription bikes with a plain blue front tyre, 18 % city e-bikes
 with the battery in the rack (about 4.2 million of the Netherlands' 23 million bikes in 2024), 6 % CARLA 1.0's own
