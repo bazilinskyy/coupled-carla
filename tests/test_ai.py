@@ -33,6 +33,7 @@ def ai(monkeypatch):
     except ImportError:
         monkeypatch.setitem(sys.modules, "sumolib", types.ModuleType("sumolib"))
         monkeypatch.delitem(sys.modules, "coupledcarla.geo", raising=False)
+        monkeypatch.delattr(coupledcarla, "geo", raising=False)       # put back with it: else two copies stay about
     monkeypatch.delitem(sys.modules, "coupledcarla.ai", raising=False)
     monkeypatch.delattr(coupledcarla, "ai", raising=False)
     mod = importlib.import_module("coupledcarla.ai")
