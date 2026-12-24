@@ -360,12 +360,14 @@ def test_red_strips_of_an_older_generated_map_are_rebuilt(tmp_path):
     off = dict(gen, scenery={"red_cycle": False})
     assert "red_cycle_shape" not in [k for k, _h, _w in sf.status(old, off, tmp_path)]
     new = {"version": 1, "catalog": "1.0", "meshes": [TREE, red],
-           "items": [[0, 10.0, 10.0, 0.0, 0.0, 1.0, "tree"], [1, 20.0, 5.0, 0.0, 30.0, 1.5, "surface"],
-                     [1, 20.0, 6.5, 0.0, 30.0, 1.5, "surface"]],
+           "items": [[0, 10.0, 10.0, 0.0, 0.0, 1.0, "tree"], [1, 20.0, 5.0, 4.176, 30.0, 1.5, "surface"],
+                     [1, 20.0, 6.5, 4.174, 30.0, 1.5, "surface"]],
            "prov": {"keys": [["register", "osm"], ["register", "bgt_fietspad"]], "items": [0, 1, 1]}}
     got = sf.merge_layer(old, new, "red_cycle_shape")
     assert got["added"] == 2 and got["removed"] == 1
     assert sorted(it[5] for it in old["items"] if it is not None and it[6] == "surface") == [1.5, 1.5]
+    # the strips' height to the millimetre: in whole centimetres the road came through them (Vestdijk, 2026-12-24)
+    assert sorted(it[3] for it in old["items"] if it is not None and it[6] == "surface") == [4.174, 4.176]
     assert sum(1 for it in old["items"] if it is not None and it[6] == "tree") == 1
 
 

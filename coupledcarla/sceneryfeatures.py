@@ -767,7 +767,9 @@ def merge_layer(old, new, feature):
     for (ni, it, t), d in zip(mine, ds):
         path = new["meshes"][it[0]]
         item = [mesh_of(path)] + list(it[1:])
-        item[3] = round(float(it[3]) + d, 2)
+        # (to the millimetre, as scenery.Placer.add: whole centimetres ate a red strip's 5 mm over the road, so grey
+        # rectangles of it showed through on Vestdijk, 2026-12-24)
+        item[3] = round(float(it[3]) + d, 3)
         old["items"].append(item)
         if ni in new_leaf:      # [item, autumn mesh (-1 none), scale, dx, dy, dz, bare mesh, scale, dx, dy, dz]
             r = list(new_leaf[ni])
