@@ -317,6 +317,59 @@ def test_near_asks_only_about_vehicles_around_the_participant(mods, monkeypatch)
     assert s.sumo2carla_ids == {} and "near" not in sumo.subs
 
 
+class _ArriveSumo(_StepSumo):
+    """Vehicle "a" departs at step 1 and arrives (leaves SUMO) at step 2."""
+
+    def tick(self):
+        super().tick()
+        if self.steps == 2:
+            self.pos.pop("a", None)
+            self.destroyed_actors = {"a"}
+
+
+class _LiveCarla(_RecCarla):
+    """Reports spawned/destroyed vehicles per tick as CarlaSimulation does; a destroyed actor leaves at the next tick."""
+
+    def __init__(self):
+        super().__init__()
+        self.alive = set()
+
+    def spawn_actor(self, bp, tf):
+        i = super().spawn_actor(bp, tf)
+        self.alive.add(i)
+        return i
+
+    def destroy_actor(self, i):
+        super().destroy_actor(i)
+        self.alive.discard(i)
+
+    def tick(self):
+        super().tick()
+        self.spawned_actors = self.alive - self._active_actors
+        self.destroyed_actors = self._active_actors - self.alive
+        self._active_actors = set(self.alive)
+
+    def get_actor(self, i):
+        return types.SimpleNamespace(id=i, type_id="vehicle.audi.tt", attributes={})
+
+
+def test_a_sumo_car_that_arrives_between_two_steps_is_not_handed_back_to_sumo(mods, monkeypatch):
+    # Portland, 2026-12-24: the car's CARLA actor was taken for a CARLA-only vehicle, SUMO got a zero-size type
+    from test_bridge_speed import _sync
+    monkeypatch.setattr(mods.sync.BridgeHelper, "offset", (0.0, 0.0))
+    monkeypatch.setattr(mods.sync.BridgeHelper, "get_carla_blueprint", staticmethod(lambda a, *_a: "bp"))
+    asked = []
+    monkeypatch.setattr(mods.sync.BridgeHelper, "get_sumo_vtype", staticmethod(lambda a: asked.append(a.id)))
+    sumo, carla_sim = _ArriveSumo(mods, {1: {"a": (10.0, 0.0)}}, vx=0.0), _LiveCarla()
+    s = _sync(mods, sumo, carla_sim, mods.carla.Location(0.0, 0.0, 0.0))
+    s.radius = 100.0
+    s.configure_pipeline(5)
+    for _ in range(15):
+        s.tick()
+    assert sumo.steps >= 2 and "a" not in s.sumo2carla_ids    # it came into CARLA and left with its arrival
+    assert asked == []
+
+
 def test_plain_tick_unchanged_without_the_switches(mods, monkeypatch):
     sumo = _StepSumo(mods, {})
     s, _ = _bridge(mods, monkeypatch, sumo, 1)
