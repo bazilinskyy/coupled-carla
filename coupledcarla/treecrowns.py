@@ -145,6 +145,21 @@ def paint(roads, ways, houses=(), margin=REACH_M):
                   drawn(((houses, 1),)) if houses else None)
 
 
+def lanes_of(parsed):
+    """(roads, ways): the outlines [[(x, y), ...]] (CARLA x, y) of an OpenDRIVE's lanes for cars, vans and buses, and
+    of those for people and bikes. netconvert writes "restricted" for a bus lane and for a narrow footway alike."""
+    from .odroutline import _eval_records, lane_outlines
+    from .pavements import BUS_MIN_M
+    roads, ways = [], []
+    for r in parsed:
+        bus = any(typ == "restricted" and _eval_records(w, 0.0) >= BUS_MIN_M
+                  for _s0, _s1, sides in r.sections for lanes in sides.values() for _i, typ, w in lanes)
+        for out, types in ((roads, ROAD | ({"restricted"} if bus else set())),
+                           (ways, WAY | (set() if bus else {"restricted"}))):
+            out += [[(q[0], -q[1]) for q in p] for p in lane_outlines(r, types)]
+    return roads, ways
+
+
 def of_mapdir(mdir, log=None):
     """The map's Ground, read once per map; None without a readable map.xodr."""
     key = str(mdir)
@@ -153,9 +168,7 @@ def of_mapdir(mdir, log=None):
         mdir = Path(mdir)
         try:
             from . import cyclepaths, inbuildings, odroutline
-            x = str(mdir / "map.xodr")
-            flip = [[[(q[0], -q[1]) for q in p] for p in odroutline.outlines(x, t)[0]] for t in (ROAD, WAY)]
-            roads, ways = flip
+            roads, ways = lanes_of(odroutline.parse(str(mdir / "map.xodr"))[0])
             net = None
             if (mdir / "geo.net.xml").exists():
                 import sumolib

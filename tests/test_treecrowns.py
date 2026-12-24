@@ -124,6 +124,20 @@ def test_no_row_of_one_mesh_unless_the_real_row_is_one_genus():
     assert len(set(turns)) > 3                                          # ... turned differently
 
 
+def test_a_bus_lane_counts_as_road_and_a_narrow_footway_as_path(tmp_path):
+    """netconvert writes both as "restricted" lanes (Eindhoven's Vestdijk: a tree over the contraflow bus lane)."""
+    for name, width, want in (("bus", 3.2, 4.5), ("foot", 2.0, 2.5)):
+        m = tmp_path / name
+        m.mkdir()
+        (m / "map.xodr").write_text(
+            '<?xml version="1.0"?><OpenDRIVE><header revMajor="1" revMinor="4"/><road name="r" length="40" id="1" junction="-1">'
+            '<planView><geometry s="0" x="0" y="0" hdg="0" length="40"><line/></geometry></planView><lanes><laneSection s="0">'
+            '<center><lane id="0" type="none" level="false"/></center><right><lane id="-1" type="restricted" level="false">'
+            f'<width sOffset="0" a="{width}" b="0" c="0" d="0"/></lane></right></laneSection></lanes></road></OpenDRIVE>')
+        g = tc.of_mapdir(m)
+        assert float(g.need(20.0, 1.0)) == want and float(g.need(20.0, 6.0)) == 0
+
+
 def test_the_genera_come_from_the_registers_and_osm(tmp_path, monkeypatch):
     net = types.SimpleNamespace(convertLonLat2XY=lambda lon, lat: (lon * 10, lat * 10))
     monkeypatch.setitem(sys.modules, "sumolib", types.SimpleNamespace(
