@@ -2621,3 +2621,44 @@ def test_a_walker_standing_at_the_kerb_steps_back_from_a_car_turning_close():
     peds.append(ns(state="queue"))
     out = S.step_back({**cmds, 5: ("stand", None)}, behind, peds, car)
     assert out[0] == cmds[0] and out[4][0] == "walk"
+
+
+def test_a_friend_behind_the_leader_finishes_crossing_to_the_same_kerb():
+    """Shibuya 2026-12-24: when the leader had crossed, its friends still on the road went off it the nearest way: back,
+    where one stood 110 s across the street from her leader."""
+    from shapely.geometry import Polygon, box
+
+    from coupledcarla.walkerspace import RoadWall
+    for chain in (True, False):
+        site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
+        unit = [{"kind": "commuter", "speed": 1.3, "run": 2.6, "react": 0.3, "leader": k == 0} for k in range(2)]
+        model = S.CrossingModel([site], [[unit]], {**S.settings({}), **TIMING}, {}, seed=5)
+        lead = next(p for p in model.peds if p.lead is None)
+        friend = next(p for p in model.peds if p.lead is lead)
+        leg = next(lg for lg in site.legs if lg.kind != "diagonal")
+        (ax, ay), (bx, by) = leg.a.p, leg.b.p
+        L = math.hypot(bx - ax, by - ay)
+        ux, uy = (bx - ax) / L, (by - ay) / L
+        # the road the leg crosses: a band square to it, from 0.3 m past one kerb to 0.3 m before the other
+        inner = [(ax + ux * s + uy * w, ay + uy * s - ux * w) for s, w in ((0.3, -40), (0.3, 40), (L - 0.3, 40),
+                                                                           (L - 0.3, -40))]
+        model.road = RoadWall([Polygon(inner), box(500, 500, 501, 501)], flip=False)
+        for p in (lead, friend):
+            model._free_slot(p)
+            p.leg, p.from_a, p.end, p.lane, p.state, p.kerb_t, p.started_in = leg, True, leg.a, 0.0, "cross", 0.0, "walk"
+        pos = {lead.i: (bx - ux * 0.2, by - uy * 0.2), friend.i: (ax + ux * L * 0.35, ay + uy * L * 0.35)}
+        model.rng = random.Random(3)
+        model.rng.random = lambda c=chain: 0.999 if c else 0.0          # goes on across another leg, or leaves
+        t, walked = 100.0, 0.0
+        while t < 125.0:
+            for i, c in model.step(t, dict(pos), lambda s, lg: (False, 60.0), vehicles=lambda: [], dt=0.1).items():
+                if c[0] == "walk":
+                    q = (pos[i][0] + c[1][0] * c[2] * 0.1, pos[i][1] + c[1][1] * c[2] * 0.1)
+                    pos[i] = q
+            s = (pos[friend.i][0] - ax) * ux + (pos[friend.i][1] - ay) * uy
+            walked = max(walked, s)
+            assert s > L * 0.35 - 0.5, (chain, t)                      # never back
+            if s >= L - 0.35:
+                break
+            t += 0.1
+        assert walked >= L - 0.35 and t < 112.0, (chain, walked, L, t)

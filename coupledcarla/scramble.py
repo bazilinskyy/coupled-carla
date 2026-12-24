@@ -90,6 +90,9 @@ AVOID_PROGRESS = 0.3         # ... among other walkers (walkerspace.avoid): a de
 SPACING_M = 0.95             # between waiting walkers (about 1.1 per m2, a dense waiting crowd); CARLA's walkers
                              # collide with each other's skeletal meshes, and closer crowds cost the server dearly
                              # (Shibuya twin, -nullrhi, 420 walkers at 0.75 m: 750 ms per tick; README)
+LAND_S = 15.0                # a friend still on the road when the leader has crossed goes on to that kerb for this long
+LAND_IN_M = 0.5              # and this far onto the pavement
+APART_M = 6.0                # a friend held this far from its waiting leader tries again after HELD_S
 AISLE_ROW = 0.7              # rows nearer than this share of a row to the aisle behind the crowd hold no waiting spot
 AISLE_OUT_M = 1.5            # past the last waiting spot the aisle is back on the arm within about this
 ARM_MIN_M = 3.0              # a kerb end whose pavement a wall shuts nearer than this is left out (make_site)
@@ -1291,7 +1294,8 @@ class Ped:
                  "child", "bike", "pos", "vel", "state", "end", "slot", "leg", "from_a", "lane", "start_at", "kerb_t",
                  "path", "path_i", "photo_until", "photo_done", "red", "red_at", "arrived_t", "face", "ran",
                  "started_in", "hidden_tries", "queued_t", "tag", "loiter", "wait_new", "retry_t", "prog", "slot_prog",
-                 "held_until", "_offroad", "_off_wait", "_sidex", "stuck", "det", "det_ok", "wave")
+                 "held_until", "_offroad", "_off_wait", "_sidex", "stuck", "det", "det_ok", "wave",
+                 "land")
 
     def __init__(self, i, site, unit, m):
         self.i, self.site, self.unit = i, site, unit
@@ -1314,6 +1318,7 @@ class Ped:
         self._offroad = None         # (where, its way off the carriageway or None): CrossingModel._off_road
         self._off_wait = None        # held from the pavement by the waiting crowd: stands till then (_step_off_road)
         self._sidex = None           # (path, point index, whether that stretch crosses a side street): _side_street
+        self.land = None             # (x, y, until, ux, uy): still on the road as its leader reached the far kerb: goes on there
         self.stuck = None            # (x, y, t): where and since when told to walk without getting on (_held)
         self.det = None              # (DETOUR_DEG index, until, how many tried): the other way it tries now (_held)
         self.det_ok = None           # the DETOUR_DEG index that last got it on
@@ -2223,6 +2228,11 @@ class CrossingModel:
                                "s": round(t - k0, 2), "length_m": round(p.leg.length, 1), "ran": p.ran,
                                "red": p.started_in == "red", "late": p.started_in == "late", "photo": p.photo_done,
                                "group": len(self.group(p)), "stuck": stuck})
+        for q in self.members.get(p.i, []):            # its friends still on the road finish crossing first
+            if q.state == "cross" and q.leg is p.leg:
+                (ax, ay), (bx, by) = self._leg_ends(q)     # (kept: its leg becomes its leader's next one)
+                n = math.hypot(bx - ax, by - ay) or 1.0
+                q.land = (bx, by, t + LAND_S, (bx - ax) / n, (by - ay) / n)
         dest = p.leg.b if p.from_a else p.leg.a
         site = self.sites[p.site]
         if self.rng.random() >= LEAVE_SHARE and self._chain(p, dest, t):
@@ -2300,12 +2310,31 @@ class CrossingModel:
         """A walk towards target at v: steered with everyone else's in one go at the end of step()."""
         return ("go", (float(target[0]), float(target[1])), float(v), 1.25 if p.umbrella else SPACING_M)
 
+    def _land_xy(self, p):
+        """Where p, still on the road, steps onto the far kerb: its landing, or beside it when someone stands there (its
+        leader waiting for the next walk did, and it stood in the road behind them)."""
+        x, y, _until, ux, uy = p.land
+        side = 1.0 if (x - p.pos[0]) * uy - (y - p.pos[1]) * ux < 0 else -1.0       # its own side of them first
+        for off in (0.0, 1.0, -1.0, 2.0, -2.0, 3.0, -3.0):
+            q = x + uy * off * side + ux * LAND_IN_M, y - ux * off * side + uy * LAND_IN_M
+            if not self._taken(p, q) and not self._taken(p, (q[0] - ux * LAND_IN_M, q[1] - uy * LAND_IN_M)):
+                return q
+        return x, y
+
     def _follower(self, p, grid):
         L = p.lead
         if p.held_until is not None:                # held where it stood after every way round (_give_way)
             if self.t < p.held_until:
                 return ("stand", None)
             p.held_until = None
+        if p.land is not None:
+            # its leader has crossed: over the rest of the road to the same kerb, not off it the nearest way, which
+            # was often back (2026-12-24 Shibuya: a friend 5 m short of the kerb went back and stood 110 s across the
+            # street from her leader; three others circled on the road, a bus standing for them)
+            if self.t < p.land[2] and self.road is not None and self.road.on(p.pos[0], p.pos[1], 0.0):
+                p.state = "cross"
+                return self._go(p, self._land_xy(p), min(p.vmax, max(L.v0, 1.1 * p.v0)), grid)
+            p.land = None
         if L.state in ("queue", "toslot"):          # waits beside its leader: its own spot, else next to it
             p.state = "queue"
             off = self._step_off_road(p, self.t, grid)
@@ -2321,6 +2350,8 @@ class CrossingModel:
             tgt = self._off_fixtures(tgt)
             if math.hypot(tgt[0] - p.pos[0], tgt[1] - p.pos[1]) < 0.5 or self._taken(p, tgt) or \
                     self._blocked_on_the_way(p, self.t, tgt):
+                if math.hypot(L.pos[0] - p.pos[0], L.pos[1] - p.pos[1]) > APART_M:     # far from its leader: tries
+                    p.held_until, p.slot_prog = self.t + HELD_S, None                 # again, not for the whole red
                 return ("stand", L.face)              # there, or kept from its spot by the crowd: waits here
             return self._go(p, tgt, p.v0 * 0.8, grid)
         if L.state == "photo":

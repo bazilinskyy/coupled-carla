@@ -2314,6 +2314,7 @@ direction at once, both diagonals included.
   the next in the middle of a junction (31-52 % of the points on the carriageways of six maps), and three friends who
   had crossed at Shibuya circled 80 s there while a bus stood for them. A walker whose feet are held by a kerb's face
   that stands a few centimetres past its pavement steps over it (`geo.lip_between`).
+  A friend still on the road when the leader has crossed goes on to the same kerb, beside whoever stands there.
   Walkers who are not crossing (to a spot, queueing, leaving, the kerb crowd's walks) never step onto CARLA's
   carriageway: after the avoidance step a walk that would bring a walker within 0.3 m of map.xodr's carriageway,
   closer than it is, is turned along the edge or stopped (`walkerspace.RoadWall`, in both crowds' steering, every
