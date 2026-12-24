@@ -334,7 +334,7 @@ def test_scenery_refused_light_lamp_stands_as_mesh(monkeypatch, tmp_path):
 
 
 def test_flat_things_on_the_road_have_no_body(monkeypatch, tmp_path):
-    """2026-12-24: three cars jumped 5 cm up and 0.2 m aside on litter that lay 8 cm over a bus lane."""
+    """2026-12-24: cars on CARLA's physics climbed about 1 cm on litter in a bus lane; flat things carry nobody."""
     _fake_carla(monkeypatch)
     kinds = ["wear", "tree", "surface", "marking", "furniture", "leaves", "puddle", "ground"]
     (tmp_path / "scenery.json").write_text(json.dumps({"meshes": ["/Game/x/M.M"], "cell_m": 100.0, "items": [

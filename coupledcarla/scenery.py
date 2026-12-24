@@ -2844,8 +2844,8 @@ class Scenery:
 
     def _no_bodies(self, ids):
         """Flat things on the road have no body: a car near the participant drives on CARLA's physics, and its wheels
-        hit litter that lay 8 cm over a bus lane (the pavement's height beside it): 5 cm up and 0.2 m aside in one
-        tick, at the same spot in 3 of 25 cars (Vestdijk, 2026-12-24). The road under them carries everybody."""
+        climb litter and strips (measured on Vestdijk, 2026-12-24: about 1 cm of lift). The road under them carries
+        everybody. Cost with 6,260 of them: at most 12-14 ms in one tick, no longer ticks than without."""
         if not ids:
             return
         try:
