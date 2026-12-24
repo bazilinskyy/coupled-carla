@@ -773,8 +773,12 @@ built before the re-bake: `scenery.red_in_surface` reads the server's OpenDRIVE)
 server's content has `MI_Surface_red_asphalt`, `tools/ue_paving.py`). Elsewhere the strips stay as a fallback, now
 turned with each piece of a path, at most 3 m wide and only where they lie within it. Each strip has the
 road's slope, shorter ones where the road bends (`streetlook.lay_red`, 2026-12-24: they lay level, and on
-`eindhoven_centre` 48 % of the red was under the road, seen as grey rectangles across Vestdijk's cycle track; now 2 %,
-none by more than 1 cm), and markings, leaves and puddles are lifted onto the red at spawn (`streetlook.over_red`). **Asphalt kinds on generated maps' carriageways (opt-in, `map.asphalt_surfaces: true`)** (CARLA 1.0,
+`eindhoven_centre` 48 % of the red was under the road, seen as grey rectangles across Vestdijk's cycle track; now 1 %,
+none by more than 1 cm), and markings, leaves and puddles are lifted onto the red at spawn (`streetlook.over_red`). Side
+by side they are as wide as the path. Lamp posts and trees that a register puts on a cycle path or its edge
+move to 0.35 m beside it, 1 m at most and never onto a carriageway, a walking line or into a building; those without
+such a spot stay and are named in the log (`trackside.py`, scenery feature `poles_off_cycle_paths`, once per map:
+113 moved on `eindhoven_centre`, median 0.3 m, 13 stayed). **Asphalt kinds on generated maps' carriageways (opt-in, `map.asphalt_surfaces: true`)** (CARLA 1.0,
 2026-12-12, realism round 77; Pavlo: the road "has no real texture"). Off by default: in round r77ga against r77gb
 (the same views without it) the material came out pale, glossy and too smooth next to CARLA's own Town15 asphalt
 (cracks, grit), its repair patches pale blotches; it needs a matt roughness and darker patches before it is turned

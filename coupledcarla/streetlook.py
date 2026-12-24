@@ -613,6 +613,8 @@ def red_cycle_lanes(pl, cat, cmap, xodr, skip=(), carla=None):
             mid = wp_at(rid, lid, min(s + 3.0 * w, s1 - 0.05)) or wp
             tf = mid.transform
             rows = max(1, math.ceil(lw / w - 0.15))
+            if rows > 1:        # side by side they are as wide as the lane, not wider
+                w = lw / rows
             yaw = math.radians(tf.rotation.yaw)
             rx, ry = -math.sin(yaw), math.cos(yaw)          # across the lane (CARLA: y to the right)
             for j in range(rows):
@@ -740,10 +742,14 @@ def red_cycle_paths(pl, cat, cmap, carla, geo, bgt_data, seg_m=12.0, max_w=3.0, 
                         return spots
                     w = max(0.8, min(max_w, width))
                     rows = max(1, math.ceil(width / w - 0.15))
+                    if rows > 1:            # side by side as wide as the path (a 4 m path got 2 x 3 m of red, 0.5 m
+                        w = width / rows    # over each edge, with the lamp posts beside it standing on it)
                     spots = lay(w, rows, max(1, math.ceil(length / (6.0 * w) - 0.05)))
                     if not spots:           # a bend or a fork: strips as long as the bit, side by side across it
                         w = max(0.5, min(w, length / 6.0))
                         rows = max(1, math.ceil(width / w - 0.15))
+                        if rows > 1:
+                            w = width / rows
                         spots = lay(w, rows, max(1, math.ceil(length / (6.0 * w) - 0.05))) or []
                     for cx_, cy_ in spots:
                         p = affinity.rotate(Point_(cx_, cy_), pa, origin=pc)

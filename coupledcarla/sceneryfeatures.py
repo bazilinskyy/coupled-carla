@@ -108,6 +108,13 @@ def _kerb_infer(data, sources):
     return FEATURES["signs_at_kerb"]["version"]
 
 
+def _poles_infer(data, sources):
+    """0 when a file built before stamps has lamps or trees (never checked against the cycle paths)."""
+    if any(isinstance(it, list) and len(it) > 6 and it[6] in ("lamp", "tree") for it in data.get("items") or ()):
+        return 0
+    return FEATURES["poles_off_cycle_paths"]["version"]
+
+
 def _on_map_applies(mc, sc, place):
     """Items off the map: wherever the map has a box and its projection (geo.net.xml, every built map)."""
     return bool(mc.get("bbox")) and (Path(mc.get("_mdir") or ".") / "geo.net.xml").exists()
@@ -466,6 +473,13 @@ FEATURES = {
                 "carriageway's (or cycle path's) edge, out in the walking width, or on a cycle path, moves to the "
                 "kerb strip (signkerb.fix_items)",
         "applies": lambda mc, sc, place: True, "infer": _kerb_infer,
+    },
+    "poles_off_cycle_paths": {
+        "version": 1, "since": "2026-12-24", "kind": "in_place",
+        "what": "lamp posts and trees beside the cycle path: one a register put on its edge moves up to "
+                "trackside.MOVE_M off it, never onto a carriageway, a walking line or into a building "
+                "(trackside.fix_items)",
+        "applies": lambda mc, sc, place: True, "infer": _poles_infer,
     },
     "wear_by_surface": {
         "version": 1, "since": "2026-12-23", "kind": "in_place",
@@ -954,6 +968,9 @@ def fix_in_place(feature, data, mc, mdir, log=print):
         n = signkerb.fix_items(data, nearest, on_lane, iso3=(data.get("place") or {}).get("iso3"),
                                on_cycle=rest[0] if rest else None)
         return f"road signs at the kerb: {n} posts moved from the walking width to the kerb strip"
+    if feature == "poles_off_cycle_paths":
+        from . import trackside
+        return f"lamp posts and trees on the cycle paths: {trackside.fix_items(data, mdir)}"
     if feature == "wear_by_surface":
         import carla
         from .streetlife import misplaced_wear
