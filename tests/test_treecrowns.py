@@ -1,6 +1,8 @@
 """Crowns that clear the road and paths under them (coupledcarla/treecrowns.py, tools/ue_tree_crowns.py)."""
 import importlib.util
 import json
+import sys
+import types
 from pathlib import Path
 
 import numpy as np
@@ -69,14 +71,74 @@ def test_a_road_wants_more_than_a_path_and_a_low_side_turns_away():
                 assert low(meshes, got, g) <= max(tc.LOW_AREA_M2, low([m], it, g))
 
 
-def test_its_own_species_first_then_what_stands_beside_it():
-    g = tc.paint([], [box(-200, -200, 200, 200)])
-    items = [[0, 10.0 + 8 * k, 10.0, 0.0, 30.0 * k, scale(OAK, 9.0), "tree"] for k in range(8)]
-    meshes, got = tc.clear([OAK], items, g)
-    assert len({it[0] for it in got}) == 1                              # one species in the street
+def name_of(meshes, it):
+    return meshes[it[0]].rsplit(".", 1)[-1]
+
+
+def test_turned_first_then_its_species_its_genus_and_another_last():
+    side = tc.paint([], [box(2.0, -20, 8, 20)])
     WA = T + "SM_WhiteAsh01_A.SM_WhiteAsh01_A"
-    meshes, (it,) = tc.clear([WA], [[0, 0.0, 0.0, 0.0, 0.0, scale(WA, 9.0), "tree"]], g)
-    assert tc.species(meshes[it[0]].rsplit(".", 1)[-1]) == "WhiteAsh"
+    lop = [0, 0.0, 0.0, 0.0, 0.0, scale(OAK, 10.0), "tree"]
+    turns = [low([OAK], lop[:4] + [15.0 * k] + lop[5:], side) for k in range(24)]
+    worst = lop[:4] + [15.0 * turns.index(max(turns))] + lop[5:]
+    meshes, (it,) = tc.clear([OAK], [worst], side)
+    assert min(turns) <= tc.LOW_AREA_M2 < max(turns)                    # turning does it: the same tree
+    assert meshes[it[0]] == OAK and it[4] != worst[4]
+    everywhere = tc.paint([], [box(-200, -200, 200, 200)])
+    meshes, (it,) = tc.clear([WA], [[0, 0.0, 0.0, 0.0, 0.0, scale(WA, 9.0), "tree"]], everywhere)
+    assert name_of(meshes, it) == "SM_WhiteAsh02_A"                     # its own species
+
+
+def test_a_tree_of_a_known_genus_changes_it_only_for_leaves_in_the_way():
+    """The registers' genera are real data (Amsterdam's elms, New York's street trees)."""
+    seen = 0                    # heights at which a sassafras's lowest leaves hang between 2.2 and 2.5 m
+    ways = tc.paint([], [box(-20, -20, 20, 20)])
+    for h in np.arange(9.0, 24.0, 0.5):
+        it = [0, 0.0, 0.0, 0.0, 0.0, scale(SASS, h), "tree"]
+        need, house = tc._around(ways, 0.0, 0.0)
+        p = tc.low_profile("SM_Sassafras01_C", tc.crowns()["SM_Sassafras01_C"][1] * it[5])
+        soft, hard = tc.low_area(p, need), tc.low_area(p, np.where(need > 0, 2.2, 0.0))
+        got = tc.choose("SM_Sassafras01_C", tc.crowns()["SM_Sassafras01_C"][1] * it[5], 0.0, need, house, genus="betula")
+        if soft > tc.LOW_AREA_M2 >= hard:
+            assert got is None or tc.species(got[0]) == "Sassafras"
+            seen += 1
+        elif hard > 5:
+            assert got is not None
+    assert seen
+
+
+def test_no_row_of_one_mesh_unless_the_real_row_is_one_genus():
+    g = tc.paint([], [box(-200, -200, 200, 200)])
+    items = [[0, 10.0 + 8 * k, 10.0, 0.0, 30.0 * k, scale(OAK, 9.0), "tree"] for k in range(10)]
+    meshes, got = tc.clear([OAK], items, g)
+    names = [name_of(meshes, it) for it in got]
+    assert sum(a == b for a, b in zip(names, names[1:])) <= 2 and len(set(names)) >= 2
+    known = {}
+    for it in items:
+        known.setdefault((int(it[1] // tc.GENUS_M), int(it[2] // tc.GENUS_M)), []).append((it[1] + 0.5, it[2], "ulmus"))
+    st = {}
+    meshes, got = tc.clear([OAK], items, g, stats=st, known=known)
+    names = [name_of(meshes, it) for it in got]
+    assert max(names.count(n) for n in names) >= 9 and st["low"] == 10   # an avenue of elms stays one
+    turns = [it[4] for it in got]
+    assert len(set(turns)) > 3                                          # ... turned differently
+
+
+def test_the_genera_come_from_the_registers_and_osm(tmp_path, monkeypatch):
+    net = types.SimpleNamespace(convertLonLat2XY=lambda lon, lat: (lon * 10, lat * 10))
+    monkeypatch.setitem(sys.modules, "sumolib", types.SimpleNamespace(
+        net=types.SimpleNamespace(readNet=lambda *a, **k: net)))
+    (tmp_path / "real").mkdir()
+    (tmp_path / "geo.net.xml").write_text("<net/>")
+    (tmp_path / "real" / "municipal.json").write_text(json.dumps({"elements": [
+        {"lat": -2.0, "lon": 1.0, "tags": {"natural": "tree", "genus": "Ulmus", "species": "Ulmus 'Rebona'"}},
+        {"lat": -2.0, "lon": 5.0, "tags": {"natural": "tree"}}, {"lat": 1, "lon": 1, "tags": {"highway": "street_lamp"}}]}))
+    (tmp_path / "real" / "osm_scenery.json").write_text(json.dumps({"elements": [
+        {"type": "node", "lat": -9.0, "lon": 9.0, "tags": {"natural": "tree", "species": "Tilia cordata"}}]}))
+    known = tc.genera(tmp_path)
+    assert tc.genus_at(known, 11.0, 21.0) == "ulmus" and tc.genus_at(known, 90.0, 90.0) == "tilia"
+    assert tc.genus_at(known, 50.0, 20.0) is None and tc.genus_at(known, 15.0, 20.0) is None and tc.genus_at(None, 0, 0) is None
+    assert tc.genera(tmp_path / "none") == {}
 
 
 def test_the_bush_like_oak_and_other_kinds():

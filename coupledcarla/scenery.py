@@ -2569,11 +2569,13 @@ def clear_crowns(meshes, items, mdir, log=None):
     try:
         from . import treecrowns
         st = {}
-        meshes, items = treecrowns.clear(meshes, items, treecrowns.of_mapdir(mdir, log), _slim_at, st)
+        meshes, items = treecrowns.clear(meshes, items, treecrowns.of_mapdir(mdir, log), _slim_at, st,
+                                         treecrowns.genera(mdir, log))
         if log is not None and st["low"]:
             log(f"scenery: {st['low']} of {st['trees']} trees hung under {treecrowns.ROAD_CLEAR_M:g} m over a road or "
                 f"{treecrowns.WAY_CLEAR_M:g} m over a path: {st['turned']} turned, {st['same_species']} as another "
-                f"tree of their species, {st['other_species']} as another species; {st['still_low']} still do")
+                f"tree of their species, {st['same_genus']} of their genus, {st['other_species']} as another species; "
+                f"{st['still_low']} still do")
     except Exception as err:  # noqa: BLE001 - a refinement: the trees as they are
         if log is not None:
             log(f"scenery: low branches left as they are ({type(err).__name__}: {err})")
