@@ -653,6 +653,7 @@ class SimulationSynchronization(object):
         self._n = 0
         self._cur, self._prev = {}, {}
         self._acc = pipeline.Accumulator()
+        self._from_sumo = set()   # CARLA vehicles this bridge spawned for SUMO actors (never handed back to SUMO)
         self._tls_xy = None
         self._boundaries = 0
         self._new_sumo = set()
@@ -801,6 +802,7 @@ class SimulationSynchronization(object):
         carla_actor_id = self.carla.spawn_actor(carla_blueprint, carla_transform)
         if carla_actor_id != INVALID_ACTOR_ID:
             self.sumo2carla_ids[sumo_actor_id] = carla_actor_id
+            self._from_sumo.add(carla_actor_id)
             self._note_model(carla_actor_id, carla_blueprint)
         elif lod:
             self.sumo.unsubscribe(sumo_actor_id)
@@ -862,8 +864,12 @@ class SimulationSynchronization(object):
     def _boundary_carla_to_sumo(self, lost_twins):
         """The plain tick's carla-->sumo part, for the CARLA ticks since the last boundary."""
         spawned, destroyed = self._acc.take(self.carla._active_actors)
+        # minus the cars spawned here for SUMO: one SUMO put into CARLA and took out again (it arrived) since the last
+        # boundary is no longer in sumo2carla_ids but still in CARLA's spawned set; handed to SUMO it was a new car
+        # of zero size (Portland: "Invalid length")
         carla_spawned_actors = (spawned | (lost_twins - destroyed)) - \
-            set(self.sumo2carla_ids.values()) - set(self.adopted.values())
+            set(self.sumo2carla_ids.values()) - set(self.adopted.values()) - self._from_sumo
+        self._from_sumo -= destroyed
         for carla_actor_id in sorted(carla_spawned_actors):
             carla_actor = self.carla.get_actor(carla_actor_id)
             if carla_actor is None:
