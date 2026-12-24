@@ -917,6 +917,17 @@ a regional lamp's place, as before. All meshes are procedural (MIT;
 `unreal/StreetProps/SOURCES.md`). Ideas from [BeamNG.Earth](https://github.com/TecnaGamer/BeamNG.Earth) (MIT,
 TecnaGamer).
 
+**Pavements have kerbs** (2026-12-24, same patch): CARLA draws the pavement of a generated map as a sheet without sides,
+15 cm over the road, so from the road or a cycle path beside it one looked under it, onto the grass. Every open edge now
+has a kerb face in the pavement's own material (no collision, so nothing walks or drives differently).
+
+**Bus shelters stand along the kerb, open to the road** (2026-12-24, `coupledcarla/shelters.py`): CARLA 1.0's
+`SM_BusStop` is 0.9.16's turned by 90 degrees, so on every map built for 1.0 the shelters stood across the pavement, one
+of them 0.7 m from the middle of a bus lane, where it pushed passing cars aside. They are turned at build time and once
+on older maps, and one that would reach over a lane, a cycle path, a building or a post moves to the nearest clear spot.
+The rule that takes furniture out of driving lanes now holds for bus lanes too (OpenDRIVE says only "restricted" for a
+bus lane, a footway and a pedestrian street alike; the map's SUMO net tells them apart).
+
 
 **Street life (CARLA 1.0, the Netherlands first).** Roads the BGT lists as open paving and OSM roads tagged with
 bricks or paving stones get red-brown clay clinkers in herringbone (setts for `sett`/`cobblestone`, any country), as

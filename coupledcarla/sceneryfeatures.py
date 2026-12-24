@@ -101,6 +101,14 @@ def _lanes_infer(data, sources):
     return FEATURES["furniture_off_lanes"]["version"]
 
 
+def _shelters_infer(data, sources):
+    """0 when a file built before the stamp has a bus shelter, else up to date."""
+    ids = {i for i, m in enumerate(data.get("meshes") or ()) if m.rsplit(".", 1)[-1] == "SM_BusStop"}
+    if ids and any(isinstance(it, list) and it and it[0] in ids for it in data.get("items") or ()):
+        return 0
+    return FEATURES["shelters_along_kerb"]["version"]
+
+
 def _kerb_infer(data, sources):
     """0 when a file built before stamps has road signs (never moved to the kerb), else up to date."""
     if any(isinstance(it, list) and len(it) > 6 and it[6] == "sign" for it in data.get("items") or ()):
@@ -466,10 +474,17 @@ FEATURES = {
                 "that read as palms from a drone (treeclimate.py)",
         "applies": lambda mc, sc, place: True, "infer": _tree_infer,
     },
+    "shelters_along_kerb": {
+        "version": 1, "since": "2026-12-24", "kind": "in_place",
+        "what": "bus shelters stand along the kerb, open to the road: CARLA 1.0's SM_BusStop is turned by 90 degrees "
+                "against 0.9.16's, so they stood across the pavement (shelters.py)",
+        "applies": lambda mc, sc, place: True, "infer": _shelters_infer,
+    },
     "furniture_off_lanes": {
-        "version": 1, "since": "2026-12-05", "kind": "in_place",
-        "what": "no furniture in a driving lane: benches, bins, containers, bus shelters, parked bikes, A-boards and "
-                "banners whose footprint reaches more than LANE_MARGIN into one are taken out (clear_lanes)",
+        "version": 2, "since": "2026-12-24", "kind": "in_place",
+        "what": "no furniture in a lane cars or buses drive on: benches, bins, containers, bus shelters, parked bikes, "
+                "A-boards and banners whose footprint reaches more than LANE_MARGIN into one are taken out "
+                "(clear_lanes; bus lanes, OpenDRIVE's \"restricted\", since version 2)",
         "applies": lambda mc, sc, place: True, "infer": _lanes_infer,
     },
     "signs_at_kerb": {
@@ -933,13 +948,12 @@ def clear_lanes(data, cat, lanes, margin=LANE_MARGIN):
 
 
 def drive_lanes(mdir, name=None):
-    """placement.LanePoints of the map's driving lanes (Driving, Bidirectional), with heights, from its OpenDRIVE
-    (carla.Map offline: no server)."""
-    import carla
+    """placement.LanePoints of the lanes cars and buses drive on (shelters.drives), with heights, from the map's
+    OpenDRIVE itself: carla.Map.generate_waypoints knows driving lanes only, so a bus lane had no furniture rule."""
+    from . import shelters
     from .placement import LanePoints
-    xodr = Path(mdir) / "map.xodr"
-    cmap = carla.Map(name or Path(mdir).name, xodr.read_text(encoding="utf-8"))
-    return LanePoints.of_map(cmap, {carla.LaneType.Driving, carla.LaneType.Bidirectional})
+    return LanePoints([q[:4] for q in shelters.lanes_of(str(Path(mdir) / "map.xodr"),
+                                                          buses=shelters.bus_lanes(mdir))])
 
 
 def kerb_lookups(mdir, name=None):
@@ -970,10 +984,14 @@ def fix_in_place(feature, data, mc, mdir, log=print):
         n = treeclimate.fix_items(data, scenery.Catalog(data["catalog"]), clim)
         data["tree_climate"] = dict(clim.as_dict(), palm_like="none", sparse_plane="none")
         return f"tree climate ({clim.coldest_c} C, {clim.source}): {n} trees swapped"
+    if feature == "shelters_along_kerb":
+        from . import odroutline, scenery, shelters
+        return shelters.phrase(shelters.fix_items(data, scenery.Catalog(data["catalog"]), odroutline.parse(
+            str(Path(mdir) / "map.xodr"))[0], shelters.cycle_paths(mdir), shelters.bus_lanes(mdir)))
     if feature == "furniture_off_lanes":
         from . import scenery
         n, names = clear_lanes(data, scenery.Catalog(data["catalog"]), drive_lanes(mdir, mc.get("name")))
-        return (f"furniture off the driving lanes: {n} items reaching more than {LANE_MARGIN} m into one taken out"
+        return (f"furniture off the lanes of cars and buses: {n} items reaching more than {LANE_MARGIN} m into one taken out"
                 + (f" ({', '.join(f'{k} {v}' for k, v in names.items())})" if names else ""))
     if feature == "signs_at_kerb":
         from . import signkerb

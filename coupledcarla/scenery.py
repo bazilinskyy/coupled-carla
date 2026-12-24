@@ -2317,11 +2317,14 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
     fb.update(sceneryfeatures.renamed_fallbacks([cat.path(n) for n in meshes if n in cat]))     # older packages
     if fb:      # Dutch sign faces and regional props: CARLA's mesh where the server lacks our content
         out["fallbacks"] = fb
-    # furniture by its whole footprint, at its level: none reaching into a driving lane (sceneryfeatures.clear_lanes)
-    n_lane, lane_names = sceneryfeatures.clear_lanes(out, cat, placement.LanePoints.of_map(
-        cmap, {carla.LaneType.Driving, carla.LaneType.Bidirectional}))
+    from . import odroutline, shelters
+    log("scenery: " + shelters.phrase(shelters.fix_items(out, cat, odroutline.parse(str(mdir / "map.xodr"))[0],
+                                                         shelters.cycle_paths(mdir),
+                                                         shelters.bus_lanes(mdir))))
+    # furniture by its whole footprint, at its level: none reaching into a lane of cars or buses (clear_lanes)
+    n_lane, lane_names = sceneryfeatures.clear_lanes(out, cat, sceneryfeatures.drive_lanes(mdir))
     if n_lane:
-        log(f"scenery: {n_lane} furniture items reaching into a driving lane left out "
+        log(f"scenery: {n_lane} furniture items reaching into a lane of cars or buses left out "
             f"({', '.join(f'{k} {v}' for k, v in lane_names.items())})")
     # street items on the map's own ground only: OSM's parks and woods are fetched a little beyond the box
     n_off, off_kinds = sceneryfeatures.clear_off_map(out, geo.to_carla, mc["bbox"])
