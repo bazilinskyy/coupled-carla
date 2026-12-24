@@ -951,9 +951,10 @@ def dry_summer(lat, lon):
     return any(s <= lat <= n and w <= lon <= e for s, w, n, e in DRY_BOXES)
 
 
-def grass_mats(pl, cat, squares, road_near, bbox=None, band=GRASS_BAND_M, size=GRASS_MAT_M):
+def grass_mats(pl, cat, squares, road_near, bbox=None, band=GRASS_BAND_M, size=GRASS_MAT_M, ways=None):
     """Grass mats on the green squares [(x, y, T, z, zx, zy, tilt)] within band m of a carriageway (road_near(x, y):
-    (N, 3) points across the lanes near there) and off every lane. Returns (mats, mesh name)."""
+    (N, 3) points across the lanes near there) and off every lane; ways: pathground.LaneSurface of all lanes (bus lanes
+    and footways, which on_lane does not ask for). Returns (mats, mesh name)."""
     dry = bbox is not None and dry_summer((bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2)
     name = "SM_CC_Any_GrassMat_" + ("D" if dry else "T")
     if name not in cat:
@@ -974,6 +975,8 @@ def grass_mats(pl, cat, squares, road_near, bbox=None, band=GRASS_BAND_M, size=G
                 zc = z + zx * (cx - x) + zy * (cy - y)
                 h = size * 0.45
                 if any(pl.on_lane(cx + a, cy + b, zc) for a, b in ((0, 0), (-h, -h), (-h, h), (h, -h), (h, h))):
+                    continue
+                if ways is not None and len(ways.near(cx, cy, max(h, 1.05))):    # (its points lie up to 2 m apart)
                     continue
                 pl.add("grass", name, cx, cy, _rng(round(cx), round(cy), "grass") * 360.0, 1.0, z=zc + 0.005,
                        tilt=tilt, prov=("generated", "grass_blades"))

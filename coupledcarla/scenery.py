@@ -38,7 +38,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from . import nightlights, provenance, treeclimate, treeregisters
+from . import nightlights, pathground, provenance, treeclimate, treeregisters
 from .compat import left_lane, right_lane
 from .geo import nearest_waypoint
 
@@ -1954,7 +1954,8 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
             heights = [p.z for p in pts]
             if max(heights) - min(heights) > 40:
                 TILE = TILE_M / 2
-        road = defaultdict(list)
+        ways = pathground.lane_points(mdir / "map.xodr", version=cat.version)     # every lane: cycle paths, bus lanes and footways too
+        road = defaultdict(list)        # the driving lanes only (generate_waypoints): the corners' heights, the verges
         for wp in cmap.generate_waypoints(2.0):
             tf = wp.transform
             r = tf.get_right_vector()
@@ -1966,6 +1967,7 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
         gx0, gy0 = math.floor((min(xs) - pad) / TILE) * TILE, math.floor((min(ys) - pad) / TILE) * TILE
         gx1, gy1 = max(xs) + pad, max(ys) + pad
         tiles = lowered = deep = 0
+        lowered_ways = [0]
         surface = placement.GroundSurface()
         # map.scenery.ground_meshes {kind: mesh}: another mesh for a ground kind (the realism pilot's candidates),
         # laid as a grid at about its own scale so that its pavers or tiles keep their size
@@ -2083,6 +2085,14 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
                         return
                     z += gap - ROAD_CLEAR_M
                     lowered += 1
+            # ... and under the cycle paths, bus lanes and footways, which `road` does not know (pathground.py)
+            parts = [(x, y, T, z)] if kind == "water" or keep else pathground.under(x, y, T, z, zx, zy, ways)
+            lowered_ways[0] += len(parts) > 1 or parts[0][3] < z
+            for x, y, T, z in parts:
+                lay_square(kind, x, y, T, z, zx, zy, keep)
+
+        def lay_square(kind, x, y, T, z, zx, zy, keep):
+            """The square's mesh, its plane and, when green, its place for grass."""
             tilt = (math.degrees(math.atan(zx)), -math.degrees(math.atan(zy)))
             mesh = (ground_over.get(kind) if ground_over.get(kind) in cat else None) or \
                 streetlook.ground_mesh(kind, T, cat, "NL" if paving_all else look.region) or \
@@ -2251,13 +2261,13 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
                 f": {', '.join(f'{k} {v}' for k, v in sorted(kinds.items()))}; squares changed "
                 f"{', '.join(f'{k} {v}' for k, v in sorted(moves.items(), key=lambda kv: -kv[1]))}")
             pl.counts["ground_bgt"], pl.counts["ground_changed"], pl.counts["ground_split"] = bgt_tiles, changed, split
-        log(f"scenery: {tiles} ground tiles of {TILE:.0f} m ({lowered} lowered under the road surface, {deep} split "
+        log(f"scenery: {tiles} ground tiles of {TILE:.0f} m ({lowered} lowered under the road surface, {lowered_ways[0]} under a cycle path, bus lane or footway, {deep} split "
             f"where they would have sunk more than {LOWER_MAX} m)")
         if water_levels:
             log("scenery: water lies flat at " + ", ".join(f"{z:.2f} m" for z in sorted(water_levels.values())))
         if green_sq and streetlook._on(sc, "grass_blades"):
             try:
-                n, mesh = streetlook.grass_mats(pl, cat, green_sq, road_near, mc.get("bbox"))
+                n, mesh = streetlook.grass_mats(pl, cat, green_sq, road_near, mc.get("bbox"), ways=ways)
                 if n:
                     log(f"scenery: {n} grass mats ({mesh}) on the green squares' verges")
             except Exception as err:  # noqa: BLE001 - the ground stands without them

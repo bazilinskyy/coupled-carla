@@ -1,0 +1,159 @@
+CARLA ue58-dev: the terrain of a map generated from OpenDRIVE stays under cycle paths, bus lanes and footways.
+
+AOpenDriveGenerator::GenerateGroundPlane sets the terrain 5 cm under the nearest carriageway where a cell lies between
+two of them. It asks for that carriageway with GetClosestWaypointOnRoad, whose default is driving lanes only. A cycle
+path beside a street is a road of its own without a driving lane, so its cells were taken for such a gap and the terrain
+came at the street's height: over the path wherever the path lies more than 5 cm lower (eindhoven_centre, 2026-12-24:
+1,176 of the 1,213 measured points with terrain over a path lie beside a higher street, terrain minus street -5.0 cm).
+The patch asks for the nearest lane of any type.
+
+That is not enough by itself: between two vertices, 2.5 m or more apart, the terrain is a flat triangle, and from a
+street down to a lower path (or up to a higher one) it cut through the lower surface as a grass wedge. GenerateRoadMesh
+now keeps its upward triangles (roads, cycle paths, sidewalks; not the kerbs' faces), and GenerateGroundPlane lowers each
+terrain triangle just enough to pass 3 cm under every one of them, sampled every half metre. Heights only go down there,
+so one sweep holds for all. A surface more than 4 m below the terrain is a tunnel and stays closed.
+
+Apply in a CARLA ue58-dev tree (made against 70f9085) after OpenDriveGenerator_WaterTerrain.patch: git apply <this
+file>; then rebuild the editor (lin5080: ~/build_editor58.sh) and, for the packaged server, the package (win5090 task
+cc58-package). Only maps generated from OpenDRIVE change, no baked level. Not posted upstream.
+
+diff --git a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGenerator.cpp b/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGenerator.cpp
+--- a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGenerator.cpp
++++ b/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGenerator.cpp
+@@ -825,6 +825,28 @@
+       }
+     }
+     RoadRaster.BuildDistanceFields();
++
++    // every surface that must stay on top of the terrain (not the kerbs'
++    // vertical faces, which reach below it)
++    PavedTriangles.Reset();
++    for (const auto &Section : PendingSections)
++    {
++      const FProceduralCustomMesh &SectionMesh = Section.Key;
++      for (int32 T = 0; T + 2 < SectionMesh.Triangles.Num(); T += 3)
++      {
++        const FVector A = SectionMesh.Vertices[SectionMesh.Triangles[T]];
++        const FVector B = SectionMesh.Vertices[SectionMesh.Triangles[T + 1]];
++        const FVector C = SectionMesh.Vertices[SectionMesh.Triangles[T + 2]];
++        const FVector N = FVector::CrossProduct(B - A, C - A);
++        if (FMath::Abs(N.Z) < 0.5 * N.Size() || FMath::Abs(N.Z) < 1.0)
++        {
++          continue;
++        }
++        PavedTriangles.Add(FVector3f(A));
++        PavedTriangles.Add(FVector3f(B));
++        PavedTriangles.Add(FVector3f(C));
++      }
++    }
+   }
+ 
+   // paved lanes: one material per surface, looked up once
+@@ -1163,7 +1185,13 @@
+         // height of the nearest carriageway, and its lane width tells
+         // whether this vertex is actually under the road at all.
+         const FVector Probe(X, Y, Cell ? Cell->NearestPavedMinZ : 0.0f);
+-        const auto ClosestWp = CarlaMap->GetClosestWaypointOnRoad(carla::geom::Location(Probe));
++        // Any lane that is meshed counts, not only driving ones: a cycle path or
++        // footway beside a street is a road of its own without a driving lane,
++        // so its cells were taken for the gap between two carriageways and the
++        // terrain was raised to the street's height, over the path
++        // (coupled-carla, unreal/patches/OpenDriveGenerator_TerrainUnderPaths.patch).
++        constexpr int32_t AnyLane = static_cast<int32_t>(carla::road::Lane::LaneType::Any);
++        const auto ClosestWp = CarlaMap->GetClosestWaypointOnRoad(carla::geom::Location(Probe), AnyLane);
+         if (ClosestWp)
+         {
+           const FTransform LaneTransform = CarlaMap->ComputeTransform(*ClosestWp);
+@@ -1196,7 +1224,7 @@
+             {
+               const FVector ProbeB(
+                   X + Away.X * 250.0f, Y + Away.Y * 250.0f, Probe.Z);
+-              const auto WpB = CarlaMap->GetClosestWaypointOnRoad(carla::geom::Location(ProbeB));
++              const auto WpB = CarlaMap->GetClosestWaypointOnRoad(carla::geom::Location(ProbeB), AnyLane);
+               if (WpB)
+               {
+                 const FTransform LaneB = CarlaMap->ComputeTransform(*WpB);
+@@ -1294,8 +1322,68 @@
+         }
+       }
+       Heights[IY * NumX + IX] = GroundZ;
++    }
++  }
++
++  // Between two vertices the terrain is a flat triangle, 2.5 m or more wide:
++  // from a street's height down to a lower cycle path (or the other way
++  // round) it cut through the lower one as a grass wedge. Every paved
++  // triangle is sampled every half metre and the terrain triangle there is
++  // lowered just enough to pass PavedClearance under it, each of its corners
++  // by its share. Heights only go down here, so one sweep holds for all. A
++  // surface more than TunnelDepth below the terrain is a tunnel and stays
++  // closed.
++  constexpr float PavedClearance = 3.0f;
++  constexpr float TunnelDepth = 400.0f;
++  int32 CCLowered = 0;
++  for (int32 T = 0; T + 2 < PavedTriangles.Num(); T += 3)
++  {
++    const FVector3f &A = PavedTriangles[T];
++    const FVector3f &B = PavedTriangles[T + 1];
++    const FVector3f &C = PavedTriangles[T + 2];
++    const float Longest = FMath::Sqrt(FMath::Max3(
++        FVector3f::DistSquared(A, B), FVector3f::DistSquared(B, C), FVector3f::DistSquared(C, A)));
++    const int32 N = FMath::Clamp(FMath::CeilToInt(Longest / 50.0f), 1, 64);
++    for (int32 I = 0; I <= N; ++I)
++    {
++      for (int32 J = 0; I + J <= N; ++J)
++      {
++        const FVector3f P = A + (B - A) * (static_cast<float>(I) / N) + (C - A) * (static_cast<float>(J) / N);
++        const float GX = (P.X - Vertex0X) / StepX;
++        const float GY = (P.Y - Vertex0Y) / StepY;
++        const int32 IX = FMath::FloorToInt(GX);
++        const int32 IY = FMath::FloorToInt(GY);
++        if (IX < 0 || IY < 0 || IX + 1 >= NumX || IY + 1 >= NumY)
++        {
++          continue;
++        }
++        // the cell's two triangles share the diagonal (-X,-Y) (+X,+Y), as
++        // in the index buffer below
++        const float U = GX - static_cast<float>(IX);
++        const float V = GY - static_cast<float>(IY);
++        float *Corner[3] = {
++            &Heights[IY * NumX + IX],
++            V > U ? &Heights[(IY + 1) * NumX + IX] : &Heights[IY * NumX + IX + 1],
++            &Heights[(IY + 1) * NumX + IX + 1]};
++        const float Share[3] = {1.0f - FMath::Max(U, V), FMath::Abs(V - U), FMath::Min(U, V)};
++        const float Over = Share[0] * *Corner[0] + Share[1] * *Corner[1] + Share[2] * *Corner[2]
++            - (P.Z - PavedClearance);
++        if (Over <= 0.0f || Over > TunnelDepth)
++        {
++          continue;
++        }
++        const float Norm = Share[0] * Share[0] + Share[1] * Share[1] + Share[2] * Share[2];
++        for (int32 K = 0; K < 3; ++K)
++        {
++          *Corner[K] -= Over * Share[K] / Norm;
++        }
++        ++CCLowered;
++      }
+     }
+   }
++  UE_LOG(LogCarla, Log, TEXT("AOpenDriveGenerator: terrain kept under %d paved triangles (coupled-carla), lowered at %d points"),
++      PavedTriangles.Num() / 3, CCLowered);
++  PavedTriangles.Empty();
+ 
+   if (CCWater.Num() > 0)
+   {
+diff --git a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGenerator.h b/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGenerator.h
+--- a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGenerator.h
++++ b/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGenerator.h
+@@ -214,6 +214,11 @@
+ protected:
+   FRoadSurfaceRaster RoadRaster;
+ 
++  /// Corners (three per triangle) of every upward road, cycle path and
++  /// sidewalk triangle: GenerateGroundPlane keeps the terrain below them and
++  /// empties the array (coupled-carla, OpenDriveGenerator_TerrainUnderPaths).
++  TArray<FVector3f> PavedTriangles;
++
+   /// Material applied to driving-lane mesh sections.
+   UPROPERTY(Category = "Materials", EditAnywhere)
+   TSoftObjectPtr<UMaterialInterface> RoadMaterial = TSoftObjectPtr<UMaterialInterface>(

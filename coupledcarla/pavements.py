@@ -58,6 +58,11 @@ SOURCES = ("osm_sidewalk_tag", "osm_footway", "bgt_voetpad", "crossing_landing",
 TRAFFIC = {"driving", "parking", "biking", "bidirectional", "bus", "taxi", "hov", "restricted", "entry", "exit",
            "onRamp", "offRamp", "slipLane"}
 
+CUT_STEP_M = 0.25   # a pavement is held against the cycle paths this often along it
+CUT_GAP_M = 0.03    # and keeps this far off them
+CUT_MIN_M = 0.5     # what is left beside a cycle path is laid down to this width (a kerbed strip between road and path)
+MESH_STEP_M = 2.0   # CARLA draws a sidewalk lane's cross-section every so often (map.carla.vertex_distance)
+CUT_RUN_M = 2.05    # CARLA draws no road of its own shorter than 2 m (Map.cpp IsOrphanSliverRoad)
 PIECES = "__pieces__"   # plan's key for the pavement pieces of their own (junction corners)
 
 _SLABS = {}         # str(map dir) -> [(shapely Polygon in CARLA x, y, top z)] of the last world generated
@@ -157,6 +162,11 @@ def _bgt_polys(mdir, to_xy, keep):
 def bgt_voetpad(mdir, to_xy):
     """Shapely polygons (OpenDRIVE x, y) of the BGT's voetpad around the map (real/bgt.json), [] elsewhere."""
     return _bgt_polys(mdir, to_xy, lambda s: s.get("c") == "wegdeel" and s.get("f") in VOETPAD)
+
+
+def bgt_fietspad(mdir, to_xy):
+    """Shapely polygons (OpenDRIVE x, y) of the BGT's cycle paths (real/bgt.json), [] elsewhere."""
+    return _bgt_polys(mdir, to_xy, lambda s: s.get("c") == "wegdeel" and str(s.get("f") or "").startswith("fietspad"))
 
 
 def bgt_walkable(mdir, to_xy):
@@ -321,7 +331,7 @@ def _lay_moved(r, si, s0, s1, lanes, sign, rows, runs, kerb, room, junction_end,
 
 
 def plan(xodr_text, roads_osm, feet, voetpad=(), walls=None, water=None, default_m=DEFAULT_M, stats=None,
-         crossings=(), not_walked=(), walkable=None, trace=None):
+         crossings=(), not_walked=(), walkable=None, trace=None, cycle_paths=(), cuts=None):
     """{road id: {(section index, sign): [(s, width), ...]}} of the sidewalk lanes to add (sign -1 right, +1 left of
     the reference line; s from the road's start), and their outlines [(ring of (x, y), z)] (OpenDRIVE x, y; z the
     road's elevation there). walls / water: shapely geometries (OpenDRIVE x, y) a pavement must keep clear of.
@@ -337,7 +347,9 @@ def plan(xodr_text, roads_osm, feet, voetpad=(), walls=None, water=None, default
     to the junction at a road's end by a kerb extension across the bay (as Dutch streets end their parking bays
     short of a corner). Only where nothing walkable lies in reach is the pavement dropped. trace: a list filled with
     one dict per kerb sample whose OSM pavement was vetoed or squeezed ("x", "y" of its middle, "want", "why",
-    "outcome": "moved" | "kerb" | "dropped", "gap", "w", "src", "kerb": (x, y, nx, ny), "road").
+    "outcome": "moved" | "kerb" | "dropped", "gap", "w", "src", "kerb": (x, y, nx, ny), "road"). cycle_paths: the
+    BGT's cycle paths; whatever was planned is cut there and at the map's own bike lanes (cut_paths; cuts: a dict given
+    the "m2" taken out).
 
     Kerbs of carriageways get them; so does the outer side of a cycle path of its own (the side away from every
     carriageway: the Dutch street of pavement | cycle path | verge | carriageway), from footways and the voetpad,
@@ -614,7 +626,6 @@ def plan(xodr_text, roads_osm, feet, voetpad=(), walls=None, water=None, default
                 stats["crossing_landing"] = stats.get("crossing_landing", 0.0) + sum((b - a) * w for a, b, w in lands)
         if any(w > 0 for _, w in rows):
             out.setdefault(r.id, {})[(si, sign)] = rows
-            rings.extend(_outline(r, s0, lanes, sign, rows))
     # junction corners: the kerb ends of a junction's arms joined round the corner (pieces of their own)
     traffic = []
     for r in roads:
@@ -627,11 +638,185 @@ def plan(xodr_text, roads_osm, feet, voetpad=(), walls=None, water=None, default
     if pieces:
         out[PIECES] = pieces
         for pc in pieces:
-            rings.append((pc["ring"], pc["z"]))
-            if stats is not None:
-                if pc.get("kind") != "strip":     # a moved pavement counted by _lay_moved
-                    stats["junction_corner"] = stats.get("junction_corner", 0.0) + pc["area"]
+            if stats is not None and pc.get("kind") != "strip":     # a moved pavement counted by _lay_moved
+                stats["junction_corner"] = stats.get("junction_corner", 0.0) + pc["area"]
+    gone = cut_paths(out, roads, kerb, cycle_paths)
+    if cuts is not None:
+        cuts["m2"] = gone
+    by_id = {r.id: r for r in roads}
+    for rid, rp in out.items():
+        for (si, sign), rows in rp.items() if rid != PIECES else ():
+            s0, _s1, sides = by_id[rid].sections[si]
+            rings.extend(_outline(by_id[rid], s0, sides.get(sign) or [], sign, rows))
+    rings.extend((pc["ring"], pc["z"]) for pc in out.get(PIECES) or ())
     return out, rings
+
+
+def _tangents(P):
+    """Unit tangents along the points P (central differences)."""
+    out = []
+    for k in range(len(P)):
+        a, b = P[max(k - 1, 0)], P[min(k + 1, len(P) - 1)]
+        d = math.hypot(b[0] - a[0], b[1] - a[1]) or 1.0
+        out.append(((b[0] - a[0]) / d, (b[1] - a[1]) / d))
+    return out
+
+
+def _cut(track, side, paths, tree):
+    """What is left of one pavement beside the cycle paths: None when it touches none, else strips (_strip_xml's pieces).
+    track: [(x, y, outward normal x, y, z, width)] every CUT_STEP_M along its inner edge; paths: shapely polygons, tree
+    their STRtree. Each cross-section keeps its parts clear of the paths; a run of them is a strip that starts and ends at
+    the path (a lane cannot: CARLA draws its width every MESH_STEP_M only, so a gap for a path would be smeared
+    over the path's edges)."""
+    from shapely.geometry import LineString, Polygon
+    if len(track) < 2:
+        return None
+    ring = [(q[0], q[1]) for q in track] + [(q[0] + q[2] * q[5], q[1] + q[3] * q[5]) for q in track[::-1]]
+    area = Polygon(ring).buffer(0)
+    near = [paths[int(k)] for k in tree.query(area)]
+    near = [g for g in near if g.intersection(area).area > 0.05]
+    if not near:
+        return None
+    runs, live = [], []         # a run: [(section, from, to)], both sides of a path that parts the pavement
+    for k, (x, y, nx, ny, _z, w) in enumerate(track):
+        free = [(0.0, w)] if w > 0 else []
+        ray = LineString([(x, y), (x + nx * w, y + ny * w)]) if w > 0 else None
+        for g in near if ray is not None else ():
+            hit = ray.intersection(g)
+            for part in getattr(hit, "geoms", [hit]):
+                if part.is_empty or part.length < 1e-3:
+                    continue
+                d = [(c[0] - x) * nx + (c[1] - y) * ny for c in part.coords]
+                a, b = min(d) - CUT_GAP_M, max(d) + CUT_GAP_M
+                free = [q for u, v in free for q in ((u, min(v, a)), (max(u, b), v)) if q[1] - q[0] > 1e-3]
+        going = []
+        for a, b in free:
+            if b - a < CUT_MIN_M:
+                continue
+            run = next((r for r in live if r not in going and abs(r[-1][1] - a) <= 0.6 and
+                        min(b, r[-1][2]) - max(a, r[-1][1]) > 0), None)
+            if run is None:
+                run = []
+                runs.append(run)
+            run.append((k, a, b))
+            going.append(run)
+        live = going
+    out = []
+    for full in runs:
+        run, keep = [q[0] for q in full], [q[1:] for q in full]
+        s = [0.0]
+        for a, b in zip(run, run[1:]):
+            s.append(s[-1] + math.dist(track[a][:2], track[b][:2]))
+        if len(run) < 2 or s[-1] < CUT_RUN_M:
+            continue
+        n = max(1, int(math.ceil(s[-1] / MESH_STEP_M - 1e-6)))
+        at = [min(range(len(s)), key=lambda i, v=s[-1] * j / n: abs(s[i] - v)) for j in range(n + 1)]
+        P, W, Z, outer = [], [], [], []
+        for j, i in enumerate(at):      # between two sections the edges run straight: clear of the path all the way
+            span = keep[at[max(j - 1, 0)]:at[min(j + 1, n)] + 1]
+            a, b = max(q[0] for q in span), min(q[1] for q in span)
+            x, y, nx, ny, z, _w = track[run[i]]
+            if b - a < CUT_MIN_M / 2:
+                a, b = (a + b) / 2 - 0.02, (a + b) / 2 + 0.02
+            P.append((x + nx * a, y + ny * a))
+            outer.append((x + nx * b, y + ny * b))
+            W.append(b - a)
+            Z.append(z)
+        ring = P + outer[::-1]
+        g = Polygon(ring).buffer(0)
+        if g.is_empty or g.area < 0.5:
+            continue
+        out.append({"kind": "strip", "pts": P, "tans": _tangents(P), "ws": W, "zs": Z, "side": side, "ring": ring,
+                    "z": sum(Z) / len(Z), "area": float(g.area), "cut": True})
+    return out
+
+
+def _track(points):
+    """[(x, y, nx, ny, z, w)] of _cut every CUT_STEP_M from sparser ones (straight between them)."""
+    out = []
+    for p, q in zip(points, points[1:]):
+        n = max(1, int(math.ceil(math.dist(p[:2], q[:2]) / CUT_STEP_M)))
+        for k in range(n):
+            u = k / n
+            v = [a + (b - a) * u for a, b in zip(p, q)]
+            d = math.hypot(v[2], v[3]) or 1.0
+            out.append((v[0], v[1], v[2] / d, v[3] / d, v[4], v[5]))
+    return out + [tuple(points[-1])] if points else []
+
+
+def cut_paths(out, roads, kerb, cycle_paths):
+    """The plan `out` with every pavement cut where it lies on a cycle path: the path wins (2026-12-24: 8 % of
+    eindhoven_centre's cycle path ran under a generated pavement, a red tongue lay on the kerb beside it, a crossing's
+    landing closed the path). cycle_paths: shapely polygons (the BGT's fietspad); the map's own lanes for bikes count
+    too, but not a road's own under its own pavement. Lanes that meet a path become pieces of their own. Returns the
+    m2 taken out."""
+    import numpy as np
+    from shapely.geometry import Polygon
+    from shapely.strtree import STRtree
+    from .odroutline import lane_outlines
+    geoms, owner = [g for g in cycle_paths if not g.is_empty], []
+    owner = [None] * len(geoms)
+    for r in roads:
+        for ring in lane_outlines(r, {"biking"}, step=1.0):
+            g = Polygon(ring).buffer(0) if len(ring) >= 3 else None
+            if g is not None and not g.is_empty:
+                geoms.append(g)
+                owner.append(r.id)
+    if not geoms:
+        return 0.0
+    tree = STRtree(geoms)
+
+    class Others:       # the paths but the road's own lanes
+        def __init__(self, rid):
+            self.rid = rid
+
+        def query(self, area):
+            return [k for k in tree.query(area) if owner[int(k)] is None or owner[int(k)] != self.rid]
+    gone, pieces = 0.0, []
+
+    def area_of(track):
+        return sum((a[5] + b[5]) / 2 * math.dist(a[:2], b[:2]) for a, b in zip(track, track[1:]))
+    by_id = {r.id: r for r in roads}
+    for rid in [k for k in out if k != PIECES]:
+        r = by_id[rid]
+        for (si, sign), rows in list(out[rid].items()):
+            s0, s1, sides = r.sections[si]
+            lanes = sides.get(sign) or []
+            rs, rw = [v for v, _ in rows], [w for _, w in rows]
+            track = []
+            for s in np.linspace(s0, s1, max(2, int(math.ceil((s1 - s0) / CUT_STEP_M)) + 1)):
+                *_, ex, ey, nx, ny = kerb(r, min(max(float(s), s0), s1 - 1e-3), s0, lanes, sign)
+                track.append((ex, ey, nx, ny, r.z(float(s)), float(np.interp(s, rs, rw))))
+            left = _cut(track, sign, geoms, Others(rid))
+            if left is None:
+                continue
+            gone += area_of(track) - sum(pc["area"] for pc in left)
+            pieces.extend(left)
+            del out[rid][(si, sign)]
+        if not out[rid]:
+            del out[rid]
+    for pc in out.get(PIECES) or []:
+        if pc.get("kind") == "strip":
+            pts, side = pc["pts"], pc["side"]
+            sparse = [(x, y, -ty * side, tx * side, z, w)
+                      for (x, y), (tx, ty), z, w in zip(pts, pc["tans"], pc["zs"], pc["ws"])]
+        else:
+            side = pc["side"]
+            curve = _hermite(pc["pa"], pc["ta"], pc["pb"], pc["tb"])
+            n = len(curve) - 1
+            sparse = [(x, y, -uy * side, ux * side, pc["z0"] + (pc["z1"] - pc["z0"]) * k / n,
+                       pc["w0"] + (pc["w1"] - pc["w0"]) * k / n) for k, (x, y, ux, uy) in enumerate(curve)]
+        track = _track(sparse)
+        left = _cut(track, side, geoms, Others(None))
+        if left is None:
+            pieces.append(pc)
+            continue
+        gone += area_of(track) - sum(q["area"] for q in left)
+        pieces.extend(left)
+    out.pop(PIECES, None)
+    if pieces:
+        out[PIECES] = pieces
+    return gone
 
 
 def _landings(r, s0, s1, lanes, sign, drive, cr, ca, kerb, landing_width):
@@ -1079,11 +1264,12 @@ def pavements_for(mdir, xodr_text, mc=None, log=print, server_major=1):
         xy = _xy_of_sumolib(mdir / "geo.net.xml")
     roads_osm, feet = osm_evidence(mdir, xy)
     vp = bgt_voetpad(mdir, xy)
-    stats = {}
+    stats, cuts = {}, {}
     from . import roadmarks
     crossings = roadmarks.osm_crossing_nodes(mdir, xy, roadmarks._iso3_of(mdir, mc))
     lanes_plan, rings = plan(xodr_text, roads_osm, feet, vp, walls=_blockers(mdir), stats=stats, crossings=crossings,
-                             not_walked=bgt_not_walked(mdir, xy), walkable=bgt_walkable(mdir, xy))
+                             not_walked=bgt_not_walked(mdir, xy), walkable=bgt_walkable(mdir, xy),
+                             cycle_paths=bgt_fietspad(mdir, xy), cuts=cuts)
     text, n = apply(xodr_text, lanes_plan)
     if n:
         from shapely.geometry import Polygon
@@ -1098,7 +1284,8 @@ def pavements_for(mdir, xodr_text, mc=None, log=print, server_major=1):
         _PROV[str(mdir)] = {"tag": "inferred", "lanes": n, "m2": round(area),
                             "m2_by_source": {s: round(v * k) for s, v in sorted(stats.items())}}
         log(f"[run] OpenDRIVE for CARLA: {n} sidewalk lanes ({area:.0f} m2 of pavement from OSM sidewalk tags, "
-            f"footways{', the BGT voetpad' if vp else ''} and {len(crossings)} crossings' ends; pavements.py)")
+            f"footways{', the BGT voetpad' if vp else ''} and {len(crossings)} crossings' ends; "
+            f"{cuts.get('m2', 0.0):.0f} m2 cut where a cycle path runs; pavements.py)")
     return text, n
 
 

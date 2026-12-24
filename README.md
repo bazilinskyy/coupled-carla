@@ -882,7 +882,21 @@ joined to the kerb's pavement before and after the bay and to the junction at a 
 across the bay, so walkers can walk on and reach the crossings. Only where nothing walkable lies in reach is it
 dropped. Provenance `inferred`; the trial's provenance.json lists its m2 per source
 (`pavements`: `osm_sidewalk_tag`, `osm_footway`, `bgt_voetpad`, `crossing_landing`, `junction_corner`, `moved_bgt`,
-`moved_osm_footway`, `moved_join`).
+`moved_osm_footway`, `moved_join`). **Cut where a cycle path runs** (2026-12-24, `pavements.cut_paths`): the path wins,
+the pavement gives way. Every planned pavement, corner and moved strip is held against the BGT's cycle paths and the
+bike lanes of the map's other roads every 0.25 m; what is left beside or beyond the path at least 0.5 m wide is laid as
+pavement strips of its own, 3 cm off it, the rest not at all.
+
+**Every way lies on top of its ground** (2026-12-24, `coupledcarla/pathground.py`; on 18 of the 21 generated maps
+measured, part of the cycle paths, bus lanes or footways lay under the ground). The ground squares of the scenery and
+CARLA's own terrain were fitted to the lanes cars drive on, and a cycle path beside a street, often lower than it, is a
+road of its own without such a lane. The squares now go 0.15 m under every lane that crosses them, and are split into
+smaller ones where only a part has to go down by more than 0.3 m; a way more than 4 m below the ground is a tunnel and
+stays closed. No grass mat lies on such a lane either. Built maps are put right once before their next trial (scenery
+feature `ground_under_ways`), with what stands on a lowered square. The terrain needs a CARLA server built with
+[`unreal/patches/OpenDriveGenerator_TerrainUnderPaths.patch`](unreal/patches/OpenDriveGenerator_TerrainUnderPaths.patch);
+which also keeps each of the terrain's 2.5 m triangles under every road, path and pavement it spans; without it grass
+covers paths that lie lower than the street beside them, and wedges of it cut through some carriageways.
 eindhoven_centre (2026-12-13, round 4): 875 sidewalk lanes and pavement roads, about 76,000 m2 of pavement (66 % sized
 by the BGT voetpad, 14 % moved pavements on 160 strips, 3 % their kerb extensions, 7 % OSM footways, 6 % OSM sidewalk
 tags, 3 % crossing landings, 2 % corners; round 3's BGT check had taken out about 13,800 m2 laid from OSM on parking

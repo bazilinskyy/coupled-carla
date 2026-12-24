@@ -45,6 +45,7 @@ def test_stamp_and_what_an_unstamped_file_has():
                             "signs_at_kerb": 1, "road_markings": 0,              # no road signs to move
                             "red_cycle_shape": 2,                                # no red strips
                             "grass_blades": 1,                                   # no ground squares
+                            "ground_under_ways": 1,                              # nor any to lower
                             "neutral_names": 1,                                  # no renamed asset
                             "wear_by_surface": 1,                                # no asphalt overlays
                             "poles_off_cycle_paths": 0,                          # two trees, never checked
@@ -244,7 +245,7 @@ def test_ensure_takes_furniture_off_the_lanes_of_an_older_file(tmp_path, monkeyp
     data = dict(_furniture(), features={"signage": 1, "parked_bikes": sf.FEATURES["parked_bikes"]["version"],
                                         "tree_climate": 3, "shark_teeth": 2, "bike_stands": 1,
                                         "signs_at_kerb": 1, "grass_blades": 1, "neutral_names": 1,
-                                        "wear_by_surface": 1, "poles_off_cycle_paths": 1})
+                                        "wear_by_surface": 1, "poles_off_cycle_paths": 1, "ground_under_ways": 1})
     m = _map(tmp_path, data)
     seen = []
     monkeypatch.setattr(sf, "drive_lanes", lambda mdir, name=None: seen.append(mdir) or _lanes())

@@ -226,8 +226,11 @@ def test_junction_corner_joins_the_two_kerbs():
     assert _width_at(new, r.id, -1, r.length / 2) == P.DEFAULT_M
     # a cycle path round the same corner: no pavement over it
     cyc = _road("3", -1.0, -4.0, -math.pi / 4, 8.0, left=(), right=("biking",), width=2.0)
-    plan, _ = P.plan(_xodr(a, b, cyc), osm, [])
-    assert not plan.get(P.PIECES)
+    plan, rings = P.plan(_xodr(a, b, cyc), osm, [])
+    assert not [pc for pc in plan.get(P.PIECES) or [] if pc.get("kind") != "strip"]     # (strips: the arms' own, cut)
+    from coupledcarla.odroutline import lane_outlines
+    way = Polygon(lane_outlines(next(r for r in parse(_xodr(cyc))[0]), {"biking"})[0])
+    assert max(Polygon(r).intersection(way).area for r, _ in rings) < 0.02
 
 
 def test_no_pavement_squeezed_between_a_road_and_a_cycle_path():
@@ -316,3 +319,72 @@ def test_a_pavement_with_nothing_walkable_beyond_is_dropped():
     new, _ = P.apply(text, plan)
     assert -1 not in _widths(new) and not _strips(new)
     assert trace and {e["outcome"] for e in trace} == {"dropped"}
+
+
+def _slab(rings):
+    from shapely.ops import unary_union
+    return unary_union([Polygon(r).buffer(0) for r, _ in rings])
+
+
+def test_a_cycle_path_through_a_pavement_parts_it():
+    # a BGT cycle path 3 m wide crosses the pavement at x 40 .. 43: the pavement ends at it and goes on beyond it, in the
+    # text CARLA gets too (pieces of their own: a lane's width is drawn every 2 m only)
+    text = _xodr(_road("1", 0, 0, 0.0, 100, left=()))
+    osm = [(0, 0, 100, 0, {"left": False, "right": True, "separate": set()})]
+    path = box(40, -30, 43, 0)
+    cuts = {}
+    plan, rings = P.plan(text, osm, [], cycle_paths=[path], cuts=cuts)
+    new, n = P.apply(text, plan)
+    assert _slab(P.plan(text, osm, [])[1]).intersection(path).area == pytest.approx(6.0, abs=0.1)      # before
+    got = sorted((g for _, g in _strips(new)), key=lambda g: g.bounds[0])
+    assert n == 2 and len(got) == 2 and -1 not in _widths(new)
+    assert max(g.intersection(path).area for g in got) < 0.01 and _slab(rings).intersection(path).area < 0.01
+    assert got[0].bounds[2] == pytest.approx(40, abs=0.3) and got[1].bounds[0] == pytest.approx(43, abs=0.3)
+    assert cuts["m2"] == pytest.approx(6.0, abs=1.5)
+
+
+def test_a_cycle_path_along_a_pavement_leaves_what_is_beside_it():
+    # the BGT's path covers the outer 0.8 m of a 2 m pavement: 1.2 m stay; with a path over its inner half the pavement
+    # moves out behind the path; with a path over nearly all of it nothing is laid
+    text = _xodr(_road("1", 0, 0, 0.0, 100, left=()))           # kerb y -3.2, pavement to -5.2
+    osm = [(0, 0, 100, 0, {"left": False, "right": True, "separate": set()})]
+    for path, want in ((box(-1, -8, 101, -4.4), (-4.37, -3.2)), (box(-1, -4.2, 101, -3.0), (-5.2, -4.23))):
+        new, _ = P.apply(text, P.plan(text, osm, [], cycle_paths=[path])[0])
+        (_, g), = _strips(new)
+        assert (g.bounds[1], g.bounds[3]) == (pytest.approx(want[0], abs=0.03), pytest.approx(want[1], abs=0.03))
+        assert g.length > 195
+    plan, rings = P.plan(text, osm, [], cycle_paths=[box(-1, -5.0, 101, -3.0)])
+    assert not plan and not rings
+
+
+def test_a_slanting_cycle_path_is_kept_clear_between_carlas_sections():
+    text = _xodr(_road("1", 0, 0, 0.0, 100, left=()))
+    osm = [(0, 0, 100, 0, {"left": False, "right": True, "separate": set()})]
+    path = Polygon([(30, -3.0), (33, -3.0), (45, -8.0), (42, -8.0)])
+    new, _ = P.apply(text, P.plan(text, osm, [], cycle_paths=[path])[0])
+    got = [g for _, g in _strips(new)]
+    assert got and max(g.intersection(path).area for g in got) < 0.02
+    assert sum(g.area for g in got) > 185            # 200 m2 less the path's 6 and what a 2 m section costs beside it
+
+
+def test_a_junction_corner_and_a_landing_give_way_to_a_cycle_path():
+    import math
+    a = _linked(_road("1", -100, 0, 0.0, 100, left=()), succ="5")
+    b = _linked(_road("2", 6.4, -6.4, -math.pi / 2, 100, left=()), pred="5")
+    right_only = {"left": False, "right": True, "separate": set()}
+    osm = [(-100, -1.6, 0, -1.6, right_only), (4.8, -6.4, 4.8, -106.4, right_only)]
+    path = box(-0.2, -9, 1.0, -2)
+    _, rings = P.plan(_xodr(a, b), osm, [], cycle_paths=[path])
+    assert _slab(rings).intersection(path).area < 0.02
+    text = _xodr(_road("1", 0, 0, 0.0, 100))
+    plan, rings = P.plan(text, [(0, 0, 100, 0, NONE)], [], crossings=[_zebra(50.0, 0.0)],
+                         cycle_paths=[box(-1, -9, 101, -4.0)])
+    assert _slab(rings).intersection(box(-1, -9, 101, -4.0)).area < 0.02
+    assert _slab(rings).area > 4                                    # the other end, and 0.8 m on this side
+
+
+def test_a_streets_own_bike_lane_does_not_cut_its_pavement():
+    text = _xodr(_road("1", 0, 0, 0.0, 100, right=("driving", "biking"), left=(), width=2.0))
+    plan, _ = P.plan(text, [(0, 0, 100, 0, {"left": False, "right": True, "separate": set()})], [])
+    new, _ = P.apply(text, plan)
+    assert _widths(new)[-1] == P.DEFAULT_M and P.PIECES not in plan

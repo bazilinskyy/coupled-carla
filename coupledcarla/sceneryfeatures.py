@@ -108,6 +108,11 @@ def _kerb_infer(data, sources):
     return FEATURES["signs_at_kerb"]["version"]
 
 
+def _ways_infer(data, sources):
+    """Nothing to lower in a file without ground squares."""
+    return 0 if data.get("ground_planes") else FEATURES["ground_under_ways"]["version"]
+
+
 def _poles_infer(data, sources):
     """0 when a file built before stamps has lamps or trees (never checked against the cycle paths)."""
     if any(isinstance(it, list) and len(it) > 6 and it[6] in ("lamp", "tree") for it in data.get("items") or ()):
@@ -473,6 +478,14 @@ FEATURES = {
                 "carriageway's (or cycle path's) edge, out in the walking width, or on a cycle path, moves to the "
                 "kerb strip (signkerb.fix_items)",
         "applies": lambda mc, sc, place: True, "infer": _kerb_infer,
+    },
+    "ground_under_ways": {
+        "version": 1, "since": "2026-12-24", "kind": "in_place",
+        "what": "the ground squares lie under every lane of the map: until now only under the driving lanes, so cycle "
+                "paths, bus lanes and footways ran under grass or paving (pathground.py); what stands on a lowered "
+                "square goes down with it",
+        "applies": lambda mc, sc, place: not mc.get("carla_level") and sc.get("ground", True) is not False,
+        "infer": _ways_infer,
     },
     "poles_off_cycle_paths": {
         "version": 1, "since": "2026-12-24", "kind": "in_place",
@@ -970,6 +983,12 @@ def fix_in_place(feature, data, mc, mdir, log=print):
         n = signkerb.fix_items(data, nearest, on_lane, iso3=(data.get("place") or {}).get("iso3"),
                                on_cycle=rest[0] if rest else None)
         return f"road signs at the kerb: {n} posts moved from the walking width to the kerb strip"
+    if feature == "ground_under_ways":
+        from . import pathground, scenery
+        n = pathground.fix_items(data, scenery.Catalog(data["catalog"]), pathground.lane_points(
+            Path(mdir) / "map.xodr", version=data["catalog"]))
+        return (f"ground under every way: {n['lowered']} squares lowered and {n['split']} split under cycle paths, bus "
+                f"lanes and footways, {n['moved']} things on them moved down")
     if feature == "poles_off_cycle_paths":
         from . import trackside
         return f"lamp posts and trees on the cycle paths: {trackside.fix_items(data, mdir)}"
