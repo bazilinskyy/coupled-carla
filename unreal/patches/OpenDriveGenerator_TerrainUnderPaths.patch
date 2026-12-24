@@ -11,7 +11,8 @@ That is not enough by itself: between two vertices, 2.5 m or more apart, the ter
 street down to a lower path (or up to a higher one) it cut through the lower surface as a grass wedge. GenerateRoadMesh
 now keeps its upward triangles (roads, cycle paths, sidewalks; not the kerbs' faces), and GenerateGroundPlane lowers each
 terrain triangle just enough to pass 3 cm under every one of them, sampled every half metre. Heights only go down there,
-so one sweep holds for all. A surface more than 4 m below the terrain is a tunnel and stays closed.
+so one sweep holds for all. The terrain keeps that height for 1 m beside a road or path too: next to a
+pavement it stood a kerb higher and covered the path's edge. A surface more than 4 m below the terrain is a tunnel and stays closed.
 
 Apply in a CARLA ue58-dev tree (made against 70f9085) after OpenDriveGenerator_WaterTerrain.patch: git apply <this
 file>; then rebuild the editor (lin5080: ~/build_editor58.sh) and, for the packaged server, the package (win5090 task
@@ -20,7 +21,7 @@ cc58-package). Only maps generated from OpenDRIVE change, no baked level. Not po
 diff --git a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGenerator.cpp b/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGenerator.cpp
 --- a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGenerator.cpp
 +++ b/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGenerator.cpp
-@@ -825,6 +825,28 @@
+@@ -825,6 +825,39 @@
        }
      }
      RoadRaster.BuildDistanceFields();
@@ -28,28 +29,39 @@ diff --git a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGe
 +    // every surface that must stay on top of the terrain (not the kerbs'
 +    // vertical faces, which reach below it)
 +    PavedTriangles.Reset();
-+    for (const auto &Section : PendingSections)
++    for (const bool bSidewalks : {false, true})
 +    {
-+      const FProceduralCustomMesh &SectionMesh = Section.Key;
-+      for (int32 T = 0; T + 2 < SectionMesh.Triangles.Num(); T += 3)
++      for (const auto &Section : PendingSections)
 +      {
-+        const FVector A = SectionMesh.Vertices[SectionMesh.Triangles[T]];
-+        const FVector B = SectionMesh.Vertices[SectionMesh.Triangles[T + 1]];
-+        const FVector C = SectionMesh.Vertices[SectionMesh.Triangles[T + 2]];
-+        const FVector N = FVector::CrossProduct(B - A, C - A);
-+        if (FMath::Abs(N.Z) < 0.5 * N.Size() || FMath::Abs(N.Z) < 1.0)
++        if (Section.Value != bSidewalks)
 +        {
 +          continue;
 +        }
-+        PavedTriangles.Add(FVector3f(A));
-+        PavedTriangles.Add(FVector3f(B));
-+        PavedTriangles.Add(FVector3f(C));
++        const FProceduralCustomMesh &SectionMesh = Section.Key;
++        for (int32 T = 0; T + 2 < SectionMesh.Triangles.Num(); T += 3)
++        {
++          const FVector A = SectionMesh.Vertices[SectionMesh.Triangles[T]];
++          const FVector B = SectionMesh.Vertices[SectionMesh.Triangles[T + 1]];
++          const FVector C = SectionMesh.Vertices[SectionMesh.Triangles[T + 2]];
++          const FVector N = FVector::CrossProduct(B - A, C - A);
++          if (FMath::Abs(N.Z) < 0.5 * N.Size() || FMath::Abs(N.Z) < 1.0)
++          {
++            continue;
++          }
++          PavedTriangles.Add(FVector3f(A));
++          PavedTriangles.Add(FVector3f(B));
++          PavedTriangles.Add(FVector3f(C));
++        }
++      }
++      if (!bSidewalks)
++      {
++        PavedRoadCorners = PavedTriangles.Num();
 +      }
 +    }
    }
  
    // paved lanes: one material per surface, looked up once
-@@ -1163,7 +1185,13 @@
+@@ -1163,7 +1196,13 @@
          // height of the nearest carriageway, and its lane width tells
          // whether this vertex is actually under the road at all.
          const FVector Probe(X, Y, Cell ? Cell->NearestPavedMinZ : 0.0f);
@@ -64,7 +76,7 @@ diff --git a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGe
          if (ClosestWp)
          {
            const FTransform LaneTransform = CarlaMap->ComputeTransform(*ClosestWp);
-@@ -1196,7 +1224,7 @@
+@@ -1196,7 +1235,7 @@
              {
                const FVector ProbeB(
                    X + Away.X * 250.0f, Y + Away.Y * 250.0f, Probe.Z);
@@ -73,7 +85,7 @@ diff --git a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGe
                if (WpB)
                {
                  const FTransform LaneB = CarlaMap->ComputeTransform(*WpB);
-@@ -1294,8 +1322,68 @@
+@@ -1294,8 +1333,85 @@
          }
        }
        Heights[IY * NumX + IX] = GroundZ;
@@ -87,10 +99,45 @@ diff --git a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGe
 +  // lowered just enough to pass PavedClearance under it, each of its corners
 +  // by its share. Heights only go down here, so one sweep holds for all. A
 +  // surface more than TunnelDepth below the terrain is a tunnel and stays
-+  // closed.
++  // closed. Beside a road or cycle path the terrain keeps its height for
++  // RoadShoulder: between a path and a pavement it stood at the pavement's
++  // height, a kerb over the path's edge (and over what a client lays there).
 +  constexpr float PavedClearance = 3.0f;
 +  constexpr float TunnelDepth = 400.0f;
++  constexpr float RoadShoulder = 100.0f;
 +  int32 CCLowered = 0;
++  const auto KeepUnder = [&](const FVector3f &P)
++  {
++    const float GX = (P.X - Vertex0X) / StepX;
++    const float GY = (P.Y - Vertex0Y) / StepY;
++    const int32 IX = FMath::FloorToInt(GX);
++    const int32 IY = FMath::FloorToInt(GY);
++    if (IX < 0 || IY < 0 || IX + 1 >= NumX || IY + 1 >= NumY)
++    {
++      return;
+     }
++    // the cell's two triangles share the diagonal (-X,-Y) (+X,+Y), as in the
++    // index buffer below
++    const float U = GX - static_cast<float>(IX);
++    const float V = GY - static_cast<float>(IY);
++    float *Corner[3] = {
++        &Heights[IY * NumX + IX],
++        V > U ? &Heights[(IY + 1) * NumX + IX] : &Heights[IY * NumX + IX + 1],
++        &Heights[(IY + 1) * NumX + IX + 1]};
++    const float Share[3] = {1.0f - FMath::Max(U, V), FMath::Abs(V - U), FMath::Min(U, V)};
++    const float Over = Share[0] * *Corner[0] + Share[1] * *Corner[1] + Share[2] * *Corner[2]
++        - (P.Z - PavedClearance);
++    if (Over <= 0.0f || Over > TunnelDepth)
++    {
++      return;
++    }
++    const float Norm = Share[0] * Share[0] + Share[1] * Share[1] + Share[2] * Share[2];
++    for (int32 K = 0; K < 3; ++K)
++    {
++      *Corner[K] -= Over * Share[K] / Norm;
++    }
++    ++CCLowered;
++  };
 +  for (int32 T = 0; T + 2 < PavedTriangles.Num(); T += 3)
 +  {
 +    const FVector3f &A = PavedTriangles[T];
@@ -103,38 +150,20 @@ diff --git a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGe
 +    {
 +      for (int32 J = 0; I + J <= N; ++J)
 +      {
-+        const FVector3f P = A + (B - A) * (static_cast<float>(I) / N) + (C - A) * (static_cast<float>(J) / N);
-+        const float GX = (P.X - Vertex0X) / StepX;
-+        const float GY = (P.Y - Vertex0Y) / StepY;
-+        const int32 IX = FMath::FloorToInt(GX);
-+        const int32 IY = FMath::FloorToInt(GY);
-+        if (IX < 0 || IY < 0 || IX + 1 >= NumX || IY + 1 >= NumY)
-+        {
-+          continue;
-+        }
-+        // the cell's two triangles share the diagonal (-X,-Y) (+X,+Y), as
-+        // in the index buffer below
-+        const float U = GX - static_cast<float>(IX);
-+        const float V = GY - static_cast<float>(IY);
-+        float *Corner[3] = {
-+            &Heights[IY * NumX + IX],
-+            V > U ? &Heights[(IY + 1) * NumX + IX] : &Heights[IY * NumX + IX + 1],
-+            &Heights[(IY + 1) * NumX + IX + 1]};
-+        const float Share[3] = {1.0f - FMath::Max(U, V), FMath::Abs(V - U), FMath::Min(U, V)};
-+        const float Over = Share[0] * *Corner[0] + Share[1] * *Corner[1] + Share[2] * *Corner[2]
-+            - (P.Z - PavedClearance);
-+        if (Over <= 0.0f || Over > TunnelDepth)
-+        {
-+          continue;
-+        }
-+        const float Norm = Share[0] * Share[0] + Share[1] * Share[1] + Share[2] * Share[2];
-+        for (int32 K = 0; K < 3; ++K)
-+        {
-+          *Corner[K] -= Over * Share[K] / Norm;
-+        }
-+        ++CCLowered;
++        KeepUnder(A + (B - A) * (static_cast<float>(I) / N) + (C - A) * (static_cast<float>(J) / N));
 +      }
-     }
++    }
++    if (T < PavedRoadCorners)
++    {
++      for (const FVector3f &P : {A, B, C, (A + B) * 0.5f, (B + C) * 0.5f, (C + A) * 0.5f})
++      {
++        for (int32 K = 0; K < 8; ++K)
++        {
++          const float Angle = static_cast<float>(K) * 0.25f * UE_PI;
++          KeepUnder(P + FVector3f(FMath::Cos(Angle), FMath::Sin(Angle), 0.0f) * RoadShoulder);
++        }
++      }
++    }
    }
 +  UE_LOG(LogCarla, Log, TEXT("AOpenDriveGenerator: terrain kept under %d paved triangles (coupled-carla), lowered at %d points"),
 +      PavedTriangles.Num() / 3, CCLowered);
@@ -145,7 +174,7 @@ diff --git a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGe
 diff --git a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGenerator.h b/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGenerator.h
 --- a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGenerator.h
 +++ b/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGenerator.h
-@@ -214,6 +214,11 @@
+@@ -214,6 +214,15 @@
  protected:
    FRoadSurfaceRaster RoadRaster;
  
@@ -153,6 +182,10 @@ diff --git a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGe
 +  /// sidewalk triangle: GenerateGroundPlane keeps the terrain below them and
 +  /// empties the array (coupled-carla, OpenDriveGenerator_TerrainUnderPaths).
 +  TArray<FVector3f> PavedTriangles;
++
++  /// How many of PavedTriangles' corners, from the front, are of roads and
++  /// cycle paths; the rest are of sidewalks.
++  int32 PavedRoadCorners = 0;
 +
    /// Material applied to driving-lane mesh sections.
    UPROPERTY(Category = "Materials", EditAnywhere)

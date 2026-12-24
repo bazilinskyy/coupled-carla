@@ -60,6 +60,8 @@ TRAFFIC = {"driving", "parking", "biking", "bidirectional", "bus", "taxi", "hov"
 
 CUT_STEP_M = 0.25   # a pavement is held against the cycle paths this often along it
 CUT_GAP_M = 0.03    # and keeps this far off them
+TUCK_M = 0.15       # the kerb may stand this far over the BGT's outline of a cycle path (never over the map's own lane): the
+#                     cut's edge bends every MESH_STEP_M only, and clear of the whole outline it left a strip of grass
 CUT_MIN_M = 0.5     # what is left beside a cycle path is laid down to this width (a kerbed strip between road and path)
 MESH_STEP_M = 2.0   # CARLA draws a sidewalk lane's cross-section every so often (map.carla.vertex_distance)
 CUT_RUN_M = 2.05    # CARLA draws no road of its own shorter than 2 m (Map.cpp IsOrphanSliverRoad)
@@ -754,7 +756,7 @@ def cut_paths(out, roads, kerb, cycle_paths):
     from shapely.geometry import Polygon
     from shapely.strtree import STRtree
     from .odroutline import lane_outlines
-    geoms, owner = [g for g in cycle_paths if not g.is_empty], []
+    geoms = [g for g in (p.buffer(-TUCK_M) for p in cycle_paths) if not g.is_empty]
     owner = [None] * len(geoms)
     for r in roads:
         for ring in lane_outlines(r, {"biking"}, step=1.0):

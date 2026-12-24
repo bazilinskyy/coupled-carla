@@ -885,7 +885,7 @@ dropped. Provenance `inferred`; the trial's provenance.json lists its m2 per sou
 `moved_osm_footway`, `moved_join`). **Cut where a cycle path runs** (2026-12-24, `pavements.cut_paths`): the path wins,
 the pavement gives way. Every planned pavement, corner and moved strip is held against the BGT's cycle paths and the
 bike lanes of the map's other roads every 0.25 m; what is left beside or beyond the path at least 0.5 m wide is laid as
-pavement strips of its own, 3 cm off it, the rest not at all.
+pavement strips of its own, the rest not at all (the kerb may stand up to 15 cm over the BGT's outline, never over a lane).
 
 **Every way lies on top of its ground** (2026-12-24, `coupledcarla/pathground.py`; on 18 of the 21 generated maps
 measured, part of the cycle paths, bus lanes or footways lay under the ground). The ground squares of the scenery and

@@ -338,7 +338,8 @@ def test_a_cycle_path_through_a_pavement_parts_it():
     assert _slab(P.plan(text, osm, [])[1]).intersection(path).area == pytest.approx(6.0, abs=0.1)      # before
     got = sorted((g for _, g in _strips(new)), key=lambda g: g.bounds[0])
     assert n == 2 and len(got) == 2 and -1 not in _widths(new)
-    assert max(g.intersection(path).area for g in got) < 0.01 and _slab(rings).intersection(path).area < 0.01
+    inner = path.buffer(-P.TUCK_M)          # (the kerb may stand a hand's width over the outline)
+    assert max(g.intersection(inner).area for g in got) < 0.01 and _slab(rings).intersection(inner).area < 0.01
     assert got[0].bounds[2] == pytest.approx(40, abs=0.3) and got[1].bounds[0] == pytest.approx(43, abs=0.3)
     assert cuts["m2"] == pytest.approx(6.0, abs=1.5)
 
@@ -348,7 +349,7 @@ def test_a_cycle_path_along_a_pavement_leaves_what_is_beside_it():
     # moves out behind the path; with a path over nearly all of it nothing is laid
     text = _xodr(_road("1", 0, 0, 0.0, 100, left=()))           # kerb y -3.2, pavement to -5.2
     osm = [(0, 0, 100, 0, {"left": False, "right": True, "separate": set()})]
-    for path, want in ((box(-1, -8, 101, -4.4), (-4.37, -3.2)), (box(-1, -4.2, 101, -3.0), (-5.2, -4.23))):
+    for path, want in ((box(-1, -8, 101, -4.4), (-4.52, -3.2)), (box(-1, -4.2, 101, -3.0), (-5.2, -4.08))):
         new, _ = P.apply(text, P.plan(text, osm, [], cycle_paths=[path])[0])
         (_, g), = _strips(new)
         assert (g.bounds[1], g.bounds[3]) == (pytest.approx(want[0], abs=0.03), pytest.approx(want[1], abs=0.03))
@@ -363,7 +364,7 @@ def test_a_slanting_cycle_path_is_kept_clear_between_carlas_sections():
     path = Polygon([(30, -3.0), (33, -3.0), (45, -8.0), (42, -8.0)])
     new, _ = P.apply(text, P.plan(text, osm, [], cycle_paths=[path])[0])
     got = [g for _, g in _strips(new)]
-    assert got and max(g.intersection(path).area for g in got) < 0.02
+    assert got and max(g.intersection(path.buffer(-P.TUCK_M)).area for g in got) < 0.02
     assert sum(g.area for g in got) > 185            # 200 m2 less the path's 6 and what a 2 m section costs beside it
 
 
@@ -375,11 +376,11 @@ def test_a_junction_corner_and_a_landing_give_way_to_a_cycle_path():
     osm = [(-100, -1.6, 0, -1.6, right_only), (4.8, -6.4, 4.8, -106.4, right_only)]
     path = box(-0.2, -9, 1.0, -2)
     _, rings = P.plan(_xodr(a, b), osm, [], cycle_paths=[path])
-    assert _slab(rings).intersection(path).area < 0.02
+    assert _slab(rings).intersection(path.buffer(-P.TUCK_M)).area < 0.02
     text = _xodr(_road("1", 0, 0, 0.0, 100))
     plan, rings = P.plan(text, [(0, 0, 100, 0, NONE)], [], crossings=[_zebra(50.0, 0.0)],
                          cycle_paths=[box(-1, -9, 101, -4.0)])
-    assert _slab(rings).intersection(box(-1, -9, 101, -4.0)).area < 0.02
+    assert _slab(rings).intersection(box(-1, -9, 101, -4.0).buffer(-P.TUCK_M)).area < 0.02
     assert _slab(rings).area > 4                                    # the other end, and 0.8 m on this side
 
 
@@ -388,3 +389,20 @@ def test_a_streets_own_bike_lane_does_not_cut_its_pavement():
     plan, _ = P.plan(text, [(0, 0, 100, 0, {"left": False, "right": True, "separate": set()})], [])
     new, _ = P.apply(text, plan)
     assert _widths(new)[-1] == P.DEFAULT_M and P.PIECES not in plan
+
+
+def test_the_kerb_never_stands_over_the_maps_own_bike_lane():
+    # the same path in the BGT (outline 0.3 m wider) and as the map's own lane, beside a street whose pavement would run
+    # over it: a hand's width over the outline at most, nothing over the lane riders use
+    lane = _road("2", 0, -4.4, 0.0, 100, left=(), right=("biking",), width=2.0)     # y -4.4 .. -6.4
+    text = _xodr(_road("1", 0, 0, 0.0, 100, left=()), lane)
+    kerb = {"1": {(0, -1): [(0.0, 2.5), (50.0, 2.5), (100.0, 2.5)]}}
+    from coupledcarla.odroutline import parse as _parse
+    roads = _parse(text)[0]
+
+    def at(r, s, s0, lanes, sign):
+        return s, 0.0, 0.0, s, -3.2, 0.0, -1.0
+    P.cut_paths(kerb, roads, at, [box(0, -6.7, 100, -4.1)])
+    (pc,) = kerb[P.PIECES]
+    g = Polygon(pc["ring"])
+    assert g.bounds[1] == pytest.approx(-4.25, abs=0.04) and g.intersection(box(0, -6.4, 100, -4.4)).area == 0
