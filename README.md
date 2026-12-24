@@ -778,8 +778,9 @@ road is the top surface, red now shows at 98 % of the path, 60 % before), and ma
 is as wide as the path or the road's own cycle lane is there, with smaller ones at bends, forks and ends (path without
 red on `eindhoven_centre`: 4.6 % before, 0.6 % now; red past the paths' edges: 4,600 m2 before, 2,000 m2 now).
 Lamp posts and trees that a register puts on a cycle path or its edge move to 0.35 m beside it, 1 m at most (2 m from
-on the path itself, where riders would hit them: `eindhoven_twin` keeps 39 of 279 there, 91 with 1 m) and never
-onto a carriageway, a walking line or into a building; those without such a spot stay and are named in the log (`trackside.py`, scenery feature `poles_off_cycle_paths`, once per map:
+on the path itself, where riders would hit them: of `eindhoven_twin`'s 279, 234 move, 52 of them by more than 1 m, and
+45 stay, 32 on the path) and never onto a carriageway, another path, a walking line or into a building, nor within 0.5 m
+of a crossing or a known door; those without such a spot stay and are named in the log (`trackside.py`, scenery feature `poles_off_cycle_paths`, once per map:
 113 moved on `eindhoven_centre`, median 0.3 m, 13 stayed). **Asphalt kinds on generated maps' carriageways (opt-in, `map.asphalt_surfaces: true`)** (CARLA 1.0,
 2026-12-12, realism round 77; Pavlo: the road "has no real texture"). Off by default: in round r77ga against r77gb
 (the same views without it) the material came out pale, glossy and too smooth next to CARLA's own Town15 asphalt
@@ -2256,7 +2257,8 @@ direction at once, both diagonals included.
   wall or within 0.5 m of a step down of 0.2 m or more.
   The row nearest the houses stays free of waiting people: those who leave or arrive walk there (`KerbEnd.aisle`; until
   2026-12-24 along the kerb, through the front row, and at Shibuya's corners they stood 20-40 % of their time among
-  them). Someone who arrives during the walk looks for cars still driving across before stepping out, as those waiting do.
+  them); it eases back to the kerb line where the waiting spots end. Someone who cannot get to a waiting spot takes a free
+  one within 5 m instead of standing in that way. Someone who arrives during the walk looks for cars still driving across before stepping out, as those waiting do.
 - **The wave.** On walk each starts after a reaction time (lognormal, median 0.7 s for commuters to 1.8 s for
   people on their phone) plus 0.45 s per row behind the kerb and 0.04 s per metre along it. They cross with a lane
   offset inside the leg's width (5 m, diagonals 7 m), step to the traffic's side (left in left-hand countries) for

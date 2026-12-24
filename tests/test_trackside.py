@@ -72,6 +72,27 @@ def test_a_trunk_in_the_riders_way_moves_further_than_one_beside_the_path():
     assert T.clear([_lamp(10, 2.1)], [PATH], T.Taken(walks=[walk]))[1] == 0
 
 
+def test_a_moved_pole_keeps_clear_of_crossings_and_doors(tmp_path, monkeypatch):
+    """real74's condition for the 2 m: half a metre from a crossing and from a door."""
+    from shapely.geometry import box
+    for keep in (box(9.0, 1.9, 13.0, 8.0), Point(10.0, 2.5)):
+        assert T.clear([_lamp(10, 1.6)], [PATH], FREE)[1] == 1
+        out, moved, _left = T.clear([_lamp(10, 1.6)], [PATH], T.Taken(keep=[keep]))
+        assert moved == 1 and keep.distance(Point(out[0][1], out[0][2])) >= T.CLEAR_M - 0.02
+    assert T.clear([_lamp(10, 1.6)], [PATH], T.Taken(keep=[box(0, 1.9, 20, 8)]))[1:] == (0, [0])
+    net = tmp_path / "geo.net.xml"
+    net.write_text('<net><edge id=":j_c0" function="crossing"><lane id=":j_c0_0" allow="pedestrian" width="3.20" '
+                   'shape="0.00,0.00 0.00,6.00"/></edge><edge id="f"><lane id="f_0" allow="pedestrian" '
+                   'shape="5.00,0.00 9.00,0.00"/></edge></net>')
+    assert T.foot_lanes(net) == [([(0.0, 0.0), (0.0, 6.0)], 3.2), ([(5.0, 0.0), (9.0, 0.0)], None)]
+    (tmp_path / "real").mkdir()
+    (tmp_path / "real" / "landuse.json").write_text('{"entrances": [[1.0, 2.0]], "shops": [[3.0, 20.0]]}')
+    geo = SimpleNamespace(convertLonLat2XY=lambda lon, lat: (lon, lat))
+    doors = T.doors_of(tmp_path, geo, [box(15, -10, 19, 10)])
+    assert [(round(p.x, 2), round(p.y, 2)) for p in doors] == [(2.0, -1.0), (19.0, -3.0)]
+    assert T.doors_of(tmp_path / "none", geo) == []
+
+
 def test_poles_do_not_move_against_another_pole():
     out, moved, _left = T.clear([_lamp(10, 1.9), _lamp(10, 2.4, "tree")], [PATH], FREE)
     assert moved == 1 and math.hypot(out[0][1] - 10, out[0][2] - 2.4) >= T.APART_M

@@ -2662,3 +2662,54 @@ def test_a_friend_behind_the_leader_finishes_crossing_to_the_same_kerb():
                 break
             t += 0.1
         assert walked >= L - 0.35 and t < 112.0, (chain, walked, L, t)
+
+
+def test_the_way_behind_the_crowd_eases_back_to_the_kerb_line():
+    """Shibuya 2026-12-24: it stepped 3 m sideways after the last waiting spot, and those coming and those leaving stood
+    against each other there; and it never leads through a fence."""
+    rows = S.aisle_rows([3] * 19, True)
+    assert max(rows) == 3.0 and rows[-1] == 0.0
+    assert all(abs(a - b) <= S.AISLE_SLOPE + 1e-9 for a, b in zip(rows, rows[1:]))
+    assert S.aisle_rows([3] * 19)[-1] == 3.0                            # the pavement ends there: no need
+    assert S.aisle_rows([3] * 19, False, {9})[9] == 0.0
+    assert S.aisle_rows([None] * 15 + [3] * 4) is None
+
+    def fence(a, b):                                     # across every pavement 10 m along, from 1 m behind the kerb
+        for e in open_site.ends:
+            q = S.point_along(e.arm, 10.0)
+            r = S.point_along(e.arm, 9.0)
+            ux, uy = q[0] - r[0], q[1] - r[1]
+            s0, s1 = ((p[0] - q[0]) * ux + (p[1] - q[1]) * uy for p in (a, b))
+            deep = [(p[0] - q[0]) * e.back[0] + (p[1] - q[1]) * e.back[1] for p in (a, b)]
+            if s0 * s1 < 0 and 1.0 < max(deep) < 6.0 and min(deep) > -0.5:
+                return True
+        return False
+    open_site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
+    site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False, walled=fence)
+    for e in site.ends:
+        way = S.way_along(e, 25.0)
+        assert e.aisle and not any(fence(a, b) for a, b in zip(way, way[1:]))
+
+
+def test_one_kept_from_its_waiting_spot_takes_a_free_one_beside_it():
+    """Shibuya 2026-12-24: two friends who gave up on their spots stood in the way behind the crowd for 70 s, and seven
+    people stood behind them."""
+    site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
+    units = S.draw_units(3, random.Random(3), S.settings({}), "scramble", {}, S.movement("JPN"))
+    model = S.CrossingModel([site], [units], {**S.settings({}), **TIMING}, {}, seed=1)
+    p = model.peds[0]
+    for q in model.peds:
+        model._free_slot(q)
+    assert model._choose_leg(p, 0)
+    order = site.order.get((p.end.k, p.leg.k)) or site.order[p.end.k]
+    here = order[0]
+    p.pos = tuple(site.slots[here][:2])
+    model.owner[p.site][here] = -1                                        # someone else's
+    assert model._respot(p) and p.slot != here
+    first = p.slot
+    assert math.dist(model._slot_xy(p), p.pos) < 1.6
+    assert model._respot(p) and p.slot != first
+    assert not model._respot(p)                                           # twice a wait, then it stays
+    model._reset(p)
+    p.pos = (500.0, 500.0)
+    assert not model._respot(p)                                           # nothing near

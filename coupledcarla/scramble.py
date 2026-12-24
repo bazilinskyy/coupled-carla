@@ -93,7 +93,9 @@ SPACING_M = 0.95             # between waiting walkers (about 1.1 per m2, a dens
 LAND_S = 15.0                # a friend still on the road when the leader has crossed goes on to that kerb for this long
 LAND_IN_M = 0.5              # and this far onto the pavement
 APART_M = 6.0                # a friend held this far from its waiting leader tries again after HELD_S
-AISLE_ROW = 0.7              # rows nearer than this share of a row to the aisle behind the crowd hold no waiting spot
+AISLE_ROW = 0.9              # rows nearer than this share of a row to the aisle behind the crowd hold no waiting spot
+AISLE_SLOPE = 0.6            # the aisle moves over by at most this share of a row from one station to the next
+RESPOT, RESPOT_M = 2, 5.0    # one kept from its waiting spot takes a free one this near, this many times a wait
 AISLE_OUT_M = 1.5            # past the last waiting spot the aisle is back on the arm within about this
 ARM_MIN_M = 3.0              # a kerb end whose pavement a wall shuts nearer than this is left out (make_site)
 ARM_M = 18.0                 # waiting spots along this much kerb from each kerb end
@@ -484,7 +486,14 @@ class Site:
                 run = [r for r in range(deep) if free(x + bx * r * spacing, y + by * r * spacing)]
                 run = [r for k, r in enumerate(run) if r - run[0] == k]
                 behind.append(run[-1] if len(run) >= 2 else None)
-            aisle = aisle_rows(behind)
+            goes_on = polyline_length(e.arm) > spacing * (len(pts) - 1) + 2 * AISLE_OUT_M
+            aisle = aisle_rows(behind, goes_on)
+            if aisle is not None and walled is not None:       # and never through a fence or a facade across it
+                at = [(x + bx * a * spacing, y + by * a * spacing) for (x, y, _h, _k), a in zip(pts, aisle)]
+                shut = {j for i in range(len(at) - 1) if (aisle[i] or aisle[i + 1]) and walled(at[i], at[i + 1])
+                        for j in (i, i + 1)}
+                if shut:
+                    aisle = aisle_rows([0 if i in shut else b for i, b in enumerate(behind)], goes_on, shut)
             for s, (x, y, hx, hy) in enumerate(pts):
                 for r in range(rows):
                     if aisle is None or r < aisle[s] - AISLE_ROW:
@@ -512,10 +521,13 @@ class Site:
             self.legs_from.setdefault(lg.b.corner, []).append((lg, False))
 
 
-def aisle_rows(behind):
+def aisle_rows(behind, goes_on=False, shut=()):
     """The aisle's row at each station of an arm (a fraction between two): the middle one of the last free rows of
     the stations round it (behind: None where a pole or a gate leaves one row or none), eased. None: the pavement is
-    too narrow for people waiting and a way behind them along most of it."""
+    too narrow for people waiting and a way behind them along most of it. It moves over by at most AISLE_SLOPE of a
+    row per station, and comes back to the kerb row at the end where the pavement goes on (goes_on) and at the
+    stations of shut: a step of 3 m sideways there was where those coming and those leaving stood against each other
+    (Shibuya, 2026-12-24)."""
     known = [b for b in behind if b is not None]
     if len(known) < 2 or 2 * len(known) < len(behind):
         return None
@@ -527,7 +539,16 @@ def aisle_rows(behind):
             near = sorted(b for b in behind[max(0, i - r):i + r + 1] if b is not None)
             r += 1
         out.append(float(near[(len(near) - 1) // 2]))
-    return [sum(out[max(0, i - 1):i + 2]) / len(out[max(0, i - 1):i + 2]) for i in range(len(out))]
+    out = [sum(out[max(0, i - 1):i + 2]) / len(out[max(0, i - 1):i + 2]) for i in range(len(out))]
+    for i in shut:
+        out[i] = 0.0
+    if goes_on:
+        out[-1] = 0.0
+    for i in range(1, len(out)):
+        out[i] = min(out[i], out[i - 1] + AISLE_SLOPE)
+    for i in range(len(out) - 2, -1, -1):
+        out[i] = min(out[i], out[i + 1] + AISLE_SLOPE)
+    return out
 
 
 def lengths(pts):
@@ -1295,7 +1316,7 @@ class Ped:
                  "path", "path_i", "photo_until", "photo_done", "red", "red_at", "arrived_t", "face", "ran",
                  "started_in", "hidden_tries", "queued_t", "tag", "loiter", "wait_new", "retry_t", "prog", "slot_prog",
                  "held_until", "_offroad", "_off_wait", "_sidex", "stuck", "det", "det_ok", "wave",
-                 "land")
+                 "land", "respot")
 
     def __init__(self, i, site, unit, m):
         self.i, self.site, self.unit = i, site, unit
@@ -1312,7 +1333,7 @@ class Ped:
         self.face, self.ran, self.started_in, self.hidden_tries, self.queued_t = None, False, None, 0, None
         self.tag, self.loiter, self.wait_new, self.retry_t = "", False, False, 0.0
         self.wave = False            # waiting at the kerb when its walk began: starts with the wave (_can_make)
-        self.slot_prog = None
+        self.slot_prog, self.respot = None, 0
         self.held_until = None       # a walker on its way out or in, held up by a crowd: waits till then (_leader)
         self.prog = None             # (best distance to its next path point, since when, which point): _stalled
         self._offroad = None         # (where, its way off the carriageway or None): CrossingModel._off_road
@@ -1458,6 +1479,7 @@ class CrossingModel:
     def _reset(self, p):
         p.red, p.ran, p.photo_done, p.kerb_t, p.start_at, p.started_in = False, False, False, None, None, None
         p.red_at, p.face, p.photo_until = None, None, None
+        p.respot = 0
 
     def _new_approach(self, p, progress=0.0, corner=None):
         """p (and its group) comes along a pavement towards a corner of its site, progress (0-1) of the way there."""
@@ -1768,14 +1790,29 @@ class CrossingModel:
             what = f"waits {HELD_S:.0f} s"
         self.events.append(("crossing_held", f"walker {p.i} ({p.state}) held at {where} after every way round: {what}"))
 
-    def _other_slot(self, p):
-        """p takes the free waiting spot of its corner nearest to where it stands, not the one it has. False: none."""
+    def _respot(self, p):
+        """p, kept from its waiting spot, takes a free one within RESPOT_M (at most RESPOT times a wait). Those who
+        stayed where they gave up stood in the way behind the crowd for the whole red (Shibuya, 2026-12-24)."""
+        if p.respot >= RESPOT or not self._other_slot(p, RESPOT_M):
+            return False
+        p.respot, p.slot_prog = p.respot + 1, None
+        return True
+
+    def _other_slot(self, p, within=None):
+        """p takes the free waiting spot of its corner nearest to where it stands, not the one it has (within: at most
+        this far, and nobody standing on it). False: none."""
         if p.leg is None or p.end is None:
             return False
         site, own = self.sites[p.site], self.owner[p.site]
         order = site.order.get((p.end.k, p.leg.k))
         order = order if order is not None else site.order.get(p.end.k, ())
         free = [i for i in order if i not in own and i != p.slot]
+        if within is not None:
+            g = getattr(self, "_dgrid", None)
+            near = [i for i in free if math.hypot(site.slots[i][0] - p.pos[0], site.slots[i][1] - p.pos[1]) <= within]
+            free = [i for i in near if g is None or not any(
+                q[3] != p.i and math.hypot(q[0] - site.slots[i][0], q[1] - site.slots[i][1]) <= TAKEN_M
+                for q in g.near(site.slots[i][0], site.slots[i][1]))]
         if not free:
             return False
         i = min(free, key=lambda i: (site.slots[i][0] - p.pos[0]) ** 2 + (site.slots[i][1] - p.pos[1]) ** 2)
@@ -1946,6 +1983,9 @@ class CrossingModel:
             if off is not None:                     # never on the carriageway: back onto the pavement first
                 p.path, p.path_i, p.slot_prog = [off] + list(p.path[p.path_i:]), 0, None
                 return self._go(p, off, p.v0, grid)
+            if self._respot(p):                     # a free spot beside it, out of the others' way
+                p.state, p.path, p.path_i, p.prog = "toslot", [self._slot_xy(p)], 0, None
+                return self._go(p, p.path[0], p.v0 * 0.8, grid)
             p.state, p.queued_t = "queue", t        # the waiting crowd stands between it and its spot: waits here
             return ("stand", p.face)
         if p.state in ("approach", "leave"):
@@ -2350,6 +2390,8 @@ class CrossingModel:
             tgt = self._off_fixtures(tgt)
             if math.hypot(tgt[0] - p.pos[0], tgt[1] - p.pos[1]) < 0.5 or self._taken(p, tgt) or \
                     self._blocked_on_the_way(p, self.t, tgt):
+                if math.hypot(tgt[0] - p.pos[0], tgt[1] - p.pos[1]) >= 0.5 and self._respot(p):
+                    return self._go(p, self._slot_xy(p), p.v0 * 0.8, grid)
                 if math.hypot(L.pos[0] - p.pos[0], L.pos[1] - p.pos[1]) > APART_M:     # far from its leader: tries
                     p.held_until, p.slot_prog = self.t + HELD_S, None                 # again, not for the whole red
                 return ("stand", L.face)              # there, or kept from its spot by the crowd: waits here

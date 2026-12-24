@@ -6,12 +6,13 @@ A lamp or tree on a cycle path or nearer than GAP_M to its edge moves out to tha
 at most, or ON_MOVE_M when its middle stands on the path itself (Eindhoven's twin: a trunk 1.2 m into the track had free
 ground 1.7 m away, and a cyclist rode into it, 2026-12-24). It never lands
 on a carriageway or in a parking bay, in or against a building, in water, on a line the crowd walks along or a net's
-footway or crossing (Taken), or against another pole. One without such a spot stays and is named
-in the log. Trees that stand close together stay: they are the registers' own (Vestdijk's rows have a trunk every 3 m).
+footway, or against another pole, nor within CLEAR_M of a crossing or a building's door (Taken; OSM's entrances and the
+facade nearest each shop). One without such a spot stays and is named in the log. Trees that stand close together stay: they are the registers' own (Vestdijk's rows have a trunk every 3 m).
 
 Written into the scenery (scenery.build; older scenery.json files before a trial: feature "poles_off_cycle_paths",
 sceneryfeatures.py), so the lamps' lights, the walkers' obstacles and the checks know the same places.
 """
+import json
 import math
 from pathlib import Path
 
@@ -23,6 +24,7 @@ APART_M = 0.6       # from another lamp or tree
 ROAD_M = 0.25       # from a carriageway's or parking bay's edge
 HOUSE_M = 0.3       # from a wall
 WALK_M = 0.6        # from a line people walk along: half a walker, the pole and a little air
+CLEAR_M = 0.5       # from a crossing and from a door
 PARKING = {"parking", "stop"}
 STREET_M = 15.0     # a kerb line at least this far from a pole is not in its way, wherever its street's lanes push it
 
@@ -46,13 +48,14 @@ def tracks_of(mdir, net=None):
 
 
 class Taken:
-    """Where a moved pole may not stand: roads and houses [polygon], walks [line], wet (x, y) -> bool, CARLA x, y."""
+    """Where a moved pole may not stand: roads and houses [polygon], walks [line], keep (crossings and doors) [shape],
+    wet (x, y) -> bool, CARLA x, y."""
 
-    def __init__(self, roads=(), houses=(), walks=(), wet=None):
+    def __init__(self, roads=(), houses=(), walks=(), wet=None, keep=()):
         from shapely.strtree import STRtree
         self.wet = wet
-        self.layers = [(list(g), STRtree(list(g)), m) for g, m in ((roads, ROAD_M), (houses, HOUSE_M), (walks, WALK_M))
-                       if len(g)]
+        self.layers = [(list(g), STRtree(list(g)), m) for g, m in ((roads, ROAD_M), (houses, HOUSE_M), (walks, WALK_M),
+                                                                              (keep, CLEAR_M)) if len(g)]
 
     def free(self, x, y):
         from shapely.geometry import Point
@@ -96,6 +99,7 @@ def taken_of(mdir, net, bodies=None, near=None):
                                         water=wet)
         crowdpeds.kerbs_off_facades(segs, road, crowdpeds.building_walls(mdir), off, lambda s: None)
     lines = [side for s in segs for side, ok in zip(s.sides, s.walkable) if ok]
+    bands = []
     for name in ("geo.net.xml", "map.net.xml"):
         if not (mdir / name).exists():
             continue
@@ -103,14 +107,51 @@ def taken_of(mdir, net, bodies=None, near=None):
         if name == "map.net.xml" and (mdir / "geo.net.xml").exists():
             mo, go = cyclepaths.net_offset(mdir / name), net.getLocationOffset()
             ox, oy = mo[0] - go[0], mo[1] - go[1]
-        lines += [[(x - ox, y - oy) for x, y in ln] for ln in foot_lanes(mdir / name)]
+        for ln, w in foot_lanes(mdir / name):
+            lines.append([(x - ox, y - oy) for x, y in ln])
+            if w and len(ln) >= 2:                  # a crossing as wide as it is, not its middle line alone
+                bands.append(LineString([(x - ox, oy - y) for x, y in ln]).buffer(w / 2, cap_style=2))
     walks = [LineString([(p[0], -p[1]) for p in ln]) for ln in lines if len(ln) >= 2]
     return Taken(polys(roads), polys(houses), walks,
-                 None if water is None else lambda x, y: water.level_at(x, y) is not None)
+                 None if water is None else lambda x, y: water.level_at(x, y) is not None,
+                 keep=bands + crossings_of(mdir) + doors_of(mdir, net, polys(houses)))
+
+
+def crossings_of(mdir):
+    """The map's crossings [polygon] in CARLA x, y (stoplines.crossings)."""
+    from shapely.geometry import Polygon
+
+    from . import stoplines
+    if not (Path(mdir) / "map.xodr").exists():
+        return []
+    got = [Polygon([(x, -y) for x, y in p]).buffer(0) for p in stoplines.crossings(mdir, log=lambda m: None)
+           if len(p) >= 3]
+    return [g for g in got if not g.is_empty]
+
+
+def doors_of(mdir, net, houses=()):
+    """[point] CARLA x, y of the doors known: OSM's entrances (real/landuse.json) and the facade nearest each shop and
+    station (streetlife.door_points)."""
+    from shapely.geometry import Point
+
+    from . import streetlife
+    f = Path(mdir) / "real" / "landuse.json"
+    if not f.exists():
+        return []
+    lu = json.loads(f.read_text())
+
+    def at(lat, lon):
+        x, y = net.convertLonLat2XY(float(lon), float(lat))
+        return x, -y
+    shops = [(*at(*q[:2]), kind) for key, kind in (("shops", "shop"), ("stations", "station")) for q in lu.get(key, [])]
+    rings = [{"poly": g} for h in houses for g in getattr(h, "geoms", [h])]
+    return [Point(*at(*q[:2])) for q in lu.get("entrances", [])] + \
+        [Point(*q) for q in streetlife.door_points(rings, shops)]
 
 
 def foot_lanes(net_path):
-    """The middle lines [[(x, y), ...]] of a SUMO net's lanes for people only: footways, sidewalks and crossings."""
+    """[(middle line [(x, y), ...], width of a crossing or None)] of a SUMO net's lanes for people only: footways,
+    sidewalks and crossings."""
     import xml.etree.ElementTree as ET
     out = []
     for _, el in ET.iterparse(str(net_path)):
@@ -119,7 +160,8 @@ def foot_lanes(net_path):
         if el.get("function") not in ("internal", "walkingarea"):
             for ln in el.findall("lane"):
                 if set((ln.get("allow") or "").split()) == {"pedestrian"}:
-                    out.append([tuple(map(float, p.split(",")[:2])) for p in (ln.get("shape") or "").split()])
+                    out.append(([tuple(map(float, p.split(",")[:2])) for p in (ln.get("shape") or "").split()],
+                                float(ln.get("width") or 4.0) if el.get("function") == "crossing" else None))
         el.clear()
     return out
 
