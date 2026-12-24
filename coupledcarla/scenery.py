@@ -2534,15 +2534,50 @@ def measure_trees(world, meshes, log=None, top=0.0):
             + (f"; no answer, taken as wide: {', '.join(m.rsplit('.', 1)[-1] for m in wait)}" if wait else ""))
 
 
-def trial_trees(meshes, items, world=None, log=None):
-    """(meshes, items) as CARLA 1.0 shows the trees: full crowns, and slim stand-ins for those with an invisible wall
-    round them on this server (measure_trees; without a world by the table)."""
+def trial_trees(meshes, items, world=None, log=None, mdir=None):
+    """(meshes, items) as CARLA 1.0 shows the trees: full crowns, slim stand-ins for those with an invisible wall
+    round them on this server (measure_trees; without a world by the table), and over the roads and paths of the map in
+    mdir crowns that clear them (treecrowns.py)."""
     meshes, items = full_crowns(meshes, items)
     if world is not None:
         used = {it[0] for it in items if it is not None and it[6] == "tree"}
-        measure_trees(world, [m for i, m in enumerate(meshes) if i in used], log,
+        measure_trees(world, list(dict.fromkeys([m for i, m in enumerate(meshes) if i in used]
+                                                + (stand_ins(meshes, used) if mdir is not None else []))), log,
                       max((it[3] for it in items if it is not None), default=0.0))
-    return slim_trunks(meshes, items)
+    meshes, items = slim_trunks(meshes, items)
+    return clear_crowns(meshes, items, mdir, log) if mdir is not None else (meshes, items)
+
+
+def stand_ins(meshes, used):
+    """The meshes clear_crowns may put up for these trees (treecrowns.KINDS)."""
+    from . import treecrowns
+    kinds = {treecrowns.kind_of(meshes[i].rsplit(".", 1)[-1]) for i in used if meshes[i].startswith(_TREES_10)}
+    return [treecrowns.crowns()[n][0] for k in sorted(kinds - {None}) for n in treecrowns.KINDS[k]
+            if n in treecrowns.crowns()]
+
+
+def _slim_at(name, height):
+    """Whether this tree mesh has a trunk's body, not an invisible wall, at this height (tree_body)."""
+    from . import treecrowns
+    path, h, _reach = treecrowns.crowns()[name]
+    body = tree_body(path, height / h)
+    return body is None or math.hypot(body[0], body[1]) + body[2] <= TRUNK_MAX_M
+
+
+def clear_crowns(meshes, items, mdir, log=None):
+    """(meshes, items) with crowns that clear the map's roads and paths (treecrowns.clear)."""
+    try:
+        from . import treecrowns
+        st = {}
+        meshes, items = treecrowns.clear(meshes, items, treecrowns.of_mapdir(mdir, log), _slim_at, st)
+        if log is not None and st["low"]:
+            log(f"scenery: {st['low']} of {st['trees']} trees hung under {treecrowns.ROAD_CLEAR_M:g} m over a road or "
+                f"{treecrowns.WAY_CLEAR_M:g} m over a path: {st['turned']} turned, {st['same_species']} as another "
+                f"tree of their species, {st['other_species']} as another species; {st['still_low']} still do")
+    except Exception as err:  # noqa: BLE001 - a refinement: the trees as they are
+        if log is not None:
+            log(f"scenery: low branches left as they are ({type(err).__name__}: {err})")
+    return meshes, items
 
 
 def slim_trunks(meshes, items):
@@ -2603,7 +2638,7 @@ class Scenery:
         data = data or json.loads((Path(mdir) / "scenery.json").read_text())   # data: e.g. parking.trial_data
         self.meshes = data["meshes"]
         self.prov_data = {"items": data["items"], "prov": data.get("prov")}     # provenance(): the trial's log
-        on_10 = any(m in REDIRECTS_10 or m in BROKEN_10 or m in THIN_10 or m in SLIM_10 for m in self.meshes) and \
+        on_10 = any(m in REDIRECTS_10 or m in BROKEN_10 or m.startswith(_TREES_10) for m in self.meshes) and \
             _server_major(client) >= 1
         if on_10:
             # a map built before the catalogue fix names meshes that CARLA 1.0 moved (a redirector in the source tree,
@@ -2656,7 +2691,7 @@ class Scenery:
             from . import season as season_mod
             items = season_mod.apply(items, data.get("leaf"), season, log)
         if on_10:               # half-bare trees as full-crowned ones (after the season's leaf states)
-            self.meshes, items = trial_trees(self.meshes, items, world, log)
+            self.meshes, items = trial_trees(self.meshes, items, world, log, mdir)
         # lamps that carry a light (CARLA 1.0 at night): mesh index -> blueprint id
         by_name = {path.rsplit(".", 1)[-1]: i for i, path in enumerate(self.meshes)}
         self.light_bp = {by_name[m]: bp for m, bp in (season.get("lights") or {}).items() if m in by_name}

@@ -858,7 +858,7 @@ def scenery_props(mdir, world=None, log=None):
             dims = mesh_dims()
             from . import scenery               # the trees that will stand there (CARLA 1.0's stand-ins)
             try:
-                paths, items = scenery.trial_trees(paths, items, world, log)
+                paths, items = scenery.trial_trees(paths, items, world, log, mdir)
             except Exception:  # noqa: BLE001 - an odd item: the trees as listed
                 pass
             for o in items:
