@@ -919,7 +919,7 @@ TecnaGamer).
 
 **Pavements have kerbs** (2026-12-24, same patch): CARLA draws the pavement of a generated map as a sheet without sides,
 15 cm over the road, so from the road or a cycle path beside it one looked under it, onto the grass. Every open edge now
-has a kerb face in the pavement's own material (no collision, so nothing walks or drives differently).
+has a kerb face in CARLA's concrete kerb material (no collision, so nothing walks or drives differently).
 
 **Bus shelters stand along the kerb, open to the road** (2026-12-24, `coupledcarla/shelters.py`): CARLA 1.0's
 `SM_BusStop` is 0.9.16's turned by 90 degrees, so on every map built for 1.0 the shelters stood across the pavement, one

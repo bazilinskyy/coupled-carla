@@ -17,7 +17,9 @@ pavement it stood a kerb higher and covered the path's edge. A surface more than
 
 Pavements (sidewalk lanes) of such a map were sheets without sides, 15 cm over the road: from the road or a cycle path
 one looked under them, onto the terrain, which showed as a strip of grass between pavement and path. KerbFaces gives
-every open edge of a pavement a vertical face, 35 cm deep, in the pavement's own material and without collision.
+every open edge of a pavement a vertical face, 35 cm deep, in CARLA's concrete kerb material (KerbMaterial,
+MI_largeM_curb01_2, used by Town15 and the twins) and without collision. CARLA's walls of height 0 lie on a road's outer
+edges, so flat triangles do not count when open edges are looked for.
 
 Apply in a CARLA ue58-dev tree (made against 70f9085) after OpenDriveGenerator_WaterTerrain.patch: git apply <this
 file>; then rebuild the editor (lin5080: ~/build_editor58.sh) and, for the packaged server, the package (win5090 task
@@ -26,7 +28,7 @@ cc58-package). Only maps generated from OpenDRIVE change, no baked level. Not po
 diff --git a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGenerator.cpp b/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGenerator.cpp
 --- a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGenerator.cpp
 +++ b/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGenerator.cpp
-@@ -194,6 +194,68 @@
+@@ -194,6 +194,84 @@
    /// carla::geom::Mesh::operator FProceduralCustomMesh() applies to the
    /// whole mesh (LibCarla/source/carla/geom/Mesh.h:162-227), scoped down to
    /// only the triangles belonging to this material.
@@ -34,7 +36,7 @@ diff --git a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGe
 +  // surface, Depth deep. MeshFactory::Generate draws a sidewalk lane as a
 +  // sheet without sides, so from the road or a cycle path beside it one
 +  // looked under the pavement, onto the terrain (coupled-carla).
-+  FProceduralCustomMesh KerbFaces(const FProceduralCustomMesh &Top, const float Depth)
++  FProceduralCustomMesh KerbFaces(const FProceduralCustomMesh &Top, const float Depth, TArray<FProcMeshTangent> &Tangents)
 +  {
 +    FProceduralCustomMesh Result;
 +    const auto Key = [&Top](const int32 I)
@@ -42,10 +44,21 @@ diff --git a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGe
 +      const FVector &V = Top.Vertices[I];
 +      return FIntVector(FMath::RoundToInt32(V.X), FMath::RoundToInt32(V.Y), FMath::RoundToInt32(V.Z));
 +    };
++    // CARLA's walls of height 0 along a road's outer edges are flat triangles
++    // on the very edges that need a face: they do not count
++    const auto IsFlat = [&Top](const int32 T)
++    {
++      const FVector &A = Top.Vertices[Top.Triangles[T]];
++      return FVector::CrossProduct(Top.Vertices[Top.Triangles[T + 1]] - A, Top.Vertices[Top.Triangles[T + 2]] - A).Size() < 1.0;
++    };
 +    // an edge that two triangles share lies inside the surface
 +    TMap<TPair<FIntVector, FIntVector>, int32> Uses;
 +    for (int32 T = 0; T + 2 < Top.Triangles.Num(); T += 3)
 +    {
++      if (IsFlat(T))
++      {
++        continue;
++      }
 +      for (int32 K = 0; K < 3; ++K)
 +      {
 +        const FIntVector A = Key(Top.Triangles[T + K]);
@@ -54,10 +67,17 @@ diff --git a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGe
 +        ++Uses.FindOrAdd(TPair<FIntVector, FIntVector>(B, A));
 +      }
 +    }
-+    const bool bUVs = Top.UV0.Num() == Top.Vertices.Num();
++    // CARLA's kerb material: 1 m of kerb is 1 in U; the stone's front lies
++    // between V 0.667 (its top edge) and 0.468
++    constexpr double TopV = 0.667;
++    constexpr double BottomV = 0.468;
 +    const FVector Down(0.0, 0.0, -Depth);
 +    for (int32 T = 0; T + 2 < Top.Triangles.Num(); T += 3)
 +    {
++      if (IsFlat(T))
++      {
++        continue;
++      }
 +      for (int32 K = 0; K < 3; ++K)
 +      {
 +        const int32 IP = Top.Triangles[T + K];
@@ -78,12 +98,10 @@ diff --git a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGe
 +        const int32 First = Result.Vertices.Num();
 +        Result.Vertices.Append({P, Q, Q + Down, P + Down});
 +        Result.Normals.Append({Normal, Normal, Normal, Normal});
-+        if (bUVs)
-+        {
-+          const FVector2D Along = Top.UV0[IQ] - Top.UV0[IP];
-+          const FVector2D Below = FVector2D(-Along.Y, Along.X) * (Depth / Length);
-+          Result.UV0.Append({Top.UV0[IP], Top.UV0[IQ], Top.UV0[IQ] + Below, Top.UV0[IP] + Below});
-+        }
++        const double U = Length / 100.0;
++        Result.UV0.Append({FVector2D(0.0, TopV), FVector2D(U, TopV), FVector2D(U, BottomV), FVector2D(0.0, BottomV)});
++        const FProcMeshTangent Tangent(FVector((Q - P).X, (Q - P).Y, 0.0).GetSafeNormal(), false);
++        Tangents.Append({Tangent, Tangent, Tangent, Tangent});
 +        // the shared edge runs the other way round than in the surface, so
 +        // the face looks outward when the surface looks up
 +        Result.Triangles.Append({First + 1, First, First + 3, First + 1, First + 3, First + 2});
@@ -95,7 +113,15 @@ diff --git a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGe
    FProceduralCustomMesh ExtractMaterialRange(
        const carla::geom::Mesh &Mesh,
        const carla::geom::MeshMaterial &Range,
-@@ -825,6 +887,38 @@
+@@ -724,6 +802,7 @@
+ 
+   UMaterialInterface* ResolvedRoadMaterial = RoadMaterial.LoadSynchronous();
+   UMaterialInterface* ResolvedSidewalkMaterial = SidewalkMaterial.LoadSynchronous();
++  UMaterialInterface* ResolvedKerbMaterial = KerbMaterial.LoadSynchronous();
+ 
+   // Reset so re-running GenerateRoadMesh (e.g. regenerating the map) doesn't
+   // leave GenerateGroundPlane sizing the fill heightfield off stale geometry.
+@@ -825,6 +904,38 @@
        }
      }
      RoadRaster.BuildDistanceFields();
@@ -134,30 +160,31 @@ diff --git a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGe
    }
  
    // paved lanes: one material per surface, looked up once
-@@ -884,6 +978,22 @@
+@@ -883,6 +994,23 @@
+     if (SectionMaterial)
      {
        TempPMC->SetMaterial(0, SectionMaterial);
-     }
++    }
 +    if (bIsSidewalk)
 +    {
 +      // no collision: what walks and drives meets the same surfaces as before
 +      constexpr float KerbDepth = 35.0f;
-+      const FProceduralCustomMesh Kerb = KerbFaces(SectionMesh, KerbDepth);
++      TArray<FProcMeshTangent> KerbTangents;
++      const FProceduralCustomMesh Kerb = KerbFaces(SectionMesh, KerbDepth, KerbTangents);
 +      if (Kerb.Vertices.Num() > 0)
 +      {
 +        TempPMC->CreateMeshSection_LinearColor(
 +            1, Kerb.Vertices, Kerb.Triangles, Kerb.Normals, Kerb.UV0,
-+            TArray<FLinearColor>(), TArray<FProcMeshTangent>(), false);
-+        if (SectionMaterial)
++            TArray<FLinearColor>(), KerbTangents, false);
++        if (UMaterialInterface* Material = ResolvedKerbMaterial ? ResolvedKerbMaterial : SectionMaterial)
 +        {
-+          TempPMC->SetMaterial(1, SectionMaterial);
++          TempPMC->SetMaterial(1, Material);
 +        }
 +      }
-+    }
+     }
      if (!bIsSidewalk && !Surface.IsEmpty())
      {
-       TempActor->Tags.Add(FName(TEXT("RoadSurface")));
-@@ -1163,7 +1273,13 @@
+@@ -1163,7 +1291,13 @@
          // height of the nearest carriageway, and its lane width tells
          // whether this vertex is actually under the road at all.
          const FVector Probe(X, Y, Cell ? Cell->NearestPavedMinZ : 0.0f);
@@ -172,7 +199,7 @@ diff --git a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGe
          if (ClosestWp)
          {
            const FTransform LaneTransform = CarlaMap->ComputeTransform(*ClosestWp);
-@@ -1196,7 +1312,7 @@
+@@ -1196,7 +1330,7 @@
              {
                const FVector ProbeB(
                    X + Away.X * 250.0f, Y + Away.Y * 250.0f, Probe.Z);
@@ -181,13 +208,10 @@ diff --git a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGe
                if (WpB)
                {
                  const FTransform LaneB = CarlaMap->ComputeTransform(*WpB);
-@@ -1294,8 +1410,85 @@
-         }
-       }
-       Heights[IY * NumX + IX] = GroundZ;
-+    }
-+  }
-+
+@@ -1297,6 +1431,83 @@
+     }
+   }
+ 
 +  // Between two vertices the terrain is a flat triangle, 2.5 m or more wide:
 +  // from a street's height down to a lower cycle path (or the other way
 +  // round) it cut through the lower one as a grass wedge. Every paved
@@ -248,7 +272,7 @@ diff --git a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGe
 +      {
 +        KeepUnder(A + (B - A) * (static_cast<float>(I) / N) + (C - A) * (static_cast<float>(J) / N));
 +      }
-     }
++    }
 +    if (T < PavedRoadCorners)
 +    {
 +      for (const FVector3f &P : {A, B, C, (A + B) * 0.5f, (B + C) * 0.5f, (C + A) * 0.5f})
@@ -260,20 +284,22 @@ diff --git a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGe
 +        }
 +      }
 +    }
-   }
++  }
 +  UE_LOG(LogCarla, Log, TEXT("AOpenDriveGenerator: terrain kept under %d paved triangles (coupled-carla), lowered at %d points"),
 +      PavedTriangles.Num() / 3, CCLowered);
 +  PavedTriangles.Empty();
- 
++
    if (CCWater.Num() > 0)
    {
+     UE_LOG(LogCarla, Log, TEXT("AOpenDriveGenerator: %d water rings (coupled-carla), terrain lowered under water at %d of %d vertices"),
 diff --git a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGenerator.h b/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGenerator.h
 --- a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGenerator.h
 +++ b/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGenerator.h
-@@ -214,6 +214,15 @@
+@@ -213,6 +213,15 @@
+ 
  protected:
    FRoadSurfaceRaster RoadRaster;
- 
++
 +  /// Corners (three per triangle) of every upward road, cycle path and
 +  /// sidewalk triangle: GenerateGroundPlane keeps the terrain below them and
 +  /// empties the array (coupled-carla, OpenDriveGenerator_TerrainUnderPaths).
@@ -282,7 +308,18 @@ diff --git a/Unreal/CarlaUnreal/Plugins/Carla/Source/Carla/OpenDrive/OpenDriveGe
 +  /// How many of PavedTriangles' corners, from the front, are of roads and
 +  /// cycle paths; the rest are of sidewalks.
 +  int32 PavedRoadCorners = 0;
-+
+ 
    /// Material applied to driving-lane mesh sections.
    UPROPERTY(Category = "Materials", EditAnywhere)
-   TSoftObjectPtr<UMaterialInterface> RoadMaterial = TSoftObjectPtr<UMaterialInterface>(
+@@ -229,6 +238,11 @@
+   UPROPERTY(Category = "Materials", EditAnywhere)
+   TSoftObjectPtr<UMaterialInterface> SidewalkMaterial = TSoftObjectPtr<UMaterialInterface>(
+       FSoftObjectPath(TEXT("/Game/Carla/Static/GenericMaterials/Sidewalk/MI_Sidewalk_Apartment.MI_Sidewalk_Apartment")));
++
++  /// Material of the kerb faces along the sidewalks' edges (the sidewalk's own when it is missing).
++  UPROPERTY(Category = "Materials", EditAnywhere)
++  TSoftObjectPtr<UMaterialInterface> KerbMaterial = TSoftObjectPtr<UMaterialInterface>(
++      FSoftObjectPath(TEXT("/Game/Carla/Static/GenericMaterials/Gutters_Curbs/largeM_curb/MI_largeM_curb01_2.MI_largeM_curb01_2")));
+ 
+   /// Material applied to the ground plane (see GenerateGroundPlane). Picked
+   /// from Content/Carla/Static/GenericMaterials/Ground -- a plain
