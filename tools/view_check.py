@@ -95,7 +95,8 @@ def cmd_run(args):
                 server.start()
                 client = server.wait_ready(args.ready_timeout)
                 client.set_timeout(600.0)
-                return VC.render_level(client, level, views, args.out, content_dir=args.content)
+                return VC.render_level(client, level, views, args.out, profile=args.profile,
+                                       content_dir=args.content)
             except Exception as err:
                 if guard.tripped is not None:
                     raise VC.ViewCheckError(f"{level}: server stopped with {guard.tripped:.1f} GB of memory left "
@@ -155,7 +156,6 @@ def main(argv=None):
     r = sub.add_parser("render", help="stills on a running server")
     r.add_argument("--port", type=int, required=True)
     r.add_argument("--host", default="127.0.0.1")
-    r.add_argument("--profile", default="CoupledReal")
     r.add_argument("--markings", nargs="+", metavar="LEVEL=scenery.json")
     u = sub.add_parser("run", help="stills, each level on a fresh editor server")
     u.add_argument("--port", type=int, default=2986)
@@ -169,6 +169,7 @@ def main(argv=None):
     for p in (r, u):
         p.add_argument("--level", nargs="+", required=True)
         p.add_argument("--out", required=True)
+        p.add_argument("--profile", default="CoupledReal", help="the camera look (coupledcarla/look.py)")
         p.add_argument("--views-of", metavar="LEVEL", help="use this level's views (for a variant under another name)")
     g = sub.add_parser("page", help="the pick page of two sets")
     g.add_argument("before")
