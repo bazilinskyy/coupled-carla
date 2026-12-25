@@ -117,8 +117,10 @@ with its editor; a downloaded CARLA package cannot bake levels), a checkout of
  "carla_python": "~/carla58/venv/bin/python"}
 ```
 
-With that file in place the map maker page shows a box "A CARLA 1.0 digital twin"; tick it before pressing the
-button (it reads "Make the digital twin"). From a terminal:
+With that file in place the map maker makes a twin by itself wherever the twin builder has an open aerial photo of
+the square and the level can be baked, and a generated map elsewhere; before the build it says which and why. On the
+page, tick "Make the quicker, simpler generated map instead" for the generated map. From a terminal `--twin` insists
+on a twin (also without an aerial photo) and `--no-twin` on the generated map:
 
 ```
 .venv/bin/python -m coupledcarla.mapmaker "Plaza Mayor, Salamanca" --twin --size small
