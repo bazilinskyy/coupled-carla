@@ -977,3 +977,48 @@ def test_a_walker_of_the_street_crowd_steps_over_an_edge_with_nothing_to_see(mon
         assert (w.loc.x > 6.5) == over, (wall, ahead, x0, w.loc.x)
         assert any(e[0] == "crowd_edge" for e in sim.events) == over and w.physics
         assert jump < 0.2                                            # a step, not a jump
+
+
+def test_a_held_walker_of_the_street_crowd_goes_round_what_it_sees_without_pushing_again(monkeypatch):
+    """Lyon 2026-12-25: along a facade standing out over the pavement a walker went aside for a second and back into
+    the wall, 20 s long. It now looks again before it turns back (geo.free_turn)."""
+    import sys
+    import types
+    carla = _fake_carla()
+    monkeypatch.setitem(sys.modules, "carla", carla)
+
+    class Bench(_World):                                         # x 6-7, y from -9 to 0.6 beside its line
+        def cast_ray(self, p, q):
+            if abs(p.x - q.x) < 1e-6 and abs(p.y - q.y) < 1e-6:
+                return [types.SimpleNamespace(location=_V(p.x, p.y, 0.0), label="Sidewalks")]
+            n, was = 60, True                                    # (a ray that starts inside a mesh does not hit it)
+            for k in range(n + 1):
+                x, y = p.x + (q.x - p.x) * k / n, p.y + (q.y - p.y) * k / n
+                inside = 6.0 <= x <= 7.0 and y0 - 9.0 <= y <= y0 + 0.6
+                if inside and not was:
+                    return [types.SimpleNamespace(location=_V(x, y, p.z), label="Static")]
+                was = inside
+            return []
+
+    class Walker(_Actor):
+        def destroy(self):
+            pass
+    world = Bench()
+    world.try_spawn_actor = lambda bp, tf: world.walkers.append(
+        Walker(_V(tf.location.x, tf.location.y, 0.92))) or world.walkers[-1]
+    plan = [{"seg": 0, "side": 0, "i": 2, "speed": 1.4, "legs": [("walk", 0, 0, 2, 8)]}]
+    sim = cp.CrowdSim(world, None, [_street(n=9, width=8.0)], plan, {}, log=lambda m: None)
+    (w,) = sim.walkers
+    y0, t, held = w.loc.y, 0.0, 0.0
+    while t < 14.0 and w.loc.x < 8.0:
+        sim.step(t)
+        if w.ctl is not None and w.ctl.speed > 0:
+            x = w.loc.x + w.ctl.direction.x * w.ctl.speed * 0.08
+            y = w.loc.y + w.ctl.direction.y * w.ctl.speed * 0.08
+            inside = lambda a, b: 5.75 <= a <= 7.25 and y0 - 9.25 <= b <= y0 + 0.85  # noqa: E731
+            if inside(x, y):                                     # it slides along it
+                held += 0.08
+                x, y = (w.loc.x, y) if not inside(w.loc.x, y) else (w.loc.x, w.loc.y)
+            w.loc = _V(x, y, w.loc.z)
+        t += 0.08
+    assert w.loc.x >= 8.0 and held < 2.5, (w.loc.x, w.loc.y - y0, t, held)

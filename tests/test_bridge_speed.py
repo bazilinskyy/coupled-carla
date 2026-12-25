@@ -687,6 +687,39 @@ def test_a_vehicle_leaving_physics_turns_its_pitch_and_roll_gradually(mods, monk
     assert sent[-1] == (pytest.approx(16.0), pytest.approx(-11.0)) and 1 not in sim._glide
 
 
+def test_a_car_stopping_where_two_roads_overlap_stays_on_the_upper_one(mods, monkeypatch):
+    """eindhoven_rush_hour 2026-12-25: the road shown lay 16 cm over the car's lane: placed, it sank to the lane's
+    height, and physics threw it up 0.11 m in one tick as it drove on."""
+    cs, c = mods.cs, mods.carla
+    monkeypatch.setattr(c.command, "SetSimulatePhysics", lambda i, on: ("physics", i, on), raising=False)
+    sent, asked = [], []
+    shown = c.Transform(c.Location(0.0, 0.0, 4.64), c.Rotation(yaw=0.0))
+    top = [4.64]
+
+    def cast_ray(p, q):
+        asked.append(p.x)
+        return [types.SimpleNamespace(location=c.Location(p.x, p.y, z), label="Roads") for z in (top[0], 4.48)]
+
+    def sim_():
+        sim = object.__new__(cs.CarlaSimulation)
+        sim._pending, sim._physics, sim._glide, sim._lights = [], {1}, {}, {}
+        sim.snapshot = types.SimpleNamespace(find=lambda i: types.SimpleNamespace(get_transform=lambda: shown))
+        sim.world = types.SimpleNamespace(cast_ray=cast_ray)
+        sim.road_z = lambda *a: 4.48                                        # the lower road's lane
+        sim.synchronize_vehicle = lambda i, tf, lights=None: sent.append(tf.location.z) or True
+        return sim
+    target = c.Transform(c.Location(0.0, 0.0, 4.48), c.Rotation(yaw=0.0))
+    sim = sim_()
+    for _ in range(60):
+        sim.place_vehicle(1, target)
+    assert all(z == pytest.approx(4.64) for z in sent) and len(asked) == 4      # looked at once, not every tick
+    sim.place_vehicle(2, target)                                               # placed all along: as before
+    assert sent[-1] == pytest.approx(4.48) and len(asked) == 4
+    top[0] = 5.48                                                              # a deck above: not lifted onto it
+    sim = sim_()
+    assert sim.surface_lift.__func__ and sim.place_vehicle(1, target) and sim._seated[1][2] == 0.0
+
+
 def test_a_server_that_is_gone_is_not_asked_actor_by_actor(mods):
     """lin5080 2026-12-23: the kernel killed the server for its memory; the trial then waited 120 s for each of its
     actors and held the machine's lock for hours."""

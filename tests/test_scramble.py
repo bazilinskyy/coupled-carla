@@ -1625,8 +1625,55 @@ def test_a_walker_steps_over_a_kerb_face_that_stands_past_its_pavement(monkeypat
     assert push() == 0                                          # nor is a plain kerb ...
     assert push(n=16) == 1                                      # ... held longer, with nothing to see in its way: over it
     assert push([(5.5, 0.1)], n=16) == 0
+    # on a detour along the kerb: the step goes up it, not along (Town10 2026-12-25)
+    cc.model = ns(peds=[ns(aim=(3.0, 0.0), det=(0, 99.0, 0))])
+    walk = ("walk", (0.0, 1.0), 1.2)
+    assert push(n=16) == 1 and cc._wake_aim[0] == (4.9 + S.LIP_STEP_M, 0.0)
+    cc.model, walk = None, ("walk", (1.0, 0.0), 1.2)
     World.top, World.label = 0.22, "Pedestrians"
     assert push() == 0
+
+
+def test_a_held_walker_looks_for_the_way_that_is_free(monkeypatch):
+    """Lyon and Town10 2026-12-25: held at a facade's corner or a bench, walkers tried fixed angles blindly, 1-1.2 s
+    each. free_turn: the smallest free turn, on the pavement; the crossing crowd's detour takes it."""
+    import sys
+    from coupledcarla import geo
+    from coupledcarla import scramble as S
+    ns = types.SimpleNamespace
+    loc = lambda x, y, z: ns(x=x, y=y, z=z)  # noqa: E731
+    monkeypatch.setitem(sys.modules, "carla", ns(Location=loc))
+
+    class World:                      # a bench at x = 1, y0 <= y <= y1; the road beyond y > kerb
+        y0, y1, kerb = -0.2, 3.0, 9.0
+
+        def cast_ray(self, p, q):
+            if abs(p.x - q.x) < 1e-6 and abs(p.y - q.y) < 1e-6:
+                return [ns(location=loc(p.x, p.y, 0.0), label="Roads" if p.y > self.kerb else "Sidewalks")]
+            if (p.x - 1.0) * (q.x - 1.0) < 0:
+                y = p.y + (q.y - p.y) * (1.0 - p.x) / (q.x - p.x)
+                if self.y0 <= y <= self.y1:
+                    return [ns(location=loc(1.0, y, p.z), label="Static")]
+            return []
+    w = World()
+    assert geo.free_turn(w, 0.0, 0.0, 1.0, 0.0, 0.0) == -30.0             # round its near end
+    w.y0, w.y1 = -3.0, 0.2
+    assert geo.free_turn(w, 0.0, 0.0, 1.0, 0.0, 0.0) == 30.0
+    assert geo.free_turn(w, 0.0, 0.0, 1.0, 0.0, 0.0, side=-1.0) == -70.0    # going round on the left: on that side
+    w.kerb = 0.5                                                           # that way is the road: not there
+    assert geo.free_turn(w, 0.0, 0.0, 1.0, 0.0, 0.0) == -70.0
+    w.y0, w.y1 = 5.0, 6.0
+    assert geo.free_turn(w, 0.0, 0.0, 1.0, 0.0, 0.0) == 0.0               # nothing to see in its way
+    assert geo.free_turn(object(), 0.0, 0.0, 1.0, 0.0, 0.0) is None
+    model, lead, _ = _group_model()
+    model.look = lambda p: -50.0
+    lead.pos, model.t = (0.0, 0.0), 0.0
+    model._detour(lead, (4.0, 0.0))
+    for t in (0.0, 0.6, S.HELD_BLOCK_S + 0.1):
+        model.t = t
+        model._held({lead.i: ("walk", (4.0, 0.0), 1.2)}, t)
+    x, y = model._detour(lead, (4.0, 0.0))
+    assert math.degrees(math.atan2(y, x)) == pytest.approx(-50.0) and lead.aim == (4.0, 0.0)
 
 
 def test_a_walker_wedged_in_the_map_slides_back_and_walks_on():

@@ -20,6 +20,7 @@ import carla  # pylint: disable=import-error
 from ...compat import fine_timer
 from .constants import INVALID_ACTOR_ID, SPAWN_OFFSET_Z
 
+SEAT_M = 1.0           # coupled-carla: surface_lift asks CARLA again when the vehicle moved this far
 ROAD_RECHECK_M = 0.3   # coupled-carla: road_z asks CARLA again when SUMO's height moved this much since its check
 
 
@@ -314,6 +315,7 @@ class CarlaSimulation(object):
                 start, animate.SETTLE_LIFT_M if (resumed or shown) else animate.FIRST_LIFT_M)))
             self._snapped_still.discard(vehicle_id)
             self._glide.pop(vehicle_id, None)
+            self.__dict__.setdefault('_seated', {}).pop(vehicle_id, None)
             self.__dict__.setdefault('_placed', {}).pop(vehicle_id, None)
             vx, vy = animate.velocity(speed, transform.rotation.yaw)
             self._pending.append(cmd.ApplyTargetVelocity(vehicle_id, carla.Vector3D(vx, vy, 0.0)))
@@ -351,6 +353,28 @@ class CarlaSimulation(object):
             self._lights[vehicle_id] = lights
             self._pending.append(cmd.SetVehicleLightState(vehicle_id, carla.VehicleLightState(lights)))
 
+    def surface_lift(self, vehicle_id, transform):
+        """coupled-carla: how far the road CARLA shows under a vehicle placed after driving with physics lies above its
+        lane's height (0 .. animate.GLIDE_DZ_FAR_M; the mean under its four wheels, asked again after SEAT_M). Where
+        two roads of a generated map overlap, the upper one is 0.1-0.2 m over the lower one's lane: a car stopping
+        there sank into the road and was thrown up 0.11 m as it drove on (eindhoven_rush_hour 2026-12-25)."""
+        from .. import animate  # pylint: disable=import-outside-toplevel
+        from coupledcarla import geo  # pylint: disable=import-outside-toplevel
+        loc, got = transform.location, self._seated.get(vehicle_id)
+        if got is not None and math.hypot(loc.x - got[0], loc.y - got[1]) < SEAT_M:
+            return got[2]
+        lift, world = 0.0, getattr(self, 'world', None)
+        if world is not None and hasattr(world, 'cast_ray'):
+            yaw = math.radians(transform.rotation.yaw)
+            c, s = math.cos(yaw), math.sin(yaw)
+            zs = [geo.floor_under(world, loc.x + c * a - s * b, loc.y + s * a + c * b, loc.z)
+                  for a in (1.3, -1.3) for b in (0.75, -0.75)]
+            if None not in zs:
+                lift = sum(zs) / len(zs) - loc.z
+                lift = lift if 0.02 < lift <= animate.GLIDE_DZ_FAR_M else 0.0
+        self._seated[vehicle_id] = (loc.x, loc.y, lift)
+        return lift
+
     def place_vehicle(self, vehicle_id, transform, lights=None):
         """coupled-carla: synchronize_vehicle, switching physics off first for a vehicle that followed with it. A vehicle
         whose shown pose is off its target (it followed with physics and fell behind) is
@@ -363,6 +387,14 @@ class CarlaSimulation(object):
         if road_z is not None and abs(road_z - transform.location.z) <= animate.PLACED_ROAD_DZ_M:
             transform = carla.Transform(carla.Location(transform.location.x, transform.location.y, road_z),
                                         transform.rotation)
+        seated = self.__dict__.setdefault('_seated', {})
+        if vehicle_id in self._physics:
+            seated[vehicle_id] = None       # it stood on what CARLA's road is there, and stays on it
+        if vehicle_id in seated:
+            lift = self.surface_lift(vehicle_id, transform)
+            if lift:
+                loc = transform.location
+                transform = carla.Transform(carla.Location(loc.x, loc.y, loc.z + lift), transform.rotation)
         if vehicle_id in self._physics:
             self._physics.discard(vehicle_id)
             self._pending.append(carla.command.SetSimulatePhysics(vehicle_id, False))
@@ -458,6 +490,7 @@ class CarlaSimulation(object):
             self._snapped_still.discard(gone)
             getattr(self, '_shown', {}).pop(gone, None)
             self.__dict__.setdefault('_placed', {}).pop(gone, None)
+            self.__dict__.setdefault('_seated', {}).pop(gone, None)
         current_actors = {i for i in ids if self._kinds.get(i)}
         self.spawned_actors = current_actors.difference(self._active_actors)
         self.destroyed_actors = self._active_actors.difference(current_actors)

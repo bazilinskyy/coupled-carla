@@ -1317,7 +1317,7 @@ class Ped:
                  "child", "bike", "pos", "vel", "state", "end", "slot", "leg", "from_a", "lane", "start_at", "kerb_t",
                  "path", "path_i", "photo_until", "photo_done", "red", "red_at", "arrived_t", "face", "ran",
                  "started_in", "hidden_tries", "queued_t", "tag", "loiter", "wait_new", "retry_t", "prog", "slot_prog",
-                 "held_until", "_offroad", "_off_wait", "_sidex", "stuck", "det", "det_ok", "wave",
+                 "held_until", "_offroad", "_off_wait", "_sidex", "stuck", "det", "det_ok", "det_ang", "aim", "wave",
                  "land", "respot")
 
     def __init__(self, i, site, unit, m):
@@ -1345,6 +1345,8 @@ class Ped:
         self.stuck = None            # (x, y, t): where and since when told to walk without getting on (_held)
         self.det = None              # (DETOUR_DEG index, until, how many tried): the other way it tries now (_held)
         self.det_ok = None           # the DETOUR_DEG index that last got it on
+        self.det_ang = None          # ... or the turn found by looking (CrossingModel.look: geo.free_turn), deg
+        self.aim = None              # (dx, dy) to its target, whatever detour it tries (_detour)
 
 
 class CrossingModel:
@@ -1365,6 +1367,7 @@ class CrossingModel:
         self.jay = float(params.get("jaywalk_share", 0.0) or 0.0)
         self.t = 0.0
         self.obstacles = []          # [(x, y, radius, hx, hy)]: vehicles near the sites this step (car_discs)
+        self.look = None             # (ped) -> the turn (deg) that is free where it is held, or None (CrossingCrowd)
         self.fixtures = []           # poles, signs, bollards near the sites as standing discs (fixture_discs)
         self._vlist = None
         self._hidden = None
@@ -1729,13 +1732,15 @@ class CrossingModel:
     def _detour(self, p, target):
         """target turned by p's detour (_held) while it lasts, 2 m ahead that way; else target."""
         d = p.det
+        ex, ey = target[0] - p.pos[0], target[1] - p.pos[1]
+        p.aim = (ex, ey)
         if d is None or self.t >= d[1]:
             return target
-        ex, ey = target[0] - p.pos[0], target[1] - p.pos[1]
         n = math.hypot(ex, ey)
         if n < 1e-6:
             return target
-        a = math.radians(DETOUR_DEG[d[0]] * (-1.0 if self.keep_left else 1.0))
+        a = math.radians(p.det_ang if p.det_ang is not None else
+                         DETOUR_DEG[d[0]] * (-1.0 if self.keep_left else 1.0))
         c, s = math.cos(a), math.sin(a)
         return p.pos[0] + (ex * c - ey * s) / n * 2.0, p.pos[1] + (ex * s + ey * c) / n * 2.0
 
@@ -1764,6 +1769,7 @@ class CrossingModel:
                 self._give_way(p, t)
                 continue
             p.det = (idx, t + DETOUR_S, tried)
+            p.det_ang = (self.look(p) or None) if self.look is not None else None       # the way it sees, first
 
     def _give_way(self, p, t):
         """p tried every detour and is still held: one going to its waiting spot takes the nearest other free spot
@@ -2829,6 +2835,7 @@ class CrossingCrowd:
         self._kills(pos, t, dt)
         self.model.obstacles = car_discs(self.poses, [s.centre for s in self.model.sites],
                                          waiting=self.waiting() if self.waiting is not None else ())
+        self.model.look = self._look
         cmds = self.model.step(t, pos, self._signal, self.vehicles, hidden, views[:1], dt)
         zones = self.keepout() if self.keepout is not None else None
         if zones:      # a vehicle has stood a while for the walkers in its path: those who wait there step out
@@ -3103,7 +3110,8 @@ class CrossingCrowd:
             self.__dict__.setdefault("_lips", {}).pop(i, None)
             return False
         if self._lip(i, a, c, p, t):
-            self._slide(i, a, (p[0] + c[1][0] * LIP_STEP_M, p[1] + c[1][1] * LIP_STEP_M), p, t)
+            way = self._lip_way[i]
+            self._slide(i, a, (p[0] + way[0] * LIP_STEP_M, p[1] + way[1] * LIP_STEP_M), p, t)
             self.stepped = getattr(self, "stepped", 0) + 1
             self.events.append(("crossing_lip", f"walker {i} steps over a kerb's edge at {p[0]:.1f}, {p[1]:.1f}"))
             return True
@@ -3137,12 +3145,25 @@ class CrossingCrowd:
         self._command(carla.command.SetSimulatePhysics(a.id, False), lambda: a.set_simulate_physics(False))
         return True
 
+    def _look(self, p):
+        """The smallest turn off its way that is free where walker p is held (geo.free_turn), or None."""
+        world, a = getattr(self, "world", None), self.actors[p.i]
+        if world is None or a is None or p.aim is None or p.i in self._lod or not hasattr(world, "cast_ray"):
+            return None
+        try:
+            z = self._floor(p.pos[0], p.pos[1], a.get_location().z)
+        except RuntimeError:
+            return None
+        from .geo import free_turn
+        return None if z is None else free_turn(world, p.pos[0], p.pos[1], *p.aim, z, not self.model.keep_left)
+
     def _lip(self, i, a, c, p, t):
         """Whether walker i, told to walk (c), is held by a kerb's lip alone, standing or sliding along it: under
         LIP_SHARE of its way in LIP_S, nobody within LIP_ROOM_M ahead, and geo.lip_between says so; or, held LIP_LOOKS
         times in a row, by something without a picture (geo.nothing_between). Looked at once per LIP_S."""
         lips = self.__dict__.setdefault("_lips", {})
         (dx, dy), ref = c[1], lips.get(i)
+        p_ = self.model.peds[i] if getattr(self, "model", None) is not None else None
         if ref is None:
             lips[i] = (p[0], p[1], t, 0)
             return False
@@ -3159,6 +3180,13 @@ class CrossingCrowd:
                     (q[0] - p[0]) * dx + (q[1] - p[1]) * dy > 0.0:
                 return False
         from .geo import lip_between, nothing_between
+        if p_ is not None and p_.aim is not None and p_.det is not None and t < p_.det[1]:
+            # on a detour (_held): the edge it steps over is the one on its own way (Town10 2026-12-25: a walker on a
+            # detour stepped 0.6 m along the kerb five times, and stayed on the road)
+            n = math.hypot(*p_.aim)
+            if n > 1e-6:
+                dx, dy = p_.aim[0] / n, p_.aim[1] / n
+        self.__dict__.setdefault("_lip_way", {})[i] = (dx, dy)
         to = (p[0] + dx * LIP_STEP_M, p[1] + dy * LIP_STEP_M)
         try:
             z = a.get_location().z

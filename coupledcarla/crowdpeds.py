@@ -2478,6 +2478,7 @@ class CrowdSim:
     EDGE_M, EDGE_KERB_M, EDGE_MPS = 0.6, 0.3, 1.0     # a step over a kerb's edge (_edge): how far, how high, how fast
     DETOUR_S = 1.0         # ... it then tries another way for this long
     DETOUR_DEG = (70.0, -70.0, 110.0, -110.0, 160.0)
+    LOOK_S, LOOKS = 0.6, 20     # ... a way round found by looking (_look): this long, then it looks again, this often
     DETOUR_TRIES = 3       # ... this many of them; then it turns back (_turn_back), once, else it stands and goes
     #                        once unseen (audit77 2026-12-13: walkers held 20 s in clumps at the same corners)
     ACROSS_M = 0.5         # a walk over a vehicle lane for more than this is a crossing (_across)
@@ -2535,6 +2536,12 @@ class CrowdSim:
                 st["detour_ok"] = det[1]
             if t < det[0]:
                 return _turn(ex, ey, det[1])
+            if len(det) > 4 and st.get("look_n", 0) < self.LOOKS:      # found by looking: it looks again before it
+                ang = self._look(st, ex, ey, det[1])                  # turns back into what held it
+                if ang:
+                    st["look_n"] = st.get("look_n", 0) + 1
+                    st["detour"] = (t + self.LOOK_S, ang, x, y, True)
+                    return _turn(ex, ey, ang)
             st["detour"], st["detour_end"] = None, t
             # that way it did not move either: the next way at once
             st["feel_ref"] = (x, y, t - self.BLOCKED_S if st.get("detour_ok") is None else t)
@@ -2565,6 +2572,12 @@ class CrowdSim:
         if st["detour_n"] > 2 * self.DETOUR_TRIES:      # round and round, never free: no way on
             st["hopeless"] = True
             return ex, ey
+        ang = self._look(st, ex, ey) if getattr(self, "world", None) is not None else None
+        if ang:
+            st["detour"], st["detour_ok"], st["feel_ref"] = (t + self.LOOK_S, ang, x, y, True), None, None
+            st["look_n"], st["squeeze_until"] = 0, t + 6.0
+            self.detours += 1
+            return _turn(ex, ey, ang)
         if ok is not None and t - (st.get("detour_end") or -1e9) < 3.0:
             ang = ok
         else:
@@ -2579,6 +2592,15 @@ class CrowdSim:
         self.detours += 1
         self._held_spot(st, ex, ey)
         return _turn(ex, ey, ang)
+
+    def _look(self, st, ex, ey, side=0.0):
+        """The smallest turn off (ex, ey) that is free where walker st stands (geo.free_turn), None without one."""
+        from . import geo
+        world, z = getattr(self, "world", None), st.get("z")
+        if world is None or z is None or not hasattr(world, "cast_ray"):
+            return None
+        ground = geo.floor_under(world, *st["pos"], z - self.HALF_M)
+        return None if ground is None else geo.free_turn(world, *st["pos"], ex, ey, ground, not self.keep_left, side)
 
     def _edge(self, st, ex, ey, t):
         """Whether what holds walker st on its way (ex, ey) is only a kerb's lip or something without a picture

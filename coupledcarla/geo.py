@@ -213,6 +213,57 @@ def nothing_between(world, a, b, za, zb):
     return True
 
 
+TURNS_DEG = (30.0, 50.0, 70.0, 90.0, 110.0)     # free_turn: the turns off its way a held walker looks at, each side
+TURN_REACH_M, TURN_SIDE_M, TURN_HEIGHTS = 1.2, 0.3, (0.3, 1.0)      # ... this far, over a walker's width, at these m
+
+
+def way_free(world, x, y, ex, ey, z, reach=TURN_REACH_M):
+    """Whether nothing a camera would show (walkers and vehicles do not count) stands within reach m of (x, y) along
+    (ex, ey), over a walker's width, at TURN_HEIGHTS over ground z."""
+    import carla
+    for o in (0.0, TURN_SIDE_M, -TURN_SIDE_M):
+        for h in TURN_HEIGHTS:
+            p = carla.Location(x=x - ey * o, y=y + ex * o, z=z + h)
+            q = carla.Location(x=p.x + ex * reach, y=p.y + ey * reach, z=z + h)
+            if {hit_label(k) for k in world.cast_ray(p, q) or ()} - (PROP_PASS - GROUND_LABELS):
+                return False
+    return True
+
+
+def free_turn(world, x, y, ex, ey, z, right_first=True, side=0.0):
+    """The smallest turn (deg, 0.0: straight on) off (ex, ey) by which a walker held at (x, y) on ground z gets past
+    what stands there: the way free (way_free), on ground no more than a kerb higher or lower, and not from a pavement
+    onto the road; side (> 0 right, < 0 left): already going round it that way, so every turn there first. None: no
+    such way, or no cast_ray. The crowds tried fixed angles blindly, each for a second or
+    more, and pushed into the wall again after each (Lyon and Town10, 2026-12-25)."""
+    import carla
+    n = math.hypot(ex, ey)
+    if n < 1e-6 or not hasattr(world, "cast_ray"):
+        return None
+    ex, ey = ex / n, ey / n
+
+    def ground(px, py):
+        hits = world.cast_ray(carla.Location(x=px, y=py, z=z + 1.5), carla.Location(x=px, y=py, z=z - 2.0)) or ()
+        g = [(abs(h.location.z - z), hit_label(h)) for h in hits if hit_label(h) in GROUND_LABELS]
+        return min(g) if g else (None, None)
+    try:
+        road = ground(x, y)[1] in ("roads", "roadlines")
+        turns = [s * d for d in TURNS_DEG for s in ((1.0, -1.0) if right_first else (-1.0, 1.0))]
+        if side:
+            turns.sort(key=lambda d: d * side < 0)
+        for deg in [0.0] + turns:
+            a = math.radians(deg)
+            ux, uy = ex * math.cos(a) - ey * math.sin(a), ex * math.sin(a) + ey * math.cos(a)
+            dz, label = ground(x + ux * TURN_REACH_M, y + uy * TURN_REACH_M)
+            if dz is None or dz > 0.3 or (label in ("roads", "roadlines") and not road):
+                continue
+            if way_free(world, x, y, ux, uy, z):
+                return deg
+    except (AttributeError, RuntimeError):
+        return None
+    return None
+
+
 FIXTURE_STEP_M = 0.1       # scan lines this far apart (fixtures()): Shibuya's NE traffic light pole is 0.14 by 0.1 m,
                            # and lines 0.25 m apart went past it
 FIXTURE_HEIGHTS = (0.6,)   # m over the ground: a bollard's height; poles, signs and trunks reach it too
