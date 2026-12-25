@@ -387,11 +387,10 @@ def test_mem_available_reads_meminfo(tmp_path):
 
 def test_pair_items_of_a_variant_level(tmp_path):
     pytest.importorskip("PIL")
-    rng = np.random.default_rng(3)
-    for root, level in (("b", "Place"), ("a", "PlaceWin")):
+    for root, level, grey in (("b", "Place", 40), ("a", "PlaceWin", 200)):
         d = tmp_path / root / level
         d.mkdir(parents=True)
-        vc.save_jpg(rng.integers(0, 255, (64, 96, 3), dtype=np.uint8), d / "00_x_chase.jpg")
+        vc.save_jpg(np.full((64, 96, 3), grey, dtype=np.uint8), d / "00_x_chase.jpg")
     items, skipped = vc.pair_items(tmp_path / "b", tmp_path / "a", "Place", "before", "after", after_level="PlaceWin")
     assert len(items) == 1 and not skipped and items[0]["place"] == "Place"
     assert {Path(items[0]["left"]).parent.name, Path(items[0]["right"]).parent.name} == {"Place", "PlaceWin"}
