@@ -2591,6 +2591,15 @@ facade pushed against it for the rest of the trial. Now, for every crowd on ever
   way (one that stopped for it on the crossing) walks round it, by the end that gives the shorter walk and 1.3 m off
   its side (`crowdpeds.round_way`), instead of waiting for it while it waits for them: the car then finishes crossing
   once its path has been clear for 1 s (yielding). A moving vehicle is still waited for.
+- *Held behind others (2026-12-25).* A walker told to walk right behind somebody who stands waits up to 2 s for that
+  person to move on, never on the crossing itself, instead of pushing (`scramble._behind_standing`), and one that finds
+  a way free by looking but does not get along it tries fixed angles for 3 s (`crowdpeds._feel`). The clip QA is
+  stricter on its limit and more lenient on its start: a walker told to walk and stuck for 3.0 s in view blocks a clip
+  (6.0 s before), counted from the command to walk, with the way integrated over the commands (`walkerspace.pressing`).
+  A crowd clip is judged over seeds, not on one run: twin_shibuya_scramble without rendering, three seeds, this check:
+  6, 27 and 4 blocking items before the crowd work of 2026-12-24/25, 0, 2 and 2 with it, 0, 0 and 1 with the wait
+  behind others too (medians 6, 2, 0). A car held by the junction guard on Shibuya's west crossing still stands there
+  through the walk in some runs.
 - *Narrow pavements (2026-12-23).* Where the room between a facade and the carriageway is under 1.95 m
   (`crowdpeds._narrow`) a group walks in a line, not abreast: in delft_canal the friend on the road side pushed the
   leader along the facade into the next house, 0.2 m farther out, where it walked on the spot. Kerb samples that no pull
