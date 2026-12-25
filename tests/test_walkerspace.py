@@ -574,6 +574,21 @@ def test_pressing_finds_a_walker_sliding_into_a_facade_not_a_free_or_held_one():
     assert inside["press_list"][0][6] == "arcade"
 
 
+def test_pressing_counts_from_the_command_to_walk_not_the_standing_before_it():
+    # twin_shibuya_scramble 2026-12-25: a walker told to stand until 130.2 s was "pressing" from 129.6 s
+    samples, intents = [], {"1": []}
+    for i in range(60):
+        t = round(i * ws.SAMPLE_S, 3)
+        x = 0.0 if t < 6.0 else 0.1 * (t - 6.0)                                # told at 5 s, all but held from then on
+        samples.append((t, {"1": (x, 0.0, 0.0, 0.0, "w", 0.0, 0.0)}))
+        intents["1"].append((t, 1.4 if t >= 5.0 else 0.0))
+    (t0, dur, *_), = ws.pressing(samples, intents)["press_list"]
+    assert 4.9 <= t0 <= 5.2 and t0 + dur == pytest.approx(11.8, abs=0.1)
+    # told to walk and walking off at once: nothing
+    samples = [(t, {"1": (max(0.0, 1.3 * (t - 5.2)), 0.0, 0.0, 0.0, "w", 0.0, 0.0)}) for t, _r in samples]
+    assert ws.pressing(samples, intents)["press_list"] == []
+
+
 def test_a_walker_turned_round_a_post_takes_the_side_with_room():
     """2026-12-23 eindhoven_centre: walkers 0.7 m off the road stood in front of lamp posts: they went to pass on the
     keep side, the road's, and the road wall took that away. The smallest clear turn, never onto the road's edge."""

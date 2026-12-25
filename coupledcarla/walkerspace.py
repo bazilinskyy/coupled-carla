@@ -1053,7 +1053,7 @@ PRESS_WALL_M = 1.0          # a building footprint this close ahead along its fa
 
 def pressing(samples, intents, walls=None, cam=None, fov=90.0, view_m=60.0, press_s=PRESS_S):
     """Walkers told to walk that keep pressing into something they cannot pass (a facade, a wall, a vending
-    machine): over PRESS_WIN_S each made less than PRESS_SHARE of its commanded walk's way in the direction it faces
+    machine): over PRESS_WIN_S each made less than PRESS_SHARE of its commands' way in the direction it faces
     (CARLA turns a walker's body to its walk; a held walker faces the wall it pushes into and slides along it or
     stands), with no other walker within PRESS_AHEAD_M in front of it (a knot of walkers is walker_stuck's and
     walker_overlap's), for press_s or longer. A sliding walker gets somewhere, so stuck() missed it (twin_salamanca
@@ -1082,6 +1082,18 @@ def pressing(samples, intents, walls=None, cam=None, fov=90.0, view_m=60.0, pres
         i = bisect.bisect_right(got[0], t) - 1
         return got[1][i][1] if i >= 0 and t - got[1][i][0] < 2.0 else 0.0
 
+    def way(aid, h):
+        """Metres its commands would have taken it over the window h, and since when it was told to walk in it: one
+        standing until 0.4 s ago was measured against a second's walk (twin_shibuya_scramble, 2026-12-25)."""
+        m, since = 0.0, None
+        for a, b in zip(h, h[1:]):
+            n = max(1, int(round((b[0] - a[0]) / 0.1)))
+            for k in range(n):
+                v = told(aid, a[0] + (b[0] - a[0]) * (k + 0.5) / n)
+                m += v * (b[0] - a[0]) / n
+                since = (a[0] + (b[0] - a[0]) * k / n if since is None else since) if v > INTENT_MPS else None
+        return m, since
+
     hist, runs, out = {}, {}, []
     for t, rows in samples:
         c = cam_at(t)
@@ -1096,15 +1108,16 @@ def pressing(samples, intents, walls=None, cam=None, fov=90.0, view_m=60.0, pres
             if cmd > INTENT_MPS and PRESS_WIN_S - 1e-6 <= t - h[0][0] <= PRESS_WIN_S + 0.5:
                 yaw = math.radians(r[3])
                 ux, uy = math.cos(yaw), math.sin(yaw)
-                head = ((r[0] - h[0][1]) * ux + (r[1] - h[0][2]) * uy) / (cmd * (t - h[0][0]))
-                if head < PRESS_SHARE:
+                asked, since = way(aid, h)
+                if asked > INTENT_MPS * PRESS_WIN_S and since is not None and \
+                        (r[0] - h[0][1]) * ux + (r[1] - h[0][2]) * uy < PRESS_SHARE * asked:
                     ok = not any(o != aid and abs(oz - r[2]) < LEVEL_DZ_M and
                                  math.hypot(ox - r[0], oy - r[1]) < PRESS_AHEAD_M and
                                  (ox - r[0]) * ux + (oy - r[1]) * uy > 0.5 * math.hypot(ox - r[0], oy - r[1])
                                  for o, ox, oy, oz in pts)
             if ok:
                 if aid not in runs:
-                    runs[aid] = [t - PRESS_WIN_S, t, r[0], r[1], False, False]
+                    runs[aid] = [max(t - PRESS_WIN_S, since), t, r[0], r[1], False, False]
                 run = runs[aid]
                 run[1] = t
                 if c is not None and in_view(c, r[0], r[1], fov, view_m):
