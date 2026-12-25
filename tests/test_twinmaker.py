@@ -149,6 +149,8 @@ def test_make_twin_writes_the_experiment(tmp_path, proj, monkeypatch):
     exp = yaml.safe_load(text)
     assert exp["map"]["opendrive"] == "twins/PlazaMayorSalamanca.xodr"
     assert exp["map"]["carla_level"] == "PlazaMayorSalamanca" and exp["map"]["bbox"] == p["bbox"]
+    sim = exp["simulation"]
+    assert sim["camera_profile"] == "auto" and len(sim["time"]) == 16 and f"daylight: {sim['time']}" in text
     assert exp["name"] == "plaza_mayor_salamanca_twin" and exp["city"]["country_code"] == "ES"
     done = {e["step"]: e["text"] for e in events if e["state"] == "done"}
     assert done["twin_buildings"] == "2,310 buildings from catastro" and "twin_bake" in done
@@ -254,6 +256,7 @@ def test_realistic_writes_the_real_experiment_and_tiles_data(tmp_path, proj, mon
     assert exp["map"]["photoreal"] == {"provider": "google"} and exp["map"]["name"] == "plaza_mayor_salamanca_twin"
     assert exp["map"]["carla_level"] == "PlazaMayorSalamanca"
     assert exp["simulation"]["time"] == "now" and exp["simulation"]["weather"] == "real"
+    assert exp["simulation"]["camera_profile"] == "auto"
     assert exp["traffic"]["counts"] == "auto" and exp["traffic"]["walkers"] == {"count": "auto"}
     assert prepared and prepared[0][0] == "plaza_mayor_salamanca_real"
     assert any("photorealistic tiles" in e["text"].lower() for e in events if e["state"] == "note")

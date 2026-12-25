@@ -215,8 +215,12 @@ def parse_line(line):
     return m.group(1), m.group(2), m.group(3).strip()
 
 
-def twin_experiment(p, name, summ):
-    """The experiment of a baked twin, in the shape of experiments/eindhoven_twin.yaml."""
+def twin_experiment(p, name, summ, light=None):
+    """The experiment of a baked twin, in the shape of experiments/eindhoven_twin.yaml. light: the map maker's
+    daylight of the place (mapmaker.place_light) when the caller also describes it."""
+    if light is None:
+        from .mapmaker import place_light
+        light = place_light(p)
     exp = {
         "name": f"{p['slug']}_twin",
         "city": {"name": p["label"], "country": p["country"] or "unknown", "continent": p["continent"],
@@ -225,7 +229,7 @@ def twin_experiment(p, name, summ):
         "map": {"opendrive": f"twins/{name}.xodr", "carla_level": name, "bbox": p["bbox"],
                 "lefthand": p["drive"] == "left"},
         "server": {"quality": "Epic"},
-        "simulation": {"step": 0.02, "weather": "CloudyNoon"},
+        "simulation": {"step": 0.02, "weather": "CloudyNoon", "time": light["time"], "camera_profile": "auto"},
         "traffic": dict(p["traffic"]),
         "participants": [{"role": "driver", "vehicle": "vehicle.lincoln.mkz_2020", "input": "keyboard",
                           "view": "driver"}],
@@ -241,12 +245,12 @@ def real_experiment(p, name, summ):
     Photorealistic 3D Tiles streamed over it as the look (the twin keeps the roads, collision, navigation and the lit
     buildings at night), and every live data stream switched on: the sun and weather of now, traffic fitted to open
     counts, the real buses where they are now, cyclists from counters, the national car fleet, a calibrated crowd."""
-    exp = twin_experiment(p, name, summ)
+    exp = twin_experiment(p, name, summ, {"time": "now"})
     exp["name"] = f"{p['slug']}_real"
     exp["map"]["name"] = f"{p['slug']}_twin"          # the twin's map folder (SUMO net, scenery, parked cars)
     exp["map"]["photoreal"] = {"provider": "google"}
     exp["map"]["scenery"] = {"trees": False, "buildings": False}    # the photo mesh has the real ones
-    exp["simulation"] = {"step": 0.02, "time": "now", "weather": "real"}
+    exp["simulation"] = {"step": 0.02, "time": "now", "weather": "real", "camera_profile": "auto"}
     traffic = dict(exp["traffic"])
     traffic.update({"cars_per_hour": "auto", "counts": "auto", "walkers": {"count": "auto"}})
     exp["traffic"] = traffic
@@ -289,6 +293,9 @@ def prepare_photoreal(exp_path, out, emit=None):
 
 
 def experiment_text(p, name, summ):
+    from . import daylight
+    from .mapmaker import place_light
+    light = place_light(p)
     blds = (summ or {}).get("buildings")
     src = (summ or {}).get("building_source")
     head = [
@@ -302,9 +309,10 @@ def experiment_text(p, name, summ):
         f"ATTRIBUTION.md next to the level.",
         "# Needs a CARLA 1.0 server that has the level (baked into its source tree, or a cooked package or content "
         "pack holding it; see README, \"A twin of any place\").",
+        *daylight.header(light),
         f"# Drive it:  python -m coupledcarla.run experiments/places/{p['slug']}_twin.yaml",
     ]
-    return "\n".join(head) + "\n" + yaml.safe_dump(twin_experiment(p, name, summ), sort_keys=False,
+    return "\n".join(head) + "\n" + yaml.safe_dump(twin_experiment(p, name, summ, light), sort_keys=False,
                                                    allow_unicode=True)
 
 

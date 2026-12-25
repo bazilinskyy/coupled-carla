@@ -164,7 +164,9 @@ commented experiment file (`experiments/places/<name>.yaml`) with the same city 
 that city and country the pedestrians get the place's look ([who the pedestrians are](#who-the-pedestrians-are)). While it
 builds, it says what it is doing in plain words; the technical log goes to `maps/<name>/build.log`. At the end it
 draws the map from above (`preview.png`) and lists what is in it and which open data it came from, with their
-licences (`summary.txt`). Step by step, with troubleshooting: [docs/make_a_map.md](docs/make_a_map.md).
+licences (`summary.txt`). The experiment file also gets the daylight of the place
+([sun of the place](#real-world-scenery-terrain-and-weather)) and `camera_profile: auto`
+([camera look](#camera-look-per-place)). Step by step, with troubleshooting: [docs/make_a_map.md](docs/make_a_map.md).
 
 **Tested** on five places that are not among the 19 cities (2026-11-15, lin4080): typed as shown (or clicked on the
 page), built with the map maker, then a 40 s headless autopilot drive on CARLA 0.9.16 (Epic, RTX 4080 SUPER). Build
@@ -617,6 +619,20 @@ simulation:
 python -m coupledcarla.mapbuild experiments/cities/lyon.yaml --force     # roads with terrain, then scenery
 python -m coupledcarla.mapbuild experiments/cities/lyon.yaml --scenery   # redo only the scenery (seconds)
 ```
+
+**The sun of a new map.** Without `simulation.time` a preset weather (default `CloudyNoon`) has the same sun
+everywhere. The map maker therefore writes `simulation.time` for each new map (and twin): a working day in late spring
+(the third Tuesday of May north of the equator, of November south of it, the latest one already past), in the
+afternoon, when the sun is at two thirds of that day's highest altitude (at least 10°), as a round five minutes on the
+place's clock (`coupledcarla/daylight.py`). Not the day the map happens to be made on, because the time also sets the
+traffic, the timetables, the parked cars, the leaves and the clothes: a map made on a Sunday in December would get
+Sunday traffic and bare trees. Examples for maps made in December 2026: Eindhoven (51.44° N, 5.47° E) gets
+`time: "2026-05-19 17:00"`, the sun 39° up at azimuth 251° (west-south-west); Helsinki `2026-05-19 17:05`, 33° up;
+Kigali `2026-11-17 14:15`, 49° up. A day on which the sun stays at or below 10° (which no late-spring day is where
+people live) falls back to the last equinox. Sky and rain stay the preset's. For another season or hour change the
+time in the file; for live weather and the time of now set `weather: real` and `time: "now"`. Experiment files
+without `time` run as before (the preset's sun). The time zone is the built-in table's, else Open-Meteo's; offline and
+outside the table it is solar time, and the file says so.
 
 How it is placed (`coupledcarla/scenery.py`, `coupledcarla/realworld.py`):
 
@@ -3051,9 +3067,12 @@ the sky light into occluded corners (2026-11-29: after each turn of the camera t
 twin_salamanca's narrow streets stayed near-black for about a second, until Lumen's surface cache caught up). The
 package reads them as loose files: `install_profiles.py --package` is enough, no rebuild.
 
-**Camera look per place (provisional).** `simulation.camera_profile: auto` picks the profile fitted to the
-place's real photos (`coupledcarla/data/postprocess/places.json`, by level, then country, else Dashcam); it is
-opt-in, the default stays Dashcam. Measured on 40 frames of the 24 Nov twin clips (Dashcam) against the realism
+#### Camera look per place
+
+**Provisional.** `simulation.camera_profile: auto` picks the profile fitted to the place's real photos
+(`coupledcarla/data/postprocess/places.json`, by level, then country, else Dashcam, the same picture as without
+`auto`). Experiment files the map maker writes ask for `auto`; the global default stays Dashcam. A fitted profile must
+be installed on the server (`tools/install_profiles.py`). Measured on 40 frames of the 24 Nov twin clips (Dashcam) against the realism
 pilot's real photos of each place, the renders are, at every place, flatter than the photos (95th percentile of
 luminance 170-187 against 220-233, spread 35-48 against 58-60), lifted in the shadows (5th percentile 32-48 against
 23-33), more saturated (0.24-0.32 against 0.16-0.25) and bluer (blue/green 1.02-1.21 against 0.93-1.00; Shibuya the
