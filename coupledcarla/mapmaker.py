@@ -572,9 +572,9 @@ def unique_slug(slug, box):
 
 
 def place_light(p):
-    """The daylight of a new map (daylight.py): today's date and an afternoon time at the place."""
+    """The daylight of a new map (daylight.py): a working day in late spring and an afternoon time at the place."""
     from . import daylight       # lazy: it needs realworld's numpy and requests, which check_setup reports
-    return daylight.setting(p["lat"], p["lon"], date.today(), fetch=_fetch_json)
+    return daylight.setting(p["lat"], p["lon"], daylight.reference_day(p["lat"], date.today()), fetch=_fetch_json)
 
 
 def experiment(p, light=None):

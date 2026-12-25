@@ -1,5 +1,6 @@
-"""The daylight a new map gets (mapmaker.py, twinmaker.py): a date and a local clock time at the place, written as
-simulation.time, so run.set_weather puts the sun where it stands there. Experiments without it run as before."""
+"""The daylight a new map gets (mapmaker.py, twinmaker.py): a date (reference_day: a working day in late spring) and a
+local clock time at the place, written as simulation.time, so run.set_weather puts the sun where it stands there.
+Experiments without it run as before."""
 from datetime import date, datetime, timedelta, timezone
 
 from . import realworld
@@ -13,6 +14,25 @@ SUN_SHARE = 2.0 / 3.0
 MIN_SUN = 10.0
 EQUINOXES = ((3, 20), (9, 23))     # within a day of the astronomical equinox; a degree of declination at most
 STEP_MIN = 5                       # the time written is a round five minutes (under 1.3 degrees of sun)
+
+
+# The day a new map gets. The time written also sets the traffic, the timetables and the leaves on the trees, so the
+# day a map happens to be made on would give a map made on a Sunday in December Sunday traffic and bare trees, and two
+# people making the same map different ones. A working day in late spring instead: trees in leaf, schools open, the
+# sun high; the third Tuesday of May north of the equator, of November south of it, the latest one already past.
+REFERENCE_MONTH = {True: 5, False: 11}      # north (lat >= 0), south
+REFERENCE_WEEKDAY, REFERENCE_NTH = 1, 3     # Tuesday (Monday is 0), the third of the month
+
+
+def reference_day(lat, today):
+    """The latest REFERENCE day at this latitude on or before `today`."""
+    month = REFERENCE_MONTH[lat >= 0]
+    for year in (today.year, today.year - 1):
+        first = date(year, month, 1)
+        day = first + timedelta(days=(REFERENCE_WEEKDAY - first.weekday()) % 7 + 7 * (REFERENCE_NTH - 1))
+        if day <= today:
+            return day
+    raise ValueError(today)     # not reached: last year's day is always past
 
 
 def last_equinox(day):
@@ -76,6 +96,7 @@ def header(light):
     return [
         f"#   daylight: {light['time']} ({clock}), sun {light['altitude']:g} deg up at azimuth {light['azimuth']:g} "
         f"({why}afternoon, sun at two thirds",
-        f"#     of its day's height, at least {MIN_SUN:g} deg). Traffic, timetables and leaves follow this time.",
+        f"#     of its day's height, at least {MIN_SUN:g} deg), on a working day in late spring. Traffic, timetables and",
+        "#     the leaves on the trees follow this time: set another date and time for another season or hour.",
         '#   For live weather and the time of now: under simulation set  weather: real  and  time: "now".',
     ]

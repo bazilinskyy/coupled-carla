@@ -593,14 +593,18 @@ python -m coupledcarla.mapbuild experiments/cities/lyon.yaml --scenery   # redo 
 ```
 
 **The sun of a new map.** Without `simulation.time` a preset weather (default `CloudyNoon`) has the same sun
-everywhere. The map maker therefore writes `simulation.time` for each new map (and twin): the day it was made, in the
+everywhere. The map maker therefore writes `simulation.time` for each new map (and twin): a working day in late spring
+(the third Tuesday of May north of the equator, of November south of it, the latest one already past), in the
 afternoon, when the sun is at two thirds of that day's highest altitude (at least 10°), as a round five minutes on the
-place's clock. Example: Eindhoven (51.44° N, 5.47° E) made on 2026-06-21 gets `time: "2026-06-21 17:10"`, the sun 41°
-up at azimuth 255° (west-south-west). Where the sun stays at or below 10° that day (Helsinki on 21 December), the last
-equinox is used (`2026-09-23 16:15`, 20° up, azimuth 230°). Sky and rain stay the preset's; traffic, timetables, parked
-cars, leaves and clothes follow the time, as for any `simulation.time`. For live weather and the time of now set
-`weather: real` and `time: "now"`. Experiment files without `time` run as before (the preset's sun). The time zone is
-the built-in table's, else Open-Meteo's; offline and outside the table it is solar time, and the file says so.
+place's clock (`coupledcarla/daylight.py`). Not the day the map happens to be made on, because the time also sets the
+traffic, the timetables, the parked cars, the leaves and the clothes: a map made on a Sunday in December would get
+Sunday traffic and bare trees. Examples for maps made in December 2026: Eindhoven (51.44° N, 5.47° E) gets
+`time: "2026-05-19 17:00"`, the sun 39° up at azimuth 251° (west-south-west); Helsinki `2026-05-19 17:05`, 33° up;
+Kigali `2026-11-17 14:15`, 49° up. A day on which the sun stays at or below 10° (which no late-spring day is where
+people live) falls back to the last equinox. Sky and rain stay the preset's. For another season or hour change the
+time in the file; for live weather and the time of now set `weather: real` and `time: "now"`. Experiment files
+without `time` run as before (the preset's sun). The time zone is the built-in table's, else Open-Meteo's; offline and
+outside the table it is solar time, and the file says so.
 
 How it is placed (`coupledcarla/scenery.py`, `coupledcarla/realworld.py`):
 

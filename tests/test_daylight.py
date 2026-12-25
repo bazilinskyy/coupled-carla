@@ -123,3 +123,17 @@ def test_published_clip_experiments_carry_no_new_keys():
     for path in {c["experiment"] for c in clips["clips"]}:
         sim = (yaml.safe_load((REPO / path).read_text()) or {}).get("simulation") or {}
         assert sim.get("camera_profile") != "auto", path
+
+
+def test_reference_day_is_a_spring_working_day_already_past():
+    assert daylight.reference_day(51.4, date(2026, 12, 25)) == date(2026, 5, 19)      # third Tuesday of May
+    assert daylight.reference_day(51.4, date(2026, 5, 18)) == date(2025, 5, 20)       # this year's is not yet
+    assert daylight.reference_day(51.4, date(2026, 5, 19)) == date(2026, 5, 19)
+    assert daylight.reference_day(-33.9, date(2026, 12, 25)) == date(2026, 11, 17)    # the south's spring
+    for lat, today in ((60.2, date(2027, 1, 3)), (-1.9, date(2026, 2, 28)), (0.0, date(2030, 7, 7))):
+        day = daylight.reference_day(lat, today)
+        assert day.weekday() == 1 and 15 <= day.day <= 21 and day <= today
+    # and at that day the sun is well up at every latitude people live at: no equinox fallback
+    for lat in (-45.0, 0.0, 35.0, 60.0, 69.7):
+        light = daylight.setting(lat, 10.0, daylight.reference_day(lat, date(2026, 12, 25)))
+        assert not light["equinox"] and light["altitude"] >= daylight.MIN_SUN
