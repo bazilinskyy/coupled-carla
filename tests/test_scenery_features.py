@@ -423,3 +423,13 @@ def test_a_real_tree_on_a_narrow_quay_stays():
     assert not zone.contains(Point(x, y)) and 0 < x - 10.4 <= max(scenery.TREE_NUDGE_STEPS)
     assert scenery.tree_spot(10.4, 50.0, free(11.0)) == (10.4, 50.0)
     assert scenery.tree_spot(5.0, 50.0, free(30.0)) is None
+
+
+def test_a_carla_town_gets_no_layers_of_a_twin(tmp_path):
+    """Town10 2026-12-25: every trial tried to add road markings, signs and bikes to a town's empty scenery.json, and
+    warned that it could not."""
+    from coupledcarla import sceneryfeatures as sf
+    f = tmp_path / "scenery.json"
+    f.write_text('{"version":1,"catalog":"1.0","meshes":[],"items":[],"town":"Town10HD_Opt","snapped":"opendrive"}')
+    before, said = f.read_text(), []
+    assert sf.ensure({"map": {}}, tmp_path, log=said.append) == "ok" and not said and f.read_text() == before

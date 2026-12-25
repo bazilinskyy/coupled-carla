@@ -1142,6 +1142,8 @@ def ensure(cfg, mdir, server_major=None, log=print, rebuild=None):
     if not p.exists():
         return "ok"
     data = json.loads(p.read_text())
+    if data.get("town"):        # a CARLA town has its own signs, markings and racks (towns.py: an empty scenery.json)
+        return "ok"
     missing = status(data, map_cfg(cfg, mdir), mdir)
     if not missing:
         return "ok"
