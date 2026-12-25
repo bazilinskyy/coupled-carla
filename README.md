@@ -5112,6 +5112,60 @@ scorecard adds the change. The first one, over the eight clips above: 40.8 defec
 most frequent classes brands (11 confirmed findings), facades (9), ground defects (8), sparse traffic (7) and
 textures (6).
 
+### The view check: see a change without building a package
+
+A packaged build of the CARLA 1.0 tree takes about four hours, so a round of changes that is judged on a package gets
+one look a day. Most changes do not need one: run-time Python needs nothing rebuilt, and a re-baked level or new
+content can be looked at on the editor build itself, started as a server (`UnrealEditor <project> <Level> -game
+-RenderOffScreen`). The view check (`tools/view_check.py`, `coupledcarla/viewcheck.py`) makes that one command: the
+same fixed street views of a twin every time (`coupledcarla/data/fixed_views.json`: 58 spots in nine twins, each as a
+view from behind a car in the lane, a pedestrian's view from the kerb and, where marked, a view from above), rendered
+before and after a change, and a page of the pairs that differ.
+
+```bash
+python tools/view_check.py list                                    # the levels and their views
+export CARLA_EDITOR=~/UnrealEngine5_carla/Engine/Binaries/Linux/UnrealEditor
+export CARLA_UPROJECT=~/carla/Unreal/CarlaUnreal/CarlaUnreal.uproject
+python tools/view_check.py run --level DelftCentre EhvCentre --out ~/views/before
+#   ... re-bake the levels or change the content, then the same again with --out ~/views/after
+python tools/view_check.py page ~/views/before ~/views/after --out pick
+python tools/clip_critic.py pick pick                              # a model's blind picks; or open pick/index.html
+```
+
+`run` starts a fresh editor server per level (a server that changes level keeps the old level's memory), waits until
+it answers with that level's map (it answers its version long before the level is loaded), renders and stops it; it
+only ever signals the process group it started. An editor server shows placeholder checker textures at first, so
+every view is kept only once two pictures ten ticks apart no longer differ, and `views.json` says which views never
+became steady. `--min-avail-gb` (4) stops the server before the machine runs out of memory. `render` does the same on
+a server that already runs, with `--markings LEVEL=scenery.json` for the road markings trials paint. `page` leaves
+out the pairs that did not change, mixes left and right, and writes the same `key.json` and CSV columns as
+`tools/realism_pick.py`, so a person's picks, the model's (`clip_critic.py pick`) and `realism_pick.py tally` all
+read it. `--views-of` and `page --pair A=B` compare a variant of a level under another name. What still needs a
+package: the cooked Shipping build's own behaviour (frame rate, the film camera on the packaged content) and
+everything a participant station runs.
+
+### The job queue: one line for a machine
+
+Bakes, stills and films are long jobs on machines that several people and several Claude sessions share. `tools/jobq.py`
+(one file, standard library, Python 3.9+) is a queue per machine in `~/jobq`: one runner in tmux takes the jobs in
+order and runs each under the machine's own lock script, so it also waits for jobs that do not use the queue.
+
+```bash
+python3 ~/jobq/jobq.py run                                         # the runner, in tmux; `touch ~/jobq/STOP` ends it
+ssh host python3 jobq/jobq.py submit --name views-delft --need-vram 9500 --need-ram 40 --timeout 3300 \
+    -- ~/views_job.sh DelftCentre after                             # prints the job's id
+ssh host python3 jobq/jobq.py wait views-delft                     # silent until it ends; exit 0 done, 1 failed
+ssh host python3 jobq/jobq.py list --all                           # why a job waits is in its line
+ssh host python3 jobq/jobq.py log views-delft -f
+```
+
+A job names what it needs (free video memory, free memory, free disk); `config.json` names the machine's lock
+wrapper, a command that says someone with priority is working (`busy_cmd`) and disk floors. All of that is checked
+before the job takes the lock and again inside it, because the wait for the lock can be long: a job whose needs are
+gone by then goes back in the queue instead of failing. `--after` makes a chain (a film after its bake; cancelled when
+the bake fails), `--timeout` ends a job that hangs, `cancel` stops only the process group the queue started, and only
+the job's owner may cancel. `wait` is what a session blocks on instead of reading logs in a loop.
+
 ## Traffic lights
 
 SUMO runs the signal programs (`simulation.tls_manager: sumo`). CARLA's own traffic-light actors are unusable
