@@ -39,6 +39,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from . import nightlights, pathground, provenance, treeclimate, treeregisters
+from .treeclones import CLONE_NEAR_M
 from .compat import left_lane, right_lane
 from .geo import nearest_waypoint
 
@@ -449,10 +450,25 @@ TREE_SCALE = (0.5, 1.6)
 # the register trees seen from the Eindhoven photo spots shrank 18 % and the renders' vegetation share fell from
 # 0.141 to 0.130 against the photos' 0.176 (rounds r77u/r77v, trees77); CARLA's crowns are sparser than real ones.
 CROWN_WEIGHT = 0.0
+# A row of one family and height took one mesh at one size: cloned trees (published clips, December 2026). Meshes whose
+# height is at most this much farther from the wanted one (log of the height ratio) than the best's are as good: the
+# tree is scaled to its height all the same, and 20 % covers a size class's variants (maples of 8.8 to 16.7 m for a
+# 12 m tree) without stretching a sapling's mesh into a grown tree's place
+MESH_FIT_SLACK = math.log(1.2)
+MEASURED_VARY = 0.03        # share: a mapped or register height is kept, within what nobody can tell from the data
+GUESSED_VARY = 0.12         # share: trees of a default or canopy-map height (r = 0.34) differ as grown trees do
 
 
-def _tree(cat, fam, height, key, crown=None):
-    """(mesh, scale) of a family nearest to the height (m), or a usual street-tree size when not given. With a crown
+def _default_height(key):
+    """A usual street tree's height (7 to 14 m) where nothing gives one."""
+    return 7.0 + (_h(key, "h") % 70) / 10.0
+
+
+def _tree(cat, fam, height, key, crown=None, vary=0.0, avoid=(), at=None):
+    """(mesh, scale) of a family for the height (m), or a usual street-tree size when not given: by the key's hash one
+    of the meshes about as near to it (MESH_FIT_SLACK), at the height give or take vary (a share). avoid: the meshes the
+    neighbours show, nearest first (shown_mesh at=(x, y)): none of them where another will do, else at least not the
+    nearest ones'. With a crown
     diameter (m, measured or from the genus's form: treeregisters.size) the mesh is the one whose width at the
     height's scale fits the crown best (a pollarded plane 8 m tall and 4 m wide is not a round maple of 8 m); the
     height stays the register's (a compromise scale cost the Eindhoven twin's register trees 2.4 m of height)."""
@@ -463,12 +479,29 @@ def _tree(cat, fam, height, key, crown=None):
     if not meshes and fam in treeclimate.BROADLEAF + ("beech",):    # a family with no mesh left (1.0's plane, beech):
         meshes = [m for f in treeclimate.BROADLEAF                    # another broadleaf of its height, as
                   for m in treeclimate.meshes(f, trees.get(f, ()), _CLIMATE[0]) if m in cat]   # tree_climate swaps
+        if meshes:      # ... and one of them only, the nearest in height's: a row of planes is not a mix of species
+            want = height or _default_height(key)
+            first = min(meshes, key=lambda m: abs(math.log(cat.size(m)[2] / want)))
+            meshes = next([m for m in meshes if m in trees[f]] for f in treeclimate.BROADLEAF if first in trees[f])
     meshes = meshes or [m for m in trees["maple"] if m in cat]
-    target = height or (7.0 + (_h(key, "h") % 70) / 10.0)       # 7 to 14 m
+    target = height or _default_height(key)
     lo, hi = TREE_SCALE
-    if not crown or not height or not CROWN_WEIGHT:      # CROWN_WEIGHT 0: by height alone, as before
-        mesh = min(meshes, key=lambda m: abs(math.log(cat.size(m)[2] / target)) + (_h(key, m) % 10) / 100.0)
-        return mesh, max(lo, min(hi, target / cat.size(mesh)[2]))
+    if not crown or not height or not CROWN_WEIGHT:      # CROWN_WEIGHT 0: by height alone
+        grown = target * (1.0 + vary * ((_h(key, "size") % 2001) / 1000.0 - 1.0))
+
+        def scale(m):
+            return max(lo, min(hi, grown / cat.size(m)[2]))
+        off = {m: abs(math.log(cat.size(m)[2] / target)) for m in meshes}
+        miss = {m: abs(math.log(max(lo, min(hi, target / cat.size(m)[2])) * cat.size(m)[2] / target)) for m in meshes}
+        near = [m for m in meshes if off[m] <= min(off.values()) + MESH_FIT_SLACK
+                and miss[m] <= min(miss.values()) + 0.01] or [min(meshes, key=off.get)]    # (never a clamped height)
+        shown = {m: shown_mesh(cat, m, scale(m), *at) for m in near} if avoid else {}
+        for n in range(len(avoid), -1, -1):     # the farthest neighbour's mesh is allowed again first
+            free = [m for m in near if shown.get(m) not in avoid[:n]]
+            if free:
+                break
+        mesh = free[_h(key, "mesh") % len(free)]
+        return mesh, scale(mesh)
     w = CROWN_WEIGHT
 
     def fit(m):
@@ -478,6 +511,28 @@ def _tree(cat, fam, height, key, crown=None):
         return abs(math.log(s * H / target)) + w * abs(math.log(s * width / crown)) + (_h(key, m) % 10) / 100.0, s
     mesh = min(meshes, key=lambda m: fit(m)[0])
     return mesh, fit(mesh)[1]
+
+
+class TreePicker:
+    """_tree for trees placed one after another: not the meshes the placed trees within CLONE_NEAR_M show, where the
+    family has others (a grid of that size, so maps with tens of thousands of trees stay quick)."""
+
+    def __init__(self, cat):
+        self.cat, self.cells = cat, defaultdict(list)
+
+    def around(self, x, y):
+        """The meshes shown within CLONE_NEAR_M, nearest first."""
+        cx, cy = int(x // CLONE_NEAR_M), int(y // CLONE_NEAR_M)
+        near = sorted((math.hypot(px - x, py - y), m) for i in (-1, 0, 1) for j in (-1, 0, 1)
+                      for px, py, m in self.cells.get((cx + i, cy + j), ()))
+        return [m for d, m in near if d <= CLONE_NEAR_M]
+
+    def pick(self, fam, height, key, x, y, vary, crown=None):
+        """(mesh, scale) of the tree at CARLA x, y, noted for the trees after it."""
+        mesh, s = _tree(self.cat, fam, height, key, crown, vary, self.around(x, y), (x, y))
+        self.cells[(int(x // CLONE_NEAR_M), int(y // CLONE_NEAR_M))].append(
+            (x, y, shown_mesh(self.cat, mesh, s, x, y)))
+        return mesh, s
 
 
 REGISTER_SAME_M = 3.0   # m: an OSM tree this close to a register tree is that tree, whatever its genus
@@ -1607,6 +1662,7 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
         return h
 
     if sc.get("trees", True):
+        picker = TreePicker(cat)
         for el in els:
             t = el.get("tags", {})
             if el["type"] == "node" and t.get("natural") == "tree":
@@ -1625,7 +1681,8 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
                 else:
                     h, crown = _number(t.get("height")) or canopy_h(x, y), None
                 fam = _tree_family(t, el["lat"], ms.GENUS)
-                mesh, s = _tree(cat, fam, h, el["id"], crown)
+                vary = MEASURED_VARY if _number(t.get("height")) else GUESSED_VARY
+                mesh, s = picker.pick(fam, h, el["id"], x, y, vary, crown)
                 pl.add("tree", mesh, x, y, _h(el["id"]) % 360, s, sink=0.1, prov=provenance.element(el))
                 season.record(pl, cat, t, fam, mesh, s, el["id"], x, y)
                 tree_pts.append((x, y))
@@ -1633,6 +1690,8 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
             elif el["type"] == "way" and t.get("natural") == "tree_row" and el.get("geometry"):
                 line = LineString(_ring_xy(geo, [[p["lon"], p["lat"]] for p in el["geometry"]]))
                 fam = _tree_family(t, lat0, ms.GENUS)
+                if isinstance(fam, list):       # a row is one species and one size; its meshes and turns differ
+                    fam = fam[_h((el["id"], 0), "fam") % len(fam)]
                 for i, d in enumerate(np.arange(2.0, line.length, 8.0)):
                     p = line.interpolate(d)
                     if not free(p.x, p.y, 0.4):
@@ -1640,11 +1699,12 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
                     if reg_trees is not None and reg_trees.near(p.x, p.y, ROW_GAP_M):
                         pl.counts["tree_row_in_register"] += 1      # the row's tree is in the register
                         continue
-                    mesh, s = _tree(cat, fam, _number(t.get("height")) or canopy_h(p.x, p.y),
-                                    (el["id"], 0))   # one size per row, unless the canopy map says otherwise
+                    mapped = _number(t.get("height"))
+                    h = mapped or canopy_h(p.x, p.y) or _default_height((el["id"], 0))
+                    mesh, s = picker.pick(fam, h, (el["id"], i), p.x, p.y, MEASURED_VARY if mapped else GUESSED_VARY)
                     pl.add("tree", mesh, p.x, p.y, _h(el["id"], i) % 360, s, sink=0.1,
                            prov=("inferred", "osm_tree_row"))
-                    season.record(pl, cat, t, fam, mesh, s, (el["id"], 0), p.x, p.y)
+                    season.record(pl, cat, t, fam, mesh, s, (el["id"], i), p.x, p.y)
                     tree_pts.append((p.x, p.y))
                     pl.counts["tree_row"] += 1
         # parks, gardens and woods
@@ -1675,7 +1735,7 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
                             pl.add("bush", mesh, x, y, rng.uniform(0, 360), rng.uniform(0.7, 1.2),
                                    prov=("generated", f"fill_{kind}"))
                         continue
-                    mesh, s = _tree(cat, fam, canopy_h(x, y), (round(x), round(y)))
+                    mesh, s = picker.pick(fam, canopy_h(x, y), (round(x), round(y)), x, y, GUESSED_VARY)
                     pl.add("tree", mesh, x, y, rng.uniform(0, 360), s, sink=0.1, prov=("generated", f"fill_{kind}"))
                     season.record(pl, cat, {}, fam, mesh, s, (round(x), round(y)), x, y)
                     planted += 1
@@ -1698,7 +1758,7 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
                 h = min(canopy_mod.MAX_M, canopy_mod.CALIBRATION[0] + canopy_mod.CALIBRATION[1] * c)
                 fam = canopy_family(h, lat0)
                 key = (round(x), round(y), "canopy")
-                mesh, s_ = _tree(cat, fam, h, key)
+                mesh, s_ = picker.pick(fam, h, key, x, y, GUESSED_VARY)
                 pl.add("tree", mesh, x, y, _h(key) % 360, s_, sink=0.1, prov=("inferred", "canopy_map"))
                 season.record(pl, cat, {}, fam, mesh, s_, key, x, y)
                 near.add(x, y)
@@ -2605,6 +2665,26 @@ def clear_crowns(meshes, items, mdir, log=None):
     return meshes, items
 
 
+def _slim_of(mesh, scale):
+    """(mesh, scale factor) of the slim stand-in for a tree of SLIM_10 whose collision reaches over TRUNK_MAX_M."""
+    if mesh in SLIM_10:
+        body = tree_body(mesh, scale)
+        if body is not None and math.hypot(body[0], body[1]) + body[2] > TRUNK_MAX_M:
+            return SLIM_10[mesh]
+    return None
+
+
+def shown_mesh(cat, mesh, scale, x, y):
+    """The path of the mesh a trial puts up for a tree of this mesh and scale at CARLA x, y (full_crowns,
+    slim_trunks): two meshes of the catalogue can show as one."""
+    path = cat.path(mesh)
+    crown = full_crown(path, x, y)
+    if crown is not None:
+        path, scale = crown[0], scale * crown[1]
+    slim = _slim_of(path, scale)
+    return slim[0] if slim is not None else path
+
+
 def slim_trunks(meshes, items):
     """(meshes, items) with every tree of SLIM_10 whose collision reaches over TRUNK_MAX_M as its slim stand-in."""
     wide = {i for i, m in enumerate(meshes) if m in SLIM_10}
@@ -2614,9 +2694,9 @@ def slim_trunks(meshes, items):
     index = {m: i for i, m in reversed(list(enumerate(meshes)))}
     for it in items:
         if it is not None and it[0] in wide:
-            body = tree_body(meshes[it[0]], float(it[5]))
-            if body is not None and math.hypot(body[0], body[1]) + body[2] > TRUNK_MAX_M:
-                mesh, scale = SLIM_10[meshes[it[0]]]
+            slim = _slim_of(meshes[it[0]], float(it[5]))
+            if slim is not None:
+                mesh, scale = slim
                 if mesh not in index:
                     index[mesh] = len(meshes)
                     meshes.append(mesh)
