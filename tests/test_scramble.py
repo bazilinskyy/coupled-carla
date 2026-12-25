@@ -2752,6 +2752,50 @@ def test_a_walker_standing_at_the_kerb_steps_back_from_a_car_turning_close():
     assert out[0] == cmds[0] and out[4][0] == "walk"
 
 
+def test_a_friend_lands_on_the_pavement_where_the_crossings_end_lies_on_the_road():
+    # Town10 2026-12-25: the crossing's end lies 0.5 m short of the kerb; the friend reached the point 0.5 m past it,
+    # still on the road, and stood turning on it until its 15 s were up
+    site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
+    units = [[{"kind": "commuter", "speed": 1.3, "run": 2.6, "react": 0.7, "leader": True}] for _ in range(2)]
+    model = S.CrossingModel([site], [units], {**S.settings({}), **TIMING}, {}, seed=1)
+
+    class Road:
+        def __init__(self, edge):
+            self.edge = edge
+
+        def on(self, x, y, margin=0.0):
+            return x < self.edge + margin
+    p, q = model.peds[:2]
+    p.pos, q.pos, p.land = (96.0, 0.0), (300.0, 0.0), (100.0, 0.0, 15.0, 1.0, 0.0)
+    model.road = Road(101.0)
+    x, y = model._land_xy(p)
+    assert 101.0 + S.LAND_IN_M / 2 <= x <= 102.0 and y == 0.0
+    p.pos, q.pos = (100.7, 0.0), (x, y)                        # someone stands there: beside them, as far in
+    model._dgrid = S.Grid([(q.pos[0], q.pos[1], -2, q.i)], cell=2.0)
+    assert model._land_xy(p)[0] == x and abs(model._land_xy(p)[1]) >= 1.0
+    model._dgrid, model.road = None, Road(100.0)               # its end at the kerb: as before
+    assert model._land_xy(p) == (100.0 + S.LAND_IN_M, 0.0)
+    model.road = Road(1000.0)                                  # no pavement ahead at all: as before
+    assert model._land_xy(p) == (100.0 + S.LAND_IN_M, 0.0)
+
+
+def test_a_walker_sliding_along_what_holds_it_is_held():
+    # Town10 2026-12-25: pressed against a planter it crept 0.6 m sideways along it for 3 s
+    site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
+    units = [[{"kind": "commuter", "speed": 1.3, "run": 2.6, "react": 0.7, "leader": True}] for _ in range(2)]
+    model = S.CrossingModel([site], [units], {**S.settings({}), **TIMING}, {}, seed=1)
+    p = model.peds[0]
+    for k in range(17):
+        model.t, p.pos = 0.08 * k, (30.0, 30.0 + 0.4 * 0.08 * k)
+        model._held({p.i: ("walk", (1.0, 0.0), 1.2)}, model.t)
+    assert p.det is not None
+    q = model.peds[1]                                          # round a corner of it: it gets on
+    for k in range(40):
+        model.t, q.pos = 0.08 * k, (60.0, 30.0 + 0.8 * 0.08 * k)
+        model._held({q.i: ("walk", (0.7, 0.7), 1.2)}, model.t)
+    assert q.det is None
+
+
 def test_a_friend_behind_the_leader_finishes_crossing_to_the_same_kerb():
     """Shibuya 2026-12-24: when the leader had crossed, its friends still on the road went off it the nearest way: back,
     where one stood 110 s across the street from her leader."""

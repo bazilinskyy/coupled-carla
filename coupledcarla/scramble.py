@@ -92,6 +92,7 @@ SPACING_M = 0.95             # between waiting walkers (about 1.1 per m2, a dens
                              # (Shibuya twin, -nullrhi, 420 walkers at 0.75 m: 750 ms per tick; README)
 LAND_S = 15.0                # a friend still on the road when the leader has crossed goes on to that kerb for this long
 LAND_IN_M = 0.5              # and this far onto the pavement
+LAND_FAR_M = 3.5             # ... its kerb end lying on the road itself (an old town's crossing): up to this far past it
 APART_M = 6.0                # a friend held this far from its waiting leader tries again after HELD_S
 AISLE_ROW = 0.9              # rows nearer than this share of a row to the aisle behind the crowd hold no waiting spot
 AISLE_SLOPE = 0.6            # the aisle moves over by at most this share of a row from one station to the next
@@ -226,6 +227,7 @@ STALL_S, STALL_NEAR_M = 3.0, 4.0     # a path point no closer for this long with
 # kerb crowd does (crowdpeds.CrowdSim._feel); after all of them it gives way (_give_way). 2026-12-13 twin_shibuya:
 # a walker walked 23 s into something at a corner, and at the scramble's corners walkers walked on the spot 6-13 s
 HELD_MPS, HELD_MOVE_M, HELD_BLOCK_S = 0.3, 0.3, 1.2
+HELD_SLIDE_M = 0.6           # sideways it must get this far to count as getting on
 DETOUR_S = 1.2
 LOOK_S, LOOKS = 0.6, 20      # a way round found by looking (geo.free_turn) goes on this long after each new look
 DETOUR_DEG = (70.0, -70.0, 110.0, -110.0, 160.0)     # to the right first (to the left in a keep-left country)
@@ -1765,7 +1767,11 @@ class CrossingModel:
             if c[0] != "walk" or c[2] < HELD_MPS:
                 p.stuck = None
                 continue
-            if p.stuck is None or math.hypot(p.pos[0] - p.stuck[0], p.pos[1] - p.stuck[1]) > HELD_MOVE_M:
+            # on its way, not only moved: one pressed against a planter crept 0.6 m sideways along it for 3 s before it
+            # looked for a way round (Town10, 2026-12-25)
+            mx, my = (p.pos[0] - p.stuck[0], p.pos[1] - p.stuck[1]) if p.stuck is not None else (0.0, 0.0)
+            on = mx * c[1][0] + my * c[1][1]
+            if p.stuck is None or on > HELD_MOVE_M or math.hypot(mx, my) > HELD_SLIDE_M:
                 if p.stuck is not None and p.det is not None and t < p.det[1] + 0.5:
                     p.det_ok = p.det[0]                 # got on that way: tried first next time
                 p.stuck = (p.pos[0], p.pos[1], t)
@@ -2375,12 +2381,19 @@ class CrossingModel:
         """Where p, still on the road, steps onto the far kerb: its landing, or beside it when someone stands there (its
         leader waiting for the next walk did, and it stood in the road behind them)."""
         x, y, _until, ux, uy = p.land
+        # onto the pavement, not only past the crossing's end: at a Town10 corner that end lies 0.5 m short of the kerb,
+        # and a friend stood turning on it in the road until the 15 s were up (2026-12-25)
+        deep = LAND_IN_M
+        while self.road is not None and deep < LAND_FAR_M and self.road.on(x + ux * deep, y + uy * deep, LAND_IN_M / 2):
+            deep += 0.5
+        if deep >= LAND_FAR_M:
+            deep = LAND_IN_M
         side = 1.0 if (x - p.pos[0]) * uy - (y - p.pos[1]) * ux < 0 else -1.0       # its own side of them first
         for off in (0.0, 1.0, -1.0, 2.0, -2.0, 3.0, -3.0):
-            q = x + uy * off * side + ux * LAND_IN_M, y - ux * off * side + uy * LAND_IN_M
-            if not self._taken(p, q) and not self._taken(p, (q[0] - ux * LAND_IN_M, q[1] - uy * LAND_IN_M)):
+            q = x + uy * off * side + ux * deep, y - ux * off * side + uy * deep
+            if not self._taken(p, q) and not self._taken(p, (q[0] - ux * deep, q[1] - uy * deep)):
                 return q
-        return x, y
+        return x + ux * deep, y + uy * deep
 
     def _follower(self, p, grid):
         L = p.lead
