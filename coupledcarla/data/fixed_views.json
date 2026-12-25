@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "note": "Fixed street views per twin level; x, y in the level's CARLA coordinates (road centre line point, yaw its heading; top: also a view from above).",
+  "levels": {
+    "EhvCentre": [
+      {"road": "r106", "name": "Antonie van Hemertstraat", "lane_m": 2.25, "x": 204.3, "y": 285.3, "yaw": -92.9},
+      {"road": "r113", "name": "Fazantlaan", "lane_m": 2.25, "x": 695.4, "y": 263.1, "yaw": -21.2},
+      {"road": "r130", "name": "Augustijnendreef", "lane_m": 2.25, "x": 183.0, "y": 461.5, "yaw": -3.5},
+      {"road": "x2227", "name": "crossing j2227", "x": 129.2, "y": 536.2, "yaw": -151.9},
+      {"road": "x2179", "name": "crossing j2179", "x": -404.4, "y": 208.9, "yaw": 57.3},
+      {"road": "r1279", "name": "largest paving change", "x": -199.7, "y": -496.0, "yaw": 91.1}
+    ],
+    "DelftCentre": [
+      {"road": "r101", "name": "Gasthuissteeg", "lane_m": 2.25, "x": 111.0, "y": 363.7, "yaw": -29.7},
+      {"road": "r105", "name": "Hovenierstraat", "lane_m": 2.25, "x": -346.1, "y": 444.8, "yaw": -126.1},
+      {"road": "r112", "name": "Molenstraat", "lane_m": 2.25, "x": -290.2, "y": -444.8, "yaw": 145.9},
+      {"road": "j24", "name": "junction j24", "x": -321.5, "y": 115.0, "yaw": 180.0},
+      {"road": "j30", "name": "junction j30", "x": -290.9, "y": 317.1, "yaw": 180.0},
+      {"road": "j109", "name": "junction j109", "x": 469.4, "y": -325.2, "yaw": 180.0, "top": true},
+      {"road": "861", "name": "BGT junction 861", "x": -398.2, "y": 10.0, "yaw": 180.0, "top": true},
+      {"road": "846", "name": "BGT junction 846", "x": -430.5, "y": 262.9, "yaw": 180.0, "top": true}
+    ],
+    "AmsterdamDam": [
+      {"road": "r16", "name": "Zandstraat", "lane_m": 2.25, "x": 427.0, "y": 316.9, "yaw": 20.4},
+      {"road": "r218", "name": "Keizersgracht", "lane_m": 2.25, "x": -472.8, "y": -176.8, "yaw": -60.7},
+      {"road": "r238", "name": "Warmoesstraat", "lane_m": 2.25, "x": 379.3, "y": -250.9, "yaw": -48.1},
+      {"road": "j80", "name": "junction j80", "x": 462.8, "y": -403.1, "yaw": 180.0},
+      {"road": "j71", "name": "junction j71", "x": 414.3, "y": -477.8, "yaw": 180.0},
+      {"road": "r139", "name": "largest paving change", "x": 151.4, "y": -153.3, "yaw": -42.4}
+    ],
+    "TUeCampus": [
+      {"road": "r302", "name": "road r302", "lane_m": 2.25, "x": -134.4, "y": -352.7, "yaw": -88.7},
+      {"road": "r313", "name": "De Lismortel", "lane_m": 2.25, "x": 94.0, "y": -147.2, "yaw": 180.0},
+      {"road": "r76", "name": "Professor Doctor Dorgelolaan", "lane_m": 2.25, "x": -295.7, "y": 448.6, "yaw": -92.7},
+      {"road": "j38", "name": "junction j38", "x": -361.9, "y": -441.7, "yaw": 180.0},
+      {"road": "j105", "name": "junction j105", "x": 578.1, "y": -106.7, "yaw": 180.0},
+      {"road": "r674", "name": "largest paving change", "x": -451.4, "y": -135.8, "yaw": 39.8}
+    ],
+    "ZurichHB": [
+      {"road": "r71", "name": "Oetenbachgasse", "lane_m": 2.6, "x": 173.9, "y": 164.3, "yaw": -41.5},
+      {"road": "r202", "name": "Kasernenstrasse", "lane_m": 3.25, "x": -355.3, "y": -79.1, "yaw": -43.4},
+      {"road": "r338", "name": "road r338", "lane_m": 3.44, "x": 35.2, "y": -190.8, "yaw": 22.8},
+      {"road": "j69", "name": "junction j69", "x": 178.6, "y": -328.9, "yaw": 180.0},
+      {"road": "j51", "name": "junction j51", "x": -7.7, "y": -210.5, "yaw": 180.0},
+      {"road": "r799", "name": "largest paving change", "x": 115.4, "y": 170.0, "yaw": 8.9}
+    ],
+    "SalamancaPlaza": [
+      {"road": "r99", "name": "Calle los Perdones", "lane_m": 2.7, "x": -200.3, "y": -343.0, "yaw": 95.0},
+      {"road": "r100", "name": "Calle Corralón de la Alberca", "lane_m": 3.23, "x": -424.2, "y": 112.1, "yaw": 102.2},
+      {"road": "r183", "name": "Calle las Isabeles", "lane_m": 3.3, "x": -48.1, "y": -309.4, "yaw": -167.6},
+      {"road": "j79", "name": "junction j79", "x": 466.8, "y": -358.3, "yaw": 180.0},
+      {"road": "j23", "name": "junction j23", "x": -232.8, "y": -405.1, "yaw": 180.0},
+      {"road": "r244", "name": "largest paving change", "x": -461.7, "y": 11.3, "yaw": 64.1}
+    ],
+    "HelsinkiSenate": [
+      {"road": "r150", "name": "Pohjoinen Makasiinikatu", "lane_m": 3.3, "x": 215.1, "y": 365.9, "yaw": -2.7},
+      {"road": "r151", "name": "Helenankatu", "lane_m": 3.3, "x": 397.1, "y": 47.9, "yaw": 86.8},
+      {"road": "r286", "name": "Itäinen Teatterikuja", "lane_m": 3.3, "x": -208.0, "y": -393.2, "yaw": -93.4},
+      {"road": "j61", "name": "junction j61", "x": 306.2, "y": -253.3, "yaw": 180.0},
+      {"road": "j56", "name": "junction j56", "x": 256.3, "y": 364.8, "yaw": 180.0},
+      {"road": "r816", "name": "largest paving change", "x": 253.1, "y": 324.6, "yaw": -103.6},
+      {"road": "1045", "name": "holes junction 1045", "x": 298.5, "y": -249.0, "yaw": 180.0, "top": true},
+      {"road": "1040", "name": "holes junction 1040", "x": 254.6, "y": 319.7, "yaw": 180.0, "top": true},
+      {"road": "1043", "name": "holes junction 1043", "x": 259.7, "y": 460.6, "yaw": 180.0, "top": true}
+    ],
+    "ShibuyaCrossing": [
+      {"road": "r118", "name": "road r118", "lane_m": 2.4, "x": -108.6, "y": -189.1, "yaw": -79.9},
+      {"road": "r12", "name": "夢二通り", "lane_m": 2.43, "x": -267.6, "y": -234.0, "yaw": -39.9},
+      {"road": "r135", "name": "ウェーヴ通り", "lane_m": 2.44, "x": -64.4, "y": 117.9, "yaw": 157.8},
+      {"road": "j103", "name": "junction j103", "x": -221.8, "y": 354.8, "yaw": 180.0},
+      {"road": "j37", "name": "junction j37", "x": 244.2, "y": 164.0, "yaw": 180.0},
+      {"road": "r924", "name": "largest paving change", "x": -167.0, "y": -240.0, "yaw": -24.3}
+    ],
+    "NycMidtown": [
+      {"road": "r1", "name": "East 41st Street", "lane_m": 3.05, "x": 672.8, "y": 476.2, "yaw": 29.0},
+      {"road": "r12", "name": "East 48th Street", "lane_m": 3.05, "x": 565.4, "y": -227.4, "yaw": 29.2},
+      {"road": "r16", "name": "East 44th Street", "lane_m": 3.05, "x": 412.1, "y": 50.2, "yaw": 29.1},
+      {"road": "j42", "name": "junction j42", "x": -180.7, "y": -236.1, "yaw": 180.0},
+      {"road": "j106", "name": "junction j106", "x": 589.9, "y": 298.5, "yaw": 180.0}
+    ]
+  }
+}
