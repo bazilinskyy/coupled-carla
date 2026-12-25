@@ -313,6 +313,41 @@ class MemoryGuard:
             self._thread.join(timeout=self.every_s + 20)
 
 
+class DeadServerGuard:
+    """Ends the work when the server has died under it: a client call to a dead server waits out its whole time-out
+    (ten minutes a call while rendering), holding the machine's GPU lock meanwhile (lin5080, 2026-12-25: the card ran
+    out of memory 37 s after the start and the tool sat for eleven minutes). When the server's process has ended and
+    the work has not ended by itself `grace_s` later, on_dead(exit code) is called, from the guard's thread."""
+
+    def __init__(self, server, on_dead, every_s=2.0, grace_s=15.0):
+        self.server, self.on_dead, self.every_s, self.grace_s = server, on_dead, every_s, grace_s
+        self.died = None
+        self._stop = threading.Event()
+        self._thread = None
+
+    def check(self):
+        """One look; the server's exit code when it has ended, else None."""
+        proc = self.server.proc
+        return None if proc is None else proc.poll()
+
+    def _loop(self):
+        while not self._stop.wait(self.every_s):
+            code = self.check()
+            if code is not None:
+                self.died = code
+                if not self._stop.wait(self.grace_s):
+                    self.on_dead(code)
+                return
+
+    def __enter__(self):
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_):
+        self._stop.set()
+
+
 # ---- rendering --------------------------------------------------------------------------------------------------
 
 def level_fingerprint(content_dir, level):

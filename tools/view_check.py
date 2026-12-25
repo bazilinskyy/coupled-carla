@@ -104,7 +104,13 @@ def cmd_run(args):
             raise VC.ViewCheckError(f"no views for {level}")
         server = VC.EditorServer(level, args.port, args.editor, args.uproject,
                                  Path(args.out) / level / "server.log", args.quality)
-        with VC.MemoryGuard(server, args.min_avail_gb) as guard:
+        def server_died(code):            # from the guard's thread, with the main one stuck in a client call
+            print(f"{level}: the server died (exit {code}) while it was in use: "
+                  f"{server.fatal_line() or 'no Fatal line, see ' + str(server.log_path)}", file=sys.stderr, flush=True)
+            server.stop()
+            os._exit(3)
+
+        with VC.MemoryGuard(server, args.min_avail_gb) as guard, VC.DeadServerGuard(server, server_died):
             try:
                 server.start()
                 client = server.wait_ready(args.ready_timeout)

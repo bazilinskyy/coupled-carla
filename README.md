@@ -5205,7 +5205,7 @@ python tools/clip_critic.py pick pick                              # a model's b
 it answers with that level's map (it answers its version long before the level is loaded), renders and stops it; it
 only ever signals the process group it started. An editor server shows placeholder checker textures at first, so
 every view is kept only once two pictures ten ticks apart no longer differ, and `views.json` says which views never
-became steady. `--min-avail-gb` (4) stops the server before the machine runs out of memory. `render` does the same on
+became steady. `--min-avail-gb` (4) stops the server before the machine runs out of memory. A server that dies while in use (the card out of memory) ends `run` within seconds, with the log's fatal line. `render` does the same on
 a server that already runs. `--scenery LEVEL=maps/<name>` adds what a trial spawns from that built map's
 `scenery.json` (trees, lamps, street furniture, signs, markings), loaded around the views as a trial loads it around
 its participants; `--markings LEVEL=scenery.json` adds the road markings alone; without either the views show the

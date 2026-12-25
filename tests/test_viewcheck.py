@@ -417,3 +417,38 @@ def test_render_level_with_a_trials_scenery(tmp_path):
     with pytest.raises(RuntimeError, match="camera lost"):
         render(tmp_path, World(fail_at=2), scenery="maps/place", scenery_factory=Placed)
     assert seen.get("destroyed") is True
+
+
+def test_dead_server_guard_ends_stuck_work_but_not_work_that_ends_itself():
+    import threading
+    import time
+
+    class Proc:
+        code = None
+
+        def poll(self):
+            return self.code
+
+    class Server:
+        proc = Proc()
+
+    called = threading.Event()
+    codes = []
+    with vc.DeadServerGuard(Server, lambda c: (codes.append(c), called.set()), every_s=0.01, grace_s=0.05) as g:
+        time.sleep(0.05)
+        assert g.died is None and not called.is_set()          # a living server: nothing
+        Server.proc.code = -11
+        assert called.wait(2.0) and codes == [-11] and g.died == -11
+
+    quiet = []
+    Server.proc = Proc()
+    with vc.DeadServerGuard(Server, quiet.append, every_s=0.01, grace_s=5.0) as g:
+        Server.proc.code = 0
+        time.sleep(0.1)                                         # died, and the work ends within the grace time
+    time.sleep(0.1)
+    assert g.died == 0 and quiet == []
+
+    class NotStarted:
+        proc = None
+
+    assert vc.DeadServerGuard(NotStarted, quiet.append).check() is None
