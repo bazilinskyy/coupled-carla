@@ -24,7 +24,7 @@ def _trial(tmp_path, walkers, seconds=10.0, step=0.2):
             yaw_t = yaw(t) if callable(yaw) else yaw
             rows.append(f"{t:.2f};{i};walker;;walker.pedestrian.0030;{aid};{x:.3f};{y:.3f};1.0;{yaw_t:.1f};0;0\n")
             if i % 2 == 0:
-                intents.append(f"{t:.2f};{aid};{cmd:.2f};crowd\n")
+                intents.append(f"{t:.2f};{aid};{cmd(t) if callable(cmd) else cmd:.2f};crowd\n")
     (tmp_path / "frames.csv").write_text("".join(rows))
     (tmp_path / "walker_intents.csv").write_text("".join(intents))
     return tmp_path
@@ -61,6 +61,31 @@ def test_a_short_press_or_one_out_of_view_does_not_block(tmp_path):
     clipcheck.walker_check(rep, trial, 0.0, 10.0, [], 90.0, lambda t, x, y: False, _facade())
     hits = [p for p in rep.problems if p["check"] == "walker_wall"]
     assert hits and not hits[0]["blocking"]
+
+
+def test_a_walker_told_to_walk_and_held_three_seconds_blocks(tmp_path):
+    """2026-12-25: the check counts from the command to walk; standing before it is no excuse and no charge. Held from
+    then on for 3.0 s, sliding a little along what holds it or standing dead still, it blocks a clip."""
+    def told(t):
+        return 1.3 if t >= 4.0 else 0.0
+
+    def go(slide):
+        return lambda t: (slide * min(max(0.0, t - 4.0), 3.0), 0.6 + 1.3 * max(0.0, t - 7.0))
+
+    def facing(t):
+        return -90.0 if t < 7.0 else 90.0
+    for slide, checks in ((0.25, {"walker_wall"}), (0.0, {"walker_wall", "walker_stuck"})):
+        trial = _trial(tmp_path, {"7": (go(slide), facing, told)}, seconds=12.0)
+        rep = clipcheck.Report(0.0, 12.0)
+        clipcheck.walker_check(rep, trial, 0.0, 12.0, [], 90.0, lambda t, x, y: True, _facade())
+        hits = {p["check"]: p for p in rep.problems if p["blocking"]}
+        assert set(hits) == checks, slide
+        assert all(p["t"] >= 3.8 and p["t_end"] - p["t"] >= 3.0 for p in hits.values())
+    # standing for 4 s and off as soon as told: nothing
+    trial = _trial(tmp_path, {"7": (lambda t: (0.0, 0.6 + 1.3 * max(0.0, t - 4.2)), 90.0, told)}, seconds=8.0)
+    rep = clipcheck.Report(0.0, 8.0)
+    clipcheck.walker_check(rep, trial, 0.0, 8.0, [], 90.0, lambda t, x, y: True, _facade())
+    assert not rep.problems
 
 
 def test_a_walker_in_an_arcade_has_no_building_edge_ahead():

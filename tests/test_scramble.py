@@ -2785,6 +2785,37 @@ def test_a_friend_lands_on_the_pavement_where_the_crossings_end_lies_on_the_road
     assert model._land_xy(p) == (100.0 + S.LAND_IN_M, 0.0)
 
 
+def test_a_walker_behind_standing_people_stands_too_and_then_tries_a_way_round():
+    # twin_shibuya 2026-12-25: told to walk between three standing walkers, one walked on the spot for 5.4 s
+    site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
+    units = [[{"kind": "commuter", "speed": 1.3, "run": 2.6, "react": 0.7, "leader": True}] for _ in range(3)]
+    model = S.CrossingModel([site], [units], {**S.settings({}), **TIMING}, {}, seed=1)
+    p, q, r = model.peds
+    for w, xy in ((p, (30.0, 30.0)), (q, (30.7, 30.1)), (r, (50.0, 50.0))):
+        w.pos, w.vel, w.state = xy, (0.0, 0.0), "cross"
+    model._leader = lambda w, *a, **k: ("go", (w.pos[0] + 5.0, w.pos[1]), 1.3, 0.6) if w is p else ("stand", 0.0)
+    model.look = None
+
+    def run(n=150):
+        told, longest, t0 = [], 0.0, None
+        for k in range(n):
+            t = 0.08 * k
+            c = model.step(t, {w.i: w.pos for w in model.peds}, lambda s, lg: ("walk", 30.0))[p.i]
+            told.append(c[0])
+            t0 = None if c[0] != "walk" else (t if t0 is None else t0)
+            longest = max(longest, t - t0 if t0 is not None else 0.0)
+        return told, longest
+    told, longest = run()
+    assert "stand" in told and "walk" in told[told.index("stand"):] and p.det is not None     # both, in turn
+    assert longest < 3.0
+    q.pos = (29.3, 30.0)                                       # behind it: it does not wait for them
+    p.pause, p.paused, p.det, p.stuck = -1.0, False, None, None
+    model.t = 0.0
+    assert not model._behind_standing(p, ("walk", (1.0, 0.0), 1.3))
+    q.pos, q.vel = (30.7, 30.1), (1.0, 0.0)                     # walking on ahead: nor for them
+    assert not model._behind_standing(p, ("walk", (1.0, 0.0), 1.3))
+
+
 def test_a_walker_sliding_along_what_holds_it_is_held():
     # Town10 2026-12-25: pressed against a planter it crept 0.6 m sideways along it for 3 s
     site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)

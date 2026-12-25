@@ -1088,7 +1088,8 @@ def lens_intrusions(frames, times, cam_at, fov, eye_role=None, every=1, viewers=
     return hits, nearest
 
 
-STUCK_BLOCK_S = 6.0        # a walker stuck this long in view blocks a clip ...
+STUCK_BLOCK_S = 3.0        # a walker stuck this long in view blocks a clip, as one pressing does (6 s until 2026-12-25:
+#                            one told to walk stood 5.4 s at the front of twin_shibuya's crowd and passed) ...
 STUCK_BLOCK_N = 3          # ... and so do this many stuck in view at all
 OVERLAP_BLOCK_N = 2        # walkers' bodies interpenetrating in view this often (episodes) block a clip
 WALL_BLOCK_S = 3.0         # a walker pressing into a building (or anything it cannot pass) this long in view blocks
@@ -1099,7 +1100,7 @@ PRESS_WHAT = {"building": "a building", "arcade": "something in a building's foo
 
 def walker_check(rep, trial, lo, hi, cam_rows, fov, visible, footprints=None):
     """Clip QA of the walkers (walkerspace.py): "walker_stuck" for a walker told to walk that gets nowhere for
-    walkerspace.STUCK_S (its command from walker_intents.csv, else CARLA's reported velocity), blocking when one in
+    STUCK_BLOCK_S (its command from walker_intents.csv, else CARLA's reported velocity), blocking when one in
     view lasts STUCK_BLOCK_S or STUCK_BLOCK_N are in view; "walker_wall" for a walker told to walk that keeps pressing
     into a building or something else it cannot pass (walkerspace.pressing: it faces it and gets little of its way,
     sliding along a facade or standing), blocking in view from WALL_BLOCK_S (footprints: inbuildings.Footprints of the
@@ -1113,8 +1114,9 @@ def walker_check(rep, trial, lo, hi, cam_rows, fov, visible, footprints=None):
     intents = ws.read_intents(Path(trial) / "walker_intents.csv")
     st = ws.stuck(samples, cam=cam, fov=fov, intents=intents)
     m = ws.measure(samples, cam=cam, fov=fov)
-    seen_stuck = [r for r in st["stuck_list"] if r[5]]
-    for t0_, dur, aid, x, y, seen in st["stuck_list"]:
+    held = ws.stuck(samples, cam=cam, fov=fov, intents=intents, stuck_s=STUCK_BLOCK_S)["stuck_list"]
+    seen_stuck = [r for r in held if r[5]]
+    for t0_, dur, aid, x, y, seen in held:
         vis = bool(seen) if cam else visible(t0_, x, y)
         rep.add("walker_stuck", t0_, t0_ + dur, f"walker {aid} told to walk but stuck at {x:.1f}, {y:.1f} for "
                 f"{dur:.1f} s", visible=vis,

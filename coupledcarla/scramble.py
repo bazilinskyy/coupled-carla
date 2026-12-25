@@ -229,6 +229,10 @@ STALL_S, STALL_NEAR_M = 3.0, 4.0     # a path point no closer for this long with
 HELD_MPS, HELD_MOVE_M, HELD_BLOCK_S = 0.3, 0.3, 1.2
 HELD_SLIDE_M = 0.6           # sideways it must get this far to count as getting on
 DETOUR_S = 1.2
+# held with someone standing PAUSE_NEAR_M or less in its way: it stands behind them for PAUSE_S before it tries a way
+# round, every other time (twin_shibuya 2026-12-25: at the front of the waiting crowd as the walk began, one walked on the
+# spot for 5.4 s between three standing walkers, turning to and fro)
+PAUSE_S, PAUSE_NEAR_M, PAUSE_COS = 1.0, 0.9, 0.5
 LOOK_S, LOOKS = 0.6, 20      # a way round found by looking (geo.free_turn) goes on this long after each new look
 DETOUR_DEG = (70.0, -70.0, 110.0, -110.0, 160.0)     # to the right first (to the left in a keep-left country)
 START_GAP_M = 0.9            # a walker starts (or reappears) at least this far from every other walker
@@ -1321,7 +1325,7 @@ class Ped:
                  "path", "path_i", "photo_until", "photo_done", "red", "red_at", "arrived_t", "face", "ran",
                  "started_in", "hidden_tries", "queued_t", "tag", "loiter", "wait_new", "retry_t", "prog", "slot_prog",
                  "held_until", "_offroad", "_off_wait", "_sidex", "stuck", "det", "det_ok", "det_ang", "looks", "aim", "wave",
-                 "land", "respot")
+                 "land", "respot", "pause", "paused")
 
     def __init__(self, i, site, unit, m):
         self.i, self.site, self.unit = i, site, unit
@@ -1345,6 +1349,7 @@ class Ped:
         self._off_wait = None        # held from the pavement by the waiting crowd: stands till then (_step_off_road)
         self._sidex = None           # (path, point index, whether that stretch crosses a side street): _side_street
         self.land = None             # (x, y, until, ux, uy): still on the road as its leader reached the far kerb: goes on there
+        self.pause, self.paused = -1.0, False    # stands behind those standing in its way until then (_held); did so last
         self.stuck = None            # (x, y, t): where and since when told to walk without getting on (_held)
         self.det = None              # (DETOUR_DEG index, until, how many tried): the other way it tries now (_held)
         self.det_ok = None           # the DETOUR_DEG index that last got it on
@@ -1662,6 +1667,9 @@ class CrossingModel:
             if p.lead is not None:
                 cmds[p.i] = self._follower(p, grid)
         self._steer_all(cmds)
+        for i, c in cmds.items():
+            if c[0] == "walk" and t < self.peds[i].pause:
+                cmds[i] = ("stand", None)
         self._held(cmds, t)
         self._view_count(viewers)
         return cmds
@@ -1759,6 +1767,19 @@ class CrossingModel:
         c, s = math.cos(a), math.sin(a)
         return p.pos[0] + (ex * c - ey * s) / n * 2.0, p.pos[1] + (ex * s + ey * c) / n * 2.0
 
+    def _behind_standing(self, p, c):
+        """Whether someone stands within PAUSE_NEAR_M in the way of p, told c."""
+        ux, uy = p.aim if p.aim is not None and math.hypot(*p.aim) > 1e-6 else c[1]
+        n = math.hypot(ux, uy) or 1.0
+        for q in self.peds:
+            if q is p or q.state == "gone" or math.hypot(*q.vel) > HELD_MPS:
+                continue
+            dx, dy = q.pos[0] - p.pos[0], q.pos[1] - p.pos[1]
+            d = math.hypot(dx, dy)
+            if 1e-6 < d <= PAUSE_NEAR_M and (dx * ux + dy * uy) >= PAUSE_COS * d * n:
+                return True
+        return False
+
     def _held(self, cmds, t):
         """Walkers told to walk that do not get on (CARLA holds them: HELD_BLOCK_S): the next detour (_detour), and
         after every one of them _give_way. Standing on purpose (or walking slower than HELD_MPS) clears it."""
@@ -1779,6 +1800,10 @@ class CrossingModel:
             if t - p.stuck[2] < HELD_BLOCK_S:
                 continue
             p.stuck = (p.pos[0], p.pos[1], t)
+            p.paused = not p.paused and self._behind_standing(p, c)
+            if p.paused:
+                p.pause = t + PAUSE_S
+                continue
             if p.det is None or t >= p.det[1] + DETOUR_S:          # held again after a while: a new round
                 idx, tried = (p.det_ok if p.det_ok is not None else 0), 0
             else:
