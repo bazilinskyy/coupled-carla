@@ -58,8 +58,19 @@ def _each_level(levels, one):
     return 1 if failed else 0
 
 
+def _views(args):
+    """The views per level; with --views-of every level asked for gets that level's views (a variant of it: the same
+    place baked another way under another name)."""
+    views = VC.load_views(args.views)
+    if args.views_of:
+        if args.views_of not in views:
+            raise SystemExit(f"--views-of {args.views_of}: no such level in the views")
+        views = dict(views, **{level: views[args.views_of] for level in args.level})
+    return views
+
+
 def cmd_render(args):
-    views, marks = VC.load_views(args.views), _markings(args.markings)
+    views, marks = _views(args), _markings(args.markings)
 
     def one(level):
         client = VC._carla_client(args.host, args.port)
@@ -72,20 +83,26 @@ def cmd_render(args):
 def cmd_run(args):
     if not args.editor or not args.uproject:
         raise SystemExit("run: give --editor and --uproject, or set CARLA_EDITOR and CARLA_UPROJECT")
-    views = VC.load_views(args.views)
+    views = _views(args)
 
     def one(level):
         if level not in views:          # before a server that takes many minutes to start
             raise VC.ViewCheckError(f"no views for {level}")
         server = VC.EditorServer(level, args.port, args.editor, args.uproject,
                                  Path(args.out) / level / "server.log", args.quality)
-        try:
-            server.start()
-            client = server.wait_ready(args.ready_timeout)
-            client.set_timeout(600.0)
-            return VC.render_level(client, level, views, args.out, content_dir=args.content)
-        finally:
-            server.stop()
+        with VC.MemoryGuard(server, args.min_avail_gb) as guard:
+            try:
+                server.start()
+                client = server.wait_ready(args.ready_timeout)
+                client.set_timeout(600.0)
+                return VC.render_level(client, level, views, args.out, content_dir=args.content)
+            except Exception as err:
+                if guard.tripped is not None:
+                    raise VC.ViewCheckError(f"{level}: server stopped with {guard.tripped:.1f} GB of memory left "
+                                            f"(--min-avail-gb {args.min_avail_gb:g})") from err
+                raise
+            finally:
+                server.stop()
 
     # the server is in its own session: a killed or hung-up tool has to stop it itself
     def interrupted(signum, frame):
@@ -100,13 +117,15 @@ def cmd_run(args):
 
 
 def cmd_page(args):
-    levels = args.levels or sorted(p.name for p in Path(args.before).iterdir()
-                                   if p.is_dir() and (Path(args.after) / p.name).is_dir())
+    other = dict(e.split("=", 1) for e in args.pair)
+    levels = args.levels or sorted(set(other) | {p.name for p in Path(args.before).iterdir()
+                                                 if p.is_dir() and (Path(args.after) / p.name).is_dir()})
     by_level, unchanged, pairs = {}, 0, 0
     for level in levels:
-        items, skipped = VC.pair_items(args.before, args.after, level, args.a, args.b)
+        after_level = other.get(level, level)
+        items, skipped = VC.pair_items(args.before, args.after, level, args.a, args.b, after_level=after_level)
         a = {p.name for p in (Path(args.before) / level).glob("*.jpg")}
-        b = {p.name for p in (Path(args.after) / level).glob("*.jpg")}
+        b = {p.name for p in (Path(args.after) / after_level).glob("*.jpg")}
         lone = len(a ^ b)
         print(f"{level}: {len(items)} pairs, {len(skipped)} unchanged" +
               (f", {lone} pictures in one set only" if lone else ""))
@@ -145,9 +164,12 @@ def main(argv=None):
     u.add_argument("--quality", default="Epic")
     u.add_argument("--ready-timeout", type=float, default=2400)
     u.add_argument("--content", default=None, help="the project's Content folder, for the level fingerprint")
+    u.add_argument("--min-avail-gb", type=float, default=4.0,
+                   help="stop the server when less memory than this is available (0: never)")
     for p in (r, u):
         p.add_argument("--level", nargs="+", required=True)
         p.add_argument("--out", required=True)
+        p.add_argument("--views-of", metavar="LEVEL", help="use this level's views (for a variant under another name)")
     g = sub.add_parser("page", help="the pick page of two sets")
     g.add_argument("before")
     g.add_argument("after")
@@ -155,6 +177,8 @@ def main(argv=None):
     g.add_argument("--a", default="before")
     g.add_argument("--b", default="after")
     g.add_argument("--levels", nargs="+")
+    g.add_argument("--pair", nargs="+", metavar="BEFORE=AFTER", default=[],
+                   help="compare two levels of different names (a variant): TUeCampus=TUeCampusWin")
     g.add_argument("--title", default=None)
     ls = sub.add_parser("list", help="levels and their views")
     for p in (r, u, ls):

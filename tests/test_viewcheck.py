@@ -358,3 +358,40 @@ def test_cli_failed_level_does_not_stop_the_others(capsys):
     assert view_check._each_level(["A", "B"], one) == 1
     out = capsys.readouterr()
     assert "B: 0 stills" in out.out and "A: FAILED" in out.err
+
+
+def test_memory_guard_stops_the_server_when_memory_runs_out():
+    class Srv:
+        stopped = 0
+
+        def stop(self):
+            self.stopped += 1
+
+    srv, readings = Srv(), iter([30.0, 3.2])
+    guard = vc.MemoryGuard(srv, 4.0, probe=lambda: next(readings))
+    assert guard.check() is False and srv.stopped == 0 and guard.tripped is None
+    assert guard.check() is True and srv.stopped == 1 and guard.tripped == 3.2
+    # a system that does not report its memory never trips; a zero threshold starts no thread
+    quiet = vc.MemoryGuard(srv, 4.0, probe=lambda: None)
+    assert quiet.check() is False
+    with vc.MemoryGuard(srv, 0) as off:
+        assert off._thread is None
+
+
+def test_mem_available_reads_meminfo(tmp_path):
+    f = tmp_path / "meminfo"
+    f.write_text("MemTotal:       65000000 kB\nMemAvailable:   41943040 kB\n")
+    assert vc.mem_available_gb(f) == 40.0
+    assert vc.mem_available_gb(tmp_path / "none") is None
+
+
+def test_pair_items_of_a_variant_level(tmp_path):
+    pytest.importorskip("PIL")
+    rng = np.random.default_rng(3)
+    for root, level in (("b", "Place"), ("a", "PlaceWin")):
+        d = tmp_path / root / level
+        d.mkdir(parents=True)
+        vc.save_jpg(rng.integers(0, 255, (64, 96, 3), dtype=np.uint8), d / "00_x_chase.jpg")
+    items, skipped = vc.pair_items(tmp_path / "b", tmp_path / "a", "Place", "before", "after", after_level="PlaceWin")
+    assert len(items) == 1 and not skipped and items[0]["place"] == "Place"
+    assert {Path(items[0]["left"]).parent.name, Path(items[0]["right"]).parent.name} == {"Place", "PlaceWin"}

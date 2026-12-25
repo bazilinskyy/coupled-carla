@@ -21,6 +21,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 import unicodedata
 from pathlib import Path
@@ -184,6 +185,7 @@ class EditorServer:
         self._popen, self._client_factory, self._sleep = popen, client_factory, sleep
         self._killpg, self._clock, self._taken = killpg or os.killpg, clock, taken
         self.proc = None
+        self._stopping = threading.Lock()       # the memory guard's thread may stop the server too
 
     def start(self):
         busy = [p for p in (self.port, self.port + 1, self.port + 2) if self._taken(p)]
@@ -246,19 +248,69 @@ class EditorServer:
 
     def stop(self):
         """SIGTERM to the server's process group, SIGKILL to what is left after STOP_WAIT_S."""
-        if self.proc is None:
-            return
-        self._signal(signal.SIGTERM)
-        end = self._clock() + STOP_WAIT_S
-        while self._alive() and self._clock() < end:
-            self._sleep(0.5)
-        if self._alive():
-            self._signal(signal.SIGKILL)
-        try:
-            self.proc.wait(timeout=STOP_WAIT_S)
-        except subprocess.TimeoutExpired:
-            pass
-        self.proc = None
+        with self._stopping:
+            if self.proc is None:
+                return
+            self._signal(signal.SIGTERM)
+            end = self._clock() + STOP_WAIT_S
+            while self._alive() and self._clock() < end:
+                self._sleep(0.5)
+            if self._alive():
+                self._signal(signal.SIGKILL)
+            try:
+                self.proc.wait(timeout=STOP_WAIT_S)
+            except subprocess.TimeoutExpired:
+                pass
+            self.proc = None
+
+
+def mem_available_gb(meminfo="/proc/meminfo"):
+    """The memory still available (GB), or None where the system does not say (macOS)."""
+    try:
+        with open(meminfo, encoding="ascii", errors="replace") as f:
+            for line in f:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) / 1048576.0
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+class MemoryGuard:
+    """Stops the server when the machine runs out of memory, before the kernel picks a victim itself: an editor with a
+    Dutch twin took up to 35 GB on a 60 GB machine that others use (kernel kills on lin5080-2, 2026-12-24). `tripped`
+    is the reading that stopped it, None otherwise."""
+
+    def __init__(self, server, min_gb, probe=mem_available_gb, every_s=5.0):
+        self.server, self.min_gb, self.probe, self.every_s = server, min_gb, probe, every_s
+        self.tripped = None
+        self._stop = threading.Event()
+        self._thread = None
+
+    def check(self):
+        """One look; True when it stopped the server."""
+        free = self.probe()
+        if free is None or free >= self.min_gb:
+            return False
+        self.tripped = free
+        self.server.stop()
+        return True
+
+    def _loop(self):
+        while not self._stop.wait(self.every_s):
+            if self.check():
+                return
+
+    def __enter__(self):
+        if self.min_gb and self.min_gb > 0:
+            self._thread = threading.Thread(target=self._loop, daemon=True)
+            self._thread.start()
+        return self
+
+    def __exit__(self, *_):
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=self.every_s + 20)
 
 
 # ---- rendering --------------------------------------------------------------------------------------------------
@@ -435,11 +487,11 @@ def _sides(n, seed):
     return s
 
 
-def pair_items(before_dir, after_dir, level, a_name, b_name, min_changed_pct=0.5, seed=85):
+def pair_items(before_dir, after_dir, level, a_name, b_name, min_changed_pct=0.5, seed=85, after_level=None):
     """(items, skipped) of one level: the pictures in both sets whose two versions differ, left/right at random but
     balanced and the same for the same seed; skipped: the names of the unchanged ones. An item's left and right are
     the source files (write_page copies them)."""
-    da, db = Path(before_dir) / level, Path(after_dir) / level
+    da, db = Path(before_dir) / level, Path(after_dir) / (after_level or level)   # after_level: a variant's name
     changed, skipped = [], []
     for name in sorted({p.name for p in da.glob("*.jpg")} & {p.name for p in db.glob("*.jpg")}):
         a, b = _rgb(da / name), _rgb(db / name)
