@@ -21,6 +21,7 @@ from ...compat import fine_timer
 from .constants import INVALID_ACTOR_ID, SPAWN_OFFSET_Z
 
 SEAT_M = 1.0           # coupled-carla: surface_lift asks CARLA again when the vehicle moved this far
+SEAT_MPS = (2.5, 8.0)  # ... of a vehicle never driven with physics: from below the first speed on, until the second
 ROAD_RECHECK_M = 0.3   # coupled-carla: road_z asks CARLA again when SUMO's height moved this much since its check
 
 
@@ -375,6 +376,19 @@ class CarlaSimulation(object):
         self._seated[vehicle_id] = (loc.x, loc.y, lift)
         return lift
 
+    def _seat_slow(self, vehicle_id, loc, seated):
+        """coupled-carla: a vehicle placed all along that comes to a stop is seated on the road shown too: physics, which
+        starts as it drives on, threw a car up 0.11 m that had stood in the upper of two roads (eindhoven_rush_hour
+        2026-12-25). Only slow ones: a look costs four rays a metre."""
+        was = self.__dict__.setdefault('_placed', {}).get(vehicle_id)
+        if was is None:
+            return
+        v = math.hypot(loc.x - was[0], loc.y - was[1]) / (getattr(self, 'step_length', None) or 0.02)
+        if vehicle_id not in seated and v < SEAT_MPS[0]:
+            seated[vehicle_id] = None
+        elif vehicle_id in seated and v > SEAT_MPS[1]:
+            seated.pop(vehicle_id)
+
     def place_vehicle(self, vehicle_id, transform, lights=None):
         """coupled-carla: synchronize_vehicle, switching physics off first for a vehicle that followed with it. A vehicle
         whose shown pose is off its target (it followed with physics and fell behind) is
@@ -390,6 +404,8 @@ class CarlaSimulation(object):
         seated = self.__dict__.setdefault('_seated', {})
         if vehicle_id in self._physics:
             seated[vehicle_id] = None       # it stood on what CARLA's road is there, and stays on it
+        else:
+            self._seat_slow(vehicle_id, transform.location, seated)
         if vehicle_id in seated:
             lift = self.surface_lift(vehicle_id, transform)
             if lift:

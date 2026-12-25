@@ -720,6 +720,37 @@ def test_a_car_stopping_where_two_roads_overlap_stays_on_the_upper_one(mods, mon
     assert sim.surface_lift.__func__ and sim.place_vehicle(1, target) and sim._seated[1][2] == 0.0
 
 
+def test_a_car_placed_all_along_is_seated_as_it_stops(mods, monkeypatch):
+    """eindhoven_rush_hour 2026-12-25 (c14): a car never driven with physics stopped 0.14 m in the upper of two roads;
+    physics threw it up as it drove on. A fast one is not looked at."""
+    cs, c = mods.cs, mods.carla
+    from coupledcarla.bridge import animate
+    sent, asked = [], []
+
+    def cast_ray(p, q):
+        asked.append(p.x)
+        return [types.SimpleNamespace(location=c.Location(p.x, p.y, z), label="Roads") for z in (4.55, 4.41)]
+    sim = object.__new__(cs.CarlaSimulation)
+    sim._pending, sim._physics, sim._glide, sim._lights, sim.step_length = [], set(), {}, {}, 0.02
+    sim.snapshot, sim.world = None, types.SimpleNamespace(cast_ray=cast_ray)
+    sim.road_z = lambda *a: 4.41
+    sim.synchronize_vehicle = lambda i, tf, lights=None: sent.append(tf.location.z) or True
+    x, v = 0.0, 12.0
+    for k in range(400):
+        sim.place_vehicle(1, c.Transform(c.Location(x, 0.0, 4.41), c.Rotation(yaw=0.0)))
+        if v > cs.SEAT_MPS[0]:
+            assert not asked and sent[-1] == pytest.approx(4.41)
+        x, v = x + v * 0.02, max(0.0, v - 0.06)
+    assert sent[-1] == pytest.approx(4.55) and len(asked) <= 12
+    lim = animate.height_step(0.14, cs.SEAT_MPS[0] * 0.02, animate.GLIDE_DZ_M, animate.PLACED_GRADE)
+    assert max(abs(b - a) for a, b in zip(sent, sent[1:])) <= lim + 1e-6 < 0.03                # eased up, no hop
+    n = len(asked)
+    for k in range(200):                                                # and off again: not looked at once it is fast
+        x, v = x + v * 0.02, v + 0.1
+        sim.place_vehicle(1, c.Transform(c.Location(x, 0.0, 4.41), c.Rotation(yaw=0.0)))
+    assert 1 not in sim._seated and len(asked) - n <= 4 * 18
+
+
 def test_a_server_that_is_gone_is_not_asked_actor_by_actor(mods):
     """lin5080 2026-12-23: the kernel killed the server for its memory; the trial then waited 120 s for each of its
     actors and held the machine's lock for hours."""
