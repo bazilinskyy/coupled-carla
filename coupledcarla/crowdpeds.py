@@ -2604,7 +2604,13 @@ class CrowdSim:
         if world is None or z is None or not hasattr(world, "cast_ray"):
             return None
         ground = geo.floor_under(world, *st["pos"], z - self.HALF_M)
-        return None if ground is None else geo.free_turn(world, *st["pos"], ex, ey, ground, not self.keep_left, side)
+        if ground is None:
+            return None
+        try:
+            right = geo.bends_right(st["pos"], ex, ey, st["route"][st["leg"]][1][st["pt"]:])
+        except (KeyError, IndexError, TypeError):
+            right = None
+        return geo.free_turn(world, *st["pos"], ex, ey, ground, not self.keep_left if right is None else right, side)
 
     def _shut_in(self, st, ex, ey):
         """Whether walker st sees something right in its way (with _look None: and no way round it)."""

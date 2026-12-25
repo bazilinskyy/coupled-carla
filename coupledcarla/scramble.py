@@ -3167,8 +3167,12 @@ class CrossingCrowd:
             z = self._floor(p.pos[0], p.pos[1], a.get_location().z)
         except RuntimeError:
             return None
-        from .geo import free_turn
-        return None if z is None else free_turn(world, p.pos[0], p.pos[1], *p.aim, z, not self.model.keep_left, side)
+        from .geo import bends_right, free_turn
+        if z is None:
+            return None
+        right = bends_right(p.pos, *p.aim, p.path[p.path_i:]) if p.lead is None and p.path else None
+        return free_turn(world, p.pos[0], p.pos[1], *p.aim, z, not self.model.keep_left if right is None else right,
+                         side)
 
     def _lip(self, i, a, c, p, t):
         """Whether walker i, told to walk (c), is held by a kerb's lip alone, standing or sliding along it: under

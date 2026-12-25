@@ -258,6 +258,22 @@ def way_free(world, x, y, ex, ey, z, reach=TURN_REACH_M):
     return True
 
 
+AHEAD_M = 6.0
+
+
+def bends_right(xy, ex, ey, points):
+    """Whether the way through points, from xy, goes on to the right (True) or left (False) of (ex, ey), by its point
+    AHEAD_M on; None when straight on or unknown: the side to go round something on. At a house corner standing out over
+    its pavement a walker went round it backwards, twice (Lyon, 2026-12-25)."""
+    for k, p in enumerate(points):
+        fx, fy = p[0] - xy[0], p[1] - xy[1]
+        n = math.hypot(fx, fy)
+        if n >= AHEAD_M or k == len(points) - 1:
+            c = (ex * fy - ey * fx) / max(1e-6, n * math.hypot(ex, ey))
+            return None if abs(c) < 0.17 else bool(c > 0.0)
+    return None
+
+
 def free_turn(world, x, y, ex, ey, z, right_first=True, side=0.0):
     """The smallest turn (deg, 0.0: straight on) off (ex, ey) by which a walker held at (x, y) on ground z gets past
     what stands there: the way free (way_free), on ground no more than a kerb higher or lower, and not from a pavement

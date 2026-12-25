@@ -1714,6 +1714,14 @@ def test_a_held_walker_looks_for_the_way_that_is_free(monkeypatch):
     assert geo.way_free(w, 0.0, 0.0, 1.0, 0.0, 0.0)
 
 
+def test_the_side_to_go_round_on_is_the_one_the_way_bends_to():
+    from coupledcarla import geo
+    assert geo.bends_right((0.0, 0.0), 0.0, -1.0, [(0.0, -2.0), (-7.0, -3.0)]) is False       # north, then west: left
+    assert geo.bends_right((0.0, 0.0), 0.0, -1.0, [(0.0, -2.0), (7.0, -3.0)]) is True
+    assert geo.bends_right((0.0, 0.0), 1.0, 0.0, [(3.0, 0.0), (9.0, 0.1)]) is None
+    assert geo.bends_right((0.0, 0.0), 1.0, 0.0, []) is None
+
+
 def test_a_step_goes_on_to_where_the_ground_changes_height(monkeypatch):
     """Town10 at (-28.5, 144.3), 2026-12-25: the collision without a picture reaches 0.9 m out from its kerb; put down
     0.6 m on, in it, a walker was pushed back out, five times."""
