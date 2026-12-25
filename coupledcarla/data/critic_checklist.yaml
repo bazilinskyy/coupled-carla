@@ -8,7 +8,7 @@
 # kind       still:  judged on single frames          motion: judged on a strip of frames 0.5 s apart
 # where      only for places this applies to (a `local` key below, or `all`)
 
-version: 1
+version: 2
 
 classes:
   # ---- ground and placement -------------------------------------------------------------------------------------
@@ -25,8 +25,10 @@ classes:
     kind: still
     look_for: >-
       anything floating above or sunk into the ground (signals, signs, lamps, trees, people, cars); a person walking
-      lower or higher than the surface they are on; street furniture, signs, trees or parked vehicles standing in a
-      driving lane, on a cycle path or in the middle of a walkway where nobody would put them
+      lower or higher than the surface they are on: feet or wheels hidden behind the edge of the road or pavement
+      beside them, or a road that stands like a platform above the ground next to it; street furniture, signs,
+      trees or parked vehicles standing in a driving lane, on a cycle path or in the middle of a walkway where
+      nobody would put them
     seen: "traffic lights are elevated above ground; pedestrian is walking lower than the road; no parking sign is on the pavement"
   - id: road_markings
     severity: major
@@ -96,13 +98,21 @@ classes:
       the world visibly ending (a cut edge, empty plain or void beyond the built area), or a backdrop that the real
       place does not have (mountains behind a flat Dutch city)
     seen: "horizon shows mountains and nothing after the city"
-  - id: empty_scene
+  - id: empty_world
     severity: blocking
     kind: still
     look_for: >-
-      an empty test world: no buildings, no vegetation, no traffic and no people where the place and hour would be
-      busy; far fewer road users than the real place has at that hour, or people so far away they cannot be seen
-    seen: "strange screenshot, does not show a realistic environment; I would expect more cyclists and pedestrians on a Dutch university campus"
+      an empty test world: no buildings and no vegetation around the road, or a street with no traffic and no
+      people at all
+    seen: "strange screenshot, does not show a realistic environment"
+  - id: sparse_traffic
+    severity: major
+    kind: still
+    look_for: >-
+      clearly fewer road users than the real place has at that hour (a rush-hour street with a handful of cars, a
+      Dutch campus or centre with hardly any cyclists, a famous crossing without its crowd), or people so far away
+      that they cannot be seen
+    seen: "for rush hour there should be much more cyclists; I would expect more cyclists and pedestrians on a Dutch university campus"
 
   # ---- vehicles and people --------------------------------------------------------------------------------------
   - id: plates

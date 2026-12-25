@@ -1,0 +1,49 @@
+# Calibration of the clip critic (tools/clip_critic.py calibrate): defects that a person reported in published clips,
+# against the version of the clip that was published when they reported it (release demo-videos; `asset` is that
+# file's upload date, so a later re-film of the clip must not be scored against these labels).
+#   python tools/clip_critic.py review <clip> --mp4-dir <the old files> --out <dir>/<clip>
+#   python tools/clip_critic.py calibrate experiments/videos/critic/labels.yaml --reports <dir>
+# class: the checklist class (coupledcarla/data/critic_checklist.yaml); accept: other classes that name the same thing
+# source: review = Pavlo's review of the clip on that date; clips81 = the brand check of round 81 (2026-12-23);
+#         critic = found by the critic on that date and checked on the frames by eye
+
+labels:
+  # twin_eindhoven, asset 2026-12-06
+  - {clip: twin_eindhoven, class: cycle_infra, note: "bicycle is half inside of the pavement", source: review 2026-12-12}
+  - {clip: twin_eindhoven, class: cycle_infra, note: "cycling path is shared by bicycles and pedestrians", source: review 2026-12-12}
+  - {clip: twin_eindhoven, class: placement, accept: [signals_signs], note: "no parking sign is on the pavement", source: review 2026-12-12}
+  - {clip: twin_eindhoven, class: cycle_infra, accept: [driving_motion], note: "cyclist on the opposite lane is cycling on the car part of the road", source: review 2026-12-12}
+  - {clip: twin_eindhoven, class: brands, note: "maker's badge on the followed car (the whole clip)", source: clips81}
+
+  # twin_shibuya, asset 2026-12-06
+  - {clip: twin_shibuya, class: crossing_layout, note: "a diagonal zebra is missing; pedestrians should also cross diagonally", source: review 2026-12-12}
+  - {clip: twin_shibuya, class: walker_motion, accept: [overlap], note: "pedestrians bump into each other", source: review 2026-12-12}
+  - {clip: twin_shibuya, class: walker_motion, t: 24.0, note: "at 24 s pedestrians are stuck on the right", source: review 2026-12-12}
+  - {clip: twin_shibuya, class: signals_signs, accept: [placement], note: "pedestrian traffic light in an unexpected place, facing a wrong direction", source: review 2026-12-12}
+  - {clip: twin_shibuya, class: brands, t: 17.0, note: "maker's badges on a van and a taxi", source: clips81}
+
+  # eindhoven_rush_hour, asset 2026-11-16
+  - {clip: eindhoven_rush_hour, class: ground_defect, note: "holes in the ground on the left, another layer of ground under", source: review 2026-12-12}
+  - {clip: eindhoven_rush_hour, class: road_markings, note: "no road marking", source: review 2026-12-12}
+  - {clip: eindhoven_rush_hour, class: sparse_traffic, accept: [cycle_infra], note: "for rush hour there should be much more cyclists, on their separate paths", source: review 2026-12-12}
+  - {clip: eindhoven_rush_hour, class: driving_motion, accept: [pop], note: "models of buses on the left jump a bit", source: review 2026-12-12}
+  - {clip: eindhoven_rush_hour, class: brands, t: 11.5, note: "CARLA buses", source: clips81}
+
+  # eindhoven_pedestrian_ehmi, asset 2026-11-16
+  - {clip: eindhoven_pedestrian_ehmi, class: placement, note: "pedestrian is walking lower than the road", source: review 2026-12-12}
+  - {clip: eindhoven_pedestrian_ehmi, class: road_markings, accept: [textures], note: "road has no marking and no real texture", source: review 2026-12-12}
+  - {clip: eindhoven_pedestrian_ehmi, class: cycle_infra, accept: [road_markings, crossing_layout], note: "I would expect a cycling path here in Eindhoven", source: review 2026-12-12}
+  - {clip: eindhoven_pedestrian_ehmi, class: camera, t: 4.0, accept: [pop], note: "at 4 s some other pedestrian appears in front of camera", source: review 2026-12-12}
+  - {clip: eindhoven_pedestrian_ehmi, class: plates, t: 6.5, note: "CARLA plate", source: clips81}
+
+  # twin_tue_campus, asset 2026-12-06
+  - {clip: twin_tue_campus, class: brands, t: 15.0, note: "maker's badge", source: clips81}
+  - {clip: twin_tue_campus, class: brands, t: 16.5, note: "maker's badge and a CARLA Cola truck", source: clips81}
+
+  # twin_salamanca, asset 2026-12-19
+  - {clip: twin_salamanca, class: walker_motion, t: 12.7, note: "a pedestrian stands facing the wall on the right, pressed against it", source: critic 2026-12-25}
+
+# Clips published after the last review with no complaint on record. They are not known to be free of defects: what
+# the critic reports there is read by hand, and a real defect becomes a label above (source: critic DATE, as for
+# twin_salamanca, which was in this list until the critic's first run).
+clean: [delft_canal, twin_drones]

@@ -43,11 +43,17 @@ MARGIN_S = 0.4              # no frame closer than this to the clip's start or e
 BATCH = 6                   # stills per reviewer call: more and the model looks at each one less carefully
 STRIPS_PER_CALL = 2         # strips per reviewer call (each holds several frames)
 TIMEOUT_S = 600             # one CLI call
-CONFIRM_MIN_CONFIDENCE = 0.5    # serious findings from this confidence go to the confirming model
+CONFIRM_MIN_CONFIDENCE = 0.5    # major findings from this confidence go to the confirming model
+CONFIRM_MIN_BLOCKING = 0.3      # blocking ones from this: the screening model hedges on what it sees small or briefly
+                                # (a person lower than the road at 0.4, walkers stuck in a wall at 0.3), and a
+                                # missed blocking defect costs more than one more image for the confirming model
 UNCONFIRMED_BLOCK = 0.7     # without confirmation a blocking finding needs this confidence to block
 COUNT_CONFIDENCE = 0.5      # findings never sent for confirmation are counted from this confidence
 WEIGHTS = {"blocking": 3.0, "major": 1.0, "minor": 0.25}    # of one finding in defects_per_min
 ID_BYTES = 1 << 20          # the report identifies its mp4 by the sha1 of the first MiB and the size
+STRIP_EVERY_S = 3.0         # one motion strip per this many seconds of clip (at least MIN_STRIPS): with four strips
+MIN_STRIPS = 4              # over 25 s a walker stuck for two seconds fell between them (twin_shibuya, 24 s)
+SAME_DEFECT_S = 5.0         # findings of one class within this time are one defect in defects_per_min
 CALIBRATE_WINDOW_S = 2.5    # a finding this close to a label's time counts as the same defect
 
 # country (a `local` key of the checklist) -> names in a clip's place text that mean it
@@ -247,9 +253,15 @@ def make_strip(mp4, times, out_path, tile_width=TILE_WIDTH):
     return {"t0": float(times[0]), "times": [float(t) for t in times], "path": str(out_path.resolve())}
 
 
-def prepare(mp4, out_dir, every_s=2.0, max_frames=12, n_strips=4):
-    """(duration, stills, strips) of the mp4, the pictures written to out_dir/frames."""
+def strips_for(duration_s):
+    """How many motion strips a clip of this length gets when none is asked for."""
+    return max(MIN_STRIPS, int(-(-float(duration_s) // STRIP_EVERY_S)))
+
+
+def prepare(mp4, out_dir, every_s=2.0, max_frames=12, n_strips=None):
+    """(duration, stills, strips) of the mp4, the pictures written to out_dir/frames. n_strips None: strips_for()."""
     duration = probe_duration(mp4)
+    n_strips = strips_for(duration) if n_strips is None else n_strips
     frames = Path(out_dir) / "frames"
     frames.mkdir(parents=True, exist_ok=True)
     stills = extract_stills(mp4, sample_times(duration, every_s, max_frames), frames)
@@ -411,14 +423,15 @@ def screen(clip, checklist, stills, strips, model, runner, batch=BATCH, referenc
     return out
 
 
-def confirm(clip, checklist, findings, model, runner, min_confidence=CONFIRM_MIN_CONFIDENCE):
-    """Ask the stronger model about the blocking and major findings of confidence >= min_confidence, one call per
-    image; sets their "confirmed" (True/False; a claim left unanswered is rejected) and "confirm_reason". The others
+def confirm(clip, checklist, findings, model, runner, min_confidence=CONFIRM_MIN_CONFIDENCE,
+            min_blocking=CONFIRM_MIN_BLOCKING):
+    """Ask the stronger model about the major findings of confidence >= min_confidence and the blocking ones of
+    confidence >= min_blocking, one call per image; sets their "confirmed" (True/False; a claim left unanswered is rejected) and "confirm_reason". The others
     keep confirmed None. Returns the number of calls."""
     by_image = {}
     for f in findings:
         f.setdefault("confirmed", None)
-        if f["severity"] in ("blocking", "major") and f["confidence"] >= min_confidence:
+        if f["confidence"] >= {"blocking": min_blocking, "major": min_confidence}.get(f["severity"], 2.0):
             by_image.setdefault(f["path"], []).append(f)
     for path, claims in by_image.items():
         image = {"path": path, "t": claims[0]["time_s"]}
@@ -459,13 +472,14 @@ def rank_giveaways(giveaways):
 def summarise(findings, duration_s, giveaways, realism):
     """Verdict and numbers of a clip. A run counts as confirmed when any finding has a verdict. Then only confirmed
     blocking findings block and only confirmed serious findings count; minor ones are never sent for confirmation and
-    count from COUNT_CONFIDENCE in either kind of run."""
+    count from COUNT_CONFIDENCE in either kind of run. defects_per_min counts findings of one class within
+    SAME_DEFECT_S of clip time once (the same thing seen in several frames); the counts keep every finding."""
     confirmed_run = any(f.get("confirmed") is not None for f in findings)
     if confirmed_run:
         blocking = any(f["severity"] == "blocking" and f.get("confirmed") is True for f in findings)
     else:
         blocking = any(f["severity"] == "blocking" and f["confidence"] >= UNCONFIRMED_BLOCK for f in findings)
-    per_class, per_severity, weighted = {}, {s: 0 for s in SEVERITIES}, 0.0
+    per_class, per_severity, weighted, seen = {}, {s: 0 for s in SEVERITIES}, 0.0, set()
     for f in findings:
         if confirmed_run and f["severity"] != "minor":
             counted = f.get("confirmed") is True
@@ -474,7 +488,10 @@ def summarise(findings, duration_s, giveaways, realism):
         if counted:
             per_class[f["class"]] = per_class.get(f["class"], 0) + 1
             per_severity[f["severity"]] += 1
-            weighted += WEIGHTS[f["severity"]]
+            same = (f["class"], int(_number(f.get("time_s")) // SAME_DEFECT_S))   # one bus seen in three frames
+            if same not in seen:
+                seen.add(same)
+                weighted += WEIGHTS[f["severity"]]
     realism = [float(r) for r in realism or []]
     return {"blocking": blocking, "counts": {"per_class": per_class, "per_severity": per_severity},
             "defects_per_min": round(weighted / (duration_s / 60.0), 2) if duration_s > 0 else 0.0,
@@ -516,7 +533,7 @@ def report_markdown(report):
 
 
 def review_clip(mp4, clip, out_dir, screen_model="sonnet", confirm_model="opus", every_s=2.0, max_frames=12,
-                n_strips=4, confirm_findings=True, references=(), runner=claude_cli, checklist=None, log=print):
+                n_strips=None, confirm_findings=True, references=(), runner=claude_cli, checklist=None, log=print):
     """Review one clip and write out_dir/frames/, report.json and report.md; returns the report."""
     mp4, out_dir = Path(mp4), Path(out_dir)
     if not mp4.is_file():
@@ -550,25 +567,33 @@ def review_clip(mp4, clip, out_dir, screen_model="sonnet", confirm_model="opus",
 def calibrate(labels, reports, window_s=CALIBRATE_WINDOW_S, clean=()):
     """Compare reports ({clip name: report}) with defects a person labelled ([{"clip", "class", "t"?, "note",
     "accept"?}], or the labels file's {"labels": [...], "clean": [names]}). A label is hit by a finding that was not
-    rejected, of its class or an accepted one, within window_s of t when t is given. On clean clips, serious findings
+    rejected, of its class or an accepted one, within window_s of t when t is given; the hit is solid when that
+    finding was confirmed or has a confidence of COUNT_CONFIDENCE or more. A class match is not proof that the
+    finding names the labelled defect (two different faults of one class in one clip): "matches" pairs every hit
+    label with its best finding, for a person to read. On clean clips, serious findings
     that were confirmed (or, unconfirmed, of confidence >= UNCONFIRMED_BLOCK) are false positives. A label of a clip
     without a report is a miss; all such clips are listed in "no_report"."""
     if isinstance(labels, dict):
         labels, clean = labels.get("labels") or [], list(clean) + list(labels.get("clean") or [])
-    per_class, misses, absent = {}, [], set()
+    per_class, misses, matches, absent = {}, [], [], set()
     for lab in labels:
         wanted = {lab["class"], *(lab.get("accept") or [])}
         rep = reports.get(lab["clip"])
         if rep is None:
             absent.add(lab["clip"])
-        hit = any(f["class"] in wanted and f.get("confirmed") is not False
-                  and (lab.get("t") is None or abs(f["time_s"] - float(lab["t"])) <= window_s)
-                  for f in (rep or {}).get("findings") or [])
-        c = per_class.setdefault(lab["class"], {"labels": 0, "hits": 0})
+        found = [f for f in (rep or {}).get("findings") or []
+                 if f["class"] in wanted and f.get("confirmed") is not False
+                 and (lab.get("t") is None or abs(f["time_s"] - float(lab["t"])) <= window_s)]
+        c = per_class.setdefault(lab["class"], {"labels": 0, "hits": 0, "solid": 0})
         c["labels"] += 1
-        c["hits"] += int(hit)
-        if not hit:
+        if not found:
             misses.append(lab)
+            continue
+        best = max(found, key=lambda f: (f.get("confirmed") is True, f["confidence"]))
+        solid = best.get("confirmed") is True or best["confidence"] >= COUNT_CONFIDENCE
+        c["hits"] += 1
+        c["solid"] += int(solid)
+        matches.append({"label": lab, "finding": best, "solid": solid})
     false, blocked = {}, []
     for name in clean:
         rep = reports.get(name)
@@ -581,7 +606,77 @@ def calibrate(labels, reports, window_s=CALIBRATE_WINDOW_S, clean=()):
                  or (f.get("confirmed") is None and f["confidence"] >= UNCONFIRMED_BLOCK)))
         if (rep.get("summary") or {}).get("blocking"):
             blocked.append(name)
-    hits = len(labels) - len(misses)
+    hits, solid = len(matches), sum(1 for m in matches if m["solid"])
     return {"labels": len(labels), "hits": hits, "recall": round(hits / len(labels), 3) if labels else None,
-            "per_class": per_class, "misses": misses, "clean": false, "clean_blocking": blocked,
+            "solid_hits": solid, "solid_recall": round(solid / len(labels), 3) if labels else None,
+            "per_class": per_class, "misses": misses, "matches": matches, "clean": false, "clean_blocking": blocked,
             "no_report": sorted(absent)}
+
+
+# ---- the scorecard: one page of numbers for a round ----------------------------------------------------------------
+
+def scorecard(reports, picks=None, fps=None, before=None):
+    """The numbers a round is judged by, from critic reports ({clip: report}), pick tallies ({who: the "all" entry of
+    tools/realism_pick.py tally}) and frame rates ({view: frames per second}):
+
+      defects_per_min   weighted critic defects per minute over all clips (blocking 3, major 1, minor 0.25; one
+                        defect seen in several frames counts once), the number to bring down
+      blocked           the clips with a confirmed blocking defect: none may be published
+      classes           confirmed findings per class over all clips, most frequent first: what to work on next
+      picks             per judge, how often round B's render was picked over round A's
+      fps               the slowest and the median view
+
+    `before`: an earlier scorecard; then "change" holds defects_per_min now minus then, overall and per clip that is
+    in both (negative is better)."""
+    clips, classes, weighted, minutes = {}, {}, 0.0, 0.0
+    for name, rep in sorted(reports.items()):
+        summary, dur = rep.get("summary") or {}, float(rep.get("duration_s") or 0.0)
+        clips[name] = {"defects_per_min": summary.get("defects_per_min"), "blocking": bool(summary.get("blocking")),
+                       "realism": summary.get("realism_mean"), "duration_s": dur,
+                       "giveaway": (summary.get("giveaways") or [None])[0], "id": rep.get("id")}
+        weighted += float(summary.get("defects_per_min") or 0.0) * dur / 60.0
+        minutes += dur / 60.0
+        for cls, n in ((summary.get("counts") or {}).get("per_class") or {}).items():
+            classes[cls] = classes.get(cls, 0) + n
+    card = {"clips": clips, "defects_per_min": round(weighted / minutes, 2) if minutes else None,
+            "blocked": sorted(n for n, c in clips.items() if c["blocking"]),
+            "classes": dict(sorted(classes.items(), key=lambda kv: (-kv[1], kv[0]))),
+            "picks": {who: {k: t[k] for k in ("b", "n", "b_wins", "a_wins", "same", "rate", "ci95", "p")}
+                      for who, t in (picks or {}).items()},
+            "fps": None}
+    rates = sorted(float(v) for v in (fps or {}).values())
+    if rates:
+        card["fps"] = {"views": len(rates), "min": rates[0], "median": rates[len(rates) // 2]}
+    if before:
+        both = {n: round(c["defects_per_min"] - before["clips"][n]["defects_per_min"], 2) for n, c in clips.items()
+                if n in before.get("clips", {}) and c["defects_per_min"] is not None
+                and before["clips"][n].get("defects_per_min") is not None}
+        card["change"] = {"clips": both,
+                          "defects_per_min": None if None in (card["defects_per_min"], before.get("defects_per_min"))
+                          else round(card["defects_per_min"] - before["defects_per_min"], 2)}
+    return card
+
+
+def scorecard_markdown(card):
+    change = card.get("change") or {}
+
+    def delta(v):
+        return "" if v is None else f" ({v:+.2f})"
+
+    out = ["# Realism scorecard", "",
+           f"Critic defects per minute over {len(card['clips'])} clips: **{card['defects_per_min']}**"
+           f"{delta(change.get('defects_per_min'))}; blocked clips: "
+           f"{', '.join(card['blocked']) or 'none'}.", "",
+           "| clip | defects/min | blocking | realism (1-5) | gives it away |", "|---|---|---|---|---|"]
+    for name, c in card["clips"].items():
+        out.append(f"| {name} | {c['defects_per_min']}{delta((change.get('clips') or {}).get(name))} | "
+                   f"{'yes' if c['blocking'] else 'no'} | {c['realism']} | {c['giveaway'] or ''} |")
+    if card["classes"]:
+        out += ["", "Confirmed findings per class: " + ", ".join(f"{k} {v}" for k, v in card["classes"].items()) + "."]
+    for who, t in card["picks"].items():
+        out += ["", f"Blind pick, {who}: {t['b']} picked in {t['b_wins']} of {t['n']} decided views "
+                    f"({t['rate']:.0%}, 95 % interval {t['ci95'][0]:.0%} to {t['ci95'][1]:.0%}; {t['same']} the same)."]
+    if card["fps"]:
+        out += ["", f"Frame rate over {card['fps']['views']} views: slowest {card['fps']['min']:g}, median "
+                    f"{card['fps']['median']:g} frames per second."]
+    return "\n".join(out) + "\n"

@@ -177,7 +177,7 @@ def test_review_clip(tmp_path, no_ffmpeg):
     mp4.write_bytes(b"video")
     fake = Fake(lambda name, kind: [finding("plates", name)] if name == "still_000.4s.jpg" else [])
     rep = cc.review_clip(mp4, CLIP, tmp_path / "out", runner=fake, log=lambda m: None)
-    assert rep["summary"]["blocking"] and rep["calls"] == 5 and rep["id"].endswith("-5")
+    assert rep["summary"]["blocking"] and rep["calls"] == 7 and rep["id"].endswith("-5")
     assert json.loads((tmp_path / "out" / "report.json").read_text())["findings"][0]["confirmed"] is True
     md = (tmp_path / "out" / "report.md").read_text()
     assert "BLOCKING" in md and "still_000.4s.jpg" in md and "no plates" in md
@@ -231,7 +231,14 @@ def test_calibrate():
     res = cc.calibrate(labels, reports)
     assert (res["labels"], res["hits"], res["recall"]) == (5, 2, 0.4)
     assert [(m["clip"], m["class"]) for m in res["misses"]] == [("a", "facades"), ("a", "pop"), ("gone", "pop")]
-    assert res["per_class"]["pop"] == {"labels": 2, "hits": 0}
+    assert res["per_class"]["pop"] == {"labels": 2, "hits": 0, "solid": 0}
+    assert (res["solid_hits"], res["solid_recall"]) == (2, 0.4)
+    assert [(m["label"]["class"], m["finding"]["class"], m["solid"]) for m in res["matches"]] == [
+        ("plates", "plates", True), ("textures", "road_markings", True)]
+    weak = dict(reports, a={"findings": [dict(reports["a"]["findings"][0], confidence=0.3),
+                                         dict(reports["a"]["findings"][0], confidence=0.2)], "summary": {}})
+    res_w = cc.calibrate(labels, weak)
+    assert (res_w["hits"], res_w["solid_hits"]) == (1, 0) and res_w["matches"][0]["finding"]["confidence"] == 0.3
     assert res["clean"] == {"b": 1, "c": 1} and res["clean_blocking"] == ["b"] and res["no_report"] == ["gone"]
     assert cc.calibrate(labels["labels"], reports, clean=["b"])["clean"] == {"b": 1}
 
@@ -250,7 +257,8 @@ def test_cli(tmp_path, no_ffmpeg, monkeypatch, capsys):
     out = tmp_path / "frames_only"
     assert clip_critic.main(["review", "c1", "--frames-only", "--out", str(out), *common]) == 0
     assert sorted(p.name for p in out.glob("*.txt")) == ["prompt_still_1.txt", "prompt_still_2.txt",
-                                                         "prompt_strip_1.txt", "prompt_strip_2.txt"]
+                                                         "prompt_strip_1.txt", "prompt_strip_2.txt",
+                                                         "prompt_strip_3.txt", "prompt_strip_4.txt"]
     assert "Delft" in (out / "prompt_still_1.txt").read_text()
 
     monkeypatch.setattr(cc, "claude_cli", Fake(lambda n, k: [finding("plates", n)] if k == "still" else []))
@@ -264,3 +272,85 @@ def test_cli(tmp_path, no_ffmpeg, monkeypatch, capsys):
     capsys.readouterr()
     assert clip_critic.main(["calibrate", str(labels), "--reports", str(out)]) == 0
     assert "recall 100%: 1 of 1" in capsys.readouterr().out
+
+
+def test_strips_follow_the_clip_length():
+    assert cc.strips_for(9.5) == cc.MIN_STRIPS and cc.strips_for(20.0) == 7 and cc.strips_for(25.0) == 9
+    last = cc.strip_times(25.0, cc.strips_for(25.0))[-1]
+    assert last[0] <= 23.5 and last[-1] == pytest.approx(24.6)      # the clip's last seconds are in a strip
+
+
+def test_one_defect_seen_in_several_frames_counts_once_per_minute():
+    def f(cls, t, sev="blocking"):
+        return {"class": cls, "severity": sev, "time_s": t, "confidence": 0.9, "confirmed": True}
+    one = cc.summarise([f("brands", 11.0)], 60.0, [], [3])
+    three = cc.summarise([f("brands", 10.2), f("brands", 11.0), f("brands", 13.9)], 60.0, [], [3])
+    assert three["defects_per_min"] == one["defects_per_min"] == 3.0
+    assert three["counts"]["per_class"] == {"brands": 3}             # the counts keep every sighting
+    later = cc.summarise([f("brands", 11.0), f("brands", 31.0), f("plates", 11.0)], 60.0, [], [3])
+    assert later["defects_per_min"] == 9.0                           # another time, another class: other defects
+
+
+def test_traffic_density_never_blocks():
+    ids = {c["id"]: c for c in cc.load_checklist()["classes"]}
+    assert ids["sparse_traffic"]["severity"] == "major" and ids["empty_world"]["severity"] == "blocking"
+    assert "empty_scene" not in ids
+
+
+def test_scorecard(tmp_path, capsys):
+    def rep(dpm, dur, blocking=False, per_class=None):
+        return {"duration_s": dur, "id": "x", "summary": {
+            "defects_per_min": dpm, "blocking": blocking, "realism_mean": 3.0, "giveaways": ["flat facades"],
+            "counts": {"per_class": per_class or {}}}}
+    reports = {"a": rep(12.0, 20.0, True, {"brands": 2, "facades": 1}), "b": rep(3.0, 40.0, per_class={"facades": 2})}
+    tally = {"b": "r2", "n": 10, "b_wins": 8, "a_wins": 2, "same": 3, "mismatch": 0, "rate": 0.8, "ci95": [0.49, 0.94],
+             "p": 0.11}
+    card = cc.scorecard(reports, {"sonnet": tally}, {"v1": 31.0, "v2": 24.0, "v3": 40.0})
+    assert card["defects_per_min"] == 6.0                 # (12 * 20 s + 3 * 40 s) / 60 s: by clip length
+    assert card["blocked"] == ["a"] and list(card["classes"].items()) == [("facades", 3), ("brands", 2)]
+    assert card["fps"] == {"views": 3, "min": 24.0, "median": 31.0} and card["picks"]["sonnet"]["rate"] == 0.8
+    later = cc.scorecard({"a": rep(6.0, 20.0), "c": rep(1.0, 20.0)}, before=card)
+    assert later["change"] == {"clips": {"a": -6.0}, "defects_per_min": -2.5}
+    text = cc.scorecard_markdown(later)
+    assert "| a | 6.0 (-6.00) | no |" in text and "**3.5** (-2.50)" in text
+    assert "r2 picked in 8 of 10" in cc.scorecard_markdown(card) and "slowest 24" in cc.scorecard_markdown(card)
+
+    import clip_critic
+    for name, r in reports.items():
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "report.json").write_text(json.dumps(r))
+    picks = tmp_path / "p.csv"
+    picks.write_text("page,place,view,left_round,right_round,choice,picked_round,time_utc\n"
+                     "r1_vs_r2,ehv,v1,r1,r2,right,r2,\nr1_vs_r2,ehv,v2,r2,r1,right,r1,\n"
+                     "r1_vs_r3,ehv,v1,r1,r3,left,r1,\n")
+    assert clip_critic.main(["scorecard", str(tmp_path), "--picks", f"pavlo={picks}"]) == 0
+    card = json.loads((tmp_path / "scorecard.json").read_text())
+    assert card["defects_per_min"] == 6.0
+    assert card["picks"]["pavlo, r1_vs_r2"]["b_wins"] == 1 and card["picks"]["pavlo, r1_vs_r3"]["b"] == "r3"
+    assert "| b | 3.0 | no |" in capsys.readouterr().out
+    assert clip_critic.main(["scorecard", str(tmp_path / "a")]) == 2
+
+
+def test_hedged_blocking_findings_are_still_confirmed():
+    def f(sev, conf, path):
+        return {"class": "placement", "severity": sev, "confidence": conf, "time_s": 1.0, "path": path, "what": "w"}
+    findings = [f("blocking", 0.3, "/x/still_001.0s.jpg"), f("blocking", 0.25, "/x/still_003.0s.jpg"),
+                f("major", 0.45, "/x/still_005.0s.jpg"), f("major", 0.5, "/x/still_007.0s.jpg"),
+                f("minor", 0.9, "/x/still_009.0s.jpg")]
+    asked = []
+
+    def runner(prompt, schema, model, add_dirs=()):
+        asked.append(prompt)
+        return {"verdicts": [{"index": 0, "confirmed": True, "reason": "seen"}]}
+    assert cc.confirm(CLIP, cc.load_checklist(), findings, "opus", runner) == 2
+    assert [x["confirmed"] for x in findings] == [True, None, None, True, None]
+
+
+def test_the_labels_file_names_known_classes_and_clips():
+    labels = yaml.safe_load((ROOT / "experiments" / "videos" / "critic" / "labels.yaml").read_text())
+    ids = {c["id"] for c in cc.load_checklist()["classes"]}
+    clips = {c["name"] for c in yaml.safe_load((ROOT / "experiments" / "videos" / "clips.yaml").read_text())["clips"]}
+    for lab in labels["labels"]:
+        assert {lab["class"], *lab.get("accept", [])} <= ids and lab["clip"] in clips and lab["note"] and lab["source"]
+    assert set(labels["clean"]) <= clips and not set(labels["clean"]) & {lab["clip"] for lab in labels["labels"]}
+
