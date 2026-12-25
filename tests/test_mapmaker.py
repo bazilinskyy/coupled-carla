@@ -302,6 +302,10 @@ def test_experiment_file(isolated):
                            "country_code": "IE"}
     assert exp["traffic"]["walkers"] == {"count": "auto"}
     assert exp["participants"][0]["role"] == "driver"
+    sim = exp["simulation"]                               # the daylight of the place and its own camera look
+    assert set(sim) == {"time", "camera_profile"} and sim["camera_profile"] == "auto"
+    assert isinstance(sim["time"], str) and len(sim["time"]) == 16
+    assert f"daylight: {sim['time']} (Europe/London time)" in text and "weather: real" in text
     from coupledcarla import config                      # a valid experiment for the rest of coupled-carla
     cfg = config.load(path)
     assert cfg["map"]["name"] == "kinsale" and cfg["map"]["lefthand"] and cfg["traffic"]["walkers"]["radius_m"]

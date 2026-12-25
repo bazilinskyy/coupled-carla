@@ -149,6 +149,11 @@ card):
 3. To drive: unpack [CARLA 0.9.16](https://github.com/carla-simulator/carla/releases/tag/0.9.16) as a folder
    `CARLA_0.9.16` next to the `coupled-carla` folder.
 
+**What you get.** Where the computer has the digital-twin toolchain and the place has an open aerial photo, the map
+maker makes a **digital twin** ([below](#a-digital-twin-where-the-computer-and-the-place-allow-it)). Everywhere else,
+which includes a computer set up with the steps here, it makes a **generated map** for CARLA 0.9.16, described in
+this section. It says which one it is making, and why, before it starts.
+
 **Every day:** double-click `make_map.bat` (Windows), `Make a map.command` (macOS) or `make_map.sh` (Linux). The
 browser opens a world map. Type a place (a town, a square, an address, coordinates; any language) or click on the
 map, choose small (about 1 km), medium (1.4 km) or large (2 km), press **Build this map**, then **Drive it**. The launchers take the map maker's options (e.g. `./make_map.sh --no-browser --port 8790`) and were tested on Windows 11, Ubuntu 22.04 and macOS 15 ([make_a_map.md](docs/make_a_map.md)).
@@ -159,7 +164,9 @@ commented experiment file (`experiments/places/<name>.yaml`) with the same city 
 that city and country the pedestrians get the place's look ([who the pedestrians are](#who-the-pedestrians-are)). While it
 builds, it says what it is doing in plain words; the technical log goes to `maps/<name>/build.log`. At the end it
 draws the map from above (`preview.png`) and lists what is in it and which open data it came from, with their
-licences (`summary.txt`). Step by step, with troubleshooting: [docs/make_a_map.md](docs/make_a_map.md).
+licences (`summary.txt`). The experiment file also gets the daylight of the place
+([sun of the place](#real-world-scenery-terrain-and-weather)) and `camera_profile: auto`
+([camera look](#camera-look-per-place)). Step by step, with troubleshooting: [docs/make_a_map.md](docs/make_a_map.md).
 
 **Tested** on five places that are not among the 19 cities (2026-11-15, lin4080): typed as shown (or clicked on the
 page), built with the map maker, then a 40 s headless autopilot drive on CARLA 0.9.16 (Epic, RTX 4080 SUPER). Build
@@ -193,8 +200,10 @@ in the sea showed no error on the page. Hallstatt's 1 km square cuts its one lak
 0.8 km loop in the centre stays drivable (dead ends are removed so that a car can always drive on); the summary now
 says so when less than 2 km of road is left.
 
-**Limits.** The buildings are CARLA's stand-in models at the real footprints and heights, not the real facades
-(only the baked Eindhoven twin has those); there are no road markings on these maps. The map is as good as
+**Limits of the generated map.** The buildings are CARLA's stand-in models at the real footprints and heights, not the real facades
+(only digital twins have those). Road markings come from the map's data: lane lines from CARLA's OpenDRIVE
+generator and, on CARLA 1.0 with the CoupledCarla street content, zebras, block or dashed crossings, stop lines and lane
+arrows (CARLA 0.9.16 cannot load the stop-line and arrow meshes). The map is as good as
 OpenStreetMap is in that place: detailed in most cities, thin in some towns. Traffic volumes are a guess from the
 town's size unless the city publishes counts. Building needs an internet connection and a few minutes (most of it
 waiting for the open data services); driving needs a PC with a good graphics card and CARLA 0.9.16 (it does not run
@@ -207,6 +216,7 @@ From a terminal or from Python:
 .venv/bin/python -m coupledcarla.mapmaker "Markt, Eindhoven"                # find, build, summarise
 .venv/bin/python -m coupledcarla.mapmaker "51.4416, 5.4697" --size large --open
 .venv/bin/python -m coupledcarla.mapmaker "Plaza Mayor, Salamanca" --drive   # then drive it
+.venv/bin/python -m coupledcarla.mapmaker "Markt, Eindhoven" --no-twin      # the generated map, always
 .venv/bin/python -m coupledcarla.mapmaker --web                             # the page (port 8777)
 ```
 
@@ -217,18 +227,40 @@ exp = make_map("Shibuya crossing", size="small")   # -> experiments/places/<name
 
 Options: `--size small|medium|large|<km>` (above 2.5 km it warns that it gets slow; 4 km at most), `--name`,
 `--pedestrians` (a crowd on the pavements, `traffic.walkers.count: auto`), `--open`, `--drive`, `--force`,
-`--no-build`, `--build <experiment>`, `--twin` (a baked CARLA 1.0 digital twin instead, below). Without arguments in
-a terminal it asks for the place.
+`--no-build`, `--build <experiment>`, `--twin` (must be a digital twin) and `--no-twin` (the generated map), both
+below. Without arguments in a terminal it asks for the place. `make_map` makes the same choice (`twin=True` or
+`twin=False` decides it).
 
-**A digital twin instead (`--twin`).** Where a digital-twin toolchain is set up (a CARLA 1.0 source build with the
-editor and carla-digitaltwins, named in `~/.config/coupled-carla/twin.json`; [docs/make_a_map.md](docs/make_a_map.md#a-digital-twin-carla-10)),
-the map maker makes a CARLA 1.0 twin of the same square: real building shapes with facade styles, the aerial photo
-on the ground and roofs, the national terrain, CARLA's road materials with lane markings, from the best open data
-of the country ([A twin of any place](#a-twin-of-any-place)). Every twin also gets the buildings' entrances, doors
-and steps from OSM, its road and pavement meshes closed where they left gaps (no dark slots across the street),
-and brick and cobblestone streets paved in the road surface itself. The page shows a checkbox for it only where the
-toolchain is configured. It writes `experiments/places/<name>_twin.yaml` (`map.opendrive`, `map.carla_level`) and
-the level `/Game/Carla/Maps/Twins/<Name>/<Name>` in the CARLA 1.0 tree (`coupledcarla/twinmaker.py`).
+### A digital twin where the computer and the place allow it
+
+A digital twin is a level baked into CARLA 1.0: real building shapes with facade styles, the aerial photo on the
+ground and roofs, the national terrain, CARLA's road materials with lane markings, from the best open data of the
+country ([A twin of any place](#a-twin-of-any-place)). Every twin also gets the buildings' entrances, doors and steps
+from OSM, its road and pavement meshes closed where they left gaps (no dark slots across the street), and brick and
+cobblestone streets paved in the road surface itself. It looks much more like the place than the generated map and
+takes much longer to make (about half an hour or more for 1 km).
+
+The map maker makes one without being asked when all of these hold:
+
+- a digital-twin toolchain is set up: a CARLA 1.0 source build **with the Unreal editor** and carla-digitaltwins,
+  named in `~/.config/coupled-carla/twin.json` ([docs/make_a_map.md](docs/make_a_map.md#a-digital-twin-carla-10));
+- the twin builder has an open aerial photo of the square (now parts of the Netherlands, Spain, France, Flanders,
+  Switzerland, the United States and Japan; it is asked for each place).
+
+Otherwise it makes the generated map and says why. The page shows the same before you press the button, with a
+checkbox "Make the quicker, simpler generated map instead" where a twin would be made. From a terminal:
+
+- `--twin`: must be a digital twin. Stops with the reason when the toolchain cannot run. It also works where there
+  is no open aerial photo (CARLA's materials on the ground) and without the Unreal editor (the level is then not
+  baked yet).
+- `--no-twin`: the generated map.
+
+**When a twin cannot be finished.** A twin the map maker chose by itself and that fails part-way is replaced by the
+generated map: one line says what failed and names the log, which is kept. With `--twin` it is an error.
+
+A twin is written as `experiments/places/<name>_twin.yaml` (`map.opendrive`, `map.carla_level`; a generated map's
+file has no `carla_level`) with the level `/Game/Carla/Maps/Twins/<Name>/<Name>` in the CARLA 1.0 tree
+(`coupledcarla/twinmaker.py`).
 
 ## Videos
 
@@ -590,6 +622,20 @@ python -m coupledcarla.mapbuild experiments/cities/lyon.yaml --force     # roads
 python -m coupledcarla.mapbuild experiments/cities/lyon.yaml --scenery   # redo only the scenery (seconds)
 ```
 
+**The sun of a new map.** Without `simulation.time` a preset weather (default `CloudyNoon`) has the same sun
+everywhere. The map maker therefore writes `simulation.time` for each new map (and twin): a working day in late spring
+(the third Tuesday of May north of the equator, of November south of it, the latest one already past), in the
+afternoon, when the sun is at two thirds of that day's highest altitude (at least 10°), as a round five minutes on the
+place's clock (`coupledcarla/daylight.py`). Not the day the map happens to be made on, because the time also sets the
+traffic, the timetables, the parked cars, the leaves and the clothes: a map made on a Sunday in December would get
+Sunday traffic and bare trees. Examples for maps made in December 2026: Eindhoven (51.44° N, 5.47° E) gets
+`time: "2026-05-19 17:00"`, the sun 39° up at azimuth 251° (west-south-west); Helsinki `2026-05-19 17:05`, 33° up;
+Kigali `2026-11-17 14:15`, 49° up. A day on which the sun stays at or below 10° (which no late-spring day is where
+people live) falls back to the last equinox. Sky and rain stay the preset's. For another season or hour change the
+time in the file; for live weather and the time of now set `weather: real` and `time: "now"`. Experiment files
+without `time` run as before (the preset's sun). The time zone is the built-in table's, else Open-Meteo's; offline and
+outside the table it is solar time, and the file says so.
+
 How it is placed (`coupledcarla/scenery.py`, `coupledcarla/realworld.py`):
 
 - **Terrain.** Every road node of the OSM extract gets its ground height before netconvert (`--osm.elevation`),
@@ -626,6 +672,18 @@ How it is placed (`coupledcarla/scenery.py`, `coupledcarla/realworld.py`):
   The map reads urban trees about 6.5 m low and misses most under 8 m, so its values are corrected with a line
   fitted to Eindhoven's tree register (6 m + 1.1 x canopy, r = 0.34: a rough guide, unproven outside Europe).
   Where it sees no tree, the size stays a guess. `map.scenery.canopy: false` turns it off.
+- **Fewer cloned trees.** A row of one family and height used to take one mesh at one size. Each tree now takes, by a
+  hash of its id, one of the family's meshes whose height is within 20 % of the best fit (scaled to the tree's height),
+  one that no placed tree within 15 m shows where there is one. Mapped and register heights vary by 3 %, default and
+  canopy-map heights by 12 %; families are not mixed, and a tree row stays one species. Two measures
+  (`python tools/tree_check.py --clones maps/X` prints the first): the share of trees with another within 15 m of the
+  same mesh, a size within 5 % and a turn within 15 degrees, and the share whose nearest neighbour within 15 m shows the
+  same mesh at any size. On two twins' real data, scenery rebuilt with the code before and after (CARLA 1.0's meshes,
+  as a trial shows them): Plaza Mayor in Salamanca (1,970 trees) 1.7 -> 0.8 % and 21 -> 9 %; Delft's centre (3,166
+  trees) 0.6 -> 0.5 % and 20 -> 16 %. On synthetic rows of one family the first measure falls from 10-16 % to 0-1.3 %.
+  What stays is the size of CARLA 1.0's tree set: 11 meshes carry all of Delft's trees and one maple 29 % of them, and
+  the full-crowned stand-ins for thin maples and oaks are two meshes, so more variety needs more tree meshes, not
+  another rule. A map built before needs `--scenery` again.
 - **Tree registers (opt-in, off by default).** `map.scenery.tree_registers: true` re-plants a map's trees from
   the city's full tree register: Eindhoven, Amsterdam, New York (Forestry Tree Points), Helsinki, Lyon and Tokyo's
   metropolitan street trees, one entry each in `coupledcarla/treeregisters.py` (`REGISTERS`: box, protocol, field
@@ -850,7 +908,15 @@ prunes or has no road within 8 m of): eindhoven_centre 20 / 32 of 46 (all 32 who
 tokyo_shibuya 220 / 336 of 407, lyon 215 / 515 of 639, new_york_midtown 334 / 491 of 605, chernihiv 115 / 153 of 243,
 kigali 12 / 22 of 27 (`crosswalk_objects(..., why=)` names each skip). Measured (2026-12-12): eindhoven_centre 74 stop
 lines, 145 arrows (143 from OSM turn:lanes); EhvCentre twin 118 / 174 (156 OSM); TUeCampus 82 / 139; SalamancaPlaza 123 / 98; ShibuyaCrossing
-144 / 113. The meshes (`SM_CC_Any_StopLine30..60`, `SM_CC_Any_Arrow_*`) need the CARLA 1.0 content; CARLA 0.9.16 cannot
+144 / 113. **How complete they are** (`python tools/marking_audit.py maps/* [--json out.json]`: approach lanes at
+signals with a stop line, lanes of multi-lane approaches with an arrow, markings inside a junction, on a cycle lane or
+on a zebra, with the three worst places of each). On the eight city twins (2026-12-25, nets rebuilt from their
+OpenDRIVE with SUMO 1.20, so near but not equal to the run's): all 1,306 approach lanes at signals have a stop line; arrows
+853 → 923 of 990 lanes, the other 67 with no room for one behind the line. An approach netconvert cuts into short edges now gets its arrows,
+and a stop line set back further than the last edge follows the street's bends. A cycle lane or track gets a stop line
+only where a light controls it, and a zebra no longer reaches onto a separate cycle track beside the street unless OSM
+maps a crossing on the track too. Up to 27 markings a twin still lie inside a junction (SUMO's lane ends past the road's
+end). The meshes (`SM_CC_Any_StopLine30..60`, `SM_CC_Any_Arrow_*`) need the CARLA 1.0 content; CARLA 0.9.16 cannot
 load them. **Lane-mark colours by country** (2026-12-12, rush77's CARLA 1.0 still of eindhoven_centre: a solid
 yellow left edge): CARLA 1.0's generator paints every centre-lane mark yellow and netconvert makes that mark the
 left edge of each carriageway (each direction is a road of its own), so generated maps got US-style yellow left
@@ -3046,9 +3112,12 @@ the sky light into occluded corners (2026-11-29: after each turn of the camera t
 twin_salamanca's narrow streets stayed near-black for about a second, until Lumen's surface cache caught up). The
 package reads them as loose files: `install_profiles.py --package` is enough, no rebuild.
 
-**Camera look per place (provisional).** `simulation.camera_profile: auto` picks the profile fitted to the
-place's real photos (`coupledcarla/data/postprocess/places.json`, by level, then country, else Dashcam); it is
-opt-in, the default stays Dashcam. Measured on 40 frames of the 24 Nov twin clips (Dashcam) against the realism
+#### Camera look per place
+
+**Provisional.** `simulation.camera_profile: auto` picks the profile fitted to the place's real photos
+(`coupledcarla/data/postprocess/places.json`, by level, then country, else Dashcam, the same picture as without
+`auto`). Experiment files the map maker writes ask for `auto`; the global default stays Dashcam. A fitted profile must
+be installed on the server (`tools/install_profiles.py`). Measured on 40 frames of the 24 Nov twin clips (Dashcam) against the realism
 pilot's real photos of each place, the renders are, at every place, flatter than the photos (95th percentile of
 luminance 170-187 against 220-233, spread 35-48 against 58-60), lifted in the shadows (5th percentile 32-48 against
 23-33), more saturated (0.24-0.32 against 0.16-0.25) and bluer (blue/green 1.02-1.21 against 0.93-1.00; Shibuya the
@@ -5137,6 +5206,63 @@ scorecard adds the change. The first one, over the eight clips above: 40.8 defec
 most frequent classes brands (11 confirmed findings), facades (9), ground defects (8), sparse traffic (7) and
 textures (6).
 
+### The view check: see a change without building a package
+
+A packaged build of the CARLA 1.0 tree takes about four hours, so a round of changes that is judged on a package gets
+one look a day. Most changes do not need one: run-time Python needs nothing rebuilt, and a re-baked level or new
+content can be looked at on the editor build itself, started as a server (`UnrealEditor <project> <Level> -game
+-RenderOffScreen`). The view check (`tools/view_check.py`, `coupledcarla/viewcheck.py`) makes that one command: the
+same fixed street views of a twin every time (`coupledcarla/data/fixed_views.json`: 58 spots in nine twins, each as a
+view from behind a car in the lane, a pedestrian's view from the kerb and, where marked, a view from above), rendered
+before and after a change, and a page of the pairs that differ.
+
+```bash
+python tools/view_check.py list                                    # the levels and their views
+export CARLA_EDITOR=~/UnrealEngine5_carla/Engine/Binaries/Linux/UnrealEditor
+export CARLA_UPROJECT=~/carla/Unreal/CarlaUnreal/CarlaUnreal.uproject
+python tools/view_check.py run --level DelftCentre EhvCentre --out ~/views/before
+#   ... re-bake the levels or change the content, then the same again with --out ~/views/after
+python tools/view_check.py page ~/views/before ~/views/after --out pick
+python tools/clip_critic.py pick pick                              # a model's blind picks; or open pick/index.html
+```
+
+`run` starts a fresh editor server per level (a server that changes level keeps the old level's memory), waits until
+it answers with that level's map (it answers its version long before the level is loaded), renders and stops it; it
+only ever signals the process group it started. An editor server shows placeholder checker textures at first, so
+every view is kept only once two pictures ten ticks apart no longer differ, and `views.json` says which views never
+became steady. `--min-avail-gb` (4) stops the server before the machine runs out of memory. A server that dies while in use (the card out of memory) ends `run` within seconds, with the log's fatal line. `render` does the same on
+a server that already runs. `--scenery LEVEL=maps/<name>` adds what a trial spawns from that built map's
+`scenery.json` (trees, lamps, street furniture, signs, markings), loaded around the views as a trial loads it around
+its participants; `--markings LEVEL=scenery.json` adds the road markings alone; without either the views show the
+bare level. `page` leaves
+out the pairs that did not change, mixes left and right, and writes the same `key.json` and CSV columns as
+`tools/realism_pick.py`, so a person's picks, the model's (`clip_critic.py pick`) and `realism_pick.py tally` all
+read it. `--views-of` and `page --pair A=B` compare a variant of a level under another name. What still needs a
+package: the cooked Shipping build's own behaviour (frame rate, the film camera on the packaged content) and
+everything a participant station runs.
+
+### The job queue: one line for a machine
+
+Bakes, stills and films are long jobs on machines that several people and several Claude sessions share. `tools/jobq.py`
+(one file, standard library, Python 3.9+) is a queue per machine in `~/jobq`: one runner in tmux takes the jobs in
+order and runs each under the machine's own lock script, so it also waits for jobs that do not use the queue.
+
+```bash
+python3 ~/jobq/jobq.py run                                         # the runner, in tmux; `touch ~/jobq/STOP` ends it
+ssh host python3 jobq/jobq.py submit --name views-delft --need-vram 9500 --need-ram 40 --timeout 3300 \
+    -- ~/views_job.sh DelftCentre after                             # prints the job's id
+ssh host python3 jobq/jobq.py wait views-delft                     # silent until it ends; exit 0 done, 1 failed
+ssh host python3 jobq/jobq.py list --all                           # why a job waits is in its line
+ssh host python3 jobq/jobq.py log views-delft -f
+```
+
+A job names what it needs (free video memory, free memory, free disk); `config.json` names the machine's lock
+wrapper, a command that says someone with priority is working (`busy_cmd`) and disk floors. All of that is checked
+before the job takes the lock and again inside it, because the wait for the lock can be long: a job whose needs are
+gone by then goes back in the queue instead of failing. `--after` makes a chain (a film after its bake; cancelled when
+the bake fails), `--timeout` ends a job that hangs, `cancel` stops only the process group the queue started, and only
+the job's owner may cancel. `wait` is what a session blocks on instead of reading logs in a loop.
+
 ## Traffic lights
 
 SUMO runs the signal programs (`simulation.tls_manager: sumo`). CARLA's own traffic-light actors are unusable
@@ -5481,9 +5607,13 @@ runs in real time. Map building takes 2-4 s per city plus the Overpass downloads
   heights match CARLA's). On the Shibuya twin the time off the road fell from 19 % to 2 % in a 150 s trial; that
   level's terrain still rises above some roads.
 - **Looks:** the scenery uses CARLA 0.9.16's own meshes: real positions, footprints and heights, but CARLA's
-  facades, tree models and props, and flat or tilted ground tiles (small steps between tiles on steep maps). No road
-  markings or crossings on OSM maps, and lamps give no light on 0.9.16 (on CARLA 1.0 they do). Exact buildings, aerial-photo ground and markings
-  need the UE 5.8 digital twin (phase 3).
+  facades, tree models and props, and flat or tilted ground tiles (small steps between tiles on steep maps). On OSM
+  maps lamps give no light on 0.9.16 (on CARLA 1.0 they do). Exact buildings and aerial-photo ground need the UE 5.8
+  digital twin (phase 3).
+- **Road markings:** OSM maps and twins get them from the map's data ([above](#coupled-sim-features-in-coupled-carla):
+  stop lines, lane arrows, crossings). CARLA 0.9.16 gets no stop lines or arrows (it cannot load their meshes), and
+  there are no bicycle symbols. A stop line or arrow can lie a few metres inside a junction where SUMO's lane runs
+  past the end of the OpenDRIVE road (`tools/marking_audit.py`, column "in junction").
 - **Walker looks** ([who the pedestrians are](#who-the-pedestrians-are)): with CARLA's stock walkers Tokyo's crowd is
   two East Asian faces in five outfits and no walker reads as Middle Eastern / North African. Twelve imported walkers
   (0100-0111: Rocketbox avatars re-skinned to CARLA's GEN3 skeleton, CARLA's unused AsiaM03 mesh) fill most of that

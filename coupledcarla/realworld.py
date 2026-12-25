@@ -1035,6 +1035,16 @@ def sun_position(lat, lon, utc):
     return alt, (az + 180) % 360
 
 
+def sun_at(lat, lon, local, offset_s=None):
+    """sun_position at a naive local clock time at (lat, lon). offset_s: the clock's UTC offset (s); None: the
+    place's zone (ZONES), else solar time from the longitude, as run.set_weather reads a clock time offline."""
+    if offset_s is None:
+        offset_s = local_offset(lat, lon, local)
+    if offset_s is None:
+        offset_s = lon * 240.0
+    return sun_position(lat, lon, (local - timedelta(seconds=offset_s)).replace(tzinfo=timezone.utc))
+
+
 def clear_sky_direct(alt):
     """Direct (beam) sunlight on a horizontal surface under a clear sky (W/m2) at sun altitude alt (deg): Meinel's
     beam attenuation with Kasten and Young's air mass."""

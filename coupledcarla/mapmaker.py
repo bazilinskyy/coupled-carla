@@ -4,7 +4,8 @@
     python -m coupledcarla.mapmaker "51.4416, 5.4697" --size large --open
     python -m coupledcarla.mapmaker "Plaza Mayor, Salamanca" --drive    # then drive it (needs CARLA)
     python -m coupledcarla.mapmaker --web                              # the same as a page in the browser
-    python -m coupledcarla.mapmaker "Plaza Mayor, Salamanca" --twin     # a baked CARLA 1.0 digital twin instead
+    python -m coupledcarla.mapmaker "Plaza Mayor, Salamanca" --twin     # must be a baked CARLA 1.0 digital twin
+    python -m coupledcarla.mapmaker "Markt, Eindhoven" --no-twin         # the generated map, never a twin
     python -m coupledcarla.mapmaker "Dam, Amsterdam" --realistic        # the twin + Google's 3D tiles + live data
     python -m coupledcarla.mapmaker                                    # asks for the place (in a terminal)
 
@@ -20,10 +21,11 @@ experiments/cities/*.yaml, builds the map with coupledcarla.mapbuild while it re
 (the raw log goes to maps/<name>/build.log), then draws a preview picture (maps/<name>/preview.png) and writes a
 summary with the data sources and their licences (maps/<name>/summary.json and summary.txt).
 
-With --twin (and a digital-twin toolchain configured, coupledcarla.twinmaker) it makes a CARLA 1.0 digital twin of
-the same square instead: carla-digitaltwins' TwinModel pipeline with the country's best open data, baked into the
-CARLA 1.0 editor tree, and an experiment experiments/places/<name>_twin.yaml that drives it (map.opendrive,
-map.carla_level), whose SUMO net is then built from the twin's OpenDRIVE.
+Where a digital-twin toolchain is configured and the place has what a twin needs (coupledcarla.twinmaker.choice; or
+with --twin) it makes a CARLA 1.0 digital twin of the same square instead of the generated map: carla-digitaltwins'
+TwinModel pipeline with the country's best open data, baked into the CARLA 1.0 editor tree, and an experiment
+experiments/places/<name>_twin.yaml that drives it (map.opendrive, map.carla_level), whose SUMO net is then built
+from the twin's OpenDRIVE.
 """
 import argparse
 import json
@@ -36,6 +38,7 @@ import sys
 import threading
 import time
 import unicodedata
+from datetime import date
 from pathlib import Path
 
 try:
@@ -490,11 +493,12 @@ def settlement_population(place):
 
 
 def plan(place=None, lat=None, lon=None, size="medium", name=None, pedestrians=False, found=None, twin=False,
-         realistic=False):
+         realistic=False, want=None):
     """Everything about a map before it is built: the place, the guesses and the experiment it will write.
     `found`: a place dict already looked up (from search or reverse). twin: a CARLA 1.0 digital twin instead
     (coupledcarla.twinmaker; experiments/places/<name>_twin.yaml). realistic: the twin plus
-    experiments/places/<name>_real.yaml with Google's photorealistic tiles over it and the live data streams."""
+    experiments/places/<name>_real.yaml with Google's photorealistic tiles over it and the live data streams.
+    want: "auto" lets twinmaker.choice pick the kind for this computer and place; else twin decides."""
     twin = twin or realistic
     km = size_km(size)
     if found is None:
@@ -529,13 +533,27 @@ def plan(place=None, lat=None, lon=None, size="medium", name=None, pedestrians=F
     if cc is None:
         warnings.append("I could not tell the country: right-hand traffic is assumed. Change it in the file if "
                         "needed.")
-    return {"slug": slug, "label": label, "place": found, "lat": lat, "lon": lon, "km": km, "size": size_name(km),
+    p = {"slug": slug, "label": label, "place": found, "lat": lat, "lon": lon, "km": km, "size": size_name(km),
             "bbox": bbox(lat, lon, km), "country": found.get("country"), "country_code": cc,
             "continent": CONTINENT.get(cc or "", "unknown"), "drive": side, "town": town, "town_why": why,
             "population": pop, "traffic": traffic_for(town, km), "pedestrians": bool(pedestrians),
-            "minutes": estimate_minutes(km) + (twin_minutes(km) if twin else 0), "warnings": warnings,
-            "twin": bool(twin), "realistic": bool(realistic),
-            "experiment": str((PLACES / (f"{slug}_twin.yaml" if twin else f"{slug}.yaml")).relative_to(ROOT))}
+            "warnings": warnings, "realistic": bool(realistic)}
+    want = "twin" if realistic else want or ("twin" if twin else "generated")
+    if want == "auto":
+        from . import twinmaker
+        kind, reason = twinmaker.choice(p, want)
+    else:
+        kind, reason = ("twin" if want == "twin" else "generated"), "you asked for it"
+    return with_kind(p, kind == "twin", reason)
+
+
+def with_kind(p, twin, reason):
+    """A plan as a digital twin or as a generated map: what the kind changes."""
+    name = f"{p['slug']}_twin.yaml" if twin else f"{p['slug']}.yaml"
+    return dict(p, twin=twin, kind="twin" if twin else "generated", kind_reason=reason,
+                realistic=p["realistic"] and twin,
+                minutes=estimate_minutes(p["km"]) + (twin_minutes(p["km"]) if twin else 0),
+                experiment=str((PLACES / name).relative_to(ROOT)))
 
 
 def twin_minutes(km):
@@ -570,14 +588,23 @@ def unique_slug(slug, box):
     return cand
 
 
-def experiment(p):
-    """The experiment dict for a plan, in the shape coupledcarla.cities writes."""
+def place_light(p):
+    """The daylight of a new map (daylight.py): a working day in late spring and an afternoon time at the place."""
+    from . import daylight       # lazy: it needs realworld's numpy and requests, which check_setup reports
+    return daylight.setting(p["lat"], p["lon"], daylight.reference_day(p["lat"], date.today()), fetch=_fetch_json)
+
+
+def experiment(p, light=None):
+    """The experiment dict for a plan, in the shape coupledcarla.cities writes. light: place_light(p) when the
+    caller also describes it."""
+    light = light or place_light(p)
     exp = {
         "name": p["slug"],
         "city": {"name": p["label"], "country": p["country"] or "unknown", "continent": p["continent"],
                  "size": p["town"], "population": p["population"] or 0, "lat": round(p["lat"], 5),
                  "lon": round(p["lon"], 5), "drive": p["drive"], "country_code": p["country_code"]},
-        "map": {"bbox": p["bbox"], "lefthand": p["drive"] == "left"},
+        "map": {"bbox": p["bbox"], "lefthand": p["drive"] == "left"},   # no carla_level: a generated map
+        "simulation": {"time": light["time"], "camera_profile": "auto"},
         "traffic": dict(p["traffic"]),
         "participants": [{"role": "driver", "vehicle": "vehicle.lincoln.mkz_2020", "input": "keyboard",
                           "view": "driver"}],      # no spawn: a random spawn point of the map
@@ -597,6 +624,8 @@ def experiment_text(p, query=None):
     query = _one_line(query) or None
     pop = f"~{p['population']:,} people" if p["population"] else p["town_why"]
     t = p["traffic"]
+    from . import daylight
+    light = place_light(p)
     head = [
         f"# {p['label']}{', ' + p['country'] if p['country'] else ''}: a {p['km']:g} km square ({p['size']}) around "
         f"{p['lat']:.5f}, {p['lon']:.5f}.",
@@ -606,12 +635,13 @@ def experiment_text(p, query=None):
         f"#   driving side: {p['drive']}-hand traffic ({p['country'] or 'country unknown'})",
         f"#   traffic: {TOWN_WORDS[p['town']]} ({pop}): {t['cars_per_hour']} cars, {t['bikes_per_hour']} bikes and "
         f"{t['buses_per_hour']} buses an hour enter the box",
+        *daylight.header(light),
         f"# Build the map:  python -m coupledcarla.mapmaker --build {p['experiment']}",
         f"# Drive it:       python -m coupledcarla.run {p['experiment']}",
         "# A pedestrian at a station of their own: see experiments/eindhoven_crowd.yaml (participants, kind: "
         "pedestrian).",
     ]
-    return "\n".join(head) + "\n" + yaml.safe_dump(experiment(p), sort_keys=False, allow_unicode=True)
+    return "\n".join(head) + "\n" + yaml.safe_dump(experiment(p, light), sort_keys=False, allow_unicode=True)
 
 
 def write_experiment(p, query=None):
@@ -1032,7 +1062,7 @@ def printer(stream=None):
 
 
 def make_map(place=None, lat=None, lon=None, size="medium", name=None, pedestrians=False, build_it=True,
-             force=False, emit=None, twin=False, realistic=False):
+             force=False, emit=None, twin=None, realistic=False):
     """Make a drivable map of a place. Returns the experiment file (experiments/places/<name>.yaml); the map is built
     into maps/<name>/ with preview.png, summary.json and summary.txt next to it.
 
@@ -1040,24 +1070,30 @@ def make_map(place=None, lat=None, lon=None, size="medium", name=None, pedestria
     size: "small" (about 1 km), "medium" (1.4 km), "large" (2 km) or a number of km.
     name: a readable name for the map (default: the place's name).
     pedestrians: a crowd of pedestrians on the pavements that behaves like the country's people.
-    build_it: False only writes the experiment file (not with twin).
-    twin: a baked CARLA 1.0 digital twin instead (needs the toolchain of coupledcarla.twinmaker); returns
-    experiments/places/<name>_twin.yaml.
+    build_it: False only writes the experiment file (a generated map; not with twin=True).
+    twin: None (default) makes a baked CARLA 1.0 digital twin where this computer and the place allow it
+    (twinmaker.choice), else a generated map; True must be a twin (raises when it cannot be); False a generated map.
+    A twin's file is experiments/places/<name>_twin.yaml.
     realistic: the twin, and experiments/places/<name>_real.yaml with Google's Photorealistic 3D Tiles over it (your
     own key on the server) and every live data stream on: the sun and weather of now, traffic fitted to open counts,
     the real buses where they are now, cyclists from counters, a calibrated crowd."""
-    twin = twin or realistic
+    want = "twin" if twin or realistic else "generated" if twin is False or not build_it else "auto"
     emit = emit or printer()
     t0 = time.time()
     emit({"step": "place", "title": TITLES["place"], "state": "running", "text": "", "at": 0.0})
-    p = plan(place, lat, lon, size, name, pedestrians, twin=twin, realistic=realistic)
+    p = plan(place, lat, lon, size, name, pedestrians, realistic=realistic, want=want)
     emit({"step": "place", "title": TITLES["place"], "state": "done",
           "text": f"{p['place']['full']} ({p['drive']}-hand traffic, {TOWN_WORDS[p['town']]})",
           "at": round(time.time() - t0, 1)})
     for w in p["warnings"]:
         emit({"step": "place", "title": TITLES["place"], "state": "note", "text": w, "at": 0.0})
-    if twin:
-        return make_twin_map(p, emit, force=force)
+    emit({"step": "place", "title": TITLES["place"], "state": "note", "text": kind_line(p, want), "at": 0.0})
+    if p["twin"]:
+        path, failed = try_twin(p, emit, want, force=force)
+        if path:
+            return path
+        emit({"step": "place", "title": TITLES["place"], "state": "note", "text": failed, "at": 0.0})
+        p = with_kind(p, False, failed)
     path = write_experiment(p, query=place if place else f"{lat}, {lon}")
     if build_it:
         build(path, emit, force=force)
@@ -1074,6 +1110,34 @@ def make_twin_map(p, emit, force=False):
         raise MapMakerError(str(err), err.advice)
     build(path, emit, force=force, check=False)
     return path
+
+
+def try_twin(p, emit, want, force=False):
+    """make_twin_map -> (experiment, None). When it fails and nobody insisted on a twin (want "auto"): (None, one line
+    saying why), for the caller to build the generated map. want "twin": the error is raised."""
+    files = [PLACES / f"{p['slug']}_{kind}.yaml" for kind in ("twin", "real")]
+    before = {f: f.stat().st_mtime_ns for f in files if f.exists()}
+    try:
+        return make_twin_map(p, emit, force=force), None
+    except MapMakerError as err:
+        if want == "twin":
+            raise
+        for f in files:          # a file this attempt wrote lists a half-built map; an older twin's stays
+            if f.exists() and f.stat().st_mtime_ns != before.get(f):
+                f.unlink()
+        return None, _one_line(f"The digital twin could not be made: {err} {err.advice} "
+                               "Building the generated map instead.")
+
+
+def kind_line(p, want):
+    """One line: which kind of map is being made, why, and how to get the other (the command line's words)."""
+    if p["twin"]:
+        other = ("leave out --twin to let the map maker choose" if want == "twin"
+                 else "--no-twin makes the quicker generated map")
+        return f"Making a digital twin: {p['kind_reason']} ({other})."
+    other = ("leave out --no-twin to get a digital twin where possible" if want == "generated"
+             else "--twin insists on a digital twin; docs/make_a_map.md says what it needs")
+    return f"Making a generated map: {p['kind_reason']} ({other})."
 
 
 # ------------------------------------------------------------------------------------------------ driving
@@ -1254,8 +1318,11 @@ def main(argv=None):
     ap.add_argument("--force", action="store_true", help="build again even if built before")
     ap.add_argument("--no-build", action="store_true", help="only write the experiment file")
     ap.add_argument("--build", metavar="EXPERIMENT", help="build an experiment file written before")
-    ap.add_argument("--twin", action="store_true",
-                    help="make a baked CARLA 1.0 digital twin instead (needs the toolchain: docs/make_a_map.md)")
+    kind = ap.add_mutually_exclusive_group()
+    kind.add_argument("--twin", action="store_true",
+                      help="must be a baked CARLA 1.0 digital twin (needs the toolchain: docs/make_a_map.md); without "
+                           "--twin or --no-twin a twin is made where this computer and the place allow it")
+    kind.add_argument("--no-twin", action="store_true", help="make the generated map, also where a twin is possible")
     ap.add_argument("--port-tile", metavar="DIR",
                     help="with --twin: a port twin tile (tools/port_tile_data.py, tools/port_water.py) whose water, "
                          "measured and estimated beds go into the twin's export (twinmodel's --water-tile)")
@@ -1265,6 +1332,8 @@ def main(argv=None):
     ap.add_argument("--port", type=int, default=8777, help="port of the page (--web), on 127.0.0.1 only")
     ap.add_argument("--no-browser", action="store_true", help="with --web: do not open a browser")
     args = ap.parse_args(argv)
+    if args.no_twin and args.realistic:
+        ap.error("--realistic is a digital twin: leave out --no-twin")
     try:
         sys.stdout.reconfigure(errors="replace")
     except (AttributeError, ValueError):
@@ -1295,6 +1364,8 @@ def main(argv=None):
             emit = printer()
             emit({"step": "place", "title": TITLES["place"], "state": "running", "text": "", "at": 0.0})
             args.twin = args.twin or args.realistic
+            # --no-build only writes a file, and a twin's file exists only after its build
+            want = "twin" if args.twin else "generated" if args.no_twin or args.no_build else "auto"
             if args.twin:
                 from . import twinmaker
                 st = twinmaker.status()
@@ -1302,8 +1373,10 @@ def main(argv=None):
                     raise MapMakerError(f"Cannot make a digital twin here: {st['why']}", st["how"])
                 if not st["bake"]:
                     say(f"Note: {st['why']}. {st['how']}")
-            p = plan(query, size=args.size, name=args.name, pedestrians=args.pedestrians, found=found, twin=args.twin,
-                     realistic=args.realistic)
+            p = plan(query, size=args.size, name=args.name, pedestrians=args.pedestrians, found=found,
+                     realistic=args.realistic, want=want)
+            if args.no_build and not args.no_twin and not args.twin:
+                p["kind_reason"] = "--no-build only writes the experiment file"
             if args.port_tile:
                 p["port_tile"] = args.port_tile
             emit({"step": "place", "title": TITLES["place"], "state": "done",
@@ -1312,10 +1385,16 @@ def main(argv=None):
                 f"({p['town_why']}): {p['traffic']['cars_per_hour']} cars an hour; a {p['km']:g} km square")
             for w in p["warnings"]:
                 say(f"    Note: {w}")
-            if args.twin:
+            say(kind_line(p, want))
+            exp = None
+            if p["twin"]:
                 say(f"A digital twin takes about {p['minutes']} minutes (most of it the national data and the "
                     "bake).")
-                exp = make_twin_map(p, emit, force=args.force)
+                exp, failed = try_twin(p, emit, want, force=args.force)
+                if failed:
+                    say(failed)
+                    p = with_kind(p, False, failed)
+            if p["twin"]:
                 say(f"    experiment file: {exp.relative_to(ROOT)}")
                 if args.realistic:
                     say(f"    as real as it gets: {(PLACES / (p['slug'] + '_real.yaml')).relative_to(ROOT)} "

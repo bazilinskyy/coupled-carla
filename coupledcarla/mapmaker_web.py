@@ -2,9 +2,10 @@
 
 A small local web server (Python's standard library only) on 127.0.0.1: a world map to search or click a place on,
 a square that follows the chosen size, the guessed country, driving side and traffic, a "Build this map" button with
-live progress in plain words, then the preview picture, the summary and how to drive it. Where a digital-twin
-toolchain is configured (coupledcarla.twinmaker), a checkbox makes a baked CARLA 1.0 twin of the square instead. It listens on this computer
-only and refuses requests that come from other web sites.
+live progress in plain words, then the preview picture, the summary and how to drive it. Where this computer and the
+place allow it (coupledcarla.twinmaker.choice) a baked CARLA 1.0 digital twin is made; the page says which kind and
+why before the build, and a checkbox asks for the generated map instead. It listens on this computer only and refuses
+requests that come from other web sites.
 """
 import json
 import re
@@ -69,8 +70,19 @@ class Jobs:
             p = job["plan"]
             for w in p["warnings"]:
                 job["notes"].append(w)
+            exp = None
             if p.get("twin"):
-                exp = mm.make_twin_map(p, self._emit(job), force=bool(req.get("force")))
+                exp, failed = mm.try_twin(p, self._emit(job), wanted(req), force=bool(req.get("force")))
+                if failed:
+                    job["notes"].append(failed)
+                    p = job["plan"] = mm.with_kind(p, False, failed)
+                    generated = {s for s, _ in mm.STEPS[1:]}
+                    for s in job["steps"]:
+                        if s["step"] in generated:
+                            s.update(state="pending", text="")
+                        elif s["state"] == "pending":
+                            s.update(state="skipped", text="")
+            if p.get("twin"):
                 from . import config
                 job["summary"] = mm.summary(config.map_dir(config.load(exp)), config.load(exp))
                 job["plan"] = dict(p, slug=f"{p['slug']}_twin")
@@ -117,6 +129,11 @@ class Jobs:
                        "Esc to stop."}
 
 
+def wanted(req):
+    """The kind the request insists on: "twin", "generated" (the page's checkbox), else "auto"."""
+    return "twin" if req.get("twin") else "generated" if req.get("generated") else "auto"
+
+
 def make_plan(req):
     size = req.get("size") or "medium"
     name = (req.get("name") or "").strip() or None
@@ -137,7 +154,7 @@ def make_plan(req):
             raise mm.MapMakerError("That point is off the map.", "Click on land between the polar circles.")
         found = mm.reverse(lat, lon)
     return mm.plan(size=size, name=name, pedestrians=bool(req.get("pedestrians")), found=found,
-                   twin=bool(req.get("twin")))
+                   want=wanted(req))
 
 
 def make_handler(jobs, port):

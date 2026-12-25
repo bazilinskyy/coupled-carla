@@ -36,6 +36,7 @@ walker on it.
 """
 import json
 import math
+import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -245,6 +246,13 @@ def net_shift(map_dir, net_file=None):
     mo = _location(net_file or mdir / "map.net.xml")
     go = _location(mdir / "geo.net.xml") if (mdir / "geo.net.xml").exists() else (0.0, 0.0)
     return mo[0] - go[0], mo[1] - go[1]
+
+
+def net_lefthand(net_file):
+    """Whether a SUMO net drives on the left (its <net lefthand="true">, as netconvert --lefthand writes it)."""
+    with open(net_file, encoding="utf-8", errors="ignore") as f:
+        m = re.search(r"<net [^>]*>", f.read(4000))
+    return bool(m and 'lefthand="true"' in m.group(0))
 
 
 def _location(net_file):
