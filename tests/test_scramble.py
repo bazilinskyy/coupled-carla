@@ -1593,18 +1593,21 @@ def test_a_walker_steps_over_a_kerb_face_that_stands_past_its_pavement(monkeypat
     actor = ns(id=7, get_location=lambda: loc(4.9, 0.0, 0.15 + S.WALKER_HALF_M))
     walk, at = ("walk", (1.0, 0.0), 1.2), (4.9, 0.0)
 
-    def push(others=()):
+    def push(others=(), n=9):
         cc._pos_now = {0: at, **{k + 1: o for k, o in enumerate(others)}}
         cc._pins, cc._lips, cc._lod = {}, {}, {}
-        return [cc._unpin(0, actor, walk, at, 0.1 * k) for k in range(9)].count(True)
+        return [cc._unpin(0, actor, walk, at, 0.1 * k) for k in range(n)].count(True)
     assert push([(5.5, 0.1)]) == 0                              # someone stands there: it waits
     assert push([(4.2, 0.0)]) == 1                              # (behind it: no matter)
     assert cc.events[-1][0] == "crossing_lip" and ("physics", 7, False) in queued
     assert cc._wake_aim[0] == (4.9 + S.LIP_STEP_M, 0.0)         # over it, onto the pavement
     World.top = 2.0
     assert push() == 0                                          # a wall is no lip
+    assert push(n=30) == 0
     World.top = 0.15
-    assert push() == 0                                          # nor is a plain kerb
+    assert push() == 0                                          # nor is a plain kerb ...
+    assert push(n=16) == 1                                      # ... held longer, with nothing to see in its way: over it
+    assert push([(5.5, 0.1)], n=16) == 0
     World.top, World.label = 0.22, "Pedestrians"
     assert push() == 0
 

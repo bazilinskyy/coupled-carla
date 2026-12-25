@@ -918,3 +918,62 @@ def test_walkers_get_past_the_posts_beside_the_kerb(monkeypatch):
         assert t < 40.0 / 1.3 * 1.35, (t, a.loc.x, a.loc.y)
         assert near > 0.25 and edge > 0.3, (near, edge)
         assert not any(e[0] in ("crowd_stuck", "crowd_blocked") for e in sim.events)
+
+
+def test_a_walker_of_the_street_crowd_steps_over_an_edge_with_nothing_to_see(monkeypatch):
+    """2026-12-24: on Lyon's and Salamanca's pavements walkers pushed 4 s against an edge no ray shows; every detour
+    round it ends at the same edge. Against a wall, or behind somebody, no step."""
+    import sys
+    import types
+    carla = _fake_carla()
+    carla.Transform = lambda loc=None, rot=None: types.SimpleNamespace(location=loc, rotation=rot)
+    monkeypatch.setitem(sys.modules, "carla", carla)
+
+    class Edge(_World):
+        wall = False
+
+        def cast_ray(self, p, q):
+            if abs(p.x - q.x) < 1e-6 and abs(p.y - q.y) < 1e-6:
+                return [types.SimpleNamespace(location=_V(p.x, p.y, 0.0), label="Sidewalks")]
+            hit = self.wall and (p.x - 6.0) * (q.x - 6.0) < 0
+            return [types.SimpleNamespace(location=_V(6.0, p.y, p.z), label="Buildings")] if hit else []
+
+    class Walker(_Actor):                       # CARLA holds it at x = 6 while it has physics
+        physics = True
+
+        def get_transform(self):
+            return types.SimpleNamespace(location=self.loc, rotation=types.SimpleNamespace(pitch=0.0, yaw=0.0, roll=0.0))
+
+        def set_transform(self, tf):
+            self.loc = _V(tf.location.x, tf.location.y, tf.location.z)
+
+        def set_simulate_physics(self, on):
+            self.physics = on
+
+        def destroy(self):
+            pass
+
+    for wall, ahead, over in ((False, False, True), (True, False, False), (False, True, False)):
+        seg = _street(n=9, width=8.0)
+        world = Edge()
+        world.wall = wall
+        world.try_spawn_actor = lambda bp, tf, w=world: w.walkers.append(
+            Walker(_V(tf.location.x, tf.location.y, 0.92))) or w.walkers[-1]
+        plan = [{"seg": 0, "side": 0, "i": 2, "speed": 1.4, "legs": [("walk", 0, 0, 2, 8)]}]
+        sim = cp.CrowdSim(world, None, [seg], plan, {}, log=lambda m: None)
+        (w,) = sim.walkers
+        if ahead:
+            monkeypatch.setattr(cp.CrowdSim, "_walker_ahead", lambda self, st, x, y, reach=1.5: True)
+        t, last, jump, x0 = 0.0, None, 0.0, w.loc.x
+        while t < 8.0:
+            sim.step(t)
+            if w.physics and w.ctl is not None and w.ctl.speed > 0:
+                x = w.loc.x + w.ctl.direction.x * w.ctl.speed * 0.08
+                y = w.loc.y + w.ctl.direction.y * w.ctl.speed * 0.08
+                if not (w.loc.x < 6.0 <= x):
+                    w.loc = _V(x, y, w.loc.z)
+            jump = max(jump, abs(w.loc.x - last)) if last is not None else 0.0
+            last, t = w.loc.x, t + 0.08
+        assert (w.loc.x > 6.5) == over, (wall, ahead, x0, w.loc.x)
+        assert any(e[0] == "crowd_edge" for e in sim.events) == over and w.physics
+        assert jump < 0.2                                            # a step, not a jump

@@ -194,6 +194,7 @@ WAKE_MIN_M = 0.5             # after WAKE_WAIT_S it needs only this (bodies this
                              # without it (crowd78 twin_shibuya 2026-12-15: 10966 into 11243, 0.38 m apart, 5.6 s)
 WAKE_SLIDE_MPS = 0.8         # ... at this pace: put there in one tick, 30 walkers queued at the corners jumped 0.35 m
                              # in view as the clip began (crowd78 twin_shibuya_scramble, 2026-12-15)
+REPLACE_CLEAR_M = 3.0        # a killed walker starts again no nearer than this to a vehicle's box
 KILL_MPS = 0.5               # CARLA 1.0 kills a walker (WalkerBase.CheckVehicleImpact: it stops for good and its controls
 KILL_REACH_M = 0.95          # are still answered Success) when a vehicle moving this fast passes its body this near its
                              # centre: capsule ~0.35 m + VehicleSensorMargin 0.5 m, + 0.1 for our box against the mesh.
@@ -213,6 +214,7 @@ PIN_BACK_M = 0.6             # the way it came at WAKE_SLIDE_MPS and gets physic
                              # end for 38 s in view, within 1 cm, while the crowd walked past it
 LIP_S, LIP_SHARE = 0.6, 0.5      # one that gets under this share of its way in this time, nobody LIP_ROOM_M ahead, is
 LIP_ROOM_M = 0.8             # looked at for a kerb face standing past its pavement (geo.lip_between): it steps over
+LIP_LOOKS = 2                # one held this many looks in a row with nothing to see in its way: as at a lip
 LIP_KERB_M = 0.3             # (the two grounds no farther apart than this)
 LIP_STEP_M = 0.6             # it, this far on, as it would slide back. Shibuya's north-west corner, 2026-12-24
 TURN_DPS = 180.0             # a walker moved without physics turns at most this fast (deg/s) and keeps its heading
@@ -3101,7 +3103,7 @@ class CrossingCrowd:
         if self._lip(i, a, c, p, t):
             self._slide(i, a, (p[0] + c[1][0] * LIP_STEP_M, p[1] + c[1][1] * LIP_STEP_M), p, t)
             self.stepped = getattr(self, "stepped", 0) + 1
-            self.events.append(("crossing_lip", f"walker {i} steps over a kerb's lip at {p[0]:.1f}, {p[1]:.1f}"))
+            self.events.append(("crossing_lip", f"walker {i} steps over a kerb's edge at {p[0]:.1f}, {p[1]:.1f}"))
             return True
         ref = pins.get(i)
         if ref is None or math.hypot(p[0] - ref[0], p[1] - ref[1]) > PIN_M:
@@ -3135,15 +3137,16 @@ class CrossingCrowd:
 
     def _lip(self, i, a, c, p, t):
         """Whether walker i, told to walk (c), is held by a kerb's lip alone, standing or sliding along it: under
-        LIP_SHARE of its way in LIP_S, nobody within LIP_ROOM_M ahead, and geo.lip_between says so. Looked at once per LIP_S."""
+        LIP_SHARE of its way in LIP_S, nobody within LIP_ROOM_M ahead, and geo.lip_between says so; or, held LIP_LOOKS
+        times in a row, by something without a picture (geo.nothing_between). Looked at once per LIP_S."""
         lips = self.__dict__.setdefault("_lips", {})
         (dx, dy), ref = c[1], lips.get(i)
         if ref is None:
-            lips[i] = (p[0], p[1], t)
+            lips[i] = (p[0], p[1], t, 0)
             return False
         if t - ref[2] < LIP_S:
             return False
-        lips[i] = (p[0], p[1], t)
+        lips[i] = (p[0], p[1], t, 0)
         if (p[0] - ref[0]) * dx + (p[1] - ref[1]) * dy > LIP_SHARE * float(c[2]) * (t - ref[2]):
             return False
         world = getattr(self, "world", None)
@@ -3153,14 +3156,18 @@ class CrossingCrowd:
             if j != i and q is not None and math.hypot(q[0] - p[0], q[1] - p[1]) < LIP_ROOM_M and \
                     (q[0] - p[0]) * dx + (q[1] - p[1]) * dy > 0.0:
                 return False
-        from .geo import lip_between
+        from .geo import lip_between, nothing_between
         to = (p[0] + dx * LIP_STEP_M, p[1] + dy * LIP_STEP_M)
         try:
             z = a.get_location().z
         except RuntimeError:
             return False
         za, zb = self._floor(p[0], p[1], z), self._floor(to[0], to[1], z)
-        return za is not None and zb is not None and abs(za - zb) <= LIP_KERB_M and lip_between(world, p, to, za, zb)
+        if za is None or zb is None or abs(za - zb) > LIP_KERB_M:
+            return False
+        lips[i] = (p[0], p[1], t, ref[3] + 1)
+        return lip_between(world, p, to, za, zb) or \
+            ref[3] + 1 >= LIP_LOOKS and nothing_between(world, p, to, za, zb)
 
     _pos_now = None       # this crowd step's walker positions {i: (x, y)} (step), for _wake_spot
 
@@ -3260,6 +3267,12 @@ class CrossingCrowd:
             self._views, self._views_t = viewer_transforms(self.viewers()), self.t_now
         return unseen(self._views, x, y)
 
+    def _no_car(self, xy):
+        """No vehicle within REPLACE_CLEAR_M of xy: a walker killed by a turning bus came back beside its friend, 1.2 m
+        from the same bus, was killed again and stood dead among the crossing crowd (Shibuya, 2026-12-24)."""
+        from .crowdpeds import blocked
+        return not (self.poses and blocked(xy[0], xy[1], self.poses, margin=REPLACE_CLEAR_M))
+
     def _replace(self, i):
         """A dead walker (killed by a vehicle: it lies on the road and takes no control) goes; the same walker of the
         model starts again along a pavement towards its site. Only out of every viewer's sight, the film cameras'
@@ -3279,7 +3292,7 @@ class CrossingCrowd:
             ok = False
             for _ in range(5):
                 self.model._new_approach(p)
-                if self._unseen(p.pos[0], p.pos[1]):
+                if self._unseen(p.pos[0], p.pos[1]) and self._no_car(p.pos):
                     ok = True
                     break
             if not ok:              # nowhere unseen to start again now: later
@@ -3287,7 +3300,8 @@ class CrossingCrowd:
                 return False
         else:
             p.pos = self.model._offset_xy(p, p.lead)
-            if not self._unseen(p.pos[0], p.pos[1]):
+            if not self._unseen(p.pos[0], p.pos[1]) or not self._no_car(p.pos):
+                p.pos = old_pos
                 return False
         bp_id = getattr(a, "type_id", None)
         try:

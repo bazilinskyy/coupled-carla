@@ -176,6 +176,43 @@ def lip_between(world, a, b, za, zb):
         return False
 
 
+def floor_under(world, x, y, z, up=1.5, down=2.0):
+    """The height of the ground at (x, y) nearest a walker's feet at z (a vertical ray, pick_ground), or None."""
+    import carla
+    try:
+        hits = world.cast_ray(carla.Location(x=x, y=y, z=z + up), carla.Location(x=x, y=y, z=z - down))
+    except (AttributeError, RuntimeError):
+        return None
+    return pick_ground([(h.location.z, hit_label(h)) for h in hits or ()], z)
+
+
+UNSEEN_M = (0.1, 0.3, 0.6, 1.0, 1.4)   # m over the higher ground, UNSEEN_SIDE_M to either side too: all free
+UNSEEN_SIDE_M = 0.25
+
+
+def nothing_between(world, a, b, za, zb):
+    """Whether nothing a camera would show stands between a and b (x, y) over a walker's width and height, the ground at
+    za and zb (walkers and vehicles do not count): what holds a walker there is a collision without a picture (both
+    kerbs of a Town10 crossing at (-28, 126) and (-28, 144.6): no walker ever got up them, 2026-12-24). False without
+    cast_ray."""
+    import carla
+    L = math.hypot(b[0] - a[0], b[1] - a[1])
+    if L < 1e-3:
+        return False
+    nx, ny, z = -(b[1] - a[1]) / L, (b[0] - a[0]) / L, max(za, zb)
+    try:
+        for o in (0.0, UNSEEN_SIDE_M, -UNSEEN_SIDE_M):
+            for h in UNSEEN_M:
+                p = carla.Location(x=a[0] + nx * o, y=a[1] + ny * o, z=z + h)
+                q = carla.Location(x=b[0] + nx * o, y=b[1] + ny * o, z=z + h)
+                if {hit_label(k) for u, v in ((p, q), (q, p)) for k in world.cast_ray(u, v) or ()} - \
+                        (PROP_PASS - GROUND_LABELS):
+                    return False
+    except (AttributeError, RuntimeError):      # an older server without cast_ray
+        return False
+    return True
+
+
 FIXTURE_STEP_M = 0.1       # scan lines this far apart (fixtures()): Shibuya's NE traffic light pole is 0.14 by 0.1 m,
                            # and lines 0.25 m apart went past it
 FIXTURE_HEIGHTS = (0.6,)   # m over the ground: a bollard's height; poles, signs and trunks reach it too

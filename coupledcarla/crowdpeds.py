@@ -2078,6 +2078,7 @@ class CrowdSim:
         loc = actor.get_location()
         if loc.x == 0.0 and loc.y == 0.0 and loc.z == 0.0:
             return types.SimpleNamespace(x=float(st["pos"][0]), y=float(st["pos"][1]), z=0.0)
+        st["z"] = loc.z
         return loc
 
     def _spawn_spot(self, x, y, route):
@@ -2473,6 +2474,8 @@ class CrowdSim:
     #                        then on, and route points within HELD_SKIP_M of it are given up
     HELD_BODY = 0.3
     HELD_SKIP_M = 1.2
+    HALF_M = 0.92          # a walker actor's height over its feet (scramble.WALKER_HALF_M)
+    EDGE_M, EDGE_KERB_M, EDGE_MPS = 0.6, 0.3, 1.0     # a step over a kerb's edge (_edge): how far, how high, how fast
     DETOUR_S = 1.0         # ... it then tries another way for this long
     DETOUR_DEG = (70.0, -70.0, 110.0, -110.0, 160.0)
     DETOUR_TRIES = 3       # ... this many of them; then it turns back (_turn_back), once, else it stands and goes
@@ -2555,6 +2558,8 @@ class CrowdSim:
             return ex, ey
         if t - ref[2] < self.BLOCKED_S:
             return ex, ey
+        if getattr(self, "world", None) is not None and self._edge(st, ex, ey, t):
+            return ex, ey
         ok = st.get("detour_ok")
         st["detour_n"] = st.get("detour_n", 0) + 1
         if st["detour_n"] > 2 * self.DETOUR_TRIES:      # round and round, never free: no way on
@@ -2574,6 +2579,41 @@ class CrowdSim:
         self.detours += 1
         self._held_spot(st, ex, ey)
         return _turn(ex, ey, ang)
+
+    def _edge(self, st, ex, ey, t):
+        """Whether what holds walker st on its way (ex, ey) is only a kerb's lip or something without a picture
+        (geo.lip_between, geo.nothing_between): then it steps over it (_over_edge, from the next step on). A crossing's
+        crowd does the same (scramble._lip); no detour gets round what runs along the whole kerb."""
+        from . import geo
+        world, z = self.world, st.get("z")
+        if z is None or not hasattr(world, "cast_ray") or self._walker_ahead(st, *st["pos"]):
+            return False
+        p, to = st["pos"], (st["pos"][0] + ex * self.EDGE_M, st["pos"][1] + ey * self.EDGE_M)
+        half = self.HALF_M
+        za, zb = geo.floor_under(world, *p, z - half), geo.floor_under(world, *to, z - half)
+        if za is None or zb is None or abs(za - zb) > self.EDGE_KERB_M or \
+                not (geo.lip_between(world, p, to, za, zb) or geo.nothing_between(world, p, to, za, zb)):
+            return False
+        st["edge"] = {"t": t, "from": p, "to": to, "z": (z, zb + half + 0.02)}
+        st["detour"], st["feel_ref"] = None, None
+        return True
+
+    def _over_edge(self, k, actor, st, t):
+        """Walker k's step over an edge (_edge): without physics, at EDGE_MPS, then with it again."""
+        carla, e = self.carla, st["edge"]
+        L = math.hypot(e["to"][0] - e["from"][0], e["to"][1] - e["from"][1])
+        q = min(1.0, max(0.0, t - e["t"]) * self.EDGE_MPS / max(L, 1e-6))
+        x, y = (a + (b - a) * q for a, b in zip(e["from"], e["to"]))
+        z = e["z"][0] + (e["z"][1] - e["z"][0]) * min(1.0, 2.0 * q)          # up first, then on
+        if not e.get("off"):
+            e["off"] = True
+            actor.set_simulate_physics(False)
+            self.events.append(("crowd_edge", f"{actor.id} {st['tag']} steps over a kerb's edge at {x:.1f}, {y:.1f}"))
+        actor.set_transform(carla.Transform(carla.Location(x=x, y=y, z=z), actor.get_transform().rotation))
+        st["pos"] = (x, y)
+        if q >= 1.0:
+            actor.set_simulate_physics(True)
+            st["edge"] = st["feel_ref"] = None
 
     def _walker_ahead(self, st, x, y, reach=1.5):
         """Whether another walker (or a participant on foot) is within reach m ahead of walker st along its way."""
@@ -3013,6 +3053,9 @@ class CrowdSim:
                 if st.get("leaving") is not None:      # waits, standing, until it can go unseen
                     self._stand(k, actor, st, "leaving", send)
                     self.remove(k, *st["leaving"])
+                    continue
+                if st.get("edge"):
+                    self._over_edge(k, actor, st, t)
                     continue
                 if st["follow"] is not None:
                     self._follow(k, actor, st, t, send)
