@@ -4,6 +4,9 @@ tropical trees where they do not grow, and the broadleaves that read as palms fr
     python tools/tree_check.py maps/*                 # one line per map; exit 1 when a map breaks the rule
     python tools/tree_check.py maps/* --json out.json
 
+``--clones`` prints instead the share of trees with a neighbour of the same mesh, size and turn
+(coupledcarla/treeclones.py).
+
 ``--fix`` swaps the offending trees in place, keeping each tree's spot, height (scale) and turn: an umbrella pine
 becomes one of the catalogue's other pines, a palm or tropical tree a small ornamental tree, a palm-like broadleaf
 another broadleaf of its height (the old file is kept as
@@ -50,6 +53,13 @@ def check(mdir: Path, fetch: bool = True) -> dict:
             "rule_in_scenery": "tree_climate" in sc}
 
 
+def clones(mdir: Path) -> str:
+    """The share of the map's trees that look like a copy of a neighbour (coupledcarla/treeclones.py), as shown."""
+    from coupledcarla import treeclones
+    trees = treeclones.trees_of(json.loads((mdir / "scenery.json").read_text()), mdir)
+    return f"{mdir.name}: {100 * treeclones.clone_share(trees):.1f} % of {len(trees)} trees have a clone near them"
+
+
 def fix(mdir: Path, clim) -> int:
     """Replace the trees the climate rules out (see the module doc; treeclimate.fix_items); returns how many
     changed."""
@@ -75,7 +85,12 @@ def main(argv=None) -> int:
     ap.add_argument("--json")
     ap.add_argument("--offline", action="store_true")
     ap.add_argument("--fix", action="store_true", help="swap the offending trees in place (see the module doc)")
+    ap.add_argument("--clones", action="store_true", help="only print the share of cloned-looking trees per map")
     a = ap.parse_args(argv)
+    if a.clones:
+        for m in a.maps:
+            print(clones(Path(m)) if (Path(m) / "scenery.json").exists() else f"{m}: no scenery.json")
+        return 0
     out, rc = [], 0
     for m in a.maps:
         p = Path(m)
