@@ -2572,12 +2572,16 @@ class CrowdSim:
         if st["detour_n"] > 2 * self.DETOUR_TRIES:      # round and round, never free: no way on
             st["hopeless"] = True
             return ex, ey
-        ang = self._look(st, ex, ey) if getattr(self, "world", None) is not None else None
+        eyes = getattr(self, "world", None) is not None
+        ang = self._look(st, ex, ey) if eyes else None
         if ang:
             st["detour"], st["detour_ok"], st["feel_ref"] = (t + self.LOOK_S, ang, x, y, True), None, None
             st["look_n"], st["squeeze_until"] = 0, t + 6.0
             self.detours += 1
             return _turn(ex, ey, ang)
+        if ang is None and eyes and self._shut_in(st, ex, ey):       # it sees that there is no way on: no blind tries
+            st["hopeless"] = True
+            return ex, ey
         if ok is not None and t - (st.get("detour_end") or -1e9) < 3.0:
             ang = ok
         else:
@@ -2602,6 +2606,17 @@ class CrowdSim:
         ground = geo.floor_under(world, *st["pos"], z - self.HALF_M)
         return None if ground is None else geo.free_turn(world, *st["pos"], ex, ey, ground, not self.keep_left, side)
 
+    def _shut_in(self, st, ex, ey):
+        """Whether walker st sees something right in its way (with _look None: and no way round it)."""
+        from . import geo
+        world, z = getattr(self, "world", None), st.get("z")
+        if world is None or z is None or not hasattr(world, "cast_ray"):
+            return False
+        try:
+            return not geo.way_free(world, *st["pos"], ex, ey, z - self.HALF_M)
+        except (AttributeError, RuntimeError):
+            return False
+
     def _edge(self, st, ex, ey, t):
         """Whether what holds walker st on its way (ex, ey) is only a kerb's lip or something without a picture
         (geo.lip_between, geo.nothing_between): then it steps over it (_over_edge, from the next step on). A crossing's
@@ -2610,9 +2625,9 @@ class CrowdSim:
         world, z = self.world, st.get("z")
         if z is None or not hasattr(world, "cast_ray") or self._walker_ahead(st, *st["pos"]):
             return False
-        p, to = st["pos"], (st["pos"][0] + ex * self.EDGE_M, st["pos"][1] + ey * self.EDGE_M)
-        half = self.HALF_M
-        za, zb = geo.floor_under(world, *p, z - half), geo.floor_under(world, *to, z - half)
+        p, half = st["pos"], self.HALF_M
+        za = geo.floor_under(world, *p, z - half)
+        to, zb = geo.step_to(world, *p, ex, ey, za, self.EDGE_M) if za is not None else (p, None)
         if za is None or zb is None or abs(za - zb) > self.EDGE_KERB_M or \
                 not (geo.lip_between(world, p, to, za, zb) or geo.nothing_between(world, p, to, za, zb)):
             return False

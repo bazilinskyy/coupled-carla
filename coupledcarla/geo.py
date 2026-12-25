@@ -190,6 +190,35 @@ UNSEEN_M = (0.1, 0.3, 0.6, 1.0, 1.4)   # m over the higher ground, UNSEEN_SIDE_M
 UNSEEN_SIDE_M = 0.25
 
 
+PEOPLE_LABELS = PROP_PASS - GROUND_LABELS - {"none", "any"}      # walkers, vehicles, sky, water
+
+
+def seen(world, p, q):
+    """Whether something stands on the ray p-q that is no walker or vehicle, a thing without a label (Town10's shelters
+    and stalls, 2026-12-25) too; one that p lies in does not count."""
+    return any(hit_label(k) not in PEOPLE_LABELS and
+               math.hypot(k.location.x - p.x, k.location.y - p.y) > 0.02 for k in world.cast_ray(p, q) or ())
+
+
+STEP_FAR_M = (0.0, 0.3, 0.6, 0.9)
+
+
+def step_to(world, x, y, ex, ey, z, step):
+    """((x, y), ground there) of the step (ex, ey), at least `step` m long, off the ground z at (x, y): as far as the
+    ground is another height (up a kerb, down it), up to STEP_FAR_M more: a collision without a picture can reach
+    0.9 m out from its kerb, and a walker put down in it is pushed back out (Town10 at (-28.5, 144.3), 2026-12-25).
+    None there: `step` m."""
+    first = None
+    for more in STEP_FAR_M:
+        to = (x + ex * (step + more), y + ey * (step + more))
+        g = floor_under(world, *to, z)
+        if first is None:
+            first = (to, g)
+        if g is not None and 0.04 < abs(g - z) <= 0.3:
+            return to, g
+    return first
+
+
 def nothing_between(world, a, b, za, zb):
     """Whether nothing a camera would show stands between a and b (x, y) over a walker's width and height, the ground at
     za and zb (walkers and vehicles do not count): what holds a walker there is a collision without a picture (both
@@ -205,8 +234,7 @@ def nothing_between(world, a, b, za, zb):
             for h in UNSEEN_M:
                 p = carla.Location(x=a[0] + nx * o, y=a[1] + ny * o, z=z + h)
                 q = carla.Location(x=b[0] + nx * o, y=b[1] + ny * o, z=z + h)
-                if {hit_label(k) for u, v in ((p, q), (q, p)) for k in world.cast_ray(u, v) or ()} - \
-                        (PROP_PASS - GROUND_LABELS):
+                if seen(world, p, q) or seen(world, q, p):
                     return False
     except (AttributeError, RuntimeError):      # an older server without cast_ray
         return False
@@ -225,7 +253,7 @@ def way_free(world, x, y, ex, ey, z, reach=TURN_REACH_M):
         for h in TURN_HEIGHTS:
             p = carla.Location(x=x - ey * o, y=y + ex * o, z=z + h)
             q = carla.Location(x=p.x + ex * reach, y=p.y + ey * reach, z=z + h)
-            if {hit_label(k) for k in world.cast_ray(p, q) or ()} - (PROP_PASS - GROUND_LABELS):
+            if seen(world, p, q):
                 return False
     return True
 

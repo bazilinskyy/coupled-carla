@@ -2340,7 +2340,7 @@ direction at once, both diagonals included.
   crowd too, whose detours all ended at the same edge. A walker killed by a vehicle starts again at least 3 m from any.
   A walker held by something it can see (a facade standing out over the pavement, a bench) looks round with a few rays
   and takes the smallest free turn that stays on the pavement (`geo.free_turn`), looking again before it turns back;
-  the fixed detour angles are tried only when it finds none.
+  when it sees no way at all it turns back at once.
   A friend still on the road when the leader has crossed goes on to the same kerb, beside whoever stands there.
   Walkers who are not crossing (to a spot, queueing, leaving, the kerb crowd's walks) never step onto CARLA's
   carriageway: after the avoidance step a walk that would bring a walker within 0.3 m of map.xodr's carriageway,

@@ -1687,7 +1687,7 @@ def test_a_held_walker_looks_for_the_way_that_is_free(monkeypatch):
     assert geo.free_turn(w, 0.0, 0.0, 1.0, 0.0, 0.0) == 0.0               # nothing to see in its way
     assert geo.free_turn(object(), 0.0, 0.0, 1.0, 0.0, 0.0) is None
     model, lead, _ = _group_model()
-    model.look = lambda p: -50.0
+    model.look = lambda p, side=0.0: -50.0
     lead.pos, model.t = (0.0, 0.0), 0.0
     model._detour(lead, (4.0, 0.0))
     for t in (0.0, 0.6, S.HELD_BLOCK_S + 0.1):
@@ -1695,6 +1695,40 @@ def test_a_held_walker_looks_for_the_way_that_is_free(monkeypatch):
         model._held({lead.i: ("walk", (4.0, 0.0), 1.2)}, t)
     x, y = model._detour(lead, (4.0, 0.0))
     assert math.degrees(math.atan2(y, x)) == pytest.approx(-50.0) and lead.aim == (4.0, 0.0)
+    # its time is up: it looks again, and goes straight on only when that is free
+    sides = []
+    model.look = lambda p, side=0.0: sides.append(side) or -30.0
+    model.t = lead.det[1]
+    x, y = model._detour(lead, (4.0, 0.0))
+    assert math.degrees(math.atan2(y, x)) == pytest.approx(-30.0) and sides == [-50.0]
+    model.look, model.t = (lambda p, side=0.0: 0.0), lead.det[1]
+    assert model._detour(lead, (4.0, 0.0)) == (4.0, 0.0)
+    # a thing without a label (Town10's shelters) stands in the way too; one the ray starts in does not
+    World.y0, World.y1 = -0.2, 3.0
+    w = World()
+    cast = w.cast_ray
+    w.cast_ray = lambda p, q: [ns(location=h.location, label="NONE" if h.label == "Static" else h.label)
+                               for h in cast(p, q)]
+    assert geo.free_turn(w, 0.0, 0.0, 1.0, 0.0, 0.0) == -30.0
+    w.cast_ray = lambda p, q: cast(p, q) if p.x == q.x else [ns(location=p, label="NONE")]
+    assert geo.way_free(w, 0.0, 0.0, 1.0, 0.0, 0.0)
+
+
+def test_a_step_goes_on_to_where_the_ground_changes_height(monkeypatch):
+    """Town10 at (-28.5, 144.3), 2026-12-25: the collision without a picture reaches 0.9 m out from its kerb; put down
+    0.6 m on, in it, a walker was pushed back out, five times."""
+    import sys
+    from coupledcarla import geo
+    ns = types.SimpleNamespace
+    loc = lambda x, y, z: ns(x=x, y=y, z=z)  # noqa: E731
+    monkeypatch.setitem(sys.modules, "carla", ns(Location=loc))
+
+    def world(kerb):
+        return ns(cast_ray=lambda p, q: [ns(location=loc(p.x, p.y, 0.0 if p.x < kerb else 0.15), label="Sidewalks")])
+    assert geo.step_to(world(0.4), 0.0, 0.0, 1.0, 0.0, 0.0, 0.6) == ((0.6, 0.0), 0.15)
+    to, z = geo.step_to(world(1.0), 0.0, 0.0, 1.0, 0.0, 0.0, 0.6)
+    assert to == (pytest.approx(1.2), 0.0) and z == 0.15
+    assert geo.step_to(world(9.0), 0.0, 0.0, 1.0, 0.0, 0.0, 0.6) == ((0.6, 0.0), 0.0)        # flat: the usual step
 
 
 def test_a_walker_wedged_in_the_map_slides_back_and_walks_on():

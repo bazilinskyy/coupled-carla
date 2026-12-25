@@ -1022,3 +1022,31 @@ def test_a_held_walker_of_the_street_crowd_goes_round_what_it_sees_without_pushi
             w.loc = _V(x, y, w.loc.z)
         t += 0.08
     assert w.loc.x >= 8.0 and held < 2.5, (w.loc.x, w.loc.y - y0, t, held)
+
+
+def test_a_walker_that_sees_no_way_round_turns_back_at_once(monkeypatch):
+    """Town10 2026-12-25: at the end panel of a bus shelter a walker tried fixed angles for 5 s in view."""
+    import sys
+    import types
+    monkeypatch.setitem(sys.modules, "carla", _fake_carla())
+    sim = cp.CrowdSim.__new__(cp.CrowdSim)
+    sim.keep_left, sim.detours, sim.events = False, 0, []
+    sim._walker_ahead = lambda *a, **k: False
+    sim._edge = lambda *a: False
+    sim._held_spot = lambda *a: None
+
+    def blind(labels):
+        def cast(p, q):
+            if abs(p.x - q.x) < 1e-6 and abs(p.y - q.y) < 1e-6:
+                return [types.SimpleNamespace(location=_V(p.x, p.y, 0.0), label="Sidewalks")]
+            return [types.SimpleNamespace(location=_V((p.x + q.x) / 2, (p.y + q.y) / 2, p.z), label=k) for k in labels]
+        sim.world = types.SimpleNamespace(cast_ray=cast)
+        st = {"pos": (0.0, 0.0), "z": 0.92, "cmd": 1.3, "dir": (1.0, 0.0), "tag": "crowd"}
+        for k in range(40):
+            sim._feel(st, 1.0, 0.0, 1.3, 0.08 * k)
+            if st.get("hopeless") or st.get("detour"):
+                break
+        return st
+    st = blind(["Static"])                                        # shut in on every side
+    assert st.get("hopeless") and st.get("detour") is None
+    assert not blind([]).get("hopeless")

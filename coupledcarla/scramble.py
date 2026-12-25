@@ -227,6 +227,7 @@ STALL_S, STALL_NEAR_M = 3.0, 4.0     # a path point no closer for this long with
 # a walker walked 23 s into something at a corner, and at the scramble's corners walkers walked on the spot 6-13 s
 HELD_MPS, HELD_MOVE_M, HELD_BLOCK_S = 0.3, 0.3, 1.2
 DETOUR_S = 1.2
+LOOK_S, LOOKS = 0.6, 20      # a way round found by looking (geo.free_turn) goes on this long after each new look
 DETOUR_DEG = (70.0, -70.0, 110.0, -110.0, 160.0)     # to the right first (to the left in a keep-left country)
 START_GAP_M = 0.9            # a walker starts (or reappears) at least this far from every other walker
 REJOIN_M = 12.0              # a group member this far from its leader's side (left behind: the leader was moved
@@ -1317,7 +1318,7 @@ class Ped:
                  "child", "bike", "pos", "vel", "state", "end", "slot", "leg", "from_a", "lane", "start_at", "kerb_t",
                  "path", "path_i", "photo_until", "photo_done", "red", "red_at", "arrived_t", "face", "ran",
                  "started_in", "hidden_tries", "queued_t", "tag", "loiter", "wait_new", "retry_t", "prog", "slot_prog",
-                 "held_until", "_offroad", "_off_wait", "_sidex", "stuck", "det", "det_ok", "det_ang", "aim", "wave",
+                 "held_until", "_offroad", "_off_wait", "_sidex", "stuck", "det", "det_ok", "det_ang", "looks", "aim", "wave",
                  "land", "respot")
 
     def __init__(self, i, site, unit, m):
@@ -1346,6 +1347,7 @@ class Ped:
         self.det = None              # (DETOUR_DEG index, until, how many tried): the other way it tries now (_held)
         self.det_ok = None           # the DETOUR_DEG index that last got it on
         self.det_ang = None          # ... or the turn found by looking (CrossingModel.look: geo.free_turn), deg
+        self.looks = 0               # ... how many times running (LOOKS at most)
         self.aim = None              # (dx, dy) to its target, whatever detour it tries (_detour)
 
 
@@ -1739,6 +1741,12 @@ class CrossingModel:
         d = p.det
         ex, ey = target[0] - p.pos[0], target[1] - p.pos[1]
         p.aim = (ex, ey)
+        if d is not None and self.t >= d[1] > self.t - 0.5 and p.det_ang is not None and p.looks < LOOKS:
+            # a way round found by looking has run out: it looks again before it turns back into what held it
+            ang = self.look(p, p.det_ang) if self.look is not None else None
+            if ang:
+                p.det_ang, p.looks, d = ang, p.looks + 1, (d[0], self.t + LOOK_S, d[2])
+                p.det = d
         if d is None or self.t >= d[1]:
             return target
         n = math.hypot(ex, ey)
@@ -1774,7 +1782,7 @@ class CrossingModel:
                 self._give_way(p, t)
                 continue
             p.det = (idx, t + DETOUR_S, tried)
-            p.det_ang = (self.look(p) or None) if self.look is not None else None       # the way it sees, first
+            p.looks, p.det_ang = 0, (self.look(p) or None) if self.look is not None else None       # the way it sees, first
 
     def _give_way(self, p, t):
         """p tried every detour and is still held: one going to its waiting spot takes the nearest other free spot
@@ -3115,8 +3123,7 @@ class CrossingCrowd:
             self.__dict__.setdefault("_lips", {}).pop(i, None)
             return False
         if self._lip(i, a, c, p, t):
-            way = self._lip_way[i]
-            self._slide(i, a, (p[0] + way[0] * LIP_STEP_M, p[1] + way[1] * LIP_STEP_M), p, t)
+            self._slide(i, a, self._lip_to[i], p, t)
             self.stepped = getattr(self, "stepped", 0) + 1
             self.events.append(("crossing_lip", f"walker {i} steps over a kerb's edge at {p[0]:.1f}, {p[1]:.1f}"))
             return True
@@ -3150,8 +3157,9 @@ class CrossingCrowd:
         self._command(carla.command.SetSimulatePhysics(a.id, False), lambda: a.set_simulate_physics(False))
         return True
 
-    def _look(self, p):
-        """The smallest turn off its way that is free where walker p is held (geo.free_turn), or None."""
+    def _look(self, p, side=0.0):
+        """The smallest turn off its way that is free where walker p is held (geo.free_turn; side: the turn it is on
+        now, whose side comes first), or None."""
         world, a = getattr(self, "world", None), self.actors[p.i]
         if world is None or a is None or p.aim is None or p.i in self._lod or not hasattr(world, "cast_ray"):
             return None
@@ -3160,7 +3168,7 @@ class CrossingCrowd:
         except RuntimeError:
             return None
         from .geo import free_turn
-        return None if z is None else free_turn(world, p.pos[0], p.pos[1], *p.aim, z, not self.model.keep_left)
+        return None if z is None else free_turn(world, p.pos[0], p.pos[1], *p.aim, z, not self.model.keep_left, side)
 
     def _lip(self, i, a, c, p, t):
         """Whether walker i, told to walk (c), is held by a kerb's lip alone, standing or sliding along it: under
@@ -3191,13 +3199,14 @@ class CrossingCrowd:
             n = math.hypot(*p_.aim)
             if n > 1e-6:
                 dx, dy = p_.aim[0] / n, p_.aim[1] / n
-        self.__dict__.setdefault("_lip_way", {})[i] = (dx, dy)
-        to = (p[0] + dx * LIP_STEP_M, p[1] + dy * LIP_STEP_M)
         try:
             z = a.get_location().z
         except RuntimeError:
             return False
-        za, zb = self._floor(p[0], p[1], z), self._floor(to[0], to[1], z)
+        from .geo import step_to
+        za = self._floor(p[0], p[1], z)
+        to, zb = step_to(world, p[0], p[1], dx, dy, za, LIP_STEP_M) if za is not None else (p, None)
+        self.__dict__.setdefault("_lip_to", {})[i] = to
         if za is None or zb is None or abs(za - zb) > LIP_KERB_M:
             return False
         lips[i] = (p[0], p[1], t, ref[3] + 1)
