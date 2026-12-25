@@ -2,7 +2,7 @@
 """jobq: a small file-based queue for long machine jobs, one runner per machine (Linux and macOS, stdlib only).
 
 The queue lives in $JOBQ_DIR (default ~/jobq): config.json, jobs/<id>.json, logs/<id>.log, runner.pid, STOP.
-An ID may be given as any unique prefix or substring of it (the job name, for one).
+An ID may be given as the job's name (the newest job of that name), or any unique prefix or substring of the id.
 
   python3 ~/jobq/jobq.py run                                   # the runner (in tmux); `touch ~/jobq/STOP` ends it
   python3 jobq.py submit --name bake --need-vram 9500 -- ./bake.sh eindhoven      # prints the new job's id
@@ -125,6 +125,9 @@ def resolve(root, text):
     ids = job_ids(root)
     if text in ids:
         return text
+    named = [i for i in ids if i.split("-", 3)[-1] == text]    # the job's whole name: "bake" is not "bake2"
+    if named:
+        return max(named, key=lambda i: load_job(root, i).get("submitted_ns", 0))   # of several, the newest
     matches = [i for i in ids if i.startswith(text)]
     if len(matches) != 1:
         matches = [i for i in ids if text in i]

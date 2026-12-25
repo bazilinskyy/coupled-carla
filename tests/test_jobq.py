@@ -352,3 +352,11 @@ def test_log_limit(q):
     jobq.run(q, once=True)
     text = log(q, jobq.resolve(q, "big"))
     assert len(text) < 11000 and text.startswith("[jobq: earlier output trimmed]") and "line-3000" in text
+
+
+def test_a_whole_name_is_not_ambiguous_with_a_longer_one(q):
+    first = jobq.submit("views", cmd="true", root=q)
+    longer = jobq.submit("views-win", cmd="true", root=q)
+    again = jobq.submit("views", cmd="true", root=q)
+    assert jobq.resolve(q, "views") == again and jobq.resolve(q, "views-win") == longer
+    assert jobq.resolve(q, first) == first
