@@ -1,0 +1,212 @@
+# What a viewer notices in a clip or still that the log and frame checks cannot see (coupledcarla/clipcritic.py,
+# tools/clip_critic.py). Each class comes from a defect a person reported after watching a published clip
+# (2026-11-15 to 2026-12-23); `seen` keeps one of those reports as the example the reviewer is shown.
+#
+# severity   blocking: the picture shows something impossible or broken, or breaks a project rule; never published
+#            major:    a clear departure from the real place that a viewer notices within the clip
+#            minor:    polish
+# kind       still:  judged on single frames          motion: judged on a strip of frames 0.5 s apart
+# where      only for places this applies to (a `local` key below, or `all`)
+
+version: 2
+
+classes:
+  # ---- ground and placement -------------------------------------------------------------------------------------
+  - id: ground_defect
+    severity: blocking
+    kind: still
+    look_for: >-
+      holes, slits or gaps in the ground with sky, void or a second ground layer visible through them; two surfaces
+      fighting in one place (flickering or overlapping textures); loose slabs or plates lying on a road, pavement or
+      stairs; a step or bump where the real surface is continuous
+    seen: "holes in the ground on the left and another layer of ground under; strange bump near Atlas; a plate on top of the stairs"
+  - id: placement
+    severity: blocking
+    kind: still
+    look_for: >-
+      anything floating above or sunk into the ground (signals, signs, lamps, trees, people, cars); a person walking
+      lower or higher than the surface they are on: feet or wheels hidden behind the edge of the road or pavement
+      beside them, or a road that stands like a platform above the ground next to it; street furniture, signs,
+      trees or parked vehicles standing in a driving lane, on a cycle path or in the middle of a walkway where
+      nobody would put them
+    seen: "traffic lights are elevated above ground; pedestrian is walking lower than the road; no parking sign is on the pavement"
+  - id: road_markings
+    severity: major
+    kind: still
+    look_for: >-
+      a road with no lane lines, edge lines, stop lines or crossing paint where a real street of this kind has them;
+      bare uniform grey asphalt without texture; markings that end abruptly or run across a junction
+    seen: "no road marking makes things look not realistic; road has no marking and no real texture"
+  - id: cycle_infra
+    severity: major
+    kind: still
+    look_for: >-
+      (places with separate cycle infrastructure) cyclists riding on the car lanes where a cycle path exists or would
+      exist; a cycle path that pedestrians share; a cycle path that ends in a kerb, a pavement or a wall; a bicycle
+      partly on the pavement
+    seen: "bicycle is half inside of the pavement; cycling path is shared by bicycles and pedestrians; cycling lane goes right into the pavement"
+  - id: crossing_layout
+    severity: major
+    kind: still
+    look_for: >-
+      a crossing, junction or square whose layout plainly differs from the real, well-known place (a missing zebra,
+      a missing diagonal at a scramble crossing, a stop line on the far side of the zebra); a vehicle standing on a
+      zebra while waiting at a light
+    seen: "one other diagonal zebra is missing for Shibuya; car stops on the zebra crossing at the lights"
+  - id: signals_signs
+    severity: blocking
+    kind: still
+    look_for: >-
+      traffic signs or signals of another country's family (US diamond or MUTCD signs in Europe or Japan); signal
+      heads that are plain boxes or rectangles; a signal facing away from the traffic or walkers it serves, or
+      standing where no road user can use it
+    seen: "US traffic signs are used in the TU/e campus video; traffic lights show an unrealistic rectangle; pedestrian traffic light is in an unexpected place and is facing a wrong direction"
+
+  # ---- look -----------------------------------------------------------------------------------------------------
+  - id: facades
+    severity: major
+    kind: still
+    look_for: >-
+      buildings that read as boxes with a repeated window grid, with no depth at windows and doors, no ground floor
+      (entrances, shop fronts) or with a stretched or smeared texture; a landmark of the place that does not look like
+      itself; building styles of another region
+    seen: "buildings don't look too realistic; Neuron has a peculiar shape, replicate the way it looks in real life"
+  - id: textures
+    severity: major
+    kind: still
+    look_for: >-
+      a blurry, low-resolution or visibly tiling surface near the camera (grass as a flat green carpet, paving whose
+      pattern is several times too large, an aerial photo smeared over the ground)
+    seen: "texture of grass on the left is of low quality; grass looks unrealistic; strange overlap of different textures on road surface"
+  - id: vegetation
+    severity: minor
+    kind: still
+    look_for: >-
+      trees with bare or white branches among full crowns in summer, identical trees in a row, crowns cut by a
+      building or hanging into the traffic's headroom, trees in a road
+  - id: exposure
+    severity: blocking
+    kind: still
+    look_for: >-
+      a frame that is washed out, nearly black, blurred, or with heavy glare or bloom; shadows that are pure black;
+      the picture's brightness jumping
+    seen: "screenshots like this look quite blurry and not very realistic"
+  - id: horizon
+    severity: major
+    kind: still
+    look_for: >-
+      the world visibly ending (a cut edge, empty plain or void beyond the built area), or a backdrop that the real
+      place does not have (mountains behind a flat Dutch city)
+    seen: "horizon shows mountains and nothing after the city"
+  - id: empty_world
+    severity: blocking
+    kind: still
+    look_for: >-
+      an empty test world: no buildings and no vegetation around the road, or a street with no traffic and no
+      people at all
+    seen: "strange screenshot, does not show a realistic environment"
+  - id: sparse_traffic
+    severity: major
+    kind: still
+    look_for: >-
+      clearly fewer road users than the real place has at that hour (a rush-hour street with a handful of cars, a
+      Dutch campus or centre with hardly any cyclists, a famous crossing without its crowd), or people so far away
+      that they cannot be seen
+    seen: "for rush hour there should be much more cyclists; I would expect more cyclists and pedestrians on a Dutch university campus"
+
+  # ---- vehicles and people --------------------------------------------------------------------------------------
+  - id: plates
+    severity: blocking
+    kind: still
+    look_for: >-
+      a vehicle near the camera without number plates, with a plate of another country's format or colour, or with a
+      plate that reads CARLA
+    seen: "the car does not have number plates, make them Spanish"
+  - id: brands
+    severity: blocking
+    kind: still
+    look_for: >-
+      a real car maker's badge or lettering, or any CARLA branding (bus liveries, posters, CARLA Cola), readable in
+      the frame
+    seen: "CARLA buses; maker badges on the followed car"
+  - id: vehicle_fit
+    severity: major
+    kind: still
+    look_for: >-
+      vehicles that do not belong to the place (US school buses, yellow cabs, US police cars outside the US); the
+      steering wheel on the wrong side for the country; a cockpit without a steering wheel or with a flat rectangle
+      for a dashboard; every clip showing the same car
+    seen: "dashboard is unrealistic as it's a rectangle and no steering wheel is present"
+  - id: people_fit
+    severity: minor
+    kind: still
+    look_for: >-
+      people whose clothing does not fit the season or weather, a crowd of clones, a mix of people that does not fit
+      the place
+
+  # ---- motion ---------------------------------------------------------------------------------------------------
+  - id: overlap
+    severity: blocking
+    kind: motion
+    look_for: >-
+      bodies passing through each other: a vehicle through a sign, pole, kerb, building or another vehicle; a walker
+      or cyclist through a vehicle; walkers through each other
+    seen: "car gets stuck by hitting a traffic sign; buses collide; 2 pedestrians get hit by a car"
+  - id: walker_motion
+    severity: blocking
+    kind: motion
+    look_for: >-
+      walkers bumping into each other, walking on the spot against an obstacle, standing stuck in a group, sliding
+      without leg movement, or stepping into traffic against a red light without reason; a cyclist whose legs do not
+      pedal
+    seen: "pedestrians bump into each other; at 24 s pedestrians are stuck on the right; cyclist does not have animation of moving legs"
+  - id: driving_motion
+    severity: major
+    kind: motion
+    look_for: >-
+      a vehicle that swerves or turns too sharply, jumps or jitters in place, drives on the wrong side or on a
+      pavement or cycle path, passes a cyclist or walker with no room, or stops for nothing
+    seen: "ego car does a very sharp turn in the beginning; models of buses jump a bit; cyclist almost bumps into white BMW"
+  - id: pop
+    severity: major
+    kind: motion
+    look_for: >-
+      a person, vehicle or object that appears or vanishes in plain sight, or a building or tree that changes shape
+      between frames
+    seen: "at 4 s some other pedestrian appears in front of camera"
+
+  # ---- film -----------------------------------------------------------------------------------------------------
+  - id: camera
+    severity: blocking
+    kind: still
+    look_for: >-
+      the view blocked by a passer-by, a vehicle, a wall or a tree; the camera inside an object; a caption that is
+      cut off or overlaps another text; the subject the clip is about not visible
+    seen: "pedestrians are too far away and I can't see them"
+
+# What the real place has, told to the reviewer for clips there (matched on the clip's place or the map's country).
+local:
+  Netherlands:
+    - right-hand traffic; yellow number plates with black letters, front and rear
+    - red asphalt or red brick cycle tracks beside most main streets, separate from the pavement; cyclists outnumber cars near a campus or city centre
+    - Dutch RVV signs (round red-bordered, blue squares), no US diamond signs; thin grey signal poles with black heads
+    - brick paving on residential streets and pavements; flat land, no mountains on the horizon
+  Japan:
+    - left-hand traffic; white or yellow plates, narrower than European ones
+    - at Shibuya a scramble crossing with zebras on all four sides and across the diagonal, crowds of several hundred per green, signs and advertising in Japanese
+    - overhead signal arms, blue directional signs, kei cars and taxis
+  Spain:
+    - right-hand traffic; white EU plates with a blue band at the left
+    - sandstone and plastered facades with balconies in a historic centre, narrow one-way streets, EU signs
+  Switzerland:
+    - right-hand traffic; a small squarer front plate and a long rear plate, white; trams in city centres
+  United States:
+    - right-hand traffic; state plates, rear only in some states; MUTCD signs (yellow diamonds), signals hung over the junction
+  France:
+    - right-hand traffic; white EU plates front and rear; EU signs
+  Finland:
+    - right-hand traffic; white EU plates; trams in Helsinki
+  Ukraine:
+    - right-hand traffic; white plates with a blue and yellow band at the left; trolleybuses and marshrutka minibuses
+  Rwanda:
+    - right-hand traffic; many motorcycle taxis; hills

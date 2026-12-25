@@ -5066,6 +5066,77 @@ or amber light (frames' `next_tl_state`) is waiting, not stranded, so "stands st
 the clip QA plus walkers stuck, overlapping or walking on the road outside crossings, walkers below the surface,
 bouncing vehicles, and vehicles stranded behind walkers.
 
+### The clip critic: a viewer's eye before a person looks
+
+The checks above read logs and compare frames. None of them sees what a viewer sees at once: a CARLA plate, a
+maker's badge, a hole in the road with a second ground under it, a street with no markings, a pedestrian walking
+lower than the road. Those were found by a person watching each published clip. The clip critic
+(`tools/clip_critic.py`, `coupledcarla/clipcritic.py`) looks first, so that a person's time goes to what a model
+cannot judge.
+
+```sh
+python tools/clip_critic.py review twin_eindhoven twin_shibuya     # videos/out/<clip>.mp4 -> videos/critic/<clip>/
+python tools/clip_critic.py review take.mp4 --no-confirm           # any mp4, the screening model only
+python tools/clip_critic.py calibrate experiments/videos/critic/labels.yaml --reports videos/critic
+python tools/clip_critic.py pick pick/r73a_vs_r73p --human picks_pavlo.csv
+python tools/clip_critic.py scorecard videos/critic --picks model=picks_sonnet.csv pavlo=picks_pavlo.csv
+```
+
+`review` cuts a clip into stills (one every 2 s, at most 12) and motion strips (four frames 0.5 s apart in one
+picture, one strip per 3 s of clip) and shows them to a vision model through the Claude Code CLI (`claude`, which
+must be installed and signed in; ffmpeg; no CARLA). The model gets the clip's place, time and road users from
+`clips.yaml`, what the real place has (`local:` in the checklist: yellow Dutch plates, red cycle tracks, left-hand
+traffic in Japan, ...) and the checklist `coupledcarla/data/critic_checklist.yaml`: 22 classes of defect, each with
+a severity, whether it is judged on a still or on motion, what to look for, and the words of a past review that
+reported it. A second, stronger model then opens each frame with a serious finding and confirms or rejects it
+(blocking findings from confidence 0.3, major ones from 0.5). The report (`report.json`, `report.md`, the frames)
+lists the findings with their time and place in the frame, what most gives the picture away, a 1 to 5 realism
+mark, and **defects per minute** (blocking 3, major 1, minor 0.25; one defect seen in several frames counts once).
+A clip with a confirmed blocking finding is **blocking**, and the tool exits 1. Traffic that is too thin for the
+place and hour is a major finding, not a blocking one: it is the most common finding and a matter of degree.
+
+**How good it is** (`calibrate`, 2026-12-25). `experiments/videos/critic/labels.yaml` holds the defects Pavlo
+reported in five published clips, against the files that were published then (release `demo-videos`, uploads of
+11-16 and 12-06). Screened by Sonnet and confirmed by Opus:
+
+- All five clips are blocked, each for a defect that was reported: readable brands and CARLA liveries (5 of 5
+  labels), the CARLA plate, the holes in the ground of the rush-hour clip, the roads without markings, the
+  pedestrian below the road, pedestrians on the cycle track, too few cyclists at rush hour.
+- Of the 22 reported defects, 19 are matched by a confirmed finding of their class, but read pair by pair only 12
+  findings name the defect itself. For 7 the critic found another fault of the same class in that clip (a tree
+  trunk on the cycle track, not the no-parking sign on the pavement), and 2 it missed. What it does not see:
+  things small in the frame (a group of walkers stuck at a far corner, 15 px high in a strip), events of about a
+  second (a walker passing in front of the camera), and faults that need knowledge of the exact spot (a bicycle
+  half inside the pavement, a pedestrian signal facing the wrong way). With Opus as the screening model too
+  (`--screen-model opus`) it named the missing diagonal zebra of the Shibuya scramble, which Sonnet did not.
+- Of three newer clips with no complaint on record, two pass (delft_canal, twin_drones; their confirmed findings are
+  flat facades without doors and smeared roof textures, both true). In the third, twin_salamanca, it found a
+  pedestrian standing pressed against a wall for seconds: a real defect nobody had reported, now a label.
+- The verdict was the same in every repeat. Defects per minute moves by 7 to 9 between two runs of one clip (Delft
+  9.0 and 0.0, Shibuya 22.8 and 15.6), so it is a number for a set of clips, not for one. Over the eight clips it
+  is 40.8 (the scorecard below).
+- A review of a 20 s clip is 7 to 20 model calls and takes 5 to 10 minutes.
+
+The critic does not replace the person's look. It decides which clips are not worth showing yet.
+
+**A model's blind pick** (`pick`, `coupledcarla/pickjudge.py`). The pick page of `tools/realism_pick.py` asks a
+person which of two renders of a spot looks more like a real street. `pick` asks a vision model the same on the
+same page, each view twice with the renders in both orders (a pick that changes with the order counts as "same"),
+and writes its picks as the page's CSV, so `realism_pick.py tally` reads them. On the round-73 page (people in the
+street: r73a against r73p, 64 views in Eindhoven, on the TU/e campus and in Salamanca) Pavlo picked r73p in 32 of
+his 39 decided views and Sonnet in 41 of its 43. On the 27 views both decided, they picked the same render in 26
+(96 %); the model could not tell on 12 views he decided. The photo score agreed with human picks on 46 % of views
+and SigLIP on 57 % (round 77; chance is 50 %). This is one page and one kind of change: `--human` repeats the
+comparison on every page a person has picked on, and until a kind of change (facades, light, ground) has such a
+comparison, the model's picks on it are an indication, not a decision.
+
+**The scorecard** (`scorecard`) puts a round's numbers on one page: critic defects per minute per clip and over
+all clips (by clip length), the blocked clips, the classes found most, the blind-pick rate per judge and the frame
+rate of the views (`--fps`, from `tools/vr_bench.py --out` or any `{view: fps}` file); `--before` an earlier
+scorecard adds the change. The first one, over the eight clips above: 40.8 defects per minute, six clips blocked,
+most frequent classes brands (11 confirmed findings), facades (9), ground defects (8), sparse traffic (7) and
+textures (6).
+
 ## Traffic lights
 
 SUMO runs the signal programs (`simulation.tls_manager: sumo`). CARLA's own traffic-light actors are unusable
