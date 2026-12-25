@@ -466,7 +466,12 @@ Command-line options of `coupledcarla.run`: `--trial N` (repeatable), `--input a
 Five per inhabited continent, from megacity to small town, each a 1.4 km square around a central point
 ([`experiments/cities.yaml`](experiments/cities.yaml); `python -m coupledcarla.cities` writes
 `experiments/cities/<slug>.yaml`): 30 cities in 28 countries, 12 of them with left-hand traffic. Traffic demand
-scales with the size class.
+scales with the size class. A city marked `busy: true` in the catalogue (London, Lyon, New York, Portland and
+Auckland, where SUMO holds 500 or more vehicles at a time) runs SUMO every 5th tick, in a thread, asked only about
+the vehicles near the participants (the catalogue's `busy_sumo`: `simulation.sumo_step: 0.1`, `sumo_thread`,
+`sumo_near`; "Real time on a city-sized map" in [The Eindhoven digital twin](#the-eindhoven-digital-twin)).
+New York, 40 s at Epic on lin5080-2: real-time factor 0.34 without, 0.46 with them; the CARLA tick (~21 ms) is then
+the limit.
 
 | Continent | Large | Medium | Small |
 |---|---|---|---|
@@ -529,8 +534,10 @@ counts the OSM line numbers matched onto the map and, in brackets, those with a 
 lines have no numbers; see [Public transport](#public-transport)). "SUMO vehicles shown"
 counts the SUMO vehicles that came within the level-of-detail radius of the ego during the 40 s (demand starts at
 the map edges, so the first 40 s are sparse). "Stuck" and "Put back on lane" are autopilot recoveries (it follows
-random lanes). The real-time factor is 0.33-0.94: the maps with the most buildings and scenery (New York,
-Portland, Eindhoven, Lyon, London, Auckland) run at 0.33-0.51, the other 25 at 0.64-0.94. On 2026-11-14,
+random lanes). The real-time factor is 0.33-0.94: the six maps whose SUMO holds 500 or more vehicles at a time
+(New York, Portland, Eindhoven, Lyon, London, Auckland; 512-891 at the end of the trial, the other maps 35-394)
+run at 0.33-0.51, the other 25 at 0.64-0.94. In New York the SUMO step alone took 16 ms of the 20 ms tick and
+the CARLA tick 21 ms, as much at Low as at Epic. This run was before `busy: true` (below). On 2026-11-14,
 with less scenery and traffic and on lin4080, the 19 maps then ran at 0.98-0.995; see [Performance](#performance).
 
 ## Real-world scenery, terrain and weather
