@@ -36,6 +36,7 @@ import sys
 import threading
 import time
 import unicodedata
+from datetime import date
 from pathlib import Path
 
 try:
@@ -570,14 +571,23 @@ def unique_slug(slug, box):
     return cand
 
 
-def experiment(p):
-    """The experiment dict for a plan, in the shape coupledcarla.cities writes."""
+def place_light(p):
+    """The daylight of a new map (daylight.py): today's date and an afternoon time at the place."""
+    from . import daylight       # lazy: it needs realworld's numpy and requests, which check_setup reports
+    return daylight.setting(p["lat"], p["lon"], date.today(), fetch=_fetch_json)
+
+
+def experiment(p, light=None):
+    """The experiment dict for a plan, in the shape coupledcarla.cities writes. light: place_light(p) when the
+    caller also describes it."""
+    light = light or place_light(p)
     exp = {
         "name": p["slug"],
         "city": {"name": p["label"], "country": p["country"] or "unknown", "continent": p["continent"],
                  "size": p["town"], "population": p["population"] or 0, "lat": round(p["lat"], 5),
                  "lon": round(p["lon"], 5), "drive": p["drive"], "country_code": p["country_code"]},
         "map": {"bbox": p["bbox"], "lefthand": p["drive"] == "left"},
+        "simulation": {"time": light["time"], "camera_profile": "auto"},
         "traffic": dict(p["traffic"]),
         "participants": [{"role": "driver", "vehicle": "vehicle.lincoln.mkz_2020", "input": "keyboard",
                           "view": "driver"}],      # no spawn: a random spawn point of the map
@@ -597,6 +607,8 @@ def experiment_text(p, query=None):
     query = _one_line(query) or None
     pop = f"~{p['population']:,} people" if p["population"] else p["town_why"]
     t = p["traffic"]
+    from . import daylight
+    light = place_light(p)
     head = [
         f"# {p['label']}{', ' + p['country'] if p['country'] else ''}: a {p['km']:g} km square ({p['size']}) around "
         f"{p['lat']:.5f}, {p['lon']:.5f}.",
@@ -606,12 +618,13 @@ def experiment_text(p, query=None):
         f"#   driving side: {p['drive']}-hand traffic ({p['country'] or 'country unknown'})",
         f"#   traffic: {TOWN_WORDS[p['town']]} ({pop}): {t['cars_per_hour']} cars, {t['bikes_per_hour']} bikes and "
         f"{t['buses_per_hour']} buses an hour enter the box",
+        *daylight.header(light),
         f"# Build the map:  python -m coupledcarla.mapmaker --build {p['experiment']}",
         f"# Drive it:       python -m coupledcarla.run {p['experiment']}",
         "# A pedestrian at a station of their own: see experiments/eindhoven_crowd.yaml (participants, kind: "
         "pedestrian).",
     ]
-    return "\n".join(head) + "\n" + yaml.safe_dump(experiment(p), sort_keys=False, allow_unicode=True)
+    return "\n".join(head) + "\n" + yaml.safe_dump(experiment(p, light), sort_keys=False, allow_unicode=True)
 
 
 def write_experiment(p, query=None):
