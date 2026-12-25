@@ -35,7 +35,6 @@ import yaml
 CHECKLIST = Path(__file__).resolve().parent / "data" / "critic_checklist.yaml"
 SEVERITIES = ("blocking", "major", "minor")             # worst first (the order of the report)
 KINDS = ("still", "motion")                             # judged on single frames | on a strip of frames
-FFMPEG_FALLBACK = "/Users/pavlo/micromamba/envs/crowd/bin/ffmpeg"   # this Mac has no ffmpeg on PATH
 STILL_WIDTH = 1568          # px: about the largest width a vision model takes without scaling it down itself
 TILE_WIDTH = 784            # px per tile of a strip: two columns make STILL_WIDTH
 STRIP_GAP = 8               # px of black between a strip's tiles, so that no edge reads as part of the picture
@@ -169,12 +168,10 @@ def strip_times(duration_s, n_strips=4, frames=4, dt_s=0.5):
 
 
 def ffmpeg_bin():
-    """$COUPLED_FFMPEG, else ffmpeg on PATH, else FFMPEG_FALLBACK."""
+    """$COUPLED_FFMPEG, else ffmpeg on PATH."""
     found = os.environ.get("COUPLED_FFMPEG") or shutil.which("ffmpeg")
     if found:
         return found
-    if Path(FFMPEG_FALLBACK).exists():
-        return FFMPEG_FALLBACK
     raise CriticError("no ffmpeg: set COUPLED_FFMPEG or put ffmpeg on PATH")
 
 
