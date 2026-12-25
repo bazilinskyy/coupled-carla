@@ -201,7 +201,9 @@ in the sea showed no error on the page. Hallstatt's 1 km square cuts its one lak
 says so when less than 2 km of road is left.
 
 **Limits of the generated map.** The buildings are CARLA's stand-in models at the real footprints and heights, not the real facades
-(only digital twins have those); there are no road markings on these maps. The map is as good as
+(only digital twins have those). Road markings come from the map's data: lane lines from CARLA's OpenDRIVE
+generator and, on CARLA 1.0 with the CoupledCarla street content, zebras, block or dashed crossings, stop lines and lane
+arrows (CARLA 0.9.16 cannot load the stop-line and arrow meshes). The map is as good as
 OpenStreetMap is in that place: detailed in most cities, thin in some towns. Traffic volumes are a guess from the
 town's size unless the city publishes counts. Building needs an internet connection and a few minutes (most of it
 waiting for the open data services); driving needs a PC with a good graphics card and CARLA 0.9.16 (it does not run
@@ -904,7 +906,15 @@ prunes or has no road within 8 m of): eindhoven_centre 20 / 32 of 46 (all 32 who
 tokyo_shibuya 220 / 336 of 407, lyon 215 / 515 of 639, new_york_midtown 334 / 491 of 605, chernihiv 115 / 153 of 243,
 kigali 12 / 22 of 27 (`crosswalk_objects(..., why=)` names each skip). Measured (2026-12-12): eindhoven_centre 74 stop
 lines, 145 arrows (143 from OSM turn:lanes); EhvCentre twin 118 / 174 (156 OSM); TUeCampus 82 / 139; SalamancaPlaza 123 / 98; ShibuyaCrossing
-144 / 113. The meshes (`SM_CC_Any_StopLine30..60`, `SM_CC_Any_Arrow_*`) need the CARLA 1.0 content; CARLA 0.9.16 cannot
+144 / 113. **How complete they are** (`python tools/marking_audit.py maps/* [--json out.json]`: approach lanes at
+signals with a stop line, lanes of multi-lane approaches with an arrow, markings inside a junction, on a cycle lane or
+on a zebra, with the three worst places of each). On the eight city twins (2026-12-25, nets rebuilt from their
+OpenDRIVE with SUMO 1.20, so near but not equal to the run's): all 1,306 approach lanes at signals have a stop line; arrows
+853 → 923 of 990 lanes, the other 67 with no room for one behind the line. An approach netconvert cuts into short edges now gets its arrows,
+and a stop line set back further than the last edge follows the street's bends. A cycle lane or track gets a stop line
+only where a light controls it, and a zebra no longer reaches onto a separate cycle track beside the street unless OSM
+maps a crossing on the track too. Up to 27 markings a twin still lie inside a junction (SUMO's lane ends past the road's
+end). The meshes (`SM_CC_Any_StopLine30..60`, `SM_CC_Any_Arrow_*`) need the CARLA 1.0 content; CARLA 0.9.16 cannot
 load them. **Lane-mark colours by country** (2026-12-12, rush77's CARLA 1.0 still of eindhoven_centre: a solid
 yellow left edge): CARLA 1.0's generator paints every centre-lane mark yellow and netconvert makes that mark the
 left edge of each carriageway (each direction is a road of its own), so generated maps got US-style yellow left
@@ -5572,9 +5582,13 @@ runs in real time. Map building takes 2-4 s per city plus the Overpass downloads
   heights match CARLA's). On the Shibuya twin the time off the road fell from 19 % to 2 % in a 150 s trial; that
   level's terrain still rises above some roads.
 - **Looks:** the scenery uses CARLA 0.9.16's own meshes: real positions, footprints and heights, but CARLA's
-  facades, tree models and props, and flat or tilted ground tiles (small steps between tiles on steep maps). No road
-  markings or crossings on OSM maps, and lamps give no light on 0.9.16 (on CARLA 1.0 they do). Exact buildings, aerial-photo ground and markings
-  need the UE 5.8 digital twin (phase 3).
+  facades, tree models and props, and flat or tilted ground tiles (small steps between tiles on steep maps). On OSM
+  maps lamps give no light on 0.9.16 (on CARLA 1.0 they do). Exact buildings and aerial-photo ground need the UE 5.8
+  digital twin (phase 3).
+- **Road markings:** OSM maps and twins get them from the map's data ([above](#coupled-sim-features-in-coupled-carla):
+  stop lines, lane arrows, crossings). CARLA 0.9.16 gets no stop lines or arrows (it cannot load their meshes), and
+  there are no bicycle symbols. A stop line or arrow can lie a few metres inside a junction where SUMO's lane runs
+  past the end of the OpenDRIVE road (`tools/marking_audit.py`, column "in junction").
 - **Walker looks** ([who the pedestrians are](#who-the-pedestrians-are)): with CARLA's stock walkers Tokyo's crowd is
   two East Asian faces in five outfits and no walker reads as Middle Eastern / North African. Twelve imported walkers
   (0100-0111: Rocketbox avatars re-skinned to CARLA's GEN3 skeleton, CARLA's unused AsiaM03 mesh) fill most of that

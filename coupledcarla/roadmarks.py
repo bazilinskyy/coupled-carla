@@ -8,7 +8,8 @@ twins have their crossings and lane lines baked in (carla-digitaltwins), but no 
 - **stop lines** across every lane that waits at a signal or a stop sign: SUMO's net says which (a connection with a
   traffic light, or state "s"/"w": stop sign, all-way stop), at the lane's own stop position (its stopOffset, as
   stoplines.py puts it before the crosswalk, so the painted line is where SUMO's cars and the autopilot stop), the
-  country's depth (STYLES), laid as 1 m pieces over the lane's width (SM_CC_Any_StopLine<cm>);
+  country's depth (STYLES), laid as 1 m pieces over the lane's width (SM_CC_Any_StopLine<cm>); on a cycle lane or
+  track only where a light controls it;
 - **lane arrows** on the lanes of an approach with two lanes or more: the lane's own turn:lanes value from OSM where
   the way has one (the real marking; "none" = no arrow), else, at a signal only (multi-lane signalised approaches
   carry arrows in every country here; elsewhere OSM must say so), the directions SUMO's connections give the lane;
@@ -310,6 +311,28 @@ def lane_turns(ways, x, y, ux, uy, n_lanes, reach=OSM_REACH_M):
 
 # --- the plan ------------------------------------------------------------------------------------------------------
 
+def upstream_shapes(net_lanes, lid):
+    """The polylines of a lane and of the lanes it simply continues (one lane in, one way on, no signal), nearest first
+    (stoplines.net_lanes; the junction lanes between them too): netconvert cuts a street into edges, some under 1 m
+    long at a signal, so an approach is often longer than its last lane. Stops where lanes merge or split."""
+    shapes, cur, seen = [net_lanes[lid]["shape"]], lid, {lid}
+    while True:
+        preds = net_lanes[cur]["preds"]
+        if len(preds) != 1 or preds[0] in seen:
+            return shapes
+        p = preds[0]
+        if net_lanes[p]["tls"] or len(net_lanes[p]["succs"]) != 1:
+            return shapes
+        shapes += [net_lanes[v]["shape"] for v in reversed(net_lanes[cur]["via"].get(p, ()))]
+        shapes.append(net_lanes[p]["shape"])
+        seen.add(p)
+        cur = p
+
+
+def _length(shapes):
+    return sum(math.dist(a, b) for shape in shapes for a, b in zip(shape, shape[1:]))
+
+
 def plan(map_dir, iso3=None, net_file=None, lefthand=False, osm_ways=None, offsets=None, log=print):
     """{"stop_lines": [...], "arrows": [...]} of a built map, in OpenDRIVE x, y (CARLA = (x, -y)):
     stop line: {"x", "y", "yaw" (deg, direction of travel, OpenDRIVE frame), "width" (lane), "depth", "lane",
@@ -320,6 +343,9 @@ def plan(map_dir, iso3=None, net_file=None, lefthand=False, osm_ways=None, offse
     net_file = Path(net_file or mdir / "map.net.xml")
     st = style(iso3)
     lanes, conns, edges = read_net(net_file)
+    nl, _, _ = stoplines.net_lanes(net_file)
+    # a left-hand net says so itself (netconvert --lefthand): a map whose config does not still has its lanes' order
+    lefthand = lefthand or stoplines.net_lefthand(net_file)
     shift = stoplines.net_shift(mdir, net_file)
     if offsets is None:
         offsets = {k: v["stop"] for k, v in lanes.items() if v["stop"] > 0}
@@ -338,14 +364,19 @@ def plan(map_dir, iso3=None, net_file=None, lefthand=False, osm_ways=None, offse
         off = offsets.get(lid, 0.0)
         signal = any(c[3] for c in cs)
         stop_sign = any(c[2] in ("s", "w") for c in cs)
-        x, y, ux, uy = point_back(ln["shape"], off)
+        shapes = upstream_shapes(nl, lid)
+        reach = _length(shapes)
+        # a stop offset longer than the lane is on the lanes before it: along their bends, not straight on
+        x, y, ux, uy = stoplines.point_back(shapes, off)
         x, y = x - shift[0], y - shift[1]
         yaw = math.degrees(math.atan2(uy, ux))
-        if signal or stop_sign:
+        # a cycle lane or track has a line only where a light controls it (not for a give-way or an all-way stop)
+        if signal or (stop_sign and any(allows(ln, c) for c in VEHICLES)):
             stops.append({"x": round(x, 2), "y": round(y, 2), "yaw": round(yaw, 1), "width": ln["width"],
                           "depth": st.stop_m, "lane": lid, "why": "signal" if signal else "stop"})
-        # arrows: general traffic lanes of an approach of MIN_ARROW_LANES or more car lanes
-        if not is_car_lane(ln) or not (signal or ways):
+        # arrows: general traffic lanes of an approach of MIN_ARROW_LANES or more car lanes; a lane that only runs
+        # on into the next one is part of that approach (upstream_shapes), not one of its own
+        if not is_car_lane(ln) or not (signal or ways) or stoplines._plain_join(nl, lid):
             continue
         car = sorted((lanes[k] for k in edges.get(ln["edge"], ()) if is_car_lane(lanes[k])),
                      key=lambda v: v["index"])
@@ -369,9 +400,9 @@ def plan(map_dir, iso3=None, net_file=None, lefthand=False, osm_ways=None, offse
             continue
         L = st.arrow_m
         for n, back in enumerate((off + st.arrow_gap_m, off + st.arrow_gap_m + st.repeat_m)):
-            if back + L > ln["length"] - 1.0:
+            if back + L > reach - 1.0:
                 break
-            cx, cy, vx, vy = point_back(ln["shape"], back + L / 2)
+            cx, cy, vx, vy = stoplines.point_back(shapes, back + L / 2)
             arrows.append({"x": round(cx - shift[0], 2), "y": round(cy - shift[1], 2),
                            "yaw": round(math.degrees(math.atan2(vy, vx)), 1), "kind": kind,
                            "scale": round(L / ARROW_REF_M, 3), "lane": lid, "source": source, "n": n})
@@ -520,8 +551,21 @@ def _carriageway_t(road, s):
     return None
 
 
+def _cycle_only(road, s):
+    """Whether a road at s is a cycle track of its own: cyclists are all that drives on it."""
+    for s0, s1, sides in road.sections:
+        if s0 - 1e-6 <= s <= s1 + 1e-6:
+            types = {typ for lanes in sides.values() for _, typ, _ in lanes}
+            return "biking" in types and not types & DRIVEN
+    return False
+
+
 def crosswalk_objects(xodr_text, crossings, reach=CROSS_REACH_M, why=None):
-    """The OpenDRIVE text with a crosswalk object (outline in cornerLocal u, v) on every road a zebra crossing
+    """A cycle track of its own (a road only cyclists drive) beside the street keeps its surface: a zebra reaches onto
+    it only where OSM maps a crossing node on the track itself (OSM maps a node on every way crossed), which then gets
+    an object of its own; cycle lanes within a street's road are crossed with the street.
+
+    The OpenDRIVE text with a crosswalk object (outline in cornerLocal u, v) on every road a zebra crossing
     crosses (crossings: osm_crossing_nodes' dicts, OpenDRIVE x, y; paint "zebra" only), its outline the road's
     carriageway across and the crossing's width along (_crosswalk_outline: as mapped, on roads of any width). A node
     near no other road (inside a wide junction) goes on the junction road running along its way. why: a dict filled
@@ -566,8 +610,14 @@ def crosswalk_objects(xodr_text, crossings, reach=CROSS_REACH_M, why=None):
             continue
         # one object for the whole street: netconvert writes each direction as its own road, so a two-way street
         # is two roads side by side; the outline spans every carriageway touching the one the node lies on
-        host = max(own, key=lambda o: o[6][1] - o[6][0])
+        def on(o):      # the node lies between the carriageway's edges
+            return o[6][0] <= (c["x"] - o[2]) * o[4] + (c["y"] - o[3]) * o[5] <= o[6][1]
+        streets = [o for o in own if not _cycle_only(o[0], o[1])]
+        tracks = [o for o in own if _cycle_only(o[0], o[1]) and on(o)]
+        track = not streets or (bool(tracks) and not any(on(o) for o in streets))
+        host = max((tracks or own) if track else streets, key=lambda o: o[6][1] - o[6][0])
         lo, hi = span(host, host)
+        hits = [o for o in hits if _cycle_only(o[0], o[1]) == track]
         for o in sorted(hits, key=lambda o: abs(sum(span(host, o)) / 2 - (lo + hi) / 2)):
             a_, b_ = span(host, o)
             if a_ <= hi + 1.0 and b_ >= lo - 1.0:
