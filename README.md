@@ -626,15 +626,18 @@ How it is placed (`coupledcarla/scenery.py`, `coupledcarla/realworld.py`):
   The map reads urban trees about 6.5 m low and misses most under 8 m, so its values are corrected with a line
   fitted to Eindhoven's tree register (6 m + 1.1 x canopy, r = 0.34: a rough guide, unproven outside Europe).
   Where it sees no tree, the size stays a guess. `map.scenery.canopy: false` turns it off.
-- **No cloned trees.** A row of one family and height used to take one mesh at one size. Each tree now takes, by a
+- **Fewer cloned trees.** A row of one family and height used to take one mesh at one size. Each tree now takes, by a
   hash of its id, one of the family's meshes whose height is within 20 % of the best fit (scaled to the tree's height),
   one that no placed tree within 15 m shows where there is one. Mapped and register heights vary by 3 %, default and
-  canopy-map heights by 12 %; families are not mixed, and a tree row stays one species. The measure is the share of
-  trees with another within 15 m of the same mesh, a size within 5 % and a turn within 15 degrees
-  (`python tools/tree_check.py --clones maps/X`). On synthetic layouts built by the scenery code with CARLA 1.0's
-  meshes, before -> after: two canal quays of planes 16.2 -> 0.0 %, street rows 11.7 -> 0.0 %, a park and a wood
-  1.9 -> 0.6 %, long maple and oak rows 10.0 -> 1.3 %. A limit remains on CARLA 1.0: its full-crowned stand-ins for
-  red oaks spawn as one mesh, so there only size and turn differ. A map built before needs `--scenery` again.
+  canopy-map heights by 12 %; families are not mixed, and a tree row stays one species. Two measures
+  (`python tools/tree_check.py --clones maps/X` prints the first): the share of trees with another within 15 m of the
+  same mesh, a size within 5 % and a turn within 15 degrees, and the share whose nearest neighbour within 15 m shows the
+  same mesh at any size. On two twins' real data, scenery rebuilt with the code before and after (CARLA 1.0's meshes,
+  as a trial shows them): Plaza Mayor in Salamanca (1,970 trees) 1.7 -> 0.8 % and 21 -> 9 %; Delft's centre (3,166
+  trees) 0.6 -> 0.5 % and 20 -> 16 %. On synthetic rows of one family the first measure falls from 10-16 % to 0-1.3 %.
+  What stays is the size of CARLA 1.0's tree set: 11 meshes carry all of Delft's trees and one maple 29 % of them, and
+  the full-crowned stand-ins for thin maples and oaks are two meshes, so more variety needs more tree meshes, not
+  another rule. A map built before needs `--scenery` again.
 - **Tree registers (opt-in, off by default).** `map.scenery.tree_registers: true` re-plants a map's trees from
   the city's full tree register: Eindhoven, Amsterdam, New York (Forestry Tree Points), Helsinki, Lyon and Tokyo's
   metropolitan street trees, one entry each in `coupledcarla/treeregisters.py` (`REGISTERS`: box, protocol, field
