@@ -126,10 +126,11 @@ def prepare(cfg, map_dir, work, duration_s, log=print):
     warm = warmup.warmup_for(cfg, duration_s)
     gen_end = end + warm        # cars and bikes are made for [0, end + warm], then shifted by warm (warmup.py)
     routes, additional = [], [vss] if vss else []
-    sumo_net = net
+    sumo_net, sig_mode = net, None
     try:     # the traffic lights: a programme per junction, Dutch or from real data (signalplan.py, traffic.signals)
         from . import signalplan
-        sig_net, sig_add, _ = signalplan.prepare(cfg, map_dir, work, when, log)
+        sig_net, sig_add, sig_info = signalplan.prepare(cfg, map_dir, work, when, log)
+        sig_mode = sig_info.get("mode")
         if sig_net:
             sumo_net = sig_net
         additional += sig_add
@@ -178,6 +179,13 @@ def prepare(cfg, map_dir, work, duration_s, log=print):
             sumo_net = queues
     except Exception as err:  # noqa: BLE001 - a refinement: never fail the trial for it
         log(f"bike queues: stop lines not moved ({type(err).__name__}: {err})")
+    try:     # bike lanes no narrower than SUMO's cyclists, who otherwise stop on them for good (bikeroom.py)
+        from . import bikeroom
+        room = bikeroom.prepare(sumo_net, work, log) if tc.get("bike_room", True) else None
+        if room:
+            sumo_net = room
+    except Exception as err:  # noqa: BLE001 - a refinement: never fail the trial for it
+        log(f"bike lanes: not widened ({type(err).__name__}: {err})")
     pc = tc.get("public_transport") or {}
     pt = None
     if pc.get("enabled", True):
@@ -293,10 +301,23 @@ def prepare(cfg, map_dir, work, duration_s, log=print):
             tot = [a + b for a, b in zip(tot, got)]
         log(f"warm-up: the demand as if SUMO had run {warm} s: {tot[0]} vehicles on the streets at t = 0, "
             f"{tot[2]} entering later ({tot[1]} would have arrived already)")
+    try:     # green times for this traffic, and no more cars than the junctions pass (signaltiming.py)
+        if tc.get("fit_signals", True) and sig_mode != "real":
+            from . import signaltiming
+            timed = signaltiming.prepare(sumo_net, work, routes, end, seed=int(tc["seed"]), log=log)
+            if timed:
+                sumo_net = timed
+    except Exception as err:  # noqa: BLE001 - a refinement: never fail the trial for it
+        log(f"signal timing: as designed ({type(err).__name__}: {err})")
+    try:     # waiting for a light is not a jam: SUMO's teleport no sooner than 2.5 of the longest cycle, on every net
+        from . import pedsignals
+        teleport_s = max(teleport_s, pedsignals.teleport_after(sumo_net))
+    except Exception as err:  # noqa: BLE001 - SUMO's 120 s
+        log(f"teleport time: {teleport_s} s ({type(err).__name__}: {err})")
     # The router behind --validate copies the vehicle types into each route file, so types.add.xml
     # is not loaded again here (SUMO refuses a type defined twice).
     try:     # nobody departs inside a scramble box (boxguard.py)
-        if teleport_s != 120 or str(sumo_net) != str(net):
+        if str(sumo_net) != str(net):
             from . import boxguard
             boxguard.clear_departures([work / r for r in routes], sumo_net, log)
     except Exception as err:  # noqa: BLE001 - a refinement: never fail the trial for it

@@ -117,6 +117,8 @@ def bike_sites(net, step=BIKE_STEP_M, offset=(0.0, 0.0)):
     ox_, oy_ = offset
     xy, yaw, road, only = [], [], [], []
     edges = {e.getID(): e for e in net.getEdges() if getattr(e, "getFunction", lambda: "")() != "internal"}
+    from . import crowdpeds
+    other = crowdpeds.opposites(edges)
     for eid, e in sorted(edges.items()):
         lanes = [ln for ln in e.getLanes() if ln.allows("bicycle")]
         if not lanes:
@@ -133,7 +135,7 @@ def bike_sites(net, step=BIKE_STEP_M, offset=(0.0, 0.0)):
                 return [tuple(p[:2]) for ln in lns for p in ln.getShape()]
             inner = [ln for ln in e.getLanes() if ln.getIndex() > lane.getIndex()]
             outer = [ln for ln in e.getLanes() if ln.getIndex() < lane.getIndex()]    # a sidewalk lane
-            opp = edges.get(eid[1:] if eid.startswith("-") else "-" + eid)
+            opp = other.get(eid)
             if inner:
                 sign = _outer_sign(shape, pts(inner))
             elif opp is not None:

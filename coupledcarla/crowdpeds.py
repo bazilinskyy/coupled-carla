@@ -327,6 +327,40 @@ def _outer_kerb(lane, away_from, kerb_m):
     return right if (rx - mx) * (mx - ax) + (ry - my) * (my - ay) >= 0 else _offset(shape, -d)
 
 
+def opposites(edges):
+    """{edge id: the edge of the same road in the other direction} of {id: edge}. By name ("5", "-5") where that
+    exists. netconvert names a road joined from pieces after the first piece each direction meets ("5#0" and "-5#3"),
+    so else the edge between the same two junctions that lies right beside it. (Until 2026-12-25 only the names counted:
+    most two-way streets were two one-way roads with a kerb in the middle, and nobody crossed them mid-block.)"""
+    out, between = {}, {}
+    for eid, e in edges.items():
+        opp = edges.get(eid[1:] if eid.startswith("-") else "-" + eid)
+        if opp is not None:
+            out[eid] = opp
+        try:
+            between.setdefault((e.getFromNode().getID(), e.getToNode().getID()), []).append(eid)
+        except AttributeError:
+            pass                                          # a net without junctions: names only
+    for (a, b), ids in sorted(between.items()):
+        for eid in ids:
+            for other in between.get((b, a), []) if eid not in out and a != b else []:
+                if other not in out and _beside(edges[eid], edges[other]):
+                    out[eid], out[other] = edges[other], edges[eid]
+                    break
+    return out
+
+
+def _beside(e, f, beside_m=6.0):
+    """Whether the innermost lanes of two edges in opposite directions lie next to each other half way along."""
+    a, b = ([p[:2] for p in x.getLanes()[-1].getShape()] for x in (e, f))
+    if len(a) < 2 or len(b) < 2 or abs(e.getLength() - f.getLength()) > 3.0 + 0.1 * e.getLength():
+        return False
+    pts = _resample(a, 2.0)
+    mid = pts[len(pts) // 2]
+    q = _project(mid, b)
+    return math.hypot(q[0] - mid[0], q[1] - mid[1]) <= beside_m
+
+
 def kerb_segments(net, step=2.5, kerb_m=1.5, min_len=25.0, check_lanes=True, walls=None, water=None, stats=None,
                   cycle=None):
     """Segments (see Segment) of the SUMO net's roads (not cycleways): a two-way road's kerbs are its two edges'
@@ -334,11 +368,11 @@ def kerb_segments(net, step=2.5, kerb_m=1.5, min_len=25.0, check_lanes=True, wal
     no kerb on another road's lanes (check_lanes), in a building (walls, see walls_of), in the water (water, see
     water_of) or on a cycle path (cycle, see cycle_of)."""
     edges = {e.getID(): e for e in net.getEdges() if _road_edge(e)}
-    done, out = set(), []
+    done, out, other = set(), [], opposites(edges)
     for eid, e in sorted(edges.items()):
         if eid in done or e.getLength() < min_len:
             continue
-        opp = edges.get(eid[1:] if eid.startswith("-") else "-" + eid)
+        opp = other.get(eid)
         done.add(eid)
         lanes = e.getLanes()
         if opp is not None:
