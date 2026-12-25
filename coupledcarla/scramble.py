@@ -2176,7 +2176,7 @@ class CrossingModel:
             for _ in range(3):
                 old, path = p.pos, p.path
                 self._new_approach(p)
-                if hidden is None or hidden(*p.pos):
+                if hidden is None or all(hidden(*q.pos) for q in self.group(p)):     # its friends start beside it
                     nxt = p.path[min(1, len(p.path) - 1)]
                     yaw = math.degrees(math.atan2(nxt[1] - p.pos[1], nxt[0] - p.pos[0]))
                     return ("teleport", p.pos[0], p.pos[1], yaw)
@@ -2412,8 +2412,10 @@ class CrossingModel:
             # left far behind (Shibuya 2026-12-05: two friends walked 60 m straight down the road and through the
             # scramble after their leader, the taxi drove through one): beside it again, unseen, on a free place
             # near its side (2026-12-18 c93: one put on a walker queueing there stood inside it for 4.2 s)
+            # (the free place unseen too: one 1.2 m beside its unseen leader stood in the picture, twin_shibuya
+            # 2026-12-24, 82 m in one tick)
             spot = self._free_spot(p, tx, ty)
-            if spot is not None:
+            if spot is not None and hidden(*spot):
                 hx, hy = self._heading(L)
                 return ("teleport", spot[0], spot[1], math.degrees(math.atan2(hy, hx)))
         if d > 3.5:                                    # fallen behind: on the leader's trail

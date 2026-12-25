@@ -1414,6 +1414,23 @@ def test_a_group_member_left_far_behind_rejoins_its_leader_unseen():
                       dt=0.1)[member.i][0] == "walk"             # a few metres behind: catches up walking
 
 
+def test_a_friend_is_put_beside_its_leader_only_where_its_own_place_is_unseen():
+    """twin_shibuya 2026-12-24: the leader started again 3.5 m behind the camera (unseen), its friend was put on the
+    free place 2.9 m from it, which counts as seen: a jump of 82 m in the QA."""
+    model, lead, member = _group_model()
+    model._new_approach(lead, progress=0.5)
+    pos = {lead.i: lead.pos, member.i: (-45.0, 7.0)}
+    model._free_spot = lambda p, x, y: (x + 1.2, y)              # its spot is taken: the next free place
+    lead.vel = (0.0, 0.0)
+
+    def step(t, hidden):
+        return model.step(t, dict(pos), lambda s, lg: (False, 0.0), vehicles=lambda: [], hidden=hidden,
+                          dt=0.1)[member.i]
+    cmd = step(10.0, lambda x, y: True)
+    assert cmd[0] == "teleport"
+    assert step(10.1, lambda x, y: math.hypot(x - cmd[1], y - cmd[2]) > 0.6)[0] == "walk"
+
+
 def test_a_friend_rejoining_its_leader_unseen_is_not_put_down_on_another_walker():
     """2026-12-18 c93: a friend moved beside its leader (left far behind, unseen) was put 5 cm from a walker queueing
     on that spot and stood inside it for 4.2 s. _free_spot: its spot when free, else the nearest place round it at
