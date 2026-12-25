@@ -212,7 +212,7 @@ def test_web_twin_status_and_plan(tmp_path, proj, monkeypatch):
             assert json.loads(r.read())["configured"] is False
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=10) as r:
             page = r.read().decode()
-        assert 'id="twinRow"' in page and "/api/twin" in page and "twin: $(\"twin\").checked" in page
+        assert 'id="twinRow"' in page and 'id="kind"' in page and "generated: $(\"generated\").checked" in page
         monkeypatch.setattr(mm, "settlement_population", lambda pl: 144000)
         p = web.make_plan({"found": place(), "size": "small", "twin": True})
         assert p["twin"] and p["experiment"].endswith("_twin.yaml")

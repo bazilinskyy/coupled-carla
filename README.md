@@ -149,6 +149,11 @@ card):
 3. To drive: unpack [CARLA 0.9.16](https://github.com/carla-simulator/carla/releases/tag/0.9.16) as a folder
    `CARLA_0.9.16` next to the `coupled-carla` folder.
 
+**What you get.** Where the computer has the digital-twin toolchain and the place has an open aerial photo, the map
+maker makes a **digital twin** ([below](#a-digital-twin-where-the-computer-and-the-place-allow-it)). Everywhere else,
+which includes a computer set up with the steps here, it makes a **generated map** for CARLA 0.9.16, described in
+this section. It says which one it is making, and why, before it starts.
+
 **Every day:** double-click `make_map.bat` (Windows), `Make a map.command` (macOS) or `make_map.sh` (Linux). The
 browser opens a world map. Type a place (a town, a square, an address, coordinates; any language) or click on the
 map, choose small (about 1 km), medium (1.4 km) or large (2 km), press **Build this map**, then **Drive it**. The launchers take the map maker's options (e.g. `./make_map.sh --no-browser --port 8790`) and were tested on Windows 11, Ubuntu 22.04 and macOS 15 ([make_a_map.md](docs/make_a_map.md)).
@@ -193,8 +198,8 @@ in the sea showed no error on the page. Hallstatt's 1 km square cuts its one lak
 0.8 km loop in the centre stays drivable (dead ends are removed so that a car can always drive on); the summary now
 says so when less than 2 km of road is left.
 
-**Limits.** The buildings are CARLA's stand-in models at the real footprints and heights, not the real facades
-(only the baked Eindhoven twin has those); there are no road markings on these maps. The map is as good as
+**Limits of the generated map.** The buildings are CARLA's stand-in models at the real footprints and heights, not the real facades
+(only digital twins have those); there are no road markings on these maps. The map is as good as
 OpenStreetMap is in that place: detailed in most cities, thin in some towns. Traffic volumes are a guess from the
 town's size unless the city publishes counts. Building needs an internet connection and a few minutes (most of it
 waiting for the open data services); driving needs a PC with a good graphics card and CARLA 0.9.16 (it does not run
@@ -207,6 +212,7 @@ From a terminal or from Python:
 .venv/bin/python -m coupledcarla.mapmaker "Markt, Eindhoven"                # find, build, summarise
 .venv/bin/python -m coupledcarla.mapmaker "51.4416, 5.4697" --size large --open
 .venv/bin/python -m coupledcarla.mapmaker "Plaza Mayor, Salamanca" --drive   # then drive it
+.venv/bin/python -m coupledcarla.mapmaker "Markt, Eindhoven" --no-twin      # the generated map, always
 .venv/bin/python -m coupledcarla.mapmaker --web                             # the page (port 8777)
 ```
 
@@ -217,18 +223,40 @@ exp = make_map("Shibuya crossing", size="small")   # -> experiments/places/<name
 
 Options: `--size small|medium|large|<km>` (above 2.5 km it warns that it gets slow; 4 km at most), `--name`,
 `--pedestrians` (a crowd on the pavements, `traffic.walkers.count: auto`), `--open`, `--drive`, `--force`,
-`--no-build`, `--build <experiment>`, `--twin` (a baked CARLA 1.0 digital twin instead, below). Without arguments in
-a terminal it asks for the place.
+`--no-build`, `--build <experiment>`, `--twin` (must be a digital twin) and `--no-twin` (the generated map), both
+below. Without arguments in a terminal it asks for the place. `make_map` makes the same choice (`twin=True` or
+`twin=False` decides it).
 
-**A digital twin instead (`--twin`).** Where a digital-twin toolchain is set up (a CARLA 1.0 source build with the
-editor and carla-digitaltwins, named in `~/.config/coupled-carla/twin.json`; [docs/make_a_map.md](docs/make_a_map.md#a-digital-twin-carla-10)),
-the map maker makes a CARLA 1.0 twin of the same square: real building shapes with facade styles, the aerial photo
-on the ground and roofs, the national terrain, CARLA's road materials with lane markings, from the best open data
-of the country ([A twin of any place](#a-twin-of-any-place)). Every twin also gets the buildings' entrances, doors
-and steps from OSM, its road and pavement meshes closed where they left gaps (no dark slots across the street),
-and brick and cobblestone streets paved in the road surface itself. The page shows a checkbox for it only where the
-toolchain is configured. It writes `experiments/places/<name>_twin.yaml` (`map.opendrive`, `map.carla_level`) and
-the level `/Game/Carla/Maps/Twins/<Name>/<Name>` in the CARLA 1.0 tree (`coupledcarla/twinmaker.py`).
+### A digital twin where the computer and the place allow it
+
+A digital twin is a level baked into CARLA 1.0: real building shapes with facade styles, the aerial photo on the
+ground and roofs, the national terrain, CARLA's road materials with lane markings, from the best open data of the
+country ([A twin of any place](#a-twin-of-any-place)). Every twin also gets the buildings' entrances, doors and steps
+from OSM, its road and pavement meshes closed where they left gaps (no dark slots across the street), and brick and
+cobblestone streets paved in the road surface itself. It looks much more like the place than the generated map and
+takes much longer to make (about half an hour or more for 1 km).
+
+The map maker makes one without being asked when all of these hold:
+
+- a digital-twin toolchain is set up: a CARLA 1.0 source build **with the Unreal editor** and carla-digitaltwins,
+  named in `~/.config/coupled-carla/twin.json` ([docs/make_a_map.md](docs/make_a_map.md#a-digital-twin-carla-10));
+- the twin builder has an open aerial photo of the square (now parts of the Netherlands, Spain, France, Flanders,
+  Switzerland, the United States and Japan; it is asked for each place).
+
+Otherwise it makes the generated map and says why. The page shows the same before you press the button, with a
+checkbox "Make the quicker, simpler generated map instead" where a twin would be made. From a terminal:
+
+- `--twin`: must be a digital twin. Stops with the reason when the toolchain cannot run. It also works where there
+  is no open aerial photo (CARLA's materials on the ground) and without the Unreal editor (the level is then not
+  baked yet).
+- `--no-twin`: the generated map.
+
+**When a twin cannot be finished.** A twin the map maker chose by itself and that fails part-way is replaced by the
+generated map: one line says what failed and names the log, which is kept. With `--twin` it is an error.
+
+A twin is written as `experiments/places/<name>_twin.yaml` (`map.opendrive`, `map.carla_level`; a generated map's
+file has no `carla_level`) with the level `/Game/Carla/Maps/Twins/<Name>/<Name>` in the CARLA 1.0 tree
+(`coupledcarla/twinmaker.py`).
 
 ## Videos
 

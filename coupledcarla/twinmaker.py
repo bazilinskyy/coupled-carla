@@ -1,8 +1,9 @@
-"""A CARLA 1.0 digital twin of any place from the map maker: python -m coupledcarla.mapmaker "<place>" --twin
+"""A CARLA 1.0 digital twin of any place from the map maker: python -m coupledcarla.mapmaker "<place>"
 
-The map maker builds an OSM map that CARLA 0.9.16 generates on the fly. A digital twin goes further (real building
-shapes with facade styles and photo roofs, the aerial photo on the ground, the national terrain model, CARLA's road
-materials with lane markings, lit windows at night) and is a level baked into a CARLA 1.0 (Unreal Engine 5.8)
+The map maker's generated map is an OSM map that CARLA 0.9.16 builds on the fly. A digital twin, which it makes
+instead where this computer and the place allow it (choice(); --twin insists, --no-twin declines), goes further (real
+building shapes with facade styles and photo roofs, the aerial photo on the ground, the national terrain model, CARLA's
+road materials with lane markings, lit windows at night) and is a level baked into a CARLA 1.0 (Unreal Engine 5.8)
 source tree by carla-digitaltwins' TwinModel pipeline (``python -m twinmodel twin``), with the best open data of the
 place's country (twinmodel.regions: PDOK/AHN/3DBAG in the Netherlands, PNOA/MDT/Catastro in Spain, BD ORTHO/RGE
 ALTI/BD TOPO in France, NAIP/3DEP in the US, ...; Overture Maps and the AWS Terrain Tiles elsewhere).
@@ -85,8 +86,7 @@ def load_config():
 
 
 def status(cfg=None):
-    """Whether twins can be made here: {configured, ok, bake, why, how}. The page shows its checkbox only when
-    configured."""
+    """Whether twins can be made here: {configured, ok, bake, why, how}."""
     cfg = load_config() if cfg is None else cfg
     if not cfg:
         return {"configured": False, "ok": False, "bake": False, "why": "No digital-twin toolchain is set up.",
@@ -107,6 +107,62 @@ def status(cfg=None):
     return {"configured": True, "ok": True, "bake": bake,
             "why": "ready" if bake else "ready, without the bake (no CARLA 1.0 editor configured)",
             "how": "" if bake else "Set carla_root and engine to a built CARLA ue58-dev tree to bake the level."}
+
+
+_region_plans = {}     # answers of the twin builder, so the page does not start a Python on every change
+
+_ASK_REGION = ("import json, sys; from twinmodel import regions; cc, box = json.loads(sys.argv[1]); "
+               "print(json.dumps(regions.plan_for(cc, box).as_dict()))")
+
+
+def region_plan(cc, bbox, cfg):
+    """The twin builder's data plan for a box in country cc (twinmodel.regions.plan_for, asked in its own Python), or
+    None when it cannot tell (an older checkout without regions, a broken environment)."""
+    py = cfg.get("python") or sys.executable
+    arg = json.dumps([cc, list(bbox)])
+    key = (py, cfg.get("digitaltwins"), arg)
+    if key not in _region_plans:
+        try:
+            r = subprocess.run([py, "-c", _ASK_REGION, arg], cwd=Path(cfg["digitaltwins"]) / "TwinModel",
+                               capture_output=True, text=True, timeout=60, env=twin_env())
+            got = json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 else None
+        except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+            got = None
+        if not isinstance(got, dict):
+            return None
+        _region_plans[key] = got
+    return _region_plans[key]
+
+
+def choice(place, want="auto", cfg=None):
+    """Which map to make of a place ({country_code, country, bbox}) -> (kind, reason). want: "auto", "twin" or
+    "generated"; kind: "twin" or "generated"; reason: words for someone who does not program.
+
+    "twin" only needs a toolchain that can run (the builder has global fallbacks for data). "auto" is stricter: the
+    level must get baked (a twin without its level cannot be driven) and the country must have an open aerial photo,
+    without which a twin keeps plain ground and roofs."""
+    if want == "generated":
+        return "generated", "you asked for it"
+    cfg = load_config() if cfg is None else cfg
+    st = status(cfg)
+    if not st["configured"]:
+        return "generated", "no digital-twin toolchain is set up on this computer"
+    if not st["ok"]:
+        return "generated", f"the digital-twin toolchain here is not complete ({st['why'].rstrip('.')})"
+    if want == "twin":
+        return "twin", "you asked for it"
+    if not st["bake"]:
+        return "generated", "this computer has no Unreal editor build"
+    cc = place.get("country_code")
+    if not cc:
+        return "generated", "the country of this place is not known"
+    country = place.get("country") or cc
+    plan = region_plan(cc, place["bbox"], cfg)
+    if plan is None:
+        return "generated", f"the twin builder could not say which data it has for {country}"
+    if not any(p != "osm_tiles" for p in plan.get("ortho") or []):     # osm_tiles is a map, not a photo
+        return "generated", f"there is no open aerial photo of this place in {country} yet"
+    return "twin", f"this computer can bake it and there is an open aerial photo of this place in {country}"
 
 
 def level_name(slug):
