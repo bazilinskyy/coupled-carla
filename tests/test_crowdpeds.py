@@ -232,6 +232,30 @@ def test_kerbs_of_a_two_way_street_and_a_one_way_street():
     assert len(c) == 1 and c[0].length <= 60 and c[0].crossings and c[0].junction == (False, False)
 
 
+def test_the_two_directions_of_a_street_with_other_names():
+    # netconvert names a joined two-way road "5#0" one way and "-5#3" the other: one street, no kerb in its middle
+    class Edge(_Edge):
+        def __init__(self, eid, a, b, y0, y1):
+            super().__init__(eid, [_Lane([(0, y0), (100, y0)] if a < b else [(100, y1), (0, y1)])])
+            self.a, self.b = a, b
+
+        def getFromNode(self):
+            n = _Node(3)
+            n.getID = lambda: self.a
+            return n
+
+        def getToNode(self):
+            n = _Node(1)
+            n.getID = lambda: self.b
+            return n
+    east, west = Edge("5#0", "A", "B", -1.6, 0), Edge("-5#3", "B", "A", 0, 1.6)
+    far = Edge("-6", "B", "A", 0, 30.0)                                       # another road between the same junctions
+    assert cp.opposites({e.getID(): e for e in (east, far)}) == {}
+    assert cp.opposites({e.getID(): e for e in (east, far, west)}) == {"5#0": west, "-5#3": east}
+    segs = cp.kerb_segments(_Net([east, west, far]))
+    assert sorted(round(s.width(10), 1) for s in segs) == [6.2, 9.4] and all(all(s.walkable) for s in segs)
+
+
 def test_prepare_takes_opendrive_crossings_without_map_osm(tmp_path):
     # a baked level's map folder has no map.osm: make_crowd passes its OpenDRIVE crosswalks (geo.net x, y)
     east = _Edge("7", [_Lane([(0, -1.6), (200, -1.6)])])

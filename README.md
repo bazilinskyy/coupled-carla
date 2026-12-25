@@ -571,7 +571,8 @@ The slowest are Eindhoven (0.44; as busy as the `busy: true` cities, but without
 Portland (0.61), Lyon (0.67), Bogotá (0.72) and London (0.74). New York is held back by its pedestrians: two further
 40 s trials ran at 0.45 and 0.49 with the crowds (CARLA tick 20 ms) and one at 0.79 without them (`living_city.crowd:
 false`; 8 ms). No other job used the GPU much during these trials: the 16 maps that another job had disturbed were run
-again. On 2026-11-14,
+again. They were measured before `traffic.fit_signals` and `traffic.bike_room` ([Traffic](#traffic)) existed, which
+leave out cars that the junctions cannot pass. On 2026-11-14,
 with less scenery and traffic and on lin4080, the 19 maps then ran at 0.98-0.995; see [Performance](#performance).
 
 ## Real-world scenery, terrain and weather
@@ -4198,6 +4199,31 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   back over the junction before it, in the trial's net. Junctions, lights, programmes, lanes and map.xodr are
   unchanged; the signal heads stay at the light. `tools/traffic_check.py` counts bikes riding through each other and
   bikes standing inside a junction (`fcd.bike_conflicts`).
+- **Bike lanes with room for the cyclists** (`traffic.bike_room`, default true; `coupledcarla/bikeroom.py`): SUMO's
+  cyclists carry the space a driver leaves beside them (1.58-1.8 m in all), and netconvert's bike lanes and the
+  junction lanes between them are 1.0 m wide. SUMO's sublane model let such a cyclist stop at the end of a junction
+  lane with nothing in the way, for good, with the cars queueing behind. The trial's net gets 1.85 m for every
+  narrower bike-only lane (SUMO's width number only: no line, length, junction or light changes).
+- **Green times for the traffic, and traffic the junctions can pass** (`traffic.fit_signals`, default true;
+  `coupledcarla/signaltiming.py`): the signal programmes are designed before the demand exists, by lanes, so
+  approaches with 400-1,400 cars/h got 5-8 s of green, and the queues filled the city maps within ten minutes. When
+  the routes are made, each light's cycle (50-120 s) is shared out again by flow / capacity (stages, ambers,
+  all-reds and pedestrian phases stay); then the cars and cyclists that a junction still cannot pass are left out
+  (at most 90 % of a signal's or main road's capacity, 60 % of a yielding movement's); buses stay. The capacity of
+  a yielding movement is the usual gap formula with gaps fitted to SUMO's own drivers
+  (`python tools/yield_capacity.py`). `prepare.log` says how many lights changed and how many cars and cyclists
+  went, also on counted streets: there the trial carries less than was counted. Lights of recorded or declared
+  programmes, scramble junctions and the lights in step with one keep their timing. Two things made central London
+  jam: cars are now counted on the lane that leads their way for the next 200 m (a second lane that ends soon carries
+  next to nothing), and a vehicle standing on a road under 15 m between two junctions may move up without room beyond
+  the next one (SUMO's `keepClear`; on Trafalgar Square the vehicles on the square waited for each other for good).
+- **Teleport after 2.5 cycles**: SUMO's `time-to-teleport` is 120 s or 2.5 x the longest signal cycle of the
+  trial's net, on every net (before: on nets with redesigned lights outside the Netherlands), so waiting at a red
+  light is not taken for a jam.
+- **The two directions of one street** (`crowdpeds.opposites`): netconvert names a road joined from pieces after the
+  first piece each direction meets ("5#0" and "-5#3"). Only names that differ by the minus sign alone were taken for
+  one street, so most two-way streets counted as two one-way roads with a kerb in the middle, and nobody crossed them
+  mid-block. Edges between the same two junctions that lie side by side now count as well.
 - **Junctions without internal stops** (`map.internal_junctions`, default false). `tools/junction_check.py` found
   that most SUMO collisions hit a vehicle waiting at an internal junction (a turning vehicle's waiting point inside
   the junction). On junctions rebuilt from OpenDRIVE that point often lies within a neighbouring lane its path does
@@ -5396,6 +5422,31 @@ logged every frame like participants.
 Unlike coupled-sim's wide CSV (one column block per agent, fixed agents), this is a long table: SUMO spawns
 and removes hundreds of vehicles, so one row per actor per frame is the shape that works (and loads directly
 into pandas or R).
+
+## Experiments without CARLA
+
+Three tools run the trials' traffic in SUMO alone, so they need no graphics card. Each explains its rules, its
+assumptions and its limits at the top of the file.
+
+```bash
+# the same pedestrian, automated vehicle and eHMI in eight streets of every city: how often would other traffic have
+# reached a pedestrian who crossed on the eHMI alone?
+python tools/place_crossings.py run experiments/eindhoven_centre.yaml experiments/cities/*.yaml --out DIR --jobs 12
+python tools/place_crossings.py report DIR     # places.csv, summary.json; prints both
+python tools/place_crossings.py streets DIR    # by lanes, traffic and city: streets.csv, streets.json, two figures
+
+# do the crowd and the traffic of a place follow from CROWD when its own footage is left out?
+python tools/crowd_heldout.py tables --out DIR
+python tools/crowd_heldout.py dashcam experiments/eindhoven_centre.yaml experiments/cities/*.yaml --out DIR
+python tools/crowd_heldout.py report DIR
+
+# how many cars a yielding road passes in SUMO (the gaps in signaltiming.py are fitted to it)
+python tools/yield_capacity.py
+```
+
+The conflicts are counted in simulated traffic. For 28 cities with an hour of footage or more, what virtual dashcams
+see follows the real order of the cities for pedestrians, bicycles and motorcycles, but not for motor vehicles, so
+differences in motor traffic between the simulated cities are not those of the real ones.
 
 ## Analysis
 

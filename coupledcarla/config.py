@@ -247,6 +247,10 @@ DEFAULTS = {
                                      # still stops for red; SUMO drives it on (redhold.py)
         "stop_lines": True,          # vehicles wait before a crosswalk at a junction, not on it: SUMO stop lines
                                      # (lane stopOffset) before the map's crosswalks (stoplines.py)
+        "fit_signals": True,         # green times for the trial's own traffic, and no more cars than its junctions
+                                     # can pass (signaltiming.py)
+        "bike_room": True,           # SUMO's bike lanes at least as wide as its cyclists with their side space, who
+                                     # otherwise stop on a 1 m lane for good (bikeroom.py)
         "bike_queues": True,         # cyclists wait for a light on their own road, not inside the junction before it
                                      # (a bike road under 3 m before the light: its stop line moved back, bikequeue.py)
         "crop_radius_m": "auto",     # SUMO runs only the roads within this distance of the participants' starts,
