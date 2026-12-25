@@ -15,6 +15,9 @@ change, and make a page to pick between the two (coupledcarla/viewcheck.py; view
     python tools/view_check.py page ~/views/before ~/views/after --out pick
     python tools/clip_critic.py pick pick
 
+With --scenery LEVEL=maps/<name> the views also show what a trial spawns from that built map's scenery.json (trees,
+lamps, street furniture, signs, markings); without it they show the bare level.
+
 A set is OUT/<level>/<view>_<chase|walk|top>.jpg with views.json (poses, cameras, steady or not, server version,
 and with --content the level's fingerprint). `run` also leaves OUT/<level>/server.log. A level that fails is reported
 and the others still run; the exit status is then 1.
@@ -37,6 +40,16 @@ def _markings(entries):
         level, sep, path = e.partition("=")
         if not sep or not Path(path).is_file():
             raise SystemExit(f"--markings {e}: want LEVEL=scenery.json (an existing file)")
+        out[level] = path
+    return out
+
+
+def _scenery(entries):
+    out = {}
+    for e in entries or []:
+        level, sep, path = e.partition("=")
+        if not sep or not (Path(path) / "scenery.json").is_file():
+            raise SystemExit(f"--scenery {e}: want LEVEL=<built map folder with scenery.json>")
         out[level] = path
     return out
 
@@ -70,12 +83,13 @@ def _views(args):
 
 
 def cmd_render(args):
-    views, marks = _views(args), _markings(args.markings)
+    views, marks, scene = _views(args), _markings(args.markings), _scenery(args.scenery)
 
     def one(level):
         client = VC._carla_client(args.host, args.port)
         client.set_timeout(600.0)
-        return VC.render_level(client, level, views, args.out, profile=args.profile, markings=marks.get(level))
+        return VC.render_level(client, level, views, args.out, profile=args.profile, markings=marks.get(level),
+                               scenery=scene.get(level))
 
     return _each_level(args.level, one)
 
@@ -83,7 +97,7 @@ def cmd_render(args):
 def cmd_run(args):
     if not args.editor or not args.uproject:
         raise SystemExit("run: give --editor and --uproject, or set CARLA_EDITOR and CARLA_UPROJECT")
-    views = _views(args)
+    views, scene = _views(args), _scenery(args.scenery)
 
     def one(level):
         if level not in views:          # before a server that takes many minutes to start
@@ -96,7 +110,7 @@ def cmd_run(args):
                 client = server.wait_ready(args.ready_timeout)
                 client.set_timeout(600.0)
                 return VC.render_level(client, level, views, args.out, profile=args.profile,
-                                       content_dir=args.content)
+                                       content_dir=args.content, scenery=scene.get(level))
             except Exception as err:
                 if guard.tripped is not None:
                     raise VC.ViewCheckError(f"{level}: server stopped with {guard.tripped:.1f} GB of memory left "
@@ -169,6 +183,9 @@ def main(argv=None):
     for p in (r, u):
         p.add_argument("--level", nargs="+", required=True)
         p.add_argument("--out", required=True)
+        p.add_argument("--scenery", nargs="+", metavar="LEVEL=MAPDIR",
+                       help="spawn what a trial spawns from the built map's scenery.json (trees, lamps, furniture, "
+                            "signs, markings) around the views")
         p.add_argument("--profile", default="CoupledReal", help="the camera look (coupledcarla/look.py)")
         p.add_argument("--views-of", metavar="LEVEL", help="use this level's views (for a variant under another name)")
     g = sub.add_parser("page", help="the pick page of two sets")

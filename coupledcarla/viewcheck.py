@@ -360,10 +360,12 @@ def _marking_commands(world, scenery, poses, carla):
 
 def render_level(client, level, views, out_dir, profile="CoupledReal", size=(1920, 1080), fov=90, warm=80,
                  prewalk=60, still_pct=0.5, still_max=600, markings=None, log=print, content_dir=None, carla=None,
-                 save=None, sleep=time.sleep):
+                 save=None, sleep=time.sleep, scenery=None, scenery_factory=None):
     """Stills of the level's views on a running server -> out_dir/<level>/<view_id>_<kind>.jpg and views.json.
     views: the level's poses, or {level: poses}. markings: a scenery.json (path or dict) whose road markings are
-    spawned first. still_pct <= 0 takes the picture after `warm` ticks. -> the views.json dict."""
+    spawned first. scenery: a built map's folder (with scenery.json): everything static a trial spawns there (trees,
+    lamps, furniture, signs, markings), loaded around the views as a trial loads it around its participants; a bare
+    level has none of it. still_pct <= 0 takes the picture after `warm` ticks. -> the views.json dict."""
     if carla is None:
         import carla
     if save is None:
@@ -390,10 +392,11 @@ def render_level(client, level, views, out_dir, profile="CoupledReal", size=(192
     meta = {"level": level, "map": world.get_map().name, "profile": profile, "weather": dict(WEATHER),
             "time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "server_version": client.get_server_version(), "size": list(size), "fov": fov, "still_pct": still_pct,
-            "markings": 0, "markings_refused": 0, "complete": False, "pictures": []}
+            "markings": 0, "markings_refused": 0, "scenery": str(scenery) if scenery else None,
+            "complete": False, "pictures": []}
     if content_dir:
         meta["fingerprint"] = level_fingerprint(content_dir, level)
-    marks = []
+    marks, placed = [], None
     try:
         settings.synchronous_mode, settings.fixed_delta_seconds = True, STEP_S
         world.apply_settings(settings)
@@ -424,6 +427,13 @@ def render_level(client, level, views, out_dir, profile="CoupledReal", size=(192
                     marks.append(res.actor_id)
             meta["markings"] = len(marks)
             log(f"{level}: {len(marks)} markings spawned, {meta['markings_refused']} refused")
+
+        if scenery:
+            if scenery_factory is None:
+                from .scenery import Scenery as scenery_factory     # needs carla: only here
+            placed = scenery_factory(client, world, scenery, {}, log)
+            placed.update([tf.location for *_, tf in shots])
+            log(f"{level}: scenery of {scenery} loaded around {len(shots)} cameras")
 
         spectator = world.get_spectator()
         for *_, tf in shots:                    # pre-walk: the server loads each place's textures once
@@ -462,6 +472,8 @@ def render_level(client, level, views, out_dir, profile="CoupledReal", size=(192
         meta["complete"] = True
     finally:
         try:
+            if placed is not None:
+                placed.destroy()
             if marks:
                 client.apply_batch_sync([carla.command.DestroyActor(x) for x in marks], True)
             settings.synchronous_mode, settings.fixed_delta_seconds = False, old_step

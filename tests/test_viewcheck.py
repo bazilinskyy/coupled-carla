@@ -394,3 +394,26 @@ def test_pair_items_of_a_variant_level(tmp_path):
     items, skipped = vc.pair_items(tmp_path / "b", tmp_path / "a", "Place", "before", "after", after_level="PlaceWin")
     assert len(items) == 1 and not skipped and items[0]["place"] == "Place"
     assert {Path(items[0]["left"]).parent.name, Path(items[0]["right"]).parent.name} == {"Place", "PlaceWin"}
+
+
+def test_render_level_with_a_trials_scenery(tmp_path):
+    seen = {}
+
+    class Placed:
+        def __init__(self, client, world, mdir, sc, log):
+            seen.update(mdir=mdir, sc=sc)
+
+        def update(self, points):
+            seen["points"] = len(points)
+
+        def destroy(self):
+            seen["destroyed"] = True
+
+    _, meta = render(tmp_path, World(), scenery="maps/place", scenery_factory=Placed)
+    assert seen == {"mdir": "maps/place", "sc": {}, "points": 5, "destroyed": True}
+    assert meta["scenery"] == "maps/place" and meta["complete"]
+    # and it is taken away again when a view fails
+    seen.clear()
+    with pytest.raises(RuntimeError, match="camera lost"):
+        render(tmp_path, World(fail_at=2), scenery="maps/place", scenery_factory=Placed)
+    assert seen.get("destroyed") is True

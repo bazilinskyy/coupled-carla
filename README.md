@@ -5137,7 +5137,10 @@ it answers with that level's map (it answers its version long before the level i
 only ever signals the process group it started. An editor server shows placeholder checker textures at first, so
 every view is kept only once two pictures ten ticks apart no longer differ, and `views.json` says which views never
 became steady. `--min-avail-gb` (4) stops the server before the machine runs out of memory. `render` does the same on
-a server that already runs, with `--markings LEVEL=scenery.json` for the road markings trials paint. `page` leaves
+a server that already runs. `--scenery LEVEL=maps/<name>` adds what a trial spawns from that built map's
+`scenery.json` (trees, lamps, street furniture, signs, markings), loaded around the views as a trial loads it around
+its participants; `--markings LEVEL=scenery.json` adds the road markings alone; without either the views show the
+bare level. `page` leaves
 out the pairs that did not change, mixes left and right, and writes the same `key.json` and CSV columns as
 `tools/realism_pick.py`, so a person's picks, the model's (`clip_critic.py pick`) and `realism_pick.py tally` all
 read it. `--views-of` and `page --pair A=B` compare a variant of a level under another name. What still needs a
