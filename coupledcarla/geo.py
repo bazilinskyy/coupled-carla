@@ -202,6 +202,7 @@ def seen(world, p, q):
 
 
 STEP_FAR_M = (0.0, 0.3, 0.6, 0.9)
+STEP_UP_M = 0.04             # another height: a kerb, not the road's fall
 
 
 def step_to(world, x, y, ex, ey, z, step):
@@ -215,7 +216,7 @@ def step_to(world, x, y, ex, ey, z, step):
         g = floor_under(world, *to, z)
         if first is None:
             first = (to, g)
-        if g is not None and 0.04 < abs(g - z) <= 0.3:
+        if g is not None and STEP_UP_M < abs(g - z) <= 0.3:
             return to, g
     return first
 

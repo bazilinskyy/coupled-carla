@@ -1650,7 +1650,13 @@ def test_a_walker_steps_over_a_kerb_face_that_stands_past_its_pavement(monkeypat
     cc.model = ns(peds=[ns(aim=(3.0, 0.0), det=(0, 99.0, 0))])
     walk = ("walk", (0.0, 1.0), 1.2)
     assert push(n=16) == 1 and cc._wake_aim[0] == (4.9 + S.LIP_STEP_M, 0.0)
-    cc.model, walk = None, ("walk", (1.0, 0.0), 1.2)
+    # weaving in a crowd on the flat road: no step, whatever the last command's direction (Shibuya 2026-12-25)
+    cc.model, at = None, (2.0, 0.0)
+    assert push(n=30) == 0
+    cc._pins, cc._lips, cc._lod, cc._pos_now, at = {}, {}, {}, {0: at}, (4.9, 0.0)
+    turns = [("walk", (math.cos(1.6 * k), math.sin(1.6 * k)), 1.2) for k in range(30)]
+    assert not any(cc._unpin(0, actor, w, at, 0.1 * k) for k, w in enumerate(turns))
+    walk = ("walk", (1.0, 0.0), 1.2)
     World.top, World.label = 0.22, "Pedestrians"
     assert push() == 0
 

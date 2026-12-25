@@ -3190,17 +3190,24 @@ class CrossingCrowd:
     def _lip(self, i, a, c, p, t):
         """Whether walker i, told to walk (c), is held by a kerb's lip alone, standing or sliding along it: under
         LIP_SHARE of its way in LIP_S, nobody within LIP_ROOM_M ahead, and geo.lip_between says so; or, held LIP_LOOKS
-        times in a row, by something without a picture (geo.nothing_between). Looked at once per LIP_S."""
+        times in a row at a kerb, by something without a picture (geo.nothing_between). Looked at once per LIP_S. Its way:
+        that of its commands since, not the last one's: weaving through Shibuya's crossing crowd, walkers on the flat
+        road took such steps, legs still (2026-12-25)."""
         lips = self.__dict__.setdefault("_lips", {})
         (dx, dy), ref = c[1], lips.get(i)
         p_ = self.model.peds[i] if getattr(self, "model", None) is not None else None
         if ref is None:
-            lips[i] = (p[0], p[1], t, 0)
+            lips[i] = (p[0], p[1], t, 0, 0.0, 0.0, t)
             return False
+        step = float(c[2]) * (t - ref[6])
+        wx, wy = ref[4] + dx * step, ref[5] + dy * step
         if t - ref[2] < LIP_S:
+            lips[i] = ref[:4] + (wx, wy, t)
             return False
-        lips[i] = (p[0], p[1], t, 0)
-        if (p[0] - ref[0]) * dx + (p[1] - ref[1]) * dy > LIP_SHARE * float(c[2]) * (t - ref[2]):
+        lips[i] = (p[0], p[1], t, 0, 0.0, 0.0, t)
+        way = math.hypot(wx, wy)
+        if way < LIP_SHARE * float(c[2]) * (t - ref[2]) or \
+                (p[0] - ref[0]) * wx + (p[1] - ref[1]) * wy > LIP_SHARE * way * way:
             return False
         world = getattr(self, "world", None)
         if world is None or not hasattr(world, "cast_ray"):
@@ -3209,7 +3216,7 @@ class CrossingCrowd:
             if j != i and q is not None and math.hypot(q[0] - p[0], q[1] - p[1]) < LIP_ROOM_M and \
                     (q[0] - p[0]) * dx + (q[1] - p[1]) * dy > 0.0:
                 return False
-        from .geo import lip_between, nothing_between
+        from .geo import STEP_UP_M, lip_between, nothing_between
         if p_ is not None and p_.aim is not None and p_.det is not None and t < p_.det[1]:
             # on a detour (_held): the edge it steps over is the one on its own way (Town10 2026-12-25: a walker on a
             # detour stepped 0.6 m along the kerb five times, and stayed on the road)
@@ -3226,9 +3233,9 @@ class CrossingCrowd:
         self.__dict__.setdefault("_lip_to", {})[i] = to
         if za is None or zb is None or abs(za - zb) > LIP_KERB_M:
             return False
-        lips[i] = (p[0], p[1], t, ref[3] + 1)
+        lips[i] = (p[0], p[1], t, ref[3] + 1, 0.0, 0.0, t)
         return lip_between(world, p, to, za, zb) or \
-            ref[3] + 1 >= LIP_LOOKS and nothing_between(world, p, to, za, zb)
+            ref[3] + 1 >= LIP_LOOKS and abs(za - zb) > STEP_UP_M and nothing_between(world, p, to, za, zb)
 
     _pos_now = None       # this crowd step's walker positions {i: (x, y)} (step), for _wake_spot
 
