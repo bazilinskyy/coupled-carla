@@ -1703,15 +1703,14 @@ def test_a_held_walker_looks_for_the_way_that_is_free(monkeypatch):
     assert math.degrees(math.atan2(y, x)) == pytest.approx(-30.0) and sides == [-50.0]
     model.look, model.t = (lambda p, side=0.0: 0.0), lead.det[1]
     assert model._detour(lead, (4.0, 0.0)) == (4.0, 0.0)
-    # a thing without a label (Town10's shelters) stands in the way too; one the ray starts in does not
+    # a shape without a label is a walker's own: not in the way; nor is a thing the ray starts in
     World.y0, World.y1 = -0.2, 3.0
     w = World()
     cast = w.cast_ray
-    w.cast_ray = lambda p, q: [ns(location=h.location, label="NONE" if h.label == "Static" else h.label)
-                               for h in cast(p, q)]
-    assert geo.free_turn(w, 0.0, 0.0, 1.0, 0.0, 0.0) == -30.0
-    w.cast_ray = lambda p, q: cast(p, q) if p.x == q.x else [ns(location=p, label="NONE")]
-    assert geo.way_free(w, 0.0, 0.0, 1.0, 0.0, 0.0)
+    for label, at_start, free in (("NONE", False, True), ("Static", False, False), ("Static", True, True)):
+        w.cast_ray = lambda p, q: cast(p, q) if p.x == q.x else [ns(location=p if at_start else q, label=label)]
+        assert geo.way_free(w, 0.0, 0.0, 1.0, 0.0, 0.0) == free
+        assert geo.nothing_between(w, (0.0, 0.0), (0.6, 0.0), 0.0, 0.0) == free
 
 
 def test_the_side_to_go_round_on_is_the_one_the_way_bends_to():

@@ -190,12 +190,13 @@ UNSEEN_M = (0.1, 0.3, 0.6, 1.0, 1.4)   # m over the higher ground, UNSEEN_SIDE_M
 UNSEEN_SIDE_M = 0.25
 
 
-PEOPLE_LABELS = PROP_PASS - GROUND_LABELS - {"none", "any"}      # walkers, vehicles, sky, water
+PEOPLE_LABELS = PROP_PASS - GROUND_LABELS      # walkers, vehicles, sky, water; "none": shapes round the walkers themselves
 
 
 def seen(world, p, q):
-    """Whether something stands on the ray p-q that is no walker or vehicle, a thing without a label (Town10's shelters
-    and stalls, 2026-12-25) too; one that p lies in does not count."""
+    """Whether something stands on the ray p-q that is no walker or vehicle; one that p lies in does not count. A shape
+    without a label is a walker's own (it ends 1.9 m over the ground wherever walkers are): taken for a thing, every
+    walker stood in its own way (Town10, 2026-12-25)."""
     return any(hit_label(k) not in PEOPLE_LABELS and
                math.hypot(k.location.x - p.x, k.location.y - p.y) > 0.02 for k in world.cast_ray(p, q) or ())
 
