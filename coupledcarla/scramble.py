@@ -1672,6 +1672,11 @@ class CrossingModel:
         have = {(o[0], o[1]) for o in others if int(o[4]) in THINGS}
         others += [(x, y, 0.0, 0.0, THINGS[-1], r) for x, y, r in self._props_near([self.peds[i].pos for i, _c in go])
                    if (x, y) not in have]
+        # who stands on the crossing for a photo, and the friends with them: walked round like a post, not slowed down
+        # behind like a walker (twin_shibuya_scramble 2026-12-25: a crosser pressed 3 s against two of them)
+        others += [(p.pos[0], p.pos[1], 0.0, 0.0, THINGS[-1], 0.25) for p in self.peds
+                   if p.state != "gone" and (p.state == "photo" or (p.lead is not None and p.lead.state == "photo"))
+                   and math.hypot(*p.vel) < 0.2]
         sides = [getattr(self.peds[i], "round", 0) for i, _c in go]
         out = steer_many([(self.peds[i].pos, self._detour(self.peds[i], c[1]), c[2], c[3], self._gid(self.peds[i]),
                            self.peds[i].lead is None and bool(self.members.get(i)))

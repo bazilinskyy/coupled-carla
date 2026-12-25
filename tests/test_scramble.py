@@ -475,6 +475,27 @@ def test_model_photo_stops():
     assert any(name == "crossing_photo" for name, _ in model.events)
 
 
+def test_a_crosser_walks_round_those_who_stopped_for_a_photo():
+    """twin_shibuya_scramble 2026-12-25: a crosser pressed for 3 s against two friends taking a photo mid-crossing."""
+    site = S.make_site("scramble", four_way(), (0.0, 0.0), carla=False)
+    one = {"kind": "adult", "speed": 1.3, "run": 2.2, "react": 0.7}
+    model = S.CrossingModel([site], [[[dict(one)], [dict(one), dict(one)]]], {**S.settings({}), **TIMING}, {}, seed=1)
+    walker, lead, friend = model.peds
+    walker.pos, walker.vel, walker.state = (-3.0, 0.0), (1.3, 0.0), "cross"
+    lead.pos, friend.pos, lead.state, friend.state = (0.0, 0.0), (0.0, 0.8), "photo", "cross"
+    for q in (lead, friend):
+        q.vel = (0.0, 0.0)
+    model.t, near = 0.0, 9.9
+    for _ in range(80):
+        cmds = {walker.i: ("go", (8.0, 0.0), 1.3, 0.6)}
+        model._steer_all(cmds)
+        (dx, dy), v = cmds[walker.i][1:]
+        walker.vel = (dx * v, dy * v)
+        walker.pos = (walker.pos[0] + dx * v * 0.1, walker.pos[1] + dy * v * 0.1)
+        near = min(near, *(math.hypot(walker.pos[0] - q.pos[0], walker.pos[1] - q.pos[1]) for q in (lead, friend)))
+    assert walker.pos[0] > 2.0 and near > 0.5, (walker.pos, near)
+
+
 def test_model_busy_site_follows_each_leg():
     site = S.make_site("busy", four_way(), (0.0, 0.0), carla=False)
     sc = S.settings({})
