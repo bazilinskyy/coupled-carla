@@ -1701,6 +1701,11 @@ def test_a_held_walker_looks_for_the_way_that_is_free(monkeypatch):
         model._held({lead.i: ("walk", (4.0, 0.0), 1.2)}, t)
     x, y = model._detour(lead, (4.0, 0.0))
     assert math.degrees(math.atan2(y, x)) == pytest.approx(-50.0) and lead.aim == (4.0, 0.0)
+    det = lead.det, lead.det_ang, lead.looks, lead.stuck
+    model.t = 2.0 * S.HELD_BLOCK_S + 0.3                                   # held on that way too: not the same again
+    model._held({lead.i: ("walk", (4.0, 0.0), 1.2)}, model.t)
+    assert lead.det_ang is None and lead.det[2] == 1
+    lead.det, lead.det_ang, lead.looks, lead.stuck = det
     # its time is up: it looks again, and goes straight on only when that is free
     sides = []
     model.look = lambda p, side=0.0: sides.append(side) or -30.0
@@ -2805,6 +2810,7 @@ def test_a_walker_behind_standing_people_stands_too_and_then_tries_a_way_round()
             t0 = None if c[0] != "walk" else (t if t0 is None else t0)
             longest = max(longest, t - t0 if t0 is not None else 0.0)
         return told, longest
+    q.kerb_t = p.kerb_t = None
     told, longest = run()
     assert "stand" in told and "walk" in told[told.index("stand"):] and p.det is not None     # both, in turn
     assert longest < 3.0
@@ -2813,6 +2819,10 @@ def test_a_walker_behind_standing_people_stands_too_and_then_tries_a_way_round()
     model.t = 0.0
     assert not model._behind_standing(p, ("walk", (1.0, 0.0), 1.3))
     q.pos, q.vel = (30.7, 30.1), (1.0, 0.0)                     # walking on ahead: nor for them
+    assert not model._behind_standing(p, ("walk", (1.0, 0.0), 1.3))
+    q.vel, p.kerb_t = (0.0, 0.0), None
+    assert model._behind_standing(p, ("walk", (1.0, 0.0), 1.3))
+    p.kerb_t = 1.0                                             # out on the crossing: it goes round
     assert not model._behind_standing(p, ("walk", (1.0, 0.0), 1.3))
 
 

@@ -453,7 +453,8 @@ class SumoYield:
         """CARLA ids of the vehicles that have stood STANDOFF_S or longer for walkers in their path (keepout): the
         crossings' crowd goes round their rear (scramble.car_discs)."""
         return {self._block_cid[sid] for sid, (since, _p, _h) in self._block.items()
-                if self.t - since >= STANDOFF_S and sid in self._block_cid and sid not in self._at_light}
+                if self.t - since >= STANDOFF_S and sid in self._block_cid and sid not in self._at_light
+                and sid not in self.keep}
 
     def keepout(self):
         """[(path points [(s, x, y)], half width)] ahead of the vehicles that have stood STANDOFF_S or longer for walkers
@@ -462,7 +463,9 @@ class SumoYield:
         (2026-12-01). Each zone is as wide as what holds the vehicle (first_conflict): half its width + CORRIDOR_M -
         0.3 on the carriageway, + BODY_M off it, with on_road (or None: everywhere on it) to tell which: the corner's
         waiting crowd 1.7-1.9 m off a crossbike's line through the junction was sent stepping into itself for 10 s
-        while one walker 0.8 m off it held the bike (crowd79 twin_shibuya 2026-12-17)."""
+        while one walker 0.8 m off it held the bike (crowd79 twin_shibuya 2026-12-17). A vehicle another hook holds
+        (keep: boxguard's) asks nobody out: it would not drive (a car held on Shibuya's west crossing sent a walker to
+        and fro behind it for 17 s, 2026-12-25)."""
         on = self.on_road if self.on_carriageway is not None else None
         return [(pts, half - 0.3, half - CORRIDOR_M + BODY_M, on) for sid, (since, pts, half) in self._block.items()
-                if self.t - since >= STANDOFF_S and sid not in self._at_light]
+                if self.t - since >= STANDOFF_S and sid not in self._at_light and sid not in self.keep]

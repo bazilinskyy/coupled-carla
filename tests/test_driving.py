@@ -284,6 +284,10 @@ def test_a_vehicle_standing_at_its_red_asks_the_walkers_out_of_its_path_only_on_
     light["state"] = "G"               # its green, the walkers still there: asked out at once (its clock ran on)
     y.step(sync, None, [_walker(5.5, 0.0)])
     assert y.keepout() and y.waiting() == {70}
+    y.keep.add("ego")                   # held by another hook (boxguard): it would not drive, nobody is asked out
+    assert not y.keepout() and not y.waiting()
+    y.keep.discard("ego")
+    assert y.keepout() and y.waiting() == {70}
 
 
 def test_a_vehicle_standing_long_for_walkers_is_logged_with_who_holds_it(yielding):

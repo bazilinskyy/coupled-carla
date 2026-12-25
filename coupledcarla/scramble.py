@@ -229,10 +229,10 @@ STALL_S, STALL_NEAR_M = 3.0, 4.0     # a path point no closer for this long with
 HELD_MPS, HELD_MOVE_M, HELD_BLOCK_S = 0.3, 0.3, 1.2
 HELD_SLIDE_M = 0.6           # sideways it must get this far to count as getting on
 DETOUR_S = 1.2
-# held with someone standing PAUSE_NEAR_M or less in its way: it stands behind them for PAUSE_S before it tries a way
-# round, every other time (twin_shibuya 2026-12-25: at the front of the waiting crowd as the walk began, one walked on the
+# held with someone standing PAUSE_NEAR_M or less in its way: it stands behind them while they stand, PAUSE_S at most,
+# before it tries a way round, every other time; not on the crossing, where the others would walk into it (twin_shibuya 2026-12-25: at the front of the waiting crowd as the walk began, one walked on the
 # spot for 5.4 s between three standing walkers, turning to and fro)
-PAUSE_S, PAUSE_NEAR_M, PAUSE_COS = 1.0, 0.9, 0.5
+PAUSE_S, PAUSE_NEAR_M, PAUSE_COS = 2.0, 0.9, 0.5
 LOOK_S, LOOKS = 0.6, 20      # a way round found by looking (geo.free_turn) goes on this long after each new look
 DETOUR_DEG = (70.0, -70.0, 110.0, -110.0, 160.0)     # to the right first (to the left in a keep-left country)
 START_GAP_M = 0.9            # a walker starts (or reappears) at least this far from every other walker
@@ -1668,8 +1668,12 @@ class CrossingModel:
                 cmds[p.i] = self._follower(p, grid)
         self._steer_all(cmds)
         for i, c in cmds.items():
-            if c[0] == "walk" and t < self.peds[i].pause:
-                cmds[i] = ("stand", None)
+            p = self.peds[i]
+            if c[0] == "walk" and t < p.pause:
+                if self._behind_standing(p, c):
+                    cmds[i] = ("stand", None)
+                else:
+                    p.pause = -1.0
         self._held(cmds, t)
         self._view_count(viewers)
         return cmds
@@ -1768,7 +1772,9 @@ class CrossingModel:
         return p.pos[0] + (ex * c - ey * s) / n * 2.0, p.pos[1] + (ex * s + ey * c) / n * 2.0
 
     def _behind_standing(self, p, c):
-        """Whether someone stands within PAUSE_NEAR_M in the way of p, told c."""
+        """Whether someone stands within PAUSE_NEAR_M in the way of p, told c and not on the crossing yet."""
+        if p.state in ("cross", "photo") and p.kerb_t is not None:
+            return False
         ux, uy = p.aim if p.aim is not None and math.hypot(*p.aim) > 1e-6 else c[1]
         n = math.hypot(ux, uy) or 1.0
         for q in self.peds:
@@ -1813,7 +1819,8 @@ class CrossingModel:
                 self._give_way(p, t)
                 continue
             p.det = (idx, t + DETOUR_S, tried)
-            p.looks, p.det_ang = 0, (self.look(p) or None) if self.look is not None else None       # the way it sees, first
+            # the way it sees first; held on that one too (by what no ray shows), a fixed angle
+            p.looks, p.det_ang = 0, (self.look(p) or None) if self.look is not None and tried % 2 == 0 else None
 
     def _give_way(self, p, t):
         """p tried every detour and is still held: one going to its waiting spot takes the nearest other free spot

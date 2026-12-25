@@ -2479,6 +2479,7 @@ class CrowdSim:
     DETOUR_S = 1.0         # ... it then tries another way for this long
     DETOUR_DEG = (70.0, -70.0, 110.0, -110.0, 160.0)
     LOOK_S, LOOKS = 0.6, 20     # ... a way round found by looking (_look): this long, then it looks again, this often
+    LOOK_MIN_M, BLIND_S = 0.15, 3.0     # ... while it gets this far on it; else fixed angles for this long
     DETOUR_TRIES = 3       # ... this many of them; then it turns back (_turn_back), once, else it stands and goes
     #                        once unseen (audit77 2026-12-13: walkers held 20 s in clumps at the same corners)
     ACROSS_M = 0.5         # a walk over a vehicle lane for more than this is a crossing (_across)
@@ -2536,7 +2537,10 @@ class CrowdSim:
                 st["detour_ok"] = det[1]
             if t < det[0]:
                 return _turn(ex, ey, det[1])
-            if len(det) > 4 and st.get("look_n", 0) < self.LOOKS:      # found by looking: it looks again before it
+            stuck = len(det) > 4 and math.hypot(x - det[2], y - det[3]) < self.LOOK_MIN_M
+            if stuck:       # a way that only looks free: at Shibuya's kerb one pushed 4 s on it, unmoved (2026-12-25)
+                st["blind_until"], st["detour_ok"] = t + self.BLIND_S, None
+            elif len(det) > 4 and st.get("look_n", 0) < self.LOOKS:    # found by looking: it looks again before it
                 ang = self._look(st, ex, ey, det[1])                  # turns back into what held it
                 if ang:
                     st["look_n"] = st.get("look_n", 0) + 1
@@ -2572,7 +2576,7 @@ class CrowdSim:
         if st["detour_n"] > 2 * self.DETOUR_TRIES:      # round and round, never free: no way on
             st["hopeless"] = True
             return ex, ey
-        eyes = getattr(self, "world", None) is not None
+        eyes = getattr(self, "world", None) is not None and t >= st.get("blind_until", -1e9)
         ang = self._look(st, ex, ey) if eyes else None
         if ang:
             st["detour"], st["detour_ok"], st["feel_ref"] = (t + self.LOOK_S, ang, x, y, True), None, None

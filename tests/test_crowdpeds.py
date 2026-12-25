@@ -1047,6 +1047,15 @@ def test_a_walker_that_sees_no_way_round_turns_back_at_once(monkeypatch):
             if st.get("hopeless") or st.get("detour"):
                 break
         return st
+    # a way that only looks free: it does not push on it for LOOKS looks, but tries others (Shibuya 2026-12-25, 4 s)
+    sim._look = lambda st, ex, ey, side=0.0: 30.0
+    sim.world = types.SimpleNamespace(cast_ray=lambda p, q: [])
+    st, ways = {"pos": (0.0, 0.0), "z": 0.92, "cmd": 1.3, "dir": (1.0, 0.0), "tag": "crowd"}, []
+    for k in range(60):
+        d = sim._feel(st, 1.0, 0.0, 1.3, 0.08 * k)
+        ways.append(round(math.degrees(math.atan2(d[1], d[0]))))
+    assert ways.count(30) * 0.08 < 1.0 and len(set(ways)) >= 3, ways
+    del sim._look
     st = blind(["Static"])                                        # shut in on every side
     assert st.get("hopeless") and st.get("detour") is None
     assert not blind([]).get("hopeless")
