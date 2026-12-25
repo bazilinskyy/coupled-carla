@@ -28,11 +28,14 @@ clips:
     notice: dense mixed traffic around the station, buses of the real lines, cyclists sharing the road
     experiment: experiments/eindhoven_centre.yaml
     time: "2026-06-17 17:15"
-    hold: {driver: 96}
+    # (92 s, not 96: released at 96 s the car was half way into the left-turn lane when the queue at the red light
+    # stopped it, and stood astride the line for the rest of the clip, cars passing 0.07 m from it. About one in twenty
+    # standing cars does; a chance of timing, 2026-12-25)
+    hold: {driver: 92}
     # a planned route (SUMO driver, sumodriver.py): Fellenoord, across Kennedyplein to the John F. Kennedylaan, on
     # towards Fuutlaan; the car enters SUMO at its spawn when the hold ends, with the rush hour already going
     patch: {participants: {driver: {route: [[51.44479, 5.48053], [51.4423, 5.4852]], vehicle: vehicle.mercedes.coupe_2020}}}
-    start_s: 100
+    start_s: 96
     duration_s: 20
     camera: {kind: follow, target: driver, offset: [-8.5, 0, 3.4], look_ahead_m: 12, look_up_m: 1.5, smooth_s: 0.8}
     # filmed on CARLA 1.0 since 2026-12-12 (the generated map as an OpenDRIVE world, like the Hoek van Holland

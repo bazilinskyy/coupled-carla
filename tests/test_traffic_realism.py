@@ -506,6 +506,25 @@ def test_glide_slides_onto_the_target():
     assert pose[2] == pytest.approx(0.0)
 
 
+def test_a_glide_goes_on_at_the_cars_own_speed():
+    """eindhoven_rush_hour 2026-12-25: a car braking behind a lane change, 1.2 m beside its pose, came from 9 km/h to 2
+    km/h and 1.2 m/s sideways in one tick (8.1 m/s^2 in the QA)."""
+    dt = 0.02
+    for vel, go, off in (((2.5, -0.5, 0.0), (1.0, 0.0), (0.6, 1.1)), ((2.5, 0.0, 20.0), (0.0, 0.0), (0.3, -0.5)),
+                         ((8.0, 1.0, 0.0), (8.0, 0.0), (-1.2, 0.0))):
+        at = lambda k: (off[0] + go[0] * k * dt, off[1] + go[1] * k * dt, 0.0, 0.0)  # noqa: E731,B023
+        g, ps = animate.Glide((0.0, 0.0, 0.0, 0.0), at(0), dt, vel=vel), [(-vel[0] * dt, -vel[1] * dt), (0.0, 0.0)]
+        arrived, k = False, 0
+        while not arrived and k < 1000:
+            pose, arrived = g.step(at(k))
+            ps.append(pose[:2])
+            k += 1
+        assert arrived and pose == at(k - 1)
+        v = [((b[0] - a[0]) / dt, (b[1] - a[1]) / dt) for a, b in zip(ps, ps[1:])]
+        assert max(math.hypot(b[0] - a[0], b[1] - a[1]) / dt for a, b in zip(v, v[1:])) < 3.0 * animate.GLIDE_ACC
+    assert animate.velocity_of(object()) is None
+
+
 def test_placed_only_drops_footprints_without_a_building_mesh(tmp_path):
     import json
     sq = [(0, 0), (10, 0), (10, 10), (0, 10)]

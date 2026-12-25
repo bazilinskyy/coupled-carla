@@ -859,6 +859,7 @@ def standing_lane_yaw(yaw, lane, tangent, chord=None):
 GLIDE_ACC = 2.5     # m/s^2: a vehicle off its pose is brought back no harder than this (Glide) ...
 GLIDE_YAW = 60.0    # deg/s^2: ... and turned no harder
 GLIDE_MIN_S, GLIDE_MAX_S = 0.12, 1.0     # its time constant (s) for the smallest and the largest way back
+GLIDE_REL_MPS = 3.0      # it keeps at most this much of its speed against its pose's
 GLIDE_DONE_M, GLIDE_DONE_DEG = 0.001, 0.05  # there: put on its pose (1 cm in one tick is 25 m/s^2)
 GLIDE_DEG = 4.0     # its pitch and roll turn at most this much per tick
 GLIDE_DZ_FAR_M = 0.3   # (a shown pose within this height of physics' start hands over from there; PLACED_ROAD_DZ_M)
@@ -901,6 +902,15 @@ def placed_z(prev, target, step_dz=GLIDE_DZ_M, grade=PLACED_GRADE):
     return prev[2] + max(-lim, min(lim, dz))
 
 
+def velocity_of(snap):
+    """(vx, vy, yaw rate in deg/s) of an actor's snapshot, or None when it has none."""
+    try:
+        v, w = snap.get_velocity(), snap.get_angular_velocity()
+        return float(v.x), float(v.y), float(w.z)
+    except (AttributeError, RuntimeError, TypeError):
+        return None
+
+
 class Glide:
     """A shown pose (x, y, z, yaw) brought back onto a moving target pose, one step() a tick. How far it is off dies away
     like a well-damped spring, no faster than GLIDE_ACC (GLIDE_YAW of heading): slid back 0.2 m a tick, a truck that a
@@ -908,15 +918,32 @@ class Glide:
     step_dz + grade x the ground moved this tick (a vertical snap shows as a bounce; without the grade a car gliding up
     a 14 % street fell behind its rising target and caught up 0.2 m at a time, every 0.5 s: kigali_hills 2026-12-13)."""
 
-    def __init__(self, shown, target, dt=0.02):
-        self.dt, self.pose = dt, tuple(shown)
+    def __init__(self, shown, target, dt=0.02, vel=None):
+        """vel: (vx, vy, yaw rate) of the shown vehicle: it leaves its pose at that speed, whatever its target's is
+        (without it a car at 9 km/h came to 2 km/h and 1.2 m/s sideways in one tick: eindhoven_rush_hour 2026-12-25)."""
+        self.dt, self.pose, self.pose_left = dt, tuple(shown), None
         self.off = [shown[0] - target[0], shown[1] - target[1], wrap_deg(shown[3] - target[3])]
-        self.rate = [0.0, 0.0, 0.0]
+        self.rate, self.vel, self.first = [0.0, 0.0, 0.0], vel, (target[0], target[1], target[3])
         self.tau = max(GLIDE_MIN_S, min(GLIDE_MAX_S, max(math.sqrt(math.hypot(*self.off[:2]) / GLIDE_ACC),
                                                          math.sqrt(abs(self.off[2]) / GLIDE_YAW))))
 
     def step(self, target, step_dz=GLIDE_DZ_M, grade=PLACED_GRADE):
         """(the pose to show this tick, arrived)."""
+        if self.vel is not None and self.first is not None:
+            now = (target[0], target[1], target[3])
+            if self.pose_left is None:       # its first tick is still on the target it began with: on at its own speed
+                self.pose_left = now
+                x, y, yaw = (a + v * self.dt for a, v in zip((self.pose[0], self.pose[1], self.pose[3]), self.vel))
+                self.off = [x - now[0], y - now[1], wrap_deg(yaw - now[2])]
+                self.pose = (x, y, self.pose[2], yaw)
+                return self.pose, False
+            go = [now[0] - self.pose_left[0], now[1] - self.pose_left[1], wrap_deg(now[2] - self.pose_left[2])]
+            self.rate = [v - g / self.dt for v, g in zip(self.vel, go)]
+            q = min(1.0, GLIDE_REL_MPS / max(1e-9, math.hypot(*self.rate[:2])))      # (it would carry far past)
+            self.rate = [r * q for r in self.rate]
+            self.tau = max(self.tau, min(GLIDE_MAX_S, max(2.0 * math.hypot(*self.rate[:2]) / GLIDE_ACC,
+                                                          2.0 * abs(self.rate[2]) / GLIDE_YAW)))
+            self.first = None
         k, h = math.exp(-self.dt / self.tau), self.dt
         for i in range(3):
             u = self.rate[i] + self.off[i] / self.tau

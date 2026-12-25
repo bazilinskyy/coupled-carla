@@ -372,7 +372,8 @@ class CarlaSimulation(object):
                 loc = transform.location
                 self._glide[vehicle_id] = animate.Glide(
                     (t.location.x, t.location.y, t.location.z, t.rotation.yaw),
-                    (loc.x, loc.y, loc.z, transform.rotation.yaw), getattr(self, 'step_length', None) or 0.02)
+                    (loc.x, loc.y, loc.z, transform.rotation.yaw), getattr(self, 'step_length', None) or 0.02,
+                    vel=animate.velocity_of(snap))
                 self.__dict__.setdefault('_glide_tilt', {})[vehicle_id] = (t.rotation.pitch, t.rotation.roll)
         elif vehicle_id not in self._glide:
             loc = transform.location
