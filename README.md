@@ -255,7 +255,7 @@ checkbox "Make the quicker, simpler generated map instead" where a twin would be
 generated map: one line says what failed and names the log, which is kept. With `--twin` it is an error.
 
 A twin is written as `experiments/places/<name>_twin.yaml` (`map.opendrive`, `map.carla_level`; a generated map's
-file has `carla_level: null`) with the level `/Game/Carla/Maps/Twins/<Name>/<Name>` in the CARLA 1.0 tree
+file has no `carla_level`) with the level `/Game/Carla/Maps/Twins/<Name>/<Name>` in the CARLA 1.0 tree
 (`coupledcarla/twinmaker.py`).
 
 ## Videos

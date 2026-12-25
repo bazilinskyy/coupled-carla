@@ -594,8 +594,7 @@ def experiment(p):
         "city": {"name": p["label"], "country": p["country"] or "unknown", "continent": p["continent"],
                  "size": p["town"], "population": p["population"] or 0, "lat": round(p["lat"], 5),
                  "lon": round(p["lon"], 5), "drive": p["drive"], "country_code": p["country_code"]},
-        "map": {"bbox": p["bbox"], "lefthand": p["drive"] == "left",
-                "carla_level": None},   # no baked level: a generated map (a twin names its level here)
+        "map": {"bbox": p["bbox"], "lefthand": p["drive"] == "left"},   # no carla_level: a generated map
         "traffic": dict(p["traffic"]),
         "participants": [{"role": "driver", "vehicle": "vehicle.lincoln.mkz_2020", "input": "keyboard",
                           "view": "driver"}],      # no spawn: a random spawn point of the map

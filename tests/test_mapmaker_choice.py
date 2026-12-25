@@ -144,7 +144,7 @@ def test_without_a_toolchain_only_one_line_is_new(tmp_path, proj, built, monkeyp
         f"    experiment file: {GENERATED}", f"Building takes about {p['minutes']} minutes the first time.",
         "", "Ready in 0.0 minutes.", f"Drive it: {cmd}"]
     exp = yaml.safe_load((proj / GENERATED).read_text(encoding="utf-8"))
-    assert exp["map"] == {"bbox": p["bbox"], "lefthand": False, "carla_level": None}
+    assert exp["map"] == {"bbox": p["bbox"], "lefthand": False}      # as before this choice existed
     assert built == [proj / GENERATED]
 
 
