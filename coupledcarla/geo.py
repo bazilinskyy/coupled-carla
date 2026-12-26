@@ -72,6 +72,16 @@ def pick_ground(hits, z_ref, gap=LAYER_GAP):
     return min(tops, key=lambda t: abs(t - z_ref))
 
 
+def floor_under(world, x, y, z, up=1.5, down=2.0):
+    """The height of the ground at (x, y) nearest z (a vertical ray, pick_ground), or None."""
+    import carla
+    try:
+        hits = world.cast_ray(carla.Location(x=x, y=y, z=z + up), carla.Location(x=x, y=y, z=z - down))
+    except (AttributeError, RuntimeError):
+        return None
+    return pick_ground([(h.location.z, hit_label(h)) for h in hits or ()], z)
+
+
 def level_ground(world, cmap, x, y, reach=GROUND_REACH):
     """(z, source, lane z) of the ground at (x, y) on the loaded map: the level's own surfaces under the point (a
     vertical World.cast_ray, pick_ground near the nearest lane's height; source "ray"), else what ground_projection
