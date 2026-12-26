@@ -5,14 +5,17 @@
 # builds their maps. drive: right- or left-hand traffic.
 size_km: 1.4
 defaults:
-  traffic: {cars_per_hour: 2000, bikes_per_hour: auto, buses_per_hour: 10}   # bikes: CROWD (crowdtraffic.py)
-size_traffic:               # demand by size class
-  large: {cars_per_hour: 3000, buses_per_hour: 20}
-  medium: {cars_per_hour: 2000}
-  small: {cars_per_hour: 900, buses_per_hour: 4}
+  # cars: the map's own roads by class and the trial's hour, open counts where they exist (counts.py), x the place's
+  # density (CROWD); one number per size class (3000, 2000, 900 until 2026-12-26) left a small city's avenue empty.
+  # bikes: CROWD (crowdtraffic.py)
+  traffic: {cars_per_hour: auto, bikes_per_hour: auto, buses_per_hour: 10}
+size_traffic:               # random buses by size class, only where OSM has no bus lines
+  large: {buses_per_hour: 20}
+  small: {buses_per_hour: 4}
 # busy: true on a city whose SUMO holds 500 or more vehicles at a time (the 40 s smoke trial, lin5080-2, 2026-12-24),
 # where the SUMO step alone took ~16 ms of the 20 ms tick: its experiment gets these switches (bridge/pipeline.py;
-# New York, RTF 0.34 -> 0.46)
+# New York, RTF 0.34 -> 0.46). With cars_per_hour auto Tokyo, Taipei and Sydney are over it too (weekday 17:00, SUMO only,
+# 2026-12-26: 655, 618, 552); the cities whose maps were not at hand then (Lagos, Mumbai, Athens, ...) are not measured
 busy_sumo: {sumo_step: 0.1, sumo_thread: true, sumo_near: true}
 cities:
   # Africa
@@ -22,8 +25,8 @@ cities:
   - {slug: lagos, name: "Lagos (Lagos Island)", country: Nigeria, continent: Africa, size: large, population: 15000000, lat: 6.4550, lon: 3.3900, drive: right}
   - {slug: nairobi, name: "Nairobi (CBD)", country: Kenya, continent: Africa, size: large, population: 4400000, lat: -1.2864, lon: 36.8172, drive: left}
   # Asia
-  - {slug: tokyo_shibuya, name: "Tokyo (Shibuya)", country: Japan, continent: Asia, size: large, population: 37000000, lat: 35.6580, lon: 139.7016, drive: left}
-  - {slug: taipei, name: "Taipei (Main Station)", country: Taiwan, continent: Asia, size: medium, population: 2600000, lat: 25.0478, lon: 121.5170, drive: right}
+  - {slug: tokyo_shibuya, name: "Tokyo (Shibuya)", country: Japan, continent: Asia, size: large, population: 37000000, lat: 35.6580, lon: 139.7016, drive: left, busy: true}
+  - {slug: taipei, name: "Taipei (Main Station)", country: Taiwan, continent: Asia, size: medium, population: 2600000, lat: 25.0478, lon: 121.5170, drive: right, busy: true}
   - {slug: luang_prabang, name: Luang Prabang, country: Laos, continent: Asia, size: small, population: 60000, lat: 19.8856, lon: 102.1347, drive: right}
   - {slug: mumbai, name: "Mumbai (Fort)", country: India, continent: Asia, size: large, population: 21000000, lat: 18.9398, lon: 72.8355, drive: left}
   - {slug: almaty, name: Almaty, country: Kazakhstan, continent: Asia, size: medium, population: 2200000, lat: 43.2381, lon: 76.9452, drive: right}
@@ -46,7 +49,7 @@ cities:
   - {slug: bogota, name: "Bogotá (La Candelaria)", country: Colombia, continent: South America, size: large, population: 11000000, lat: 4.5981, lon: -74.0760, drive: right}
   - {slug: georgetown, name: Georgetown, country: Guyana, continent: South America, size: small, population: 200000, lat: 6.8045, lon: -58.1626, drive: left}
   # Oceania
-  - {slug: sydney, name: "Sydney (CBD)", country: Australia, continent: Oceania, size: large, population: 5300000, lat: -33.8731, lon: 151.2065, drive: left}
+  - {slug: sydney, name: "Sydney (CBD)", country: Australia, continent: Oceania, size: large, population: 5300000, lat: -33.8731, lon: 151.2065, drive: left, busy: true}
   - {slug: auckland, name: "Auckland (CBD)", country: New Zealand, continent: Oceania, size: medium, population: 1700000, lat: -36.8485, lon: 174.7633, drive: left, busy: true}
   - {slug: noumea, name: Nouméa, country: New Caledonia, continent: Oceania, size: small, population: 100000, lat: -22.2758, lon: 166.4580, drive: right}
   - {slug: port_moresby, name: "Port Moresby (Town)", country: Papua New Guinea, continent: Oceania, size: medium, population: 400000, lat: -9.4780, lon: 147.1500, drive: left}

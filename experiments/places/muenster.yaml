@@ -2,7 +2,8 @@
 # Made by coupledcarla.mapmaker on 2026-11-17 from "Prinzipalmarkt, Münster" (place found with OpenStreetMap Nominatim).
 # Guessed for you; change them here if you know better, then rebuild with --force:
 #   driving side: right-hand traffic (Germany)
-#   traffic: a city (~314,332 people): 2000 cars, bikes auto (CROWD, and the city's bike counters) and 10 buses an hour enter the box
+#   traffic: a city (~314,332 people): cars by the map's own roads and the hour (open counts where they exist), bikes as many as
+#   the place has (CROWD, open counters), 10 buses an hour where OpenStreetMap has no bus lines
 # Build the map:  python -m coupledcarla.mapmaker --build experiments/places/muenster.yaml
 # Drive it:       python -m coupledcarla.run experiments/places/muenster.yaml
 # A pedestrian at a station of their own: see experiments/eindhoven_crowd.yaml (participants, kind: pedestrian).
@@ -25,7 +26,7 @@ map:
   - 7.63835
   lefthand: false
 traffic:
-  cars_per_hour: 2000
+  cars_per_hour: auto
   bikes_per_hour: auto
   buses_per_hour: 10
 participants:

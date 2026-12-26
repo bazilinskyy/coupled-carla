@@ -289,7 +289,7 @@ function renderPlan(p) {
   $("fCountry").textContent = p.country || "unknown";
   $("fSide").textContent = p.drive === "left" ? "on the left" : "on the right";
   const t = p.traffic;
-  $("fTraffic").textContent = `${TOWN[p.town]}: about ${t.cars_per_hour.toLocaleString()} cars, ${t.bikes_per_hour.toLocaleString()} bikes and ${t.buses_per_hour} buses an hour` + (p.population ? ` (${p.population.toLocaleString()} people)` : "");
+  $("fTraffic").textContent = `${TOWN[p.town]}: ` + (t.cars_per_hour === "auto" ? "as much as its streets carry at that hour" : `about ${t.cars_per_hour.toLocaleString()} cars an hour`) + (p.population ? ` (${p.population.toLocaleString()} people)` : "");
   $("fTime").textContent = `about ${p.minutes} minute${p.minutes === 1 ? "" : "s"}`;
   $("name").placeholder = p.place.name;
   $("kind").textContent = (p.twin ? "This will be a digital twin (real buildings and aerial photo): " : "This will be a generated map: ") + p.kind_reason + ".";

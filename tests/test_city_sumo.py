@@ -24,7 +24,8 @@ def test_a_busy_city_gets_the_sumo_switches_and_a_quiet_one_none():
 def test_the_committed_city_files_match_the_catalogue():
     cat = catalogue()
     busy = {c["slug"] for c in cat["cities"] if c.get("busy")}
-    assert busy == {"london_westminster", "lyon", "new_york_midtown", "portland_or", "auckland"}
+    assert busy == {"london_westminster", "lyon", "new_york_midtown", "portland_or", "auckland",
+                    "tokyo_shibuya", "taipei", "sydney"}
     for c in cat["cities"]:
         exp = yaml.safe_load((ROOT / "experiments" / "cities" / f"{c['slug']}.yaml").read_text())
         assert exp.get("simulation") == (cat["busy_sumo"] if c["slug"] in busy else None), c["slug"]

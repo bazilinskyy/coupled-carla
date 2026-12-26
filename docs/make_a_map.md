@@ -56,9 +56,9 @@ You do this once per computer. If someone has set up Coupled CARLA for you, skip
    Eindhoven"), a landmark ("Shibuya crossing"), an address, or coordinates ("51.4416, 5.4697"). Any language and
    script works. If several places match, click the right one. Or just click anywhere on the world map.
 3. **Check the square.** A blue square shows what will be built. The panel tells you the country, which side
-   traffic drives on and how busy the traffic will be (from the size of the town). Choose the size:
+   traffic drives on and the size of the town. Choose the size:
    - **Small**, about 1 km across: a village centre, one neighbourhood, a single junction study. Fastest.
-   - **Medium**, 1.4 km: a town centre. This is the size of the 19 ready-made cities.
+   - **Medium**, 1.4 km: a town centre. This is the size of the 30 ready-made cities.
    - **Large**, 2 km: a city centre with more routes. Takes longer to build and to load.
 
    Click elsewhere on the map to move the square. You can give the map a name; otherwise it is named after the place.
@@ -148,8 +148,8 @@ leaves a cut building) are known; to bake anyway, add `"clearance_max_walk": 2` 
 ## Where things are
 
 - `experiments/places/<name>.yaml`: the map's experiment file. It is a plain text file with comments; the top
-  lines say what was guessed for you (driving side, traffic). Change the numbers there if you know better (for
-  example `cars_per_hour`), then build again with `--force`. Everything else Coupled CARLA can do (other
+  lines say what was guessed for you (driving side, traffic). Change them there if you know better (for
+  example `cars_per_hour: 1500` instead of `auto`), then build again with `--force`. Everything else Coupled CARLA can do (other
   participants, scripted cars, conditions and trial orders) is set in this file: see the main README.
 - `maps/<name>/`: the built map. `preview.png` is the picture, `summary.txt` the summary with the sources,
   `build.log` the full technical log (send it along when you ask for help).
@@ -164,7 +164,8 @@ leaves a cut building) are known; to bake anyway, add `"clearance_max_walk": 2` 
 - **It is as good as OpenStreetMap is there.** In most of Europe, North America, Japan and big cities elsewhere the
   map data is detailed. In some places streets lack lanes or speed limits, or buildings are missing; the map maker
   then uses sensible defaults (and Overture Maps' buildings, which include buildings found in satellite images).
-- **Traffic is a guess unless the city publishes counts.** Busy cities get more cars than towns. Where open traffic
+- **Traffic is a guess unless the city publishes counts.** The number of cars follows the streets on
+  the map (main roads carry more than side streets) and the time of day. Where open traffic
   counts exist (New York, London, Lyon, Auckland and a few others) the traffic follows them.
 - **Building needs the internet** and takes minutes; the downloaded data is kept, so a second build is faster.
 - **Driving needs a PC with a good graphics card and CARLA 0.9.16.**

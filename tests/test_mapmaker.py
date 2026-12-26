@@ -129,13 +129,33 @@ def test_town_class_matches_the_cities():
 
 def test_traffic_follows_cities_yaml_and_box():
     cat = yaml.safe_load((REPO / "experiments" / "cities.yaml").read_text())
-    t = mm.traffic_for("medium", 1.4)
-    assert t["cars_per_hour"] == cat["size_traffic"]["medium"]["cars_per_hour"]
-    assert t["bikes_per_hour"] == cat["defaults"]["traffic"]["bikes_per_hour"]
-    big = mm.traffic_for("large", 2.0)
-    assert big["cars_per_hour"] > cat["size_traffic"]["large"]["cars_per_hour"]
-    small = mm.traffic_for("small", 1.0)
-    assert small["cars_per_hour"] < cat["size_traffic"]["small"]["cars_per_hour"] and small["buses_per_hour"] >= 1
+    for town, km in (("large", 2.0), ("medium", 1.4), ("small", 1.0)):
+        t = mm.traffic_for(town, km)      # the place's own roads, hour and counts, not a number per size class
+        assert t["cars_per_hour"] == "auto" and t["bikes_per_hour"] == "auto", town
+    assert mm.traffic_for("large", 2.0)["buses_per_hour"] > cat["size_traffic"]["large"]["buses_per_hour"]
+    assert 1 <= mm.traffic_for("small", 1.0)["buses_per_hour"] < cat["size_traffic"]["small"]["buses_per_hour"]
+
+
+def test_traffic_is_auto_without_the_city_list(monkeypatch, tmp_path):
+    monkeypatch.setattr(mm, "ROOT", tmp_path)
+    assert mm.traffic_for("small", 1.4)["cars_per_hour"] == "auto"
+
+
+def test_traffic_words():
+    words = mm.traffic_words({"cars_per_hour": "auto", "bikes_per_hour": "auto", "buses_per_hour": 4})
+    assert "auto" not in words and "own roads" in words and "4 buses" in words
+    assert mm.traffic_words({"cars_per_hour": 1500, "bikes_per_hour": 300, "buses_per_hour": 4}).startswith(
+        "1500 cars an hour, 300 bikes an hour")
+
+
+def test_shipped_maps_of_the_map_maker_have_the_places_own_traffic():
+    """Every city file and map maker file: no number of cars per size class. europoort: an industrial port, set by hand."""
+    made = sorted((REPO / "experiments" / "cities").glob("*.yaml")) + [REPO / "experiments" / "chernihiv.yaml"] + \
+        sorted((REPO / "experiments" / "places").glob("*.yaml"))
+    assert len(made) > 35
+    fixed = {p.stem for p in made if (yaml.safe_load(p.read_text(encoding="utf-8")).get("traffic") or {})
+             .get("cars_per_hour", "auto") != "auto"}
+    assert fixed == {"europoort_port_twin"}
 
 
 # ---------------------------------------------------------------- geocoding
@@ -198,7 +218,7 @@ def test_population_from_the_town(monkeypatch):
     p = mm.plan("명동, 서울")
     assert p["population"] == 9586195 and p["town"] == "large" and p["drive"] == "right"
     assert p["continent"] == "Asia" and p["slug"] == "myeong_dong_seoul"
-    assert p["traffic"]["cars_per_hour"] == 3000
+    assert p["traffic"]["cars_per_hour"] == "auto" and p["traffic"]["buses_per_hour"] > 10
 
 
 def test_population_of_a_city_state_but_not_a_far_namesake(monkeypatch):

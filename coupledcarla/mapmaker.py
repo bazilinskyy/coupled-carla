@@ -194,20 +194,29 @@ def town_class(population=None, place_type=None):
     return "medium", "size unknown, a medium city assumed"
 
 
+def traffic_words(t):
+    """The cars, bikes and buses of a traffic block in plain words."""
+    cars = "cars by the map's own roads and the hour (open counts where they exist)" \
+        if t["cars_per_hour"] == "auto" else f"{t['cars_per_hour']} cars an hour"
+    bikes = "bikes as many as the place has (CROWD, open counters)" \
+        if t["bikes_per_hour"] == "auto" else f"{t['bikes_per_hour']} bikes an hour"
+    return f"{cars}, {bikes}, {t['buses_per_hour']} buses an hour where OpenStreetMap has no bus lines"
+
+
 def driving_side(country_code):
     return "left" if (country_code or "").upper() in LEFT_HAND else "right"
 
 
 def traffic_for(town, km):
-    """Traffic demand as experiments/cities.yaml gives the cities of this class, scaled from its 1.4 km box to this
-    box by its side (vehicles enter across the box's edge)."""
+    """Traffic demand as experiments/cities.yaml gives the cities of this class: cars and bikes "auto" (the place's own
+    roads, hour and counts), a number scaled from its 1.4 km box to this box by its side (vehicles enter across it)."""
     try:
         cat = yaml.safe_load((ROOT / "experiments" / "cities.yaml").read_text())
         base = dict(cat["defaults"]["traffic"])
         base.update(cat["size_traffic"].get(town, {}))
         ref = float(cat.get("size_km", 1.4))
     except (OSError, KeyError, TypeError, yaml.YAMLError):
-        base = {"cars_per_hour": {"large": 3000, "small": 900}.get(town, 2000), "bikes_per_hour": 300,
+        base = {"cars_per_hour": "auto", "bikes_per_hour": "auto",
                 "buses_per_hour": {"large": 20, "small": 4}.get(town, 10)}
         ref = 1.4
     f = km / ref
@@ -633,8 +642,7 @@ def experiment_text(p, query=None):
         + (f" from \"{query}\"" if query else "") + f" (place found with {p['place']['source']}).",
         "# Guessed for you; change them here if you know better, then rebuild with --force:",
         f"#   driving side: {p['drive']}-hand traffic ({p['country'] or 'country unknown'})",
-        f"#   traffic: {TOWN_WORDS[p['town']]} ({pop}): {t['cars_per_hour']} cars, {t['bikes_per_hour']} bikes and "
-        f"{t['buses_per_hour']} buses an hour enter the box",
+        f"#   traffic: {TOWN_WORDS[p['town']]} ({pop}): {traffic_words(t)}",
         *daylight.header(light),
         f"# Build the map:  python -m coupledcarla.mapmaker --build {p['experiment']}",
         f"# Drive it:       python -m coupledcarla.run {p['experiment']}",
@@ -1382,7 +1390,7 @@ def main(argv=None):
             emit({"step": "place", "title": TITLES["place"], "state": "done",
                   "text": f"{p['place']['full']}", "at": 0.0})
             say(f"    {p['drive']}-hand traffic ({p['country'] or 'country unknown'}); {TOWN_WORDS[p['town']]} "
-                f"({p['town_why']}): {p['traffic']['cars_per_hour']} cars an hour; a {p['km']:g} km square")
+                f"({p['town_why']}); {traffic_words(p['traffic'])}; a {p['km']:g} km square")
             for w in p["warnings"]:
                 say(f"    Note: {w}")
             say(kind_line(p, want))

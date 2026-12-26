@@ -35,7 +35,7 @@ simulation:
   step: 0.02
   weather: CloudyNoon
 traffic:
-  cars_per_hour: 650
+  cars_per_hour: auto
   bikes_per_hour: auto
   buses_per_hour: 3
 participants:

@@ -139,8 +139,8 @@ def test_without_a_toolchain_only_one_line_is_new(tmp_path, proj, built, monkeyp
     cmd = mm.shown_command(mm.drive_command(proj / GENERATED))
     assert [x for x in lines if x not in new] == [
         "Finding the place…", f"    {place()['full']}",
-        f"    right-hand traffic (Spain); {mm.TOWN_WORDS[p['town']]} ({p['town_why']}): "
-        f"{p['traffic']['cars_per_hour']} cars an hour; a 1 km square",
+        f"    right-hand traffic (Spain); {mm.TOWN_WORDS[p['town']]} ({p['town_why']}); "
+        f"{mm.traffic_words(p['traffic'])}; a 1 km square",
         f"    experiment file: {GENERATED}", f"Building takes about {p['minutes']} minutes the first time.",
         "", "Ready in 0.0 minutes.", f"Drive it: {cmd}"]
     exp = yaml.safe_load((proj / GENERATED).read_text(encoding="utf-8"))

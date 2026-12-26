@@ -497,11 +497,14 @@ Command-line options of `coupledcarla.run`: `--trial N` (repeatable), `--input a
 
 Five per inhabited continent, from megacity to small town, each a 1.4 km square around a central point
 ([`experiments/cities.yaml`](experiments/cities.yaml); `python -m coupledcarla.cities` writes
-`experiments/cities/<slug>.yaml`): 30 cities in 28 countries, 12 of them with left-hand traffic. Traffic demand
-scales with the size class. A city marked `busy: true` in the catalogue (London, Lyon, New York, Portland and
-Auckland, where SUMO holds 500 or more vehicles at a time) runs SUMO every 5th tick, in a thread, asked only about
-the vehicles near the participants (the catalogue's `busy_sumo`: `simulation.sumo_step: 0.1`, `sumo_thread`,
-`sumo_near`; "Real time on a city-sized map" in [The Eindhoven digital twin](#the-eindhoven-digital-twin)).
+`experiments/cities/<slug>.yaml`): 30 cities in 28 countries, 12 of them with left-hand traffic. Their car traffic
+is `cars_per_hour: auto`, as on every map the map maker makes: the map's own roads by class, the trial's hour and
+open counts where they exist ("Demand without counts" under [Traffic](#traffic)); the size class only sets the
+random buses where OSM has no lines. A city marked `busy: true` in the catalogue (London, Lyon, New York, Portland,
+Auckland, Tokyo, Taipei and Sydney, where SUMO holds 500 or more vehicles at a time) runs SUMO every 5th tick, in a
+thread, asked only about the vehicles near the participants (the catalogue's `busy_sumo`: `simulation.sumo_step:
+0.1`, `sumo_thread`, `sumo_near`; "Real time on a city-sized map" in [The Eindhoven digital
+twin](#the-eindhoven-digital-twin)).
 New York, 40 s at Epic on lin5080-2 (2026-12-24, still on the software Vulkan driver, see
 [Performance](#performance)): real-time factor 0.34 without, 0.46 with them; the CARLA tick (~21 ms) is then the limit.
 
@@ -4448,8 +4451,14 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
 - **Demand without counts.** `traffic.cars_per_hour: auto` derives the cars per hour from the map: lane-km by road
   class x the median daily flow per lane measured on the counted maps (primary 3,400, secondary and tertiary
   2,600, other 1,000 cars) x the hour's share / the mean trip length, capped at 5,000 cars/h (above that random
-  trips jam SUMO's junctions). The city files keep their explicit numbers of cars (by size class); the twins and
-  the twin maker use `auto`, scaled by the place's density from CROWD (next). With `auto` and no counts in reach,
+  trips jam SUMO's junctions). `auto` is the default everywhere: the config, the map maker, the twin maker and the
+  30 city files, scaled by the place's density from CROWD (next). Until 2026-12-26 the map maker and the city files
+  wrote one number per size class (900, 2,000 or 3,000 cars an hour over the whole map), which left a small city's
+  main avenue without a single car in view (Chernihiv, prospekt Myru). A number in an experiment still wins: the
+  studies and the CARLA towns keep theirs, so that their trials stay comparable. On a weekday at
+  17:00 (SUMO only, 300 s, 17 maps) the vehicles on the map at once went from 41 to 187 in Chernihiv, 35 to 178 in
+  Stellenbosch, 107 to 238 in Cairo and 269 to 655 in Tokyo, at the same mean speed (no jam); maps with open counts
+  (New York, London, Lyon, Burlington, Portland, Auckland, Montevideo) hardly change, their counts already set the cars. With `auto` and no counts in reach,
   the main roads carry their class's typical flow (`traffic.class_flows`, `counts.class_flows`): every primary,
   secondary and tertiary edge gets the median daily flow per lane above at the hour's share (x the place's density)
   and SUMO's `routeSampler` routes the cars to match, as on the counted maps; random trips alone spread them evenly
