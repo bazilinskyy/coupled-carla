@@ -155,7 +155,7 @@ clips:
     patch:
       participants:
         driver:     # a SUMO cyclist (sumodriver.vehicle_class) on the Vestdijk's cycle path, on a bike free of logos
-          vehicle: vehicle.citybike.0048
+          vehicle: vehicle.citybike.0032
           input: autopilot
           view: chase
           speed_kmh: 15
