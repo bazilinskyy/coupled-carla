@@ -499,7 +499,8 @@ DEFAULTS = {
             "no_fly_buffer_m": "auto",   # around them: auto = the lateral clearance
         },
     },
-    "ships": {                       # AI ships seen from the shore (coupledcarla/ships.py, shipmodel.py)
+    "ships": {                       # AI ships (coupledcarla/ships.py, shipmodel.py); a participant of kind `ship`
+                                     # steers one from her bridge (shippilot.py: input keyboard | gamepad | bot)
         "fleet": [],                 # {id, hull (kvlcc2), route: [[lat, lon], ...], speed_kn (default the hull's
                                      # service speed), start_s, advance_s (already under way: sailed this long
                                      # before the trial starts), at_end: stop | loop | remove}

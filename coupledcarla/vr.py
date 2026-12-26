@@ -652,7 +652,7 @@ class VRView:
         bp.set_attribute("fov", f"{self.cam['hfov_deg']:.3f}")
         blueprint_setup(bp)
         self.bp = bp
-        if kind == "drone":
+        if kind in ("drone", "ship"):
             self.anchor = self.st.camera          # the host moves it (drones.py); the eyes follow it
         for i in range(2):
             if self.seat is not None:
@@ -697,7 +697,7 @@ class VRView:
         if self.seat is not None:            # in a car: relative to the vehicle; set as world poses (see below)
             eyes = eye_poses(self.seat[:3], rel, ipd)
             parent = self._parent_pose(snap, self.actor.id)
-        elif self.kind == "drone" and self.anchor is not None:
+        elif self.kind in ("drone", "ship") and self.anchor is not None:
             eyes = eye_poses((0.0, 0.0, 0.0), rel, ipd)
             parent = self._parent_pose(snap, self.anchor.id)
         else:                                # a walker: its eye point, turned with the station's heading

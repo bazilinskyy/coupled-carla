@@ -473,3 +473,72 @@ def test_gust_ti_scales_the_gust_to_the_measured_gust_factor():
     env = sm.Environment(wind_mps=10.0, gusts=True, gust_seed=3, gust_ti=0.134)
     assert env.wind_at(100.0) == pytest.approx(10.0 + g(100.0))
     assert sm.Environment(wind_mps=10.0, gusts=True, gust_seed=3).wind_at(100.0) == pytest.approx(10.0 + g0(100.0))
+
+
+# -- stopping, astern, very low speed, shallow water --------------------------------------------------------------
+
+def test_the_four_quadrant_propeller_against_its_source():
+    """Smogeli (2006), Table A.1: the B4-70's bollard coefficients ahead and astern."""
+    assert sm.B4_70_KT0 == pytest.approx(0.445, abs=5e-4) and sm.B4_70_KT0R == pytest.approx(0.347, abs=5e-4)
+    assert sm.b4_70(0, 1, 1, sm.B4_70_AQ, sm.B4_70_BQ) == pytest.approx(0.0666, abs=5e-5)
+    assert sm.b4_70(0, -1, 1, sm.B4_70_AQ, sm.B4_70_BQ) == pytest.approx(-0.0628, abs=5e-5)
+
+
+@pytest.mark.parametrize("name", ["kvlcc2", "kcs", "feeder", "tanker"])
+def test_ahead_the_all_quadrant_model_is_the_mmg_model(name):
+    h = sm.preset(name)
+    for u, vm, r, delta in ((7.0, 0.0, 0.0, 0.0), (6.0, -0.8, 0.012 * 100 / h.lpp, 0.3), (3.0, 0.4, 0.0, -0.6)):
+        args = (h, u, vm, r, delta, 1.4)
+        assert sm.forces(*args, all_quadrants=True) == sm.forces(*args)
+
+
+@pytest.mark.parametrize("name", ["kcs", "ropax", "feeder", "tanker", "cruise", "barge"])
+def test_the_crash_stop_against_imo_s_estimate(name):
+    """IMO MSC/Circ.1053, Appendix 3: S = A ln(1 + B) + C ship lengths, A = m' / R', B the resistance at the start over
+    the astern thrust at rest, C half the way made while the engine reverses; and the criterion of 15 lengths."""
+    h = sm.preset(name)
+    v = h.service_speed_kn * sm.KNOT
+    k = 0.5 * h.rho * h.lpp * h.draught
+    a = (h.mass + h.mx * k * h.lpp) / (2.0 * k * h.lpp * h.r0)
+    thrust = -sm.quadrant_thrust(h, 0.0, sm.astern_revolutions(h))
+    b = k * h.r0 * v * v / thrust
+    reverse_s = 3.0 * h.rpm_lag_s                       # 95 % of the revolutions
+    s = a * math.log(1.0 + b) + 0.5 * v * reverse_s / h.lpp
+    got = sm.crash_stop(h)["track_reach"]
+    assert got == pytest.approx(s, rel=0.35) and got < 15.0
+    assert 0.4 < b < 1.0                                # the circular: diesel ships 0.6-1.0
+
+
+def test_she_goes_astern_and_turns_on_the_spot_without_running_away():
+    for h in (sm.FEEDER, sm.KVLCC2, sm.TUG):
+        s = sm.Ship(h, all_quadrants=True, n_cmd=sm.astern_revolutions(h), rudder_cmd=0.5)
+        for _ in range(3600):
+            s.step(1.0)
+        assert -h.service_speed_kn * sm.KNOT < s.u < -1.0
+        s = sm.Ship(h, all_quadrants=True, r=0.02, vm=0.5)       # adrift: the turning and drifting die out
+        speeds = []
+        for _ in range(3600):
+            s.step(1.0)
+            speeds.append(s.speed)
+        assert abs(s.r) < 1e-3 and abs(s.vm) < 0.1 and speeds[-1] < 0.7 * max(speeds)
+    s = sm.Ship.at_speed(sm.FEEDER, 8.0)                          # without all_quadrants: astern counts as stop
+    s.n_cmd = -2.0
+    s.step(1000.0)
+    assert s.n >= 0.0
+
+
+def test_the_rudder_works_the_other_way_going_astern():
+    ahead = sm.force_parts(sm.FEEDER, 3.0, 0.0, 0.0, 0.3, 1.0)["rudder"]
+    astern = sm.all_quadrant_parts(sm.FEEDER, -3.0, 0.0, 0.0, 0.3, -1.0)["rudder"]
+    assert ahead[2] > 0 > astern[2] and abs(astern[2]) < abs(ahead[2])
+
+
+def test_shallow_water_widens_the_turn():
+    """The trend of Kim et al. (2017), Table 4 (KVLCC2, 35 deg, 7 kn): the tactical diameter grows from h/T 1.8 to 1.5 to
+    1.2. Theirs grows more (4.65, 5.74 and 10.75 L against 3.83 L deep)."""
+    td = [sm.turning_circle(sm.shallow_hull(sm.KVLCC2, x * sm.KVLCC2.draught), -35, 7.0)["tactical_diameter"]
+          for x in (6.0, 1.8, 1.5, 1.2)]
+    assert td == sorted(td) and td[-1] > 1.5 * td[0]
+    assert sm.shallow_hull(sm.KVLCC2, 200.0) is sm.KVLCC2
+    with pytest.raises(ValueError):
+        sm.shallow_hull(sm.KVLCC2, 22.0)

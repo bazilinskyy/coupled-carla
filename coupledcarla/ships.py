@@ -285,9 +285,10 @@ class TrackPlayer:
 
 
 def has_ships(tc):
-    """Whether a trial sails ships: a `fleet` or a `fleet_file` (run.py starts ShipWorld on this)."""
+    """Whether a trial sails ships: a `fleet`, a `fleet_file` or a participant's (run.py starts ShipWorld on this)."""
     cfg = tc.get("ships") or {}
-    return bool(cfg.get("fleet") or cfg.get("fleet_file"))
+    return bool(cfg.get("fleet") or cfg.get("fleet_file")) or \
+        any(isinstance(p, dict) and p.get("kind") == "ship" for p in tc.get("participants") or [])
 
 
 def fleet_of(cfg):
@@ -340,7 +341,8 @@ class ShipWorld:
         self.ships = []
         self.queue = None
         self.events = []
-        self.env = None
+        self.env = None                 # with the water level: prepare()
+        self.level = 0.0
         self.modes = {}
         self.log_f = None
         self.log_every = max(1, round(float(self.cfg.get("log_every_s", 0.5)) / tc["simulation"]["step"]))
@@ -424,19 +426,27 @@ class ShipWorld:
                  f"(labels hit: {', '.join(f'{k} {v}' for k, v in sorted(seen.items())) or 'none'})")
         return level
 
-    def start(self):
-        t0 = time.time()
-        self.env = self.environment()
+    def level_points(self):
+        """CARLA (x, y) of the routes' points: where the water level is taken."""
         pts = []
-        fleet = fleet_of(self.cfg)
-        for spec in fleet:
+        for spec in fleet_of(self.cfg):
             try:
                 pts += [(e, -n) for n, e in route_points(self.geo, spec.get("route") or
                                                          [r[1:3] for r in (spec.get("track") or [])[::10]])]
             except (TypeError, ValueError, IndexError):
                 pass
-        self.level = self.water_level(pts)
-        for spec in fleet:
+        return pts
+
+    def prepare(self):
+        """The environment and the water level (once)."""
+        if self.env is None:
+            self.env = self.environment()
+            self.level = self.water_level(self.level_points())
+
+    def start(self):
+        t0 = time.time()
+        self.prepare()
+        for spec in fleet_of(self.cfg):
             try:
                 self._add(spec)
             except Exception as err:  # noqa: BLE001 - one bad ship must not stop the trial
@@ -490,7 +500,15 @@ class ShipWorld:
                             f"{s.speed_kn:.1f} kn"))
 
     # -- per tick ---------------------------------------------------------------------------------------------
-    def step(self, t, dt):
+    def _advance(self, s, t, dt, events):
+        """One tick of a ship under way (`events`: the host window's, for a participant's ship)."""
+        x0, y0 = s.ship.x, s.ship.y
+        s.ship.step(dt)
+        s.sailed_m += math.hypot(s.ship.x - x0, s.ship.y - y0)
+        if s.state == "sailing" and s.ship.autopilot.done:
+            self._route_end(s, t)
+
+    def step(self, t, dt, events=()):
         t0 = time.perf_counter()
         for s in self.ships:
             if s.state == "waiting":
@@ -499,11 +517,7 @@ class ShipWorld:
                 self._spawn(s)
             if s.state == "removed":
                 continue
-            x0, y0 = s.ship.x, s.ship.y
-            s.ship.step(dt)
-            s.sailed_m += math.hypot(s.ship.x - x0, s.ship.y - y0)
-            if s.state == "sailing" and s.ship.autopilot.done:
-                self._route_end(s, t)
+            self._advance(s, t, dt, events)
         if self.queue is not None:
             carla = self.carla
             for s in self.ships:
@@ -541,6 +555,9 @@ class ShipWorld:
         return a.id if a is not None else ""
 
     # -- logs -------------------------------------------------------------------------------------------------
+    def kind_of(self, s):
+        return "ship_ai"
+
     def records(self):
         """frames.csv rows: (role, kind, type id, actor id, transform, velocity, acceleration) per ship on show."""
         carla = self.carla
@@ -550,7 +567,7 @@ class ShipWorld:
                 continue
             x, y, yaw = sm.to_carla(s.ship.x, s.ship.y, s.ship.psi)
             vn, ve = s.ship.velocity_ne()
-            out.append((s.name, "ship_ai", f"ship.{s.hull.name.lower()}", self._aid(s) or -1000 - k,
+            out.append((s.name, self.kind_of(s), f"ship.{s.hull.name.lower()}", self._aid(s) or -1000 - k,
                         carla.Transform(carla.Location(x=x, y=y, z=s.z), carla.Rotation(yaw=yaw)),
                         carla.Vector3D(float(ve), float(-vn), 0.0), carla.Vector3D(0.0, 0.0, 0.0)))
         return out

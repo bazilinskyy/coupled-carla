@@ -31,7 +31,7 @@ from pathlib import Path
 
 import yaml
 
-from . import config, drones, multigpu, photoreal, responses, ships, study, takeover
+from . import config, drones, multigpu, photoreal, responses, shippilot, ships, study, takeover
 
 OVERRIDES = ("simulation", "traffic", "participants", "agents", "logging", "coupling", "ehmi", "eye_contact",
              "sound", "displays", "haptics", "drones", "ships")
@@ -39,13 +39,13 @@ TRIAL_KEYS = set(OVERRIDES) | {"duration_s", "name", "block", "condition", "cond
 TOP_EXTRA = {"city", "pois", "eye_contact"}
 PART_KEYS = {"role", "kind", "station", "vehicle", "spawn", "input", "view", "window", "bot", "agent", "blueprint",
              "seed", "color", "response", "automation", "sound", "displays", "haptics", "myosuite",
-             "route", "destination", "autopilot", "fov", "screens", "vr"} | drones.PILOT_KEYS   # SUMO driver; cockpit
-                                                                                               # view; VR (vr.py)
-KINDS = {"driver", "pedestrian", "av_passenger", "drone"}
+             "route", "destination", "autopilot", "fov", "screens", "vr"} | drones.PILOT_KEYS | \
+    shippilot.PILOT_KEYS                              # SUMO driver; cockpit view; VR (vr.py); drone and ship pilots
+KINDS = {"driver", "pedestrian", "av_passenger", "drone", "ship"}
 INPUTS = {"keyboard", "wheel", "autopilot", "bot", "gamepad", "rc", "myosuite"}
 SPAWN_KEYS = {"lat", "lon", "heading", "x", "y"}      # x, y: CARLA coordinates (towns.resolve_xy)
 BOT_KEYS = {"path", "start_s", "start", "speed", "look", "crossing", "ehmi", "response", "sticks", "land", "absolute",
-            "after_crash"}
+            "after_crash", "engine", "rudder"}
 AGENT_KEYS = {"id", "kind", "vehicle", "color", "route", "speed_kmh", "accel", "yield_to_pedestrians", "ehmi",
               "ehmi_slots", "triggers", "at_end", "path", "speed", "start_s", "loop", "crossing", "ehmi_design",
               "ehmi_placement", "ehmi_offset", "yield_to_waiting", "ehmi_when_stopped"}
@@ -272,7 +272,7 @@ def check_trial_config(rep, tc, where, duration, geo_checks):
                     rep.error(f"{pw} spawn", "needs both lat and lon")
                 elif "lat" in sp:
                     geo_checks.append((f"{pw} spawn", _points(rep, f"{pw} spawn", [[sp["lat"], sp["lon"]]]),
-                                       "car" if kind == "driver" else "any" if kind == "drone" else "walk",
+                                       "car" if kind == "driver" else "any" if kind in ("drone", "ship") else "walk",
                                        p.get("role") if kind == "driver"
                                        else None))
         if kind == "pedestrian" and not (isinstance(sp, dict) and ("lat" in sp or "x" in sp)):
@@ -289,7 +289,7 @@ def check_trial_config(rep, tc, where, duration, geo_checks):
                 rep.error(f"{pw} bot", "needs a mapping")
             else:
                 _unknown(rep, f"{pw} bot", bot, BOT_KEYS)
-                if "path" in bot and kind != "drone":       # a drone's: drones.check_config
+                if "path" in bot and kind not in ("drone", "ship"):   # theirs: drones / shippilot.check_config
                     geo_checks.append((f"{pw} bot path", _points(rep, f"{pw} bot path", bot["path"]), "walk", None))
                 if "ehmi" in bot and bot["ehmi"] != "auto":
                     _schedule(rep, f"{pw} bot ehmi", bot["ehmi"], duration, states)
@@ -338,6 +338,8 @@ def check_trial_config(rep, tc, where, duration, geo_checks):
     # drones: missions, observer cameras, drone participants (drones.check_config)
     drones.check_config(tc, where, duration, rep.error, rep.warn,
                         lambda w, pts, kind: geo_checks.append((w, _points(rep, w, pts), kind, None)))
+    shippilot.check_config(tc, where, duration, rep.error, rep.warn,
+                           lambda w, pts, kind: geo_checks.append((w, _points(rep, w, pts), kind, None)))
     ships.check_config(tc, where, rep.error, rep.warn,
                        lambda w, pts, kind: geo_checks.append((w, _points(rep, w, pts), kind, None)))
 

@@ -250,7 +250,7 @@ class LiveFeed:
         for p in self.parts:
             if p.kind == "drone" or p.actor is None:
                 continue
-            got = at(p.actor.id)
+            got = p.ship.map_pose() if getattr(p, "ship", None) is not None else at(p.actor.id)
             if got is None:
                 continue
             extra = {"k": p.kind}

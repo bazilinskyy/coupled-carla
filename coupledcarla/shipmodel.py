@@ -38,8 +38,30 @@ spectrum of DNV-RP-C205).
   of full reflection on a vertical wall (1/2 rho g A^2 per metre of side, Longuet-Higgins), times sin^2 of the
   incidence and IMO's draught factor (no reflection for waves longer than 2.5 L); no yaw moment from waves.
 
-Not modelled (MMG's assumptions or v1 limits): wave-induced motions (heave, roll, pitch), gusts, shallow water, banks, other ships' suction, roll,
-astern propulsion (revolutions are ahead only, >= 0).
+Stopping, astern and very low speed (Ship.all_quadrants, off by default: the AI ships sail ahead only and keep the
+MMG model above unchanged): AN APPROXIMATION put together from published parts, not validated against a stopping
+or astern trial of these hulls:
+- Hull: Yoshimura, Nakao & Ishibashi (2009), "Unified mathematical model for ocean and harbour manoeuvring",
+  MARSIM 2009 (hdl.handle.net/2115/42969), eq. 9 with the regressions of eqs. 19-21 for the cross-flow drag, and
+  the hull's own linear derivatives. The astern resistance coefficient is taken equal to the ahead one (their
+  X'_0(A) is measured per hull). MMG's polynomials hold for small drift angles and rates; the two are blended over
+  BLEND_DRIFT_DEG and BLEND_RATE (our choice).
+- Propeller: for n <= 0 or u < 0 the Wageningen B4-70's four-quadrant thrust C_T(beta), van Lammeren et al. (1969)
+  as printed in Smogeli (2006), "Control of marine propellers", PhD thesis NTNU 2006:187, eqs. 2.29-2.38 and Table
+  A.3, scaled by the ratio of the hull's own bollard thrust coefficient k0 to the B4-70's (our assumption); t_P = 0
+  for n < 0 and w_P = 0 for u < 0: Miyauchi et al. (2022), J. Mar. Sci. Technol. (arXiv 2111.06124), eqs. 7-8.
+- Rudder: their eqs. 19-26 with atan2, so the flow may come from astern; behind a reversed propeller the part of
+  the rudder in its race sees the flow slowed by the reversed thrust, at least to zero (their eq. 25 with the hull's
+  own kappa, as its reversed value is measured per hull); going astern the rudder sees the ship's own motion.
+- No side force of a reversed propeller ("propeller walk"): it is measured per ship and no open values were found, so
+  a single-screw ship here backs straighter than a real one.
+Full astern revolutions: astern_revolutions(). Check: IMO MSC/Circ.1053 (tests/test_shipmodel.py).
+
+Shallow water (shallow_hull, off by default): factors on the hull derivatives and added masses as printed in Kim
+et al. (2017), Brodogradnja 68(4), doi 10.21278/brod68401, eqs. 3-9 (after Ankudinov et al. 1990, Li & Wu 1990).
+
+Not modelled (MMG's assumptions or v1 limits): wave-induced motions (heave, roll, pitch), squat, banks, other ships'
+suction, roll, thrusters, tugs, anchors, mooring lines.
 """
 import math
 from dataclasses import dataclass, field, replace
@@ -383,11 +405,203 @@ def preset(name):
         raise ValueError(f"unknown hull {name!r}; known: {', '.join(sorted(PRESETS))}") from None
 
 
+# --- all quadrants: stopping, astern, very low speed (sources and limits: the module's docstring) ------------------
+
+# Wageningen B4-70, C_T and C_Q over beta = atan2(V_a, 0.7 pi n D): Smogeli (2006), Table A.3, k = 0..20
+B4_70_AT = (2.5350e-02, 1.7820e-01, 1.4674e-02, 2.8054e-02, -1.6328e-02, -5.3041e-02, 6.0605e-04, 3.6823e-02,
+            -2.5429e-03, -1.7680e-02, 2.7331e-03, 2.1436e-02, -2.4782e-03, 1.2317e-03, 5.0980e-03, 7.8076e-03,
+            -3.7816e-03, 3.5353e-03, 5.3014e-03, 2.1940e-03, -2.8306e-03)
+B4_70_BT = (0.0, -7.4777e-01, -1.3822e-02, 1.0077e-01, -1.1318e-02, 4.7186e-02, 1.0666e-02, -9.0239e-03,
+            -7.8452e-03, 2.3941e-02, 8.0787e-03, -1.4942e-04, -3.1925e-03, 9.2620e-03, 1.5527e-03, -6.5683e-03,
+            -6.1655e-04, 5.1033e-03, -6.0263e-04, -8.2244e-03, -6.3789e-04)
+B4_70_AQ = (2.4645e-03, 2.6718e-02, 1.6056e-03, 6.5822e-03, -2.2497e-03, -7.8062e-03, 2.4126e-04, 6.1475e-03,
+            -1.6065e-03, -3.3291e-03, 1.2311e-03, 3.1123e-03, -1.2559e-03, 1.3948e-03, 8.8397e-04, 5.0358e-05,
+            -7.9990e-04, 1.3345e-03, 1.1928e-03, -1.3556e-04, -7.0825e-04)
+B4_70_BQ = (0.0, -1.1081e-01, 1.5909e-04, 1.6455e-02, -2.0601e-03, 8.5343e-03, 8.7856e-04, -3.1327e-03,
+            -9.6650e-04, 4.3190e-03, 1.2453e-03, 9.5986e-05, -7.9986e-04, 1.5073e-03, 2.4595e-04, -1.6918e-03,
+            5.1603e-04, 1.1504e-03, -4.7976e-04, -1.4566e-03, 2.3280e-04)
+ASTERN_POWER = 0.85               # astern power / ahead power of a diesel plant (IMO MSC/Circ.1053, App. 3, 6)
+BLEND_DRIFT_DEG = (20.0, 40.0)    # MMG's polynomials below, the unified low-speed model above (our choice)
+BLEND_RATE = (1.0, 1.5)           # the same for |r'| = |r| L / U
+STILL_MPS = 1e-6
+
+
+def _series(a, b, beta):
+    return sum(ak * math.cos(k * beta) + bk * math.sin(k * beta) for k, (ak, bk) in enumerate(zip(a, b)))
+
+
+def b4_70(va, n, d, a=B4_70_AT, b=B4_70_BT):
+    """The B4-70's thrust / (rho D^2) (m^2/s^2) in any quadrant, for the speed of advance va (m/s) and n (1/s);
+    with B4_70_AQ, B4_70_BQ its torque / (rho D^3) (eqs. 2.29, 2.31, 2.32)."""
+    vt = 0.7 * math.pi * n * d
+    return math.pi / 8.0 * _series(a, b, math.atan2(va, vt)) * (va * va + vt * vt)
+
+
+B4_70_KT0 = b4_70(0.0, 1.0, 1.0)              # 0.445: ahead, no advance (Smogeli's Table A.1)
+B4_70_KT0R = -b4_70(0.0, -1.0, 1.0)           # 0.347: astern
+
+
+def quadrant_thrust(h, va, n):
+    """The open-water thrust (N) of the hull's propeller outside normal ahead running: the B4-70's, scaled by k0."""
+    return h.rho * h.d_prop ** 2 * b4_70(va, n, h.d_prop) * h.k0 / B4_70_KT0
+
+
+def astern_revolutions(h):
+    """Full astern (1/s, negative): the revolutions at which the propeller, turning astern with no way on, takes
+    ASTERN_POWER of the power it takes at the service speed. The torques are the B4-70's (power ~ n Q; the hull's own
+    torque is not known, and the scale drops out)."""
+    speed = h.service_speed_kn * KNOT
+    n = h.revolutions_for(speed)
+    ahead = n * b4_70(speed * (1.0 - h.w_p0), n, h.d_prop, B4_70_AQ, B4_70_BQ)
+    astern = -b4_70(0.0, -1.0, h.d_prop, B4_70_AQ, B4_70_BQ)            # at 1/s; torque ~ n^2
+    return -(ASTERN_POWER * ahead / astern) ** (1.0 / 3.0)
+
+
+def cross_flow(h):
+    """C_D, C_rY, C_rN (Yoshimura et al. 2009, eqs. 19-21), with L/d and L/B held to the range of the ship models
+    they were fitted to (Figs. 8-10: L/d 10-22, L/B 4.8-6.9)."""
+    ld = max(10.0, min(22.0, h.lpp / h.draught))
+    lb = max(4.8, min(6.9, h.lpp / h.beam))
+    return -0.0591 * ld + 1.848, 0.520 * lb - 1.062, 0.0742 * ld - 0.297
+
+
+_X = (np.arange(20) + 0.5) / 20.0 - 0.5            # stations along the hull, x / L
+
+
+def low_speed_hull(h, u, vm, r):
+    """X, Y, N of the hull at any drift angle, astern and at rest (Yoshimura et al. 2009, eq. 9; the added-mass
+    terms are on the left-hand side of eq. 4 here)."""
+    L, k = h.lpp, 0.5 * h.rho * h.lpp * h.draught
+    cd, cry, crn = cross_flow(h)
+    vy, vn = vm + cry * r * L * _X, vm + crn * r * L * _X
+    x = k * (-h.r0 * u * math.hypot(u, vm) + h.xvr * L * vm * r)
+    y = k * (h.yv * vm * abs(u) + h.yr * L * r * u - cd * float(np.mean(np.abs(vy) * vy)))
+    n = k * L * (h.nv * vm * u + h.nr * L * r * abs(u) - cd * float(np.mean(np.abs(vn) * vn * _X)))
+    return x, y, n
+
+
+def low_speed_share(h, u, vm, r):
+    """How much of the hull force the unified low-speed model gives: 0 in normal ahead running, 1 astern, at large
+    drift angles and when turning on the spot."""
+    big_u = math.hypot(u, vm)
+    if u <= 0.0 or big_u < STILL_MPS:
+        return 1.0
+
+    def ramp(v, lo, hi):
+        t = max(0.0, min(1.0, (v - lo) / (hi - lo)))
+        return t * t * (3.0 - 2.0 * t)
+
+    return max(ramp(math.degrees(math.atan2(abs(vm), u)), *BLEND_DRIFT_DEG),
+               ramp(abs(r) * h.lpp / big_u, *BLEND_RATE))
+
+
+def all_quadrant_parts(h, u, vm, r, delta, n):
+    """force_parts for stopping, astern and very low speed: the same as force_parts in normal ahead running."""
+    w = low_speed_share(h, u, vm, r)
+    if w <= 0.0 and n > 1e-6:
+        return force_parts(h, u, vm, r, delta, n)
+    L, big_u = h.lpp, math.hypot(u, vm)
+    hull = low_speed_hull(h, u, vm, r)
+    beta = math.atan2(-vm, u)
+    if w < 1.0:
+        mmg = force_parts(h, u, vm, r, delta, 0.0)["hull"]
+        hull = tuple(w * a + (1.0 - w) * b for a, b in zip(hull, mmg))
+    # wake: MMG's while going ahead, none going astern
+    if u > 0.0:
+        beta_p = beta - h.x_p * r * L / big_u
+        c2 = h.c2_pos if beta_p > 0 else h.c2_neg
+        one_wp = (1.0 - h.w_p0) * (1.0 + (1.0 - math.exp(-h.c1 * abs(beta_p))) * (c2 - 1.0))
+    else:
+        one_wp = 1.0
+    up = one_wp * u
+    # propeller: the hull's own curve ahead, the scaled B4-70 otherwise. The hull-propeller-rudder interaction
+    # (t_P, t_R, a_H) fades out with w: Yoshimura et al. take it as zero at large drift angles
+    own = n > 1e-6 and u > 0.0
+    if own:
+        thrust = h.rho * n * n * h.d_prop ** 4 * h.k_t(up / (n * h.d_prop))
+    else:
+        thrust = quadrant_thrust(h, up, n)
+    xp = thrust * (1.0 - h.t_p * (1.0 - w) if n > 0.0 else 1.0)
+    # rudder: u_R squared with its sign, over the part in the race and the part outside it
+    race = math.sqrt(8.0 * abs(thrust) / (math.pi * h.rho)) / h.d_prop        # sqrt(8 |K_T| / pi) n D
+    if n > 1e-6 and thrust > 0.0:
+        a = up + h.kappa * (math.sqrt(up * up + race * race) - up)
+    elif n < -1e-6 and u > 0.0:
+        a = max(0.0, up - h.kappa * race)
+    else:
+        a = up
+    usq = h.eta * a * abs(a) + (1.0 - h.eta) * up * abs(up)
+    u_r = (h.epsilon if u > 0.0 else 1.0) * math.copysign(math.sqrt(abs(usq)), usq)
+    flow = -(vm + h.l_r * L * r)                       # MMG's U beta_R at small angles
+    if w < 1.0:
+        flow = w * flow + (1.0 - w) * big_u * (beta - h.l_r * r * L / big_u)
+    v_r = (h.gamma_neg if flow < 0 else h.gamma_pos) * flow
+    f_n = (0.5 * h.rho * h.a_rudder * (u_r ** 2 + v_r ** 2) * h.f_alpha
+           * math.sin(delta - (math.atan2(v_r, u_r) if u_r or v_r else 0.0)))
+    a_h, t_r = h.a_h * (1.0 - w), h.t_r * (1.0 - w)
+    return {"hull": hull, "propeller": (xp, 0.0, 0.0),
+            "rudder": (-(1.0 - t_r) * f_n * math.sin(delta), -(1.0 + a_h) * f_n * math.cos(delta),
+                       -(h.x_r + a_h * h.x_h) * L * f_n * math.cos(delta))}
+
+
+# --- shallow water -------------------------------------------------------------------------------------------------
+
+SHALLOW_RANGE = (1.085, 5.0)          # depth / draught the factors are valid for; deeper counts as deep
+
+
+def shallow_factors(h, depth):
+    """Kim et al. (2017), eqs. 3-9: the ratios of the hull derivatives in water `depth` m deep to deep water. K0-K2 are
+    not printed there: from pymaneuvering (github.com/nikpau/pymaneuvering, MIT, mmg/dynamics.py), which cites
+    Taimuri et al. (2020), doi 10.1016/j.oceaneng.2020.108103. The frv of eq. 5 is not defined there: fyr is used."""
+    L, B, T, cb = h.lpp, h.beam, h.draught, h.cb
+    f = depth / T - 1.0
+    k0 = 1.0 + 0.0775 / f ** 2 - 0.011 / f ** 3 + 0.000068 / f ** 5
+    k1 = -0.0643 / f + 0.0724 / f ** 2 - 0.0113 / f ** 3 + 0.0000767 / f ** 5
+    k2 = 0.0342 / f if B / T <= 4.0 else 0.137 * B / (f * T)
+    b = cb * B * (1.0 + B / L) ** 2 / T
+    bt, lt = B / T, L / T
+    fnv = k0 + k1 * b + k2 * b * b
+    return {
+        "gv": k0 + 2.0 / 3.0 * k1 * b + 8.0 / 15.0 * k2 * b * b,
+        "gnr": k0 + 8.0 / 15.0 * k1 * b + 40.0 / 105.0 * k2 * b * b,
+        "fyr": k0 + 0.4 * k1 * b + 24.0 / 105.0 * k2 * b * b,
+        "fnr": k0 + 0.5 * k1 * b + k2 * b * b / 3.0,
+        "fnv": fnv, "fyv": 1.5 * fnv - 0.5, "vv": 9.0 / 4.0 * fnv - 5.0 / 4.0,
+        "m11": 1.0 + (3.77 + 1.14 * bt - 0.233 * lt - 3.43 * cb) / f ** 1.30,
+        "m22": 1.0 + (0.413 + 0.032 * bt + 0.0129 * bt * bt) / f ** 0.82,
+        "m66": 1.0 + (0.413 + 0.0192 * bt + 0.00554 * bt * bt) / f ** 0.82}
+
+
+def shallow_hull(h, depth):
+    """The hull in water `depth` m deep. MMG's cubic terms take the factor of the quadratic term of the same kind
+    (Y_vvv that of Y_v|v|, and so on; Kijima's terms are those themselves). Propeller, wake and rudder as in deep
+    water. Kim et al. call the accuracy low at h/T = 1.2."""
+    ratio = depth / h.draught
+    if ratio >= SHALLOW_RANGE[1]:
+        return h
+    if ratio <= SHALLOW_RANGE[0]:
+        raise ValueError(f"{h.name} draws {h.draught:g} m: {depth:g} m of water is {ratio:.2f} x its draught, and the "
+                         f"shallow-water method holds above {SHALLOW_RANGE[0]:g} x")
+    k = shallow_factors(h, depth)
+    kij = h.kijima
+    if kij is not None:
+        kij = tuple(v * k[f] for v, f in zip(kij, ("fyv", "fyr", "vv", "fnr", "fyv", "fyv",
+                                                   "fnv", "fnr", "vv", "gv", "gnr", "gnr")))
+    return replace(
+        h, r0=h.r0 * (0.25 * k["fnr"] + 0.75), xvv=h.xvv * k["fyr"], xvr=h.xvr * k["fyr"], xrr=h.xrr * k["gnr"],
+        yv=h.yv * k["fyv"], yr=h.yr * k["fyr"], yvvv=h.yvvv * k["vv"], yvvr=h.yvvr * k["fyv"],
+        yvrr=h.yvrr * k["fyv"], yrrr=h.yrrr * k["fnr"],
+        nv=h.nv * k["fnv"], nr=h.nr * k["fnr"], nvvv=h.nvvv * k["vv"], nvvr=h.nvvr * k["gnr"],
+        nvrr=h.nvrr * k["gnr"], nrrr=h.nrrr * k["gv"],
+        mx=h.mx * max(1.0, k["m11"]), my=h.my * k["m22"], jz=h.jz * k["m66"], kijima=kij)
+
+
 # --- forces ----------------------------------------------------------------------------------------------------------
 
-def forces(h, u, vm, r, delta, n):
-    """X, Y, N_m (N, N, N m) on the ship at midship: hull + propeller + rudder (eqs. 5-25). delta in rad, n in 1/s."""
-    p = force_parts(h, u, vm, r, delta, n)
+def forces(h, u, vm, r, delta, n, all_quadrants=False):
+    """X, Y, N_m (N, N, N m) on the ship at midship: hull + propeller + rudder (eqs. 5-25). delta in rad, n in 1/s.
+    all_quadrants: also stopping, astern and at rest (all_quadrant_parts)."""
+    p = (all_quadrant_parts if all_quadrants else force_parts)(h, u, vm, r, delta, n)
     return tuple(p["hull"][k] + p["propeller"][k] + p["rudder"][k] for k in range(3))
 
 
@@ -631,13 +845,13 @@ def wave_drift(h, env, psi, speed):
     return -float(x), -math.copysign(float(y), rel)        # resistance acts aft; pushed away from the waves
 
 
-def accelerations(h, u, vm, r, delta, n, ext=(0.0, 0.0, 0.0)):
+def accelerations(h, u, vm, r, delta, n, ext=(0.0, 0.0, 0.0), all_quadrants=False):
     """du/dt, dv_m/dt, dr/dt from eq. 4 (a 2 x 2 solve for sway and yaw); ext: external X, Y, N (wind)."""
     m = h.mass
     scale = 0.5 * h.rho * h.lpp ** 2 * h.draught
     mx, my, jz = h.mx * scale, h.my * scale, h.jz * scale * h.lpp ** 2
     izg = m * (h.gyration * h.lpp) ** 2
-    x, y, nm = forces(h, u, vm, r, delta, n)
+    x, y, nm = forces(h, u, vm, r, delta, n, all_quadrants)
     x, y, nm = x + ext[0], y + ext[1], nm + ext[2]
     du = (x + (m + my) * vm * r + h.x_g * m * r * r) / (m + mx)
     # [[m + my, xG m], [xG m, IzG + xG^2 m + Jz]] [dv, dr] = [Y - (m + mx) u r, N - xG m u r]
@@ -655,7 +869,8 @@ class Ship:
     """A ship's state and orders. x, y: midship in the earth frame (m, north and east); psi: heading (rad, from
     north, clockwise); u, vm (m/s, through the water), r (rad/s); delta: rudder (rad), n: revolutions (1/s). Orders:
     rudder_cmd (rad) and n_cmd (1/s); with an autopilot, rudder_cmd comes from it. env: current and wind (None:
-    calm, still water)."""
+    calm, still water). all_quadrants: the engine may stop and go astern (n < 0), an approximation (see the module's
+    docstring); without it orders astern count as stop."""
     hull: Hull
     x: float = 0.0
     y: float = 0.0
@@ -672,6 +887,7 @@ class Ship:
     env: Environment = None
     t: float = 0.0
     wave_force: tuple = (0.0, 0.0)        # the mean wave drift (X, Y) over the last step
+    all_quadrants: bool = False
     wave_every_s: float = 0.0             # recompute the wave drift at most this often (0: every step)
     _wave_t: float = field(default=-1e9, repr=False)
     log: list = field(default_factory=list, repr=False)
@@ -720,7 +936,8 @@ class Ship:
     def force_breakdown(self):
         """Every force on the ship now (body frame, N and N m about midship): {"hull", "propeller", "rudder",
         "wind", "waves"}: (X, Y, N) each."""
-        p = force_parts(self.hull, self.u, self.vm, self.r, self.delta, self.n)
+        p = (all_quadrant_parts if self.all_quadrants else force_parts)(self.hull, self.u, self.vm, self.r, self.delta,
+                                                                      self.n)
         p["wind"] = self._wind(self.psi, self.u, self.vm)
         p["waves"] = (self.wave_force[0], self.wave_force[1], 0.0)
         return p
@@ -733,7 +950,7 @@ class Ship:
             cn, ce = self.env.current_ne()
             xw, yw, nw = self._wind(psi, u, vm, t)
             ext = (ext[0] + xw, ext[1] + yw, nw)
-        du, dv, dr = accelerations(self.hull, u, vm, r, delta, n, ext)
+        du, dv, dr = accelerations(self.hull, u, vm, r, delta, n, ext, self.all_quadrants)
         c, si = math.cos(psi), math.sin(psi)
         return (u * c - vm * si + cn, u * si + vm * c + ce, r, du, dv, dr)
 
@@ -747,7 +964,7 @@ class Ship:
         cmd = max(-lim, min(lim, self.rudder_cmd))
         rate = math.radians(h.rudder_rate_deg) * dt
         self.delta += max(-rate, min(rate, cmd - self.delta))
-        target = max(0.0, self.n_cmd)
+        target = self.n_cmd if self.all_quadrants else max(0.0, self.n_cmd)
         if self.lag_revolutions and h.rpm_lag_s > 0:
             self.n += (target - self.n) * (1.0 - math.exp(-dt / h.rpm_lag_s))
         else:
@@ -852,6 +1069,18 @@ def turning_circle(hull, rudder_deg=35.0, speed_kn=None, dt=None, max_s=None):
         if sign * turned >= math.pi:
             tactical = abs(ship.y) / L
     return {"advance": advance, "tactical_diameter": tactical}
+
+
+def crash_stop(hull, speed_kn=None, dt=1.0, max_s=3600.0, rudder_deg=0.0):
+    """Full astern from a straight approach at speed_kn until the ship is dead in the water: {track_reach (ship
+    lengths along the track), time_s, heading_deg}. IMO's criterion: track reach under 15 ship lengths (MSC.137(76))."""
+    ship = Ship.at_speed(hull, speed_kn, all_quadrants=True)
+    ship.n_cmd, ship.rudder_cmd = astern_revolutions(hull), math.radians(rudder_deg)
+    track = 0.0
+    while ship.t < max_s and ship.u > 0.0:
+        ship.step(dt)
+        track += ship.speed * dt
+    return {"track_reach": track / hull.lpp, "time_s": ship.t, "heading_deg": math.degrees(ship.psi)}
 
 
 def zigzag(hull, rudder_deg=10.0, check_deg=None, speed_kn=None, dt=None, max_s=None):

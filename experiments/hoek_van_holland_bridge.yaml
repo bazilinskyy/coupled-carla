@@ -1,0 +1,63 @@
+# Steering a ship on the Nieuwe Waterweg at Hoek van Holland (coupledcarla/shippilot.py, docs/ships.md): the
+# participant stands on the bridge of a 150 m container feeder, outbound on the north side of the channel, and meets an
+# inbound tanker and an inland barge; a container ship follows her out. The other ships keep their routes: keeping clear
+# is the participant's job.
+# Build the map once:  python -m coupledcarla.mapmaker "51.9755, 4.1250" --size medium --name hoek_van_holland
+# Steer it yourself:   python -m coupledcarla.run experiments/hoek_van_holland_bridge.yaml
+#                      A/D rudder, X midships, W/S engine telegraph, H heading autopilot, Left/Right look, C view
+# Without a person:    python -m coupledcarla.run experiments/hoek_van_holland_bridge.yaml --headless
+#                      (her `bot` follows the path and works the engine: ahead, stop, astern)
+name: hoek_van_holland_bridge
+city:
+  name: hoek_van_holland
+  country: Netherlands
+  continent: Europe
+  size: small
+  population: 10212
+  lat: 51.9755
+  lon: 4.125
+  drive: right
+  country_code: NL
+map:
+  name: hoek_van_holland
+  bbox: [51.96921, 4.11479, 51.98179, 4.13521]
+  lefthand: false
+traffic:
+  cars_per_hour: 300
+  bikes_per_hour: 150
+  buses_per_hour: 4
+participants:
+- role: helm
+  kind: ship
+  hull: feeder                     # a preset of shipmodel.py, or {estimate: {...}} as for the AI ships
+  spawn: {lat: 51.9717, lon: 4.1325, heading: 300}
+  speed_kn: 8                      # under way; 0: stopped
+  input: keyboard                  # keyboard | gamepad | bot
+  view: bridge                     # bridge | bridge_wing | chase (C changes it)
+  # water_depth_m: 16              # one depth for the whole map: the hull's shallow-water corrections; none: deep
+  bot:
+    path: [[51.9738, 4.1240], [51.9750, 4.1200], [51.9762, 4.1155]]
+    engine: [[20, half ahead], [130, slow ahead], [190, stop], [200, half astern], [300, stop]]
+ships:
+  visual: auto                     # the mesh where the server has it (CARLA 1.0 + tools/ue_ship_assets.py), else shapes
+  environment:
+    wind_mps: auto                 # the trial's real wind with weather real, else CARLA's
+    current_mps: 0.4               # the ebb setting out to sea (to the west-north-west)
+    current_to_deg: 290
+  fleet:
+  - id: inbound
+    hull: tanker
+    speed_kn: 8
+    route: [[51.9744, 4.1160], [51.9721, 4.1230], [51.9705, 4.1290], [51.9697, 4.1330]]
+  - id: barge
+    hull: barge
+    speed_kn: 7
+    start_s: 60
+    route: [[51.9746, 4.1165], [51.9726, 4.1230], [51.9711, 4.1290], [51.9704, 4.1330]]
+  - id: following
+    hull: kcs
+    speed_kn: 6
+    start_s: 170
+    route: [[51.9716, 4.1335], [51.9733, 4.1275], [51.9752, 4.1210], [51.9768, 4.1160]]
+trials:
+- duration_s: 330
