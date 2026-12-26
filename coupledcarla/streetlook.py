@@ -488,6 +488,7 @@ RED_OFF_LAST = 0.04     # ... and one of the narrowest this: a grey notch in the
 RED_MIN_ROAD_W = 0.3    # there the smallest strip: with 0.5 m a bend kept a fifth of its asphalt grey
 RED_POKE_M = 0.12       # and no corner of it reaches further over the grass: 3 % of a 3 m x 18 m strip on a bend is a
                         # 1.6 m2 spike, and a row of them made the path's edge a saw blade (2026-12-26)
+LANE_TURN_DEG = 20.0    # a long bit of a path that lies more than this askew on a cycle lane crosses it: it keeps its own way
 RED_END_M2 = 40.0       # red that runs into a carriageway and stops there, up to this much, ends at its edge instead
 
 
@@ -815,6 +816,21 @@ def red_cycle_paths(pl, cat, cmap, carla, geo, bgt_data, seg_m=12.0, max_w=3.0, 
         rect = list(geom.minimum_rotated_rectangle.exterior.coords)
         e = max(((rect[i], rect[i + 1]) for i in range(4)), key=lambda p: math.dist(*p))
         return math.degrees(math.atan2(e[1][1] - e[0][1], e[1][0] - e[0][0]))
+
+    def lane_dir(geom):
+        """The direction of a bit of a path: along the generated map's own cycle lane under its middle. Its shape says
+        it only where it is long: a stub cut off at a carriageway's edge got strips askew, and strips 10 deg off the
+        lane made its end and its edges ragged (eindhoven_centre's Kennedylaan junction, 2026-12-26)."""
+        own = main_dir(geom)
+        p = geom.representative_point()
+        wp = cmap.get_waypoint(carla.Location(x=p.x, y=p.y), project_to_road=False, lane_type=carla.LaneType.Biking)
+        if wp is None:
+            return own
+        yaw = wp.transform.rotation.yaw
+        off = abs((yaw - own + 90.0) % 180.0 - 90.0)
+        rect = list(geom.minimum_rotated_rectangle.exterior.coords)
+        sides = sorted(math.dist(rect[i], rect[i + 1]) for i in range(2))
+        return own if off > LANE_TURN_DEG and sides[1] > 2.0 * sides[0] else yaw
     todo = []           # [(the path's parts, the roads they may lie on)]
     for srf in bgt_data.get("surfaces", []):
         if srf.get("c") != "wegdeel" or srf.get("f") != "fietspad" or srf.get("v") != "gesloten verharding":
@@ -854,7 +870,7 @@ def red_cycle_paths(pl, cat, cmap, carla, geo, bgt_data, seg_m=12.0, max_w=3.0, 
                     if part.area >= 1.0:    # back to the map; straight bits of it, each in its own direction
                         bits += _rect_pieces(affinity.rotate(part, ang, origin=c), main_dir)
                 for part in bits:
-                    pa = main_dir(part)
+                    pa = main_dir(part) if surface is None else lane_dir(part)
                     pc = part.centroid
                     pf = affinity.rotate(part, -pa, origin=pc)
                     whole = affinity.rotate(poly, -pa, origin=pc)    # a strip may run on into the next bit

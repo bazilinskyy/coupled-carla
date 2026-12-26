@@ -864,12 +864,13 @@ red on `eindhoven_centre`: 4.6 % before, 0.6 % now; red past the paths' edges: 4
 On a generated map the red lies only where the map has a road surface (2026-12-26, `red_cycle_shape` 3): the register's
 path takes its own way round corners and islands, over the generated map's grass, and lay there as loose rectangles
 with a dark gap under their edges. The map's own cycle lane within 2.5 m of the path is red instead, and a strip that
-sticks out over the grass gives way to smaller ones, down to 0.3 m wide, with no corner more than 0.12 m over it. On
-`eindhoven_centre` 13,234 of 115,833 m2 of red lay beside the roads before, 300 of 109,353 m2 now; strips with a corner
-more than 0.15 m over the grass 5,683 before, 3 now; cycle lanes without red 5.9 % before, 3.7 % now (27,347 strips,
+sticks out over the grass gives way to smaller ones, down to 0.3 m wide, with no corner more than 0.12 m over it.
+The strips lie along the map's cycle lane under them, so that a path's edges and its end at a side road are straight. On
+`eindhoven_centre` 13,234 of 115,833 m2 of red lay beside the roads before, 288 of 113,330 m2 now; strips with a corner
+more than 0.15 m over the grass 5,683 before, 11 now; cycle lanes without red 5.9 % before, 3.7 % now (28,555 strips,
 20,463 before). Red that runs into a carriageway and stops there ends at its edge: the register's path ends at the real
 kerb, a metre or two into the generated street. Where a cycle lane crosses a carriageway beside a registered path, the
-register alone says whether the crossing is red. Pieces of red that stop on the asphalt: 145 (708 m2) before, 90 (407 m2)
+register alone says whether the crossing is red. Pieces of red that stop on the asphalt: 145 (708 m2) before, 89 (385 m2)
 now; the rest are mostly cycle lanes of the map that end there themselves.
 Lamp posts and trees that a register puts on a cycle path or its edge move to 0.35 m beside it, 1 m at most and never
 onto a carriageway, a walking line or into a building; those without such a spot stay and are named in the log (`trackside.py`, scenery feature `poles_off_cycle_paths`, once per map:

@@ -155,7 +155,7 @@ def test_red_reaches_the_edge_of_the_roads_own_cycle_lane(monkeypatch):
     assert 4.35 <= red.bounds[3] <= 4.45 and red.bounds[1] >= -0.05      # the lane along it, not the one 5 m off
 
 
-def _red_on_a_generated_map(ring_m, roads, lanes, monkeypatch, cars=()):
+def _red_on_a_generated_map(ring_m, roads, lanes, monkeypatch, cars=(), yaw=None):
     """The red's outline for a BGT cycle path (metres) on a map generated with these road, cycle and driving lanes."""
     from shapely.ops import unary_union
     from coupledcarla import scenery, streetlook
@@ -163,10 +163,13 @@ def _red_on_a_generated_map(ring_m, roads, lanes, monkeypatch, cars=()):
     monkeypatch.setattr(streetlook, "_road_outlines", lambda xodr, types=None: roads if types is None else list(cars))
     monkeypatch.setattr(streetlook, "_biking_outlines", lambda xodr: lanes)
     geo = SimpleNamespace(to_carla=lambda lat, lon: (lon * 1000.0, lat * 1000.0))
-    carla = SimpleNamespace(LaneType=SimpleNamespace(Any=0), Location=lambda **k: k)
+    def waypoint(loc, lane_type=0, **k):      # yaw: the heading of the cycle lane under the path
+        return SimpleNamespace(transform=SimpleNamespace(rotation=SimpleNamespace(yaw=yaw))) \
+            if lane_type == 1 and yaw is not None else None
+    carla = SimpleNamespace(LaneType=SimpleNamespace(Any=0, Biking=1), Location=lambda **k: k)
     data = {"surfaces": [{"c": "wegdeel", "f": "fietspad", "v": "gesloten verharding",
                           "r": [[[x / 1000.0, y / 1000.0] for x, y in ring_m]]}]}
-    streetlook.red_cycle_paths(pl, scenery.Catalog("1.0"), SimpleNamespace(get_waypoint=lambda *a, **k: None), carla,
+    streetlook.red_cycle_paths(pl, scenery.Catalog("1.0"), SimpleNamespace(get_waypoint=waypoint), carla,
                                geo, data, xodr="map.xodr", on_roads=True)
     return unary_union(pl.items)
 
@@ -239,6 +242,22 @@ def test_red_that_stops_on_a_carriageway_ends_at_its_edge(monkeypatch):
     assert red.intersection(street).area < 0.35 and box(0, 0, 29.5, 3).difference(red).area < 1.5
     over = _red_on_a_generated_map([(0, 0), (60, 0), (60, 3), (0, 3)], [lane, street], [lane], monkeypatch, [street])
     assert over.intersection(street).area > 0.95 * 21
+
+
+def test_the_last_bit_of_a_path_is_red_along_its_lane(monkeypatch):
+    """The same junction: the stub before the side road is as wide as long, its strips lay askew, and the red's end
+    was a row of steps. On the lane they lie along it; a long bit that crosses a lane keeps its own direction."""
+    from shapely.geometry import box
+    lane, seen = box(0, 0, 15, 3), []
+    add = _Pl.add
+    monkeypatch.setattr(_Pl, "add", lambda self, kind, mesh, x, y, yaw, w, **k: (seen.append(yaw % 180.0),
+                                                                                 add(self, kind, mesh, x, y, yaw, w, **k)))
+    ring = [(0, 0), (13.2, 0), (14.6, 1.5), (13.2, 3), (0, 3)]
+    red = _red_on_a_generated_map(ring, [lane], [lane], monkeypatch, yaw=180.0)
+    assert seen and set(seen) == {0.0} and red.difference(lane.buffer(0.13)).area < 0.01
+    seen.clear()
+    _red_on_a_generated_map([(0, 0), (40, 0), (40, 3), (0, 3)], [box(0, 0, 40, 3)], [], monkeypatch, yaw=70.0)
+    assert seen and all(min(a, 180.0 - a) < 1.0 for a in seen)
 
 
 def test_beside_a_registered_path_the_lanes_own_red_leaves_the_crossing_to_the_register():
