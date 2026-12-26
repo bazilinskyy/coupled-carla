@@ -346,6 +346,19 @@ def read_responses(trial_dir):
         return list(csv.DictReader(f, delimiter=";"))
 
 
+def is_practice(cfg):
+    """Whether a trial's config.yaml is that of a practice trial, which analyses leave out (the participant is still
+    learning the task). As study.plan orders them: a trial without a block, run before the first block. The host
+    writes the trial's block and position in `study:` and the participant's whole plan in `trials:`; an experiment
+    without blocks has no practice trials to recognise."""
+    study = cfg.get("study") or {}
+    if study.get("block") not in (None, "") or study.get("position") is None:
+        return False
+    first = next((i for i, t in enumerate(cfg.get("trials") or []) if t.get("_block", t.get("block")) not in
+                  (None, "")), None)
+    return first is not None and int(study["position"]) < first
+
+
 def trial_info(trial_dir, cfg, participant=None, condition=None):
     """Who did this trial, in which condition and order: the command line first, then the trial's config.yaml
     (its study block) and folder name (_P07_), then the host's session_P07_<time>.csv beside the trial folders."""
@@ -572,12 +585,13 @@ def conditions_of(rows):
     return out
 
 
-def summary_text(critical, participants, trials, skipped, include_lags):
+def summary_text(critical, participants, trials, skipped, include_lags, practice=0):
     """summary.md: what was measured, in words, with the caveats a reader needs."""
     people = {p["participant"] for p in participants}
     lines = ["# Gap acceptance", "",
              f"{len(people)} participant(s), {trials} trial(s), {critical[0]['decisions'] if critical else 0} "
-             f"decisions on gaps ({'lags included' if include_lags else 'lags left out'}).", ""]
+             f"decisions on gaps ({'lags included' if include_lags else 'lags left out'}).",
+             f"practice trials left out: {practice}", ""]
     for c in critical:
         if c["method"] != "logit":
             continue
@@ -602,7 +616,7 @@ def summary_text(critical, participants, trials, skipped, include_lags):
     return "\n".join(lines) + "\n"
 
 
-def report(rows, out_dir, trials=0, skipped=(), include_lags=False, draws=2000, seed=1):
+def report(rows, out_dir, trials=0, skipped=(), include_lags=False, draws=2000, seed=1, practice=0):
     """Writes gaps.csv, critical_gap.csv, participants.csv and summary.md; returns (critical, participants)."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -615,7 +629,7 @@ def report(rows, out_dir, trials=0, skipped=(), include_lags=False, draws=2000, 
     write_csv(out / "gaps.csv", COLUMNS, rows)
     write_csv(out / "critical_gap.csv", CRITICAL_COLUMNS, critical)
     write_csv(out / "participants.csv", PARTICIPANT_COLUMNS, participants)
-    (out / "summary.md").write_text(summary_text(critical, participants, trials, skipped, include_lags),
+    (out / "summary.md").write_text(summary_text(critical, participants, trials, skipped, include_lags, practice),
                                     encoding="utf-8")
     return critical, participants
 
@@ -638,10 +652,10 @@ SIM_WALK = 1.4                    # m/s
 
 
 def write_trial(trial_dir, arrivals, decision_s=None, speed_kmh=30.0, duration_s=None, step=0.02, study=None,
-                role="pedestrian"):
+                role="pedestrian", plan=None):
     """One synthetic trial: cars driving east whose fronts reach x = 0 at `arrivals`, a pedestrian at the kerb
     (0, 0) facing south (+y) who passes the step threshold, and holds the button, at `decision_s` (None: never).
-    Writes frames.csv, responses.csv and config.yaml as the host does."""
+    Writes frames.csv, responses.csv and config.yaml as the host does (`plan`: the participant's trials)."""
     out = Path(trial_dir)
     out.mkdir(parents=True, exist_ok=True)
     cols = frame_columns()
@@ -677,13 +691,14 @@ def write_trial(trial_dir, arrivals, decision_s=None, speed_kmh=30.0, duration_s
             rw.writerow(["", f"{t:.4f}", 1000 + k, pressed, f"{pressed:.3f}", pressed, "", role, 1000 + k, 0])
     (out / "config.yaml").write_text(yaml.safe_dump(
         {"name": "gap_simulation", "participants": [{"role": role, "kind": "pedestrian", "spawn": {"heading": 180}}],
-         "study": study or {}}, sort_keys=False), encoding="utf-8")
+         "trials": plan or [], "study": study or {}}, sort_keys=False), encoding="utf-8")
 
 
 def simulate(out_dir, n=20, critical_s=4.5, spread_s=0.8, seed=1, trials=8, gaps_s=(2, 3, 4, 5, 6, 8),
              speed_kmh=30.0, noise_s=0.3):
     """Synthetic participants: each has a critical gap drawn from N(critical_s, spread_s) and accepts an offered
-    gap with a logistic probability around it (scale noise_s). Returns the trial folders."""
+    gap with a logistic probability around it (scale noise_s). Each does one practice trial first and then `trials`
+    trials. Returns the trial folders."""
     if n < 1 or trials < 1:
         raise ValueError("n and trials must be at least 1")
     _positive("critical_s", critical_s)
@@ -692,7 +707,8 @@ def simulate(out_dir, n=20, critical_s=4.5, spread_s=0.8, seed=1, trials=8, gaps
     folders = []
     for p in range(1, n + 1):
         own = rng.gauss(critical_s, spread_s)
-        for k in range(trials):
+        plan = [{"_block": None}] + [{"_block": "simulated"}] * trials
+        for k, entry in enumerate(plan):
             cars = gap_schedule(gaps_s, 2, speed_kmh, rng.randrange(10 ** 6), vehicle_length_m=length)
             arrivals = [c["arrival_s"] for c in cars]
             decision = None
@@ -704,6 +720,7 @@ def simulate(out_dir, n=20, critical_s=4.5, spread_s=0.8, seed=1, trials=8, gaps
                     break
             folder = Path(out_dir) / f"20000101-{k:06d}_P{p:02d}_trial{k}"
             write_trial(folder, arrivals, decision, speed_kmh, max(arrivals[-1], (decision or 0) + 4.0) + 2.0,
-                        study={"participant": p, "position": k, "index": k, "condition": "simulated"})
+                        study={"participant": p, "position": k, "index": k, "block": entry["_block"],
+                               "condition": "simulated"}, plan=[dict(t) for t in plan])
             folders.append(folder)
     return folders

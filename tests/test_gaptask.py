@@ -310,6 +310,7 @@ def test_cli_simulate_and_analyse(tmp_path, capsys):
                             "--out", str(logs)]) == 0
     assert gap_report.main(["analyse", str(logs), "--out", str(out), "--draws", "100"]) == 0
     assert "5 participant(s), 20 trial(s)" in capsys.readouterr().out
+    assert "practice trials left out: 5" in (out / "summary.md").read_text()
     gaps = read(out / "gaps.csv")
     assert list(gaps[0]) == gaptask.COLUMNS
     logit, by_raff = read(out / "critical_gap.csv")
@@ -317,6 +318,29 @@ def test_cli_simulate_and_analyse(tmp_path, capsys):
     assert float(by_raff["critical_gap_s"]) == pytest.approx(4.5, abs=0.9)
     assert len(read(out / "participants.csv")) == 5
     assert "95 % interval" in (out / "summary.md").read_text()
+
+
+def test_practice_is_a_trial_without_a_block_before_the_first_block():
+    plan = [{"_block": None}, {"_block": "a"}, {"_block": None}]
+
+    def cfg(position, block=None):
+        return {"trials": plan, "study": {"position": position, "block": block}}
+    assert gaptask.is_practice(cfg(0))
+    assert not gaptask.is_practice(cfg(1, "a"))
+    assert not gaptask.is_practice(cfg(2))                        # an `after` trial
+    assert not gaptask.is_practice({"trials": [{"_block": None}], "study": {"position": 0, "block": None}})
+    assert not gaptask.is_practice({})
+
+
+def test_cli_include_practice(tmp_path):
+    folders = gaptask.simulate(tmp_path / "logs", n=2, trials=2)
+    assert len(folders) == 6
+    for flags, trials, left in (([], 4, 2), (["--include-practice"], 6, 0)):
+        out = tmp_path / f"out{trials}"
+        assert gap_report.main(["analyse", str(tmp_path / "logs"), "--out", str(out), "--draws", "10"] + flags) == 0
+        assert len({r["trial"] + r["participant"] for r in read(out / "gaps.csv")}) == trials
+        text = (out / "summary.md").read_text()
+        assert f"{trials} trial(s)" in text and f"practice trials left out: {left}" in text
 
 
 def test_cli_warns_about_few_decisions_and_skips_a_bad_trial(tmp_path, capsys):

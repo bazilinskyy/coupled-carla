@@ -35,9 +35,12 @@ def analyse(a):
     if not folders:
         print("no trials (no frames.csv) under " + ", ".join(a.logs), file=sys.stderr)
         return 1
-    rows, skipped, done = [], [], 0
+    rows, skipped, done, practice = [], [], 0, 0
     for f in folders:
         try:
+            if not a.include_practice and gaptask.is_practice(gaptask.read_config(f)):
+                practice += 1
+                continue
             rows += gaptask.trial_gaps(f, line=a.line, across=a.across, width=a.width, role=a.role,
                                        decision=a.decision, participant=a.participant, condition=a.condition,
                                        threshold_m=a.threshold, brake_kmh=a.brake)
@@ -48,7 +51,7 @@ def analyse(a):
     if not done:
         print("no trial could be read", file=sys.stderr)
         return 1
-    gaptask.report(rows, a.out, done, skipped, a.include_lags, a.draws, a.seed)
+    gaptask.report(rows, a.out, done, skipped, a.include_lags, a.draws, a.seed, practice)
     print((Path(a.out) / "summary.md").read_text(encoding="utf-8"))
     print(f"written: {a.out}/gaps.csv, critical_gap.csv, participants.csv, summary.md")
     return 0
@@ -88,6 +91,7 @@ def main(argv=None):
     a.add_argument("--condition", help="name the condition of all these trials")
     a.add_argument("--threshold", type=float, default=gaptask.THRESHOLD_M, help="step decision, m over the kerb")
     a.add_argument("--brake", type=float, default=gaptask.BRAKE_KMH, help="speed lost that counts as braking, km/h")
+    a.add_argument("--include-practice", action="store_true", help="keep the practice trials")
     a.add_argument("--include-lags", action="store_true", help="count the lag as a gap")
     a.add_argument("--draws", type=int, default=2000, help="bootstrap draws")
     a.add_argument("--seed", type=int, default=1, help="bootstrap seed")

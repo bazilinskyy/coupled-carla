@@ -3443,18 +3443,19 @@ python tools/gap_report.py simulate --n 20 --critical 4.5 --spread 0.8 --seed 1 
 python tools/gap_report.py analyse out/sim --out out/sim_report
 ```
 
-**Not yet automatic.** The experiment files cannot release scripted cars at set times: cars of `agents` all spawn
-at the start of a trial, two on one route cannot share a start point, they brake for each other and they speed up
-from standstill. `schedule` therefore prints a table (car, release time, start distance, arrival time, gap, headway)
-and there is no example experiment yet. The analysis measures the gaps from the log, so it works with any stream of
-cars. Use cars that do not yield (`yield_to_pedestrians: false`), else the offered gaps depend on the participant.
+**Not yet in the simulator.** The analysis and the schedule are ready, but a trial cannot yet release scripted cars
+at set times, so `schedule` prints a table (car, release time, start distance, arrival time, gap, headway) and there
+is no example experiment. That needs a start time per scripted car, cars that do not brake for the car ahead, and
+start points one behind the other. The analysis measures the gaps from the log, so it works with any stream of cars.
+Use cars that do not yield (`yield_to_pedestrians: false`), else the offered gaps depend on the participant.
 
 **The crossing line** runs from the participant's kerb across the road: `--line X1 Y1 X2 Y2` in CARLA metres (kerb
 first), else from the participant's first position along `--across` degrees (compass), else along the spawn heading
 in the trial's `config.yaml`, over `--width` metres (8). The **decision** is the first moment the participant is more
 than 0.3 m (`--threshold`) over the kerb line (`--decision step`), or holds the button (`--decision button`). Its gap
 is accepted, all earlier ones rejected, later ones were not offered. One trial gives at most one accepted gap, so run
-several short trials per participant. Every trial found is analysed: keep practice trials out of the folder.
+several short trials per participant. Practice trials (without a block, before the first block) are left out and
+counted in `summary.md`; `--include-practice` keeps them.
 
 `gaps.csv` (semicolon-separated, one row per offered gap):
 
