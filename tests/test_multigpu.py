@@ -446,10 +446,10 @@ def test_any_server_is_told_to_leave_carlas_street_furniture_out():
         calls.append((host, port, cmd))
         return True
     sc = {"host": "10.0.0.5", "port": 2985}
-    assert multigpu.furniture_off(sc, 1, console) is True
+    assert multigpu.furniture_off(sc, 1, console=console) is True
     assert calls == [("10.0.0.5", 2985, "carla.OpenDrive.StreetFurniture 0")]
-    assert multigpu.furniture_off(dict(sc, street_furniture=True), 1, console) is False             # wanted
-    assert multigpu.furniture_off(sc, 0, console) is False and len(calls) == 1                      # 0.9 has none
+    assert multigpu.furniture_off(dict(sc, street_furniture=True), 1, console=console) is False     # wanted
+    assert multigpu.furniture_off(sc, 0, console=console) is False and len(calls) == 1              # 0.9 has none
 
 
 def test_carlas_street_furniture_is_looked_for_in_the_world_itself():
@@ -469,6 +469,41 @@ def test_carlas_street_furniture_is_looked_for_in_the_world_itself():
     full = World(bare.names + ["BP_StreetLightODR_C_%d" % i for i in range(3)] + ["BP_BusStop_C_7"])
     assert multigpu.furniture_left(full, said.append) == {"BP_StreetLightODR": 3, "BP_BusStop": 1}
     assert len(said) == 1 and "WARNING" in said[0] and "3 BP_StreetLightODR" in said[0]
+
+
+@pytest.mark.parametrize("server, names, left", [
+    (None, ["Spectator_C_0"], {}), (None, ["BP_BusStop_C_1", "BP_StreetLightODR_C_1"], {"BP_StreetLightODR": 1, "BP_BusStop": 1}),
+    ({"port": 2985}, ["Spectator_C_0"], {}), ({"port": 2985}, ["BP_BusStop_C_1"], {"BP_BusStop": 1})])
+def test_load_world_without_its_server_still_looks_for_carlas_furniture(tmp_path, monkeypatch, capsys, server, names, left):
+    """Scripts outside this repo call run.load_world without server=: no command, one line that says so, the search."""
+    import ast
+    import json
+    import types
+    from pathlib import Path
+    from coupledcarla import compat, config, multigpu, pavements, placement, roadmarks
+    # run.load_world alone, as run.py's own imports (carla, traci, pygame) are not on every test machine
+    f = Path(config.__file__).with_name("run.py")
+    fn = next(n for n in ast.parse(f.read_text(encoding="utf-8")).body if getattr(n, "name", "") == "load_world")
+    ns = {"__package__": "coupledcarla", "__name__": "coupledcarla.run", "json": json, "Path": Path, "placement": placement,
+          "compat": compat, "multigpu": multigpu, "carla": types.SimpleNamespace(OpendriveGenerationParameters=dict)}
+    exec(compile(ast.Module([fn], []), str(f), "exec"), ns)
+    load_world = ns["load_world"]
+    (tmp_path / "map.xodr").write_text("<OpenDRIVE/>")
+    monkeypatch.setattr(placement, "carla_xodr", lambda text, *a: (text, 0))
+    for mod, fn in ((roadmarks, "crosswalks_for"), (roadmarks, "mark_colours_for"), (pavements, "pavements_for")):
+        monkeypatch.setattr(mod, fn, lambda mdir, text, mc, **k: (text, 0))
+    sent = []
+    monkeypatch.setattr(compat, "console", lambda host, port, cmd: sent.append((port, cmd)) or True)
+    world = types.SimpleNamespace(wait_for_tick=lambda s: None, get_names_of_all_objects=lambda: names)
+    client = types.SimpleNamespace(set_timeout=lambda s: None, get_server_version=lambda: "1.0.0",
+                                   generate_opendrive_world=lambda text, params: world)
+    mc = dict(config.DEFAULTS["map"], carla=dict(config.DEFAULTS["map"]["carla"], ground=False))
+    kw = {} if server is None else {"server": server}
+    assert load_world(client, tmp_path / "map.xodr", mc, **kw) is world
+    assert load_world.furniture == left
+    out = capsys.readouterr().out
+    assert out.count("called without server=") == (server is None) and ("WARNING" in out) == bool(left)
+    assert sent == ([] if server is None else [(2985, "carla.OpenDrive.StreetFurniture 0")])
 
 
 def test_a_server_we_start_gets_its_commands_over_rpc_too():

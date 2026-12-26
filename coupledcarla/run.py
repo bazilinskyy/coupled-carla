@@ -98,11 +98,13 @@ def _resnap_layers(world, mdir, log):
         log(f"scenery: snapping the merged layers again failed ({type(err).__name__}: {err})")
 
 
-def load_world(client, xodr, mc, slab=False, keep_lights=False, *, server):
+def load_world(client, xodr, mc, slab=False, keep_lights=False, *, server=None):
     """The trial's world: a baked level by name, else generated from the OpenDRIVE (without its traffic lights
     unless keep_lights: placement.carla_xodr; SUMO's lights are drawn by signals.py). server: the "server" section
     (host, port, street_furniture) of the server that client is connected to: before a world is generated it is told
-    to leave CARLA's own street furniture out (multigpu.furniture_off), however that server was started."""
+    to leave CARLA's own street furniture out (multigpu.furniture_off), however that server was started. Without it
+    (a script from before 2026-12-26) the command is not sent; the new world is searched for that furniture all the
+    same (load_world.furniture)."""
     load_world.furniture = {}
     if mc.get("carla_level"):   # a baked level (its own roads, buildings and ground): load it by name
         client.set_timeout(600.0)
@@ -148,11 +150,13 @@ def load_world(client, xodr, mc, slab=False, keep_lights=False, *, server):
                                           server_major=compat.server_major(client))
     except Exception as err:  # noqa: BLE001 - the roads without pavements, as before
         print(f"[run] pavements not added ({type(err).__name__}: {err})", flush=True)
-    bare = multigpu.furniture_off(server, compat.server_major(client))
+    def say(m):
+        print(f"[run] {m}", flush=True)
+    bare = multigpu.furniture_off(server, compat.server_major(client), say)
     world = client.generate_opendrive_world(text, params)
     client.set_timeout(60.0)
     if bare:
-        load_world.furniture = multigpu.furniture_left(world, lambda m: print(f"[run] {m}", flush=True))
+        load_world.furniture = multigpu.furniture_left(world, say)
     if p["ground"]:
         # A 3 km plane (with collision) 0.3 m under the road surface (roads dip a little in places): the
         # OpenDRIVE-only world has no terrain, so a car leaving the road mesh would otherwise fall out of it.

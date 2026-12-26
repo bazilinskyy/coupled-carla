@@ -243,15 +243,18 @@ def console_commands(sc):
     return out
 
 
-def furniture_off(sc, major, console=None):
+def furniture_off(sc, major, log=print, console=None):
     """Tell a running CARLA 1.0 server, whoever started it, to leave its own street furniture out of the world that is
     generated next (unless server.street_furniture). A start option is not enough: a Shipping package does not read
     -ExecCmds at all, and a film server started without it had CARLA's US lamps, trees and banners among ours in two
-    clips (2026-12-26). True when this server should have none now, False when there is nothing to tell. Whether it
-    worked is for furniture_left to say: the server answers yes to any command."""
-    sc = sc or {}
-    if major < 1 or sc.get("street_furniture", False):
+    clips (2026-12-26). True when the new world should have none, False when it may. Whether it worked is for
+    furniture_left to say: the server answers yes to any command. sc None (the caller did not name its server): said
+    in one line, nothing sent, still True."""
+    if major < 1 or (sc or {}).get("street_furniture", False):
         return False
+    if sc is None:
+        log("load_world was called without server=: this server is not told to leave CARLA's own street furniture out")
+        return True
     from . import compat
     (console or compat.console)(sc.get("host", "127.0.0.1"), sc.get("port", 2000), STREET_FURNITURE_OFF)
     return True
