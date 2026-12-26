@@ -268,7 +268,8 @@ class StationUX:
             if self.scape is not None and msg.get("name") in SOUND_EVENTS:
                 self.scape.event(msg["name"], msg.get("actor_id"), msg.get("kind"))
             return
-        if msg.get("type") == "drone_hud":    # a drone pilot hears from where they stand, not at the drone
+        if msg.get("type") in ("drone_hud", "ship_hud"):   # a drone pilot hears from where they stand, not at the
+            # drone; a helmsman on the bridge
             self.ears = msg.get("ears")
             return
         if msg.get("type") != "ehmi_state":

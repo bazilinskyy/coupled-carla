@@ -10,9 +10,11 @@ handle the stations' messages, log the frame and draw the host's view. With simu
 sleeps so that one simulated second takes one wall-clock second.
 
 Participants (coupled-sim's roles) are `driver` (a manual car), `pedestrian` (a walker), `av_passenger`
-(rides in a scripted AV and sets its eHMI) and `drone` (flies a quadrotor; drones.py, with the AI drones). Each is either host-local (input keyboard / wheel / autopilot /
-bot on this machine) or `station: true`: a human at a station (python -m coupledcarla.station) that renders
-its own view and applies its own controls; the host waits for the stations before a trial starts.
+(rides in a scripted AV and sets its eHMI), `drone` (flies a quadrotor; drones.py, with the AI drones) and
+`ship` (steers a ship from her bridge; shippilot.py, among the AI ships). Each is either host-local (input
+keyboard / wheel / autopilot / bot on this machine) or `station: true`: a human at a station
+(python -m coupledcarla.station) that renders its own view and applies its own controls; the host waits for
+the stations before a trial starts.
 """
 import argparse
 import json
@@ -33,7 +35,8 @@ from .bridge.synchronization import BridgeHelper, CarlaSimulation, SimulationSyn
 from .coupling import ControlServer
 from .display import View
 from .drones import DroneView, DroneWorld
-from .ships import ShipWorld, has_ships as ships_has
+from .ships import has_ships as ships_has
+from .shippilot import BridgeWorld, ShipView
 from .geo import Geo, ground, heading_to_yaw, nearest_waypoint
 from .logger import TrialLogger
 from .routing import SafeGlobalRoutePlanner
@@ -422,11 +425,11 @@ class Participant:
 def welcome_for(part, geo, tc):
     """What a station needs to know about its role (sent on hello)."""
     bot = dict(part.cfg.get("bot") or {})
-    if "path" in bot and part.kind != "drone":
+    if "path" in bot and part.kind not in ("drone", "ship"):
         bot["path"] = to_carla_path(geo, bot["path"])
         if part.crossing is not None:        # on its placed crosswalk (the host spawned it on the near landing)
             bot["path"] = [list(p) for p in part.crossing[2]]
-    if "path" in bot and part.kind == "drone":      # [lat, lon, height]: the host flies a station's bot drone
+    if "path" in bot and part.kind in ("drone", "ship"):    # [lat, lon(, height)]: the host moves these itself
         bot["path"] = [list(p) for p in bot["path"]]
     out = {"kind": part.kind, "view": part.cfg.get("view"), "bot": bot,
            "ehmi_states": list((tc.get("ehmi") or {}).get("states", DEFAULT_EHMI)),
@@ -443,6 +446,8 @@ def welcome_for(part, geo, tc):
     if part.kind == "drone":      # gamepad / RC axes and buttons for the station's stick input (droneinput.py)
         out["drone_input"] = {k: part.cfg[k] for k in ("axes", "joystick", "deadband", "expo", "buttons")
                               if k in part.cfg}
+    if part.kind == "ship":       # the station's helm (shipinput.py)
+        out["ship_input"] = {k: part.cfg[k] for k in ("axes", "joystick", "deadband", "buttons") if k in part.cfg}
     return out
 
 
@@ -789,8 +794,8 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
         # drones: participants of kind drone and the AI drones of `drones.missions` (drones.py)
         if any(p.kind == "drone" for p in parts) or (tc.get("drones") or {}).get("missions"):
             drone_world = DroneWorld(world, client, geo, tc, mdir, out, log, side.debug)
-        if ships_has(tc):                             # AI ships (ships.py): a fleet or a fleet_file
-            ship_world = ShipWorld(world, client, geo, tc, mdir, out, log)
+        if ships_has(tc):          # AI ships (ships.py), and participants of kind ship among them (shippilot.py)
+            ship_world = BridgeWorld(world, client, geo, tc, mdir, out, log)
         if drone_world is not None and float(drones_view["far_m"] or 0) > 0:
             # the traffic of every street a pilot's camera sees, not only within lod_radius_m (drones.view)
             sync.view_focus = lambda: drone_world.view_points() if drone_world.pilots else []
@@ -826,6 +831,8 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                                           gate=gate, watch=watch)
             elif part.kind == "drone":
                 part.actor = drone_world.add_pilot(part)
+            elif part.kind == "ship":
+                part.actor = ship_world.add_pilot(part)
             elif part.kind == "av_passenger":
                 part.agent = agent_by_id[p["agent"]]
                 part.actor = part.agent.vehicle
@@ -840,7 +847,7 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             else:
                 raise ValueError(f"unknown participant kind {part.kind}")
             focus_actors.append(part.actor)
-            if part.kind not in ("av_passenger", "drone"):      # a drone's crashes: drones.py
+            if part.kind not in ("av_passenger", "drone", "ship"):      # drones.py and shippilot.py watch theirs
                 watch_collisions(part.actor, part.role)
             if not part.station and i == 0 and part.kind == "driver":
                 window = p.get("window", part.input.needs_display)
@@ -858,6 +865,14 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                                      save_every_s=tc["logging"]["frames_every_s"],
                                      profile=tc["simulation"].get("camera_profile", "Dashcam"),
                                      capture=tc["simulation"].get("capture"))
+            if not part.station and part.kind == "ship":
+                window = p.get("window", p.get("input", "keyboard") in ("keyboard", "gamepad"))
+                ship_world.local_input(part.ship, window and i == 0)
+                if i == 0 and (window or tc["logging"]["frames_every_s"] > 0):
+                    view = ShipView(ship_world, part.ship, window=window, save_dir=out,
+                                    save_every_s=tc["logging"]["frames_every_s"],
+                                    profile=tc["simulation"].get("camera_profile", "Dashcam"),
+                                    capture=tc["simulation"].get("capture"))
             log(f"{part.role}: {part.kind} {part.actor.type_id} "
                 f"{'at a station' if part.station else 'on the host (' + str(p.get('input', 'bot')) + ')'}")
         for ag in agents:
@@ -1253,7 +1268,8 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                 drone_world.broadcast(control, summary["ticks"])
                 laps("drones")
             if ship_world is not None:    # the ship model and the ships' transforms
-                ship_world.step(t, step)
+                ship_world.step(t, step, events)
+                ship_world.broadcast(control, summary["ticks"])
                 laps("ships")
             if bird_world is not None:    # the flocks' boids and the birds' transforms
                 bird_world.step(t, step)
@@ -1365,6 +1381,8 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                     kind, role = msg.get("type"), msg.get("role")
                     if drone_world is not None and drone_world.on_message(msg):    # a pilot's sticks, camera
                         continue
+                    if ship_world is not None and ship_world.on_message(msg):      # a helm's orders, camera
+                        continue
                     if tools.on_message(msg, t, snap.frame):     # responses, take-over, engage
                         continue
                     if kind == "ehmi" and role in by_role and by_role[role].agent:
@@ -1427,7 +1445,7 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                         logger.event(t, snap.frame, "next_light", part.actor.id,
                                      f"{part.role} {key[0]} {key[1]} at {part.light[1]:.1f} m")
                     part.light_key = key
-            records = [p.record() for p in parts if p.kind not in ("av_passenger", "drone")]
+            records = [p.record() for p in parts if p.kind not in ("av_passenger", "drone", "ship")]
             for ag in agents:
                 if isinstance(ag, ScriptedCar):
                     records.append({"actor": ag.vehicle, "role": ag.id, "kind": "agent", "ctl": None,
@@ -1510,7 +1528,8 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                 rtf = t / max(1e-6, time.time() - t_wall0)
                 n = max(1, summary["ticks"] - prof["ticks0"])
                 speeds = "  ".join(f"{p.role} {3.6 * (p.actor.get_velocity().x ** 2 + p.actor.get_velocity().y ** 2) ** 0.5:4.1f}"
-                                   if p.kind != "drone" else f"{p.role} {drone_world.speed_kmh(p):4.1f}"
+                                   if p.kind not in ("drone", "ship") else
+                                   f"{p.role} {(drone_world if p.kind == 'drone' else ship_world).speed_kmh(p):4.1f}"
                                    for p in parts) or "-"
                 log(f"t {t:6.1f}s  sumo {len(sync.sumo2carla_ids):3d}  km/h: {speeds}  RTF {rtf:.2f}  "
                     f"rows {logger.rows}  ms/tick sync {1000 * prof['sync'] / n:.1f} log {1000 * prof['log'] / n:.1f}")
@@ -1521,7 +1540,7 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                 next_status += 10.0
             if t >= duration + (film.delay if film is not None else 0.0) or tools.abort or \
                     any(getattr(p.input, "quit", False) for p in parts) or \
-                    (drone_world is not None and drone_world.quit):
+                    (drone_world is not None and drone_world.quit) or (ship_world is not None and ship_world.quit):
                 break
             for part in parts:            # recovery for host-local cars (the autopilot, or a human pressing R)
                 ctl_in = part.input

@@ -3,7 +3,7 @@
 <p align="center">
   <b>A human-factors driving simulator for real places.</b><br>
   Type a place, get a drivable world built from open data, and put drivers, pedestrians, cyclists, AV passengers
-  and drone pilots in it together, with ships sailing its rivers and ports.
+  and drone pilots in it together, with ships sailing its rivers and ports, one of them steered from her bridge.
 </p>
 
 <p align="center">
@@ -52,7 +52,7 @@ CARLA 0.9.16 and 1.0.
 
 **Ships** sail in the same worlds: tankers, container ships, ferries, barges, tugs and cruise ships, each moved by a
 ship-manoeuvring model (MMG, with current, wind and waves) and drawn as a mesh made from its dimensions, seen by the
-people on shore. Their traffic comes from real AIS records of the place (a week recorded at Hoek van Holland, and a
+people on shore. A participant can steer one from her bridge ([Steering a ship](#steering-a-ship)). Their traffic comes from real AIS records of the place (a week recorded at Hoek van Holland, and a
 week along the port's fairways), and the first two tiles of a twin of the port of Rotterdam are baked: Hoek van
 Holland and the Maassluis riverfront (see [Ships](#ships)).
 
@@ -77,7 +77,7 @@ the drivable road network, cycleways in red, the participant in red and SUMO tra
 - [Maps](#cities): [19 cities](#cities), [real-world scenery, terrain and weather](#real-world-scenery-terrain-and-weather), [parked cars](#parked-cars), [night and rain](#night-and-rain), [scenery on CARLA 1.0](#scenery-on-carla-10-and-on-baked-levels), [public transport](#public-transport), [standard CARLA maps](#standard-carla-maps)
 - [Experiments](#experiment-files): [experiment files](#experiment-files), [participants, inputs and views](#participants-inputs-and-views), [coupled experiments](#coupled-experiments-phase-2), [the Eindhoven crossing](#running-the-eindhoven-crossing), [study tools](#study-tools), [simulated humans](#simulated-humans-optional), [session dashboard](#session-dashboard), [VR stations](docs/lab_guide.md#vr-stations), [sound, in-car displays and eHMIs](#sound-in-car-displays-and-designed-ehmis), [drones](#drones), [ships](#ships)
 - [CARLA 1.0 and the digital twin](#phase-3-carla-10-and-the-eindhoven-digital-twin): [running on CARLA 1.0](#running-on-carla-10), [the Eindhoven twin](#the-eindhoven-digital-twin)
-- [Ships](#ships): [the ship model](#how-a-ship-moves), [how ships look](#how-a-ship-looks), [real ship traffic (AIS)](#real-ship-traffic-an-ais-recording), [a twin of the port of Rotterdam](#a-twin-of-the-port-of-rotterdam) · [Drones](#drones) · [Birds](#birds)
+- [Ships](#ships): [the ship model](#how-a-ship-moves), [steering a ship](#steering-a-ship), [how ships look](#how-a-ship-looks), [real ship traffic (AIS)](#real-ship-traffic-an-ais-recording), [a twin of the port of Rotterdam](#a-twin-of-the-port-of-rotterdam) · [Drones](#drones) · [Birds](#birds)
 - [Traffic](#traffic) · [Who the pedestrians are](#who-the-pedestrians-are) · [Traffic lights](#traffic-lights)
 - [Data](#logging-and-data): [logging](#logging-and-data), [analysis](#analysis), [trial viewer](#trial-viewer)
 - [Performance](#performance) · [coupled-sim features](#coupled-sim-features-in-coupled-carla) · [Known limits](#known-limits) · [Roadmap](#roadmap)
@@ -125,7 +125,7 @@ under CC0, CC BY 4.0, Licence Ouverte, ODbL or their open data terms). See
 | **Two CARLA generations** | The same experiment files for CARLA 0.9.16 (UE 4.26) and CARLA 1.0 (UE 5.8): renamed blueprints are mapped to their closest stand-ins, and the scenery has a mesh catalogue per version. |
 | **Study tools** | Counterbalanced trial plans per participant, an experiment validator, continuous responses (hold button, slider), take-over requests in automated driving, a session dashboard to run a whole experiment from a browser, station sound (vehicles, AVAS, spoken eHMIs), in-car displays, haptic cues and eHMIs from design files: coupled-sim's study tools on CARLA ([Study tools](#study-tools)). |
 | **Eindhoven digital twin** | Central Eindhoven baked into a CARLA 1.0 level from Dutch open data (AHN terrain, 3DBAG buildings, OSM roads with lane markings, kerbs and sidewalks), driven with SUMO traffic on its own OpenDRIVE ([The Eindhoven digital twin](#the-eindhoven-digital-twin)). |
-| **Ships** | AI ships on routes or replayed from real AIS tracks, seen from the shore: an MMG manoeuvring model with current, wind and waves; eight hulls (a VLCC tanker and a product tanker, container ships large and small, a ro-pax ferry, an inland barge, a tug, a cruise ship) or any ship from its dimensions; meshes made from the hulls for CARLA 1.0; traffic from a recorded week of real AIS at Hoek van Holland ([Ships](#ships)). |
+| **Ships** | AI ships on routes or replayed from real AIS tracks, seen from the shore, and a participant steering one from her bridge (keyboard, gamepad): an MMG manoeuvring model with current, wind and waves; eight hulls (a VLCC tanker and a product tanker, container ships large and small, a ro-pax ferry, an inland barge, a tug, a cruise ship) or any ship from its dimensions; meshes made from the hulls for CARLA 1.0; traffic from a recorded week of real AIS at Hoek van Holland ([Ships](#ships)). |
 
 ## Make a map of any place
 
@@ -3803,7 +3803,8 @@ all gulls.
 
 AI ships sail in a trial, to be seen from the shore ([`ships.py`](coupledcarla/ships.py)): drivers, cyclists and
 pedestrians on the quays and dikes see real-sized ships pass, sailed by a ship-manoeuvring model. A ship passenger
-(like the AV passenger) and a ship participant on the bridge come later.
+(like the AV passenger) comes later. A participant can also steer a ship from her bridge among them
+([Steering a ship](#steering-a-ship)).
 
 <table>
 <tr>
@@ -3811,7 +3812,7 @@ pedestrians on the quays and dikes see real-sized ships pass, sailed by a ship-m
 <td width="50%" valign="top"><a href="https://github.com/bazilinskyy/coupled-carla/releases/download/demo-videos/hoek_van_holland_ships.mp4"><img src="docs/img/videos/hoek_van_holland_ships.jpg" alt="A tanker passes Hoek van Holland"></a><br><sub><b>A tanker passes Hoek van Holland</b>: KVLCC2 inbound and KCS outbound in an ebb current, from the shore, the dike and the air (<code>experiments/hoek_van_holland_ships.yaml</code>)</sub></td>
 </tr>
 </table>
- The design is in [docs/ships.md](docs/ships.md).
+The design is in [docs/ships.md](docs/ships.md).
 Like the drones, the ships are not CARLA physics: the host steps a ship model every tick
 ([`shipmodel.py`](coupledcarla/shipmodel.py)) and sends each ship's pose in the tick's batch.
 
@@ -3884,6 +3885,92 @@ sails a tanker and a container ship past Hoek van Holland on the Nieuwe Waterweg
 **Water** comes from the scenery, which on CARLA 1.0 needs the water-terrain patch
 ([Scenery on CARLA 1.0](#scenery-on-carla-10-and-on-baked-levels)); ships take its water level (`scenery.json`
 "water").
+
+### Steering a ship
+
+A participant of kind `ship` stands on the bridge and gives rudder and engine orders; the AI and AIS ships sail around
+her ([`shippilot.py`](coupledcarla/shippilot.py), [`shipinput.py`](coupledcarla/shipinput.py)). First version
+(2026-12-26). [`experiments/hoek_van_holland_bridge.yaml`](experiments/hoek_van_holland_bridge.yaml) puts the
+participant on a 150 m feeder leaving Hoek van Holland, with a tanker and a barge coming in and a container ship astern:
+
+```bash
+python -m coupledcarla.mapmaker "51.9755, 4.1250" --size medium --name hoek_van_holland
+```
+
+```bash
+python -m coupledcarla.run experiments/hoek_van_holland_bridge.yaml
+```
+
+With `--headless` nobody has to steer: her `bot` follows a path and works the engine.
+
+<img src="docs/img/ship_bridge.jpg" width="100%" alt="The view from the bridge of a container feeder leaving Hoek van Holland: containers ahead, a tanker coming in, the quay to starboard, and the conning display with heading, speed, rudder, engine, CPA and distance to the shore">
+
+*The host's window on CARLA 1.0, on the Hoek van Holland port twin, engine just rung to full ahead.*
+
+```yaml
+participants:
+- role: helm
+  kind: ship
+  hull: feeder                 # any preset, or {estimate: {...}}
+  spawn: {lat: 51.9717, lon: 4.1325, heading: 300}
+  speed_kn: 8                  # at the start (0: stopped)
+  input: keyboard              # keyboard | gamepad | bot; station: true for a station of its own
+  view: bridge                 # bridge | bridge_wing | chase
+  water_depth_m: 16            # one depth for the whole map, for the shallow-water corrections (left out: deep water)
+  telegraph: [0.3, 0.5, 0.7, 1.0]    # dead slow, slow, half, full: shares of the service revolutions
+  bot:                         # without a person (headless, or input: bot)
+    path: [[51.9738, 4.1240], [51.9762, 4.1155]]
+    engine: [[20, half ahead], [190, stop], [200, half astern]]
+    rudder: [[60, -10], [80, auto]]  # by hand, then the autopilot again
+```
+
+| Keyboard | Gamepad | |
+|---|---|---|
+| A / D | left stick | rudder to port / starboard in steps of 5°, held: 10° a second; the order stands when released |
+| X | B | rudder midships |
+| W / S | RB / LB | engine telegraph one step ahead / astern (four steps each way and stop) |
+| H | X | heading autopilot on or off; with it on, A / D change the heading by 1° |
+| Left / Right, Up | right stick | look around, look ahead |
+| C, Z | Y | next view; the other bridge wing |
+| F | | the flash and beep to synchronise recordings, as for every participant |
+| Esc | | ends the trial |
+
+The view carries a simple conning display: heading, rate of turn, speed through the water and over the ground, rudder
+ordered and actual, engine ordered and actual revolutions, the ship with the nearest closest point of approach (CPA) and
+the distance to the shore.
+
+**Logs.** `ship_bridge.csv` has one row per tick: the orders, the ship's state, the nearest CPA and its time, the least gap
+to another ship and the distance to the shore. `ship_cpa.csv` has range, bearing, CPA, time to CPA and hull-to-hull gap for
+every other ship, twice a second. `events.csv` gets `ship_telegraph`, `ship_autopilot`, `ship_aground` and
+`ship_contact`; `summary.json` the least gap to each ship and the number of groundings and contacts. The participant's
+ship is also in `ships.csv` and `frames.csv` (kind `ship`).
+
+**Stopping and going astern** need more than the MMG model, which holds for a ship going ahead. For a participant's ship
+([`shipmodel.py`](coupledcarla/shipmodel.py), `all_quadrants`) an approximation takes over when the engine is stopped or
+astern, when she goes astern, at large drift angles and when she turns almost on the spot; otherwise her forces are the
+MMG model's own:
+
+- the propeller in all four quadrants: the Wageningen B4-70 series coefficients (Smogeli 2006, PhD thesis NTNU, Table
+  A.3), scaled to the hull's own thrust ahead; astern the engine gives 85 % of its power;
+- the hull at low speed: the unified model of Yoshimura, Nakao & Ishibashi (2009, MARSIM), with their regressions;
+- the rudder and the interaction factors going astern after Miyauchi et al. (2022).
+
+`shipmodel.crash_stop` gives the stopping distance from full ahead to full astern. The tests hold six of the hulls against
+the estimate and the 15-length criterion of IMO MSC/Circ.1053, within 35 %.
+
+**Shallow water** (`water_depth_m`) scales the hull's coefficients after Kim et al. (2017). The turn widens as in their
+KVLCC2 results, but less: at a depth of 1.2 draughts the model's tactical diameter is about half of theirs.
+
+**Limits.**
+
+- No propeller walk, bank effect, squat, ship-to-ship interaction, thrusters, tugs, anchors or mooring lines.
+- The depth is one number for the whole map: she grounds at the water's edge, not on shoals. Where the map's water ends at
+  the map's edge there is no shore. A grounded ship stops where she touched and can leave under her own power.
+- Contact with another ship is logged and shown, not simulated: the ships pass through each other.
+- The AI ships keep their routes and do not give way.
+- The shares of revolutions on the telegraph, 85 % power astern and the drift angles and turning rates between which
+  the low-speed model takes over are our choices, not measurements. KVLCC2 stops shorter than real tankers of her size, as
+  her published resistance is that of a 7 m model.
 
 ### How a ship looks
 
@@ -5884,6 +5971,10 @@ coupledcarla/
   droneinput.py      drone sticks (keyboard, gamepad, RC), bot pilot, pilot commands
   droneplan.py       drone obstacles (roofs, trees) and missions (delivery, patrol, swarm, hover)
   drones.py          the drones on the host: flight, crashes, views, HUD, logs
+  shipmodel.py       ship manoeuvring model (MMG; stopping, astern, shallow water; wind, waves, current), hulls
+  ships.py           the AI and AIS ships on the host: routes, tracks, looks, logs
+  shipinput.py       a ship's helm and engine telegraph (keyboard, gamepad), bot helm
+  shippilot.py       a participant's ship: orders, bridge views, conning display, CPA, shore, logs
   station.py         a participant's station (driver, pedestrian, AV passenger; keyboard, wheel or bot)
   coupling.py        host <-> station control channel (TCP, JSON lines)
   ai.py              scripted AI cars and walkers, eHMI slots, eye contact, the crowd, SUMO yielding

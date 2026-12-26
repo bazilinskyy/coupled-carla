@@ -1,9 +1,11 @@
-# Ships in Coupled CARLA (design, draft)
+# Ships in Coupled CARLA (design)
 
-Status: proposal for discussion, nothing implemented. Branch `design/ships`.
+Status: AI ships on routes, AIS replay and generated ship traffic are in (since 2026-11-27); a participant steering a ship
+from her bridge has a first version (2026-12-26, "Steering a ship" below). The ship passenger is still to do.
 
 Decision (Shadab, 2026-11-27): the first use is **ships seen from the shore**. Participants stay on land (driver,
-pedestrian, cyclist, AV passenger) and the ships are AI. Steering a ship from its bridge comes later.
+pedestrian, cyclist, AV passenger) and the ships are AI. Steering a ship from its bridge came second (Shadab,
+December 2026).
 
 ## Goal
 
@@ -229,18 +231,44 @@ in a scripted AV.
 
 This comes right after the AI ships, since it reuses them and needs no ship controls.
 
-## Participants and stations (later)
+## Steering a ship (first version, 2026-12-26)
 
-- **Kind `ship`** in `validate.KINDS`, with `hull: kvlcc2 | kcs`, `spawn: {lat, lon, heading}`, `speed_kn` at
-  start, and `input: keyboard | gamepad | bot`.
-- **Controls (station):** A/D rudder in steps (or an axis), W/S engine telegraph in steps (full astern ...
-  full ahead), autopilot heading hold on/off; Esc, F (visual sync) as everywhere.
-- **Station message:** `ship_input {rudder, telegraph, autopilot}`, handled in `ShipWorld.on_message`.
-- **View:** the host moves the station's camera to the bridge (eye position per hull, configurable); views
-  `bridge`, `bridge_wing`, `chase`.
-- **HUD:** heading, speed over ground, rate of turn, rudder angle, ordered and actual revolutions (a minimal
-  conning display); later the in-car display machinery (`incar.py`) can draw a proper one.
-- **Bot:** follows waypoints with a heading autopilot (PD on heading, rudder limited) and a speed schedule.
+How to use it, its keys, logs and limits are in the README ("Steering a ship"). How it is made:
+
+- **`shipinput.py`**: `Helm` (rudder and telegraph orders, autopilot, look, events) from the keyboard, a gamepad or a bot,
+  and the station's message `ship_input {rudder, telegraph, autopilot, look, e}`. Orders stand until changed, as on a
+  bridge. A telegraph that has not been touched sends no order, so a ship under way keeps her revolutions.
+- **`shippilot.py`**: `BridgeWorld(ShipWorld)` holds the participants' ships among the AI ships and steps both. A helm
+  comes from the host's window or from a station; either way the host sails the ship and moves the camera (`ShipView`,
+  the drones' view class).
+- **Views**: `bridge` (behind the wheelhouse window, from the same formulas as the mesh in `tools/ship_mesh.py`; a test
+  holds them together), `bridge_wing`, `chase`.
+- **CPA** is that of two points keeping course and speed; the **gap** is between the hull outlines at the waterline.
+- **Shore**: the water bodies of the map's `scenery.json` at the ship's level. An outline on land, or an edge of it
+  crossing the shore, is a grounding.
+
+### Going astern and stopping
+
+`Ship.all_quadrants` (on for participants, off for AI ships, whose tracks do not change). `forces` blends the MMG forces
+with an all-quadrant set by speed and drift angle:
+
+| Part | Source |
+|---|---|
+| Propeller thrust and torque in four quadrants | Wageningen B4-70, Fourier coefficients in Smogeli (2006), *Control of marine propellers*, PhD thesis NTNU, Table A.3; bollard values checked against his Table A.1 |
+| Hull at low speed and any drift angle | Yoshimura, Nakao & Ishibashi (2009), *Unified mathematical model for ocean and harbour manoeuvring*, MARSIM ([hdl.handle.net/2115/42969](https://hdl.handle.net/2115/42969)), eqs. 9 and 19-21 |
+| Thrust deduction, wake and rudder inflow astern | Miyauchi et al. (2022): none astern, rudder angle of attack from the full inflow angle |
+| Check of the stopping distance | IMO MSC/Circ.1053, Appendix 3 |
+| Shallow water | Kim et al. (2017), with factors as in [pymaneuvering](https://github.com/nikpau/pymaneuvering) (MIT) |
+
+Our own choices, to be replaced when data are found: 85 % of the ahead power astern; the resistance astern equal to that
+ahead; blending between 20 and 40 degrees of drift; the telegraph's shares of revolutions.
+
+Tried on CARLA 1.0 (level `HoekVanHollandPort`, lin5080-2, 2026-12-26): the example with its bot from start to end, key
+presses at the host's window and at a station, the bot at a station, and the wing and chase views. The key presses were
+simulated; nobody has steered with a real keyboard or gamepad yet. The look on CARLA 0.9.16 (`shapes`) is untested.
+
+Still open: propeller walk (no published coefficients found), bank effects and squat, thrusters, a depth map, contact
+forces, AI ships that give way, radar and chart displays, wheel and telegraph hardware.
 
 ## AI ships
 
@@ -265,7 +293,8 @@ closed consumer app with nothing reusable; its AIS comes from aisstream.io.)
 | `coupledcarla/logger.py` | ship rows, or `ships.csv` written by `ships.py` as `drones.csv` is |
 | `tools/ship_mesh.py`, `tools/ue_ship_assets.py` (new) | meshes and content-pack blueprints |
 | `tests/test_shipmodel.py`, `tests/test_ships.py` (new) | model tests; config, frames, grounding tests |
-| `experiments/rotterdam_ships.yaml` (new) | a port map with one ship participant and AI ships |
+| `coupledcarla/shippilot.py` (new) | a participant's ship: helm, views, CPA, shore, logs |
+| `experiments/hoek_van_holland_bridge.yaml` (new) | a port map with one ship participant and AI ships |
 | `README.md` | a Ships section |
 
 ## Steps
@@ -308,7 +337,8 @@ closed consumer app with nothing reusable; its AIS comes from aisstream.io.)
    Then the ship passenger.
 5. Meshes: the KVLCC2 mesh is done (step 3); still to do: a blueprint with lit navigation lights at night, the
    content pack rebuilt, meshes for the next hulls.
-6. Later: AIS replay, a current field along a river, gusts, an inland hull for canals, the ship participant at a station.
+6. A participant at the helm: **first version done** (2026-12-26), host or station.
+7. Later: a current field along a river, an inland hull for canals.
 
 ## Open questions
 

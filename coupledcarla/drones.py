@@ -1581,7 +1581,9 @@ class DroneWorld:
 
 class DroneView:
     """A host-local pilot's camera: the gimbal, line-of-sight or chase view (moved by DroneWorld every tick, not
-    attached: the gimbal stays level), in a pygame window with the HUD, or saved every frames_every_s."""
+    attached: the gimbal stays level), in a pygame window with the HUD, or saved every frames_every_s. (`drones`: the
+    world that moves it, by camera_transform() and hud(); shippilot.ShipView is a ship's.)"""
+    label = "drone"
 
     def __init__(self, drones, pilot, window=True, size=(1280, 720), fov=84, save_dir=None, save_every_s=0.0,
                  profile="Dashcam", capture=None):
@@ -1603,13 +1605,13 @@ class DroneView:
         self._kept = None
         self.camera = world.spawn_actor(bp, drones.camera_transform(pilot, 0.02))
         from .compat import listen
-        listen(self.camera, self._on_image, drones.log, f"drone view {pilot.role}")
+        listen(self.camera, self._on_image, drones.log, f"{self.label} view {pilot.role}")
         self.screen = None
         if window:
             import pygame
             pygame.init()
             self.screen = pygame.display.set_mode(size, pygame.HWSURFACE | pygame.DOUBLEBUF)
-            pygame.display.set_caption("coupled-carla: drone")
+            pygame.display.set_caption(f"coupled-carla: {self.label}")
             self.font = pygame.font.SysFont("monospace", 20, bold=True)
         drones.view = self
         self.carla = carla
@@ -1624,7 +1626,7 @@ class DroneView:
                     return
                 self._kept = image.timestamp
             from . import look
-            look.save_frame(image, Path(self.save_dir) / f"drone_{self.pilot.role}_{image.frame:08d}.jpg",
+            look.save_frame(image, Path(self.save_dir) / f"{self.label}_{self.pilot.role}_{image.frame:08d}.jpg",
                             self.out_size)
 
     def events(self):

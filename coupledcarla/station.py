@@ -22,6 +22,9 @@ Controls
   drone         mode 2 sticks: W/S forward, A/D sideways, Up/Down climb, Left/Right turn, I/K gimbal, C view,
                 M position/attitude mode, H return home (or --input gamepad / rc: an Xbox pad, an RC transmitter);
                 the host flies the drone (drones.py) and moves this station's camera
+  ship          A/D rudder, X midships, W/S engine telegraph, H heading autopilot, Left/Right look around, C view,
+                Z other wing (or --input gamepad); the host sails the ship (shippilot.py) and moves this station's
+                camera
   everyone      F visual sync (red bar on every station for 1 s), F3 sound calibration tone (with sound), Esc quit
   responses     B hold-to-respond button, N/M slider down/up (gamepad: right shoulder/trigger, d-pad; wheel: right
                 wheel button, paddles), when the experiment gives the role a `response`
@@ -236,8 +239,10 @@ class Station:
                             self.ehmi_seen[int(msg["actor_id"])] = msg.get("state")
                     if self.ux is not None:
                         self.ux.on_message(msg)
-                elif kind == "drone_hud":
+                elif kind in ("drone_hud", "ship_hud"):       # also a ship's conning display
                     self.drone_hud = msg.get("lines") or []
+                    if kind == "ship_hud" and hasattr(self.input, "sync"):
+                        self.input.sync(msg.get("telegraph", 0), msg.get("max_rudder", 35.0))
                     if self.ux is not None:
                         self.ux.on_message(msg)
                 elif self.study is not None:
@@ -332,7 +337,7 @@ class Station:
 
             def spawn():
                 return self.world.spawn_actor(bp, self._eye_transform())       # moved every tick
-        elif kind == "drone":
+        elif kind in ("drone", "ship"):
             if in_vr:       # only the anchor the host moves (the gimbal): tiny and never rendered; the eyes follow it
                 bp.set_attribute("image_size_x", "32")
                 bp.set_attribute("image_size_y", "32")
@@ -361,12 +366,12 @@ class Station:
         if in_vr:
             # VR (vr.py): two eye cameras moved from the head pose every tick; a drone's camera stays as the anchor
             # the host moves. Not placed on multi-GPU secondaries (each eye would need its own camera turn).
-            if kind == "drone":
+            if kind in ("drone", "ship"):
                 self.camera = spawn()
             self.vr = vr.VRView(self, self.vr_cfg, self.headset, log=say)
             self.vr.start(self.world, self.actor, kind, self.eye, configure,
                           vr.log_path(self.log_f.name))
-            if kind != "drone":
+            if kind not in ("drone", "ship"):
                 self.camera = self.vr.cams[0]       # the listener's position (sound) and station-drawn eHMIs
             self.got_image.set()
             self.no_render = False
@@ -426,6 +431,14 @@ class Station:
                 from .droneinput import PygameInput
                 self.input = PygameInput(args.input if args.input in ("gamepad", "rc") else "keyboard",
                                          self.welcome.get("drone_input") or {})
+        elif kind == "ship":
+            self.control.send({"type": "ship_camera", "camera_id": self.camera.id})
+            if args.input == "bot":
+                self.control.send({"type": "ship_input", "bot": True})
+            else:
+                from .shipinput import PygameHelm
+                self.input = PygameHelm("gamepad" if args.input == "gamepad" else "keyboard",
+                                        self.welcome.get("ship_input") or {})
         if self.study is not None:
             self.study.start(self.actor, self.world, self.input, self.client)
         self.t0_sim = None
@@ -560,6 +573,8 @@ class Station:
                 st = self.input.poll(events)
                 self.control.send({"type": "drone_input", "s": st.as_list(), "g": round(st.gimbal, 3),
                                    "e": [e for e in st.events if e != "quit"]})
+            elif kind == "ship" and self.input is not None:
+                self.control.send(self.input.poll(events).message())
             if self.vr is not None:
                 self.vr.tick(snap)        # both eyes from the head pose, in this tick's batch
             self._flush()
@@ -649,7 +664,7 @@ class Station:
         rtt = self.control.rtt()
         lines = [f"{3.6 * math.hypot(v.x, v.y):5.1f} km/h" if self.welcome.get("kind") in ("driver", "av_passenger")
                  else ""]
-        if self.welcome.get("kind") == "drone":
+        if self.welcome.get("kind") in ("drone", "ship"):
             lines = list(self.drone_hud)
         if self.welcome.get("kind") == "av_passenger":
             lines.append(f"eHMI: {self.ehmi}   " + "  ".join(f"{i + 1} {s}" for i, s in enumerate(self.ehmi_states))
@@ -828,7 +843,7 @@ class Station:
         rtt = self.control.rtt()
         lines = [f"{self.args.role}  {3.6 * math.hypot(v.x, v.y):5.1f} km/h  t {t:6.1f} s",
                  f"host {rtt:.1f} ms  {self.fps:.0f} fps" if rtt is not None else ""]
-        if self.welcome.get("kind") == "drone":
+        if self.welcome.get("kind") in ("drone", "ship"):
             lines = [lines[1]] + list(self.drone_hud)
         if self.welcome.get("kind") == "av_passenger":
             lines.append(f"eHMI: {self.ehmi}   " + "  ".join(f"{i + 1} {s}" for i, s in enumerate(self.ehmi_states))
@@ -910,7 +925,7 @@ def main():
     ap.add_argument("--port", type=int, help="the CARLA server's port (default 2000, or the session's)")
     ap.add_argument("--control-host", help="the host process, if not on the CARLA server's machine")
     ap.add_argument("--control-port", type=int, default=2100)
-    ap.add_argument("--role", help="driver, pedestrian, av_passenger, drone, ...; without it the station waits "
+    ap.add_argument("--role", help="driver, pedestrian, av_passenger, drone, ship, ...; without it the station waits "
                                    "for a role from the session dashboard")
     ap.add_argument("--name", help="how the session dashboard lists this station (default: the computer's name)")
     ap.add_argument("--station-id", help=argparse.SUPPRESS)
