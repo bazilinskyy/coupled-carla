@@ -1381,8 +1381,12 @@ Rozenburg land tongue south of the channel).
 every world it generates from OpenDRIVE, on top of the scenery's real ones; the API does not list them
 (`world.get_environment_objects` returns nothing on such a world), so no camera check sees them (one filled the Hoek
 van Holland dike shot from 3 m). Servers we start get `-ExecCmds="carla.OpenDrive.StreetFurniture 0"`
-(`server.street_furniture: false`, the default; true keeps them; multi-GPU secondaries too); a server started some
-other way needs the same option. Baked levels are unaffected (2026-12-06).
+(`server.street_furniture: false`, the default; true keeps them; multi-GPU secondaries too). A Shipping package does not
+read `-ExecCmds` at all, and a server somebody else started may lack it, so `run.load_world` also sends the command over
+the server's RPC port right before it generates a world (`multigpu.furniture_off`, `compat.console`), and a server we
+start gets all our console commands (Lumen, clouds) that way too (`multigpu.tell`). When the server does not take it,
+the trial says so in `summary.json` and the clip QA blocks the clip (`carla_furniture`). Baked levels are unaffected
+(2026-12-06; the package 2026-12-26, after two clips with US banners).
 
 **Shade lit like the photos: hardware Lumen with hit lighting, no radiance cache.** In dense twins the shade between
 buildings rendered near black where real photos show a bright, sky-lit street (Shibuya's 10 darkest realism views with

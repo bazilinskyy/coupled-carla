@@ -17,7 +17,6 @@ Exit code 1 when an image is lost (sync), late, mixed up or different."""
 import argparse
 import json
 import queue
-import socket
 import sys
 import time
 from pathlib import Path
@@ -25,22 +24,13 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from coupledcarla.compat import console  # noqa: E402
+
 CVAR = "carla.Camera.ReadbacksInFlight"
 KINDS = {"rgb": ("camera.rgb", (1280, 720)), "depth": ("camera.depth", (1280, 720)),
          "semantic": ("camera.semantic_segmentation", (1280, 720)),
          "instance": ("camera.instance_segmentation", (1280, 720)), "depth2": ("camera.depth", (640, 360)),
          "lidar": ("lidar.ray_cast_semantic", None)}
-
-
-def console(host, port, cmd):
-    """Unreal console command over CARLA's RPC (msgpack by hand: not every venv has msgpack)."""
-    b = cmd.encode()
-    s = (bytes([0xa0 | len(b)]) if len(b) < 32 else b"\xd9" + bytes([len(b)])) + b
-    name = b"console_command"
-    with socket.create_connection((host, port), timeout=10) as sk:
-        sk.settimeout(60)
-        sk.sendall(b"\x94\x00\x01" + bytes([0xa0 | len(name)]) + name + b"\x92\x91\xc2" + s)
-        sk.recv(1 << 16)
 
 
 def compare(a, b, steps):

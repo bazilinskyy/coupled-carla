@@ -56,7 +56,8 @@ def main():
     parking.car_meshes(cat)
     client = carla.Client(cfg["server"]["host"], args.port or cfg["server"]["port"])
     client.set_timeout(60.0)
-    world = client.get_world() if args.no_load else run.load_world(client, mdir / "map.xodr", cfg["map"], slab=True)
+    world = client.get_world() if args.no_load else run.load_world(
+        client, mdir / "map.xodr", cfg["map"], slab=True, server=dict(cfg["server"], port=args.port or cfg["server"]["port"]))
     client.set_timeout(300.0)       # the first rays on a fresh OpenDRIVE world wait for its collision meshes
     sync = world.get_settings().synchronous_mode
     tick = world.tick if sync else world.wait_for_tick

@@ -292,7 +292,8 @@ def main(argv=None):
                 cfg = cc_config.load(args.experiment)
                 mdir = cc_config.map_dir(cfg)
                 world = cc_run.load_world(client, mdir / "map.xodr", cfg["map"],
-                                          slab=(mdir / "scenery.json").exists())
+                                          slab=(mdir / "scenery.json").exists(),
+                                          server=dict(cfg["server"], host=args.host, port=args.port))
             else:
                 world = client.load_world(level) if level else client.get_world()
             lname = world.get_map().name.split("/")[-1]

@@ -399,3 +399,80 @@ def test_clouds_are_rebuilt_at_half_resolution_unless_stock():
     assert half not in multigpu.console_commands({"clouds": "stock"})
     with pytest.raises(ValueError):
         multigpu.console_commands({"clouds": "full"})
+
+
+def _rpc_server(answer):
+    """A socket that answers one RPC call with these bytes: (port, what it got)."""
+    import socket
+    import threading
+    srv = socket.create_server(("127.0.0.1", 0))
+    got = []
+
+    def serve():
+        c, _ = srv.accept()
+        got.append(c.recv(1 << 16))
+        if answer:
+            c.sendall(answer)
+        c.close()
+        srv.close()
+    threading.Thread(target=serve, daemon=True).start()
+    return srv.getsockname()[1], got
+
+
+@pytest.mark.parametrize("answer, want", [(b"\x94\x01\x01\xc0\x92\x01\xc3", True), (b"\x94\x01\x01\xc0\x92\x01\xc2", False),
+                                          (b"\x94\x01\x01\xa7no call\xc0", None), (b"", None)])
+def test_a_console_command_over_the_rpc_port(answer, want):
+    from coupledcarla import compat
+    port, got = _rpc_server(answer)
+    cmd = "carla.OpenDrive.StreetFurniture 0"          # 33 letters: past msgpack's short string
+    assert compat.console("127.0.0.1", port, cmd) is want
+    assert got[0] == b"\x94\x00\x01\xafconsole_command\x92\x91\xc2\xd9\x21" + cmd.encode()
+
+
+def test_no_server_no_answer():
+    import socket
+    from coupledcarla import compat
+    with socket.create_server(("127.0.0.1", 0)) as s:
+        port = s.getsockname()[1]
+    assert compat.console("127.0.0.1", port, "x") is None
+
+
+def test_any_server_is_told_to_leave_carlas_street_furniture_out():
+    """A Shipping package does not read -ExecCmds, and a film server had been started without it: two clips with CARLA's
+    US banners among ours (2026-12-26)."""
+    calls, said = [], []
+
+    def console(host, port, cmd):
+        calls.append((host, port, cmd))
+        return True
+    sc = {"host": "10.0.0.5", "port": 2985}
+    assert multigpu.furniture_off(sc, 1, said.append, console) is True and not said
+    assert calls == [("10.0.0.5", 2985, "carla.OpenDrive.StreetFurniture 0")]
+    assert multigpu.furniture_off(dict(sc, street_furniture=True), 1, said.append, console) is None      # wanted
+    assert multigpu.furniture_off(sc, 0, said.append, console) is None and len(calls) == 1          # 0.9 has none
+    assert multigpu.furniture_off(sc, 1, said.append, lambda *a: None) is False and "WARNING" in said[0]
+
+
+def test_a_server_we_start_gets_its_commands_over_rpc_too():
+    calls, said = [], []
+    n = multigpu.tell({"port": 2000, "clouds": "stock"}, 1, said.append, lambda h, p, c: calls.append(c) or True)
+    assert calls == multigpu.console_commands({"clouds": "stock"}) and n == len(calls) == 4 and not said
+    assert multigpu.tell({}, 1, said.append, lambda *a: None) == 0 and "took 0 of" in said[0]
+    assert multigpu.tell({}, 0, said.append, lambda *a: None) == 0 and len(said) == 1
+
+
+def test_every_caller_of_load_world_names_its_server():
+    """run.load_world must know the server to tell it (above): no caller may leave it out."""
+    import ast
+    from pathlib import Path
+    root, seen = Path(__file__).resolve().parents[1], 0
+    for f in [*(root / "coupledcarla").rglob("*.py"), *(root / "tools").rglob("*.py")]:
+        for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.Call) or len(node.args) < 3:       # carla's own load_world takes a map name
+                continue
+            if getattr(node.func, "attr", getattr(node.func, "id", "")) != "load_world":
+                continue
+            seen += 1
+            names = {k.arg for k in node.keywords}
+            assert "server" in names or None in names, f"{f.relative_to(root)}:{node.lineno}"
+    assert seen >= 9

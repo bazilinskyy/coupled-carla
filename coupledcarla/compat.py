@@ -7,6 +7,7 @@ such a name into the closest blueprint the connected server has, and says so onc
 import logging
 import os
 import random
+import socket
 import zlib
 
 # 0.9.16 id -> 1.0 candidates, closest first (body type and size)
@@ -193,6 +194,25 @@ def road_lanes(wp, kind=None, limit=8):
             out.append(w)
     lanes = left[::-1] + [wp] + right
     return [w for w in lanes if kind is None or w.lane_type == kind]
+
+
+def console(host, port, cmd, timeout=60.0):
+    """An Unreal console command over CARLA's own RPC port (carla.Client has no call for it; msgpack by hand, as not
+    every venv has msgpack). True: the server took it; False: it refused; None: no answer, or a server without the call."""
+    b = str(cmd).encode()
+    text = (bytes([0xa0 | len(b)]) if len(b) < 32 else b"\xd9" + bytes([len(b)])) + b
+    name = b"console_command"
+    try:
+        with socket.create_connection((host, int(port)), timeout=10) as sk:
+            sk.settimeout(timeout)
+            sk.sendall(b"\x94\x00\x01" + bytes([0xa0 | len(name)]) + name + b"\x92\x91\xc2" + text)
+            got = sk.recv(1 << 16)
+    except OSError:
+        return None
+    # [1 = response, call id, error (nil: none), the answer, whose last byte is the command's bool]
+    if len(got) < 5 or got[:4] != b"\x94\x01\x01\xc0":
+        return None
+    return got[-1:] == b"\xc3"
 
 
 def server_major(client):

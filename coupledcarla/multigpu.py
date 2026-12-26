@@ -243,6 +243,35 @@ def console_commands(sc):
     return out
 
 
+def furniture_off(sc, major, log=print, console=None):
+    """Tell a running CARLA 1.0 server, whoever started it, to leave its own street furniture out of the world that is
+    generated next (unless server.street_furniture). A start option is not enough: a Shipping package does not read
+    -ExecCmds at all, and a film server started without it had CARLA's US lamps, trees and banners among ours in two
+    clips (2026-12-26). True: told; False: the server did not take it (said in the log); None: nothing to tell."""
+    sc = sc or {}
+    if major < 1 or sc.get("street_furniture", False):
+        return None
+    from . import compat
+    told = (console or compat.console)(sc.get("host", "127.0.0.1"), sc.get("port", 2000), STREET_FURNITURE_OFF)
+    if not told:
+        log("WARNING: the server did not take the command that leaves CARLA's own street furniture out: its US lamps, "
+            "trees and banners may stand among the scenery")
+    return bool(told)
+
+
+def tell(sc, major, log=print, console=None):
+    """The console commands of a CARLA 1.0 server that we started, once more over its RPC port: a Shipping package does
+    not read -ExecCmds (engine: UEngine::Init), so server.lumen and server.clouds never reached one. How many it took."""
+    if major < 1:
+        return 0
+    from . import compat
+    cmds = console_commands(sc)
+    took = sum(1 for c in cmds if (console or compat.console)(sc.get("host", "127.0.0.1"), sc.get("port", 2000), c))
+    if took < len(cmds):
+        log(f"the server took {took} of {len(cmds)} console commands ({', '.join(cmds)})")
+    return took
+
+
 def furniture_args(sc, args):
     """args with our console commands (console_commands: CARLA 1.0's own street furniture on generated OpenDRIVE
     worlds off unless server.street_furniture, server.lumen's Lumen settings and server.clouds): they join an

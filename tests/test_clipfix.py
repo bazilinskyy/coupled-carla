@@ -111,6 +111,20 @@ def _ego_checks(rep):
     return [p for p in rep["problems"] if p["check"] == "ego" and p["blocking"]]
 
 
+def test_qa_fails_a_clip_with_carlas_own_street_furniture(tmp_path):
+    """2026-12-26: US banners and a second row of lamps in two clips of a generated map, and no check said so."""
+    _trial(tmp_path, lambda t: (8.0 * t, 0.0, 16.4))
+
+    def found():
+        rep = clipcheck.check_trial(tmp_path, 2.0, 8.0, camera=None, fov=90.0, every=1)
+        return [p for p in rep["problems"] if p["check"] == "carla_furniture" and p["blocking"]]
+    assert found() == []                                        # no summary
+    (tmp_path / "summary.json").write_text(json.dumps({"trial": 0}))
+    assert found() == []
+    (tmp_path / "summary.json").write_text(json.dumps({"carla_street_furniture": "the server did not take it"}))
+    assert len(found()) == 1
+
+
 def test_qa_fails_a_filmed_drone_that_never_takes_off(tmp_path):
     """2026-12-26 crossing_four_views: the drone pilot's quarter showed the ground for the whole clip and passed."""
     _trial(tmp_path, lambda t: (8.0 * t, 0.0, 16.4))
