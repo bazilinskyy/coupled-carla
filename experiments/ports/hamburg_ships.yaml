@@ -1,0 +1,58 @@
+# Hamburg (Landungsbrücken), Germany (Europe, large, ~1,900,000 people, right-hand traffic, container port): ships on the fairway (channel centreline, 1300 m). Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: hamburg_ships
+city:
+  name: Hamburg (Landungsbrücken)
+  country: Germany
+  continent: Europe
+  size: large
+  population: 1900000
+  lat: 53.5435
+  lon: 9.969
+  drive: right
+port:
+  role: container
+  tile: ~/port-twin/hamburg
+map:
+  name: hamburg
+  bbox:
+  - 53.53721
+  - 9.95842
+  - 53.54979
+  - 9.97958
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/hamburg
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 12
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: first
+    hull: kcs
+    speed_kn: 7.0
+    route:
+    - - 53.540536
+      - 9.978223
+    - - 53.545618
+      - 9.960558
+  - id: second
+    hull: feeder
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - 53.545213
+      - 9.96023
+    - - 53.540131
+      - 9.977894

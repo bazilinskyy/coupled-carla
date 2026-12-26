@@ -708,6 +708,46 @@ PORT_PIER_REACH_M = 1500.0      # piers and jetties only this far past the map's
                                 # 340 jetties 3 km out were 6,000 blocks)
 
 
+PORT_SEA_MARGIN_M = 500.0     # a world port tile's water is the map's own water this far past the map's box
+
+
+def port_tile_water(sc, mc, geo, Polygon, log=print):
+    """([polygons in CARLA metres], sea level m) of a world port tile's navigable water (worldport.py's
+    water_map.geojson: the sea from OSM's coastline, rivers, harbours, docks) within PORT_SEA_MARGIN_M of the map's
+    box, for the map's own water: OSM maps no polygon for the sea, so a generated map's harbour was land without it.
+    ([], None) without map.scenery.port_tile or for a Dutch tile (no such file: those maps keep their OSM water)."""
+    if not sc.get("port_tile") or not mc.get("bbox"):
+        return [], None
+    from shapely.geometry import box
+    from .porttile import _features
+    feats = _features(Path(sc["port_tile"]).expanduser() / "water_map.geojson")
+    if not feats:
+        return [], None
+    s_, w_, n_, e_ = mc["bbox"]
+    xs, ys = zip(*(geo.to_carla(la, lo) for la in (s_, n_) for lo in (w_, e_)))
+    m = PORT_SEA_MARGIN_M
+    area = box(min(xs) - m, min(ys) - m, max(xs) + m, max(ys) + m)
+    out, level = [], None
+    for f in feats:
+        g = f.get("geometry") or {}
+        level = float((f.get("properties") or {}).get("level_m", 0.0))
+        polys = [g["coordinates"]] if g.get("type") == "Polygon" else g.get("coordinates", []) \
+            if g.get("type") == "MultiPolygon" else []
+        for rings in polys:
+            if not rings or len(rings[0]) < 4:
+                continue
+            try:
+                p = Polygon(_ring_xy(geo, rings[0]), [_ring_xy(geo, r) for r in rings[1:] if len(r) >= 4])
+            except ValueError:
+                continue
+            p = (p if p.is_valid else p.buffer(0)).intersection(area)
+            out += [q for q in getattr(p, "geoms", [p]) if q.geom_type == "Polygon" and q.area > 1.0]
+    if out:
+        log(f"scenery: port tile water: {len(out)} polygons ({sum(p.area for p in out) / 1e6:.2f} km2 near the map) "
+            f"at the sea's level {level:+.1f} m")
+    return out, level
+
+
 def lay_port_tile(tile, geo, lay, water_polys, body_level, base, map_box, grid_box, reach, T_grid, log=print,
                   surface=None):
     """Lay the water and the land around the roads' grid from a port twin tile (porttile.py): squares of
@@ -1507,6 +1547,9 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
                 water.append(poly)
             elif nat in GREEN_NATURAL or lu in GREEN_LANDUSE or le in GREEN_LEISURE:
                 green.append((poly, nat or lu or le))
+    port_sea, port_sea_level = port_tile_water(sc, mc, geo, Polygon, log)
+    water += port_sea
+    port_sea = unary_union(port_sea) if port_sea else None
     if surf is not None and surf.wood:     # BGT woods and shrubs that OSM does not map: planted like OSM's
         osm_green = unary_union([g for g, _ in green]) if green else None
         for poly, kind in surf.wood:
@@ -1943,6 +1986,10 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
         bgt_tiles, changed, split, kinds, moves = 0, 0, 0, defaultdict(int), defaultdict(int)
         water_polys = list(getattr(water_u, "geoms", [water_u])) if water_u is not None else []
         water_levels = {}
+        if port_sea is not None and port_sea_level is not None:     # the sea and its harbours lie at the sea's level
+            for k, poly in enumerate(water_polys):                   # (the terrain tiles under them are its bed)
+                if poly.intersection(port_sea).area > 0.5 * poly.area:
+                    water_levels[k] = port_sea_level - base
 
         def water_level(x, y):
             """The flat level of the water body under (x, y), or None: a low percentile (WATER_LEVEL_PCT) of the

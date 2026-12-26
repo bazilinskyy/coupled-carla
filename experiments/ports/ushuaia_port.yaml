@@ -1,0 +1,36 @@
+# Ushuaia (port), Argentina (South America, small, ~80,000 people, right-hand traffic, cruise port): a driver on the port map. Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: ushuaia_port
+city:
+  name: Ushuaia (port)
+  country: Argentina
+  continent: South America
+  size: small
+  population: 80000
+  lat: -54.811
+  lon: -68.298
+  drive: right
+port:
+  role: cruise
+  tile: ~/port-twin/ushuaia_port
+map:
+  name: ushuaia_port
+  bbox:
+  - -54.81729
+  - -68.30891
+  - -54.80471
+  - -68.28709
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/ushuaia_port
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 2
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

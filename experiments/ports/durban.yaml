@@ -1,0 +1,36 @@
+# Durban (Victoria Embankment), South Africa (Africa, large, ~3,900,000 people, left-hand traffic, container port): a driver on the port map. Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: durban
+city:
+  name: Durban (Victoria Embankment)
+  country: South Africa
+  continent: Africa
+  size: large
+  population: 3900000
+  lat: -29.866
+  lon: 31.025
+  drive: left
+port:
+  role: container
+  tile: ~/port-twin/durban
+map:
+  name: durban
+  bbox:
+  - -29.87229
+  - 31.01775
+  - -29.85971
+  - 31.03225
+  lefthand: true
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/durban
+traffic:
+  cars_per_hour: 2500
+  bikes_per_hour: auto
+  buses_per_hour: 12
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

@@ -1,0 +1,36 @@
+# Valletta (Grand Harbour), Malta (Europe, small, ~6,000 people, left-hand traffic, cruise port): a driver on the port map. Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: valletta
+city:
+  name: Valletta (Grand Harbour)
+  country: Malta
+  continent: Europe
+  size: small
+  population: 6000
+  lat: 35.893
+  lon: 14.518
+  drive: left
+port:
+  role: cruise
+  tile: ~/port-twin/valletta
+map:
+  name: valletta
+  bbox:
+  - 35.88671
+  - 14.51024
+  - 35.89929
+  - 14.52576
+  lefthand: true
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/valletta
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 2
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

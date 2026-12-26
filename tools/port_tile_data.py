@@ -2,6 +2,11 @@
 covers in its box, before an export with carla-digitaltwins' TwinModel.
 
     python tools/port_tile_data.py maasmond --out ~/port-twin/maasmond
+    python tools/port_tile_data.py valletta --out ~/port-twin/valletta     # a port of experiments/ports.yaml
+
+A tile outside the Netherlands (a slug of experiments/ports.yaml) is pulled from global open data instead
+(coupledcarla/worldport.py: OSM water, coastline and port objects, the AWS Terrain Tiles, the EMODnet or GEBCO bed);
+then tools/port_water.py makes its water layer the same way.
 
 Writes into <out>:
   osm_port.geojson       OSM port objects (Overpass): cranes, storage tanks, silos, piers, quays, breakwaters, groynes,
@@ -177,13 +182,29 @@ def save(path, obj):
     return Path(path).stat().st_size
 
 
+def world_tile(slug, out, skip=""):
+    """A port of experiments/ports.yaml from global open data (coupledcarla/worldport.py)."""
+    import yaml
+    root = Path(__file__).resolve().parent.parent
+    sys.path.insert(0, str(root))
+    from coupledcarla import worldport
+    cat = yaml.safe_load((root / "experiments" / "ports.yaml").read_text())
+    p = next((p for p in cat["ports"] if p["slug"] == slug), None)
+    if p is None:
+        sys.exit(f"{slug}: neither a Dutch tile ({', '.join(sorted(TILES))}) nor a port of experiments/ports.yaml")
+    worldport.fetch(p["lat"], p["lon"], cat["tile_km"], out, slug, skip=set(filter(None, skip.split(","))))
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("tile", choices=sorted(TILES))
+    ap.add_argument("tile", help=f"a Dutch tile ({', '.join(sorted(TILES))}) or a port of experiments/ports.yaml")
     ap.add_argument("--out", required=True)
     ap.add_argument("--res", type=float, default=5.0, help="grid resolution of the terrain and bed samples (m)")
     ap.add_argument("--skip", default="", help="comma list of steps to skip: osm,marks,bgt,bag3d,ahn,bathy,photo")
     a = ap.parse_args(argv)
+    if a.tile not in TILES:
+        return world_tile(a.tile, a.out, a.skip)
     b, out, skip = TILES[a.tile], Path(a.out).expanduser(), set(filter(None, a.skip.split(",")))
     out.mkdir(parents=True, exist_ok=True)
     log = lambda m: print(f"{time.strftime('%H:%M:%S')} {m}", flush=True)   # noqa: E731

@@ -20,7 +20,8 @@ ROOT = Path(__file__).resolve().parent.parent
 ISO2 = {"Argentina": "AR", "Australia": "AU", "Belgium": "BE", "Brazil": "BR", "Egypt": "EG", "France": "FR",
         "Japan": "JP", "Laos": "LA", "New Caledonia": "NC", "New Zealand": "NZ", "Rwanda": "RW", "South Africa": "ZA",
         "Taiwan": "TW", "USA": "US", "United Kingdom": "GB", "Uruguay": "UY", "Netherlands": "NL", "Ukraine": "UA",
-        "Spain": "ES", "Switzerland": "CH", "Finland": "FI"}
+        "Spain": "ES", "Switzerland": "CH", "Finland": "FI", "Germany": "DE", "Malta": "MT", "China": "CN",
+        "South Korea": "KR", "India": "IN", "Kenya": "KE", "Senegal": "SN", "Canada": "CA", "Chile": "CL"}
 
 
 def flag(country=None, code=None):

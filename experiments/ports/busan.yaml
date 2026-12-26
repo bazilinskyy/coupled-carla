@@ -1,0 +1,36 @@
+# Busan (North Port), South Korea (Asia, medium, ~3,300,000 people, right-hand traffic, ferry port): a driver on the port map. Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: busan
+city:
+  name: Busan (North Port)
+  country: South Korea
+  continent: Asia
+  size: medium
+  population: 3300000
+  lat: 35.103
+  lon: 129.045
+  drive: right
+port:
+  role: ferry
+  tile: ~/port-twin/busan
+map:
+  name: busan
+  bbox:
+  - 35.09671
+  - 129.03731
+  - 35.10929
+  - 129.05269
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/busan
+traffic:
+  cars_per_hour: 1500
+  bikes_per_hour: auto
+  buses_per_hour: 6
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

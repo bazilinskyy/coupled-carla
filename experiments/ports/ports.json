@@ -1,0 +1,599 @@
+{
+ "valletta": {
+  "name": "Valletta (Grand Harbour)",
+  "updated": "2026-12-22T16:31:00+0100",
+  "tile": {
+   "crs": "EPSG:32633",
+   "osm_port_objects": 253,
+   "bed": [
+    "emodnet",
+    "gebco"
+   ]
+  },
+  "water": {
+   "water_km2": 24.09,
+   "navigable_km2": 23.98,
+   "sea_km2": 23.82,
+   "navigable_by_bed_source_km2": {
+    "bed EMODnet DTM (LAT)": 21.872,
+    "bed GEBCO 2020": 0.179,
+    "bed estimated (from the measured beds round it)": 1.92,
+    "bed assumed (no measured bed reaches)": 0.014
+   },
+   "land_raised_to_floor_share": 0.013
+  },
+  "fairway": {
+   "source": "channel_centreline",
+   "length_m": 1410.0,
+   "offset_m": 20.0
+  },
+  "ships": [
+   "cruise",
+   "ropax"
+  ],
+  "map": "ok"
+ },
+ "durban": {
+  "name": "Durban (Victoria Embankment)",
+  "updated": "2026-12-22T17:11:07+0100",
+  "tile": {
+   "crs": "EPSG:32736",
+   "osm_port_objects": 873,
+   "bed": [
+    "gebco"
+   ]
+  },
+  "water": {
+   "water_km2": 24.92,
+   "navigable_km2": 24.87,
+   "sea_km2": 24.77,
+   "navigable_by_bed_source_km2": {
+    "bed EMODnet DTM (LAT)": 0.0,
+    "bed GEBCO 2020": 15.498,
+    "bed estimated (from the measured beds round it)": 6.576,
+    "bed assumed (no measured bed reaches)": 2.799
+   },
+   "land_raised_to_floor_share": 0.0063
+  },
+  "fairway": {
+   "source": "channel_centreline",
+   "length_m": 1480.0,
+   "offset_m": 55.0
+  },
+  "ships": [
+   "kcs",
+   "feeder"
+  ],
+  "map": "ok"
+ },
+ "mombasa": {
+  "name": "Mombasa (Kilindini)",
+  "updated": "2026-12-22T15:36:35+0100",
+  "tile": {
+   "crs": "EPSG:32737",
+   "osm_port_objects": 377,
+   "bed": [
+    "gebco"
+   ]
+  },
+  "water": {
+   "water_km2": 20.17,
+   "navigable_km2": 20.15,
+   "sea_km2": 7.19,
+   "navigable_by_bed_source_km2": {
+    "bed EMODnet DTM (LAT)": 0.0,
+    "bed GEBCO 2020": 12.659,
+    "bed estimated (from the measured beds round it)": 5.259,
+    "bed assumed (no measured bed reaches)": 2.232
+   },
+   "land_raised_to_floor_share": 0.0022
+  },
+  "fairway": {
+   "source": "channel_centreline",
+   "length_m": 1030.0,
+   "offset_m": 25.0
+  },
+  "ships": [
+   "kcs",
+   "feeder"
+  ],
+  "map": "ok"
+ },
+ "dakar": {
+  "name": "Dakar (port)",
+  "updated": "2026-12-22T15:40:59+0100",
+  "tile": {
+   "crs": "EPSG:32628",
+   "osm_port_objects": 101,
+   "bed": [
+    "gebco"
+   ]
+  },
+  "water": {
+   "water_km2": 42.84,
+   "navigable_km2": 42.83,
+   "sea_km2": 42.77,
+   "navigable_by_bed_source_km2": {
+    "bed EMODnet DTM (LAT)": 0.0,
+    "bed GEBCO 2020": 38.262,
+    "bed estimated (from the measured beds round it)": 4.572,
+    "bed assumed (no measured bed reaches)": 0.0
+   },
+   "land_raised_to_floor_share": 0.0079
+  },
+  "fairway": {
+   "source": "channel_centreline",
+   "length_m": 1360.0,
+   "offset_m": 20.0
+  },
+  "ships": [
+   "feeder",
+   "tanker"
+  ],
+  "map": "ok"
+ },
+ "shanghai": {
+  "name": "Shanghai (Huangpu, the Bund)",
+  "updated": "2026-12-22T15:54:27+0100",
+  "tile": {
+   "crs": "EPSG:32651",
+   "osm_port_objects": 89,
+   "bed": [
+    "gebco"
+   ]
+  },
+  "water": {
+   "water_km2": 5.01,
+   "navigable_km2": 4.75,
+   "sea_km2": 0.0,
+   "navigable_by_bed_source_km2": {
+    "bed EMODnet DTM (LAT)": 0.0,
+    "bed GEBCO 2020": 0.0,
+    "bed estimated (from the measured beds round it)": 0.0,
+    "bed assumed (no measured bed reaches)": 4.751
+   },
+   "land_raised_to_floor_share": 0.0098
+  },
+  "fairway": {
+   "source": "channel_centreline",
+   "length_m": 1250.0,
+   "offset_m": 25.0
+  },
+  "ships": [
+   "feeder",
+   "tanker"
+  ],
+  "map": "ok"
+ },
+ "busan": {
+  "name": "Busan (North Port)",
+  "updated": "2026-12-22T16:02:01+0100",
+  "tile": {
+   "crs": "EPSG:32652",
+   "osm_port_objects": 118,
+   "bed": [
+    "gebco"
+   ]
+  },
+  "water": {
+   "water_km2": 17.0,
+   "navigable_km2": 16.98,
+   "sea_km2": 16.75,
+   "navigable_by_bed_source_km2": {
+    "bed EMODnet DTM (LAT)": 0.0,
+    "bed GEBCO 2020": 13.925,
+    "bed estimated (from the measured beds round it)": 3.041,
+    "bed assumed (no measured bed reaches)": 0.017
+   },
+   "land_raised_to_floor_share": 0.0294
+  },
+  "fairway": {
+   "source": "channel_centreline",
+   "length_m": 1670.0,
+   "offset_m": 30.0
+  },
+  "ships": [
+   "ropax",
+   "feeder"
+  ],
+  "map": "ok"
+ },
+ "kochi": {
+  "name": "Kochi (Mattancherry)",
+  "updated": "2026-12-22T16:17:24+0100",
+  "tile": {
+   "crs": "EPSG:32643",
+   "osm_port_objects": 270,
+   "bed": [
+    "gebco"
+   ]
+  },
+  "water": {
+   "water_km2": 25.66,
+   "navigable_km2": 24.4,
+   "sea_km2": 9.51,
+   "navigable_by_bed_source_km2": {
+    "bed EMODnet DTM (LAT)": 0.0,
+    "bed GEBCO 2020": 4.823,
+    "bed estimated (from the measured beds round it)": 6.468,
+    "bed assumed (no measured bed reaches)": 13.111
+   },
+   "land_raised_to_floor_share": 0.0284
+  },
+  "fairway": {
+   "source": "channel_centreline",
+   "length_m": 1620.0,
+   "offset_m": 20.0
+  },
+  "ships": [
+   "feeder",
+   "tanker"
+  ],
+  "map": "ok"
+ },
+ "hamburg": {
+  "name": "Hamburg (Landungsbrücken)",
+  "updated": "2026-12-22T16:20:28+0100",
+  "tile": {
+   "crs": "EPSG:32632",
+   "osm_port_objects": 2759,
+   "bed": [
+    "emodnet",
+    "gebco"
+   ]
+  },
+  "water": {
+   "water_km2": 13.11,
+   "navigable_km2": 10.99,
+   "sea_km2": 0.0,
+   "navigable_by_bed_source_km2": {
+    "bed EMODnet DTM (LAT)": 0.055,
+    "bed GEBCO 2020": 2.388,
+    "bed estimated (from the measured beds round it)": 7.346,
+    "bed assumed (no measured bed reaches)": 1.197
+   },
+   "land_raised_to_floor_share": 0.0681
+  },
+  "fairway": {
+   "source": "channel_centreline",
+   "length_m": 1300.0,
+   "offset_m": 25.0
+  },
+  "ships": [
+   "kcs",
+   "feeder"
+  ],
+  "map": "ok"
+ },
+ "antwerp": {
+  "name": "Antwerp (Scheldt quays)",
+  "updated": "2026-12-22T16:27:45+0100",
+  "tile": {
+   "crs": "EPSG:32631",
+   "osm_port_objects": 1527,
+   "bed": [
+    "emodnet",
+    "gebco"
+   ]
+  },
+  "water": {
+   "water_km2": 11.56,
+   "navigable_km2": 10.01,
+   "sea_km2": 0.0,
+   "navigable_by_bed_source_km2": {
+    "bed EMODnet DTM (LAT)": 0.0,
+    "bed GEBCO 2020": 2.158,
+    "bed estimated (from the measured beds round it)": 3.232,
+    "bed assumed (no measured bed reaches)": 4.625
+   },
+   "land_raised_to_floor_share": 0.0566
+  },
+  "fairway": {
+   "source": "channel_centreline",
+   "length_m": 1280.0,
+   "offset_m": 60.0
+  },
+  "ships": [
+   "feeder",
+   "tanker"
+  ],
+  "map": "ok"
+ },
+ "los_angeles": {
+  "name": "Los Angeles (San Pedro)",
+  "updated": "2026-12-22T16:33:56+0100",
+  "tile": {
+   "crs": "EPSG:32611",
+   "osm_port_objects": 766,
+   "bed": [
+    "gebco"
+   ]
+  },
+  "water": {
+   "water_km2": 24.08,
+   "navigable_km2": 24.01,
+   "sea_km2": 23.91,
+   "navigable_by_bed_source_km2": {
+    "bed EMODnet DTM (LAT)": 0.0,
+    "bed GEBCO 2020": 20.491,
+    "bed estimated (from the measured beds round it)": 3.518,
+    "bed assumed (no measured bed reaches)": 0.0
+   },
+   "land_raised_to_floor_share": 0.0244
+  },
+  "fairway": {
+   "source": "channel_centreline",
+   "length_m": 1210.0,
+   "offset_m": 15.0
+  },
+  "ships": [
+   "kcs",
+   "feeder"
+  ],
+  "map": "ok"
+ },
+ "halifax": {
+  "name": "Halifax (harbour)",
+  "updated": "2026-12-22T16:38:21+0100",
+  "tile": {
+   "crs": "EPSG:32620",
+   "osm_port_objects": 501,
+   "bed": [
+    "gebco"
+   ]
+  },
+  "water": {
+   "water_km2": 19.13,
+   "navigable_km2": 17.53,
+   "sea_km2": 17.44,
+   "navigable_by_bed_source_km2": {
+    "bed EMODnet DTM (LAT)": 0.0,
+    "bed GEBCO 2020": 15.636,
+    "bed estimated (from the measured beds round it)": 1.898,
+    "bed assumed (no measured bed reaches)": 0.0
+   },
+   "land_raised_to_floor_share": 0.0187
+  },
+  "fairway": {
+   "source": "channel_centreline",
+   "length_m": 1590.0,
+   "offset_m": 45.0
+  },
+  "ships": [
+   "kcs",
+   "feeder"
+  ],
+  "map": "ok"
+ },
+ "juneau": {
+  "name": "Juneau (cruise docks)",
+  "updated": "2026-12-22T16:41:05+0100",
+  "tile": {
+   "crs": "EPSG:32608",
+   "osm_port_objects": 166,
+   "bed": [
+    "gebco"
+   ]
+  },
+  "water": {
+   "water_km2": 9.75,
+   "navigable_km2": 9.7,
+   "sea_km2": 9.64,
+   "navigable_by_bed_source_km2": {
+    "bed EMODnet DTM (LAT)": 0.0,
+    "bed GEBCO 2020": 6.944,
+    "bed estimated (from the measured beds round it)": 2.757,
+    "bed assumed (no measured bed reaches)": 0.0
+   },
+   "land_raised_to_floor_share": 0.0
+  },
+  "fairway": {
+   "source": "channel_centreline",
+   "length_m": 1160.0,
+   "offset_m": 35.0
+  },
+  "ships": [
+   "cruise",
+   "ropax"
+  ],
+  "map": "ok"
+ },
+ "santos": {
+  "name": "Santos (port)",
+  "updated": "2026-12-22T16:45:44+0100",
+  "tile": {
+   "crs": "EPSG:32723",
+   "osm_port_objects": 212,
+   "bed": [
+    "gebco"
+   ]
+  },
+  "water": {
+   "water_km2": 13.68,
+   "navigable_km2": 13.63,
+   "sea_km2": 0.0,
+   "navigable_by_bed_source_km2": {
+    "bed EMODnet DTM (LAT)": 0.0,
+    "bed GEBCO 2020": 2.944,
+    "bed estimated (from the measured beds round it)": 7.652,
+    "bed assumed (no measured bed reaches)": 3.037
+   },
+   "land_raised_to_floor_share": 0.0039
+  },
+  "fairway": {
+   "source": "channel_centreline",
+   "length_m": 1340.0,
+   "offset_m": 50.0
+  },
+  "ships": [
+   "kcs",
+   "feeder"
+  ],
+  "map": "ok"
+ },
+ "valparaiso": {
+  "name": "Valparaíso (port)",
+  "updated": "2026-12-22T16:52:09+0100",
+  "tile": {
+   "crs": "EPSG:32719",
+   "osm_port_objects": 21,
+   "bed": [
+    "gebco"
+   ]
+  },
+  "water": {
+   "water_km2": 34.61,
+   "navigable_km2": 34.59,
+   "sea_km2": 34.54,
+   "navigable_by_bed_source_km2": {
+    "bed EMODnet DTM (LAT)": 0.0,
+    "bed GEBCO 2020": 31.108,
+    "bed estimated (from the measured beds round it)": 3.484,
+    "bed assumed (no measured bed reaches)": 0.0
+   },
+   "land_raised_to_floor_share": 0.0032
+  },
+  "fairway": {
+   "source": "channel_centreline",
+   "length_m": 1260.0,
+   "offset_m": 25.0
+  },
+  "ships": [
+   "kcs",
+   "feeder"
+  ],
+  "map": "ok"
+ },
+ "ushuaia_port": {
+  "name": "Ushuaia (port)",
+  "updated": "2026-12-22T16:53:47+0100",
+  "tile": {
+   "crs": "EPSG:32719",
+   "osm_port_objects": 41,
+   "bed": [
+    "gebco"
+   ]
+  },
+  "water": {
+   "water_km2": 25.24,
+   "navigable_km2": 24.9,
+   "sea_km2": 24.87,
+   "navigable_by_bed_source_km2": {
+    "bed EMODnet DTM (LAT)": 0.0,
+    "bed GEBCO 2020": 22.266,
+    "bed estimated (from the measured beds round it)": 2.634,
+    "bed assumed (no measured bed reaches)": 0.0
+   },
+   "land_raised_to_floor_share": 0.0014
+  },
+  "fairway": {
+   "source": "channel_centreline",
+   "length_m": 1410.0,
+   "offset_m": 45.0
+  },
+  "ships": [
+   "cruise",
+   "ropax"
+  ],
+  "map": "ok"
+ },
+ "sydney_botany": {
+  "name": "Sydney (Port Botany)",
+  "updated": "2026-12-22T16:57:53+0100",
+  "tile": {
+   "crs": "EPSG:32756",
+   "osm_port_objects": 509,
+   "bed": [
+    "gebco"
+   ]
+  },
+  "water": {
+   "water_km2": 29.61,
+   "navigable_km2": 29.3,
+   "sea_km2": 29.19,
+   "navigable_by_bed_source_km2": {
+    "bed EMODnet DTM (LAT)": 0.0,
+    "bed GEBCO 2020": 16.291,
+    "bed estimated (from the measured beds round it)": 11.234,
+    "bed assumed (no measured bed reaches)": 1.775
+   },
+   "land_raised_to_floor_share": 0.0605
+  },
+  "fairway": {
+   "source": "channel_centreline",
+   "length_m": 1350.0,
+   "offset_m": 20.0
+  },
+  "ships": [
+   "kcs",
+   "feeder"
+  ],
+  "map": "ok"
+ },
+ "auckland_port": {
+  "name": "Auckland (Waitematā)",
+  "updated": "2026-12-22T17:00:37+0100",
+  "tile": {
+   "crs": "EPSG:32760",
+   "osm_port_objects": 2486,
+   "bed": [
+    "gebco"
+   ]
+  },
+  "water": {
+   "water_km2": 27.72,
+   "navigable_km2": 27.68,
+   "sea_km2": 27.02,
+   "navigable_by_bed_source_km2": {
+    "bed EMODnet DTM (LAT)": 0.0,
+    "bed GEBCO 2020": 14.956,
+    "bed estimated (from the measured beds round it)": 10.718,
+    "bed assumed (no measured bed reaches)": 2.011
+   },
+   "land_raised_to_floor_share": 0.0023
+  },
+  "fairway": {
+   "source": "channel_centreline",
+   "length_m": 1270.0,
+   "offset_m": 50.0
+  },
+  "ships": [
+   "kcs",
+   "feeder"
+  ],
+  "map": "ok"
+ },
+ "noumea_port": {
+  "name": "Nouméa (Grande Rade)",
+  "updated": "2026-12-22T17:05:55+0100",
+  "tile": {
+   "crs": "EPSG:32758",
+   "osm_port_objects": 326,
+   "bed": [
+    "gebco"
+   ]
+  },
+  "water": {
+   "water_km2": 30.98,
+   "navigable_km2": 30.82,
+   "sea_km2": 30.41,
+   "navigable_by_bed_source_km2": {
+    "bed EMODnet DTM (LAT)": 0.0,
+    "bed GEBCO 2020": 22.87,
+    "bed estimated (from the measured beds round it)": 7.552,
+    "bed assumed (no measured bed reaches)": 0.4
+   },
+   "land_raised_to_floor_share": 0.0132
+  },
+  "fairway": {
+   "source": "channel_centreline",
+   "length_m": 930.0,
+   "offset_m": 25.0
+  },
+  "ships": [
+   "feeder",
+   "tanker"
+  ],
+  "map": "ok"
+ }
+}

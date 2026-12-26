@@ -1,0 +1,58 @@
+# Nouméa (Grande Rade), New Caledonia (Oceania, small, ~100,000 people, right-hand traffic, cargo port): ships on the fairway (channel centreline, 930 m). Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: noumea_port_ships
+city:
+  name: Nouméa (Grande Rade)
+  country: New Caledonia
+  continent: Oceania
+  size: small
+  population: 100000
+  lat: -22.269
+  lon: 166.438
+  drive: right
+port:
+  role: cargo
+  tile: ~/port-twin/noumea_port
+map:
+  name: noumea_port
+  bbox:
+  - -22.27529
+  - 166.43121
+  - -22.26271
+  - 166.44479
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/noumea_port
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 2
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: first
+    hull: feeder
+    speed_kn: 7.0
+    route:
+    - - -22.264063
+      - 166.441086
+    - - -22.263411
+      - 166.432089
+  - id: second
+    hull: tanker
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - -22.263861
+      - 166.432052
+    - - -22.264513
+      - 166.441048

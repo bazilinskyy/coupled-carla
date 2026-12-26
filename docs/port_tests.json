@@ -1,0 +1,1601 @@
+{
+ "date": "2026-12-22",
+ "host": "lin5080-2",
+ "server_version": "1.0-70f90855f-dirty",
+ "duration_s": 40.0,
+ "ships_sail_s": 20.0,
+ "drivers_reused_from": {
+  "date": "2026-12-22",
+  "host": "lin5080-2",
+  "file": "docs/port_tests_drivers.json"
+ },
+ "ports": [
+  {
+   "slug": "durban",
+   "name": "Durban (Victoria Embankment)",
+   "country": "South Africa",
+   "continent": "Africa",
+   "size": "large",
+   "drive": "left",
+   "role": "container",
+   "tile": {
+    "name": "Durban (Victoria Embankment)",
+    "updated": "2026-12-22T17:11:07+0100",
+    "tile": {
+     "crs": "EPSG:32736",
+     "osm_port_objects": 873,
+     "bed": [
+      "gebco"
+     ]
+    },
+    "water": {
+     "water_km2": 24.92,
+     "navigable_km2": 24.87,
+     "sea_km2": 24.77,
+     "navigable_by_bed_source_km2": {
+      "bed EMODnet DTM (LAT)": 0.0,
+      "bed GEBCO 2020": 15.498,
+      "bed estimated (from the measured beds round it)": 6.576,
+      "bed assumed (no measured bed reaches)": 2.799
+     },
+     "land_raised_to_floor_share": 0.0063
+    },
+    "fairway": {
+     "source": "channel_centreline",
+     "length_m": 1480.0,
+     "offset_m": 55.0
+    },
+    "ships": [
+     "kcs",
+     "feeder"
+    ],
+    "map": "ok"
+   },
+   "driver": {
+    "ok": true,
+    "rc": 0,
+    "sim_s": 40.02,
+    "rtf": 0.658,
+    "sumo_vehicles_spawned": 31,
+    "collisions": 0,
+    "left_road": 0,
+    "stuck": 0,
+    "seconds": 138,
+    "reused_from": "docs/port_tests_drivers.json"
+   },
+   "map": {
+    "lane_links": 498,
+    "buildings": 317,
+    "elevation": {
+     "source": "terrarium",
+     "base_m": 0.0,
+     "min_m": 1.0,
+     "max_m": 36.4,
+     "floor_m": 1.0,
+     "floor_raised_share": 0.5686
+    },
+    "scenery_meshes": 3170,
+    "harbour_structures": 2657
+   },
+   "ships": {
+    "ok": true,
+    "rc": 0,
+    "fleet": [
+     "kcs",
+     "feeder"
+    ],
+    "spawned": 2,
+    "looks": {
+     "KCS": "mesh",
+     "FEEDER": "mesh"
+    },
+    "sailed_m": {
+     "first": 234.2,
+     "second": 72.0
+    },
+    "sim_s": 65.02,
+    "duration_s": 65.0,
+    "seconds": 143
+   }
+  },
+  {
+   "slug": "mombasa",
+   "name": "Mombasa (Kilindini)",
+   "country": "Kenya",
+   "continent": "Africa",
+   "size": "medium",
+   "drive": "left",
+   "role": "container",
+   "tile": {
+    "name": "Mombasa (Kilindini)",
+    "updated": "2026-12-22T15:36:35+0100",
+    "tile": {
+     "crs": "EPSG:32737",
+     "osm_port_objects": 377,
+     "bed": [
+      "gebco"
+     ]
+    },
+    "water": {
+     "water_km2": 20.17,
+     "navigable_km2": 20.15,
+     "sea_km2": 7.19,
+     "navigable_by_bed_source_km2": {
+      "bed EMODnet DTM (LAT)": 0.0,
+      "bed GEBCO 2020": 12.659,
+      "bed estimated (from the measured beds round it)": 5.259,
+      "bed assumed (no measured bed reaches)": 2.232
+     },
+     "land_raised_to_floor_share": 0.0022
+    },
+    "fairway": {
+     "source": "channel_centreline",
+     "length_m": 1030.0,
+     "offset_m": 25.0
+    },
+    "ships": [
+     "kcs",
+     "feeder"
+    ],
+    "map": "ok"
+   },
+   "driver": {
+    "ok": true,
+    "rc": 0,
+    "sim_s": 40.02,
+    "rtf": 0.485,
+    "sumo_vehicles_spawned": 25,
+    "collisions": 0,
+    "left_road": 0,
+    "stuck": 0,
+    "seconds": 184,
+    "reused_from": "docs/port_tests_drivers.json"
+   },
+   "map": {
+    "lane_links": 1112,
+    "buildings": 184,
+    "elevation": {
+     "source": "terrarium",
+     "base_m": 0.0,
+     "min_m": 1.0,
+     "max_m": 26.7,
+     "floor_m": 1.0,
+     "floor_raised_share": 0.115
+    },
+    "scenery_meshes": 5446,
+    "harbour_structures": 258
+   },
+   "ships": {
+    "ok": true,
+    "rc": 0,
+    "fleet": [
+     "kcs",
+     "feeder"
+    ],
+    "spawned": 2,
+    "looks": {
+     "KCS": "mesh",
+     "FEEDER": "mesh"
+    },
+    "sailed_m": {
+     "first": 234.1,
+     "second": 72.0
+    },
+    "sim_s": 65.02,
+    "duration_s": 65.0,
+    "seconds": 175
+   }
+  },
+  {
+   "slug": "dakar",
+   "name": "Dakar (port)",
+   "country": "Senegal",
+   "continent": "Africa",
+   "size": "small",
+   "drive": "right",
+   "role": "cargo",
+   "tile": {
+    "name": "Dakar (port)",
+    "updated": "2026-12-22T15:40:59+0100",
+    "tile": {
+     "crs": "EPSG:32628",
+     "osm_port_objects": 101,
+     "bed": [
+      "gebco"
+     ]
+    },
+    "water": {
+     "water_km2": 42.84,
+     "navigable_km2": 42.83,
+     "sea_km2": 42.77,
+     "navigable_by_bed_source_km2": {
+      "bed EMODnet DTM (LAT)": 0.0,
+      "bed GEBCO 2020": 38.262,
+      "bed estimated (from the measured beds round it)": 4.572,
+      "bed assumed (no measured bed reaches)": 0.0
+     },
+     "land_raised_to_floor_share": 0.0079
+    },
+    "fairway": {
+     "source": "channel_centreline",
+     "length_m": 1360.0,
+     "offset_m": 20.0
+    },
+    "ships": [
+     "feeder",
+     "tanker"
+    ],
+    "map": "ok"
+   },
+   "driver": {
+    "ok": true,
+    "rc": 0,
+    "sim_s": 40.02,
+    "rtf": 0.9,
+    "sumo_vehicles_spawned": 21,
+    "collisions": 0,
+    "left_road": 0,
+    "stuck": 0,
+    "seconds": 64,
+    "reused_from": "docs/port_tests_drivers.json"
+   },
+   "map": {
+    "lane_links": 32,
+    "buildings": 133,
+    "elevation": {
+     "source": "terrarium",
+     "base_m": 0.0,
+     "min_m": 1.0,
+     "max_m": 20.4,
+     "floor_m": 1.0,
+     "floor_raised_share": 0.4174
+    },
+    "scenery_meshes": 1405,
+    "harbour_structures": 823
+   },
+   "ships": {
+    "ok": true,
+    "rc": 0,
+    "fleet": [
+     "feeder",
+     "tanker"
+    ],
+    "spawned": 2,
+    "looks": {
+     "FEEDER": "mesh",
+     "TANKER": "mesh"
+    },
+    "sailed_m": {
+     "first": 234.1,
+     "second": 72.0
+    },
+    "sim_s": 65.02,
+    "duration_s": 65.0,
+    "seconds": 114
+   }
+  },
+  {
+   "slug": "shanghai",
+   "name": "Shanghai (Huangpu, the Bund)",
+   "country": "China",
+   "continent": "Asia",
+   "size": "large",
+   "drive": "right",
+   "role": "cargo",
+   "tile": {
+    "name": "Shanghai (Huangpu, the Bund)",
+    "updated": "2026-12-22T15:54:27+0100",
+    "tile": {
+     "crs": "EPSG:32651",
+     "osm_port_objects": 89,
+     "bed": [
+      "gebco"
+     ]
+    },
+    "water": {
+     "water_km2": 5.01,
+     "navigable_km2": 4.75,
+     "sea_km2": 0.0,
+     "navigable_by_bed_source_km2": {
+      "bed EMODnet DTM (LAT)": 0.0,
+      "bed GEBCO 2020": 0.0,
+      "bed estimated (from the measured beds round it)": 0.0,
+      "bed assumed (no measured bed reaches)": 4.751
+     },
+     "land_raised_to_floor_share": 0.0098
+    },
+    "fairway": {
+     "source": "channel_centreline",
+     "length_m": 1250.0,
+     "offset_m": 25.0
+    },
+    "ships": [
+     "feeder",
+     "tanker"
+    ],
+    "map": "ok"
+   },
+   "driver": {
+    "ok": true,
+    "rc": 0,
+    "sim_s": 40.02,
+    "rtf": 0.868,
+    "sumo_vehicles_spawned": 43,
+    "collisions": 0,
+    "left_road": 0,
+    "stuck": 0,
+    "seconds": 296,
+    "reused_from": "docs/port_tests_drivers.json"
+   },
+   "map": {
+    "lane_links": 542,
+    "buildings": 0,
+    "elevation": {
+     "source": "terrarium",
+     "base_m": 0.0,
+     "min_m": 1.0,
+     "max_m": 43.9,
+     "floor_m": 1.0,
+     "floor_raised_share": 0.1549
+    },
+    "scenery_meshes": 0,
+    "harbour_structures": 0
+   },
+   "ships": {
+    "ok": true,
+    "rc": 0,
+    "fleet": [
+     "feeder",
+     "tanker"
+    ],
+    "spawned": 2,
+    "looks": {
+     "FEEDER": "mesh",
+     "TANKER": "mesh"
+    },
+    "sailed_m": {
+     "first": 234.1,
+     "second": 72.0
+    },
+    "sim_s": 65.02,
+    "duration_s": 65.0,
+    "seconds": 101
+   }
+  },
+  {
+   "slug": "busan",
+   "name": "Busan (North Port)",
+   "country": "South Korea",
+   "continent": "Asia",
+   "size": "medium",
+   "drive": "right",
+   "role": "ferry",
+   "tile": {
+    "name": "Busan (North Port)",
+    "updated": "2026-12-22T16:02:01+0100",
+    "tile": {
+     "crs": "EPSG:32652",
+     "osm_port_objects": 118,
+     "bed": [
+      "gebco"
+     ]
+    },
+    "water": {
+     "water_km2": 17.0,
+     "navigable_km2": 16.98,
+     "sea_km2": 16.75,
+     "navigable_by_bed_source_km2": {
+      "bed EMODnet DTM (LAT)": 0.0,
+      "bed GEBCO 2020": 13.925,
+      "bed estimated (from the measured beds round it)": 3.041,
+      "bed assumed (no measured bed reaches)": 0.017
+     },
+     "land_raised_to_floor_share": 0.0294
+    },
+    "fairway": {
+     "source": "channel_centreline",
+     "length_m": 1670.0,
+     "offset_m": 30.0
+    },
+    "ships": [
+     "ropax",
+     "feeder"
+    ],
+    "map": "ok"
+   },
+   "driver": {
+    "ok": true,
+    "rc": 0,
+    "sim_s": 40.02,
+    "rtf": 0.372,
+    "sumo_vehicles_spawned": 22,
+    "collisions": 0,
+    "left_road": 0,
+    "stuck": 0,
+    "seconds": 237,
+    "reused_from": "docs/port_tests_drivers.json"
+   },
+   "map": {
+    "lane_links": 138,
+    "buildings": 64,
+    "elevation": {
+     "source": "terrarium",
+     "base_m": 0.0,
+     "min_m": 1.0,
+     "max_m": 27.2,
+     "floor_m": 1.0,
+     "floor_raised_share": 0.3511
+    },
+    "scenery_meshes": 2531,
+    "harbour_structures": 1948
+   },
+   "ships": {
+    "ok": true,
+    "rc": 0,
+    "fleet": [
+     "ropax",
+     "feeder"
+    ],
+    "spawned": 2,
+    "looks": {
+     "ROPAX": "mesh",
+     "FEEDER": "mesh"
+    },
+    "sailed_m": {
+     "first": 234.1,
+     "second": 72.0
+    },
+    "sim_s": 65.02,
+    "duration_s": 65.0,
+    "seconds": 194
+   }
+  },
+  {
+   "slug": "kochi",
+   "name": "Kochi (Mattancherry)",
+   "country": "India",
+   "continent": "Asia",
+   "size": "small",
+   "drive": "left",
+   "role": "cargo",
+   "tile": {
+    "name": "Kochi (Mattancherry)",
+    "updated": "2026-12-22T16:17:24+0100",
+    "tile": {
+     "crs": "EPSG:32643",
+     "osm_port_objects": 270,
+     "bed": [
+      "gebco"
+     ]
+    },
+    "water": {
+     "water_km2": 25.66,
+     "navigable_km2": 24.4,
+     "sea_km2": 9.51,
+     "navigable_by_bed_source_km2": {
+      "bed EMODnet DTM (LAT)": 0.0,
+      "bed GEBCO 2020": 4.823,
+      "bed estimated (from the measured beds round it)": 6.468,
+      "bed assumed (no measured bed reaches)": 13.111
+     },
+     "land_raised_to_floor_share": 0.0284
+    },
+    "fairway": {
+     "source": "channel_centreline",
+     "length_m": 1620.0,
+     "offset_m": 20.0
+    },
+    "ships": [
+     "feeder",
+     "tanker"
+    ],
+    "map": "ok"
+   },
+   "driver": {
+    "ok": true,
+    "rc": 0,
+    "sim_s": 40.02,
+    "rtf": 0.705,
+    "sumo_vehicles_spawned": 12,
+    "collisions": 0,
+    "left_road": 0,
+    "stuck": 0,
+    "seconds": 132,
+    "reused_from": "docs/port_tests_drivers.json"
+   },
+   "map": {
+    "lane_links": 392,
+    "buildings": 624,
+    "elevation": {
+     "source": "terrarium",
+     "base_m": 0.0,
+     "min_m": 1.0,
+     "max_m": 13.9,
+     "floor_m": 1.0,
+     "floor_raised_share": 0.4093
+    },
+    "scenery_meshes": 3979,
+    "harbour_structures": 1004
+   },
+   "ships": {
+    "ok": true,
+    "rc": 0,
+    "fleet": [
+     "feeder",
+     "tanker"
+    ],
+    "spawned": 2,
+    "looks": {
+     "FEEDER": "mesh",
+     "TANKER": "mesh"
+    },
+    "sailed_m": {
+     "first": 234.1,
+     "second": 72.0
+    },
+    "sim_s": 65.02,
+    "duration_s": 65.0,
+    "seconds": 118
+   }
+  },
+  {
+   "slug": "hamburg",
+   "name": "Hamburg (Landungsbrücken)",
+   "country": "Germany",
+   "continent": "Europe",
+   "size": "large",
+   "drive": "right",
+   "role": "container",
+   "tile": {
+    "name": "Hamburg (Landungsbrücken)",
+    "updated": "2026-12-22T16:20:28+0100",
+    "tile": {
+     "crs": "EPSG:32632",
+     "osm_port_objects": 2759,
+     "bed": [
+      "emodnet",
+      "gebco"
+     ]
+    },
+    "water": {
+     "water_km2": 13.11,
+     "navigable_km2": 10.99,
+     "sea_km2": 0.0,
+     "navigable_by_bed_source_km2": {
+      "bed EMODnet DTM (LAT)": 0.055,
+      "bed GEBCO 2020": 2.388,
+      "bed estimated (from the measured beds round it)": 7.346,
+      "bed assumed (no measured bed reaches)": 1.197
+     },
+     "land_raised_to_floor_share": 0.0681
+    },
+    "fairway": {
+     "source": "channel_centreline",
+     "length_m": 1300.0,
+     "offset_m": 25.0
+    },
+    "ships": [
+     "kcs",
+     "feeder"
+    ],
+    "map": "ok"
+   },
+   "driver": {
+    "ok": true,
+    "rc": 0,
+    "sim_s": 40.02,
+    "rtf": 0.341,
+    "sumo_vehicles_spawned": 51,
+    "collisions": 0,
+    "left_road": 0,
+    "stuck": 0,
+    "seconds": 262,
+    "reused_from": "docs/port_tests_drivers.json"
+   },
+   "map": {
+    "lane_links": 804,
+    "buildings": 739,
+    "elevation": {
+     "source": "terrarium",
+     "base_m": 0.0,
+     "min_m": 1.0,
+     "max_m": 31.8,
+     "floor_m": 1.0,
+     "floor_raised_share": 0.26
+    },
+    "scenery_meshes": 8804,
+    "harbour_structures": 2164
+   },
+   "ships": {
+    "ok": true,
+    "rc": 0,
+    "fleet": [
+     "kcs",
+     "feeder"
+    ],
+    "spawned": 2,
+    "looks": {
+     "KCS": "mesh",
+     "FEEDER": "mesh"
+    },
+    "sailed_m": {
+     "first": 234.1,
+     "second": 72.0
+    },
+    "sim_s": 65.02,
+    "duration_s": 65.0,
+    "seconds": 198
+   }
+  },
+  {
+   "slug": "antwerp",
+   "name": "Antwerp (Scheldt quays)",
+   "country": "Belgium",
+   "continent": "Europe",
+   "size": "medium",
+   "drive": "right",
+   "role": "cargo",
+   "tile": {
+    "name": "Antwerp (Scheldt quays)",
+    "updated": "2026-12-22T16:27:45+0100",
+    "tile": {
+     "crs": "EPSG:32631",
+     "osm_port_objects": 1527,
+     "bed": [
+      "emodnet",
+      "gebco"
+     ]
+    },
+    "water": {
+     "water_km2": 11.56,
+     "navigable_km2": 10.01,
+     "sea_km2": 0.0,
+     "navigable_by_bed_source_km2": {
+      "bed EMODnet DTM (LAT)": 0.0,
+      "bed GEBCO 2020": 2.158,
+      "bed estimated (from the measured beds round it)": 3.232,
+      "bed assumed (no measured bed reaches)": 4.625
+     },
+     "land_raised_to_floor_share": 0.0566
+    },
+    "fairway": {
+     "source": "channel_centreline",
+     "length_m": 1280.0,
+     "offset_m": 60.0
+    },
+    "ships": [
+     "feeder",
+     "tanker"
+    ],
+    "map": "ok"
+   },
+   "driver": {
+    "ok": true,
+    "rc": 0,
+    "sim_s": 40.02,
+    "rtf": 0.22,
+    "sumo_vehicles_spawned": 42,
+    "collisions": 0,
+    "left_road": 0,
+    "stuck": 0,
+    "seconds": 362,
+    "reused_from": "docs/port_tests_drivers.json"
+   },
+   "map": {
+    "lane_links": 748,
+    "buildings": 1615,
+    "elevation": {
+     "source": "terrarium",
+     "base_m": 1.0,
+     "min_m": 1.0,
+     "max_m": 12.8,
+     "floor_m": 1.0,
+     "floor_raised_share": 0.2601
+    },
+    "scenery_meshes": 8371,
+    "harbour_structures": 1274
+   },
+   "ships": {
+    "ok": true,
+    "rc": 0,
+    "fleet": [
+     "feeder",
+     "tanker"
+    ],
+    "spawned": 2,
+    "looks": {
+     "FEEDER": "mesh",
+     "TANKER": "mesh"
+    },
+    "sailed_m": {
+     "first": 234.1,
+     "second": 72.0
+    },
+    "sim_s": 65.02,
+    "duration_s": 65.0,
+    "seconds": 183
+   }
+  },
+  {
+   "slug": "valletta",
+   "name": "Valletta (Grand Harbour)",
+   "country": "Malta",
+   "continent": "Europe",
+   "size": "small",
+   "drive": "left",
+   "role": "cruise",
+   "tile": {
+    "name": "Valletta (Grand Harbour)",
+    "updated": "2026-12-22T16:31:00+0100",
+    "tile": {
+     "crs": "EPSG:32633",
+     "osm_port_objects": 253,
+     "bed": [
+      "emodnet",
+      "gebco"
+     ]
+    },
+    "water": {
+     "water_km2": 24.09,
+     "navigable_km2": 23.98,
+     "sea_km2": 23.82,
+     "navigable_by_bed_source_km2": {
+      "bed EMODnet DTM (LAT)": 21.872,
+      "bed GEBCO 2020": 0.179,
+      "bed estimated (from the measured beds round it)": 1.92,
+      "bed assumed (no measured bed reaches)": 0.014
+     },
+     "land_raised_to_floor_share": 0.013
+    },
+    "fairway": {
+     "source": "channel_centreline",
+     "length_m": 1410.0,
+     "offset_m": 20.0
+    },
+    "ships": [
+     "cruise",
+     "ropax"
+    ],
+    "map": "ok"
+   },
+   "driver": {
+    "ok": true,
+    "rc": 0,
+    "sim_s": 40.02,
+    "rtf": 0.399,
+    "sumo_vehicles_spawned": 32,
+    "collisions": 0,
+    "left_road": 0,
+    "stuck": 0,
+    "seconds": 183,
+    "reused_from": "docs/port_tests_drivers.json"
+   },
+   "map": {
+    "lane_links": 216,
+    "buildings": 1046,
+    "elevation": {
+     "source": "terrarium",
+     "base_m": 0.0,
+     "min_m": 1.0,
+     "max_m": 65.2,
+     "floor_m": 1.0,
+     "floor_raised_share": 0.4435
+    },
+    "scenery_meshes": 6996,
+    "harbour_structures": 1614
+   },
+   "ships": {
+    "ok": true,
+    "rc": 0,
+    "fleet": [
+     "cruise",
+     "ropax"
+    ],
+    "spawned": 2,
+    "looks": {
+     "CRUISE": "mesh",
+     "ROPAX": "mesh"
+    },
+    "sailed_m": {
+     "first": 234.1,
+     "second": 72.0
+    },
+    "sim_s": 65.02,
+    "duration_s": 65.0,
+    "seconds": 160
+   }
+  },
+  {
+   "slug": "los_angeles",
+   "name": "Los Angeles (San Pedro)",
+   "country": "USA",
+   "continent": "North America",
+   "size": "large",
+   "drive": "right",
+   "role": "container",
+   "tile": {
+    "name": "Los Angeles (San Pedro)",
+    "updated": "2026-12-22T16:33:56+0100",
+    "tile": {
+     "crs": "EPSG:32611",
+     "osm_port_objects": 766,
+     "bed": [
+      "gebco"
+     ]
+    },
+    "water": {
+     "water_km2": 24.08,
+     "navigable_km2": 24.01,
+     "sea_km2": 23.91,
+     "navigable_by_bed_source_km2": {
+      "bed EMODnet DTM (LAT)": 0.0,
+      "bed GEBCO 2020": 20.491,
+      "bed estimated (from the measured beds round it)": 3.518,
+      "bed assumed (no measured bed reaches)": 0.0
+     },
+     "land_raised_to_floor_share": 0.0244
+    },
+    "fairway": {
+     "source": "channel_centreline",
+     "length_m": 1210.0,
+     "offset_m": 15.0
+    },
+    "ships": [
+     "kcs",
+     "feeder"
+    ],
+    "map": "ok"
+   },
+   "driver": {
+    "ok": true,
+    "rc": 0,
+    "sim_s": 40.02,
+    "rtf": 0.374,
+    "sumo_vehicles_spawned": 44,
+    "collisions": 0,
+    "left_road": 0,
+    "stuck": 0,
+    "seconds": 216,
+    "reused_from": "docs/port_tests_drivers.json"
+   },
+   "map": {
+    "lane_links": 291,
+    "buildings": 120,
+    "elevation": {
+     "source": "terrarium",
+     "base_m": 0.0,
+     "min_m": 1.0,
+     "max_m": 35.5,
+     "floor_m": 1.0,
+     "floor_raised_share": 0.1589
+    },
+    "scenery_meshes": 2930,
+    "harbour_structures": 8974
+   },
+   "ships": {
+    "ok": true,
+    "rc": 0,
+    "fleet": [
+     "kcs",
+     "feeder"
+    ],
+    "spawned": 2,
+    "looks": {
+     "KCS": "mesh",
+     "FEEDER": "mesh"
+    },
+    "sailed_m": {
+     "first": 234.1,
+     "second": 72.0
+    },
+    "sim_s": 65.02,
+    "duration_s": 65.0,
+    "seconds": 173
+   }
+  },
+  {
+   "slug": "halifax",
+   "name": "Halifax (harbour)",
+   "country": "Canada",
+   "continent": "North America",
+   "size": "medium",
+   "drive": "right",
+   "role": "container",
+   "tile": {
+    "name": "Halifax (harbour)",
+    "updated": "2026-12-22T16:38:21+0100",
+    "tile": {
+     "crs": "EPSG:32620",
+     "osm_port_objects": 501,
+     "bed": [
+      "gebco"
+     ]
+    },
+    "water": {
+     "water_km2": 19.13,
+     "navigable_km2": 17.53,
+     "sea_km2": 17.44,
+     "navigable_by_bed_source_km2": {
+      "bed EMODnet DTM (LAT)": 0.0,
+      "bed GEBCO 2020": 15.636,
+      "bed estimated (from the measured beds round it)": 1.898,
+      "bed assumed (no measured bed reaches)": 0.0
+     },
+     "land_raised_to_floor_share": 0.0187
+    },
+    "fairway": {
+     "source": "channel_centreline",
+     "length_m": 1590.0,
+     "offset_m": 45.0
+    },
+    "ships": [
+     "kcs",
+     "feeder"
+    ],
+    "map": "ok"
+   },
+   "driver": {
+    "ok": true,
+    "rc": 0,
+    "sim_s": 40.02,
+    "rtf": 0.313,
+    "sumo_vehicles_spawned": 44,
+    "collisions": 0,
+    "left_road": 0,
+    "stuck": 0,
+    "seconds": 176,
+    "reused_from": "docs/port_tests_drivers.json"
+   },
+   "map": {
+    "lane_links": 554,
+    "buildings": 335,
+    "elevation": {
+     "source": "terrarium",
+     "base_m": 0.0,
+     "min_m": 1.0,
+     "max_m": 34.8,
+     "floor_m": 1.0,
+     "floor_raised_share": 0.7221
+    },
+    "scenery_meshes": 3905,
+    "harbour_structures": 1632
+   },
+   "ships": {
+    "ok": true,
+    "rc": 0,
+    "fleet": [
+     "kcs",
+     "feeder"
+    ],
+    "spawned": 2,
+    "looks": {
+     "KCS": "mesh",
+     "FEEDER": "mesh"
+    },
+    "sailed_m": {
+     "first": 234.1,
+     "second": 72.0
+    },
+    "sim_s": 65.02,
+    "duration_s": 65.0,
+    "seconds": 174
+   }
+  },
+  {
+   "slug": "juneau",
+   "name": "Juneau (cruise docks)",
+   "country": "USA",
+   "continent": "North America",
+   "size": "small",
+   "drive": "right",
+   "role": "cruise",
+   "tile": {
+    "name": "Juneau (cruise docks)",
+    "updated": "2026-12-22T16:41:05+0100",
+    "tile": {
+     "crs": "EPSG:32608",
+     "osm_port_objects": 166,
+     "bed": [
+      "gebco"
+     ]
+    },
+    "water": {
+     "water_km2": 9.75,
+     "navigable_km2": 9.7,
+     "sea_km2": 9.64,
+     "navigable_by_bed_source_km2": {
+      "bed EMODnet DTM (LAT)": 0.0,
+      "bed GEBCO 2020": 6.944,
+      "bed estimated (from the measured beds round it)": 2.757,
+      "bed assumed (no measured bed reaches)": 0.0
+     },
+     "land_raised_to_floor_share": 0.0
+    },
+    "fairway": {
+     "source": "channel_centreline",
+     "length_m": 1160.0,
+     "offset_m": 35.0
+    },
+    "ships": [
+     "cruise",
+     "ropax"
+    ],
+    "map": "ok"
+   },
+   "driver": {
+    "ok": true,
+    "rc": 0,
+    "sim_s": 40.02,
+    "rtf": 0.265,
+    "sumo_vehicles_spawned": 11,
+    "collisions": 0,
+    "left_road": 0,
+    "stuck": 0,
+    "seconds": 602,
+    "reused_from": "docs/port_tests_drivers.json"
+   },
+   "map": {
+    "lane_links": 1119,
+    "buildings": 319,
+    "elevation": {
+     "source": "terrarium",
+     "base_m": 1.0,
+     "min_m": 1.5,
+     "max_m": 427.8,
+     "floor_m": 1.0,
+     "floor_raised_share": 0.0
+    },
+    "scenery_meshes": 19739,
+    "harbour_structures": 1462
+   },
+   "ships": {
+    "ok": true,
+    "rc": 0,
+    "fleet": [
+     "cruise",
+     "ropax"
+    ],
+    "spawned": 2,
+    "looks": {
+     "CRUISE": "mesh",
+     "ROPAX": "mesh"
+    },
+    "sailed_m": {
+     "first": 233.9,
+     "second": 72.0
+    },
+    "sim_s": 65.02,
+    "duration_s": 65.0,
+    "seconds": 276
+   }
+  },
+  {
+   "slug": "santos",
+   "name": "Santos (port)",
+   "country": "Brazil",
+   "continent": "South America",
+   "size": "large",
+   "drive": "right",
+   "role": "container",
+   "tile": {
+    "name": "Santos (port)",
+    "updated": "2026-12-22T16:45:44+0100",
+    "tile": {
+     "crs": "EPSG:32723",
+     "osm_port_objects": 212,
+     "bed": [
+      "gebco"
+     ]
+    },
+    "water": {
+     "water_km2": 13.68,
+     "navigable_km2": 13.63,
+     "sea_km2": 0.0,
+     "navigable_by_bed_source_km2": {
+      "bed EMODnet DTM (LAT)": 0.0,
+      "bed GEBCO 2020": 2.944,
+      "bed estimated (from the measured beds round it)": 7.652,
+      "bed assumed (no measured bed reaches)": 3.037
+     },
+     "land_raised_to_floor_share": 0.0039
+    },
+    "fairway": {
+     "source": "channel_centreline",
+     "length_m": 1340.0,
+     "offset_m": 50.0
+    },
+    "ships": [
+     "kcs",
+     "feeder"
+    ],
+    "map": "ok"
+   },
+   "driver": {
+    "ok": true,
+    "rc": 0,
+    "sim_s": 40.02,
+    "rtf": 0.475,
+    "sumo_vehicles_spawned": 44,
+    "collisions": 0,
+    "left_road": 0,
+    "stuck": 0,
+    "seconds": 607,
+    "reused_from": "docs/port_tests_drivers.json"
+   },
+   "map": {
+    "lane_links": 587,
+    "buildings": 64,
+    "elevation": {
+     "source": "terrarium",
+     "base_m": 1.0,
+     "min_m": 1.0,
+     "max_m": 153.8,
+     "floor_m": 1.0,
+     "floor_raised_share": 0.0021
+    },
+    "scenery_meshes": 4269,
+    "harbour_structures": 58
+   },
+   "ships": {
+    "ok": true,
+    "rc": 0,
+    "fleet": [
+     "kcs",
+     "feeder"
+    ],
+    "spawned": 2,
+    "looks": {
+     "KCS": "mesh",
+     "FEEDER": "mesh"
+    },
+    "sailed_m": {
+     "first": 234.1,
+     "second": 72.0
+    },
+    "sim_s": 65.02,
+    "duration_s": 65.0,
+    "seconds": 276
+   }
+  },
+  {
+   "slug": "valparaiso",
+   "name": "Valparaíso (port)",
+   "country": "Chile",
+   "continent": "South America",
+   "size": "medium",
+   "drive": "right",
+   "role": "container",
+   "tile": {
+    "name": "Valparaíso (port)",
+    "updated": "2026-12-22T16:52:09+0100",
+    "tile": {
+     "crs": "EPSG:32719",
+     "osm_port_objects": 21,
+     "bed": [
+      "gebco"
+     ]
+    },
+    "water": {
+     "water_km2": 34.61,
+     "navigable_km2": 34.59,
+     "sea_km2": 34.54,
+     "navigable_by_bed_source_km2": {
+      "bed EMODnet DTM (LAT)": 0.0,
+      "bed GEBCO 2020": 31.108,
+      "bed estimated (from the measured beds round it)": 3.484,
+      "bed assumed (no measured bed reaches)": 0.0
+     },
+     "land_raised_to_floor_share": 0.0032
+    },
+    "fairway": {
+     "source": "channel_centreline",
+     "length_m": 1260.0,
+     "offset_m": 25.0
+    },
+    "ships": [
+     "kcs",
+     "feeder"
+    ],
+    "map": "ok"
+   },
+   "driver": {
+    "ok": true,
+    "rc": 0,
+    "sim_s": 40.02,
+    "rtf": 0.339,
+    "sumo_vehicles_spawned": 13,
+    "collisions": 0,
+    "left_road": 0,
+    "stuck": 0,
+    "seconds": 686,
+    "reused_from": "docs/port_tests_drivers.json"
+   },
+   "map": {
+    "lane_links": 2259,
+    "buildings": 502,
+    "elevation": {
+     "source": "terrarium",
+     "base_m": 0.0,
+     "min_m": 1.0,
+     "max_m": 116.0,
+     "floor_m": 1.0,
+     "floor_raised_share": 0.0718
+    },
+    "scenery_meshes": 13442,
+    "harbour_structures": 106
+   },
+   "ships": {
+    "ok": true,
+    "rc": 0,
+    "fleet": [
+     "kcs",
+     "feeder"
+    ],
+    "spawned": 2,
+    "looks": {
+     "KCS": "mesh",
+     "FEEDER": "mesh"
+    },
+    "sailed_m": {
+     "first": 234.1,
+     "second": 72.0
+    },
+    "sim_s": 65.02,
+    "duration_s": 65.0,
+    "seconds": 206
+   }
+  },
+  {
+   "slug": "ushuaia_port",
+   "name": "Ushuaia (port)",
+   "country": "Argentina",
+   "continent": "South America",
+   "size": "small",
+   "drive": "right",
+   "role": "cruise",
+   "tile": {
+    "name": "Ushuaia (port)",
+    "updated": "2026-12-22T16:53:47+0100",
+    "tile": {
+     "crs": "EPSG:32719",
+     "osm_port_objects": 41,
+     "bed": [
+      "gebco"
+     ]
+    },
+    "water": {
+     "water_km2": 25.24,
+     "navigable_km2": 24.9,
+     "sea_km2": 24.87,
+     "navigable_by_bed_source_km2": {
+      "bed EMODnet DTM (LAT)": 0.0,
+      "bed GEBCO 2020": 22.266,
+      "bed estimated (from the measured beds round it)": 2.634,
+      "bed assumed (no measured bed reaches)": 0.0
+     },
+     "land_raised_to_floor_share": 0.0014
+    },
+    "fairway": {
+     "source": "channel_centreline",
+     "length_m": 1410.0,
+     "offset_m": 45.0
+    },
+    "ships": [
+     "cruise",
+     "ropax"
+    ],
+    "map": "ok"
+   },
+   "driver": {
+    "ok": true,
+    "rc": 0,
+    "sim_s": 40.02,
+    "rtf": 0.453,
+    "sumo_vehicles_spawned": 16,
+    "collisions": 0,
+    "left_road": 0,
+    "stuck": 0,
+    "seconds": 631,
+    "reused_from": "docs/port_tests_drivers.json"
+   },
+   "map": {
+    "lane_links": 406,
+    "buildings": 311,
+    "elevation": {
+     "source": "terrarium",
+     "base_m": 0.0,
+     "min_m": 1.0,
+     "max_m": 41.3,
+     "floor_m": 1.0,
+     "floor_raised_share": 0.4719
+    },
+    "scenery_meshes": 2622,
+    "harbour_structures": 246
+   },
+   "ships": {
+    "ok": true,
+    "rc": 0,
+    "fleet": [
+     "cruise",
+     "ropax"
+    ],
+    "spawned": 2,
+    "looks": {
+     "CRUISE": "mesh",
+     "ROPAX": "mesh"
+    },
+    "sailed_m": {
+     "first": 233.9,
+     "second": 72.0
+    },
+    "sim_s": 65.02,
+    "duration_s": 65.0,
+    "seconds": 334
+   }
+  },
+  {
+   "slug": "sydney_botany",
+   "name": "Sydney (Port Botany)",
+   "country": "Australia",
+   "continent": "Oceania",
+   "size": "large",
+   "drive": "left",
+   "role": "container",
+   "tile": {
+    "name": "Sydney (Port Botany)",
+    "updated": "2026-12-22T16:57:53+0100",
+    "tile": {
+     "crs": "EPSG:32756",
+     "osm_port_objects": 509,
+     "bed": [
+      "gebco"
+     ]
+    },
+    "water": {
+     "water_km2": 29.61,
+     "navigable_km2": 29.3,
+     "sea_km2": 29.19,
+     "navigable_by_bed_source_km2": {
+      "bed EMODnet DTM (LAT)": 0.0,
+      "bed GEBCO 2020": 16.291,
+      "bed estimated (from the measured beds round it)": 11.234,
+      "bed assumed (no measured bed reaches)": 1.775
+     },
+     "land_raised_to_floor_share": 0.0605
+    },
+    "fairway": {
+     "source": "channel_centreline",
+     "length_m": 1350.0,
+     "offset_m": 20.0
+    },
+    "ships": [
+     "kcs",
+     "feeder"
+    ],
+    "map": "ok"
+   },
+   "driver": {
+    "ok": true,
+    "rc": 0,
+    "sim_s": 40.02,
+    "rtf": 0.655,
+    "sumo_vehicles_spawned": 59,
+    "collisions": 0,
+    "left_road": 0,
+    "stuck": 0,
+    "seconds": 411,
+    "reused_from": "docs/port_tests_drivers.json"
+   },
+   "map": {
+    "lane_links": 44,
+    "buildings": 86,
+    "elevation": {
+     "source": "terrarium",
+     "base_m": 0.0,
+     "min_m": 1.0,
+     "max_m": 16.2,
+     "floor_m": 1.0,
+     "floor_raised_share": 0.2656
+    },
+    "scenery_meshes": 1379,
+    "harbour_structures": 985
+   },
+   "ships": {
+    "ok": true,
+    "rc": 0,
+    "fleet": [
+     "kcs",
+     "feeder"
+    ],
+    "spawned": 2,
+    "looks": {
+     "KCS": "mesh",
+     "FEEDER": "mesh"
+    },
+    "sailed_m": {
+     "first": 234.2,
+     "second": 72.0
+    },
+    "sim_s": 65.02,
+    "duration_s": 65.0,
+    "seconds": 168
+   }
+  },
+  {
+   "slug": "auckland_port",
+   "name": "Auckland (Waitematā)",
+   "country": "New Zealand",
+   "continent": "Oceania",
+   "size": "medium",
+   "drive": "left",
+   "role": "container",
+   "tile": {
+    "name": "Auckland (Waitematā)",
+    "updated": "2026-12-22T17:00:37+0100",
+    "tile": {
+     "crs": "EPSG:32760",
+     "osm_port_objects": 2486,
+     "bed": [
+      "gebco"
+     ]
+    },
+    "water": {
+     "water_km2": 27.72,
+     "navigable_km2": 27.68,
+     "sea_km2": 27.02,
+     "navigable_by_bed_source_km2": {
+      "bed EMODnet DTM (LAT)": 0.0,
+      "bed GEBCO 2020": 14.956,
+      "bed estimated (from the measured beds round it)": 10.718,
+      "bed assumed (no measured bed reaches)": 2.011
+     },
+     "land_raised_to_floor_share": 0.0023
+    },
+    "fairway": {
+     "source": "channel_centreline",
+     "length_m": 1270.0,
+     "offset_m": 50.0
+    },
+    "ships": [
+     "kcs",
+     "feeder"
+    ],
+    "map": "ok"
+   },
+   "driver": {
+    "ok": true,
+    "rc": 0,
+    "sim_s": 40.02,
+    "rtf": 0.268,
+    "sumo_vehicles_spawned": 138,
+    "collisions": 0,
+    "left_road": 0,
+    "stuck": 0,
+    "seconds": 349,
+    "reused_from": "docs/port_tests_drivers.json"
+   },
+   "map": {
+    "lane_links": 1132,
+    "buildings": 328,
+    "elevation": {
+     "source": "terrarium",
+     "base_m": 0.0,
+     "min_m": 1.0,
+     "max_m": 40.0,
+     "floor_m": 1.0,
+     "floor_raised_share": 0.2838
+    },
+    "scenery_meshes": 3609,
+    "harbour_structures": 10370
+   },
+   "ships": {
+    "ok": true,
+    "rc": 0,
+    "fleet": [
+     "kcs",
+     "feeder"
+    ],
+    "spawned": 2,
+    "looks": {
+     "KCS": "mesh",
+     "FEEDER": "mesh"
+    },
+    "sailed_m": {
+     "first": 234.1,
+     "second": 72.0
+    },
+    "sim_s": 65.02,
+    "duration_s": 65.0,
+    "seconds": 284
+   }
+  },
+  {
+   "slug": "noumea_port",
+   "name": "Nouméa (Grande Rade)",
+   "country": "New Caledonia",
+   "continent": "Oceania",
+   "size": "small",
+   "drive": "right",
+   "role": "cargo",
+   "tile": {
+    "name": "Nouméa (Grande Rade)",
+    "updated": "2026-12-22T17:05:55+0100",
+    "tile": {
+     "crs": "EPSG:32758",
+     "osm_port_objects": 326,
+     "bed": [
+      "gebco"
+     ]
+    },
+    "water": {
+     "water_km2": 30.98,
+     "navigable_km2": 30.82,
+     "sea_km2": 30.41,
+     "navigable_by_bed_source_km2": {
+      "bed EMODnet DTM (LAT)": 0.0,
+      "bed GEBCO 2020": 22.87,
+      "bed estimated (from the measured beds round it)": 7.552,
+      "bed assumed (no measured bed reaches)": 0.4
+     },
+     "land_raised_to_floor_share": 0.0132
+    },
+    "fairway": {
+     "source": "channel_centreline",
+     "length_m": 930.0,
+     "offset_m": 25.0
+    },
+    "ships": [
+     "feeder",
+     "tanker"
+    ],
+    "map": "ok"
+   },
+   "driver": {
+    "ok": true,
+    "rc": 0,
+    "sim_s": 40.02,
+    "rtf": 0.301,
+    "sumo_vehicles_spawned": 19,
+    "collisions": 0,
+    "left_road": 0,
+    "stuck": 0,
+    "seconds": 654,
+    "reused_from": "docs/port_tests_drivers.json"
+   },
+   "map": {
+    "lane_links": 940,
+    "buildings": 677,
+    "elevation": {
+     "source": "terrarium",
+     "base_m": 0.0,
+     "min_m": 1.0,
+     "max_m": 57.5,
+     "floor_m": 1.0,
+     "floor_raised_share": 0.3482
+    },
+    "scenery_meshes": 6590,
+    "harbour_structures": 2299
+   },
+   "ships": {
+    "ok": true,
+    "rc": 0,
+    "fleet": [
+     "feeder",
+     "tanker"
+    ],
+    "spawned": 2,
+    "looks": {
+     "FEEDER": "mesh",
+     "TANKER": "mesh"
+    },
+    "sailed_m": {
+     "first": 234.0,
+     "second": 72.0
+    },
+    "sim_s": 65.02,
+    "duration_s": 65.0,
+    "seconds": 201
+   }
+  }
+ ]
+}

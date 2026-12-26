@@ -936,7 +936,7 @@ def build(cfg, force=False, scenery_only=False, transit_only=False, refetch=Fals
     if mc.get("elevation"):
         import numpy as np
         try:
-            dem, source = realworld.dem(mc["bbox"], out / "real" / "dem.npz")
+            dem, source = realworld.dem(mc["bbox"], out / "real" / "dem.npz", floor=mc.get("elevation_floor_m"))
         except Exception as err:  # noqa: BLE001 - the terrain servers did not answer: build it flat, say so
             log(f"elevation failed ({type(err).__name__}: {err}); the map is flat (rebuild later for its hills)")
             dem = None
@@ -947,6 +947,8 @@ def build(cfg, force=False, scenery_only=False, transit_only=False, refetch=Fals
         base = float(np.floor(grid.min()))
         elevation = {"source": source, "base_m": base, "min_m": round(float(grid.min()), 1),
                      "max_m": round(float(grid.max()), 1)}
+        if dem.meta.get("floor_m") is not None:     # raised to a floor (assumed): say so in meta.json
+            elevation.update(floor_m=dem.meta["floor_m"], floor_raised_share=dem.meta.get("floor_raised_share"))
         add_elevation(osm, out / "map_ele.osm", dem, base)
         osm = out / "map_ele.osm"
 
