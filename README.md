@@ -3494,6 +3494,62 @@ it. Before a study, check each photo's licence, remove photos with recognisable 
 (`--exclude`), and show participants the credits (`private/credits.html`) after the task. Never use Google Street View
 images.
 
+### Gap acceptance: controlled gaps and the critical gap
+
+A participant stands at the kerb, cars pass with chosen time gaps, and the participant steps out (or holds the
+response button) in the first gap that seems large enough. From many such decisions follows the **critical gap**, the
+gap accepted with probability 0.5. A **gap** runs from the rear of one car leaving the crossing line to the front of
+the next reaching it; the headway is front to front. The interval before the first car is a **lag**, not a gap.
+(`coupledcarla/gapaccept.py` is unrelated: it is how SUMO vehicles accept gaps at give-way junctions.)
+
+```bash
+# 1. when each car must pass the line (every gap 3 times, random order, the largest not all first)
+python tools/gap_report.py schedule --gaps 2 3 4 5 6 8 --repeats 3 --speed 30 --seed 1
+# 2. the gaps the trials really offered, and the critical gap
+python tools/gap_report.py analyse logs/my_gap_study --out out/gaps          # --decision button: the held button
+# try the whole chain without a simulator
+python tools/gap_report.py simulate --n 20 --critical 4.5 --spread 0.8 --seed 1 --out out/sim
+python tools/gap_report.py analyse out/sim --out out/sim_report
+```
+
+**Not yet in the simulator.** The analysis and the schedule are ready, but a trial cannot yet release scripted cars
+at set times, so `schedule` prints a table (car, release time, start distance, arrival time, gap, headway) and there
+is no example experiment. That needs a start time per scripted car, cars that do not brake for the car ahead, and
+start points one behind the other. The analysis measures the gaps from the log, so it works with any stream of cars.
+Use cars that do not yield (`yield_to_pedestrians: false`), else the offered gaps depend on the participant.
+
+**The crossing line** runs from the participant's kerb across the road: `--line X1 Y1 X2 Y2` in CARLA metres (kerb
+first), else from the participant's first position along `--across` degrees (compass), else along the spawn heading
+in the trial's `config.yaml`, over `--width` metres (8). The **decision** is the first moment the participant is more
+than 0.3 m (`--threshold`) over the kerb line (`--decision step`), or holds the button (`--decision button`). Its gap
+is accepted, all earlier ones rejected, later ones were not offered. One trial gives at most one accepted gap, so run
+several short trials per participant. Practice trials (without a block, before the first block) are left out and
+counted in `summary.md`; `--include-practice` keeps them.
+
+`gaps.csv` (semicolon-separated, one row per offered gap):
+
+| Column | Meaning |
+|---|---|
+| `participant`, `session`, `trial`, `order`, `condition` | From `--participant` / `--condition`, else the trial's `config.yaml` and folder name and the host's `session_P..csv`. |
+| `gap_index`, `is_lag` | 0 is the lag, 1 the first gap. |
+| `gap_s`, `headway_s` | Measured, rear to front and front to front. `gap_s` is empty when no further car passed. |
+| `speed_kmh` | Speed of the car closing the gap, at the line. |
+| `accepted`, `on_line` | 1 for the accepted gap; `on_line`: decided while a car was still on the line, counted as the next gap. |
+| `decision`, `decision_s`, `since_gap_start_s` | Step or button, its trial time, and the time since the gap opened (negative when `on_line`). |
+| `safety_margin_s` | Step only: from the participant leaving the next car's path to its front reaching the line; negative: the car came first. |
+| `braked` | 1 when a car approaching at the decision lost more than 3 km/h (`--brake`) before the line. |
+
+`critical_gap.csv`, for all decisions and per condition, lags left out (`--include-lags`), by two methods:
+`logit`, a logistic regression of accepted on gap (`critical_gap_s` at p = 0.5, `gap_p25_s`, `gap_p75_s`,
+`slope_per_s`; `ci_low_s` to `ci_high_s` is a 95 % bootstrap interval over participants, over trials with one
+participant; `separated`: every rejected gap was shorter than every accepted one, so the slope is set by a small
+ridge term), and `raff`, Raff's method (the gap where the share of accepted gaps shorter than t equals the share of
+rejected gaps longer than t). `participants.csv` gives each person's `largest_rejected_s`, `smallest_accepted_s`,
+their `midpoint_s` and `inconsistent` (rejected gaps longer than the smallest accepted one). `summary.md` says the
+same in words and warns under 30 decisions. The pooled estimates count every rejected gap, so people who wait longer
+weigh more: when people differ much, they come out above the average person's critical gap (with `simulate`'s
+model, 4.5 s and a spread of 0.8 s, by about 0.2 s).
+
 ## Session dashboard
 
 `python -m coupledcarla.session` serves one page from which the experimenter runs a whole session with several
@@ -6108,6 +6164,7 @@ coupledcarla/
   validate.py        experiment validator (python -m coupledcarla.validate)
   responses.py       continuous participant responses (hold button, slider)
   takeover.py        automated driving with take-over requests
+  gaptask.py         gap-acceptance task: car schedule, offered and accepted gaps from logs, critical gap
   dashboard.py       experimenter dashboard (local web page) for one host run
   session.py         session dashboard: run a whole experiment from a browser (hub.py stations and trial host,
                      lobby.py stations without --role, livemap.py the live map and live commands)
@@ -6160,6 +6217,7 @@ tools/               test_cities.py, test_towns.py, run_coupled_test.sh, mesh_ca
                      render_twin_buildings.py, counts_check.py, scenery_check.py, snap_scenery.py,
                      crowdpeds_check.py, crowd_table.py, crowd_traffic.py (CROWD -> data/crowd_traffic.json),
                      crowd_flow.py (a crossing crowd's speed against its density, model or trial),
+                     gap_report.py (gap acceptance: schedule, analyse, simulate),
                      traffic_seen.py (vehicles and walkers in a clip camera's view), traffic_mix_check.py (a clip's
                      SUMO traffic without CARLA), speeds_check.py, signal_check.py, signal_heads.py,
                      realism_study.py (build, simulate and analyse the online realism study)
