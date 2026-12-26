@@ -125,7 +125,7 @@ def load_world(client, xodr, mc, slab=False, keep_lights=False, *, server=None):
         water = json.loads((Path(xodr).parent / "scenery.json").read_text()).get("water")
     except (OSError, ValueError):
         pass
-    text, n = placement.carla_xodr(Path(xodr).read_text(encoding="utf-8"), keep_lights, water)
+    text, n = placement.carla_xodr(Path(xodr).read_text(encoding="utf-8"), keep_lights)
     if mc.get("asphalt_surfaces", False):      # asphalt kinds with a real texture (road_surfaces.carla_text)
         from . import road_surfaces
         text = road_surfaces.carla_text(text, Path(xodr).parent, log=lambda m: print(f"[run] {m}", flush=True))
@@ -150,6 +150,11 @@ def load_world(client, xodr, mc, slab=False, keep_lights=False, *, server=None):
                                           server_major=compat.server_major(client))
     except Exception as err:  # noqa: BLE001 - the roads without pavements, as before
         print(f"[run] pavements not added ({type(err).__name__}: {err})", flush=True)
+    paved = []
+    if slab:            # CARLA's lawn goes under the paving between the buildings too (forecourts.py), as under water
+        from . import pavements
+        paved = pavements.lawn_lowered_of(Path(xodr).parent)
+    text = placement.with_water(text, (water or []) + paved)
     def say(m):
         print(f"[run] {m}", flush=True)
     bare = multigpu.furniture_off(server, compat.server_major(client), say)

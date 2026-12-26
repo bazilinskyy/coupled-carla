@@ -2787,6 +2787,17 @@ class Scenery:
     and on CARLA 1.0 at night lamps spawned as the street-light blueprints that carry a light, in the cells within
     lights_radius_m of a participant."""
     said_bodies = False
+    lawn_raised = None      # the world (its id: another after each load) the raised lawn was made in
+
+    def _raise_lawn(self, meshes):
+        """CARLA's lawn level with the paving round it (forecourts.lawn_meshes): made once a world, it stays."""
+        make = getattr(self.world, "spawn_custom_mesh", None)
+        if not meshes or make is None or Scenery.lawn_raised == self.world.id:
+            return
+        Scenery.lawn_raised = self.world.id
+        for vertices, triangles in meshes:
+            make(vertices, triangles, "grass")
+        self.log(f"scenery: CARLA's lawn raised to the paving round it ({len(meshes)} meshes, forecourts.py)")
 
     def __init__(self, client, world, mdir, sc, log=print, on_spawn=None, season=None, data=None):
         self.client, self.world, self.log, self.on_spawn = client, world, log, on_spawn
@@ -2888,9 +2899,17 @@ class Scenery:
             lift = pavements.lift_for(mdir)
             if lift is not None:
                 items = [list(it) if it is not None else None for it in items]
-                n_up = lift([it for it in items if it is not None])
+                n_up = lift([it for it in items if it is not None], self.meshes, data.get("ground_planes"))
                 if n_up:
                     log(f"scenery: {n_up} items lifted onto the pavements laid on this map (pavements.py)")
+            sqs = pavements.forecourts_of(mdir)     # the paving between them and the buildings (forecourts.py)
+            if sqs:
+                from . import forecourts
+                if forecourts.MESH not in self.meshes:
+                    self.meshes = list(self.meshes) + [forecourts.MESH]
+                items = list(items) + forecourts.items(sqs, self.meshes.index(forecourts.MESH))
+                if "ground" in kinds:
+                    self._raise_lawn(pavements.lawn_meshes_of(mdir))
         except Exception as err:  # noqa: BLE001 - they stay at the ground's height
             log(f"scenery: items not lifted onto the pavements ({type(err).__name__}: {err})")
         for it in items:

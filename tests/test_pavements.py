@@ -406,3 +406,127 @@ def test_the_kerb_never_stands_over_the_maps_own_bike_lane():
     (pc,) = kerb[P.PIECES]
     g = Polygon(pc["ring"])
     assert g.bounds[1] == pytest.approx(-4.25, abs=0.04) and g.intersection(box(0, -6.4, 100, -4.4)).area == 0
+
+
+def _row(y0, y1, x0=0, x1=100, step=20):
+    """A closed row of houses along the street between y0 and y1."""
+    return [box(x, y0, x + step, y1) for x in range(x0, x1, step)]
+
+
+def _fronts(*buildings, **kw):
+    return {"buildings": list(buildings), "greens": [], "bare": [], "shared": [], **kw}
+
+
+def test_a_dense_street_is_paved_to_the_buildings_front():
+    text = _xodr(_road("1", 0, 0, 0.0, 100))        # kerbs at y = +-3.2; the fronts 6 m from them
+    town = _row(9.2, 40) + _row(-40, -9.2)
+    assert P.built_up(town)(50, 0) > P.BUILT_UP
+    plan, _ = P.plan(text, [(0, 0, 100, 0, NONE)], [], walls=town, fronts=_fronts(*town))
+    assert _widths(P.apply(text, plan)[0]) == {1: 5.85, -1: 5.85}       # less GAP_M; wider than MAX_M is right here
+    stats = {}
+    P.plan(text, [(0, 0, 100, 0, BOTH)], [], walls=town, fronts=_fronts(*town), stats=stats)
+    assert set(stats) == {"building_front"}         # OSM's sidewalk=both says that there is one, not how wide
+    # the same houses without the rule: OSM's evidence alone
+    plan, _ = P.plan(text, [(0, 0, 100, 0, BOTH)], [], walls=town)
+    assert _widths(P.apply(text, plan)[0]) == {1: P.DEFAULT_M, -1: P.DEFAULT_M}
+
+
+def test_front_gardens_parks_and_bare_streets_stay_green():
+    text = _xodr(_road("1", 0, 0, 0.0, 100))
+    villas = [box(x, s * 13 - 4, x + 8, s * 13 + 4) for x in range(0, 100, 25) for s in (-1, 1)]
+    assert P.plan(text, [(0, 0, 100, 0, NONE)], [], walls=villas, fronts=_fronts(*villas))[0] == {}
+    town = _row(9.2, 40) + _row(-40, -9.2)
+    lawn = box(0, 4.5, 100, 8)      # OSM maps grass between the left kerb and the houses
+    plan, _ = P.plan(text, [(0, 0, 100, 0, NONE)], [], walls=town, fronts=_fronts(*town, greens=[lawn]))
+    assert _widths(P.apply(text, plan)[0]) == {-1: 5.85}
+    plan, _ = P.plan(text, [(0, 0, 100, 0, NONE)], [], walls=town, fronts=_fronts(*town, bare=[(0, 0, 100, 0)]))
+    assert plan == {}               # a viaduct, a tunnel, sidewalk=no
+    # a dense row of homes with front gardens 6 m deep; and one whose doors open onto the pavement
+    plan, _ = P.plan(text, [(0, 0, 100, 0, NONE)], [], walls=town, fronts=_fronts(*town, garden=lambda x, y: y > 0))
+    assert _widths(P.apply(text, plan)[0]) == {1: P.DENSE_M, -1: 5.85}
+    near = _row(7.7, 40) + _row(-40, -7.7)
+    plan, _ = P.plan(text, [(0, 0, 100, 0, NONE)], [], walls=near, fronts=_fronts(*near, garden=lambda x, y: True))
+    assert _widths(P.apply(text, plan)[0]) == {1: 4.35, -1: 4.35}
+
+
+def test_an_open_place_in_a_dense_area_gets_a_pavement_and_an_alley_does_not():
+    text = _xodr(_road("1", 0, 0, 0.0, 100))
+    town = _row(9.2, 60) + _row(-80, -30)           # a square on the right: the fronts are 27 m off
+    for shared, want in (([], {1: 5.85, -1: P.DENSE_M}), ([(0, 0, 100, 0)], {1: 5.85})):
+        plan, _ = P.plan(text, [(0, 0, 100, 0, NONE)], [], walls=town, fronts=_fronts(*town, shared=shared))
+        assert _widths(P.apply(text, plan)[0]) == want
+
+
+def test_a_streets_own_cycle_lane_road_gets_the_front_pavement():
+    # the street's cycle track is a road of its own along its left kerb (netconvert)
+    text = _xodr(_road("1", 0, 0, 0.0, 100, left=()), _road("2", 100, 0.2, 3.14159265, 100, right=("biking",), left=(),
+                                                            width=1.5))
+    town = _row(9.2, 40) + _row(-40, -9.2)
+    plan, _ = P.plan(text, [(0, 0, 100, 0, NONE)], [], walls=town, fronts=_fronts(*town))
+    assert set(plan) == {"1", "2"}
+    assert _widths(P.apply(text, plan)[0], "2")[-1] == pytest.approx(9.2 - 1.7 - P.GAP_M, abs=0.02)
+
+
+def test_close_fronts():
+    assert P._close_fronts([6.0, 0.0, 0.0, 5.0]) == [6.0, 5.0, 5.0, 5.0]        # an alley between two houses
+    assert P._close_fronts([6.0, None, 5.0]) == [6.0, 0.0, 5.0]                 # a side road: stays open
+    assert P._close_fronts([6.0] + [0.0] * 6 + [5.0]) == [6.0] + [0.0] * 6 + [5.0]     # a square
+    assert P._close_fronts([0.0, 6.0]) == [0.0, 6.0]
+
+
+def test_front_evidence(tmp_path):
+    def way(i, nds, **tags):
+        return f'<way id="{i}">' + "".join(f'<nd ref="{n}"/>' for n in nds) + "".join(
+            f'<tag k="{k}" v="{v}"/>' for k, v in tags.items()) + "</way>"
+    nodes = {1: (0, 0), 2: (0, 1), 3: (1, 1), 4: (1, 0)}
+    (tmp_path / "map.osm").write_text("<osm>" + "".join(f'<node id="{i}" lat="{a}" lon="{b}"/>' for i, (a, b) in nodes.items())
+                                      + way(1, [1, 2, 3, 4, 1], leisure="park") + way(2, [1, 2], highway="trunk")
+                                      + way(3, [2, 3], highway="primary", bridge="viaduct")
+                                      + way(4, [3, 4], highway="residential", sidewalk="no")
+                                      + way(5, [4, 1], highway="service") + way(6, [1, 3], highway="primary") + "</osm>")
+    greens, bare, shared = P.front_evidence(tmp_path, lambda lat, lon: (lon, lat))
+    assert [round(g.area, 3) for g in greens] == [1.0] and len(bare) == 3 and shared == [(0, 1, 0, 0)]
+    # the scenery's own OSM download has the parks, multipolygons too
+    import json
+    ring = [{"lat": a, "lon": b} for a, b in ((0, 0), (0, 3), (3, 3), (0, 0))]
+    (tmp_path / "real").mkdir()
+    (tmp_path / "real" / "osm_scenery.json").write_text(json.dumps({"elements": [
+        {"type": "relation", "tags": {"leisure": "park"}, "members": [{"role": "outer", "geometry": ring},
+                                                                     {"role": "inner", "geometry": ring}]},
+        {"type": "way", "tags": {"building": "yes"}, "geometry": ring}, {"type": "node", "lat": 0, "lon": 0}]}))
+    assert [g.area for g in P.front_evidence(tmp_path, lambda lat, lon: (lon, lat))[0]] == [4.5]
+
+
+def test_a_wide_corner_keeps_its_whole_ground():
+    """Two 6 m pavements round a tight corner: the strip folds over itself, and its ground is still all of the corner."""
+    text = _xodr(_road("1", -50, 0, 0.0, 42), _road("2", 0, -8, -1.5707963, 42))
+    for rid, end in (("1", "successor"), ("2", "predecessor")):
+        text = text.replace(f'id="{rid}" junction="-1">', f'id="{rid}" junction="-1"><link><{end} elementType="junction" '
+                                                          'elementId="9"/></link>')
+    town = [box(-50, -40, -9.2, -9.2)] + [box(9.2, -50, 40, 40), box(-50, 9.2, 0, 40)]
+    plan, rings = P.plan(text, [(-50, 0, -8, 0, NONE), (0, -8, 0, -50, NONE)], [], walls=town, fronts=_fronts(*town))
+    pc, = plan[P.PIECES]
+    assert max(pc["w0"], pc["w1"]) > 2.0
+    g = Polygon(pc["ring"])
+    assert g.is_valid and pc["area"] == pytest.approx(g.area) and pc["area"] > 0.6 * g.convex_hull.area
+
+
+def test_a_zebra_clears_the_other_roads_under_it():
+    """A street of two roads side by side, the second 4 cm higher: CARLA lays the zebra at its own road's height."""
+    from coupledcarla import roadmarks as R
+    def up(z, *a, **k):
+        return _road(*a, **k).replace("</planView>", f'</planView><elevationProfile><elevation s="0" a="{z}" b="0" c="0" '
+                                                     'd="0"/></elevationProfile>')
+    for z, want in ((0.0, None), (0.04, 0.045), (3.0, None)):       # 3 m: a bridge, another level
+        roads, _ = parse(_xodr(_road("1", 0, 0, 0.0, 100, left=()), up(z, "2", 0, 0, 0.0, 100, right=())))
+        got = R.zebra_lifts(roads, {"1": [(50.0, 0.0, 4.0, 3.2, "n", 100.0)]})
+        if want is None:
+            assert got == {}
+        else:
+            right, left = got[("1", 0)]
+            assert right + (left - right) * 0.55 >= z and max(right, left) <= 2 * z + 0.01
+    hill = parse(_xodr(up(0.0, "1", 0, 0, 0.0, 100).replace('b="0"', 'b="0.02"', 1)))[0]        # a street climbing 2 %
+    assert R.zebra_lifts(hill, {"1": [(50.0, 0.0, 4.0, 3.2, "n", 100.0)]}) == {}
+    assert R._own_slope(hill[0], 50.0, 2.0) == pytest.approx(0.04) == -R._own_slope(hill[0], 50.0, -2.0)
+    assert R._least_line([(1.0, 0.04)]) == pytest.approx((0.0, 0.04))
+    assert R._least_line([(0.0, 0.02), (1.0, 0.04)]) == pytest.approx((0.02, 0.04))

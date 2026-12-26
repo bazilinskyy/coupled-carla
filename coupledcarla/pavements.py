@@ -25,6 +25,7 @@ is a separator and left out; in the Netherlands also one whose middle lies on a 
 is not touched (map.xodr stays as it is; this is the text CARLA gets, as roadmarks.crosswalks_for). Scenery placed
 before on the ground where a pavement now lies is lifted onto it (lift_for, Scenery).
 """
+import functools
 import json
 import math
 import xml.etree.ElementTree as ET
@@ -54,9 +55,19 @@ JOIN_M = 2.0        # a moved pavement's kerb extension across the bay, along th
 MOVE_REACH_M = 8.0  # a pavement OSM puts at a kerb the BGT has no pavement at: the walkway this far out is the real one
 WALKWAYS = VOETPAD | {"woonerf", "inrit"}       # BGT wegdeel functions a moved pavement may lie on (then erf: yards)
 SOURCES = ("osm_sidewalk_tag", "osm_footway", "bgt_voetpad", "crossing_landing", "junction_corner", "moved_bgt",
-           "moved_osm_footway", "moved_join")  # provenance "inferred": what set the width
+           "moved_osm_footway", "moved_join", "building_front")  # provenance "inferred": what set the width
 TRAFFIC = {"driving", "parking", "biking", "bidirectional", "bus", "taxi", "hov", "restricted", "entry", "exit",
            "onRamp", "offRamp", "slipLane"}
+
+FRONT_REACH_M = 12.0    # in a dense built-up area the pavement runs from the kerb to the buildings' front this near
+BUILT_UP = 0.3      # dense: buildings cover this share of the ground around (Midtown Manhattan's streets: median 0.49;
+#                     among detached houses with front gardens 0.1-0.25)
+BUILT_UP_OPEN = 0.2
+BUILT_UP_RADIUS_M = 50.0
+DENSE_M = 3.5       # a street there without any evidence and without a building in reach (a square) gets this wide one
+SHARED = {"service", "living_street"}   # streets that need no pavement of their own: none without evidence or a front
+GARDEN_M = 1.5      # a home's front this far behind that width or less has no front garden: the pavement runs up to it
+FRONT_GAP_M = 15.0  # a gap in the row of buildings this long at most (an alley, a passage) keeps the pavement's width
 
 CUT_STEP_M = 0.25   # a pavement is held against the cycle paths this often along it
 CUT_GAP_M = 0.03    # and keeps this far off them
@@ -67,7 +78,11 @@ MESH_STEP_M = 2.0   # CARLA draws a sidewalk lane's cross-section every so often
 CUT_RUN_M = 2.05    # CARLA draws no road of its own shorter than 2 m (Map.cpp IsOrphanSliverRoad)
 PIECES = "__pieces__"   # plan's key for the pavement pieces of their own (junction corners)
 
-_SLABS = {}         # str(map dir) -> [(shapely Polygon in CARLA x, y, top z)] of the last world generated
+_SLABS = {}         # str(map dir) -> [(shapely Polygon in CARLA x, y, top z or its [(x, y, z)] along it)] of the last world
+_TEXTS = {}         # str(map dir) -> its OpenDRIVE with the pavements (the height of the ground beside them)
+_FORECOURTS = {}    # str(map dir) -> forecourts.squares of the last world generated (CARLA x, y)
+_LOWERED = {}       # str(map dir) -> the bodies the server lowers its lawn by for both (forecourts.lowered)
+_LAWNS = {}         # str(map dir) -> its squares of lawn level with that paving (forecourts.squares' level)
 _PROV = {}          # str(map dir) -> the pavements' provenance (provenance_of)
 
 
@@ -332,8 +347,183 @@ def _lay_moved(r, si, s0, s1, lanes, sign, rows, runs, kerb, room, junction_end,
     return joins, strips
 
 
+def built_up(buildings, radius=BUILT_UP_RADIUS_M):
+    """share(x, y): how much of the ground within radius m of a point buildings cover (0..1; shapely footprints)."""
+    from shapely.geometry import Point
+    from shapely.strtree import STRtree
+    geoms = [g for g in buildings if not g.is_empty]
+    tree = STRtree(geoms) if geoms else None
+    known = {}
+
+    def share(x, y):
+        k = (round(x / 10.0), round(y / 10.0))      # on a 10 m grid: neighbours along a kerb share it
+        if k not in known:
+            c = Point(k[0] * 10.0, k[1] * 10.0).buffer(radius, 8)
+            known[k] = 0.0 if tree is None else min(1.0, sum(
+                geoms[int(i)].intersection(c).area for i in tree.query(c)) / c.area)
+        return known[k]
+    return share
+
+
+def lawns_of(mdir, carla=True):
+    """Shapely polygons (CARLA x, y; OpenDRIVE's with carla off) of the ground the map's data say is green or bare
+    earth: the Dutch register's (bgt.py) where the map has it, else OSM's grass, parks and gardens."""
+    from shapely.affinity import scale
+    from .bgt import surface_kind
+    xy = _to_xy(mdir)
+    got = _bgt_polys(mdir, xy, lambda s: surface_kind(s.get("c"), s.get("f"), s.get("v")) in ("green", "unpaved")) or \
+        front_evidence(mdir, xy)[0]
+    return [scale(g, 1.0, -1.0, origin=(0, 0)) for g in got] if carla else got
+
+
+def paves_at(mdir):
+    """paves(x, y), garden(x, y) in OpenDRIVE x, y: is open ground there to be paved, is it a home's garden
+    (forecourts.ground_of from the map's own data: the Dutch register, real/landuse.json, the buildings' kinds)."""
+    from shapely.geometry import Polygon
+    from . import forecourts
+    from .bgt import surface_kind
+    xy, busy, walked = _to_xy(mdir), [], []
+    try:
+        for p in json.loads((Path(mdir) / "real" / "landuse.json").read_text()).get("polygons") or []:
+            if p.get("kind") in forecourts.BUSY_LAND and len(p.get("ring") or ()) >= 3:
+                (walked if p["kind"] == "pedestrian_area" else busy).append(
+                    Polygon([tuple(xy(lat, lon)) for lat, lon in p["ring"]]).buffer(0))
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    paved = _bgt_polys(mdir, xy, lambda s: s.get("v") != "erf" and s.get("f") != "erf" and surface_kind(
+        s.get("c"), s.get("f"), s.get("v")) in ("open", "closed", "road"))
+    share = built_up(_buildings(mdir))
+    kind = forecourts.ground_of(_building_kinds(mdir), busy, list(paved) + walked, register=bool(paved))
+
+    grove = canopy_share(mdir, xy)
+
+    def garden(x, y):
+        return kind(x, y) == "garden"
+
+    def paves(x, y):
+        s = share(x, y)
+        if s < BUILT_UP_OPEN:
+            return False
+        k = kind(x, y)
+        return k == "paved" or k == "open" and s >= BUILT_UP and grove(x, y) < GROVE_MIN
+    paves.home, paves.garden = kind.home, lambda x, y: garden(x, y) or kind(x, y) == "open" and grove(x, y) >= GROVE_MIN
+    return paves, garden
+
+
+GROVE_M = 8.0       # ground nobody maps as paved with tree crowns over this much of what lies within GROVE_M stays green:
+GROVE_MIN = 0.4     # the yards between Chernihiv's blocks of flats (11 % of its paving; New York 0.3 %, Eindhoven 2.7 %)
+
+
+def canopy_share(mdir, xy):
+    """f(x, y) (OpenDRIVE) -> the share of the ground within GROVE_M under tree crowns (0..1), from the canopy height map
+    kept with the map (real/canopy.npz, canopy.py); 0 without one."""
+    from . import canopy
+    try:
+        import numpy as np
+        c = canopy.Canopy.load(Path(mdir) / "real" / "canopy.npz")
+        rows, cols = c.z.shape
+        corners = [(c.left + a * cols * c.res, c.top - b * rows * c.res) for a, b in ((0, 0), (1, 0), (0, 1), (1, 1))]
+        here = np.array([[*xy(*canopy.latlon(*q)), 1.0] for q in corners])
+        to, *_ = np.linalg.lstsq(here, np.array(corners), rcond=None)       # the map's plane -> Web Mercator, over a few km
+        full = np.pad(np.cumsum(np.cumsum(c.z >= canopy.SEEN_M, axis=0, dtype=np.int64), axis=1), ((1, 0), (1, 0)))
+        r = max(1, int(round(GROVE_M / math.cos(math.radians(canopy.latlon(*corners[0])[0])) / c.res)))
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        return lambda x, y: 0.0
+
+    def share(x, y):
+        j = int((x * to[0, 0] + y * to[1, 0] + to[2, 0] - c.left) / c.res)
+        i = int((c.top - x * to[0, 1] - y * to[1, 1] - to[2, 1]) / c.res)
+        i0, i1, j0, j1 = max(0, i - r), min(rows, i + r + 1), max(0, j - r), min(cols, j + r + 1)
+        if i0 >= i1 or j0 >= j1:
+            return 0.0
+        return float(full[i1, j1] - full[i0, j1] - full[i1, j0] + full[i0, j0]) / ((i1 - i0) * (j1 - j0))
+    return share
+
+
+def _to_xy(mdir):
+    """(lat, lon) -> OpenDRIVE x, y of a generated map (geo.net.xml's projection)."""
+    try:
+        from .signalplan import _xy_of
+        return _xy_of(Path(mdir) / "geo.net.xml")
+    except Exception:  # noqa: BLE001 - no pyproj: sumolib's projection
+        from .signalplan import _xy_of_sumolib
+        return _xy_of_sumolib(Path(mdir) / "geo.net.xml")
+
+
+def front_evidence(mdir, to_xy):
+    """(greens, bare, shared) of the map's OSM data in OpenDRIVE x, y: the polygons OSM maps as grass, park or garden
+    (real/osm_scenery.json, the scenery's own download, with its multipolygons; map.osm holds the roads only); the
+    segments (x0, y0, x1, y1) of streets that have no pavement at all: motorways and trunk roads, bridges and tunnels
+    (what stands beside them on the map stands on another level) and streets tagged sidewalk=no; and those of
+    streets that may well have none (SHARED)."""
+    from shapely.geometry import Polygon
+    from .scenery import GREEN_LANDUSE, GREEN_LEISURE, GREEN_NATURAL
+    nodes, greens, bare, shared = {}, [], [], []
+
+    def is_green(t):
+        return t.get("natural") in GREEN_NATURAL or t.get("landuse") in GREEN_LANDUSE or t.get("leisure") in GREEN_LEISURE
+
+    def lawn(pts):
+        if len(pts) >= 4 and pts[0] == pts[-1]:
+            g = Polygon(pts).buffer(0)
+            if not g.is_empty:
+                greens.append(g)
+    try:
+        els = json.loads((Path(mdir) / "real" / "osm_scenery.json").read_text())
+        els = els.get("elements") or [] if isinstance(els, dict) else els
+    except (OSError, ValueError):
+        els = []
+    for el in els:
+        if is_green(el.get("tags") or {}):
+            parts = [m.get("geometry") for m in el.get("members") or () if m.get("role") == "outer"] \
+                if el.get("type") == "relation" else [el.get("geometry")]
+            for g in parts:
+                lawn([tuple(to_xy(p["lat"], p["lon"])) for p in g or () if p])
+    osm = Path(mdir) / "map.osm"
+    if not osm.exists():
+        return greens, bare, shared
+    for _, el in ET.iterparse(str(osm), events=("end",)):
+        if el.tag == "node":
+            nodes[el.get("id")] = (float(el.get("lat")), float(el.get("lon")))
+        elif el.tag == "way":
+            t = {c.get("k"): c.get("v") for c in el.findall("tag")}
+            hw = t.get("highway")
+            green = not hw and not els and is_green(t)
+            none = hw in ROADS and (hw in NO_PAVEMENT or t.get("bridge", "no") != "no" or t.get("tunnel", "no") != "no"
+                                    or t.get("sidewalk") in ("no", "none") or t.get("sidewalk:both") in ("no", "none"))
+            if green or none or hw in SHARED:
+                pts = [tuple(to_xy(*nodes[nd.get("ref")])) for nd in el.findall("nd") if nd.get("ref") in nodes]
+                if none or hw in SHARED:
+                    (bare if none else shared).extend((*a, *b) for a, b in zip(pts, pts[1:]) if a != b)
+                else:
+                    lawn(pts)
+            el.clear()
+    return greens, bare, shared
+
+
+def _close_fronts(fronts, step=STEP_M, gap=FRONT_GAP_M):
+    """The widths to the buildings' front along a kerb ([m, 0.0 where no building stands in reach, None where another
+    road or green lies before it]) with the gaps in the row of buildings up to `gap` m long closed at the smaller of
+    the widths beside them."""
+    out = [f or 0.0 for f in fronts]
+    k, n = 0, len(fronts)
+    while k < n:
+        if fronts[k] == 0.0:
+            j = k
+            while j < n and fronts[j] == 0.0:
+                j += 1
+            if 0 < k and j < n and fronts[k - 1] and fronts[j] and (j - k) * step <= gap:
+                for q in range(k, j):
+                    out[q] = min(fronts[k - 1], fronts[j])
+            k = j
+        else:
+            k += 1
+    return out
+
+
 def plan(xodr_text, roads_osm, feet, voetpad=(), walls=None, water=None, default_m=DEFAULT_M, stats=None,
-         crossings=(), not_walked=(), walkable=None, trace=None, cycle_paths=(), cuts=None):
+         crossings=(), not_walked=(), walkable=None, trace=None, cycle_paths=(), cuts=None,
+         fronts=None):
     """{road id: {(section index, sign): [(s, width), ...]}} of the sidewalk lanes to add (sign -1 right, +1 left of
     the reference line; s from the road's start), and their outlines [(ring of (x, y), z)] (OpenDRIVE x, y; z the
     road's elevation there). walls / water: shapely geometries (OpenDRIVE x, y) a pavement must keep clear of.
@@ -351,7 +541,11 @@ def plan(xodr_text, roads_osm, feet, voetpad=(), walls=None, water=None, default
     one dict per kerb sample whose OSM pavement was vetoed or squeezed ("x", "y" of its middle, "want", "why",
     "outcome": "moved" | "kerb" | "dropped", "gap", "w", "src", "kerb": (x, y, nx, ny), "road"). cycle_paths: the
     BGT's cycle paths; whatever was planned is cut there and at the map's own bike lanes (cut_paths; cuts: a dict given
-    the "m2" taken out).
+    the "m2" taken out). fronts: {"buildings": footprints, "greens", "bare", "shared" (front_evidence), "garden" (paves_at)}: in a dense built-up area
+    (built_up over BUILT_UP) the ground between a kerb and the buildings' front within FRONT_REACH_M is all pavement,
+    whatever width OSM's tags gave it or whether it has any, except where OSM maps green in between or the street has
+    no pavement (bare); on a square there, without a front in reach or evidence, it is DENSE_M wide. A city street has no lawn there (New York, 2026-12-26: CARLA's grass from the avenue's kerb to
+    the towers).
 
     Kerbs of carriageways get them; so does the outer side of a cycle path of its own (the side away from every
     carriageway: the Dutch street of pavement | cycle path | verge | carriageway), from footways and the voetpad,
@@ -416,6 +610,14 @@ def plan(xodr_text, roads_osm, feet, voetpad=(), walls=None, water=None, default
     pub, yards = walkable if walkable is not None else (voetpad, ())
     wk = [[g for g in grp if not g.is_empty] for grp in (pub, yards)]
     wk_trees = [STRtree(g) if g else None for g in wk]
+    fronts = fronts or {}
+    bld = [g for g in fronts.get("buildings") or () if not g.is_empty]
+    bld_tree = STRtree(bld) if bld else None
+    garden = fronts.get("garden")
+    dense = built_up(bld) if bld else None
+    fg = [g for g in fronts.get("greens") or () if not g.is_empty]
+    fg_tree = STRtree(fg) if fg else None
+    bare, shared = (np.array(list(fronts.get(k) or ()), dtype=float).reshape(-1, 4) for k in ("bare", "shared"))
     links = _road_links(xodr_text)
     cr = [(c["x"], c["y"], c["dir"][0], c["dir"][1], float(c.get("width") or DEFAULT_CROSSING_M)) for c in crossings]
     ca = np.array([[c[0], c[1]] for c in cr]) if cr else np.zeros((0, 2))
@@ -447,6 +649,22 @@ def plan(xodr_text, roads_osm, feet, voetpad=(), walls=None, water=None, default
         if block_tree is not None:
             free = min(free, _ray_hits(block_tree, blockers, ex, ey, nx, ny, free))
         return free
+
+    def front(rid, x, y, ex, ey, nx, ny, hx, hy):
+        """Metres from the kerb to the front of the building there (0.0: none within FRONT_REACH_M; None: another road,
+        water or green lies before it, the area is not dense or the street has no pavement)."""
+        if bld_tree is None or dense(ex + nx * 5.0, ey + ny * 5.0) < BUILT_UP or \
+                len(seg_near(bare, (x + ex) / 2, (y + ey) / 2, hx, hy, 6.0)[0]):
+            return None
+        far = _ray_hits(bld_tree, bld, ex, ey, nx, ny, FRONT_REACH_M + GAP_M)
+        free = room(rid, ex, ey, nx, ny, far)
+        if free < far - 0.05:
+            return None
+        if garden is not None and far > DENSE_M + GARDEN_M and garden(ex + nx * far * 0.8, ey + ny * far * 0.8):
+            return DENSE_M      # a front garden: the pavement ends before it
+        if fg_tree is not None and _ray_hits(fg_tree, fg, ex, ey, nx, ny, far) < far - 0.5:
+            return None
+        return max(0.0, far - GAP_M) if far < FRONT_REACH_M + GAP_M - 1e-6 else 0.0
 
     def squeezed(rid, ex, ey, nx, ny, outer, far):
         """Would a pavement out to `outer` from the kerb end against another road's traffic lane (a separator)?"""
@@ -528,14 +746,19 @@ def plan(xodr_text, roads_osm, feet, voetpad=(), walls=None, water=None, default
                     continue            # it has its pavement
                 if any(typ not in CARRIAGEWAY | {"none", "border", "shoulder"} for _, typ, _ in lanes):
                     continue            # something outside the carriageway already (a median, a wall)
+                beside = False
                 if cycle:               # a cycle path: only its side away from every carriageway
                     *_, ex, ey, nx, ny = kerb(r, (s0 + s1) / 2, s0, lanes, sign)
+                    back = LineString([(ex, ey), (ex - nx * 4.0, ey - ny * 4.0)])   # a street's cycle lane, drawn as a
+                    beside = drive_tree is not None and any(drive_owner[int(k)] != r.id and     # road of its own
+                                                            drive_geoms[int(k)].intersects(back)
+                                                            for k in drive_tree.query(back))
                     ray = LineString([(ex + nx * 0.05, ey + ny * 0.05), (ex + nx * 12.0, ey + ny * 12.0)])
                     if drive_tree is not None and any(drive_owner[int(k)] != r.id and
                                                       drive_geoms[int(k)].intersects(ray)
                                                       for k in drive_tree.query(ray)):
                         continue
-                rows, srcs, mvs, drops = [], [], [], {}
+                rows, srcs, mvs, drops, frs = [], [], [], {}, []
                 for s in np.arange(s0 + STEP_M / 2, s1, STEP_M):
                     s = float(min(s, s1 - 0.5))
                     x, y, h, t, ex, ey, nx, ny = kerb(r, s, s0, lanes, sign)
@@ -583,6 +806,14 @@ def plan(xodr_text, roads_osm, feet, voetpad=(), walls=None, water=None, default
                     rows.append((s, w if w >= MIN_M else 0.0, room_k))
                     srcs.append(src)
                     mvs.append(mv)
+                    frs.append(front(r.id, x, y, ex, ey, nx, ny, hx, hy))
+                for k, f in enumerate(_close_fronts(frs)):      # to the buildings' front in a dense built-up area
+                    if not f and frs[k] == 0.0 and not rows[k][1] and (drive or beside):   # an open place there
+                        x, y, h, _t, ex, ey, _nx, _ny = kerb(r, rows[k][0], s0, lanes, sign)
+                        if not len(seg_near(shared, (x + ex) / 2, (y + ey) / 2, math.cos(h), math.sin(h), 6.0)[0]):
+                            f = DENSE_M
+                    if f >= MIN_M and f > rows[k][1]:
+                        rows[k], srcs[k], mvs[k] = (rows[k][0], f, f), "building_front", None
                 rows = _clean(rows) if rows else []
                 if stats is not None:
                     for (_, w), src in zip(rows, srcs):
@@ -650,7 +881,8 @@ def plan(xodr_text, roads_osm, feet, voetpad=(), walls=None, water=None, default
         for (si, sign), rows in rp.items() if rid != PIECES else ():
             s0, _s1, sides = by_id[rid].sections[si]
             rings.extend(_outline(by_id[rid], s0, sides.get(sign) or [], sign, rows))
-    rings.extend((pc["ring"], pc["z"]) for pc in out.get(PIECES) or ())
+    rings.extend((pc["ring"], [(*q, z) for q, z in zip(pc["pts"], pc["zs"])] if pc.get("kind") == "strip" else
+                  [(*pc["pa"][:2], pc["z0"]), (*pc["pb"][:2], pc["z1"])]) for pc in out.get(PIECES) or ())
     return out, rings
 
 
@@ -928,7 +1160,8 @@ def _corner_pieces(roads, links, lanes_plan, kerb, traffic, blockers):
     mouth on a straight join), or a building or water, is left out. Returns [{"pa", "ta", "pb", "tb", "side", "w0",
     "w1", "z0", "z1", "length", "ring", "z", "area"}] (OpenDRIVE x, y; side -1: the pavement right of the curve)."""
     import numpy as np
-    from shapely.geometry import Polygon
+    from shapely.geometry import MultiPoint
+    from shapely.ops import unary_union
     from shapely.strtree import STRtree
 
     ends = {}                       # junction id -> kerb ends [(road, s, sign, width, (x, y), t_in, n_out, z)]
@@ -1003,14 +1236,18 @@ def _corner_pieces(roads, links, lanes_plan, kerb, traffic, blockers):
         if length < 2.0:
             continue                    # CARLA skips link-less roads under 2 m (Map.cpp IsOrphanSliverRoad)
         best = None
-        for w0, w1 in ((a[3], b[3]), (MIN_M, MIN_M)):
+        for w0, w1 in ((a[3], b[3]), *((max(MIN_M, a[3] * f), max(MIN_M, b[3] * f)) for f in (0.85, 0.7, 0.55, 0.4)),
+                       (MIN_M, MIN_M)):
             edge_in, edge_out = [], []
             for kk, (x, y, ux, uy) in enumerate(curve):
                 w = w0 + (w1 - w0) * kk / (len(curve) - 1)
                 nx, ny = -uy * side, ux * side
                 edge_in.append((x + nx * 0.05, y + ny * 0.05))
                 edge_out.append((x + nx * w, y + ny * w))
-            g = Polygon(edge_in + edge_out[::-1]).buffer(0)
+            # strip by strip: a pavement wider than the corner's radius folds over itself, and the ring round all of
+            # it is no polygon then (half the corner went missing)
+            g = unary_union([MultiPoint([edge_in[q], edge_in[q + 1], edge_out[q + 1], edge_out[q]]).convex_hull
+                             for q in range(len(curve) - 1)]).buffer(0)
             if g.is_empty or g.area < 1.0:
                 continue
             bad = 0.0
@@ -1148,7 +1385,7 @@ def _clean(rows, min_run=2):
 
 
 def _outline(road, s0, lanes, sign, rows):
-    """[(ring, z)] of the pavement's runs (OpenDRIVE x, y), z the road's mean elevation along the run."""
+    """[(ring, [(x, y, z)])] of the pavement's runs (OpenDRIVE x, y), z the road's elevation along the run's middle."""
     from .odroutline import _eval_records
     out, cur = [], []
     for s, w in rows + [(None, 0.0)]:
@@ -1163,7 +1400,7 @@ def _outline(road, s0, lanes, sign, rows):
         elif cur:
             if len(cur) >= 2:
                 ring = [a for a, _, _ in cur] + [b for _, b, _ in cur[::-1]]
-                out.append((ring, sum(z for _, _, z in cur) / len(cur)))
+                out.append((ring, [((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, z) for a, b, z in cur]))
             cur = []
     return out
 
@@ -1214,8 +1451,8 @@ def apply(xodr_text, lanes_plan):
     return head + ET.tostring(root, encoding="unicode"), n
 
 
-def _blockers(mdir):
-    """Shapely footprints (OpenDRIVE x, y) of the map's buildings and water bodies a pavement keeps clear of."""
+def _buildings(mdir):
+    """Shapely footprints (OpenDRIVE x, y) of the map's buildings."""
     from shapely.geometry import Polygon
     out = []
     try:
@@ -1229,6 +1466,28 @@ def _blockers(mdir):
                     out.append(g)
     except Exception:  # noqa: BLE001 - no footprints: only the roads bound the pavements
         pass
+    return out
+
+
+def _building_kinds(mdir):
+    """[(footprint in OpenDRIVE x, y, kind or None, height)] of the map's buildings (buildings.json)."""
+    from shapely.geometry import Polygon
+    from . import inbuildings
+    out = []
+    try:
+        fp = inbuildings.footprints_path(mdir)
+        for b in inbuildings.footprint_records(fp) if fp else []:
+            if len(b.get("p") or ()) >= 3:
+                out.append((Polygon([(float(q[0]), -float(q[1])) for q in b["p"]]).buffer(0), b.get("k"), b.get("h")))
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return out
+
+
+def _blockers(mdir):
+    """Shapely footprints (OpenDRIVE x, y) of the map's buildings and water bodies a pavement keeps clear of."""
+    from shapely.geometry import Polygon
+    out = _buildings(mdir)
     try:
         data = json.loads((Path(mdir) / "scenery.json").read_text()).get("water") or []
         for w in data:          # {"level", "rings": the outlines and holes of its parts} in CARLA x, y
@@ -1253,42 +1512,179 @@ def pavements_for(mdir, xodr_text, mc=None, log=print, server_major=1):
     mc = mc or {}
     _SLABS.pop(str(mdir), None)
     _PROV.pop(str(mdir), None)
+    _FORECOURTS.pop(str(mdir), None)
+    _LAWNS.pop(str(mdir), None)
+    _LOWERED.pop(str(mdir), None)
+    _TEXTS.pop(str(mdir), None)
     want = (mc.get("scenery") or {}).get("pavements", "auto")
     if want in (False, "off", "false", None) or (want == "auto" and server_major < 1):
         return xodr_text, 0
     if mc.get("sidewalks") or not (mdir / "map.osm").exists() or not (mdir / "geo.net.xml").exists():
         return xodr_text, 0
+    key = _plan_key(mdir, xodr_text, mc)
+    had = _plan_load(key)
+    if had is None:
+        lines = []
+        had = _pavements_for(mdir, xodr_text, mc, lines.append)
+        from . import forecourts
+        had += (forecourts.lowered(had[4], had[0], KERB_HEIGHT_M), lines)
+        _plan_save(key, had)
+    text, n, slabs, prov, sqs, _LOWERED[str(mdir)], lines = had
+    if n:
+        _SLABS[str(mdir)], _PROV[str(mdir)] = slabs, prov
+    _FORECOURTS[str(mdir)], _TEXTS[str(mdir)] = [s for s in sqs if len(s) == 6], text
+    _LAWNS[str(mdir)] = [s for s in sqs if len(s) > 6]      # with the pieces of its verges
+    for m in lines:
+        log(m)
+    return text, n
+
+
+PLANS = Path.home() / ".cache" / "coupled-carla" / "pavements"
+PLANS_KEPT = 40
+
+
+def _plan_key(mdir, xodr_text, mc):
+    """What a map's pavements follow from: the OpenDRIVE text, the map's options, its files and this code."""
+    import hashlib
+    h = hashlib.sha1(xodr_text.encode("utf-8"))
+    h.update(json.dumps(mc, sort_keys=True, default=str).encode())
+    for d in (mdir, mdir / "real"):
+        for f in sorted(d.iterdir()) if d.is_dir() else ():
+            if f.is_file():
+                s = f.stat()
+                h.update(f"{d.name}/{f.name} {s.st_size} {s.st_mtime_ns}\n".encode())
+    for m in ("pavements", "forecourts", "lawn", "odroutline", "roadmarks", "bgt", "scenery", "streetlook", "canopy"):
+        h.update((Path(__file__).parent / f"{m}.py").read_bytes())
+    return h.hexdigest()
+
+
+def _plan_load(key):
+    """(text, lanes, slabs, provenance, squares, lowered lawn, log lines) worked out by an earlier load of the same map, or None."""
+    import gzip
+    from shapely import wkt
     try:
-        from .signalplan import _xy_of
-        xy = _xy_of(mdir / "geo.net.xml")
-    except Exception:  # noqa: BLE001 - no pyproj: sumolib's projection
-        from .signalplan import _xy_of_sumolib
-        xy = _xy_of_sumolib(mdir / "geo.net.xml")
+        with gzip.open(PLANS / f"{key}.json.gz", "rt", encoding="utf-8") as f:
+            text, n, slabs, prov, sqs, low, lines = json.load(f)
+        return text, n, [(wkt.loads(g), z) for g, z in slabs], prov, [tuple(s) for s in sqs], low, lines
+    except (OSError, ValueError, EOFError, TypeError):
+        return None
+    except Exception:  # noqa: BLE001 - shapely's own error for a damaged outline: work it out again
+        return None
+
+
+def _plan_save(key, had):
+    """Keep a map's pavements for its next load (the newest PLANS_KEPT); a disk that refuses costs the time only."""
+    import gzip
+    import os
+    text, n, slabs, prov, sqs, low, lines = had
+    try:
+        PLANS.mkdir(parents=True, exist_ok=True)
+        tmp = PLANS / f"{key}.{os.getpid()}.tmp"
+        with gzip.open(tmp, "wt", encoding="utf-8", compresslevel=3) as f:
+            json.dump([text, n, [(g.wkt, z) for g, z in slabs], prov, sqs, low, lines], f)
+        tmp.replace(PLANS / f"{key}.json.gz")
+        for old in sorted(PLANS.glob("*.json.gz"), key=lambda f: f.stat().st_mtime)[:-PLANS_KEPT]:
+            old.unlink()
+    except OSError:
+        pass
+
+
+def _pavements_for(mdir, xodr_text, mc, log):
+    """pavements_for's work: (text, lanes added, slabs, provenance, squares of paving)."""
+    xy = _to_xy(mdir)
     roads_osm, feet = osm_evidence(mdir, xy)
     vp = bgt_voetpad(mdir, xy)
     stats, cuts = {}, {}
     from . import roadmarks
     crossings = roadmarks.osm_crossing_nodes(mdir, xy, roadmarks._iso3_of(mdir, mc))
-    lanes_plan, rings = plan(xodr_text, roads_osm, feet, vp, walls=_blockers(mdir), stats=stats, crossings=crossings,
+    walls, fronts = _blockers(mdir), None
+    if not vp and (mc.get("scenery") or {}).get("building_fronts", True):   # a surface register says itself what is paved
+        fronts = dict(zip(("greens", "bare", "shared"), front_evidence(mdir, xy)), buildings=_buildings(mdir),
+                      garden=paves_at(mdir)[1])
+    lanes_plan, rings = plan(xodr_text, roads_osm, feet, vp, walls=walls, stats=stats, crossings=crossings, fronts=fronts,
                              not_walked=bgt_not_walked(mdir, xy), walkable=bgt_walkable(mdir, xy),
                              cycle_paths=bgt_fietspad(mdir, xy), cuts=cuts)
     text, n = apply(xodr_text, lanes_plan)
+    slabs, prov, sqs = [], None, []
     if n:
         from shapely.geometry import Polygon
-        slabs = []
-        for ring, z in rings:
+        for ring, line in rings:
             g = Polygon([(x, -y) for x, y in ring]).buffer(0)       # CARLA x, y
             if not g.is_empty:
-                slabs.append((g, z + KERB_HEIGHT_M))
-        _SLABS[str(mdir)] = slabs
+                slabs.append((g, [(round(x, 2), round(-y, 2), round(z + KERB_HEIGHT_M, 3)) for x, y, z in line]))
         area = sum(g.area for g, _ in slabs)
         k = area / max(1e-6, sum(stats.values()))   # the plan's samples before smoothing, scaled to what was laid
-        _PROV[str(mdir)] = {"tag": "inferred", "lanes": n, "m2": round(area),
-                            "m2_by_source": {s: round(v * k) for s, v in sorted(stats.items())}}
+        prov = {"tag": "inferred", "lanes": n, "m2": round(area),
+                "m2_by_source": {s: round(v * k) for s, v in sorted(stats.items())}}
         log(f"[run] OpenDRIVE for CARLA: {n} sidewalk lanes ({area:.0f} m2 of pavement from OSM sidewalk tags, "
             f"footways{', the BGT voetpad' if vp else ''} and {len(crossings)} crossings' ends; "
             f"{cuts.get('m2', 0.0):.0f} m2 cut where a cycle path runs; pavements.py)")
-    return text, n
+    if (mc.get("scenery") or {}).get("building_fronts", True) and (mc.get("scenery") or {}).get("ground", True):
+        sqs = _forecourts(mdir, text, rings)
+        if sqs:
+            paving = [s for s in sqs if len(s) == 6]
+            log(f"[run] {len(paving)} squares of paving ({sum(s[2] ** 2 for s in paving):.0f} m2) between the pavements and "
+                f"the buildings of the built-up area, {sum(s[-1] == 'lawn' for s in sqs)} of lawn level with it (forecourts.py)")
+    return text, n, slabs, prov, sqs
+
+
+def _forecourts(mdir, text, rings):
+    """forecourts.squares of a map in CARLA x, y: text its OpenDRIVE with the pavements, rings these ((ring, z))."""
+    from shapely.geometry import Polygon
+    from . import forecourts
+    from .odroutline import parse, lane_outlines
+    roads, _ = parse(text)
+    lanes = [g for r in roads for ring in lane_outlines(r, TRAFFIC, step=2.0) if len(ring) >= 3
+             for g in [Polygon(ring).buffer(0)] if not g.is_empty]
+    slabs = [g for ring, _ in rings for g in [Polygon(ring).buffer(0)] if not g.is_empty]
+    houses, paves = [b[0] for b in _building_kinds(mdir)], paves_at(mdir)[0]
+    n, level, rims = len(_buildings(mdir)), [], []
+    sqs = forecourts.squares(roads, slabs, lanes, houses, lawns_of(mdir, carla=False), paves, KERB_HEIGHT_M,
+                             water=_blockers(mdir)[n:], home=paves.home, kinds=TRAFFIC, level=level, rims=rims)
+    paving, turf = ([(x, -y, T, z, zx, -zy) for x, y, T, z, zx, zy in q] for q in (sqs, level))
+    rims = [(x, -y, what) for x, y, what in rims]
+    off = forecourts.over_lanes(roads, TRAFFIC, *_raised_lawn(turf, paving, rims, text)) if turf or rims else []
+    return paving + [(*q, "lawn") for q in turf] + \
+        [(x, y, forecourts.PIT_M, 0.0, 0.0, 0.0, what) for x, y, what in rims + [(*c, "off") for c in off]]
+
+
+def forecourts_of(mdir):
+    """The squares of paving pavements_for worked out for this map (CARLA x, y; forecourts.squares), [] without."""
+    return _FORECOURTS.get(str(Path(mdir))) or []
+
+
+def lawn_lowered_of(mdir):
+    """The bodies (placement.water_userdata) that keep CARLA's lawn under the paving of forecourts_of; [] without."""
+    return _LOWERED.get(str(Path(mdir))) or []
+
+
+def lawns_level_of(mdir):
+    """The squares of lawn level with that paving, as forecourts_of's; [] without."""
+    return [tuple(s[:6]) for s in _LAWNS.get(str(Path(mdir))) or [] if s[6] == "lawn"]
+
+
+@functools.lru_cache(maxsize=1)
+def _own_lawn(text):
+    """lawn.height of a map's OpenDRIVE."""
+    from . import lawn, odroutline
+    return lawn.height(odroutline.parse(text)[0], KERB_HEIGHT_M)
+
+
+def _raised_lawn(turf, paving, rims, text):
+    """The arguments of forecourts.lawn_meshes: rims as [(x, y, "verge" or "bare")]."""
+    seen = _own_lawn(text) if text else None
+    return (turf, (lambda x, y: seen(x, -y)) if seen else None, paving,
+            *([(x, y) for x, y, what in rims if what == w] for w in ("verge", "bare")))
+
+
+def lawn_meshes_of(mdir):
+    """The lawn of lawns_level_of as meshes for World.spawn_custom_mesh (forecourts.lawn_meshes); [] without."""
+    from . import forecourts
+    turf, rest = lawns_level_of(mdir), [(*s[:2], s[6]) for s in _LAWNS.get(str(Path(mdir))) or [] if s[6] != "lawn"]
+    if not turf and not rest:
+        return []
+    return forecourts.lawn_meshes(*_raised_lawn(turf, forecourts_of(mdir), rest, _TEXTS.get(str(Path(mdir)))),
+                                  off=[c[:2] for c in rest if c[2] == "off"])
 
 
 LIFT_SKIP = {"building", "ground", "water", "roof", "facade", "marking", "puddle"}
@@ -1297,31 +1693,142 @@ LIFT_SKIP = {"building", "ground", "water", "roof", "facade", "marking", "puddle
 LIFT_REACH_M = 2.0  # what stands this far under a pavement's top or less stands on it: there is no headroom to stand below
 
 
+GRASS_OFF_M = 0.8   # a mat of grass blades (2 m wide) whose middle lies this near a pavement would stand on it: left out
+
+
+PLATE_M = 1.0       # a sign's part this high over the ground hangs on a post: it goes up as far as the post does
+HOUSE_KINDS = ("building", "landmark")
+HOUSE_SINK_M = 0.1  # a house's walls start this far under the lowest ground at its foot
+HOUSE_UP_MAX_M = 8.0    # ... raised by at most this (Burlington, by its slopes: 75 houses needed 3 to 7.3 m)
+
+
+def _top_at(top, x, y):
+    """A slab's top at (x, y): a height; a square's (x, y, z, zx, zy); or the pavement's line [(x, y, z)], between its
+    two ends nearest to there (one height for a whole run left things on a sloping street up to 3 m off, Burlington)."""
+    if isinstance(top, (int, float)):
+        return top
+    if isinstance(top[0], (int, float)):
+        return top[2] + top[3] * (x - top[0]) + top[4] * (y - top[1])
+    best = (1e18, top[0][2])
+    for (x0, y0, z0), (x1, y1, z1) in zip(top, top[1:]):
+        dx, dy = x1 - x0, y1 - y0
+        k = max(0.0, min(1.0, ((x - x0) * dx + (y - y0) * dy) / max(1e-9, dx * dx + dy * dy)))
+        best = min(best, ((x0 + k * dx - x) ** 2 + (y0 + k * dy - y) ** 2, z0 + k * (z1 - z0)))
+    return best[1]
+
+
+def _foot(item, dims):
+    """Nine points (CARLA x, y) of a house's mesh box on the ground (corners, edges, middle), or None (no size)."""
+    try:
+        ex, ey, ox, oy = (float(dims[k][j]) * float(item[5]) for k in ("ext", "off") for j in (0, 1))
+    except (IndexError, KeyError, TypeError, ValueError):
+        return None
+    c, s = math.cos(math.radians(item[4])), math.sin(math.radians(item[4]))
+    return [(item[1] + (ox + a * ex) * c - (oy + b * ey) * s, item[2] + (ox + a * ex) * s + (oy + b * ey) * c)
+            for a in (-1, 0, 1) for b in (-1, 0, 1)]
+
+
+def _raise_houses(items, meshes, top_at, ground, lawn):
+    """Houses beside the paving stand on the ground that is seen. They were put on the scenery's own ground, which on a
+    map CARLA generates lies under its lawn (forecourts.py): the front doors along New York's avenues stood a median
+    1 m deep. The base goes up to HOUSE_SINK_M under the lowest ground at the foot (lower for a mesh whose walls start
+    over its own zero: SM_House14_C's 0.5 m), never down; what hangs on the house
+    (facade, roof) goes with it. top_at(x, y): the paving's top or None; ground, lawn: the scenery's and CARLA's own. Returns the number of houses raised."""
+    from .crowdpeds import mesh_dims
+    dims, up = mesh_dims(), {}
+    for it in items:
+        if len(it) <= 6 or it[6] not in HOUSE_KINDS:
+            continue
+        size = dims.get(meshes[it[0]]) or {}
+        foot = _foot(it, size)
+        if foot is None:
+            continue
+        tops = [top_at(*p) for p in foot]
+        if all(t is None for t in tops):
+            continue
+        low = 1e9
+        for p, t in zip(foot, tops):
+            if t is None:
+                own, t = ground(*p), lawn(*p)
+                t = own if t is None else t if own is None else max(own, t)
+            low = min(low, 1e9 if t is None else t)
+        key = tuple(it[1:4])
+        if low < 1e9:       # a glass front is an item of its own at the same spot
+            hollow = 0.0 if key in up else max(0.0, (size["off"][2] - size["ext"][2]) * it[5])
+            up[key] = min(up.get(key, 1e9), min(low - HOUSE_SINK_M - hollow - it[3], HOUSE_UP_MAX_M))
+    up = {k: d for k, d in up.items() if d > 0.02}
+    if not up:
+        return 0
+    grid = {}
+    for k in up:
+        grid.setdefault((int(k[0] // 40), int(k[1] // 40)), []).append(k)
+    for it in items:
+        if len(it) > 6 and it[6] in HOUSE_KINDS and tuple(it[1:4]) in up:
+            it[3] = round(it[3] + up[tuple(it[1:4])], 2)
+        elif len(it) > 6 and it[6] in ("facade", "roof"):
+            i, j = int(it[1] // 40), int(it[2] // 40)
+            near = [k for a in (-1, 0, 1) for b in (-1, 0, 1) for k in grid.get((i + a, j + b), ())]
+            k = min(near, key=lambda k: math.dist(k[:2], it[1:3]), default=None)
+            if k is not None and math.dist(k[:2], it[1:3]) < 15.0:
+                it[3] = round(it[3] + up[k], 2)
+    return len(up)
+
+
 def lift_for(mdir):
-    """f(items) for Scenery: scenery.json items (CARLA x, y, z) standing on the ground where pavements_for laid a
-    pavement are moved up onto it (not buildings, ground tiles, water, roofs, facades, road paint). LIFT_REACH_M was
-    0.6 m until 2026-12-24: where the ground lies deeper under the road, 414 bikes, trees, lamps and other things of
-    eindhoven_centre stayed in the pavement. None without pavements. Returns the number of items moved."""
-    slabs = _SLABS.get(str(Path(mdir)))
+    """f(items, meshes=None, planes=()) for Scenery: scenery.json items (CARLA x, y, z) standing on the ground where
+    pavements_for laid a pavement or paving are moved up onto it (not ground tiles, water, puddles, road paint), a
+    sign's plates as far as their post (planes: the file's ground_planes), and with their meshes' paths the houses
+    beside it (_raise_houses). LIFT_REACH_M was 0.6 m until 2026-12-24: where the ground lies deeper under the road, 414
+    bikes, trees, lamps and other things of eindhoven_centre stayed in the pavement. None without pavements. Returns
+    the number of items moved."""
+    slabs = list(_SLABS.get(str(Path(mdir))) or ())
+    from shapely.geometry import Point, box
+    for x, y, T, z, zx, zy in forecourts_of(mdir):      # and up onto the paving between them
+        slabs.append((box(x - T / 2, y - T / 2, x + T / 2, y + T / 2), (x, y, z, zx, zy)))
     if not slabs:
         return None
-    from shapely.geometry import Point
+    hard = len(slabs)       # ... and what grows or stands in a bed onto its lawn
+    slabs += [(box(x - T / 2, y - T / 2, x + T / 2, y + T / 2), (x, y, z, zx, zy)) for x, y, T, z, zx, zy in lawns_level_of(mdir)]
     from shapely.strtree import STRtree
     geoms = [g for g, _ in slabs]
     tree = STRtree(geoms)
 
-    def lift(items):
-        n = 0
+    def top_at(x, y):
+        p = Point(x, y)
+        for k in sorted(int(k) for k in tree.query(p)):     # a pavement before the paving that reaches under it
+            if geoms[k].contains(p):
+                return _top_at(slabs[k][1], x, y)
+        return None
+
+    def lift(items, meshes=None, planes=()):
+        from .placement import GroundSurface
+        ground, n = GroundSurface(planes or ()), 0
         for it in items:
-            if len(it) > 6 and it[6] in LIFT_SKIP:
+            kind = it[6] if len(it) > 6 else None
+            if kind in LIFT_SKIP or kind == "landmark":
                 continue
-            p = Point(it[1], it[2])
-            for k in tree.query(p):
-                g, top = slabs[int(k)]
-                if top - LIFT_REACH_M < it[3] < top - 0.02 and g.contains(p):
-                    it[3] = round(top, 2)
+            if kind == "grass":
+                p = Point(it[1], it[2])
+                near = [int(k) for k in tree.query(p.buffer(GRASS_OFF_M)) if geoms[int(k)].distance(p) < GRASS_OFF_M]
+                if any(k < hard for k in near):
+                    it[6] = "grass_on_paving"       # a kind Scenery does not spawn
+                if near:        # on a level lawn none, as on CARLA's own around it: up there they were black tufts
+                    continue
+            top = top_at(it[1], it[2])
+            if top is None:
+                continue
+            if kind == "sign":
+                own = ground.z(it[1], it[2])
+                if own is not None and own < top and PLATE_M < it[3] - own < 6.0:
+                    it[3] = round(it[3] + top - own, 2)
                     n += 1
-                    break
+                    continue
+            if top - LIFT_REACH_M < it[3] < top - 0.02:
+                it[3] = round(top, 2)
+                n += 1
+        if meshes and str(Path(mdir)) in _TEXTS:
+            seen = _own_lawn(_TEXTS[str(Path(mdir))])
+            n += _raise_houses(items, meshes, top_at, ground.z, lambda x, y: seen and seen(x, -y))
         return n
     return lift
 

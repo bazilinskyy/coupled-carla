@@ -1000,6 +1000,62 @@ the pavement gives way. Every planned pavement, corner and moved strip is held a
 bike lanes of the map's other roads every 0.25 m; what is left beside or beyond the path at least 0.5 m wide is laid as
 pavement strips of its own, the rest not at all (the kerb may stand up to 15 cm over the BGT's outline, never over a lane).
 
+**Paved up to the buildings in built-up areas** (2026-12-26, `map.scenery.building_fronts`, on by default; CARLA 1.0).
+The lawn between pavement and towers in Midtown Manhattan was CARLA's own terrain: its OpenDRIVE generator lays one
+grass mesh over the whole map at the height of the roads, on top of the scenery's paving. Three things change when the
+map loads; a built map needs no new build:
+1. In a dense street (buildings cover 30 % of the ground within 50 m) a kerb's pavement runs up to the buildings' front
+   (at most 12 m; 3.5 m where the front is further away). It stops before a home's front garden and before a park, lawn
+   or garden of OSM, and is left out on service roads and living streets. In the Netherlands the BGT says where the
+   pavement is.
+2. What stays open behind the pavements is paved, or not, by the place (`forecourts.ground_of`): ground the data map
+   as green or bare earth stays so, tree pits too; ground the BGT has as paved, pedestrian areas and shopping or
+   office land are paved (from 20 % buildings); for the rest the nearest building decides: beside a home (its kind in
+   the data, else at most 250 m2 and 10 m high, unless half its neighbours or more are 15 m or higher) it is a garden,
+   beside a shop, an office or a tower it is paved (from 30 %). The BGT's `erf` (a private yard) says neither, so
+   there the building decides too. Ground nobody maps as paved stays green where the canopy height map
+   (`real/canopy.npz`) shows tree crowns over 40 % of it: the yards between Chernihiv's blocks of flats. The paving is
+   laid in squares of 10 to 1.25 m (`coupledcarla/forecourts.py`): up to 3 m from the kerbs at the pavement's height,
+   or flush with a street that has none, from there to 15 m down to 5 cm over CARLA's own lawn. How high that lies
+   `coupledcarla/lawn.py` works out before a server runs (more than 10 m from a road, 99 of 100 points right to 0.04
+   to 0.13 m against rays on four maps). None is laid where the ground is steeper than 15 %, and no loose ones in a
+   verge. The squares go 8 m under a block of shops or offices, whose models stand back inside their footprints and
+   show the ground through their glass; never under a home.
+   Everything green is CARLA's own lawn. In a green patch enclosed by paving that is what is seen; where it lies lower
+   than the paving a mesh in the same material is put over it, level with the paving (`forecourts.lawn_meshes`,
+   `World.spawn_custom_mesh`). The same mesh takes the lawn up to the paving's other edges, 1.25 m wide, not over
+   water, and beside a lane only where it stays 2 cm or more under that (`forecourts.over_lanes`): their dark sides stood
+   a median 5 to 7 cm high along every open edge, now 2 to 2.5 cm. A server without that call shows CARLA's lawn as it lies.
+3. CARLA's terrain is lowered under the middle of the paving, and along its edges where it would come through, there no
+   further than that takes (`forecourts.apron`), by the outlines the server already reads for water
+   ([`unreal/patches/OpenDriveGenerator_WaterTerrain.patch`](unreal/patches/OpenDriveGenerator_WaterTerrain.patch)); a
+   server built without that patch may show its lawn through it.
+4. What stands there stands on it (`pavements.lift_for`): street furniture, trees and lamps at the pavement's height at
+   that spot, a sign's plates with their post, no grass blades, and the houses beside it. Those stood on the scenery's own
+   ground, which lies under CARLA's lawn: of New York's 2,625 houses 1,229
+   stood over 1 m deep in it, now 36; eindhoven_centre 348 of 4,853, now 73; Chernihiv 1,278 of 2,187, now 802;
+   Burlington 1,173 of 2,713, now 904. Houses with no paving beside them stay as they were.
+
+The plan is worked out at a map's first load, on all cores, and kept in `~/.cache/coupled-carla/pavements` until the
+map, its options or this code change. On win5090's WSL that first load took 35 s in Chernihiv (20 s without the
+paving), 42 s in Burlington (24 s), 95 s in New York (40 s) and 85 s in eindhoven_centre (28 s), a later load of
+eindhoven_centre 14 s; on lin5080 the plan alone takes 17, 19, 42 and 66 s. The check of the raised lawn
+against the lanes, added after these times were taken, makes a first load 1 to 8 s longer. Later loads take 2 to 4 s for it, nearly
+all for the raised lawn. In eindhoven_centre a frame takes 0.1 to 0.4 ms longer (9.3 to 9.9 ms before, a 1600x900
+camera, four views). Known gaps: along roads and at junctions CARLA's lawn still covers 0.1 to 0.3 % of the paving, a
+median 2 to 3 cm over it, as the server does not lower the lawn's points under a road. Within 8 m of a lane that is 33 m2 in
+Burlington, 72 in Chernihiv, 585 in New York and 1,098 in eindhoven_centre, over 3 m2 in 2, 5, 38 and 86 squares of
+5 m (at most 13.8 m2 in New York, at CARLA x, y (1505, -620), and 16.5 in eindhoven_centre, at (1890, -430)). In New
+York three quarters of it lies under the sheet CARLA fills its junctions with (`Map::GenerateJunctionFill`): rays hit
+that sheet, pictures do not show it, so counts by plain rays had missed those patches. Further, a corner between a street's
+pavement and one beyond a cycle path has no kerb piece, so the paving there lies at the street's height (New York,
+CARLA x, y (708.7, -390.1)); the paving's outline runs in steps of 1.25 m along a slanted front; and each square is
+flat, so where the ground twists, neighbours meet at the middle of an edge but not at its ends: over 4 cm on 0.1 to
+0.3 % of the edges' length on the four maps, over 8 cm on 0 to 6 m of 72 to 320 km, at most 13 cm (Burlington, at a
+road's end beside a higher one).
+Open country keeps its grass. A painted zebra now follows its street's slope, and is raised (at most 0.25 m) over the
+neighbouring roads it crosses: CARLA lays it level, so that on a street climbing 2 % one side of it lay 4 cm under the road.
+
 **Every way lies on top of its ground** (2026-12-24, `coupledcarla/pathground.py`; on 18 of the 21 generated maps
 measured, part of the cycle paths, bus lanes or footways lay under the ground). The ground squares of the scenery and
 CARLA's own terrain were fitted to the lanes cars drive on, and a cycle path beside a street, often lower than it, is a

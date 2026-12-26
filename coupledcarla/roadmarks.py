@@ -636,17 +636,108 @@ def crosswalk_objects(xodr_text, crossings, reach=CROSS_REACH_M, why=None):
         add.setdefault(r.id, []).append((s, (lo + hi) / 2, depth, across / 2, c["id"], r.length))
     if not add:
         return xodr_text, 0
+    lifts, by = zebra_lifts(roads, add), {r.id: r for r in roads}
 
     def objs(rid):
         out = []
         for k, (s, t, depth, vh, oid, length) in enumerate(add[rid]):
             s_obj, ring = _crosswalk_outline(s, depth, vh, length)
-            corners = "".join(f'<cornerLocal u="{u:.3f}" v="{v:.3f}" z="0"/>' for u, v in ring)
+            zr, zl = lifts.get((rid, k), (0.0, 0.0))
+            zs = [(zl if v > 0 else zr) + _own_slope(by[rid], s_obj, u) + ZEBRA_OVER_M for u, v in ring]
+            corners = "".join(f'<cornerLocal u="{u:.3f}" v="{v:.3f}" z="{z:.3f}"/>' for (u, v), z in zip(ring, zs))
             out.append(f'<object type="crosswalk" id="cw_{rid}_{k}" name="osm_crossing_{oid}" s="{s_obj:.3f}" '
                        f't="{t:.3f}" zOffset="0" hdg="0" pitch="0" roll="0" orientation="none" '
                        f'width="{depth:.2f}" length="{2 * vh:.2f}"><outline>{corners}</outline></object>')
         return "".join(out)
     return _insert_objects(xodr_text, add, objs)
+
+
+ZEBRA_OVER_M = 0.01         # a zebra lies this far over the street: level with it, a cycle path beside its own road, drawn a
+#                             few mm higher, hid half the bars (Vestdijk, 2026-12-26)
+ZEBRA_LIFT_MAX_M = 0.25     # more: the other road is on another level there, not the same crossing's surface
+
+
+def zebra_lifts(roads, add):
+    """{(road id, k): (z of the right end, z of the left end)} for the zebras of `add` (crosswalk_objects) over which
+    another road's surface stands higher than their own road's. CARLA lays a zebra at the height of the one road it
+    belongs to; a wide street is several roads side by side and a junction's mouth the start of its turning lanes,
+    and where one of those rises a few cm it covered part of the bars (new_york_avenue, 2026-12-26). The zebra's
+    plane, which follows its own road's slope (_own_slope), is raised across the street to clear them, as little as
+    does it."""
+    import numpy as np
+    from .odroutline import _eval_records
+    cols = []           # (x, y, dir x, dir y, t from, t to, z, index of the road) every metre of every carriageway
+    for n, r in enumerate(roads):
+        for s0, s1, sides in r.sections:
+            for s in np.arange(s0, s1 + 0.999, 1.0):
+                s = float(min(s, s1 - 1e-3, r.length))
+                off, lim = _eval_records(r.offsets, s), {}
+                for sign, lanes in sides.items():
+                    t = 0.0
+                    for _, typ, w in lanes:
+                        t2 = t + max(0.0, _eval_records(w, s - s0))
+                        if typ in CARRIAGEWAY:
+                            lim[sign] = max(lim.get(sign, 0.0), t2)
+                        t = t2
+                if any(v > 0.3 for v in lim.values()):
+                    x, y, h = r.ref(s)
+                    cols.append((x, y, math.cos(h), math.sin(h), off - lim.get(-1, 0.0), off + lim.get(1, 0.0), r.z(s), n))
+    if not cols:
+        return {}
+    a = np.array(cols)
+    index, out = {r.id: n for n, r in enumerate(roads)}, {}
+    for rid, zs in add.items():
+        r = roads[index[rid]]
+        for k, (s, t, depth, vh, _oid, _length) in enumerate(zs):
+            x, y, h = r.ref(s)
+            c, d = math.cos(h), math.sin(h)
+            mx, my = x - d * t, y + c * t
+            near = a[(np.hypot(a[:, 0] - mx, a[:, 1] - my) < vh + depth + 12.0) & (a[:, 7] != index[rid])]
+            if not len(near):
+                continue
+            need = {}       # share of the way from the right end to the left -> how far another surface stands over it
+            for v in np.linspace(-vh, vh, max(3, int(2 * vh) + 1)):
+                for u in np.linspace(-depth / 2, depth / 2, 5):
+                    px, py = mx + c * u - d * v, my + d * u + c * v
+                    ds = (px - near[:, 0]) * near[:, 2] + (py - near[:, 1]) * near[:, 3]
+                    dt = -(px - near[:, 0]) * near[:, 3] + (py - near[:, 1]) * near[:, 2]
+                    on = near[(np.abs(ds) <= 0.55) & (dt >= near[:, 4]) & (dt <= near[:, 5])]
+                    if len(on):
+                        up = on[:, 6] - r.z(s) - _own_slope(r, s, u)
+                        up = up[up <= ZEBRA_LIFT_MAX_M]
+                        if len(up) and up.max() > 0.005:
+                            w = round(float((v + vh) / (2 * vh)), 3)
+                            need[w] = max(need.get(w, 0.0), float(up.max()))
+            if need:
+                out[(rid, k)] = tuple(round(q + 0.005, 3) if q > 0 else 0.0 for q in _least_line(sorted(need.items())))
+    return out
+
+
+def _own_slope(r, s, u):
+    """How much higher road r lies u metres on from s: CARLA lays a zebra level, at the height of its middle, and on a
+    street climbing 2 % one side of a 4 m wide one was 4 cm under the road."""
+    return r.z(min(max(s + u, 0.0), r.length)) - r.z(s)
+
+
+def _least_line(points):
+    """(z at 0, z at 1), neither below 0, of the lowest straight line over the points [(w in 0..1, z)]."""
+    best = None
+    top = max(z for _, z in points)
+    lines = [(top, top)]
+    for i, (w0, z0) in enumerate(points):
+        for w1, z1 in points[i + 1:]:
+            m = (z1 - z0) / (w1 - w0)
+            lines.append((z0 - m * w0, z0 + m * (1.0 - w0)))
+        if w0 < 1.0:
+            lines.append((z0 / (1.0 - w0), 0.0))
+        if w0 > 0.0:
+            lines.append((0.0, z0 / w0))
+    for a, b in lines:
+        a, b = max(a, 0.0), max(b, 0.0)
+        if all(a + (b - a) * w >= z - 1e-6 for w, z in points) and max(a, b) <= 2 * top + 1e-6:
+            if best is None or a + b < sum(best) - 1e-9:
+                best = (a, b)
+    return best or (top, top)
 
 
 def _crossing_hits(c, samples, reach):

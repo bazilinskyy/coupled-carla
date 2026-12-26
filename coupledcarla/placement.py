@@ -48,6 +48,9 @@ def with_water(text, water):
     return text[:i] + ud + text[i:]
 
 
+TERRAIN_WATER_M = 3.0   # how far the patched generator lowers its terrain under a <userData> body's level
+
+
 def carla_xodr(text, keep_lights=False, water=None):
     """(OpenDRIVE text for CARLA, number of signals removed). Removes the dynamic signals (traffic lights; static
     signs stay), the <controller>s that group them (a controller naming a missing signal crashes the 0.9.16 server
