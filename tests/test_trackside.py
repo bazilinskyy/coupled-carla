@@ -97,24 +97,27 @@ def test_no_path_no_change(tmp_path):
     assert T.clear(items, [], FREE) == (items, 0, []) and "no SUMO net" in T.fix_items({"items": items}, tmp_path)
 
 
+class _Pl:
+    """A placer on flat ground that keeps the strips' outlines."""
+    def __init__(self):
+        self.items = []
+
+    def ground(self, x, y):
+        return 0.0
+
+    def add(self, kind, mesh, x, y, yaw, w, **k):
+        from shapely import affinity
+        from shapely.geometry import box
+        self.items.append(affinity.rotate(box(x - 3 * w, y - w / 2, x + 3 * w, y + w / 2), yaw, origin=(x, y)))
+
+
 def _red_on(ring_m, monkeypatch=None, lanes=None):
     """(the red's outline, the path) for a BGT cycle path of these metres, on flat ground."""
-    from shapely import affinity
-    from shapely.geometry import Polygon, box
+    from shapely.geometry import Polygon
     from shapely.ops import unary_union
 
     from coupledcarla import scenery, streetlook
-
-    class Pl:
-        def __init__(self):
-            self.items = []
-
-        def ground(self, x, y):
-            return 0.0
-
-        def add(self, kind, mesh, x, y, yaw, w, **k):
-            self.items.append(affinity.rotate(box(x - 3 * w, y - w / 2, x + 3 * w, y + w / 2), yaw, origin=(x, y)))
-    pl = Pl()
+    pl = _Pl()
     if lanes is not None:
         monkeypatch.setattr(streetlook, "_biking_outlines", lambda xodr: lanes)
     geo = SimpleNamespace(to_carla=lambda lat, lon: (lon * 1000.0, lat * 1000.0))
@@ -150,6 +153,62 @@ def test_red_reaches_the_edge_of_the_roads_own_cycle_lane(monkeypatch):
     from shapely.geometry import box
     red, _path = _red_on([(0, 0), (60, 0), (60, 4), (0, 4)], monkeypatch, [box(0, 0.5, 60, 4.4), box(0, 9, 60, 11)])
     assert 4.35 <= red.bounds[3] <= 4.45 and red.bounds[1] >= -0.05      # the lane along it, not the one 5 m off
+
+
+def _red_on_a_generated_map(ring_m, roads, lanes, monkeypatch):
+    """The red's outline for a BGT cycle path (metres) on a map generated with these road and cycle lane outlines."""
+    from shapely.ops import unary_union
+    from coupledcarla import scenery, streetlook
+    pl = _Pl()
+    monkeypatch.setattr(streetlook, "_road_outlines", lambda xodr: roads)
+    monkeypatch.setattr(streetlook, "_biking_outlines", lambda xodr: lanes)
+    geo = SimpleNamespace(to_carla=lambda lat, lon: (lon * 1000.0, lat * 1000.0))
+    carla = SimpleNamespace(LaneType=SimpleNamespace(Any=0), Location=lambda **k: k)
+    data = {"surfaces": [{"c": "wegdeel", "f": "fietspad", "v": "gesloten verharding",
+                          "r": [[[x / 1000.0, y / 1000.0] for x, y in ring_m]]}]}
+    streetlook.red_cycle_paths(pl, scenery.Catalog("1.0"), SimpleNamespace(get_waypoint=lambda *a, **k: None), carla,
+                               geo, data, xodr="map.xodr", on_roads=True)
+    return unary_union(pl.items)
+
+
+def test_on_a_generated_map_the_red_stays_on_its_roads(monkeypatch):
+    """eindhoven_centre 2026-12-26, junction (1603, -833): the register's path turns the corner over the generated map's
+    grass, and its red lay there as loose rectangles."""
+    from shapely.geometry import Polygon, box
+    lane, street = box(0, 0, 40, 3), box(36, -30, 42, 30)      # the map's cycle lane into a street, and that street
+    ring = [(0, 0), (30, 0), (52, 14), (50, 17), (29, 3), (0, 3)]    # the registered path leaves the lane at x 30
+    red = _red_on_a_generated_map(ring, [lane, street], [lane], monkeypatch)
+    ground = lane.union(street)
+    assert red.difference(ground).area < 1.0 < Polygon(ring).difference(ground).area
+    assert box(0, 0, 29, 3).difference(red).area < 0.02 * 87        # its part on the lane is red ...
+    assert box(37, 4.5, 41, 8.5).intersection(red).area > 8         # ... and so is where it crosses the street
+
+
+def test_on_a_generated_map_the_red_takes_the_lane_beside_the_registers_line(monkeypatch):
+    """OSM's line of a path lies a metre or two off the register's: the map's lane is red over its full width."""
+    from shapely.geometry import box
+    lane = box(0, 1.5, 50, 4.5)
+    red = _red_on_a_generated_map([(0, 0), (50, 0), (50, 3), (0, 3)], [lane], [lane], monkeypatch)
+    assert lane.difference(red).area < 0.03 * lane.area and red.difference(lane).area < 0.03 * lane.area
+
+
+def test_on_a_generated_map_without_a_road_there_is_no_red(monkeypatch):
+    from shapely.geometry import box
+    assert _red_on_a_generated_map([(0, 0), (50, 0), (50, 3), (0, 3)], [box(0, 60, 50, 66)], [], monkeypatch).is_empty
+
+
+def test_a_strip_that_sticks_out_gives_way_to_smaller_ones():
+    from shapely import affinity
+    from shapely.geometry import box
+    from shapely.ops import unary_union
+    from coupledcarla import streetlook
+    lane = box(0, 0, 14, 2)
+    fit = streetlook._on_road([lane])
+    assert fit(6.5, 1.0, 0.0, 2.0) == [(6.5, 1.0, 2.0)]
+    got = fit(11.0, 1.0, 0.0, 2.0)             # 3 of its 12 m past the lane's end
+    red = unary_union([affinity.rotate(box(x - 3 * w, y - w / 2, x + 3 * w, y + w / 2), 0) for x, y, w in got])
+    assert len(got) > 1 and red.difference(lane).area < 0.3 and red.area > 14
+    assert fit(40.0, 1.0, 0.0, 2.0) == [] and streetlook._on_road([])(0.0, 0.0, 0.0, 1.0) == []
 
 
 # Eindhoven's Vestdijk, as the BGT (open data) draws its cycle path, in metres: the path the slits were seen on

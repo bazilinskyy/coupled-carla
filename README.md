@@ -861,6 +861,11 @@ road's slope, shorter ones where the road bends (`streetlook.lay_red`, 2026-12-2
 road is the top surface, red now shows at 98 % of the path, 60 % before), and markings, leaves and puddles are lifted onto the red at spawn (`streetlook.over_red`). Each
 is as wide as the path or the road's own cycle lane is there, with smaller ones at bends, forks and ends (path without
 red on `eindhoven_centre`: 4.6 % before, 0.6 % now; red past the paths' edges: 4,600 m2 before, 2,000 m2 now).
+On a generated map the red lies only where the map has a road surface (2026-12-26, `red_cycle_shape` 3): the register's
+path takes its own way round corners and islands, over the generated map's grass, and lay there as loose rectangles
+with a dark gap under their edges. The map's own cycle lane within 2.5 m of the path is red instead, and a strip that
+sticks out over the grass gives way to smaller ones. On `eindhoven_centre` 12,979 of 115,472 m2 of red lay beside the
+roads before, 421 of 108,937 m2 now; cycle lanes without red 5.9 % before, 2.6 % now.
 Lamp posts and trees that a register puts on a cycle path or its edge move to 0.35 m beside it, 1 m at most and never
 onto a carriageway, a walking line or into a building; those without such a spot stay and are named in the log (`trackside.py`, scenery feature `poles_off_cycle_paths`, once per map:
 113 moved on `eindhoven_centre`, median 0.3 m, 13 stayed). **Asphalt kinds on generated maps' carriageways (opt-in, `map.asphalt_surfaces: true`)** (CARLA 1.0,
