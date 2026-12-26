@@ -4282,6 +4282,51 @@ python tools/port_objects.py ~/port-twin/maasmond                    # its port 
 python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --figure docs/img   # their meshes
 ```
 
+### Ports worldwide
+
+Eighteen generated port maps, three per inhabited continent (a large, a medium and a small port), each a 1.4 km
+square on the waterfront, with a driver experiment and one with ships
+([`experiments/ports.yaml`](experiments/ports.yaml); `python -m coupledcarla.ports` writes
+`experiments/ports/<slug>.yaml` and `<slug>_ships.yaml` and builds the maps):
+
+| Continent | Large | Medium | Small |
+|---|---|---|---|
+| Africa | 🇿🇦&nbsp;Durban (Victoria Embankment), left-hand | 🇰🇪&nbsp;Mombasa (Kilindini), left-hand | 🇸🇳&nbsp;Dakar (port) |
+| Asia | 🇨🇳&nbsp;Shanghai (Huangpu, the Bund) | 🇰🇷&nbsp;Busan (North Port) | 🇮🇳&nbsp;Kochi (Mattancherry), left-hand |
+| Europe | 🇩🇪&nbsp;Hamburg (Landungsbrücken) | 🇧🇪&nbsp;Antwerp (Scheldt quays) | 🇲🇹&nbsp;Valletta (Grand Harbour), left-hand |
+| North America | 🇺🇸&nbsp;Los Angeles (San Pedro) | 🇨🇦&nbsp;Halifax (harbour) | 🇺🇸&nbsp;Juneau (cruise docks) |
+| South America | 🇧🇷&nbsp;Santos (port) | 🇨🇱&nbsp;Valparaíso (port) | 🇦🇷&nbsp;Ushuaia (port) |
+| Oceania | 🇦🇺&nbsp;Sydney (Port Botany), left-hand | 🇳🇿&nbsp;Auckland (Waitematā), left-hand | 🇳🇨&nbsp;Nouméa (Grande Rade) |
+
+The Dutch port tiles come from Dutch registers (BGT water, AHN terrain, Rijkswaterstaat bed levels); these come from
+global open data ([`coupledcarla/worldport.py`](coupledcarla/worldport.py)), into the same tile form, so
+`map.scenery.port_tile` and the ships work on them unchanged:
+
+- **water**: OpenStreetMap. OSM has no polygon for the sea: it is cut from the box along `natural=coastline` (land on
+  the way's left, the sea on its right), with `natural=water` and `waterway=riverbank|dock` areas. The navigable part
+  (the sea, rivers, harbours, docks, and untyped water of 0.02 km² or more joined to them) is also the map's own water,
+  laid at the sea's level;
+- **land**: the AWS Terrain Tiles, as the city maps, raised to at least 1 m above the sea (they carry the sea's coarse
+  bed onto the quays; `map.elevation_floor_m`);
+- **bed**: EMODnet's bathymetry in European seas, else GEBCO 2020; where a coarse cell covers the shore (shallower
+  than 3 m) the bed is smoothed from the deeper ones round it, and where none reaches it is assumed (12 m). Every cell
+  of the tile says where its height came from, and `water.json` gives the shares;
+- **port objects**: OSM's piers, breakwaters, groynes, cranes, tanks and seamarks; breakwaters' crests are assumed (the
+  terrain tiles cannot measure them);
+- **fairway**: an OSM recommended track or navigation line across the map where there is one, else the longest
+  straight line through the map's water that keeps 30 m from the banks; two ships of the port's role sail it, one each
+  way on lanes either side (keeping to starboard), each hull fitted to the fairway's length.
+
+```bash
+python -m coupledcarla.ports                       # tiles in ~/port-twin/<slug>, experiments, maps
+python tools/test_ports.py --duration 40           # smoke test: writes docs/port_tests.md and docs/port_tests.json
+```
+
+The smoke test runs a driver trial and a ships trial on every port map; its results are in
+[`docs/port_tests.md`](docs/port_tests.md). Shanghai was tested with its roads and ships only: the
+OpenStreetMap server did not answer when its scenery was built (`python -m coupledcarla.mapbuild
+experiments/ports/shanghai.yaml --scenery` adds it).
+
 ## Traffic
 
 - **Driving behaviour** (`coupledcarla/drivers.py`): EIDM (Salles et al. 2020) for cars, buses and bikes (Krauss's
@@ -5992,6 +6037,8 @@ coupledcarla/
   labcheck.py        station readiness numbers and thresholds; multigpu.py: CARLA 1.0 secondaries
   data/              meshes_0.9.16.json, meshes_1.0.json: sizes of the CARLA meshes scenery.py places (tools/mesh_catalog.py)
   cities.py          experiment files and maps for experiments/cities.yaml
+  ports.py           tiles, experiment files and maps for experiments/ports.yaml
+  worldport.py       a port tile anywhere from global open data (water, bed, port objects, fairway)
   mapmaker.py        make a map of any place: place search, guesses, experiment file, build with plain progress
   mapmaker_web.py    the map maker's local web page (data/mapmaker.html); preview.py: pictures of built maps
   traffic.py         SUMO vehicle types and demand per trial
@@ -6025,7 +6072,7 @@ coupledcarla/
   geo.py             WGS84 <-> CARLA coordinates
   export_trial.py    trial -> trial.json for the viewer
 experiments/         eindhoven_centre.yaml, eindhoven_crossing.yaml and eindhoven_crowd.yaml (coupled), eindhoven_twin.yaml,
-                     cities.yaml, cities/<slug>.yaml, places/<name>.yaml (made by the map maker), towns/ (CARLA towns)
+                     cities.yaml, cities/<slug>.yaml, places/<name>.yaml (made by the map maker), ports.yaml, ports/<slug>.yaml, towns/ (CARLA towns)
 viewer/              index.html (three.js trial viewer), data/ (demo trials)
 tools/               test_cities.py, test_towns.py, run_coupled_test.sh, mesh_catalog.py, plot_maps.py, viewer_shots.py,
                      render_twin_buildings.py, counts_check.py, scenery_check.py, snap_scenery.py,

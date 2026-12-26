@@ -1,0 +1,58 @@
+# Dakar (port), Senegal (Africa, small, ~1,100,000 people, right-hand traffic, cargo port): ships on the fairway (channel centreline, 1360 m). Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: dakar_ships
+city:
+  name: Dakar (port)
+  country: Senegal
+  continent: Africa
+  size: small
+  population: 1100000
+  lat: 14.679
+  lon: -17.426
+  drive: right
+port:
+  role: cargo
+  tile: ~/port-twin/dakar
+map:
+  name: dakar
+  bbox:
+  - 14.67271
+  - -17.4325
+  - 14.68529
+  - -17.4195
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/dakar
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 2
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: first
+    hull: feeder
+    speed_kn: 7.0
+    route:
+    - - 14.675846
+      - -17.421202
+    - - 14.682784
+      - -17.431618
+  - id: second
+    hull: tanker
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - 14.682486
+      - -17.431828
+    - - 14.675548
+      - -17.421412

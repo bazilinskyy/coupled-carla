@@ -1,0 +1,36 @@
+# Sydney (Port Botany), Australia (Oceania, large, ~5,300,000 people, left-hand traffic, container port): a driver on the port map. Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: sydney_botany
+city:
+  name: Sydney (Port Botany)
+  country: Australia
+  continent: Oceania
+  size: large
+  population: 5300000
+  lat: -33.97
+  lon: 151.213
+  drive: left
+port:
+  role: container
+  tile: ~/port-twin/sydney_botany
+map:
+  name: sydney_botany
+  bbox:
+  - -33.97629
+  - 151.20542
+  - -33.96371
+  - 151.22058
+  lefthand: true
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/sydney_botany
+traffic:
+  cars_per_hour: 2500
+  bikes_per_hour: auto
+  buses_per_hour: 12
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

@@ -1,0 +1,36 @@
+# Mombasa (Kilindini), Kenya (Africa, medium, ~1,200,000 people, left-hand traffic, container port): a driver on the port map. Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: mombasa
+city:
+  name: Mombasa (Kilindini)
+  country: Kenya
+  continent: Africa
+  size: medium
+  population: 1200000
+  lat: -4.064
+  lon: 39.656
+  drive: left
+port:
+  role: container
+  tile: ~/port-twin/mombasa
+map:
+  name: mombasa
+  bbox:
+  - -4.07029
+  - 39.6497
+  - -4.05771
+  - 39.6623
+  lefthand: true
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/mombasa
+traffic:
+  cars_per_hour: 1500
+  bikes_per_hour: auto
+  buses_per_hour: 6
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

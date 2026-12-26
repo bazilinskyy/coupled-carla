@@ -1,0 +1,36 @@
+# Hamburg (Landungsbrücken), Germany (Europe, large, ~1,900,000 people, right-hand traffic, container port): a driver on the port map. Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: hamburg
+city:
+  name: Hamburg (Landungsbrücken)
+  country: Germany
+  continent: Europe
+  size: large
+  population: 1900000
+  lat: 53.5435
+  lon: 9.969
+  drive: right
+port:
+  role: container
+  tile: ~/port-twin/hamburg
+map:
+  name: hamburg
+  bbox:
+  - 53.53721
+  - 9.95842
+  - 53.54979
+  - 9.97958
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/hamburg
+traffic:
+  cars_per_hour: 2500
+  bikes_per_hour: auto
+  buses_per_hour: 12
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

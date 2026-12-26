@@ -36,7 +36,7 @@ from . import config, drones, multigpu, photoreal, responses, shippilot, ships, 
 OVERRIDES = ("simulation", "traffic", "participants", "agents", "logging", "coupling", "ehmi", "eye_contact",
              "sound", "displays", "haptics", "drones", "ships")
 TRIAL_KEYS = set(OVERRIDES) | {"duration_s", "name", "block", "condition", "conditions", "patch"}
-TOP_EXTRA = {"city", "pois", "eye_contact"}
+TOP_EXTRA = {"city", "port", "pois", "eye_contact"}   # port: experiments/ports.yaml (ports.py)
 PART_KEYS = {"role", "kind", "station", "vehicle", "spawn", "input", "view", "window", "bot", "agent", "blueprint",
              "seed", "color", "response", "automation", "sound", "displays", "haptics", "myosuite",
              "route", "destination", "autopilot", "fov", "screens", "vr"} | drones.PILOT_KEYS | \

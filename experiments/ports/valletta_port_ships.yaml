@@ -1,0 +1,58 @@
+# Valletta (Grand Harbour), Malta (Europe, small, ~6,000 people, left-hand traffic, cruise port): ships on the fairway (channel centreline, 1410 m). Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: valletta_port_ships
+city:
+  name: Valletta (Grand Harbour)
+  country: Malta
+  continent: Europe
+  size: small
+  population: 6000
+  lat: 35.893
+  lon: 14.518
+  drive: left
+port:
+  role: cruise
+  tile: ~/port-twin/valletta_port
+map:
+  name: valletta_port
+  bbox:
+  - 35.88671
+  - 14.51024
+  - 35.89929
+  - 14.52576
+  lefthand: true
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/valletta_port
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 2
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: first
+    hull: cruise
+    speed_kn: 7.0
+    route:
+    - - 35.890178
+      - 14.511347
+    - - 35.898397
+      - 14.523265
+  - id: second
+    hull: ropax
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - 35.898672
+      - 14.522979
+    - - 35.890453
+      - 14.51106
