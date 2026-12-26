@@ -1109,7 +1109,8 @@ PRESS_WHAT = {"building": "a building", "arcade": "something in a building's foo
 
 
 def grounded_drones(path, t0, t1):
-    """The roles of the pilots' drones that are landed at every row of drones.csv between t0 and t1 (trial time)."""
+    """The roles of the pilots' drones that fly at no row of drones.csv between t0 and t1 (trial time): landed,
+    crashed (its phase while it falls or lies there) or both. A drone switched off on the ground logs "landed"."""
     import csv
     path, seen = Path(path), {}
     if not path.exists():
@@ -1118,7 +1119,7 @@ def grounded_drones(path, t0, t1):
         for r in csv.DictReader(f, delimiter=";"):
             if r.get("kind") == "drone" and t0 <= float(r["timestamp"]) <= t1:
                 seen.setdefault(r["role"], set()).add(r["phase"])
-    return sorted(role for role, phases in seen.items() if phases == {"landed"})
+    return sorted(role for role, phases in seen.items() if "flying" not in phases)
 
 
 def walker_check(rep, trial, lo, hi, cam_rows, fov, visible, footprints=None):

@@ -128,6 +128,10 @@ def test_qa_fails_a_filmed_drone_that_never_takes_off(tmp_path):
     drones(lambda t: "landed")
     assert len(grounded(("driver", "pilot"))) == 1
     assert not grounded(("driver",))                      # nobody sees through it
+    drones(lambda t: "crashed")                           # crashed before the clip, or lying there
+    assert len(grounded(("driver", "pilot"))) == 1
+    drones(lambda t: "crashed" if t < 5.0 else "landed")  # and "on the ground, ready" again
+    assert len(grounded(("driver", "pilot"))) == 1
     drones(lambda t: "landed" if t < 7.0 else "flying")   # takes off in the clip
     assert not grounded(("driver", "pilot"))
 
