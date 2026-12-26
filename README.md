@@ -4363,6 +4363,9 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   road's height above SUMO's is kept rather than the height itself (down an 18° ramp a taxi went in 0.3 m steps),
   asked again at once when SUMO's height moves 0.3 m (its steps at junctions). A vehicle slid back from physics
   turns its pitch and roll at most 4° a tick as well (they snapped 5° -> 16° on a steep junction).
+  A placed car that comes to a stop, or stops following with physics, is seated on the road CARLA shows under its wheels
+  when that lies 0.02-0.3 m above its lane (`CarlaSimulation.surface_lift`; two roads of a generated map overlapping):
+  it stood in the upper road, and physics threw it up 0.11 m as it drove on (eindhoven_rush_hour, 2026-12-25).
   A followed car more than 0.5 m above CARLA's road under its SUMO pose, or rolled over 15°, is climbing a kerb, a
   bank or a parked car: it is placed and slid back like one off its pose (kigali_hills: a car turning beside a steep
   junction climbed its bank, rose 1.2 m, rolled 37° and fell back 1.4 m before the 3 m / 40° limits put it back).
