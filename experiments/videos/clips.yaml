@@ -163,7 +163,7 @@ clips:
           route: [[51.44011, 5.48043], [51.44041, 5.47998], [51.44065, 5.47948], [51.44101, 5.47868]]
     hold:
       driver: 40
-    start_s: 41
+    start_s: 50            # at 41 loose paving pieces lie in the grass beside the path in the first seconds
     duration_s: 20
     # 1 EV brighter than the defaults: the path lies in the trees' and houses' shade
     camera: {kind: follow, target: driver, offset: [-4.0, 0.0, 2.0], look_ahead_m: 6, look_up_m: 0.9, smooth_s: 0.6,
