@@ -7,10 +7,13 @@ every image has the same size and no metadata, and views have only an opaque id.
 
 The participant plan, the same in Python (participant_plan) and in the page's JavaScript (makePlan):
 
-1. The build makes `lists` fixed lists (study.json "lists"), balanced so that images are shown about equally often
-   (make_lists). A list has: practice and block1 images (at most one image per view), "instructed" images, block2
-   comparisons (top image and two lower ones) and "b2extra" comparisons with a degraded image. No view is in both
-   block 1 and block 2 of a list, because block 2 shows which image of a view is the photograph.
+1. The build makes fixed lists (study.json "lists"; make_lists). A list has: practice and block1 images (at most one
+   image per view), "instructed" images, block2 comparisons (top image and two lower ones) and "b2extra" comparisons
+   with a degraded image. No view is in both block 1 and block 2 of a list, because block 2 shows which image of a view
+   is the photograph. In every list `block1_photo_share` of block 1 (half) are photographs, so that d' and the area
+   under the curve of one participant rest on both kinds and neither answer is the safer guess; the renders are spread
+   equally over the rounds. Over all lists each photo is shown about equally often, and so is each render (a photo more
+   often than a render when there are several rounds).
 2. A participant takes list number `list` (URL) or a random one, and then, at random:
    practice in random order; block 1 in random order, with each instructed trial put at a random place after the
    third trial, and `repeats` images of the first half shown again at random places in the last quarter; block 2 and
@@ -30,6 +33,7 @@ import math
 import random
 import re
 import secrets
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from statistics import NormalDist
@@ -170,81 +174,82 @@ def _quota(cfg, n_views, n_multi):
     return {"practice": prac, "instructed": inst, "degraded": deg, "block2": n2, "block1": min(t1, rest - n2)}
 
 
-def _block1(views, blocked, per_list, rng):
-    """Block 1 of every list: [{view id: image}], `per_list` views each, none of them in the list's `blocked` set.
-    Which views a list takes and which image of each are chosen together, so that the images are shown as equally
-    often as the blocked sets allow: a greedy start, then moves along chains (one list swaps a view or a view swaps
-    its image, and so on) from an image shown most to one shown at least twice less, until there is none."""
-    by_id = {v["id"]: v for v in views}
+def _first_block(views, blocked, n_photos, n_renders, rng):
+    """Block 1 of every list: [{view id: image}] with `n_photos` photographs and `n_renders` renders spread over the
+    rounds, no view twice and none of the list's `blocked` ones.
+
+    First any valid choice, then random small changes, kept when they do not make the images less evenly shown (the
+    sum of the squared show counts does not rise): a list takes another view for one of its slots, or two of its views
+    exchange their images. Neither changes how many photographs and renders of each round a list has."""
     images = {v["id"]: ["photo", *v["rounds"]] for v in views}
+    rounds = sorted({r for v in views for r in v["rounds"]})
     count = {(v, k): 0 for v in images for k in images[v]}
-    used = [dict() for _ in blocked]                 # list -> {view: image}
-    for _ in range(per_list):
-        for n, taken in enumerate(used):
-            free = [v for v in by_id if v not in blocked[n] and v not in taken]
-            if not free:
-                continue
-            v, k = min(((v, k) for v in free for k in images[v]), key=lambda x: (count[x], rng.random()))
-            taken[v] = k
+    lists, pools, turn = [], [], 0
+    for taken in blocked:
+        free = [v for v in images if v not in taken]
+        rng.shuffle(free)
+        pools.append(list(free))
+        kinds = [rounds[(turn + i) % len(rounds)] for i in range(n_renders)]    # the odd ones go round the lists
+        turn += n_renders
+        kinds.sort(key=lambda r: sum(r in images[v] for v in free))             # the rarest round chooses first
+        chosen = {}
+        for kind in kinds + ["photo"] * n_photos:
+            fits = [v for v in free if kind in images[v]] or free
+            if not fits:
+                break
+            v = min(fits, key=lambda x: count.get((x, kind), 0))
+            k = kind if kind in images[v] else rng.choice(images[v][1:])       # too few views with that round
+            chosen[v] = k
             count[v, k] += 1
+            free.remove(v)
+        lists.append(chosen)
 
-    every = list(count)
-    order = {x: rng.random() for x in every}
-
-    def chain(starts, target):
-        """Breadth first from the images in `starts` to one shown at most `target` times: the path, or None."""
-        came = {("img", x): None for x in starts}
-        queue = list(came)
-        unseen = [x for x in every if x not in starts]
-        for node in queue:
-            kind, x = node
-            if kind == "img":                        # one list fewer shows x: find who did
-                steps = [("list", (n, x)) for n, taken in enumerate(used) if taken.get(x[0]) == x[1]]
-                steps = [s for s in steps if s not in came]
-            else:
-                n, (view, _) = x                     # list n gives up x: another image of the view, or another view
-                steps = [("img", y) for y in unseen if y[0] == view or (y[0] not in used[n] and y[0] not in blocked[n])]
-                if steps:
-                    found = {y for _, y in steps}
-                    unseen = [y for y in unseen if y not in found]
-            for step in steps:
-                came[step] = node
-                if step[0] == "img" and count[step[1]] <= target:
-                    path = [step]
-                    while came[path[-1]]:
-                        path.append(came[path[-1]])
-                    return path[::-1]
-                queue.append(step)
-        return None
-
-    def apply(path):
-        """Make the path's moves; False (and nothing changed) if two of them would give a list one view twice."""
-        moves = [(path[i][1][0], path[i][1][1], path[i + 1][1]) for i in range(1, len(path), 2)]
-        new = {n: dict(used[n]) for n, _, _ in moves}
-        for n, old, _ in moves:
-            del new[n][old[0]]
-        for n, _, (view, k) in moves:
-            if view in new[n]:
+    def even():
+        for group in (["photo"], rounds):
+            values = [n for (_, k), n in count.items() if k in group]
+            if values and max(values) - min(values) > 1:
                 return False
-            new[n][view] = k
-        for n, taken in new.items():
-            used[n] = taken
-        count[path[0][1]] -= 1
-        count[path[-1][1]] += 1
         return True
 
-    level = max(count.values(), default=0)
-    while level >= 2 and level - 2 >= min(count.values()):
-        starts = sorted((x for x in every if count[x] == level), key=order.get)
-        path = chain(starts, level - 2) if starts else None
-        if not (path and apply(path)):
-            level -= 1
-    return used
+    for step in range(200_000):
+        if step % 500 == 0 and even():
+            break
+        n = rng.randrange(len(lists))
+        chosen = lists[n]
+        if not chosen:
+            continue
+        a = rng.choice(list(chosen))
+        k = chosen[a]
+        b = rng.choice(pools[n])
+        if b == a:
+            continue
+        if b not in chosen:                              # b takes a's place
+            if k in images[b] and count[b, k] < count[a, k]:
+                del chosen[a]
+                chosen[b] = k
+                count[a, k] -= 1
+                count[b, k] += 1
+        else:                                            # a and b exchange their images
+            j = chosen[b]
+            if j != k and j in images[a] and k in images[b] and \
+                    count[a, j] + count[b, k] - count[a, k] - count[b, j] + 2 <= 0:
+                chosen[a], chosen[b] = j, k
+                for key, d in (((a, k), -1), ((b, j), -1), ((a, j), 1), ((b, k), 1)):
+                    count[key] += d
+    return lists
 
 
-def make_lists(views, n_lists, quota, rng):
-    """`n_lists` lists over the views ({id, rounds: [...]}). Block 2 takes the views it has used least, with their
-    least used round pair; block 1 then shows images about equally often (_block1). An image is "photo" or a round."""
+def make_lists(views, n_lists, quota, rng, photo_share=0.5):
+    """`n_lists` lists over the views ({id, rounds: [...]}). An image is "photo" or a round name.
+
+    Block 2 takes the views it has used least, with their least used round pair. Block 1 takes `photo_share` of its
+    views as photographs (rounded down: with an odd number there is one more render) and the rest as renders, each
+    round as often as the others (_first_block).
+
+    When all views have the same number of rounds, over all lists the photos are shown equally often within one, and
+    so are the renders. When they differ, each list still has its photo share and spreads its renders over the rounds,
+    so a round that few views have shows each of its renders more often, and a view that is rarely free (in block 2 of
+    most lists) is shown less; the counts can then differ by more than one."""
     used2 = {v["id"]: 0 for v in views}
     pairs_used = {(v["id"], p): 0 for v in views for p in itertools.combinations(sorted(v["rounds"]), 2)}
     multi = [v for v in views if len(v["rounds"]) > 1]
@@ -255,7 +260,8 @@ def make_lists(views, n_lists, quota, rng):
         for v in block2:
             used2[v["id"]] += 1
         chosen.append(block2)
-    first = _block1(views, [{v["id"] for v in b} for b in chosen], quota["block1"], rng)
+    n_photos = int(quota["block1"] * photo_share)
+    first = _first_block(views, [{v["id"] for v in b} for b in chosen], n_photos, quota["block1"] - n_photos, rng)
 
     lists = []
     for block2, block1 in zip(chosen, first):
@@ -279,6 +285,21 @@ def make_lists(views, n_lists, quota, rng):
     return lists
 
 
+AUTO_LISTS = range(2, 13, 2)
+
+
+def choose_lists(views, setting, quota, seed, photo_share=0.5):
+    """(lists, {number of lists: images shown in block 1}) for the setting `lists`: a number, or "auto" for the
+    smallest of 2, 4 ... 12 whose lists show every image of every view (12 when none does)."""
+    numbers = sorted(set(AUTO_LISTS) | ({setting} if setting != "auto" else set()))
+    made = {n: make_lists(views, n, quota, random.Random(f"{seed}:{n}"), photo_share) for n in numbers}
+    shown = {n: len({t for ls in made[n] for t in ls["block1"]}) for n in numbers}
+    if setting == "auto":
+        total = sum(1 + len(v["rounds"]) for v in views)
+        setting = next((n for n in AUTO_LISTS if shown[n] == total), AUTO_LISTS[-1])
+    return made[setting], shown
+
+
 # ---------------------------------------------------------------- build
 
 def inside_repo(path, root=ROOT):
@@ -288,8 +309,10 @@ def inside_repo(path, root=ROOT):
 
 
 def _check_config(cfg):
-    if cfg["lists"] < 1:
-        raise ValueError("lists must be at least 1")
+    if cfg["lists"] != "auto" and (not isinstance(cfg["lists"], int) or cfg["lists"] < 1):
+        raise ValueError('lists must be "auto" or a number of at least 1')
+    if not 0 <= cfg["block1_photo_share"] <= 1:
+        raise ValueError("block1_photo_share is a share from 0 to 1")
     if len(cfg["texts"]["ratings"]) != RATINGS:
         raise ValueError(f"texts.ratings needs exactly {RATINGS} labels")
 
@@ -318,7 +341,10 @@ def build(out, folders=(), items_file=None, exclude=None, config=None, seed=None
     by_id = {opaque("view", v["place"], v["view"]): v for v in views}
     abstract = [{"id": i, "rounds": sorted(v["renders"])} for i, v in sorted(by_id.items())]
     quota = _quota(cfg, len(abstract), sum(len(v["rounds"]) > 1 for v in abstract))
-    lists = make_lists(abstract, cfg["lists"], quota, rng)
+    lists, shown = choose_lists(abstract, cfg["lists"], quota, seed, cfg["block1_photo_share"])
+
+    sources = [p for v in views for p in (v["photo"], *v["renders"].values())]
+    narrow = sum(_load(p, crop_bottom, aspect).width < width for p in sources)
 
     images, wanted = {}, {}
 
@@ -352,10 +378,8 @@ def build(out, folders=(), items_file=None, exclude=None, config=None, seed=None
     for old in (site / "img").iterdir():       # an earlier build's images must not stay on the server
         if re.fullmatch(r"[0-9a-f]{12}\.jpg", old.name):
             old.unlink()
-    small_sources = 0
     for vid, files in sorted(wanted.items()):
-        ims, small = view_images(by_id[vid], width, aspect, crop_bottom)
-        small_sources += small < width
+        ims, _ = view_images(by_id[vid], width, aspect, crop_bottom)
         for n, (role, kind) in sorted(files.items()):
             im = degrade(ims[kind]) if role == "extra" else ims[kind]
             (site / "img" / n).write_bytes(_jpeg(im, quality - (role in ("top", "lower"))))
@@ -365,7 +389,7 @@ def build(out, folders=(), items_file=None, exclude=None, config=None, seed=None
     study = {"study_id": cfg["study_id"], "completion_code": cfg["completion_code"], "submit_url": cfg["submit_url"],
              "min_width": cfg["min_width"], "allow_cannot_tell": bool(cfg["allow_cannot_tell"]),
              "response_delay_ms": cfg["response_delay_ms"], "repeats": cfg["attention"]["repeats"],
-             "image_size": [width, int(round(width / aspect))], "questions": cfg["questions"], "texts": texts,
+             "credits_url": cfg["credits_url"], "image_size": [width, int(round(width / aspect))], "questions": cfg["questions"], "texts": texts,
              "lists": study_lists}
     study["build_id"] = hashlib.sha256((salt + json.dumps(study, sort_keys=True)).encode()).hexdigest()[:12]
     (site / "study.json").write_text(json.dumps(study, indent=1), encoding="utf-8")
@@ -379,22 +403,22 @@ def build(out, folders=(), items_file=None, exclude=None, config=None, seed=None
     (private / "key.json").write_text(json.dumps(key, indent=1), encoding="utf-8")
     (private / "credits.html").write_text(credits_html([v for v in info if v["id"] in wanted]), encoding="utf-8")
 
-    seen = {t["img"] for ls in study_lists for t in ls["block1"]}
     single = sum(1 + len(v["rounds"]) for v in info)
     warnings = []
-    if len(seen) < single:
-        need = math.ceil(single / max(1, quota["block1"]))
-        warnings.append(f"block 1 shows {len(seen)} of {single} images; with {need} or more lists (setting `lists`) "
-                        "all can be shown")
+    if shown[len(lists)] < single:
+        warnings.append(f"block 1 shows {shown[len(lists)]} of {single} images with {len(lists)} lists; set `lists` "
+                        "higher to show all")
     if quota["block1"] < cfg["block1_trials"] or (quota["block2"] and quota["block2"] < cfg["block2_trials"]):
         warnings.append(f"too few views for the set trial numbers: block 1 has {quota['block1']}, block 2 "
                         f"{quota['block2']}")
-    if small_sources:
-        warnings.append(f"{small_sources} views have images narrower than {width} px and are enlarged; make the pick "
-                        "pages with --width at least as large")
+    if narrow:
+        warnings.append(f"{narrow} of {len(sources)} input images are narrower than {width} px: enlarged images look "
+                        "soft, which can give renders or photos away (make the pick pages with --width at least that)")
     if "<" in contact or cfg["completion_code"] == "CHANGE-ME":
         warnings.append("fill in `contact`, `consent_text` and `completion_code` (--config) before recruiting")
-    return {"views": len(views), "rounds": rounds, "images": len(images), "quota": quota, "lists": cfg["lists"],
+    by_rounds = Counter(len(v["renders"]) for v in views)
+    return {"views": len(views), "rounds": rounds, "images": len(images), "quota": quota, "lists": len(lists),
+            "shown": shown, "single_images": single, "views_by_rounds": dict(sorted(by_rounds.items())),
             "skipped": skipped, "seed": seed, "build_id": study["build_id"], "warnings": warnings}
 
 
@@ -669,7 +693,9 @@ function result() {
 function done() {
   clearSaved();
   S.screen = "done";
-  message(T.done_title, T.done, el("p", {class: "code"}, STUDY.completion_code));
+  const credits = STUDY.credits_url ? el("p", {class: "center"},
+    el("a", {href: STUDY.credits_url, target: "_blank", rel: "noopener noreferrer"}, T.credits_link)) : null;
+  message(T.done_title, T.done, el("p", {class: "code"}, STUDY.completion_code), credits);
 }
 function offerDownload(text) {
   message(null, text, el("div", {class: "bar"}, button(T.download, () => {

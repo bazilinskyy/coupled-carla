@@ -265,25 +265,66 @@ def test_trial_numbers(built):
         assert (len(ls["practice"]), len(ls["block1"]), len(ls["block2"]), len(ls["b2extra"])) == (2, 10, 8, 2)
 
 
-@pytest.mark.parametrize("n_views,rounds,n_lists", [(36, 2, 4), (36, 2, 12), (81, 2, 7), (81, 2, 12), (200, 3, 4),
-                                                     (150, 1, 4)])
-def test_list_balance(n_views, rounds, n_lists):
-    """Over all lists each image is shown in block 1 equally often, within one; no list has a view twice."""
-    views = [{"id": i, "rounds": [f"r{j}" for j in range(rounds)]} for i in range(n_views)]
+@pytest.mark.parametrize("n_views,rounds,n_lists", [(36, 2, 4), (36, 2, 12), (81, 2, 6), (81, 2, 12), (200, 3, 4),
+                                                     (150, 1, 4), (70, 2, 8), (81, 3, 5)])
+def test_list_constraints_and_balance(n_views, rounds, n_lists):
+    """Every list: half photographs, renders spread over the rounds, no view twice or in both parts; over all lists
+    the photos are shown equally often within one, and so are the renders."""
+    names = [f"r{j}" for j in range(rounds)]
+    views = [{"id": i, "rounds": names} for i in range(n_views)]
     cfg = RS.load_config()
     if n_views == 36:
         cfg.update(SMALL)
     quota = RS._quota(cfg, n_views, n_views if rounds > 1 else 0)
-    for seed in range(5):
+    for seed in range(4):
         lists = RS.make_lists(views, n_lists, quota, random.Random(seed))
-        shown = Counter(t for ls in lists for t in ls["block1"])
-        counts = [shown[v["id"], k] for v in views for k in ["photo", *v["rounds"]]]
-        assert max(counts) - min(counts) <= 1
         for ls in lists:
+            kinds = Counter(k for _, k in ls["block1"])
+            assert abs(kinds["photo"] - quota["block1"] / 2) <= 1 and kinds["photo"] <= quota["block1"] // 2
+            per_round = [kinds[r] for r in names]
+            assert max(per_round) - min(per_round) <= 1 and sum(kinds.values()) == quota["block1"]
             seen = [v for k in ("practice", "instructed", "block1") for v, _ in ls[k]]
             two = [v for k in ("block2", "b2extra") for v, _ in ls[k]]
-            assert len(ls["block1"]) == quota["block1"] and len(set(seen)) == len(seen)
-            assert len(set(two)) == len(two) and not set(seen) & set(two)
+            assert len(set(seen)) == len(seen) and len(set(two)) == len(two) and not set(seen) & set(two)
+        shown = Counter(t for ls in lists for t in ls["block1"])
+        for group in (["photo"], names):
+            counts = [shown[v["id"], k] for v in views for k in group]
+            assert max(counts) - min(counts) <= 1
+
+
+def test_mixed_numbers_of_rounds_keep_the_list_constraints():
+    views = [{"id": i, "rounds": ["a", "b"] if i % 3 else ["a"]} for i in range(90)]
+    quota = RS._quota(RS.load_config(), 90, 60)
+    for ls in RS.make_lists(views, 6, quota, random.Random(1)):
+        kinds = Counter(k for _, k in ls["block1"])
+        assert kinds["photo"] == quota["block1"] // 2 and abs(kinds["a"] - kinds["b"]) <= 1
+        assert not {v for v, _ in ls["block1"]} & {v for v, _ in ls["block2"]}
+        assert all(k == "photo" or k in views[v]["rounds"] for v, k in ls["block1"])
+
+
+def test_auto_lists_shows_every_image_with_the_fewest_even_number():
+    views = [{"id": i, "rounds": ["a", "b"]} for i in range(40)]
+    quota = {"practice": 0, "instructed": 0, "degraded": 0, "block2": 8, "block1": 20}
+    lists, shown = RS.choose_lists(views, "auto", quota, 1)       # 80 renders, 10 a list: 8 lists
+    assert len(lists) == 8 and shown[8] == 120 and shown[6] < 120 and set(shown) == {2, 4, 6, 8, 10, 12}
+    lists, shown = RS.choose_lists(views, 3, quota, 1)
+    assert len(lists) == 3 and shown[3] < 120
+
+
+def test_build_reports_narrow_images_rounds_and_too_few_lists(tmp_path):
+    summary, study, _ = do_build(tmp_path, n=36, width=75, cfg=config(tmp_path, lists=2))
+    assert summary["views_by_rounds"] == {2: 36} and summary["lists"] == len(study["lists"]) == 2
+    text = " | ".join(summary["warnings"])
+    assert "72 of 108 input images are narrower than 75 px" in text and "with 2 lists" in text
+
+
+def test_credits_link_only_when_set(tmp_path):
+    do_build(tmp_path, n=8)
+    assert json.loads((tmp_path / "out" / "site" / "study.json").read_text())["credits_url"] == ""
+    do_build(tmp_path, n=8, cfg=config(tmp_path, credits_url="https://lab.example/credits.html"))
+    page = (tmp_path / "out" / "site" / "index.html").read_text()
+    assert set(re.findall(r"https?://[^\"' <]+", page)) == {"https://lab.example/credits.html"}
+    assert "T.credits_link" in page
 
 
 def test_block2_comparisons_are_balanced(built):

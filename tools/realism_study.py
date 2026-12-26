@@ -43,9 +43,13 @@ def cmd_build(args):
           f"{s['skipped']['no_photo']} without a photo")
     print(f"{s['lists']} lists, per participant: {q['practice']} practice, {q['block1']} + {q['instructed']} "
           f"instructed in part 1, {q['block2']} + {q['degraded']} degraded in part 2; {s['images']} image files")
+    print("views with " + ", ".join(f"{k} round{'s' if k > 1 else ''}: {v}" for k, v in s["views_by_rounds"].items()))
     print(f"build {s['build_id']}, seed {s['seed']}")
     for w in s["warnings"]:
         print(f"warning: {w}")
+    print("images shown in part 1, by number of lists:")
+    for n, shown in s["shown"].items():
+        print(f"  {n:2d} lists: {shown} / {s['single_images']}{'  <- used' if n == s['lists'] else ''}")
     print(f"host: {Path(args.out) / 'site'}\nkeep private: {Path(args.out) / 'private'}")
 
 

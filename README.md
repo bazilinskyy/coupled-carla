@@ -3429,8 +3429,9 @@ Tools for running studies with participants, ported from coupled-sim (#80, #88, 
 
 A small online study with many participants of how close the renders come to the street photos they are posed at
 (`coupledcarla/realismstudy.py`, `tools/realism_study.py`). Part 1: one image at a time, "photograph or computer
-simulation?" on a six-point scale; a participant sees each view once, as its photo or as one render. It gives the share
-of renders judged a photograph and d' per round and place. Part 2: the photo and two rounds' renders of the same view,
+simulation?" on a six-point scale; a participant sees each view once, as its photo or as one render, and **half of the
+images are photographs**, half renders (spread over the rounds), in every participant list. It gives the share of
+renders judged a photograph and d' per round and place. Part 2: the photo and two rounds' renders of the same view,
 "which looks more like the photograph?". It gives the preference share per view and round pair. Attention checks (an
 instructed answer, badly blurred images) and repeated images are built in.
 
@@ -3450,7 +3451,9 @@ hashes, all images have one size (3:2, 960 px; `--aspect`, `--width`, `--crop-bo
 metadata. `leave_out.txt` holds `place/view` ids. Texts and settings (consent, contact, completion code, `submit_url`,
 trial numbers, number of participant lists, exclusion limits) are in
 [`coupledcarla/data/realism_study.yaml`](coupledcarla/data/realism_study.yaml): copy it, edit the copy, pass it with
-`--config`. `build` warns when the lists are too few to show every image. Participant id and list can be given in the
+`--config`. By default `build` makes as many lists (2 to 12) as it takes to show every image, prints how many images
+each number of lists shows, and warns when input images are narrower than the target width (enlarged images look soft).
+With `credits_url` set, the last screen links to the photo credits, which you host after checking them. Participant id and list can be given in the
 URL (`?pid=...&list=0`; Prolific and MTurk parameter names work too). `simulate` writes made-up answers (`--dprime`,
 `--prefer r73p=0.65`, `--careless 0.1`) to try the analysis.
 

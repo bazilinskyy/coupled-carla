@@ -8,10 +8,13 @@ study_id: photo_or_simulation
 contact: "<name and email of the researcher>"
 completion_code: "CHANGE-ME"
 submit_url: ""              # where answers are POSTed as JSON; "" = the participant downloads a file and sends it
+credits_url: ""             # where you host a checked copy of private/credits.html; "" = no link on the last screen
 
 min_width: 900              # smallest browser window (px)
-lists: 4                    # participant lists: each shows its own selection of images (build says if too few)
+lists: auto                 # participant lists, each with its own selection of images; auto: the fewest (2 to 12,
+#                             even) that show every image at least once, or give a number
 block1_trials: 40           # "photo or simulation?"
+block1_photo_share: 0.5     # part of them that are photographs, in every list (odd numbers: one more render)
 block2_trials: 30           # "which is closer to the photograph?" (left out when no view has two rounds)
 practice_trials: 3
 allow_cannot_tell: false    # a "Cannot tell" button in the second part
@@ -97,6 +100,7 @@ texts:
   download_prompt: "Please save your answers as a file and send it to the researcher: {contact}."
   download: "Download my answers"
   done_title: "Thank you!"
+  credits_link: "Photo credits"
   done: "You have finished the study. Your completion code is:"
   progress: "Picture {n} of {total}"
   image_error: "The image could not be loaded. Check your connection."
