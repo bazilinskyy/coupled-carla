@@ -333,6 +333,11 @@ Tried on CARLA 1.0 (level `HoekVanHollandPort`, lin5080-2, 2026-12-26): the exam
 presses at the host's window and at a station, the bot at a station, and the wing and chase views. The key presses were
 simulated; nobody has steered with a real keyboard or gamepad yet. The look on CARLA 0.9.16 (`shapes`) is untested.
 
+The later parts, there too and on the same day, with bots: night, fog and rain with the navigation lights, a contact, a passenger, the
+take-over request (at the host's window with its warning and beeps logged, headless with a picture of it), ships that
+give way without crossing land, a station at real time with the panel and radar (20 images a second), and 60 s of
+Busan's bridge experiment (0.4 of real time). Nobody has listened to the sound, and no real wheel or headset was tried.
+
 Still open: propeller walk (no published coefficients found), bank effects and squat, thrusters, a depth map, fog signals,
 the lights of ships at anchor or towing, lights in the views from the shore, wheel and telegraph hardware.
 
