@@ -491,9 +491,11 @@ clips:
       participants:
         # past the bus shelter at x 220, which shows a CARLA poster (the camera hangs 7 m back)
         - {role: driver, vehicle: vehicle.chevrolet.impala, input: autopilot, spawn: {x: 232.0, y: 59.5, heading: 90}}
-    # the light at the street's end (tls 222) is green for this arm from 96 to 138 s: 11 s of driving, then the turn
-    hold: {driver: 87}
-    start_s: 87
+    # the light at the street's end (tls 222) is green for this arm from 107 to 135 s in this trial: 11 s of driving, then
+    # the turn. Its times follow the trial's traffic (signaltiming.py): check them again after any change of the start,
+    # the length or the traffic (from 87 s, as it was, the car stood at red and another drove into the camera)
+    hold: {driver: 111}
+    start_s: 111
     duration_s: 18
     camera: {kind: follow, target: driver, offset: [-7.0, 0, 2.2], look_ahead_m: 8, look_up_m: 1.2, smooth_s: 0.6,
              attributes: {exposure_compensation: -0.4, exposure_min_bright: 8, exposure_max_bright: 12}}
