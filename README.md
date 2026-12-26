@@ -1382,7 +1382,8 @@ Rozenburg land tongue south of the channel).
 every world it generates from OpenDRIVE, on top of the scenery's real ones; the API does not list them
 (`world.get_environment_objects` returns nothing on such a world), so no camera check sees them (one filled the Hoek
 van Holland dike shot from 3 m). Servers we start get `-ExecCmds="carla.OpenDrive.StreetFurniture 0"`
-(`server.street_furniture: false`, the default; true keeps them; multi-GPU secondaries too). A Shipping package does not
+(`server.street_furniture: false`, the default; true keeps them; a multi-GPU secondary gets it as a start option only,
+which an editor server reads and a package does not). A Shipping package does not
 read `-ExecCmds` at all, and a server somebody else started may lack it, so `run.load_world` also sends the command over
 the server's RPC port right before it generates a world (`multigpu.furniture_off`, `compat.console`), and a server we
 start gets all our console commands (Lumen, clouds) that way too (`multigpu.tell`). The server says yes to any command,
@@ -1428,6 +1429,11 @@ with `server.lumen: stock` on a tree without the hit-lighting patch need the fie
 11 ms frame. Servers we start get `r.VolumetricRenderTarget.Mode 0`, Unreal's own default, instead of CARLA Epic's 2
 (`server.clouds: half`; `stock` keeps CARLA's): 1.5 ms less on TUeCampus, 1.1 and 3.6 ms at two places of Town10. The
 clouds are a little softer when enlarged; roof lines and leaves against the sky have no halos, standing or turning.
+Until 2026-12-26 this never reached a package (it does not read `-ExecCmds`), so packages drew CARLA's clouds; now it is
+sent over the RPC port. Compared there on pkg56 (RTX 5090, 1080p, three twins, stock again at the end as a check):
+1.5 ms less per frame on TUeCampus (10.3 to 8.7), 2.0 on SalamancaPlaza (9.8 to 7.8), 3.0 on EhvCentre (11.1 to 8.1);
+the clouds lose about a fifth of their finest detail and with it the dotted grain at their edges, everything below the
+sky is the same within the noise. `server.lumen: hit` changes nothing on pkg54 and later, whose ini has those values.
 Video clips keep `stock` (`CLIP_DEFAULTS` in `tools/make_videos.py`): they do not run in real time.
 
 **Trees that fit the climate.** A tree's family comes from the city's register (Eindhoven's bomen, NYC's street tree

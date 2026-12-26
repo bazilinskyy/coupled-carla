@@ -226,7 +226,8 @@ LUMEN = {
 # How the volumetric clouds are drawn (server.clouds). They are the largest item of a twin's frame (TUeCampus on an RTX
 # 5080: 4.4 of 11 ms). "half" (the default, fps82 2026-12-23): Unreal's own default, clouds rebuilt at half resolution
 # and scaled up along the depth edges: 1.1-3.6 ms less, and no difference at full size in stills or while turning, at
-# roof lines, palm fronds or leaves (twice enlarged, the clouds are a little softer). "stock": CARLA's Epic setting,
+# roof lines, palm fronds or leaves (twice enlarged, the clouds are a little softer). It reaches a package only over the
+# RPC port (tell), since 2026-12-26: there 1.5-3.0 ms less on three twins (pkg56, RTX 5090). "stock": CARLA's Epic setting,
 # rebuilt at full resolution, for close-ups of the sky.
 CLOUDS = {"half": ("r.VolumetricRenderTarget.Mode 0",), "stock": ()}
 

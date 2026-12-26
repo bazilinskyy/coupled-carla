@@ -515,7 +515,7 @@ def test_a_server_we_start_gets_its_commands_over_rpc_too():
 
 
 def test_every_caller_of_load_world_names_its_server():
-    """run.load_world must know the server to tell it (above): no caller may leave it out."""
+    """run.load_world must know the server to tell it (above): no caller of ours may leave it out."""
     import ast
     from pathlib import Path
     root, seen = Path(__file__).resolve().parents[1], 0
