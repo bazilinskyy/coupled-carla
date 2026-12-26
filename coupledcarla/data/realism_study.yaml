@@ -1,0 +1,108 @@
+# The online study "photo or simulation?" (coupledcarla/realismstudy.py, tools/realism_study.py). Every text a
+# participant reads is here, so a researcher changes the study without touching code. Copy this file, edit the copy and
+# pass it with `build --config my_study.yaml`: what the copy leaves out keeps the value below.
+# Fill in `contact`, `consent_text` (with your ethics board's wording) and `completion_code` before you recruit.
+# {contact} in a text is replaced by `contact`.
+
+study_id: photo_or_simulation
+contact: "<name and email of the researcher>"
+completion_code: "CHANGE-ME"
+submit_url: ""              # where answers are POSTed as JSON; "" = the participant downloads a file and sends it
+credits_url: ""             # where you host a checked copy of private/credits.html; "" = no link on the last screen
+
+min_width: 900              # smallest browser window (px)
+lists: auto                 # participant lists, each with its own selection of images; auto: the fewest (2 to 12,
+#                             even) that show every image at least once, or give a number
+block1_trials: 40           # "photo or simulation?"
+block1_photo_share: 0.5     # part of them that are photographs, in every list (odd numbers: one more render)
+block2_trials: 30           # "which is closer to the photograph?" (left out when no view has two rounds)
+practice_trials: 3
+allow_cannot_tell: false    # a "Cannot tell" button in the second part
+response_delay_ms: 500      # buttons work this long after the image has loaded
+attention:
+  instructed: 1             # part 1: "please press the leftmost button"
+  repeats: 2                # part 1: images shown a second time near the end (consistency; excludes nobody)
+  degraded: 2               # part 2: one of the two lower images is badly blurred
+
+exclusion:                  # used by `analyse` (kept in private/key.json)
+  median_rt_ms: 700         # exclude a participant whose median response time is below this
+  max_failed_degraded: 1    # exclude when more degraded-image checks than this are failed
+
+# Questions before the task. Answers are picked from the options; no free text.
+questions:
+  - id: age_band
+    text: "How old are you?"
+    options: ["18-24", "25-34", "35-44", "45-54", "55-64", "65 or older", "Prefer not to say"]
+  - id: games
+    text: "How often do you play 3D video games?"
+    options: ["Never", "A few times a year", "Monthly", "Weekly", "Daily", "Prefer not to say"]
+  - id: licence
+    text: "Do you have a driving licence?"
+    options: ["Yes", "No", "Prefer not to say"]
+
+texts:
+  title: "Photo or simulation?"
+  consent_title: "Before you start"
+  consent_text: >
+    You are invited to take part in a short study about pictures of streets. You will look at images and say whether
+    each one is a photograph or a computer simulation, and then which of two images looks more like a photograph.
+    It takes about 15 minutes.
+
+    Taking part is voluntary. You can stop at any moment by closing this page.
+
+    We do not ask for your name or email address. We store your answers, how long they took, your age group, your
+    experience with video games and driving, and the size of your screen. The data are used for research.
+
+    Questions: {contact}.
+  consent_checkbox: "I have read the text above, I am 18 or older and I agree to take part."
+  start: "Start"
+  decline: "I do not want to take part"
+  declined: "You chose not to take part. Nothing was stored. You can close this page."
+  small_screen: "Please use a larger screen (a laptop or desktop computer), or make this window wider."
+  questions_title: "A few questions about you"
+  continue: "Continue"
+  instructions_title: "Part 1: photograph or simulation?"
+  instructions: >
+    You will see one picture of a street at a time. Some are real photographs, others are computer simulations.
+
+    For each picture, say what you think it is and how sure you are. There are no trick questions, and it is fine to
+    guess. Look as long as you like, but do not overthink it.
+
+    You can click the buttons or press the keys 1 to 6. First you get a few practice pictures.
+  practice_label: "Practice"
+  question1: "Is this a photograph or a computer simulation?"
+  ratings:                  # from button 1 to button 6
+    - "Surely a simulation"
+    - "Probably a simulation"
+    - "Guess: simulation"
+    - "Guess: photograph"
+    - "Probably a photograph"
+    - "Surely a photograph"
+  instructed: "For this image, please press the leftmost button."
+  block1_start_title: "Practice done"
+  block1_start: "The practice is over. The answers count from now on."
+  block2_title: "Part 2: which looks more like the photograph?"
+  block2_instructions: >
+    Now you see a real photograph of a place at the top, and two other images of the same view below it.
+
+    Which of the two lower images looks more like the photograph? You can click the buttons or press the left and
+    right arrow keys.
+  question2: "Which of the two lower images looks more like the photograph?"
+  top_label: "Photograph of the place"
+  left: "Left"
+  right: "Right"
+  cannot_tell: "Cannot tell"
+  comment_title: "Almost done"
+  comment: "Anything you want to tell us? (optional; please do not write your name)"
+  finish: "Finish"
+  sending: "Sending your answers..."
+  send_failed: "Your answers could not be sent. Please save them as a file and send it to the researcher: {contact}."
+  download_prompt: "Please save your answers as a file and send it to the researcher: {contact}."
+  download: "Download my answers"
+  done_title: "Thank you!"
+  credits_link: "Photo credits"
+  done: "You have finished the study. Your completion code is:"
+  progress: "Picture {n} of {total}"
+  image_error: "The image could not be loaded. Check your connection."
+  retry: "Try again"
+  storage_note: ""          # shown under the consent text, if you want to add something

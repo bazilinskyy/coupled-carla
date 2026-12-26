@@ -2376,7 +2376,7 @@ direction at once, both diagonals included.
   walker who starts away from its band line (the far end of the waiting crowd) drifts into it over the crossing,
   aiming 3 m + 5 m per metre off ahead (at most ~11 deg off the line) instead of cutting across the others at the
   kerb. Its pace falls with the density of strangers within 1.5 m (its own group left out) by Weidmann (1993)'s
-  speed-density relation, v / v0 = 1 - exp(-1.913 (1 / rho - 1 / 5.4)) (0.97 at 0.5 per m2, 0.79 at 1, 0.40 at 2).
+  speed-density relation, v / v0 = 1 - exp(-1.913 (1 / rho - 1 / 5.4)) (0.97 at 0.5 per m2, 0.79 at 1, 0.45 at 2).
   The two diagonals cross each other and the side flows in the box with the shared avoidance (`walkerspace.avoid`,
   "Walkers that bumped into each other or got stuck" below). A leg along an OSM
   `footway=crossing` way is painted (`pedsignals.osm_crossings` "ways"): a diagonal is picked 0.8 times as often as
@@ -2452,6 +2452,28 @@ direction at once, both diagonals included.
   other; with the stronger close-range push and no pushing into one's own group (2026-12-13, six seeds, 360
   walkers): pairs closer than 0.3 m 76 (main 129, before 414; 40 of them group members, 36 strangers), at a median
   crossing speed of 0.83 m/s (main 0.64), and 1,263 pairs among the kerb crowds waiting at the corners (main 15,080).
+- **Speed against density, as a number.** `python tools/crowd_flow.py model` runs the crossing model on its own
+  (a four-way junction with 16 m roads, two walk phases, no simulator) and `crowd_flow.py trial <trial>` reads a
+  trial's logs; both give, per density band, the crossers' speed over one second, its share of their own free speed
+  and the **pace ratio**: speed over what Weidmann's relation gives at that density (1.00 = as the relation says;
+  `--reference table.csv` judges against a measured table instead, `--min-ratio` fails a run under a limit;
+  `coupledcarla/crowdflow.py` says how density and speed are taken). Density is the other people per m2 within
+  1.5 m of a walker. Main of 2026-12-26, crowds of 120 to 600 walkers, seeds 2 and 7, walkers not told to hurry:
+
+  | walkers in the crowd | 120 | 240 | 360 | 480 | 600 |
+  |---|---|---|---|---|---|
+  | mean density around a crosser, per m2 | 0.26 | 0.41 | 0.51 | 0.66 | 0.81 |
+  | median speed, m/s | 1.09 | 1.02 | 1.02 | 0.96 | 0.92 |
+  | pace ratio | 0.91 | 0.86 | 0.85 | 0.83 | 0.82 |
+  | samples of walkers told to hurry | 17 % | 38 % | 45 % | 58 % | 65 % |
+
+  By density, all crowds together: pace ratio 0.95 under 0.25 per m2, 0.85 at 0.25-0.5, 0.80 at 0.5-1, 0.77 at
+  1-1.5, 0.75 at 1.5-2, 0.72 at 2-3 (14 % of those samples standing); 0.84 over all. So the crowd walks about a
+  sixth slower than the relation it is given, more so the denser it is, and from 240 walkers on more than a third
+  of the time on the road is spent by walkers the model has told to go faster than 1.25 times their own pace to get
+  across in the walk (they manage 0.84 of their free speed). Weidmann's curve sums up mostly one-way flows, so a
+  ratio a little under 1 is expected where flows cross; no measured two-way table is in the repository yet. In the
+  simulator walkers also have bodies, so a trial's ratio is its own number.
 - **The end of the green.** Nobody starts on the flashing green (Japan's rule; one in five late arrivals runs for
   it if it can make it); who cannot get across before the cars' green at a brisk pace does not start; a walker
   whose distance left will not fit in the red left speeds up, to a run (2.6 m/s; older people 1.4 m/s). Cars
@@ -3425,6 +3447,109 @@ Tools for running studies with participants, ported from coupled-sim (#80, #88, 
   station's PC); that is not yet tested.
 - **Analysis**: `python -m coupledcarla.analysis` also summarises responses and take-overs per trial and writes
   `study_responses.csv` and `study_takeovers.csv` per experiment; the viewer shows the responses.
+
+### Online realism study: photo or simulation?
+
+A small online study with many participants of how close the renders come to the street photos they are posed at
+(`coupledcarla/realismstudy.py`, `tools/realism_study.py`). Part 1: one image at a time, "photograph or computer
+simulation?" on a six-point scale; a participant sees each view once, as its photo or as one render, and **half of the
+images are photographs**, half renders (spread over the rounds), in every participant list. It gives the share of
+renders judged a photograph and d' per round and place. Part 2: the photo and two rounds' renders of the same view,
+"which looks more like the photograph?". It gives the preference share per view and round pair. Attention checks (an
+instructed answer, badly blurred images) and repeated images are built in.
+
+```bash
+# the input is pick pages (tools/realism_pick.py page ... --width 960), or --items list.json with {round: path} renders
+python tools/realism_study.py build pick/r73a_r73p pick/r73p_r74q --out ~/studies/s1 --config my_study.yaml \
+    --exclude leave_out.txt
+# before recruiting: how wide will the 95 % intervals be with 30, 60 or 120 participants?
+python tools/realism_study.py plan --site ~/studies/s1/site --n 30 60 120
+# afterwards: the answer files in one folder (or one JSON-lines file)
+python tools/realism_study.py analyse answers/ --key ~/studies/s1/private/key.json --out results/
+```
+
+`build` writes `site/` (host this folder on any static web host; `index.html` also opens from disk) and `private/`
+(never host it: `key.json` says which file is what, `credits.html` lists the photo credits). Image names are salted
+hashes, all images have one size (3:2, 960 px; `--aspect`, `--width`, `--crop-bottom` to cut off a car's bonnet) and no
+metadata. `leave_out.txt` holds `place/view` ids. Texts and settings (consent, contact, completion code, `submit_url`,
+trial numbers, number of participant lists, exclusion limits) are in
+[`coupledcarla/data/realism_study.yaml`](coupledcarla/data/realism_study.yaml): copy it, edit the copy, pass it with
+`--config`. By default `build` makes as many lists (2 to 12) as it takes to show every image, prints how many images
+each number of lists shows, and warns when input images are narrower than the target width (enlarged images look soft).
+With `credits_url` set, the last screen links to the photo credits, which you host after checking them. Participant id and list can be given in the
+URL (`?pid=...&list=0`; Prolific and MTurk parameter names work too). `simulate` writes made-up answers (`--dprime`,
+`--prefer r73p=0.65`, `--careless 0.1`) to try the analysis.
+
+`analyse` writes `summary.md` (main numbers, participants used and left out, split-half reliability),
+`participants.csv` (d', area under the ROC curve, reason for exclusion), `images.csv` and `rounds.csv` (shares with
+Wilson or participant-bootstrap intervals), `pairs.csv` (preferences, with a sign test over views) and `labels.csv`
+(`place, view, round_a, round_b, n, share_b`, for later scoring). Intervals are over participants for these views.
+
+**What the kit does not do:** recruit anyone, host the page, receive the answers (give a `submit_url` of your own that
+accepts a JSON POST and allows the page's origin; without one, participants download a file and send it), or obtain
+ethics approval and data-protection clearance.
+
+**The photos are other people's work** (CC BY-SA 4.0 from Mapillary, KartaView or Panoramax, or a per-file Wikimedia
+Commons licence). They are comparison material, not part of this repository: `build` refuses an output folder inside
+it. Before a study, check each photo's licence, remove photos with recognisable people or number plates
+(`--exclude`), and show participants the credits (`private/credits.html`) after the task. Never use Google Street View
+images.
+
+### Gap acceptance: controlled gaps and the critical gap
+
+A participant stands at the kerb, cars pass with chosen time gaps, and the participant steps out (or holds the
+response button) in the first gap that seems large enough. From many such decisions follows the **critical gap**, the
+gap accepted with probability 0.5. A **gap** runs from the rear of one car leaving the crossing line to the front of
+the next reaching it; the headway is front to front. The interval before the first car is a **lag**, not a gap.
+(`coupledcarla/gapaccept.py` is unrelated: it is how SUMO vehicles accept gaps at give-way junctions.)
+
+```bash
+# 1. when each car must pass the line (every gap 3 times, random order, the largest not all first)
+python tools/gap_report.py schedule --gaps 2 3 4 5 6 8 --repeats 3 --speed 30 --seed 1
+# 2. the gaps the trials really offered, and the critical gap
+python tools/gap_report.py analyse logs/my_gap_study --out out/gaps          # --decision button: the held button
+# try the whole chain without a simulator
+python tools/gap_report.py simulate --n 20 --critical 4.5 --spread 0.8 --seed 1 --out out/sim
+python tools/gap_report.py analyse out/sim --out out/sim_report
+```
+
+**Not yet in the simulator.** The analysis and the schedule are ready, but a trial cannot yet release scripted cars
+at set times, so `schedule` prints a table (car, release time, start distance, arrival time, gap, headway) and there
+is no example experiment. That needs a start time per scripted car, cars that do not brake for the car ahead, and
+start points one behind the other. The analysis measures the gaps from the log, so it works with any stream of cars.
+Use cars that do not yield (`yield_to_pedestrians: false`), else the offered gaps depend on the participant.
+
+**The crossing line** runs from the participant's kerb across the road: `--line X1 Y1 X2 Y2` in CARLA metres (kerb
+first), else from the participant's first position along `--across` degrees (compass), else along the spawn heading
+in the trial's `config.yaml`, over `--width` metres (8). The **decision** is the first moment the participant is more
+than 0.3 m (`--threshold`) over the kerb line (`--decision step`), or holds the button (`--decision button`). Its gap
+is accepted, all earlier ones rejected, later ones were not offered. One trial gives at most one accepted gap, so run
+several short trials per participant. Practice trials (without a block, before the first block) are left out and
+counted in `summary.md`; `--include-practice` keeps them.
+
+`gaps.csv` (semicolon-separated, one row per offered gap):
+
+| Column | Meaning |
+|---|---|
+| `participant`, `session`, `trial`, `order`, `condition` | From `--participant` / `--condition`, else the trial's `config.yaml` and folder name and the host's `session_P..csv`. |
+| `gap_index`, `is_lag` | 0 is the lag, 1 the first gap. |
+| `gap_s`, `headway_s` | Measured, rear to front and front to front. `gap_s` is empty when no further car passed. |
+| `speed_kmh` | Speed of the car closing the gap, at the line. |
+| `accepted`, `on_line` | 1 for the accepted gap; `on_line`: decided while a car was still on the line, counted as the next gap. |
+| `decision`, `decision_s`, `since_gap_start_s` | Step or button, its trial time, and the time since the gap opened (negative when `on_line`). |
+| `safety_margin_s` | Step only: from the participant leaving the next car's path to its front reaching the line; negative: the car came first. |
+| `braked` | 1 when a car approaching at the decision lost more than 3 km/h (`--brake`) before the line. |
+
+`critical_gap.csv`, for all decisions and per condition, lags left out (`--include-lags`), by two methods:
+`logit`, a logistic regression of accepted on gap (`critical_gap_s` at p = 0.5, `gap_p25_s`, `gap_p75_s`,
+`slope_per_s`; `ci_low_s` to `ci_high_s` is a 95 % bootstrap interval over participants, over trials with one
+participant; `separated`: every rejected gap was shorter than every accepted one, so the slope is set by a small
+ridge term), and `raff`, Raff's method (the gap where the share of accepted gaps shorter than t equals the share of
+rejected gaps longer than t). `participants.csv` gives each person's `largest_rejected_s`, `smallest_accepted_s`,
+their `midpoint_s` and `inconsistent` (rejected gaps longer than the smallest accepted one). `summary.md` says the
+same in words and warns under 30 decisions. The pooled estimates count every rejected gap, so people who wait longer
+weigh more: when people differ much, they come out above the average person's critical gap (with `simulate`'s
+model, 4.5 s and a spread of 0.8 s, by about 0.2 s).
 
 ## Session dashboard
 
@@ -6155,6 +6280,7 @@ coupledcarla/
   canopy.py          tree heights from Meta/WRI's 1 m canopy height map
   meshes10.py        CARLA 1.0's mesh choices for scenery.py
   crowdpeds.py       the pedestrian crowd calibrated with CROWD per country (speeds, crossings, gaps, places)
+  crowdflow.py       a crossing crowd's speed against its density, as a pace ratio (tools/crowd_flow.py)
   bikeriders.py      who rides the bicycles: the place's people on bikes of many colours (data/bike_riders.json)
   walkerlooks.py     who the walkers are: blueprints sampled from the place's resident and visitor mix
   crowdtraffic.py    the place's vehicle mix, cyclists and density from CROWD; its models (data/place_vehicles.json)
@@ -6174,9 +6300,11 @@ coupledcarla/
   urbanspeeds.py     urban default speeds per country for netconvert (urban.typ.xml)
   junctionrules.py   speeds of roads a twin's OpenDRIVE gives none (SUMO net); junction rules per country (off)
   study.py           trial plans: conditions, factorial designs, Latin-square/full/random orders per participant
+  realismstudy.py    the online "photo or simulation?" study: static page, participant lists, analysis
   validate.py        experiment validator (python -m coupledcarla.validate)
   responses.py       continuous participant responses (hold button, slider)
   takeover.py        automated driving with take-over requests
+  gaptask.py         gap-acceptance task: car schedule, offered and accepted gaps from logs, critical gap
   dashboard.py       experimenter dashboard (local web page) for one host run
   session.py         session dashboard: run a whole experiment from a browser (hub.py stations and trial host,
                      lobby.py stations without --role, livemap.py the live map and live commands)
@@ -6232,8 +6360,11 @@ viewer/              index.html (three.js trial viewer), data/ (demo trials)
 tools/               test_cities.py, test_towns.py, run_coupled_test.sh, mesh_catalog.py, plot_maps.py, viewer_shots.py,
                      render_twin_buildings.py, counts_check.py, scenery_check.py, snap_scenery.py,
                      crowdpeds_check.py, crowd_table.py, crowd_traffic.py (CROWD -> data/crowd_traffic.json),
+                     crowd_flow.py (a crossing crowd's speed against its density, model or trial),
+                     gap_report.py (gap acceptance: schedule, analyse, simulate),
                      traffic_seen.py (vehicles and walkers in a clip camera's view), traffic_mix_check.py (a clip's
-                     SUMO traffic without CARLA), speeds_check.py, signal_check.py, signal_heads.py
+                     SUMO traffic without CARLA), speeds_check.py, signal_check.py, signal_heads.py,
+                     realism_study.py (build, simulate and analyse the online realism study)
 docs/                city_tests.md, town_tests.md, make_a_map.md (the map maker, step by step), street_photos.md, signals.md, img/
 make_map.bat, make_map.sh, "Make a map.command"   double-click launchers of the map maker (Windows, Linux, macOS)
 tests/               unit tests (pytest; no CARLA needed), run by GitHub Actions

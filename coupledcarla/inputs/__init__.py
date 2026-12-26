@@ -26,6 +26,8 @@ class Autopilot:
                         # cars steer their wheels up to ~70 deg, at 10 km/h a 2 m radius and 4-5 m/s^2 (the clip
                         # QA blocks a participant at 4)
     B_PLAN = 2.5        # m/s^2: the deceleration it plans with to be slow enough at a curve ahead
+    LOST_M = 25.0       # the next point of its plan further away than this is not its road: it plans again. The local
+                        # planner drops points from 3 m + 0.5 s ahead, so the next one is always near.
 
     def __init__(self, vehicle, target_speed=40.0, seed=None):
         root = os.environ.get("CARLA_ROOT")
@@ -39,6 +41,7 @@ class Autopilot:
         import agents.navigation.local_planner as local_planner
         if seed is None:
             seed = zlib.crc32(str(vehicle.attributes.get("role_name", "autopilot")).encode())
+        self.seed = seed
         self.rng = random.Random(seed)
         local_planner.random = self.rng       # the local planner's junction choices (it calls random.choice)
         self.target_speed = float(target_speed)
@@ -117,7 +120,20 @@ class Autopilot:
         k = self.A_LAT_MAX / (speed * speed)             # the tightest curvature allowed
         return min(1.0, math.degrees(math.atan(k * wheelbase)) / max_deg)
 
+    def _lost(self, vehicle):
+        """True when its plan is somewhere else: a station plans as it connects, and until the first tick arrives
+        CARLA gives every actor's location as 0, 0, 0 (3 of 4 starts of the four-station Town10 clip, 2026-12-26).
+        Its driver then steered for the map's origin with full lock, into the kerb, and stood there all clip."""
+        try:
+            nxt = self.agent.get_local_planner()._waypoints_queue[0][0].transform.location
+            return vehicle.get_location().distance(nxt) > self.LOST_M
+        except (AttributeError, IndexError, RuntimeError):
+            return False
+
     def control(self, vehicle, events=()):
+        if self._lost(vehicle):
+            self.rng.seed(self.seed)          # the junction choices of a start that knew the car's place at once
+            return self._replan(vehicle)
         try:
             self.agent.set_target_speed(self._curve_speed(vehicle))
         except AttributeError:
