@@ -369,6 +369,19 @@ def test_a_walker_along_the_kerb_edge_beside_a_vehicle_walks_off_the_road():
     assert p[1] >= -1e-6                                                                # off the road
 
 
+def test_a_walker_exactly_on_the_kerb_line_beside_a_car_keeps_a_finite_walk():
+    """Its way off the carriageway had length 0: divided by it, the walk became NaN and ended the trial
+    (twin_shibuya 2026-12-26, seed 4)."""
+    pytest.importorskip("shapely")
+    from shapely.geometry import box
+    road = ws.RoadWall([box(0.0, -50.0, 8.0, 50.0)], flip=False)
+    for x in (0.0, 8.0):
+        for way in ((1.0, 0.0), (-1.0, 0.0), (0.0, 1.0)):
+            (dx, dy), sp = road.wall([(way, 1.2)], [(x, 3.0)], cars=[(x + 0.8, 3.0, 0.5)])[0]
+            assert math.isfinite(dx) and math.isfinite(dy) and sp <= 1.2 and math.hypot(dx, dy) == pytest.approx(1.0, abs=0.01)
+
+
+
 def test_group_members_do_not_push_into_each_other_in_the_crossing_crowd():
     # 2026-12-13 kexp: half the crossing crowd's pairs under 0.3 m were a follower pushed through its own leader by
     # the dense crowd's progress share; member_touch (steer_many) stops that, the kerb crowd keeps its formations

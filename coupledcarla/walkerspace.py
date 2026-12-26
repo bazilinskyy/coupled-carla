@@ -571,6 +571,8 @@ class RoadWall:
                 continue
             ex, ey = ox - P[i, 0], oy - P[i, 1]
             r = math.hypot(ex, ey)
+            if r < 1e-6:                        # exactly on its edge, no way off it to tell: as it was (divided by 0, it
+                continue                        # walked to NaN and ended the trial, twin_shibuya 2026-12-26)
             if r - margin < WALL_DEEP_M and not (C is not None and (np.hypot(C[:, 0] - P[i, 0], C[:, 1] - P[i, 1])
                                                                  - C[:, 2] < WALL_CAR_M).any()):
                 continue                        # at the kerb's edge: as it was (the crowd waits there), no car by it
