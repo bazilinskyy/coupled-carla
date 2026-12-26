@@ -500,11 +500,11 @@ Five per inhabited continent, from megacity to small town, each a 1.4 km square 
 `experiments/cities/<slug>.yaml`): 30 cities in 28 countries, 12 of them with left-hand traffic. Their car traffic
 is `cars_per_hour: auto`, as on every map the map maker makes: the map's own roads by class, the trial's hour and
 open counts where they exist ("Demand without counts" under [Traffic](#traffic)); the size class only sets the
-random buses where OSM has no lines. A city marked `busy: true` in the catalogue (London, Lyon, New York, Portland,
-Auckland, Tokyo, Taipei and Sydney, where SUMO holds 500 or more vehicles at a time) runs SUMO every 5th tick, in a
-thread, asked only about the vehicles near the participants (the catalogue's `busy_sumo`: `simulation.sumo_step:
-0.1`, `sumo_thread`, `sumo_near`; "Real time on a city-sized map" in [The Eindhoven digital
-twin](#the-eindhoven-digital-twin)).
+random buses where OSM has no lines. A city whose SUMO held 500 or more vehicles at once when it was measured
+(`vehicles` and `busy_from` in the catalogue, not a list of names; now Tokyo, Taipei, Auckland, Portland, Sydney,
+Georgetown, São Paulo, New York and Mumbai) runs SUMO every 5th tick, in a thread, asked only about the vehicles near
+the participants (the catalogue's `busy_sumo`: `simulation.sumo_step: 0.1`, `sumo_thread`, `sumo_near`; "Real time on a
+city-sized map" in [The Eindhoven digital twin](#the-eindhoven-digital-twin)).
 New York, 40 s at Epic on lin5080-2 (2026-12-24, still on the software Vulkan driver, see
 [Performance](#performance)): real-time factor 0.34 without, 0.46 with them; the CARLA tick (~21 ms) is then the limit.
 
@@ -570,7 +570,7 @@ lines have no numbers; see [Public transport](#public-transport)). "SUMO vehicle
 counts the SUMO vehicles that came within the level-of-detail radius of the ego during the 40 s (demand starts at
 the map edges, so the first 40 s are sparse). "Stuck" and "Put back on lane" are autopilot recoveries (it follows
 random lanes). The real-time factor is 0.70-0.99 (median 0.94): 21 maps run at 0.90 or faster and 27 at 0.80 or faster.
-The slowest are New York (0.70), Eindhoven (0.74; without the `busy: true` cities' switches), Bogotá (0.75) and
+The slowest are New York (0.70), Eindhoven (0.74; without the busy cities' switches), Bogotá (0.75) and
 Taipei (0.78). New York is held back by its pedestrians: two further 40 s trials ran at 0.58 and 0.70 with the
 crowds (CARLA tick 15-19 ms) and one at 0.99 without them (`living_city.crowd: false`; 3 ms). No other job used
 the GPU much during these trials. `traffic.fit_signals` and `traffic.bike_room` ([Traffic](#traffic)) left out cars that
@@ -4458,7 +4458,11 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   studies and the CARLA towns keep theirs, so that their trials stay comparable. On a weekday at
   17:00 (SUMO only, 300 s, 17 maps) the vehicles on the map at once went from 41 to 187 in Chernihiv, 35 to 178 in
   Stellenbosch, 107 to 238 in Cairo and 269 to 655 in Tokyo, at the same mean speed (no jam); maps with open counts
-  (New York, London, Lyon, Burlington, Portland, Auckland, Montevideo) hardly change, their counts already set the cars. With `auto` and no counts in reach,
+  (New York, London, Lyon, Burlington, Portland, Auckland, Montevideo) hardly change, their counts already set the cars.
+  After 10 minutes the 30 cities hold 131 (Mexico City) to 1,039 vehicles (Tokyo) at a mean trip speed of 15-34 km/h,
+  with at most 9 teleports a run. The fullest keep filling after that, as more cars come in than their junctions clear:
+  at 20 minutes Mumbai went from 504 to 1,025 vehicles and Athens from 389 to 624, with 40 and 16 teleports. A trial of
+  the city files lasts 5 minutes; for a long session there, give a number. With `auto` and no counts in reach,
   the main roads carry their class's typical flow (`traffic.class_flows`, `counts.class_flows`): every primary,
   secondary and tertiary edge gets the median daily flow per lane above at the hour's share (x the place's density)
   and SUMO's `routeSampler` routes the cars to match, as on the counted maps; random trips alone spread them evenly

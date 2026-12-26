@@ -227,6 +227,7 @@ clips:
     # cars: the number the clip was filmed and checked with; the city's experiment says auto since 2026-12-26
     set:
       traffic: {cars_per_hour: 3000, walkers: {count: 80, radius_m: 90}}
+      simulation: {sumo_step: null, sumo_thread: false, sumo_near: false}     # as filmed: before the city was a busy one
       participants:
         - {role: watcher, kind: pedestrian, spawn: {lat: 35.659804, lon: 139.700357, heading: 45}}
     start_s: 90
@@ -245,6 +246,7 @@ clips:
     # cars: the number the clip was filmed and checked with; the city's experiment says auto since 2026-12-26
     set:
       traffic: {cars_per_hour: 3000, crowd: {service_share: 0.03}}    # showcase: police cars, ambulances, a fire engine
+      simulation: {sumo_step: 0.1, sumo_thread: true, sumo_near: true}        # as checked
       participants:
         - role: driver
           vehicle: vehicle.ford.crown      # a yellow cab up Sixth Avenue
@@ -305,7 +307,8 @@ clips:
     # cars: the number the clip was filmed and checked with; the city's experiment says auto since 2026-12-26
     set:
       traffic: {cars_per_hour: 2000}
-      simulation: {sun_altitude: -12}
+      # the SUMO switches too: as filmed and checked, though the city itself no longer counts as a busy one
+      simulation: {sun_altitude: -12, sumo_step: 0.1, sumo_thread: true, sumo_near: true}
       participants:
         - {role: driver, vehicle: vehicle.bmw.grandtourer, input: autopilot, spawn: {lat: 45.75780, lon: 4.83350}}
     hold: {driver: 37}

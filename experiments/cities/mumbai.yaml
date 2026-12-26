@@ -20,6 +20,10 @@ traffic:
   cars_per_hour: auto
   bikes_per_hour: auto
   buses_per_hour: 20
+simulation:
+  sumo_step: 0.1
+  sumo_thread: true
+  sumo_near: true
 participants:
 - role: driver
   vehicle: vehicle.lincoln.mkz_2020
