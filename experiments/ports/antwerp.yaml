@@ -1,0 +1,36 @@
+# Antwerp (Scheldt quays), Belgium (Europe, medium, ~530,000 people, right-hand traffic, cargo port): a driver on the port map. Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: antwerp
+city:
+  name: Antwerp (Scheldt quays)
+  country: Belgium
+  continent: Europe
+  size: medium
+  population: 530000
+  lat: 51.23
+  lon: 4.399
+  drive: right
+port:
+  role: cargo
+  tile: ~/port-twin/antwerp
+map:
+  name: antwerp
+  bbox:
+  - 51.22371
+  - 4.38896
+  - 51.23629
+  - 4.40904
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/antwerp
+traffic:
+  cars_per_hour: 1500
+  bikes_per_hour: auto
+  buses_per_hour: 6
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

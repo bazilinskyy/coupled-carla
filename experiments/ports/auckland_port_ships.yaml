@@ -1,0 +1,58 @@
+# Auckland (Waitematā), New Zealand (Oceania, medium, ~1,700,000 people, left-hand traffic, container port): ships on the fairway (channel centreline, 1270 m). Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: auckland_port_ships
+city:
+  name: Auckland (Waitematā)
+  country: New Zealand
+  continent: Oceania
+  size: medium
+  population: 1700000
+  lat: -36.842
+  lon: 174.775
+  drive: left
+port:
+  role: container
+  tile: ~/port-twin/auckland_port
+map:
+  name: auckland_port
+  bbox:
+  - -36.84829
+  - 174.76714
+  - -36.83571
+  - 174.78286
+  lefthand: true
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/auckland_port
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 6
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: first
+    hull: kcs
+    speed_kn: 7.0
+    route:
+    - - -36.840467
+      - 174.781919
+    - - -36.836304
+      - 174.768658
+  - id: second
+    hull: feeder
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - -36.837144
+      - 174.76825
+    - - -36.841307
+      - 174.781511

@@ -451,7 +451,8 @@ def main():
         from coupledcarla import run
         client = carla.Client(cfg["server"]["host"], args.port or cfg["server"]["port"])
         client.set_timeout(60.0)
-        world = run.load_world(client, mdir / "map.xodr", cfg["map"])
+        world = run.load_world(client, mdir / "map.xodr", cfg["map"],
+                               server=dict(cfg["server"], port=args.port or cfg["server"]["port"]))
         stream, ray = world_ground(world)
     if args.check:
         got = sunk_items(data, cat, ray, stream=stream)

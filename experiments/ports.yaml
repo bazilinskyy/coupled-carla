@@ -1,0 +1,48 @@
+# Ports beyond the Netherlands: three per inhabited continent, a large, a medium and a small one, each a ~1.4 km square
+# map on the waterfront (lat/lon: the map's centre, on the water by the quays). Populations are approximate (the city,
+# as commonly cited) and only order the ports by size, as in experiments/cities.yaml. `python -m coupledcarla.ports`
+# pulls each port's tile from global open data (coupledcarla/worldport.py: OSM water, coastline and port objects, the
+# AWS Terrain Tiles, the EMODnet or GEBCO bed) into tile_root/<slug> (out of git), writes experiments/ports/<slug>.yaml
+# (a driver) and <slug>_ships.yaml (scripted ships on the fairway) and builds the maps. drive: right- or left-hand
+# traffic. role: what the port mostly handles there (it picks the ships). ships: hulls (coupledcarla/shipmodel.py
+# PRESETS) instead of the role's.
+size_km: 1.4
+tile_km: 8.0                # the tile: the map and port_reach_m (3 km) round it
+tile_root: ~/port-twin
+elevation_floor_m: 1.0      # the map's terrain raised to at least this (worldport.LAND_FLOOR_M: assumed)
+defaults:
+  traffic: {cars_per_hour: 1500, bikes_per_hour: auto, buses_per_hour: 6}
+size_traffic:
+  large: {cars_per_hour: 2500, buses_per_hour: 12}
+  medium: {cars_per_hour: 1500}
+  small: {cars_per_hour: 600, buses_per_hour: 2}
+role_ships:                 # the ships of a port's role, largest first (each fitted to the fairway's length)
+  container: [kcs, feeder, tug]
+  cargo: [feeder, tanker, tug]
+  cruise: [cruise, ropax, tug]
+  ferry: [ropax, feeder, tug]
+ports:
+  # Africa
+  - {slug: durban, name: "Durban (Victoria Embankment)", country: South Africa, continent: Africa, size: large, population: 3900000, lat: -29.8660, lon: 31.0250, drive: left, role: container}
+  - {slug: mombasa, name: "Mombasa (Kilindini)", country: Kenya, continent: Africa, size: medium, population: 1200000, lat: -4.0640, lon: 39.6560, drive: left, role: container}
+  - {slug: dakar, name: "Dakar (port)", country: Senegal, continent: Africa, size: small, population: 1100000, lat: 14.6790, lon: -17.4260, drive: right, role: cargo}
+  # Asia
+  - {slug: shanghai, name: "Shanghai (Huangpu, the Bund)", country: China, continent: Asia, size: large, population: 24900000, lat: 31.2400, lon: 121.4930, drive: right, role: cargo}
+  - {slug: busan, name: "Busan (North Port)", country: South Korea, continent: Asia, size: medium, population: 3300000, lat: 35.1030, lon: 129.0450, drive: right, role: ferry}
+  - {slug: kochi, name: "Kochi (Mattancherry)", country: India, continent: Asia, size: small, population: 680000, lat: 9.9660, lon: 76.2600, drive: left, role: cargo}
+  # Europe
+  - {slug: hamburg, name: "Hamburg (Landungsbrücken)", country: Germany, continent: Europe, size: large, population: 1900000, lat: 53.5435, lon: 9.9690, drive: right, role: container}
+  - {slug: antwerp, name: "Antwerp (Scheldt quays)", country: Belgium, continent: Europe, size: medium, population: 530000, lat: 51.2300, lon: 4.3990, drive: right, role: cargo}
+  - {slug: valletta_port, name: "Valletta (Grand Harbour)", country: Malta, continent: Europe, size: small, population: 6000, lat: 35.8930, lon: 14.5180, drive: left, role: cruise}
+  # North America
+  - {slug: los_angeles, name: "Los Angeles (San Pedro)", country: USA, continent: North America, size: large, population: 3800000, lat: 33.7380, lon: -118.2730, drive: right, role: container}
+  - {slug: halifax, name: "Halifax (harbour)", country: Canada, continent: North America, size: medium, population: 480000, lat: 44.6470, lon: -63.5660, drive: right, role: container}
+  - {slug: juneau, name: "Juneau (cruise docks)", country: USA, continent: North America, size: small, population: 32000, lat: 58.2990, lon: -134.4060, drive: right, role: cruise}
+  # South America
+  - {slug: santos, name: "Santos (port)", country: Brazil, continent: South America, size: large, population: 430000, lat: -23.9330, lon: -46.3230, drive: right, role: container}
+  - {slug: valparaiso, name: "Valparaíso (port)", country: Chile, continent: South America, size: medium, population: 300000, lat: -33.0360, lon: -71.6280, drive: right, role: container}
+  - {slug: ushuaia_port, name: "Ushuaia (port)", country: Argentina, continent: South America, size: small, population: 80000, lat: -54.8110, lon: -68.2980, drive: right, role: cruise}
+  # Oceania
+  - {slug: sydney_botany, name: "Sydney (Port Botany)", country: Australia, continent: Oceania, size: large, population: 5300000, lat: -33.9700, lon: 151.2130, drive: left, role: container}
+  - {slug: auckland_port, name: "Auckland (Waitematā)", country: New Zealand, continent: Oceania, size: medium, population: 1700000, lat: -36.8420, lon: 174.7750, drive: left, role: container}
+  - {slug: noumea_port, name: "Nouméa (Grande Rade)", country: New Caledonia, continent: Oceania, size: small, population: 100000, lat: -22.2690, lon: 166.4380, drive: right, role: cargo}

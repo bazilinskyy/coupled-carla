@@ -1,0 +1,36 @@
+# Dakar (port), Senegal (Africa, small, ~1,100,000 people, right-hand traffic, cargo port): a driver on the port map. Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: dakar
+city:
+  name: Dakar (port)
+  country: Senegal
+  continent: Africa
+  size: small
+  population: 1100000
+  lat: 14.679
+  lon: -17.426
+  drive: right
+port:
+  role: cargo
+  tile: ~/port-twin/dakar
+map:
+  name: dakar
+  bbox:
+  - 14.67271
+  - -17.4325
+  - 14.68529
+  - -17.4195
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/dakar
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 2
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

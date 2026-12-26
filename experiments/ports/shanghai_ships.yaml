@@ -1,0 +1,58 @@
+# Shanghai (Huangpu, the Bund), China (Asia, large, ~24,900,000 people, right-hand traffic, cargo port): ships on the fairway (channel centreline, 1250 m). Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: shanghai_ships
+city:
+  name: Shanghai (Huangpu, the Bund)
+  country: China
+  continent: Asia
+  size: large
+  population: 24900000
+  lat: 31.24
+  lon: 121.493
+  drive: right
+port:
+  role: cargo
+  tile: ~/port-twin/shanghai
+map:
+  name: shanghai
+  bbox:
+  - 31.23371
+  - 121.48565
+  - 31.24629
+  - 121.50035
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/shanghai
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 12
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: first
+    hull: feeder
+    speed_kn: 7.0
+    route:
+    - - 31.234643
+      - 121.492294
+    - - 31.245185
+      - 121.487638
+  - id: second
+    hull: tanker
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - 31.245025
+      - 121.487147
+    - - 31.234483
+      - 121.491804

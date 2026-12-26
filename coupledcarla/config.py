@@ -27,6 +27,8 @@ DEFAULTS = {
                                      # where routes need them: netsmooth.turnarounds)
         "buildings": True,           # also fetch building footprints (trial viewer, figures)
         "elevation": True,           # real terrain heights on the roads (AHN in NL, AWS Terrain Tiles elsewhere)
+        "elevation_floor_m": None,   # terrain below this (m) is raised to it (assumed): ports, where the terrain
+                                     # tiles carry the sea's coarse bed onto the quays (experiments/ports.yaml)
         "overture": True,            # Overture Maps buildings (needs duckdb), else OSM
         "national_buildings": True,  # measured heights: 3DBAG (NL), IGN BD TOPO (FR), NYC Open Data, PLATEAU (JP)
         "transit": True,             # the real bus lines and stops of OSM, with GTFS frequencies (transit.py)

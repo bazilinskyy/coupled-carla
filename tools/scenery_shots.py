@@ -139,7 +139,7 @@ def main():
     server = Server(cfg["server"])
     client = server.start()
     try:
-        world = load_world(client, mdir / "map.xodr", cfg["map"], slab=True)
+        world = load_world(client, mdir / "map.xodr", cfg["map"], slab=True, server=cfg["server"])
         sc = dict(cfg["simulation"], time=args.time)
         if args.weather == "doc":       # its own clouds and haze, the sun's azimuth at that time, 40 deg up
             sc.update(weather=dict(look.DOC_WEATHER), sun_altitude=look.DOC_WEATHER["sun_altitude_angle"])

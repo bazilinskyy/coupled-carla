@@ -16,8 +16,10 @@ scenery (scenery.py) asks this module instead:
 * ``squares``: splits a square in four until each part is one kind (or as small as allowed);
 * ``structure_rects``: covers a structure's outline with rectangles, for rows of blocks.
 
-Coordinates: the tile is in RD New (EPSG:28992), the map in CARLA metres; ``bind`` fits the affine map between the
-two over the area used (a few cm over 10 km: both are conformal projections of the same small area).
+Coordinates: the Dutch tiles are in RD New (EPSG:28992), a world tile (worldport.py) in its UTM zone (the npz's
+``crs``), the map in CARLA metres; ``bind`` fits the affine map between the two over the area used (a few cm over
+10 km: both are conformal projections of the same small area). Heights: m NAP on the Dutch tiles, m above mean sea
+level on a world tile (its ``sea_level``, 0).
 """
 from __future__ import annotations
 
@@ -43,6 +45,18 @@ SURFACE_WINDOW_M = 160.0
 SLOPE_MAX = 0.2
 PLANE_MISS_M = 0.5         # a land square whose plane misses the smoothed land by more along its edge is split
 EDGE_SAMPLE_M, EDGE_ALONG_M, EDGE_FADE_M = 10.0, 40.0, 160.0    # EdgeBlend: the land bent into the map's own ground
+
+# where each cell's height came from (water_5m.npz "source"): 0-5 written by tools/port_water.py (Dutch tiles), 6-9 by
+# worldport.py (a tile anywhere: global open data)
+SRC_AHN, SRC_LAND_TILES = 1, 6
+SRC_BED_ESTIMATED, SRC_BED_EMODNET, SRC_BED_GEBCO, SRC_BED_ASSUMED = 5, 7, 8, 9
+SOURCES = {0: "none (small water: ditch, pond)", 1: "AHN", 2: "bed 1 m (NAP)", 3: "bed 1 m (LAT to NAP)",
+           4: "bed 20 m (NAP)", 5: "bed estimated (from the measured beds round it)",
+           6: "land: AWS Terrain Tiles (raised to the land floor where lower)", 7: "bed EMODnet DTM (LAT)",
+           8: "bed GEBCO 2020", 9: "bed assumed (no measured bed reaches)"}
+LAND_SOURCES = (SRC_AHN, SRC_LAND_TILES)    # land heights
+SURVEY_LAND = (SRC_AHN,)                    # land fine enough to measure a breakwater's crest (AHN: 0.5 m lidar);
+                                            # the terrain tiles (~30 m, smoothed) are not: those crests are assumed
 
 
 def _box(a, r):
@@ -91,15 +105,18 @@ class PortTile:
         # are in the water mask too and split the land into 20 m squares (11,239 at Hoek van Holland, 3 km out)
         self.navigable = z["navigable"] if "navigable" in z.files else self.water
         self.x0, self.y1, self.cell = float(z["x0"]), float(z["y1"]), float(z["cell"])
+        self.crs = str(z["crs"]) if "crs" in z.files else "EPSG:28992"
+        self.sea_level = float(z["sea_level"]) if "sea_level" in z.files else None    # world tiles: 0 (MSL)
         self.ny, self.nx = self.water.shape
         self.A = None       # CARLA (x, y, 1) -> RD (X, Y)
         self._surface = None
 
     # -- frames ------------------------------------------------------------------------------------------------
     def bind(self, to_latlon, box):
-        """Fit CARLA -> RD over box (x0, y0, x1, y1) in CARLA metres; to_latlon(x, y) -> (lat, lon)."""
+        """Fit CARLA -> the tile's frame (RD, UTM) over box (x0, y0, x1, y1) in CARLA metres; to_latlon(x, y) ->
+        (lat, lon)."""
         from pyproj import Transformer
-        rd = Transformer.from_crs("EPSG:4326", "EPSG:28992", always_xy=True)
+        rd = Transformer.from_crs("EPSG:4326", self.crs, always_xy=True)
         x0, y0, x1, y1 = box
         src, dst = [], []
         for x in np.linspace(x0, x1, 5):
@@ -145,6 +162,16 @@ class PortTile:
         w = self.navigable[i[inside], j[inside]].mean()
         return "water" if w >= pure else "land" if w <= 1 - pure else "mixed"
 
+    def navigable_xy(self, X, Y):
+        """Whether the tile's own coordinates (X, Y) lie on its navigable water."""
+        j, i = int(math.floor((X - self.x0) / self.cell)), int(math.floor((self.y1 - Y) / self.cell))
+        return 0 <= i < self.ny and 0 <= j < self.nx and bool(self.navigable[i, j])
+
+    def map_water(self):
+        """The tile's navigable water as lon/lat GeoJSON geometries for the map's own water (water_map.geojson, world
+        tiles only: the Dutch maps take theirs from OSM and the BGT), [] without."""
+        return [f.get("geometry") for f in _features(self.folder / "water_map.geojson") if f.get("geometry")]
+
     def is_water(self, x, y):
         i, j, inside = self._cells(x, y)
         return bool(inside) and bool(self.navigable[i, j])
@@ -153,7 +180,7 @@ class PortTile:
         """The land's height (m NAP) under a square: the median of AHN there, None where AHN has none."""
         i, j, inside = self._cells(*self._grid(x, y, T))
         i, j = i[inside], j[inside]
-        h = self.height[i, j][self.source[i, j] == 1]
+        h = self.height[i, j][np.isin(self.source[i, j], LAND_SOURCES)]
         h = h[np.isfinite(h)]
         return float(np.median(h)) if h.size else None
 
@@ -162,7 +189,7 @@ class PortTile:
         cells only (no water beds), on the tile's grid; cells far from any land (more than 4 or 16 windows) take a
         wider window, NaN where none reaches."""
         if self._surface is None:
-            land = (self.source == 1) & ~self.navigable & np.isfinite(self.height)
+            land = np.isin(self.source, LAND_SOURCES) & ~self.navigable & np.isfinite(self.height)
             h = np.where(land, self.height, 0.0).astype(float)
             w = land.astype(float)
             r0 = max(1, int(round(SURFACE_WINDOW_M / 2 / self.cell)))
@@ -263,7 +290,7 @@ class PortTile:
         i, j = i[inside], j[inside]
         if not i.size:
             return None
-        ahn = self.source[i, j] == 1
+        ahn = np.isin(self.source[i, j], SURVEY_LAND)
         h = self.height[i, j][ahn]
         h = h[np.isfinite(h)]
         if ahn.mean() >= AHN_SHARE_MIN and h.size:

@@ -155,7 +155,7 @@ clips:
     patch:
       participants:
         driver:     # a SUMO cyclist (sumodriver.vehicle_class) on the Vestdijk's cycle path, on a bike free of logos
-          vehicle: vehicle.citybike.0048
+          vehicle: vehicle.citybike.0032
           input: autopilot
           view: chase
           speed_kmh: 15
@@ -163,7 +163,7 @@ clips:
           route: [[51.44011, 5.48043], [51.44041, 5.47998], [51.44065, 5.47948], [51.44101, 5.47868]]
     hold:
       driver: 40
-    start_s: 41
+    start_s: 50            # at 41 loose paving pieces lie in the grass beside the path in the first seconds
     duration_s: 20
     # 1 EV brighter than the defaults: the path lies in the trees' and houses' shade
     camera: {kind: follow, target: driver, offset: [-4.0, 0.0, 2.0], look_ahead_m: 6, look_up_m: 0.9, smooth_s: 0.6,
@@ -224,8 +224,10 @@ clips:
     notice: traffic keeps left, Toei buses, pedestrians crossing at the junction (80 walkers calibrated for Tokyo)
     experiment: experiments/cities/tokyo_shibuya.yaml
     time: "2026-11-11 15:00"
+    # cars: the number the clip was filmed and checked with; the city's experiment says auto since 2026-12-26
     set:
-      traffic: {walkers: {count: 80, radius_m: 90}}
+      traffic: {cars_per_hour: 3000, walkers: {count: 80, radius_m: 90}}
+      simulation: {sumo_step: null, sumo_thread: false, sumo_near: false}     # as filmed: before the city was a busy one
       participants:
         - {role: watcher, kind: pedestrian, spawn: {lat: 35.659804, lon: 139.700357, heading: 45}}
     start_s: 90
@@ -241,8 +243,10 @@ clips:
     notice: Midtown's towers at their real heights (NYC Open Data), the avenue's five lanes
     experiment: experiments/cities/new_york_midtown.yaml
     time: "2026-10-14 16:30"
+    # cars: the number the clip was filmed and checked with; the city's experiment says auto since 2026-12-26
     set:
-      traffic: {crowd: {service_share: 0.03}}    # showcase: police cars, ambulances, a fire engine in the avenue
+      traffic: {cars_per_hour: 3000, crowd: {service_share: 0.03}}    # showcase: police cars, ambulances, a fire engine
+      simulation: {sumo_step: 0.1, sumo_thread: true, sumo_near: true}        # as checked
       participants:
         - role: driver
           vehicle: vehicle.ford.crown      # a yellow cab up Sixth Avenue
@@ -278,7 +282,9 @@ clips:
     notice: the roads climb and fall with the real terrain (AWS Terrain Tiles); Overture buildings on the slopes
     experiment: experiments/cities/kigali.yaml
     time: "2026-08-05 09:30"
+    # cars: the number the clip was filmed and checked with; the city's experiment says auto since 2026-12-26
     set:
+      traffic: {cars_per_hour: 2000}
       participants:
         - {role: driver, vehicle: vehicle.nissan.patrol_2021, input: autopilot, spawn: {lat: -1.94525, lon: 30.06448}}
     hold: {driver: 38}
@@ -298,8 +304,11 @@ clips:
     experiment: experiments/cities/lyon.yaml
     time: "2026-11-10 18:30"
     weather: {cloudiness: 60, precipitation: 70, precipitation_deposits: 60, wetness: 100, wind_intensity: 30, fog_density: 0}
+    # cars: the number the clip was filmed and checked with; the city's experiment says auto since 2026-12-26
     set:
-      simulation: {sun_altitude: -12}
+      traffic: {cars_per_hour: 2000}
+      # the SUMO switches too: as filmed and checked, though the city itself no longer counts as a busy one
+      simulation: {sun_altitude: -12, sumo_step: 0.1, sumo_thread: true, sumo_near: true}
       participants:
         - {role: driver, vehicle: vehicle.bmw.grandtourer, input: autopilot, spawn: {lat: 45.75780, lon: 4.83350}}
     hold: {driver: 37}

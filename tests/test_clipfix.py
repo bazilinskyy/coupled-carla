@@ -111,6 +111,45 @@ def _ego_checks(rep):
     return [p for p in rep["problems"] if p["check"] == "ego" and p["blocking"]]
 
 
+def test_qa_fails_a_clip_with_carlas_own_street_furniture(tmp_path):
+    """2026-12-26: US banners and a second row of lamps in two clips of a generated map, and no check said so."""
+    _trial(tmp_path, lambda t: (8.0 * t, 0.0, 16.4))
+
+    def found():
+        rep = clipcheck.check_trial(tmp_path, 2.0, 8.0, camera=None, fov=90.0, every=1)
+        return [p for p in rep["problems"] if p["check"] == "carla_furniture" and p["blocking"]]
+    assert found() == []                                        # no summary
+    (tmp_path / "summary.json").write_text(json.dumps({"trial": 0}))
+    assert found() == []
+    (tmp_path / "summary.json").write_text(json.dumps({"carla_street_furniture": {"BP_StreetLightODR": 1082}}))
+    assert len(found()) == 1 and "1082 BP_StreetLightODR" in str(found()[0])
+
+
+def test_qa_fails_a_filmed_drone_that_never_takes_off(tmp_path):
+    """2026-12-26 crossing_four_views: the drone pilot's quarter showed the ground for the whole clip and passed."""
+    _trial(tmp_path, lambda t: (8.0 * t, 0.0, 16.4))
+
+    def drones(phase):
+        with open(tmp_path / "drones.csv", "w") as f:
+            f.write("timestamp;frame;drone;kind;role;phase\n")
+            for i in range(100):
+                f.write(f"{i * 0.1:.3f};{i};pilot;drone;pilot;{phase(i * 0.1)}\n")
+                f.write(f"{i * 0.1:.3f};{i};ai0;ai_drone;;landed\n")
+
+    def grounded(viewers):
+        rep = clipcheck.check_trial(tmp_path, 2.0, 8.0, camera=None, viewers=viewers, fov=90.0, every=1)
+        return [p for p in rep["problems"] if p["check"] == "drone_grounded" and p["blocking"]]
+    drones(lambda t: "landed")
+    assert len(grounded(("driver", "pilot"))) == 1
+    assert not grounded(("driver",))                      # nobody sees through it
+    drones(lambda t: "crashed")                           # crashed before the clip, or lying there
+    assert len(grounded(("driver", "pilot"))) == 1
+    drones(lambda t: "crashed" if t < 5.0 else "landed")  # and "on the ground, ready" again
+    assert len(grounded(("driver", "pilot"))) == 1
+    drones(lambda t: "landed" if t < 7.0 else "flying")   # takes off in the clip
+    assert not grounded(("driver", "pilot"))
+
+
 def test_qa_fails_a_hidden_car_that_never_moves(tmp_path):
     _trial(tmp_path, lambda t: (251.3, 87.2, -13.1), others=[(7, (240.0, 80.0, 16.4)), (8, (260.0, 95.0, 16.3))])
     rep = clipcheck.check_trial(tmp_path, 2.0, 8.0, camera=None, viewers=("driver",), fov=90.0, every=1)

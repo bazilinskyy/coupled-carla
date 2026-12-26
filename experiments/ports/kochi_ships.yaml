@@ -1,0 +1,58 @@
+# Kochi (Mattancherry), India (Asia, small, ~680,000 people, left-hand traffic, cargo port): ships on the fairway (channel centreline, 1620 m). Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: kochi_ships
+city:
+  name: Kochi (Mattancherry)
+  country: India
+  continent: Asia
+  size: small
+  population: 680000
+  lat: 9.966
+  lon: 76.26
+  drive: left
+port:
+  role: cargo
+  tile: ~/port-twin/kochi
+map:
+  name: kochi
+  bbox:
+  - 9.95971
+  - 76.25362
+  - 9.97229
+  - 76.26638
+  lefthand: true
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/kochi
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 2
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: first
+    hull: feeder
+    speed_kn: 7.0
+    route:
+    - - 9.960674
+      - 76.26494
+    - - 9.971072
+      - 76.254531
+  - id: second
+    hull: tanker
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - 9.970817
+      - 76.254272
+    - - 9.96042
+      - 76.264681

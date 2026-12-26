@@ -22,7 +22,8 @@ ISO2 = {"Argentina": "AR", "Australia": "AU", "Belgium": "BE", "Brazil": "BR", "
         "Taiwan": "TW", "USA": "US", "United Kingdom": "GB", "Uruguay": "UY", "Netherlands": "NL", "Ukraine": "UA",
         "Spain": "ES", "Switzerland": "CH", "Finland": "FI", "Nigeria": "NG", "Kenya": "KE", "India": "IN",
         "Kazakhstan": "KZ", "Greece": "GR", "Malta": "MT", "Mexico": "MX", "Jamaica": "JM", "Colombia": "CO",
-        "Guyana": "GY", "Papua New Guinea": "PG", "Fiji": "FJ"}
+        "Guyana": "GY", "Papua New Guinea": "PG", "Fiji": "FJ", "Germany": "DE", "China": "CN", "South Korea": "KR",
+        "Senegal": "SN", "Canada": "CA", "Chile": "CL"}
 
 
 def flag(country=None, code=None):
@@ -40,6 +41,11 @@ def bbox(lat, lon, size_km):
     return [round(lat - dlat, 5), round(lon - dlon, 5), round(lat + dlat, 5), round(lon + dlon, 5)]
 
 
+def busy(c, cat):
+    """Does the city's SUMO hold so many vehicles at once (its measured number `vehicles`) that a trial gets busy_sumo?"""
+    return c.get("vehicles", 0) >= cat["busy_from"]
+
+
 def experiment(c, cat):
     traffic = dict(cat["defaults"]["traffic"])
     traffic.update(cat["size_traffic"].get(c["size"], {}))
@@ -50,8 +56,8 @@ def experiment(c, cat):
         "map": {"bbox": bbox(c["lat"], c["lon"], cat["size_km"]), "lefthand": c["drive"] == "left",
                 **c.get("map", {})},
         "traffic": traffic,
-        # busy: SUMO every few ticks, in a thread, asked only about what is near (catalogue's busy_sumo)
-        **({"simulation": dict(cat["busy_sumo"])} if c.get("busy") else {}),
+        # SUMO every few ticks, in a thread, asked only about what is near (catalogue's busy_sumo)
+        **({"simulation": dict(cat["busy_sumo"])} if busy(c, cat) else {}),
         "participants": [{"role": "driver", "vehicle": "vehicle.lincoln.mkz_2020", "input": "keyboard",
                           "view": "driver"}],   # no spawn: a random spawn point of the map
         "trials": [{"duration_s": 300}],

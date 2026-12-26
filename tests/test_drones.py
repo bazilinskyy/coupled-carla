@@ -743,6 +743,24 @@ def test_pilot_spawn_in_a_mapped_building_moves_where_carla_says_nothing(carla_m
     assert any(e[0] == "drone_spawn_moved" and "map data" in e[2] for e in dw.events), dw.events
 
 
+def test_pilot_spawn_keeps_off_the_cars_that_will_be_parked_there(carla_mod, tmp_path, monkeypatch):
+    # 2026-12-26 crossing_four_views: moved off a tree onto a parked car the run had not placed yet, the drone "hit Car
+    # at 0 km/h" in its first tick and never flew
+    from coupledcarla import drones, parking
+    cars = [[0, -10.0, 95.8, 0.0, 90.0, 1.0, "parked"], [0, -10.0, 101.0, 0.0, 90.0, 1.0, "parked"]]
+    monkeypatch.setattr(parking, "trial_data", lambda mdir, tc, log=print: {"items": cars})
+    dw, part, (x, y, z) = _pilot_at(carla_mod, tmp_path, -10.0, 95.0)
+    af = part.drone.af
+    r = af.arm + af.rotor_radius + drones.TAKEOFF_CLEAR_M
+    assert abs(x + 10.0) >= drones.PARKED_HALF_M[1] + r - 1e-6 or y <= 95.8 - drones.PARKED_HALF_M[0] - r + 1e-6
+    assert math.hypot(x + 10.0, y - 95.0) < 4.0, "the nearest clear spot beside the car"
+    assert any(e[0] == "drone_spawn_moved" and "a parked car" in e[2] for e in dw.events), dw.events
+    # a parking list that cannot be read: as before
+    monkeypatch.setattr(parking, "trial_data", lambda *a, **k: 1 / 0)
+    dw, part, (x, y, z) = _pilot_at(carla_mod, tmp_path, -10.0, 95.0)
+    assert (x, y) == pytest.approx((-10.0, 95.0), abs=1e-6)
+
+
 class RoadWorld(BlockWorld):
     """BlockWorld whose map has a carriageway west of x = -38 (CARLA) and pavement east of it."""
 

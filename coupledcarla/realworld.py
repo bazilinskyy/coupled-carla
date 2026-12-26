@@ -848,14 +848,36 @@ def _terrarium(bbox, zoom=15):
                                                 "voids": TERRARIUM_VOIDS_VERSION})
 
 
-def dem(bbox, path, source="auto"):
-    """Dem for the box (cached as dem.npz), from AHN in the Netherlands, else the AWS Terrain Tiles."""
+def floored(d, floor):
+    """The Dem with every height below floor (m) raised to it, the share raised in meta["floor_raised_share"]; floor
+    None: as it is."""
+    if floor is None or d.meta.get("floor_m") == floor:
+        return d
+    low = d.z < floor
+    d.z = np.maximum(d.z, np.float32(floor))
+    d.meta["floor_m"], d.meta["floor_raised_share"] = float(floor), round(float(low.mean()), 4)
+    return d
+
+
+def dem(bbox, path, source="auto", floor=None):
+    """Dem for the box (cached as dem.npz), from AHN in the Netherlands, else the AWS Terrain Tiles; floor: heights
+    below it raised to it (map.elevation_floor_m)."""
     if path.exists():
         d = Dem.load(path)
-        if not (d.meta.get("source") == "terrarium" and d.meta.get("voids", 0) < TERRARIUM_VOIDS_VERSION
-                and float(d.z.min()) < -300.0):      # a void's blurred trench (TERRARIUM_VOID_M): fetched again
+        # terrain tiles cached before their voids were filled: a void's blurred trench (TERRARIUM_VOID_M), or a floor
+        # that may hide one, is fetched again
+        stale = d.meta.get("source") == "terrarium" and d.meta.get("voids", 0) < TERRARIUM_VOIDS_VERSION and \
+            (float(d.z.min()) < -300.0 or d.meta.get("floor_m") is not None)
+        if stale:
+            log(f"elevation: cached terrain tiles with unfilled voids (down to {float(d.z.min()):.0f} m): fetched again")
+        elif d.meta.get("floor_m") not in (None, floor):
+            log(f"elevation: cached heights raised to another floor ({d.meta['floor_m']:g} m): fetched again")
+        else:
+            if floor is not None and d.meta.get("floor_m") is None:
+                d = floored(d, floor)
+                d.save(path)
+                log(f"elevation: raised to {floor:g} m where lower ({100 * d.meta['floor_raised_share']:.1f} %)")
             return d, d.meta.get("source", d.kind)
-        log(f"elevation: cached terrain tiles with unfilled voids (down to {float(d.z.min()):.0f} m): fetched again")
     d = None
     if source in ("auto", "ahn") and in_netherlands(bbox):
         try:
@@ -866,6 +888,9 @@ def dem(bbox, path, source="auto"):
     if d is None:
         d = _terrarium(bbox)
         d.meta["source"] = "terrarium"
+    d = floored(d, floor)
+    if floor is not None:
+        log(f"elevation: raised to {floor:g} m where lower ({100 * d.meta['floor_raised_share']:.1f} %)")
     path.parent.mkdir(parents=True, exist_ok=True)
     d.save(path)
     s, w, n, e = bbox

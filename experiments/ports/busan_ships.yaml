@@ -1,0 +1,58 @@
+# Busan (North Port), South Korea (Asia, medium, ~3,300,000 people, right-hand traffic, ferry port): ships on the fairway (channel centreline, 1670 m). Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: busan_ships
+city:
+  name: Busan (North Port)
+  country: South Korea
+  continent: Asia
+  size: medium
+  population: 3300000
+  lat: 35.103
+  lon: 129.045
+  drive: right
+port:
+  role: ferry
+  tile: ~/port-twin/busan
+map:
+  name: busan
+  bbox:
+  - 35.09671
+  - 129.03731
+  - 35.10929
+  - 129.05269
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/busan
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 6
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: first
+    hull: ropax
+    speed_kn: 7.0
+    route:
+    - - 35.097261
+      - 129.039022
+    - - 35.107904
+      - 129.051985
+  - id: second
+    hull: feeder
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - 35.108287
+      - 129.05152
+    - - 35.097643
+      - 129.038557

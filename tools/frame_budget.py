@@ -15,7 +15,8 @@ and writes a JSON and a markdown table with PASS/FAIL against --target (60) and,
 per case is saved (a realistic frame of what was measured). Run it only in a GPU window (win5090 evenings): other
 GPU work on the machine makes the numbers meaningless.
 
-    # wsl5090 against the packaged server on win5090, the server restarted per variant:
+    # wsl5090 against an editor -game server on win5090, restarted per variant (a Shipping package does not read
+    # -ExecCmds: such a variant changes nothing there, send the command with coupledcarla.compat.console):
     python tools/frame_budget.py --host 127.0.0.1 --port 2000 --levels TUeCampus,TUeCampusWin \\
         --scenery maps/tue_campus_twin --cases day,night,night_r600 --out ~/cc58/frame_budget/2026-11-17 \\
         --server-cmd "powershell.exe -File C:\\\\cc58\\\\frame_budget_server.ps1 {extra}" \\
@@ -292,7 +293,8 @@ def main(argv=None):
                 cfg = cc_config.load(args.experiment)
                 mdir = cc_config.map_dir(cfg)
                 world = cc_run.load_world(client, mdir / "map.xodr", cfg["map"],
-                                          slab=(mdir / "scenery.json").exists())
+                                          slab=(mdir / "scenery.json").exists(),
+                                          server=dict(cfg["server"], host=args.host, port=args.port))
             else:
                 world = client.load_world(level) if level else client.get_world()
             lname = world.get_map().name.split("/")[-1]

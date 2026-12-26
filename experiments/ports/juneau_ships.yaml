@@ -1,0 +1,58 @@
+# Juneau (cruise docks), USA (North America, small, ~32,000 people, right-hand traffic, cruise port): ships on the fairway (channel centreline, 1160 m). Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: juneau_ships
+city:
+  name: Juneau (cruise docks)
+  country: USA
+  continent: North America
+  size: small
+  population: 32000
+  lat: 58.299
+  lon: -134.406
+  drive: right
+port:
+  role: cruise
+  tile: ~/port-twin/juneau
+map:
+  name: juneau
+  bbox:
+  - 58.29271
+  - -134.41797
+  - 58.30529
+  - -134.39403
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/juneau
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 2
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: first
+    hull: cruise
+    speed_kn: 7.0
+    route:
+    - - 58.293766
+      - -134.397711
+    - - 58.297416
+      - -134.416245
+  - id: second
+    hull: ropax
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - 58.296827
+      - -134.416663
+    - - 58.293177
+      - -134.398129

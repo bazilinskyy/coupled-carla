@@ -1,0 +1,36 @@
+# Halifax (harbour), Canada (North America, medium, ~480,000 people, right-hand traffic, container port): a driver on the port map. Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: halifax
+city:
+  name: Halifax (harbour)
+  country: Canada
+  continent: North America
+  size: medium
+  population: 480000
+  lat: 44.647
+  lon: -63.566
+  drive: right
+port:
+  role: container
+  tile: ~/port-twin/halifax
+map:
+  name: halifax
+  bbox:
+  - 44.64071
+  - -63.57484
+  - 44.65329
+  - -63.55716
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/halifax
+traffic:
+  cars_per_hour: 1500
+  bikes_per_hour: auto
+  buses_per_hour: 6
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

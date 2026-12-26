@@ -17,7 +17,7 @@ map:
   - 147.15638
   lefthand: true
 traffic:
-  cars_per_hour: 2000
+  cars_per_hour: auto
   bikes_per_hour: auto
   buses_per_hour: 10
 participants:

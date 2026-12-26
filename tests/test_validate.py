@@ -146,10 +146,11 @@ def test_automation_and_response_settings(tmp_path):
 
 @pytest.mark.parametrize("path", sorted((ROOT / "experiments").glob("*.yaml")) +
                          sorted((ROOT / "experiments" / "cities").glob("*.yaml")) +
-                         sorted((ROOT / "experiments" / "places").glob("*.yaml")))
+                         sorted((ROOT / "experiments" / "places").glob("*.yaml")) +
+                         sorted((ROOT / "experiments" / "ports").glob("*.yaml")))
 def test_the_shipped_experiments_pass(path):
-    if path.name == "cities.yaml":
-        pytest.skip("the city catalogue, not an experiment")
+    if path.name in ("cities.yaml", "ports.yaml"):
+        pytest.skip("the city or port catalogue, not an experiment")
     raw, cfg = validate.load(path)
     rep, _ = validate.check(raw, cfg, roads=False, participants=[])
     errs = [m for m in msgs(rep, "error") if "map.opendrive" not in m]     # the twins' OpenDRIVE is not in git

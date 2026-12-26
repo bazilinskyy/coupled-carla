@@ -226,7 +226,8 @@ LUMEN = {
 # How the volumetric clouds are drawn (server.clouds). They are the largest item of a twin's frame (TUeCampus on an RTX
 # 5080: 4.4 of 11 ms). "half" (the default, fps82 2026-12-23): Unreal's own default, clouds rebuilt at half resolution
 # and scaled up along the depth edges: 1.1-3.6 ms less, and no difference at full size in stills or while turning, at
-# roof lines, palm fronds or leaves (twice enlarged, the clouds are a little softer). "stock": CARLA's Epic setting,
+# roof lines, palm fronds or leaves (twice enlarged, the clouds are a little softer). It reaches a package only over the
+# RPC port (tell), since 2026-12-26: there 1.5-3.0 ms less on three twins (pkg56, RTX 5090). "stock": CARLA's Epic setting,
 # rebuilt at full resolution, for close-ups of the sky.
 CLOUDS = {"half": ("r.VolumetricRenderTarget.Mode 0",), "stock": ()}
 
@@ -241,6 +242,57 @@ def console_commands(sc):
             raise ValueError(f"server.{key} must be one of {sorted(modes)}, not {mode!r}")
         out += modes[mode]
     return out
+
+
+def furniture_off(sc, major, log=print, console=None):
+    """Tell a running CARLA 1.0 server, whoever started it, to leave its own street furniture out of the world that is
+    generated next (unless server.street_furniture). A start option is not enough: a Shipping package does not read
+    -ExecCmds at all, and a film server started without it had CARLA's US lamps, trees and banners among ours in two
+    clips (2026-12-26). True when the new world should have none, False when it may. Whether it worked is for
+    furniture_left to say: the server answers yes to any command. sc None (the caller did not name its server): said
+    in one line, nothing sent, still True."""
+    if major < 1 or (sc or {}).get("street_furniture", False):
+        return False
+    if sc is None:
+        log("load_world was called without server=: this server is not told to leave CARLA's own street furniture out")
+        return True
+    from . import compat
+    (console or compat.console)(sc.get("host", "127.0.0.1"), sc.get("port", 2000), STREET_FURNITURE_OFF)
+    return True
+
+
+# The actors of CARLA's street furniture on a generated world (its trees and signs are instances inside another actor)
+FURNITURE_ACTORS = ("BP_StreetLightODR", "BP_BusStop")
+
+
+def furniture_left(world, log=print):
+    """CARLA's own street furniture found in a world just generated, before anything of ours stands in it: {} or
+    {"BP_StreetLightODR": 1082, "BP_BusStop": 364}. The API lists such actors by name only."""
+    for _ in range(3):          # it is scattered in the frames after the roads
+        try:
+            world.wait_for_tick(5.0)
+        except RuntimeError:
+            break
+    names = world.get_names_of_all_objects()
+    left = {k: n for k in FURNITURE_ACTORS if (n := sum(1 for x in names if str(x).startswith(k)))}
+    if left:
+        log("WARNING: CARLA's own street furniture (US lamps, trees, banners, bus shelters) stands among the scenery, "
+            f"the server did not leave it out: {', '.join(f'{n} {k}' for k, n in left.items())}")
+    return left
+
+
+def tell(sc, major, log=print, console=None):
+    """The console commands of a CARLA 1.0 server that we started, once more over its RPC port: a Shipping package does
+    not read -ExecCmds (engine: UEngine::Init), so server.lumen and server.clouds never reached one. How many of them
+    the server answered."""
+    if major < 1:
+        return 0
+    from . import compat
+    cmds = console_commands(sc)
+    took = sum(1 for c in cmds if (console or compat.console)(sc.get("host", "127.0.0.1"), sc.get("port", 2000), c))
+    if took < len(cmds):
+        log(f"the server answered {took} of {len(cmds)} console commands ({', '.join(cmds)})")
+    return took
 
 
 def furniture_args(sc, args):

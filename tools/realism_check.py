@@ -394,7 +394,8 @@ def cmd_render(args):
     if not level or not world.get_map().name.endswith(level):
         from coupledcarla.run import load_world
         print(f"loading {level or 'the OpenDRIVE map'}", flush=True)
-        world = load_world(client, mdir / "map.xodr", cfg["map"], slab=not level)
+        world = load_world(client, mdir / "map.xodr", cfg["map"], slab=not level,
+                           server=dict(cfg["server"], host=args.host, port=args.port))
     old = world.get_settings()
     st = world.get_settings()
     st.synchronous_mode, st.fixed_delta_seconds = True, args.delta

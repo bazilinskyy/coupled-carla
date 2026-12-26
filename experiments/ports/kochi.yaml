@@ -1,0 +1,36 @@
+# Kochi (Mattancherry), India (Asia, small, ~680,000 people, left-hand traffic, cargo port): a driver on the port map. Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: kochi
+city:
+  name: Kochi (Mattancherry)
+  country: India
+  continent: Asia
+  size: small
+  population: 680000
+  lat: 9.966
+  lon: 76.26
+  drive: left
+port:
+  role: cargo
+  tile: ~/port-twin/kochi
+map:
+  name: kochi
+  bbox:
+  - 9.95971
+  - 76.25362
+  - 9.97229
+  - 76.26638
+  lefthand: true
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/kochi
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 2
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

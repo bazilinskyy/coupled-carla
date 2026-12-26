@@ -17,9 +17,13 @@ map:
   - 121.52394
   lefthand: false
 traffic:
-  cars_per_hour: 2000
+  cars_per_hour: auto
   bikes_per_hour: auto
   buses_per_hour: 10
+simulation:
+  sumo_step: 0.1
+  sumo_thread: true
+  sumo_near: true
 participants:
 - role: driver
   vehicle: vehicle.lincoln.mkz_2020

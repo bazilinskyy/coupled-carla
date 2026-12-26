@@ -497,11 +497,14 @@ Command-line options of `coupledcarla.run`: `--trial N` (repeatable), `--input a
 
 Five per inhabited continent, from megacity to small town, each a 1.4 km square around a central point
 ([`experiments/cities.yaml`](experiments/cities.yaml); `python -m coupledcarla.cities` writes
-`experiments/cities/<slug>.yaml`): 30 cities in 28 countries, 12 of them with left-hand traffic. Traffic demand
-scales with the size class. A city marked `busy: true` in the catalogue (London, Lyon, New York, Portland and
-Auckland, where SUMO holds 500 or more vehicles at a time) runs SUMO every 5th tick, in a thread, asked only about
-the vehicles near the participants (the catalogue's `busy_sumo`: `simulation.sumo_step: 0.1`, `sumo_thread`,
-`sumo_near`; "Real time on a city-sized map" in [The Eindhoven digital twin](#the-eindhoven-digital-twin)).
+`experiments/cities/<slug>.yaml`): 30 cities in 28 countries, 12 of them with left-hand traffic. Their car traffic
+is `cars_per_hour: auto`, as on every map the map maker makes: the map's own roads by class, the trial's hour and
+open counts where they exist ("Demand without counts" under [Traffic](#traffic)); the size class only sets the
+random buses where OSM has no lines. A city whose SUMO held 500 or more vehicles at once when it was measured
+(`vehicles` and `busy_from` in the catalogue, not a list of names; now Tokyo, Taipei, Auckland, Portland, Sydney,
+Georgetown, São Paulo, New York and Mumbai) runs SUMO every 5th tick, in a thread, asked only about the vehicles near
+the participants (the catalogue's `busy_sumo`: `simulation.sumo_step: 0.1`, `sumo_thread`, `sumo_near`; "Real time on a
+city-sized map" in [The Eindhoven digital twin](#the-eindhoven-digital-twin)).
 New York, 40 s at Epic on lin5080-2 (2026-12-24, still on the software Vulkan driver, see
 [Performance](#performance)): real-time factor 0.34 without, 0.46 with them; the CARLA tick (~21 ms) is then the limit.
 
@@ -567,7 +570,7 @@ lines have no numbers; see [Public transport](#public-transport)). "SUMO vehicle
 counts the SUMO vehicles that came within the level-of-detail radius of the ego during the 40 s (demand starts at
 the map edges, so the first 40 s are sparse). "Stuck" and "Put back on lane" are autopilot recoveries (it follows
 random lanes). The real-time factor is 0.70-0.99 (median 0.94): 21 maps run at 0.90 or faster and 27 at 0.80 or faster.
-The slowest are New York (0.70), Eindhoven (0.74; without the `busy: true` cities' switches), Bogotá (0.75) and
+The slowest are New York (0.70), Eindhoven (0.74; without the busy cities' switches), Bogotá (0.75) and
 Taipei (0.78). New York is held back by its pedestrians: two further 40 s trials ran at 0.58 and 0.70 with the
 crowds (CARLA tick 15-19 ms) and one at 0.99 without them (`living_city.crowd: false`; 3 ms). No other job used
 the GPU much during these trials. `traffic.fit_signals` and `traffic.bike_room` ([Traffic](#traffic)) left out cars that
@@ -814,8 +817,9 @@ the encode is not the blur (1080p, CRF 20, 11.9 Mb/s: a kept frame against its e
 sharpness); the lawn was the aerial photo itself (12 cm per texel, now a grass material: carla-digitaltwins
 `twinmodel/export/lawn.py`), and the lawn's texels looked 3-4 times coarser still at 5-10 m, so the texture streaming
 of the twin's ground is suspected too: render servers for clips may raise `r.Streaming.PoolSize` (4000 MB in CARLA
-1.0's DefaultEngine.ini; `-ExecCmds="r.Streaming.PoolSize 12000,r.MaxAnisotropy 16"` on a 32 GB card, capped by
-`r.Streaming.LimitPoolSizeToVRAM`).
+1.0's DefaultEngine.ini; `r.Streaming.PoolSize 12000` and `r.MaxAnisotropy 16` on a 32 GB card, capped by
+`r.Streaming.LimitPoolSizeToVRAM`; an editor server reads them from `-ExecCmds`, a package only over its RPC port:
+`compat.console(host, port, "r.Streaming.PoolSize 12000")`).
 
 **Placement audit.** `python tools/placement_audit.py <experiment> --port <p> [--radius 300] [--frames 12]` checks
 placement on a running server: it spawns the map's scenery, parked stalls and SUMO's signal heads around a point and
@@ -1381,8 +1385,14 @@ Rozenburg land tongue south of the channel).
 every world it generates from OpenDRIVE, on top of the scenery's real ones; the API does not list them
 (`world.get_environment_objects` returns nothing on such a world), so no camera check sees them (one filled the Hoek
 van Holland dike shot from 3 m). Servers we start get `-ExecCmds="carla.OpenDrive.StreetFurniture 0"`
-(`server.street_furniture: false`, the default; true keeps them; multi-GPU secondaries too); a server started some
-other way needs the same option. Baked levels are unaffected (2026-12-06).
+(`server.street_furniture: false`, the default; true keeps them; a multi-GPU secondary gets it as a start option only,
+which an editor server reads and a package does not). A Shipping package does not
+read `-ExecCmds` at all, and a server somebody else started may lack it, so `run.load_world` also sends the command over
+the server's RPC port right before it generates a world (`multigpu.furniture_off`, `compat.console`), and a server we
+start gets all our console commands (Lumen, clouds) that way too (`multigpu.tell`). The server says yes to any command,
+known or not, so the new world is then searched for CARLA's lamps and bus shelters (`multigpu.furniture_left`): when any
+stand there, the trial names them in `summary.json` and the clip QA blocks the clip (`carla_furniture`). Baked levels are
+unaffected (2026-12-06; the package 2026-12-26, after two clips with US banners).
 
 **Shade lit like the photos: hardware Lumen with hit lighting, no radiance cache.** In dense twins the shade between
 buildings rendered near black where real photos show a bright, sky-lit street (Shibuya's 10 darkest realism views with
@@ -1401,7 +1411,8 @@ by coupled-carla or by hand, renders the shade this way, and `stock` gives the s
 packages keep hardware Lumen off in their ini, because hardware ray tracing in the view and CARLA's path-traced
 sensors (`rt_lens`) re-cache the scene every frame; coupled-carla uses no path-traced sensor, and `hit` stays the
 default so that servers from those builds get the fix too (a server started some other way from them needs the same
-commands). With them Shibuya's dark views have 0.6 % black pixels, 5th
+commands; a package takes them only over its RPC port, which coupled-carla does since 2026-12-26: until then `hit` had
+no effect on a package, and pkg54 and later had the fix from their ini alone). With them Shibuya's dark views have 0.6 % black pixels, 5th
 percentile 35 (photos 30). Over all realism views (lin5080-2, `DashcamPhoto`, base vs fix) the spot score rises at
 Shibuya by +0.009 [+0.002, +0.017], Eindhoven centre +0.011 [+0.004, +0.018] and TU/e campus +0.005 [+0.001,
 +0.010]; at Eindhoven the shade comes out a little lighter than the photos (5th percentile 44 against 23), TU/e
@@ -1421,6 +1432,11 @@ with `server.lumen: stock` on a tree without the hit-lighting patch need the fie
 11 ms frame. Servers we start get `r.VolumetricRenderTarget.Mode 0`, Unreal's own default, instead of CARLA Epic's 2
 (`server.clouds: half`; `stock` keeps CARLA's): 1.5 ms less on TUeCampus, 1.1 and 3.6 ms at two places of Town10. The
 clouds are a little softer when enlarged; roof lines and leaves against the sky have no halos, standing or turning.
+Until 2026-12-26 this never reached a package (it does not read `-ExecCmds`), so packages drew CARLA's clouds; now it is
+sent over the RPC port. Compared there on pkg56 (RTX 5090, 1080p, three twins, stock again at the end as a check):
+1.5 ms less per frame on TUeCampus (10.3 to 8.7), 2.0 on SalamancaPlaza (9.8 to 7.8), 3.0 on EhvCentre (11.1 to 8.1);
+the clouds lose about a fifth of their finest detail and with it the dotted grain at their edges, everything below the
+sky is the same within the noise. `server.lumen: hit` changes nothing on pkg54 and later, whose ini has those values.
 Video clips keep `stock` (`CLIP_DEFAULTS` in `tools/make_videos.py`): they do not run in real time.
 
 **Trees that fit the climate.** A tree's family comes from the city's register (Eindhoven's bomen, NYC's street tree
@@ -4401,6 +4417,51 @@ python tools/port_objects.py ~/port-twin/maasmond                    # its port 
 python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --figure docs/img   # their meshes
 ```
 
+### Ports worldwide
+
+Eighteen generated port maps, three per inhabited continent (a large, a medium and a small port), each a 1.4 km
+square on the waterfront, with a driver experiment and one with ships
+([`experiments/ports.yaml`](experiments/ports.yaml); `python -m coupledcarla.ports` writes
+`experiments/ports/<slug>.yaml` and `<slug>_ships.yaml` and builds the maps):
+
+| Continent | Large | Medium | Small |
+|---|---|---|---|
+| Africa | 🇿🇦&nbsp;Durban (Victoria Embankment), left-hand | 🇰🇪&nbsp;Mombasa (Kilindini), left-hand | 🇸🇳&nbsp;Dakar (port) |
+| Asia | 🇨🇳&nbsp;Shanghai (Huangpu, the Bund) | 🇰🇷&nbsp;Busan (North Port) | 🇮🇳&nbsp;Kochi (Mattancherry), left-hand |
+| Europe | 🇩🇪&nbsp;Hamburg (Landungsbrücken) | 🇧🇪&nbsp;Antwerp (Scheldt quays) | 🇲🇹&nbsp;Valletta (Grand Harbour), left-hand |
+| North America | 🇺🇸&nbsp;Los Angeles (San Pedro) | 🇨🇦&nbsp;Halifax (harbour) | 🇺🇸&nbsp;Juneau (cruise docks) |
+| South America | 🇧🇷&nbsp;Santos (port) | 🇨🇱&nbsp;Valparaíso (port) | 🇦🇷&nbsp;Ushuaia (port) |
+| Oceania | 🇦🇺&nbsp;Sydney (Port Botany), left-hand | 🇳🇿&nbsp;Auckland (Waitematā), left-hand | 🇳🇨&nbsp;Nouméa (Grande Rade) |
+
+The Dutch port tiles come from Dutch registers (BGT water, AHN terrain, Rijkswaterstaat bed levels); these come from
+global open data ([`coupledcarla/worldport.py`](coupledcarla/worldport.py)), into the same tile form, so
+`map.scenery.port_tile` and the ships work on them unchanged:
+
+- **water**: OpenStreetMap. OSM has no polygon for the sea: it is cut from the box along `natural=coastline` (land on
+  the way's left, the sea on its right), with `natural=water` and `waterway=riverbank|dock` areas. The navigable part
+  (the sea, rivers, harbours, docks, and untyped water of 0.02 km² or more joined to them) is also the map's own water,
+  laid at the sea's level;
+- **land**: the AWS Terrain Tiles, as the city maps, raised to at least 1 m above the sea (they carry the sea's coarse
+  bed onto the quays; `map.elevation_floor_m`);
+- **bed**: EMODnet's bathymetry in European seas, else GEBCO 2020; where a coarse cell covers the shore (shallower
+  than 3 m) the bed is smoothed from the deeper ones round it, and where none reaches it is assumed (12 m). Every cell
+  of the tile says where its height came from, and `water.json` gives the shares;
+- **port objects**: OSM's piers, breakwaters, groynes, cranes, tanks and seamarks; breakwaters' crests are assumed (the
+  terrain tiles cannot measure them);
+- **fairway**: an OSM recommended track or navigation line across the map where there is one, else the longest
+  straight line through the map's water that keeps 30 m from the banks; two ships of the port's role sail it, one each
+  way on lanes either side (keeping to starboard), each hull fitted to the fairway's length.
+
+```bash
+python -m coupledcarla.ports                       # tiles in ~/port-twin/<slug>, experiments, maps
+python tools/test_ports.py --duration 40           # smoke test: writes docs/port_tests.md and docs/port_tests.json
+```
+
+The smoke test runs a driver trial and a ships trial on every port map; its results are in
+[`docs/port_tests.md`](docs/port_tests.md). Shanghai was tested with its roads and ships only: the
+OpenStreetMap server did not answer when its scenery was built (`python -m coupledcarla.mapbuild
+experiments/ports/shanghai.yaml --scenery` adds it).
+
 ## Traffic
 
 - **Driving behaviour** (`coupledcarla/drivers.py`): EIDM (Salles et al. 2020) for cars, buses and bikes (Krauss's
@@ -4498,6 +4559,9 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
   road's height above SUMO's is kept rather than the height itself (down an 18° ramp a taxi went in 0.3 m steps),
   asked again at once when SUMO's height moves 0.3 m (its steps at junctions). A vehicle slid back from physics
   turns its pitch and roll at most 4° a tick as well (they snapped 5° -> 16° on a steep junction).
+  A placed car that comes to a stop, or stops following with physics, is seated on the road CARLA shows under its wheels
+  when that lies 0.02-0.3 m above its lane (`CarlaSimulation.surface_lift`; two roads of a generated map overlapping):
+  it stood in the upper road, and physics threw it up 0.11 m as it drove on (eindhoven_rush_hour, 2026-12-25).
   A followed car more than 0.5 m above CARLA's road under its SUMO pose, or rolled over 15°, is climbing a kerb, a
   bank or a parked car: it is placed and slid back like one off its pose (kigali_hills: a car turning beside a steep
   junction climbed its bank, rose 1.2 m, rolled 37° and fell back 1.4 m before the 3 m / 40° limits put it back).
@@ -4567,8 +4631,18 @@ python -m tools.port_mesh ~/port-twin/maasmond/port_objects.json build/port --fi
 - **Demand without counts.** `traffic.cars_per_hour: auto` derives the cars per hour from the map: lane-km by road
   class x the median daily flow per lane measured on the counted maps (primary 3,400, secondary and tertiary
   2,600, other 1,000 cars) x the hour's share / the mean trip length, capped at 5,000 cars/h (above that random
-  trips jam SUMO's junctions). The city files keep their explicit numbers of cars (by size class); the twins and
-  the twin maker use `auto`, scaled by the place's density from CROWD (next). With `auto` and no counts in reach,
+  trips jam SUMO's junctions). `auto` is the default everywhere: the config, the map maker, the twin maker and the
+  30 city files, scaled by the place's density from CROWD (next). Until 2026-12-26 the map maker and the city files
+  wrote one number per size class (900, 2,000 or 3,000 cars an hour over the whole map), which left a small city's
+  main avenue without a single car in view (Chernihiv, prospekt Myru). A number in an experiment still wins: the
+  studies and the CARLA towns keep theirs, so that their trials stay comparable. On a weekday at
+  17:00 (SUMO only, 300 s, 17 maps) the vehicles on the map at once went from 41 to 187 in Chernihiv, 35 to 178 in
+  Stellenbosch, 107 to 238 in Cairo and 269 to 655 in Tokyo, at the same mean speed (no jam); maps with open counts
+  (New York, London, Lyon, Burlington, Portland, Auckland, Montevideo) hardly change, their counts already set the cars.
+  After 10 minutes the 30 cities hold 131 (Mexico City) to 1,039 vehicles (Tokyo) at a mean trip speed of 15-34 km/h,
+  with at most 9 teleports a run. The fullest keep filling after that, as more cars come in than their junctions clear:
+  at 20 minutes Mumbai went from 504 to 1,025 vehicles and Athens from 389 to 624, with 40 and 16 teleports. A trial of
+  the city files lasts 5 minutes; for a long session there, give a number. With `auto` and no counts in reach,
   the main roads carry their class's typical flow (`traffic.class_flows`, `counts.class_flows`): every primary,
   secondary and tertiary edge gets the median daily flow per lane above at the hour's share (x the place's density)
   and SUMO's `routeSampler` routes the cars to match, as on the counted maps; random trips alone spread them evenly
@@ -6098,6 +6172,8 @@ coupledcarla/
   labcheck.py        station readiness numbers and thresholds; multigpu.py: CARLA 1.0 secondaries
   data/              meshes_0.9.16.json, meshes_1.0.json: sizes of the CARLA meshes scenery.py places (tools/mesh_catalog.py)
   cities.py          experiment files and maps for experiments/cities.yaml
+  ports.py           tiles, experiment files and maps for experiments/ports.yaml
+  worldport.py       a port tile anywhere from global open data (water, bed, port objects, fairway)
   mapmaker.py        make a map of any place: place search, guesses, experiment file, build with plain progress
   mapmaker_web.py    the map maker's local web page (data/mapmaker.html); preview.py: pictures of built maps
   traffic.py         SUMO vehicle types and demand per trial
@@ -6135,7 +6211,7 @@ coupledcarla/
   geo.py             WGS84 <-> CARLA coordinates
   export_trial.py    trial -> trial.json for the viewer
 experiments/         eindhoven_centre.yaml, eindhoven_crossing.yaml and eindhoven_crowd.yaml (coupled), eindhoven_twin.yaml,
-                     cities.yaml, cities/<slug>.yaml, places/<name>.yaml (made by the map maker), towns/ (CARLA towns)
+                     cities.yaml, cities/<slug>.yaml, places/<name>.yaml (made by the map maker), ports.yaml, ports/<slug>.yaml, towns/ (CARLA towns)
 viewer/              index.html (three.js trial viewer), data/ (demo trials)
 tools/               test_cities.py, test_towns.py, run_coupled_test.sh, mesh_catalog.py, plot_maps.py, viewer_shots.py,
                      render_twin_buildings.py, counts_check.py, scenery_check.py, snap_scenery.py,

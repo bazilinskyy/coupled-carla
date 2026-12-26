@@ -8,7 +8,7 @@ from pathlib import Path
 
 import carla
 
-from . import multigpu, season, staticactors
+from . import compat, multigpu, season, staticactors
 
 WINDOWS = os.name == "nt"
 
@@ -57,6 +57,8 @@ class Server:
         client = carla.Client(sc["host"], sc["port"])
         client.set_timeout(60.0)
         self.log(f"connected to CARLA {client.get_server_version()} at {sc['host']}:{sc['port']}")
+        if self.proc:
+            multigpu.tell(sc, compat.server_major(client), self.log)
         return client
 
     def stop(self):

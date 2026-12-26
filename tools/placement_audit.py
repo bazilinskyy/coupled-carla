@@ -547,7 +547,8 @@ def main():
         world = client.get_world()
     else:
         import inspect      # (an older run.load_world, to audit the code before a fix, keeps CARLA's lights)
-        kw = {"keep_lights": args.carla_lights} if "keep_lights" in inspect.signature(run.load_world).parameters else {}
+        kw = {"keep_lights": args.carla_lights, "server": dict(cfg["server"], port=args.port or cfg["server"]["port"])}
+        kw = {k: v for k, v in kw.items() if k in inspect.signature(run.load_world).parameters}
         world = run.load_world(client, mdir / "map.xodr", cfg["map"], slab=True, **kw)
     # synchronous mode: the server then answers ray casts at once instead of once per rendered frame (25x faster)
     # (not in --live: the trial's host ticks its world)

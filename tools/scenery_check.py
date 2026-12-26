@@ -57,7 +57,8 @@ def main():
     client.set_timeout(60.0)
     print(f"server {client.get_server_version()}, scenery catalogue {data.get('catalog')}, "
           f"{len(data['items'])} placements")
-    world = client.get_world() if args.no_load else run.load_world(client, mdir / "map.xodr", cfg["map"], slab=True)
+    world = client.get_world() if args.no_load else run.load_world(
+        client, mdir / "map.xodr", cfg["map"], slab=True, server=dict(cfg["server"], port=args.port or cfg["server"]["port"]))
     if args.lat is not None:
         cx, cy = geo.to_carla(args.lat, args.lon)
     else:

@@ -3,6 +3,10 @@ depth comes from, on the tile's 5 m grid, from what tools/port_tile_data.py pull
 
     python tools/port_water.py ~/port-twin/maasmond [--figure docs/img]
 
+A tile pulled from global open data (coverage.json kind "world": a port of experiments/ports.yaml) gets its layer from
+coupledcarla/worldport.py instead (OSM water and the sea from the coastline, the terrain tiles, the EMODnet or GEBCO
+bed; the same water_5m.npz in its UTM zone, heights above mean sea level, with `crs` and `sea_level`).
+
 Why a step of its own: carla-digitaltwins' TwinModel fills AHN's empty cells (water, buildings) from their
 neighbours (twinmodel/ingest/elevation.py, _ahn_wcs), so a tile exported as it is would lay interpolated land
 over the river and the basins. This gives the export the water to keep clear and the bed under it.
@@ -256,6 +260,11 @@ def main(argv=None):
     a = ap.parse_args(argv)
     d = Path(a.tile_dir).expanduser()
     cov = json.loads((d / "coverage.json").read_text())
+    if cov.get("kind") == "world":
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+        from coupledcarla import worldport
+        worldport.build_water(d)
+        return 0
     box = cov["box_rd"]
     shape = read_grid(d / "ahn_dtm_5m.tif").shape
     ahn = onto(d / "ahn_dtm_5m.tif", box, shape)

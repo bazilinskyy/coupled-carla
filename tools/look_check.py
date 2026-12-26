@@ -110,7 +110,8 @@ def main():
     W, H = (int(v) for v in a.size.split("x"))
     client = carla.Client(cfg["server"]["host"], cfg["server"]["port"])
     client.set_timeout(120.0)
-    world = run.load_world(client, mdir / "map.xodr", cfg["map"], slab=True) if a.load else client.get_world()
+    world = run.load_world(client, mdir / "map.xodr", cfg["map"], slab=True, server=cfg["server"]) if a.load \
+        else client.get_world()
     if a.weather.startswith("{"):
         w = world.get_weather()
         for k, v in json.loads(a.weather).items():

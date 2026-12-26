@@ -1,0 +1,36 @@
+# Los Angeles (San Pedro), USA (North America, large, ~3,800,000 people, right-hand traffic, container port): a driver on the port map. Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: los_angeles
+city:
+  name: Los Angeles (San Pedro)
+  country: USA
+  continent: North America
+  size: large
+  population: 3800000
+  lat: 33.738
+  lon: -118.273
+  drive: right
+port:
+  role: container
+  tile: ~/port-twin/los_angeles
+map:
+  name: los_angeles
+  bbox:
+  - 33.73171
+  - -118.28056
+  - 33.74429
+  - -118.26544
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/los_angeles
+traffic:
+  cars_per_hour: 2500
+  bikes_per_hour: auto
+  buses_per_hour: 12
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300
