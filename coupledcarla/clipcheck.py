@@ -980,6 +980,17 @@ def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=()
     except Exception as err:  # noqa: BLE001 - the clip's other checks stand
         rep.metrics["walkers"] = {"error": f"{type(err).__name__}: {err}"}
 
+    # a drone whose camera is filmed and that never leaves the ground shows the pavement (or the car it stands on)
+    try:
+        filmed = set(viewers) | {c.get("target") for c in ([film["camera"]] if film.get("camera") else [])
+                                 + list(film.get("cameras") or []) if c.get("name", "main") == camera}
+        for role in grounded_drones(trial / "drones.csv", t0, t1):
+            if role in filmed:
+                rep.add("drone_grounded", t0, t1, f"{role}'s drone, whose view is filmed, stays on the ground for the "
+                                                  f"whole clip", visible=True, blocking=True)
+    except Exception as err:  # noqa: BLE001 - the clip's other checks stand
+        rep.metrics["drones"] = {"error": f"{type(err).__name__}: {err}"}
+
     # camera jitter at the clip's frame times
     if cam_rows:
         fps = float(film.get("fps", 25.0))
@@ -1095,6 +1106,19 @@ WALL_BLOCK_S = 3.0         # a walker pressing into a building (or anything it c
 #                            (2026-12-19 twin_salamanca: a walker pushed face first into a facade 6 s in view, and
 #                            QA passed the clip: stuck() saw her slide along it)
 PRESS_WHAT = {"building": "a building", "arcade": "something in a building's footprint (an arcade's column?)"}
+
+
+def grounded_drones(path, t0, t1):
+    """The roles of the pilots' drones that are landed at every row of drones.csv between t0 and t1 (trial time)."""
+    import csv
+    path, seen = Path(path), {}
+    if not path.exists():
+        return []
+    with open(path, newline="") as f:
+        for r in csv.DictReader(f, delimiter=";"):
+            if r.get("kind") == "drone" and t0 <= float(r["timestamp"]) <= t1:
+                seen.setdefault(r["role"], set()).add(r["phase"])
+    return sorted(role for role, phases in seen.items() if phases == {"landed"})
 
 
 def walker_check(rep, trial, lo, hi, cam_rows, fov, visible, footprints=None):

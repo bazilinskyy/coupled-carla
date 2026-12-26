@@ -44,6 +44,7 @@ TAKEOFF_CLEAR_M = 1.0        # a take-off spot keeps this much open ground round
 TAKEOFF_SEARCH_M = 40.0      # ... looked for this far from the configured spawn, nearest first
 TAKEOFF_STEP_M = 1.5
 TAKEOFF_LEVEL_M = 0.6        # the probes' ground heights within this of each other: no kerb wall or step in it
+PARKED_HALF_M = (3.0, 1.1)   # a parked car's half length and width for a take-off spot (a van's length)
 TAKEOFF_NOT_ON = ("Driving", "Parking", "Biking", "Bidirectional", "Shoulder")   # lanes cars and bikes use or park on
 #                              (2026-12-13: moved off a building onto the kerb lane, town10's pilot hit a parked car)
 LOG_COLUMNS = ["timestamp", "frame", "drone", "kind", "role", "mission", "airframe", "phase", "mode", "pos_x",
@@ -453,6 +454,7 @@ class DroneWorld:
         self.events = []        # (name, actor id, detail) for events.csv
         self.mode = available_mode(world, self.cfg.get("visual", "auto"), log)
         self.obs = None
+        self.parked = None      # the trial's parked cars (x, y, yaw), read for the first take-off spot
         self.cmap = world.get_map()
         self.w10, self.wind_dir = 0.0, 270.0
         self.prev = np.zeros((0, 3))
@@ -502,6 +504,27 @@ class DroneWorld:
             cache[key] = (str(h.label).split(".")[-1], float(h.location.z)) if h is not None else None
         return cache[key]
 
+    def parked_near(self, x, y, r):
+        """Whether one of the trial's parked cars (parking.trial_data) will stand within r of CARLA (x, y). The run
+        places them after the drones, so no ray finds them (2026-12-26 crossing_four_views: a drone moved 3 m off a
+        tree was put 0.8 m from a parked car's middle, "hit Car at 0 km/h" and never flew)."""
+        if self.parked is None:
+            self.parked = []
+            try:
+                from . import parking
+                data = parking.trial_data(self.mdir, self.tc, lambda m: None) or {"items": []}
+                self.parked = [(float(it[1]), float(it[2]), math.radians(float(it[4]))) for it in data["items"]]
+            except Exception as err:  # noqa: BLE001 - without them the spot is as clear as CARLA's rays say
+                self.log(f"drones: parked cars not read for the take-off spot ({type(err).__name__}: {err})")
+        for px, py, yaw in self.parked:
+            dx, dy = x - px, y - py
+            if abs(dx) > 6.0 + r or abs(dy) > 6.0 + r:
+                continue
+            u, v = dx * math.cos(yaw) + dy * math.sin(yaw), dy * math.cos(yaw) - dx * math.sin(yaw)
+            if math.hypot(max(0.0, abs(u) - PARKED_HALF_M[0]), max(0.0, abs(v) - PARKED_HALF_M[1])) < r:
+                return True
+        return False
+
     def takeoff_spot(self, x, y, af):
         """(x, y, moved m, what was there) of a clear take-off spot nearest CARLA (x, y): open ground (a road,
         pavement, grass: GROUND_LABELS) under the drone and a ring round its rotors, nothing above it, and level.
@@ -509,7 +532,8 @@ class DroneWorld:
         town10_four_views: the pilot's drone placed at (-30, 95) on a ledge at 15.6 m hit the building in its first
         tick and sat there the whole clip) moves to the nearest such spot within TAKEOFF_SEARCH_M. Where CARLA
         reports nothing (no geometry loaded, a fake world) the spawn stays as configured. The map's buildings and
-        trees (load_obstacles: buildings.json, scenery) count too, for geometry CARLA labels as ground."""
+        trees (load_obstacles: buildings.json, scenery) count too, for geometry CARLA labels as ground, and the
+        trial's parked cars (parked_near): they are put there only after the drones."""
         r = af.arm + af.rotor_radius + TAKEOFF_CLEAR_M
         if self.obs is None:
             self.obs = load_obstacles(self.mdir, self.tc, self.road_z, self.log, self.geo)
@@ -530,6 +554,8 @@ class DroneWorld:
                                    for a in (k * math.pi / 4 for k in range(8))]
             if self.obs is not None and any(self.obs.top_at(px, -py) > -math.inf for px, py in probes):
                 return "a building or tree (map data)"
+            if self.parked_near(cx, cy, r):
+                return "a parked car"
             on = [ln for ln in (lane(px, py) for px, py in probes) if ln]
             if on:
                 return f"a {on[0].lower()} lane"
