@@ -155,12 +155,12 @@ def test_red_reaches_the_edge_of_the_roads_own_cycle_lane(monkeypatch):
     assert 4.35 <= red.bounds[3] <= 4.45 and red.bounds[1] >= -0.05      # the lane along it, not the one 5 m off
 
 
-def _red_on_a_generated_map(ring_m, roads, lanes, monkeypatch):
-    """The red's outline for a BGT cycle path (metres) on a map generated with these road and cycle lane outlines."""
+def _red_on_a_generated_map(ring_m, roads, lanes, monkeypatch, cars=()):
+    """The red's outline for a BGT cycle path (metres) on a map generated with these road, cycle and driving lanes."""
     from shapely.ops import unary_union
     from coupledcarla import scenery, streetlook
     pl = _Pl()
-    monkeypatch.setattr(streetlook, "_road_outlines", lambda xodr: roads)
+    monkeypatch.setattr(streetlook, "_road_outlines", lambda xodr, types=None: roads if types is None else list(cars))
     monkeypatch.setattr(streetlook, "_biking_outlines", lambda xodr: lanes)
     geo = SimpleNamespace(to_carla=lambda lat, lon: (lon * 1000.0, lat * 1000.0))
     carla = SimpleNamespace(LaneType=SimpleNamespace(Any=0), Location=lambda **k: k)
@@ -177,7 +177,7 @@ def test_on_a_generated_map_the_red_stays_on_its_roads(monkeypatch):
     from shapely.geometry import Polygon, box
     lane, street = box(0, 0, 40, 3), box(36, -30, 42, 30)      # the map's cycle lane into a street, and that street
     ring = [(0, 0), (30, 0), (52, 14), (50, 17), (29, 3), (0, 3)]    # the registered path leaves the lane at x 30
-    red = _red_on_a_generated_map(ring, [lane, street], [lane], monkeypatch)
+    red = _red_on_a_generated_map(ring, [lane, street], [lane], monkeypatch, [street])
     ground = lane.union(street)
     assert red.difference(ground).area < 1.0 < Polygon(ring).difference(ground).area
     assert box(0, 0, 29, 3).difference(red).area < 0.02 * 87        # its part on the lane is red ...
@@ -209,6 +209,50 @@ def test_a_strip_that_sticks_out_gives_way_to_smaller_ones():
     red = unary_union([affinity.rotate(box(x - 3 * w, y - w / 2, x + 3 * w, y + w / 2), 0) for x, y, w in got])
     assert len(got) > 1 and red.difference(lane).area < 0.3 and red.area > 14
     assert fit(40.0, 1.0, 0.0, 2.0) == [] and streetlook._on_road([])(0.0, 0.0, 0.0, 1.0) == []
+
+
+def test_the_red_of_a_bend_has_no_corners_over_the_grass(monkeypatch):
+    """eindhoven_centre 2026-12-26, junction (1932, -280): 3 % of a long strip over the grass was one spike at its corner,
+    and strip after strip made the path's edge a saw blade."""
+    import math
+    from shapely.geometry import Point
+    from coupledcarla import streetlook
+    bend = Point(0, 0).buffer(28, 64).difference(Point(0, 0).buffer(25, 64)).intersection(
+        Point(20, 20).buffer(20, 32)).buffer(0)
+    red = _red_on_a_generated_map(list(bend.exterior.coords)[:-1], [bend], [bend], monkeypatch)
+    assert red.difference(bend.buffer(streetlook.RED_POKE_M + 0.02)).area < 0.01
+    assert red.intersection(bend).area > 0.9 * bend.area
+    fit = streetlook._on_road([bend])
+    for deg in (30, 45, 60):
+        t = math.radians(deg)
+        for x, y, w in fit(26.5 * math.cos(t), 26.5 * math.sin(t), deg + 90.0, 3.0):
+            assert math.hypot(x, y) == pytest.approx(26.5, abs=1.6) and w < 3.0
+
+
+def test_red_that_stops_on_a_carriageway_ends_at_its_edge(monkeypatch):
+    """eindhoven_centre 2026-12-26, the clip's junction: the register's path ended 1.2 m into the generated side road,
+    two red tongues of different length on the asphalt. A path that runs across the road stays red there."""
+    from shapely.geometry import box
+    lane, street = box(0, 0, 60, 3), box(30, -30, 37, 30)
+    ends = [(0, 0), (31.0, 0), (31.8, 3), (0, 3)]
+    red = _red_on_a_generated_map(ends, [lane, street], [box(0, 0, 60, 3)], monkeypatch, [street])
+    assert red.intersection(street).area < 0.35 and box(0, 0, 29.5, 3).difference(red).area < 1.5
+    over = _red_on_a_generated_map([(0, 0), (60, 0), (60, 3), (0, 3)], [lane, street], [lane], monkeypatch, [street])
+    assert over.intersection(street).area > 0.95 * 21
+
+
+def test_beside_a_registered_path_the_lanes_own_red_leaves_the_crossing_to_the_register():
+    """eindhoven_centre 2026-12-26 at (777, -1099): the register's path ends at both kerbs, and the map's lane went red
+    over half of the crossing between them."""
+    from shapely.geometry import box
+    from shapely.ops import unary_union
+    from coupledcarla import streetlook
+    lane, street, far = box(0, 0, 60, 3), box(25, -30, 35, 30), box(200, 0, 260, 3)
+    near = [box(0, 0, 24, 3).buffer(2.5), box(36, 0, 60, 3).buffer(2.5)]
+    left = unary_union(streetlook._beside_the_register([lane, street, far], [lane, far], [street], near))
+    assert left.intersection(box(25, 0, 35, 3)).area < 1
+    assert left.area > 0.99 * unary_union([lane, street, far]).area - 30
+    assert streetlook._beside_the_register([lane, street], [lane], [street], []) == [lane, street]     # no register here
 
 
 # Eindhoven's Vestdijk, as the BGT (open data) draws its cycle path, in metres: the path the slits were seen on

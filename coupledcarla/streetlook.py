@@ -485,6 +485,10 @@ LANE_RIM_M = 2.5        # on a generated map the road's own cycle lane this near
                         # of a path lies a metre or two off the register's): red_cycle_lanes leaves it to the path
 RED_OFF = 0.03          # there a strip lies at most this share beside the generated roads (over grass) ...
 RED_OFF_LAST = 0.04     # ... and one of the narrowest this: a grey notch in the road shows less than red on the grass
+RED_MIN_ROAD_W = 0.3    # there the smallest strip: with 0.5 m a bend kept a fifth of its asphalt grey
+RED_POKE_M = 0.12       # and no corner of it reaches further over the grass: 3 % of a 3 m x 18 m strip on a bend is a
+                        # 1.6 m2 spike, and a row of them made the path's edge a saw blade (2026-12-26)
+RED_END_M2 = 40.0       # red that runs into a carriageway and stops there, up to this much, ends at its edge instead
 
 
 def _plane(us, zs):
@@ -598,7 +602,8 @@ def red_cycle_lanes(pl, cat, cmap, xodr, skip=(), carla=None, on_roads=False):
         skip = [p.buffer(2.5) for p in skip]      # OSM's line of the same path lies a metre or two off the BGT's
         tree = STRtree(skip)
 
-    on_road = _on_road(_road_outlines(xodr)) if on_roads else None
+    on_road = _on_road(_beside_the_register(_road_outlines(xodr), _biking_outlines(xodr), _car_outlines(xodr), skip)) \
+        if on_roads else None
 
     def wp_at(rid, lid, s):
         try:
@@ -643,9 +648,32 @@ def red_cycle_lanes(pl, cat, cmap, xodr, skip=(), carla=None, on_roads=False):
     return n
 
 
+def _beside_the_register(roads, lanes, cars, near):
+    """The road outlines without the places where a cycle lane crosses a carriageway beside a registered cycle path
+    (near: those paths, widened): there the register says whether the crossing is red. The lane's own strips, which
+    keep off the path, would redden the middle of it, or one of two lanes."""
+    from shapely.ops import unary_union
+    from shapely.strtree import STRtree
+    if not near or not cars or not lanes:
+        return roads
+    tree = STRtree(near)
+    over = unary_union(lanes).intersection(unary_union(cars)).buffer(-0.02).buffer(0.02)
+    gaps = [g for g in getattr(over, "geoms", [over]) if g.geom_type == "Polygon" and not g.is_empty
+            and any(near[int(k)].intersects(g) for k in tree.query(g))]
+    if not gaps:
+        return roads
+    tree, out = STRtree(gaps), []
+    for road in roads:
+        cut = [gaps[int(k)] for k in tree.query(road)]
+        left = road.difference(unary_union(cut)) if cut else road
+        out += [g for g in getattr(left, "geoms", [left]) if g.geom_type == "Polygon" and not g.is_empty]
+    return out
+
+
 def _on_road(roads):
     """fit(x, y, yaw, w) -> [(x, y, w)]: a red strip (w wide, 6 w long), or where more than RED_OFF of it lies beside the
-    generated roads [outlines] four of half the size, down to RED_MIN_W; of the narrowest those at most RED_OFF_LAST off."""
+    generated roads [outlines], or a corner over RED_POKE_M beside them, four of half the size, down to RED_MIN_ROAD_W; of
+    the narrowest those at most RED_OFF_LAST off."""
     from shapely import affinity
     from shapely.geometry import box
     from shapely.ops import unary_union
@@ -655,15 +683,34 @@ def _on_road(roads):
     def fit(x, y, yaw, w):
         strip = affinity.rotate(box(x - 3.0 * w, y - w / 2, x + 3.0 * w, y + w / 2), yaw, origin=(x, y))
         near = [roads[int(k)] for k in tree.query(strip)] if tree is not None else []
-        off = strip.difference(unary_union(near).buffer(0.05)).area / strip.area if near else 1.0
-        if off <= RED_OFF:
+        road = unary_union(near)
+        off = strip.difference(road.buffer(0.05)).area / strip.area if near else 1.0
+        flush = off < 1.0 and strip.difference(road.buffer(RED_POKE_M)).area < 1e-3
+        if flush and off <= RED_OFF:
             return [(x, y, w)]
-        if off >= 1.0 or w / 2 < RED_MIN_W:
-            return [(x, y, w)] if off <= RED_OFF_LAST else []
+        if off >= 1.0 or w / 2 < RED_MIN_ROAD_W:
+            return [(x, y, w)] if flush and off <= RED_OFF_LAST else []
         c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
         return [q for a in (-1.5 * w, 1.5 * w) for b in (-0.25 * w + 0.01, 0.25 * w - 0.01)
                 for q in fit(x + c * a - s * b, y + s * a + c * b, yaw, w / 2 + 0.02)]
     return fit
+
+
+def _dead_ends(red, cars, most=RED_END_M2):
+    """The parts [polygon] of the red area `red` that lie on the carriageway `cars` (its driving lanes) and
+    stop there: they meet its edge at one place only. A path that crosses it meets the edge on both sides and stays.
+    The register's path ends at the kerb where the street really is, a metre or two into the generated one (the side
+    road at eindhoven_centre's Kennedylaan junction: two red tongues of different length on the asphalt)."""
+    on = red.intersection(cars).buffer(-0.02).buffer(0.02)
+    edge = cars.boundary
+    out = []
+    for k in getattr(on, "geoms", [on]):
+        if k.geom_type != "Polygon" or k.is_empty or k.area > most:
+            continue
+        meets = edge.intersection(k.buffer(0.1)).buffer(0.25)       # (joins what a small notch in the edge parts)
+        if len([g for g in getattr(meets, "geoms", [meets]) if not g.is_empty]) == 1:
+            out.append(k)
+    return out
 
 
 def _rect_pieces(geom, main_dir, min_len=3.0, fill=0.8, depth=0):
@@ -710,7 +757,8 @@ def red_cycle_paths(pl, cat, cmap, carla, geo, bgt_data, seg_m=12.0, max_w=3.0, 
     from that OpenDRIVE): only where the map has a road surface. The register's path goes its own way at corners and
     islands, over the generated map's grass: 18 % of eindhoven_centre's red lay there as loose rectangles with a dark
     gap under their edges, over 2 m2 at 231 of its 479 junctions (2026-12-26). The part of a path that is on no lane
-    gets no red, and the map's own cycle lane beside it (LANE_RIM_M) gets it instead. Returns (strips, the cycle path
+    gets no red, and the map's own cycle lane beside it (LANE_RIM_M) gets it instead. Red that would stop in the middle
+    of a carriageway stops at its edge (_dead_ends). Returns (strips, the cycle path
     polygons)."""
     from shapely.geometry import Polygon, box
     from shapely import affinity
@@ -734,6 +782,7 @@ def red_cycle_paths(pl, cat, cmap, carla, geo, bgt_data, seg_m=12.0, max_w=3.0, 
     lanes = _biking_outlines(xodr) if xodr else []
     lane_tree = STRtree(lanes) if lanes else None
     roads = _road_outlines(xodr) if xodr and on_roads else []
+    cars = _car_outlines(xodr) if roads else []
     road_tree = STRtree(roads) if roads else None
     done = []           # the cycle lanes' parts that a path before took
 
@@ -766,6 +815,7 @@ def red_cycle_paths(pl, cat, cmap, carla, geo, bgt_data, seg_m=12.0, max_w=3.0, 
         rect = list(geom.minimum_rotated_rectangle.exterior.coords)
         e = max(((rect[i], rect[i + 1]) for i in range(4)), key=lambda p: math.dist(*p))
         return math.degrees(math.atan2(e[1][1] - e[0][1], e[1][0] - e[0][0]))
+    todo = []           # [(the path's parts, the roads they may lie on)]
     for srf in bgt_data.get("surfaces", []):
         if srf.get("c") != "wegdeel" or srf.get("f") != "fietspad" or srf.get("v") != "gesloten verharding":
             continue
@@ -777,88 +827,102 @@ def red_cycle_paths(pl, cat, cmap, carla, geo, bgt_data, seg_m=12.0, max_w=3.0, 
             if poly.is_empty or poly.area < 4:
                 continue
             polys.append(poly)
-            parts, surface = on_surface(poly) if road_tree is not None else ([with_lanes(poly)], None)
-            for poly in parts:
-                ang = main_dir(poly)
-                c = poly.centroid
-                flat_ = affinity.rotate(poly, -ang, origin=c)        # main direction along x
-                minx, miny, maxx, maxy = flat_.bounds
-                x0 = minx
-                while x0 < maxx - 0.3:
-                    cut = flat_.intersection(box(x0, miny - 1, min(maxx, x0 + seg_m), maxy + 1))
-                    x0 += seg_m
-                    if cut.is_empty or cut.area < 1.0:
-                        continue
-                    bits = []
-                    for part in getattr(cut, "geoms", [cut]):
-                        if part.area >= 1.0:    # back to the map; straight bits of it, each in its own direction
-                            bits += _rect_pieces(affinity.rotate(part, ang, origin=c), main_dir)
-                    for part in bits:
-                        pa = main_dir(part)
-                        pc = part.centroid
-                        pf = affinity.rotate(part, -pa, origin=pc)
-                        whole = affinity.rotate(poly, -pa, origin=pc)    # a strip may run on into the next bit
-                        ground = None if surface is None else affinity.rotate(
-                            surface.intersection(part.buffer(12.0)), -pa, origin=pc)
-                        px0, py0, px1, py1 = pf.bounds
-                        length = max(0.5, px1 - px0)
-                        width = part.area / length
+            todo.append(on_surface(poly) if road_tree is not None else ([with_lanes(poly)], None))
+    if cars:            # all paths together: one may end on the carriageway where the next goes on
+        ends = _dead_ends(unary_union([g for parts, _ in todo for g in parts]), unary_union(cars))
+        end_tree = STRtree(ends) if ends else None
+        for i, (parts, surface) in enumerate(todo if ends else ()):
+            cut = [ends[int(k)] for g in parts for k in end_tree.query(g)]
+            if cut:
+                cut = unary_union(cut).buffer(0.02)
+                left = [q for g in parts for q in getattr(g.difference(cut), "geoms", [g.difference(cut)])]
+                todo[i] = ([q for q in left if q.geom_type == "Polygon" and q.area >= 1.0], surface.difference(cut))
+    for parts, surface in todo:
+        for poly in parts:
+            ang = main_dir(poly)
+            c = poly.centroid
+            flat_ = affinity.rotate(poly, -ang, origin=c)        # main direction along x
+            minx, miny, maxx, maxy = flat_.bounds
+            x0 = minx
+            while x0 < maxx - 0.3:
+                cut = flat_.intersection(box(x0, miny - 1, min(maxx, x0 + seg_m), maxy + 1))
+                x0 += seg_m
+                if cut.is_empty or cut.area < 1.0:
+                    continue
+                bits = []
+                for part in getattr(cut, "geoms", [cut]):
+                    if part.area >= 1.0:    # back to the map; straight bits of it, each in its own direction
+                        bits += _rect_pieces(affinity.rotate(part, ang, origin=c), main_dir)
+                for part in bits:
+                    pa = main_dir(part)
+                    pc = part.centroid
+                    pf = affinity.rotate(part, -pa, origin=pc)
+                    whole = affinity.rotate(poly, -pa, origin=pc)    # a strip may run on into the next bit
+                    ground = None if surface is None else affinity.rotate(
+                        surface.intersection(part.buffer(12.0)), -pa, origin=pc)
+                    reach = None if ground is None else ground.buffer(RED_POKE_M)
+                    least = RED_MIN_W if ground is None else RED_MIN_ROAD_W
+                    px0, py0, px1, py1 = pf.bounds
+                    length = max(0.5, px1 - px0)
+                    width = part.area / length
 
-                        def across(x):
-                            """(y0, y1) of the bit at x, or None."""
-                            mid = pf.intersection(box(x - 0.05, py0 - 1, x + 0.05, py1 + 1))
-                            return None if mid.is_empty else (mid.bounds[1], mid.bounds[3])
+                    def across(x):
+                        """(y0, y1) of the bit at x, or None."""
+                        mid = pf.intersection(box(x - 0.05, py0 - 1, x + 0.05, py1 + 1))
+                        return None if mid.is_empty else (mid.bounds[1], mid.bounds[3])
 
-                        def share(x, y, w):
-                            strip = box(x - 3.0 * w, y - 0.5 * w, x + 3.0 * w, y + 0.5 * w)
-                            on = strip.intersection(whole).area / strip.area
-                            if ground is None or on <= 0:
-                                return on
-                            off = 1.0 - strip.intersection(ground).area / strip.area     # over the grass beside the road
-                            return on if off <= (RED_OFF if w / 2 >= RED_MIN_W else RED_OFF_LAST) else min(on, 0.01)
+                    def share(x, y, w):
+                        strip = box(x - 3.0 * w, y - 0.5 * w, x + 3.0 * w, y + 0.5 * w)
+                        on = strip.intersection(whole).area / strip.area
+                        if ground is None or on <= 0:
+                            return on
+                        off = 1.0 - strip.intersection(ground).area / strip.area     # over the grass beside the road
+                        flush = off <= (RED_OFF if w / 2 >= least else RED_OFF_LAST) and \
+                            strip.difference(reach).area < 1e-3
+                        return on if flush else min(on, 0.01)
 
-                        def put(x, y, w):
-                            """[(x, y, w)]: this strip, or where it would stick out over the road or the pavement four of
-                            half the size, down to RED_MIN_W; one that small slides back along the path from its end."""
-                            on = share(x, y, w)
-                            if on >= RED_ON:
-                                return [(x, y, w)]
-                            if on <= 0:
-                                return []
-                            if w / 2 < RED_MIN_W:
-                                back = [(x + k * w, y, w) for j in range(1, 8) for k in (-0.75 * j, 0.75 * j)]
-                                return [(x, y, w)] if on >= min_inside else \
-                                    [q for q in back if share(*q) >= RED_ON][:1]
-                            return [q for a in (-1.5 * w, 1.5 * w) for b in (-0.25 * w + 0.01, 0.25 * w - 0.01)
-                                    for q in put(x + a, y + b, w / 2 + 0.02)]
+                    def put(x, y, w):
+                        """[(x, y, w)]: this strip, or where it would stick out over the road or the pavement four of
+                        half the size, down to `least`; one that small slides back along the path from its end."""
+                        on = share(x, y, w)
+                        if on >= RED_ON:
+                            return [(x, y, w)]
+                        if on <= 0:
+                            return []
+                        if w / 2 < least:
+                            back = [(x + k * w, y, w) for j in range(1, 8) for k in (-0.75 * j, 0.75 * j)]
+                            return [(x, y, w)] if on >= min_inside else \
+                                [q for q in back if share(*q) >= RED_ON][:1]
+                        return [q for a in (-1.5 * w, 1.5 * w) for b in (-0.25 * w + 0.01, 0.25 * w - 0.01)
+                                for q in put(x + a, y + b, w / 2 + 0.02)]
 
-                        def lay(w):
-                            """[(x, y, w)] of strips about w wide after each other, side by side where the bit is wider.
-                            Each as wide as the path is there: the path's mean width left grey slits between them and
-                            along its edge (Vestdijk 2026-12-24)."""
-                            spots, k = [], max(1, math.ceil(length / (6.0 * w) - 0.05))
-                            for i in range(k):
-                                cx_ = px0 + (i + 0.5) * length / k
-                                at = across(cx_)
-                                if at is None:
-                                    continue
-                                half = 0.4 * length / k
-                                ends = [q for q in (across(cx_ - half), across(cx_ + half)) if q] + [at]
-                                my0 = max(at[0] - RED_LAP_M, min(q[0] for q in ends))
-                                my1 = min(at[1] + RED_LAP_M, max(q[1] for q in ends))
-                                rows = max(1, math.ceil((my1 - my0) / w - 0.15))
-                                sw = max(0.5, (my1 - my0 + (rows - 1) * RED_LAP_M) / rows)
-                                m = max(1, math.ceil(length / k / (6.0 * sw) - 0.05))      # narrower here: shorter, more
-                                for q in range(m):
-                                    sx = cx_ + ((q + 0.5) / m - 0.5) * length / k
-                                    for j in range(rows):
-                                        cy_ = my0 + sw / 2 + j * (sw - RED_LAP_M) if rows > 1 else (my0 + my1) / 2
-                                        spots += put(sx, cy_, sw)
-                            return spots
-                        w = max(0.8, min(max_w, width))
-                        for cx_, cy_, w in lay(w):
-                            p = affinity.rotate(Point_(cx_, cy_), pa, origin=pc)
-                            n += lay_red(pl, height_at, p.x, p.y, height(p.x, p.y), pa, w, ("register", "bgt_fietspad"))
+                    def lay(w):
+                        """[(x, y, w)] of strips about w wide after each other, side by side where the bit is wider.
+                        Each as wide as the path is there: the path's mean width left grey slits between them and
+                        along its edge (Vestdijk 2026-12-24)."""
+                        spots, k = [], max(1, math.ceil(length / (6.0 * w) - 0.05))
+                        for i in range(k):
+                            cx_ = px0 + (i + 0.5) * length / k
+                            at = across(cx_)
+                            if at is None:
+                                continue
+                            half = 0.4 * length / k
+                            ends = [q for q in (across(cx_ - half), across(cx_ + half)) if q] + [at]
+                            my0 = max(at[0] - RED_LAP_M, min(q[0] for q in ends))
+                            my1 = min(at[1] + RED_LAP_M, max(q[1] for q in ends))
+                            rows = max(1, math.ceil((my1 - my0) / w - 0.15))
+                            sw = max(0.5, (my1 - my0 + (rows - 1) * RED_LAP_M) / rows)
+                            m = max(1, math.ceil(length / k / (6.0 * sw) - 0.05))      # narrower here: shorter, more
+                            for q in range(m):
+                                sx = cx_ + ((q + 0.5) / m - 0.5) * length / k
+                                for j in range(rows):
+                                    cy_ = my0 + sw / 2 + j * (sw - RED_LAP_M) if rows > 1 else (my0 + my1) / 2
+                                    spots += put(sx, cy_, sw)
+                        return spots
+                    w = max(0.8, min(max_w, width))
+                    for cx_, cy_, w in lay(w):
+                        p = affinity.rotate(Point_(cx_, cy_), pa, origin=pc)
+                        n += lay_red(pl, height_at, p.x, p.y, height(p.x, p.y), pa, w, ("register", "bgt_fietspad"))
     return n, polys
 
 
@@ -875,13 +939,18 @@ def _biking_outlines(xodr):
     return [g for g in got if not g.is_empty]
 
 
-def _road_outlines(xodr):
-    """The outlines [shapely polygon] (CARLA x, y) of every lane a generated map has a surface for."""
+def _road_outlines(xodr, types=ROAD_LANES):
+    """The outlines [shapely polygon] (CARLA x, y) of every lane a generated map has a surface for (or of `types`)."""
     from shapely.geometry import Polygon
     from . import odroutline
     got = [Polygon([(x, -y) for x, y in o]).buffer(0) for r in odroutline.parse(str(xodr))[0]
-           for o in odroutline.lane_outlines(r, ROAD_LANES)]
+           for o in odroutline.lane_outlines(r, types)]
     return [g for g in got if not g.is_empty]
+
+
+def _car_outlines(xodr):
+    """The outlines of the carriageways' lanes: neither cycle lanes nor restricted ones (shared paths, bus lanes)."""
+    return _road_outlines(xodr, ROAD_LANES - {"biking", "restricted"})
 
 
 def Point_(x, y):
