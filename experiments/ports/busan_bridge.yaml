@@ -1,0 +1,62 @@
+# Busan (North Port), South Korea: a participant at the helm of a ship on the port's fairway,
+# from her bridge. Generated from busan_ships.yaml by coupledcarla/shipport.py, which checked the start on the
+# map's water (bridge_starts.json). Keys: docs/ships.md. The other ship keeps her route.
+name: busan_bridge
+city:
+  name: Busan (North Port)
+  country: South Korea
+  continent: Asia
+  size: medium
+  population: 3300000
+  lat: 35.103
+  lon: 129.045
+  drive: right
+port:
+  role: ferry
+  tile: ~/port-twin/busan
+map:
+  name: busan
+  bbox:
+  - 35.09671
+  - 129.03731
+  - 35.10929
+  - 129.05269
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/busan
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 6
+participants:
+- role: helm
+  kind: ship
+  hull: ropax
+  spawn:
+    lat: 35.098105
+    lon: 129.04005
+    heading: 45.0
+  speed_kn: 7.0
+  input: keyboard
+  view: bridge
+  bot:
+    path:
+    - - 35.107904
+      - 129.051985
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: second
+    hull: feeder
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - 35.108287
+      - 129.05152
+    - - 35.097643
+      - 129.038557
+trials:
+- duration_s: 300

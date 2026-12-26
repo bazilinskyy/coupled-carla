@@ -18,12 +18,13 @@ Controls
   driver        W/S or arrows, A/D steer, Q reverse, Space hand brake, Z/X blinkers, R back onto the lane
                 (or --input wheel: Logitech G25 with force feedback)
   pedestrian    W/S forward/back, A/D sidestep, mouse or left/right arrows to look, Shift to run
+  ship_passenger  left/right look round, Up: back to the first direction
   av_passenger  1-9 choose the AV's eHMI message (listed on screen), 0 switches it off
   drone         mode 2 sticks: W/S forward, A/D sideways, Up/Down climb, Left/Right turn, I/K gimbal, C view,
                 M position/attitude mode, H return home (or --input gamepad / rc: an Xbox pad, an RC transmitter);
                 the host flies the drone (drones.py) and moves this station's camera
   ship          A/D rudder, X midships, W/S engine telegraph, H heading autopilot, Left/Right look around, C view,
-                Z other wing (or --input gamepad); the host sails the ship (shippilot.py) and moves this station's
+                Z other wing, R radar larger/hidden (or --input gamepad); the host sails the ship (shippilot.py) and moves this station's
                 camera
   everyone      F visual sync (red bar on every station for 1 s), F3 sound calibration tone (with sound), Esc quit
   responses     B hold-to-respond button, N/M slider down/up (gamepad: right shoulder/trigger, d-pad; wheel: right
@@ -231,7 +232,7 @@ class Station:
                         return EXIT_HOST_CLOSED
                 elif kind == "flash":
                     self.flash_until = time.time() + 1.0
-                elif kind in ("ehmi_state", "drones", "sound_event"):
+                elif kind in ("ehmi_state", "drones", "sound_event", "ship_chart", "ship_sounds"):
                     if kind == "ehmi_state":     # every car's eHMI state (a gated pedestrian bot reads it)
                         if msg.get("all"):
                             self.ehmi_seen.update({int(k): v for k, v in msg["all"].items()})
@@ -243,6 +244,7 @@ class Station:
                     self.drone_hud = msg.get("lines") or []
                     if kind == "ship_hud" and hasattr(self.input, "sync"):
                         self.input.sync(msg.get("telegraph", 0), msg.get("max_rudder", 35.0))
+                        self.ship_rudder = msg.get("rudder", 0.0), msg.get("telegraph", 0)
                     if self.ux is not None:
                         self.ux.on_message(msg)
                 elif self.study is not None:
@@ -284,7 +286,8 @@ class Station:
             v = self.welcome.get("view") or ("passenger" if kind == "av_passenger" else "driver")
             seat = vr.seat_for(kind, v) if in_vr else (v if v in ("driver", "passenger") else None)
         if args.fov is None:       # --fov, else the participant's fov / screens (cockpit.hfov_for), else 90
-            args.fov = float(ck.get("fov") or (cockpit.hfov_for(ck.get("screens")) if seat else 90.0))
+            args.fov = float(ck.get("fov") or (cockpit.hfov_for(ck.get("screens"))
+                                                 if seat or kind in ("ship", "ship_passenger") else 90.0))
         self.version = self.client.get_server_version() if hasattr(self.client, "get_server_version") else "0.9"
         self.eye = cockpit.actor_eye(self.actor, seat, ck.get("lefthand", False), self.version) if seat else None
         # headless frames with simulation.capture (look.py): rendered at 2x and downscaled, no motion blur, on
@@ -337,7 +340,7 @@ class Station:
 
             def spawn():
                 return self.world.spawn_actor(bp, self._eye_transform())       # moved every tick
-        elif kind in ("drone", "ship"):
+        elif kind in ("drone", "ship", "ship_passenger"):
             if in_vr:       # only the anchor the host moves (the gimbal): tiny and never rendered; the eyes follow it
                 bp.set_attribute("image_size_x", "32")
                 bp.set_attribute("image_size_y", "32")
@@ -366,12 +369,12 @@ class Station:
         if in_vr:
             # VR (vr.py): two eye cameras moved from the head pose every tick; a drone's camera stays as the anchor
             # the host moves. Not placed on multi-GPU secondaries (each eye would need its own camera turn).
-            if kind in ("drone", "ship"):
+            if kind in ("drone", "ship", "ship_passenger"):
                 self.camera = spawn()
             self.vr = vr.VRView(self, self.vr_cfg, self.headset, log=say)
             self.vr.start(self.world, self.actor, kind, self.eye, configure,
                           vr.log_path(self.log_f.name))
-            if kind not in ("drone", "ship"):
+            if kind not in ("drone", "ship", "ship_passenger"):
                 self.camera = self.vr.cams[0]       # the listener's position (sound) and station-drawn eHMIs
             self.got_image.set()
             self.no_render = False
@@ -431,13 +434,13 @@ class Station:
                 from .droneinput import PygameInput
                 self.input = PygameInput(args.input if args.input in ("gamepad", "rc") else "keyboard",
                                          self.welcome.get("drone_input") or {})
-        elif kind == "ship":
+        elif kind in ("ship", "ship_passenger"):
             self.control.send({"type": "ship_camera", "camera_id": self.camera.id})
             if args.input == "bot":
                 self.control.send({"type": "ship_input", "bot": True})
             else:
                 from .shipinput import PygameHelm
-                self.input = PygameHelm("gamepad" if args.input == "gamepad" else "keyboard",
+                self.input = PygameHelm(args.input if args.input in ("gamepad", "wheel") else "keyboard",
                                         self.welcome.get("ship_input") or {})
         if self.study is not None:
             self.study.start(self.actor, self.world, self.input, self.client)
@@ -573,8 +576,19 @@ class Station:
                 st = self.input.poll(events)
                 self.control.send({"type": "drone_input", "s": st.as_list(), "g": round(st.gimbal, 3),
                                    "e": [e for e in st.events if e != "quit"]})
-            elif kind == "ship" and self.input is not None:
-                self.control.send(self.input.poll(events).message())
+            elif kind == "ship_passenger":       # looks round; the rest of a helm's keys do nothing on board
+                if self.input is not None:
+                    self.control.send(self.input.poll(events).message())
+            elif kind == "ship":
+                helm = None
+                if self.input is not None:
+                    if self.study is not None:
+                        self.study.follow(*getattr(self, "ship_rudder", (0.0, 0)))
+                    helm = self.input.poll(events)
+                if self.study is not None:            # the host takes no helm orders while the automation has her
+                    self.study.drive(helm, events)
+                if helm is not None:
+                    self.control.send(helm.message())
             if self.vr is not None:
                 self.vr.tick(snap)        # both eyes from the head pose, in this tick's batch
             self._flush()
@@ -664,7 +678,7 @@ class Station:
         rtt = self.control.rtt()
         lines = [f"{3.6 * math.hypot(v.x, v.y):5.1f} km/h" if self.welcome.get("kind") in ("driver", "av_passenger")
                  else ""]
-        if self.welcome.get("kind") in ("drone", "ship"):
+        if self.welcome.get("kind") in ("drone", "ship", "ship_passenger"):
             lines = list(self.drone_hud)
         if self.welcome.get("kind") == "av_passenger":
             lines.append(f"eHMI: {self.ehmi}   " + "  ".join(f"{i + 1} {s}" for i, s in enumerate(self.ehmi_states))
@@ -843,8 +857,9 @@ class Station:
         rtt = self.control.rtt()
         lines = [f"{self.args.role}  {3.6 * math.hypot(v.x, v.y):5.1f} km/h  t {t:6.1f} s",
                  f"host {rtt:.1f} ms  {self.fps:.0f} fps" if rtt is not None else ""]
-        if self.welcome.get("kind") in ("drone", "ship"):
-            lines = [lines[1]] + list(self.drone_hud)
+        if self.welcome.get("kind") in ("drone", "ship", "ship_passenger"):
+            shown = self.ux is not None and self.ux.incar is not None and "cluster" in self.ux.incar.displays
+            lines = [lines[1]] + ([] if shown else list(self.drone_hud))      # the conning panel instead of text
         if self.welcome.get("kind") == "av_passenger":
             lines.append(f"eHMI: {self.ehmi}   " + "  ".join(f"{i + 1} {s}" for i, s in enumerate(self.ehmi_states))
                          + "  0 off")

@@ -1,0 +1,62 @@
+# Juneau (cruise docks), USA: a participant at the helm of a ship on the port's fairway,
+# from her bridge. Generated from juneau_ships.yaml by coupledcarla/shipport.py, which checked the start on the
+# map's water (bridge_starts.json). Keys: docs/ships.md. The other ship keeps her route.
+name: juneau_bridge
+city:
+  name: Juneau (cruise docks)
+  country: USA
+  continent: North America
+  size: small
+  population: 32000
+  lat: 58.299
+  lon: -134.406
+  drive: right
+port:
+  role: cruise
+  tile: ~/port-twin/juneau
+map:
+  name: juneau
+  bbox:
+  - 58.29271
+  - -134.41797
+  - 58.30529
+  - -134.39403
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/juneau
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 2
+participants:
+- role: helm
+  kind: ship
+  hull: cruise
+  spawn:
+    lat: 58.294758
+    lon: -134.402743
+    heading: 290.0
+  speed_kn: 7.0
+  input: keyboard
+  view: bridge
+  bot:
+    path:
+    - - 58.297416
+      - -134.416245
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: second
+    hull: ropax
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - 58.296827
+      - -134.416663
+    - - 58.293177
+      - -134.398129
+trials:
+- duration_s: 225

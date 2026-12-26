@@ -1,0 +1,62 @@
+# Valparaíso (port), Chile: a participant at the helm of a ship on the port's fairway,
+# from her bridge. Generated from valparaiso_ships.yaml by coupledcarla/shipport.py, which checked the start on the
+# map's water (bridge_starts.json). Keys: docs/ships.md. The other ship keeps her route.
+name: valparaiso_bridge
+city:
+  name: Valparaíso (port)
+  country: Chile
+  continent: South America
+  size: medium
+  population: 300000
+  lat: -33.036
+  lon: -71.628
+  drive: right
+port:
+  role: container
+  tile: ~/port-twin/valparaiso
+map:
+  name: valparaiso
+  bbox:
+  - -33.04229
+  - -71.6355
+  - -33.02971
+  - -71.6205
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/valparaiso
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 6
+participants:
+- role: helm
+  kind: ship
+  hull: kcs
+  spawn:
+    lat: -33.039814
+    lon: -71.622461
+    heading: 340.0
+  speed_kn: 7.0
+  input: keyboard
+  view: bridge
+  bot:
+    path:
+    - - -33.030628
+      - -71.626125
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: second
+    hull: feeder
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - -33.030772
+      - -71.626632
+    - - -33.041538
+      - -71.622338
+trials:
+- duration_s: 300

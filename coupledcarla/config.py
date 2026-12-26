@@ -510,6 +510,17 @@ DEFAULTS = {
                                      # track, no route; tools/ais_tracks.py)
         "fleet_file": None,          # a YAML file whose ships.fleet is added to fleet (a replay from the AIS
                                      # recording, which stays out of git), relative to the current folder
+                                     # triggers: [{at_m | at | at_s | cpa_m, tcpa_s, ship; speed_kn | course_deg |
+                                     # stop | resume}] (shiproute.py); colregs: her own instead of the one below
+        "whistle": False,            # with colregs: a ship that gives way sounds rule 34's signal (one short blast: to
+                                     # starboard, two: to port), heard at the stations with sound
+        "colregs": False,            # the routed ships give way by the collision regulations' rules for head-on,
+                                     # crossing and overtaking (colregs.py): true, or {cpa_m, tcpa_s, ...}; a replayed
+                                     # track never does
+        "lights": "auto",            # the ships' navigation lights as seen from a participant's ship (shiplights.py): auto
+                                     # (from sunset to sunrise and in restricted visibility) | true | false
+        "contact": "participants",   # ships that touch push each other away (shipcontact.py): participants (contacts of
+                                     # a participant's ship) | all (AI ships among each other too) | false
         "visual": "auto",            # auto | mesh (tools/ship_mesh.py in the content pack) | shapes | none
         "water_z": "auto",           # the waterline's CARLA height: auto = the Water surface under the ship
         "environment": {             # uniform for the whole map
@@ -609,6 +620,16 @@ DEFAULTS = {
         "avas": {"enabled": True, "db": 56.0, "until_kmh": 20.0, "vehicles": "electric"},   # db at 2 m (UN R138)
         "auditory_ehmi": {"enabled": False, "db": 65.0, "cues": []},   # cues: {ehmi: state | on: braking,
                                      # stopped, driving_off, pedestrian_ahead, at; sound | say | file; db; repeat_s}
+        "ship_engine_db": 58.0,      # a participant's ship: dB(A) of the main engine on her bridge at the service
+        "ship_aux_db": 48.0,         # revolutions, and of the generators, always (our choices, under the 65 dB(A)
+                                     # limit for a bridge, IMO MSC.337(91) 4.2)
+        "ships": "auto",             # the other ships' engines and bow waves: auto (heard on board a ship) | true (at
+                                     # every station, on the quay too) | false
+        "ship_db": 70.0,             # an engine at the service revolutions, dB(A) at 25 m from the ship's side; the most
+        "ship_moored_db": 60.0,      # ES-TRIN allows a new inland vessel under way, and lying still (art. 8.10)
+        "ship_wave_db": 50.0,        # the bow wave at 25 m from the bow at 10 knots, + 60 lg of the speed (our choices)
+        "ship_distance_m": 1500.0,   # ships are heard within this, at most `max_ships` of them
+        "max_ships": 6,
         "takeover_db": 72.0,         # the take-over alarm in the car
         "record": False,             # host: write the first participant's soundscape to <trial>/audio.wav in
                                      # simulation time (as --record-audio); stations: also what they play
@@ -620,6 +641,8 @@ DEFAULTS = {
         "cluster": None,             # a design (data/incar/<name>, a path or a dict), true for the default, or
         "hud": None,                 # {design, rect: [x, y, w(, h)]} (screen fractions)
         "centre": None,
+        "radar": None,               # on a ship's bridge: true or {range_m, vector_min, orientation, chart, cpa_alarm_m,
+                                     # rect} (shipdisplay.py); her `cluster: true` is the conning panel
         "messages": [],              # {at | at_m | on_state, seconds, display, text, color, takeover, sound, say,
                                      # haptic}
         "messages_file": None,       # the same as coupled-sim's CSV (at;seconds;display;text;color;atDistance;...)

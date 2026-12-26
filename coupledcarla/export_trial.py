@@ -29,7 +29,13 @@ def map_layers(map_dir):
                           "p": [[round(x, 1), round(-y, 1)] for x, y in lane.getShape()]})
     buildings = json.loads((map_dir / "buildings.json").read_text()) if (map_dir / "buildings.json").exists() else []
     meta = json.loads((map_dir / "meta.json").read_text())
-    return {"map": meta.get("name"), "bbox": meta.get("bbox"), "lefthand": meta.get("lefthand", False),
+    water = []                             # the flat water bodies (scenery.py): rings, even-odd, at their level
+    if (map_dir / "scenery.json").exists():
+        for b in json.loads((map_dir / "scenery.json").read_text()).get("water") or []:
+            rings = [[[round(p[0], 1), round(p[1], 1)] for p in r] for r in b.get("rings") or [] if len(r) >= 3]
+            if rings:
+                water.append({"z": round(float(b.get("level", 0.0)), 2), "r": rings})
+    return {"water": water, "map": meta.get("name"), "bbox": meta.get("bbox"), "lefthand": meta.get("lefthand", False),
             "lanes": lanes, "buildings": buildings}
 
 
@@ -38,7 +44,7 @@ def trial_layers(trial_dir, every_participant=0.1, every_ai=0.2):
     with open(trial_dir / "frames.csv", newline="") as f:
         for r in csv.DictReader(f, delimiter=";"):
             t, aid, kind = float(r["timestamp"]), r["actor_id"], r["kind"]
-            step = every_participant if kind in ("participant", "agent") else every_ai
+            step = every_participant if kind in ("participant", "agent", "ship") else every_ai
             if aid in last and t - last[aid] < step - 1e-6:
                 continue
             last[aid] = t
@@ -59,6 +65,18 @@ def trial_layers(trial_dir, every_participant=0.1, every_ai=0.2):
     return {"t0": t0, "tracks": tracks, "events": events, "responses": series(trial_dir, t0)}
 
 
+def ship_outlines(data, cfg):
+    """Each ship's waterline outline (forward, starboard) and freeboard, for the viewer."""
+    from .shipanalysis import _hulls
+    from .shippilot import outline
+    hulls = _hulls(cfg)
+    for tr in data["tracks"].values():
+        hull = hulls.get(tr["role"]) if tr["type"].startswith("ship.") else None
+        if hull is not None:
+            tr["o"] = [[round(float(a), 1), round(float(b), 1)] for a, b in outline(hull)]
+            tr["h"] = round(float(hull.freeboard), 1)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("trial", nargs="?")
@@ -73,6 +91,7 @@ def main():
         data["ehmi"] = (cfg.get("ehmi") or {}).get("states") or DEFAULT_EHMI
         data["city"] = cfg.get("city")
         data.update(trial_layers(trial))
+        ship_outlines(data, cfg)
         out = trial / "trial.json"
     else:
         data = map_layers(ROOT / "maps" / args.map)

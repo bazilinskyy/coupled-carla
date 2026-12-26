@@ -248,6 +248,53 @@ def test_ships_fleet_fits_the_fairway():
     assert ports.fit_hull("cruise", 50.0) == "tug"
 
 
+def lane_tile(folder, nav, cell=5.0):
+    """A tile of the navigable cells nav near the equator of zone 33: what a lane's check reads."""
+    fr = wp.Frame(32633)
+    np.savez(folder / "water_5m.npz", height=np.where(nav, -10.0, 2.0).astype("float32"),
+             source=np.where(nav, 8, 6).astype("uint8"), water=nav, navigable=nav, x0=400000.0, y1=3990000.0, cell=cell,
+             crs="EPSG:32633", sea_level=0.0)
+
+    def ll(x, y):
+        lon, lat = fr.lonlat(400000.0 + x, 3990000.0 - y)
+        return [round(float(lat), 6), round(float(lon), 6)]
+    return ll
+
+
+def test_a_ships_whole_outline_starts_and_sails_in_the_water(tmp_path):
+    """Halifax and others: the lane's line kept off the bank, the half of the ship behind its start lay on land."""
+    nav = np.zeros((200, 500), bool)
+    nav[60:140, 100:400] = True                                     # water from x = 500 to 2000 m, y = 300 to 700 m
+    ll = lane_tile(tmp_path, nav)
+    ships = [{"id": "ok", "hull": "feeder", "speed_kn": 7.0, "route": [ll(700, 500), ll(1950, 500)]},
+             {"id": "start", "hull": "feeder", "speed_kn": 7.0, "start_s": 45.0, "route": [ll(520, 500), ll(1950, 500)]},
+             {"id": "end", "hull": "feeder", "speed_kn": 7.0, "route": [ll(1100, 400), ll(1980, 400)]},
+             {"id": "short", "hull": "kcs", "speed_kn": 7.0, "route": [ll(520, 600), ll(1250, 600)]}]
+    got = ports.in_water(ships, tmp_path)
+    assert got[0] == ships[0]                                       # no fault: as it was
+    fr = wp.Frame(32633)
+
+    def x(p):
+        return fr.xy(p[1], p[0])[0] - 400000.0
+    assert 500 + 70 + 10 <= x(got[1]["route"][0]) <= 500 + 70 + 20 and got[1]["speed_kn"] == 7.0
+    assert got[1]["route"][1] == ships[1]["route"][1] and got[1]["start_s"] == 45.0
+    assert got[2]["route"] == ships[2]["route"] and 4.0 <= got[2]["speed_kn"] < 6.0     # 880 m of lane for 300 s
+    assert got[3]["hull"] in ports.SMALLER[ports.SMALLER.index("kcs") + 1:]     # too short for her even at 4 kn
+    with pytest.raises(ValueError, match="no hull"):
+        ports.in_water([{**ships[0], "route": [ll(100, 100), ll(300, 100)]}], tmp_path)     # a lane on land
+
+
+def test_the_ports_ships_keep_to_their_tiles_water():
+    """The committed files are what in_water leaves alone (where the tiles are: they are not in git)."""
+    cat = catalogue()
+    here = [p for p in cat["ports"] if Path(ports.tile_dir(p, cat)).expanduser().joinpath("water_5m.npz").exists()]
+    if not here:
+        pytest.skip("no port tiles on this machine")
+    for p in here:
+        fleet = yaml.safe_load((REPO / "experiments" / "ports" / f"{p['slug']}_ships.yaml").read_text())["ships"]["fleet"]
+        assert ports.in_water(fleet, ports.tile_dir(p, cat)) == fleet, p["slug"]
+
+
 def test_port_tile_water_becomes_the_maps_water(tmp_path):
     from shapely.geometry import Polygon
     from coupledcarla import scenery

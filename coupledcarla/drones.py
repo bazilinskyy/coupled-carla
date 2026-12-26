@@ -1666,7 +1666,7 @@ class DroneView:
             return
         import pygame
         self.screen.blit(pygame.surfarray.make_surface(self.latest.swapaxes(0, 1)), (0, 0))
-        lines = self.drones.hud(self.pilot) + [x for x in hud_lines[1:2] if x]
+        lines = self.drones.hud(self.pilot) + [x for x in [*hud_lines[1:2], *hud_lines[3:]] if x]
         for k, line in enumerate(lines):
             self.screen.blit(self.font.render(line, True, (255, 255, 255)), (16, 12 + 24 * k))
         pygame.display.flip()

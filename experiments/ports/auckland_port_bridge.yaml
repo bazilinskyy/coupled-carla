@@ -1,0 +1,62 @@
+# Auckland (Waitematā), New Zealand: a participant at the helm of a ship on the port's fairway,
+# from her bridge. Generated from auckland_port_ships.yaml by coupledcarla/shipport.py, which checked the start on the
+# map's water (bridge_starts.json). Keys: docs/ships.md. The other ship keeps her route.
+name: auckland_port_bridge
+city:
+  name: Auckland (Waitematā)
+  country: New Zealand
+  continent: Oceania
+  size: medium
+  population: 1700000
+  lat: -36.842
+  lon: 174.775
+  drive: left
+port:
+  role: container
+  tile: ~/port-twin/auckland_port
+map:
+  name: auckland_port
+  bbox:
+  - -36.84829
+  - 174.76714
+  - -36.83571
+  - 174.78286
+  lefthand: true
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/auckland_port
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 6
+participants:
+- role: helm
+  kind: ship
+  hull: kcs
+  spawn:
+    lat: -36.840008
+    lon: 174.780457
+    heading: 290.0
+  speed_kn: 7.0
+  input: keyboard
+  view: bridge
+  bot:
+    path:
+    - - -36.836304
+      - 174.768658
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: second
+    hull: feeder
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - -36.837144
+      - 174.76825
+    - - -36.841307
+      - 174.781511
+trials:
+- duration_s: 300

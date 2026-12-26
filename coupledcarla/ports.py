@@ -8,12 +8,14 @@
 Per port: its tile from global open data (worldport.fetch + build_water: tile_root/<slug>, out of git), the fairway
 across the map (worldport.fairway: an OSM recommended track or navigation line, else the channel's centreline), then
 experiments/ports/<slug>.yaml (a driver on the port map, map.scenery.port_tile set) and <slug>_ships.yaml (the same
-map and ships of the port's role sailing both ways along the fairway, ships.py), and the map (mapbuild). Every
+map and ships of the port's role sailing both ways along the fairway, ships.py; each one's whole outline in the
+tile's water for the trial's length, in_water), and the map (mapbuild). Every
 port's outcome goes to experiments/ports/ports.json (tile, water, bed sources, fairway, map) for the smoke test
 (tools/test_ports.py).
 """
 import argparse
 import json
+import math
 import time
 import traceback
 from pathlib import Path
@@ -25,6 +27,8 @@ from . import cities
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "experiments" / "ports"
 SHIP_SPEED_KN = 7.0
+SHIP_MIN_KN = 4.0           # a short lane is sailed slower, to last the trial, down to this; then a smaller hull
+TRIAL_S = 300
 SHIP_GAP_S = 45.0           # the second ship sets off this long after the first
 FIT_LENGTHS = 2.5           # a hull sails a fairway at least this many of its lengths long (else a smaller one)
 SMALLER = ["kvlcc2", "cruise", "kcs", "ropax", "feeder", "tanker", "barge", "tug"]     # largest first
@@ -50,7 +54,7 @@ def experiment(p, cat):
             "map": m, "traffic": traffic,
             "participants": [{"role": "driver", "vehicle": "vehicle.lincoln.mkz_2020", "input": "keyboard",
                               "view": "driver"}],
-            "trials": [{"duration_s": 300}]}
+            "trials": [{"duration_s": TRIAL_S}]}
 
 
 def hull_length(name):
@@ -79,11 +83,33 @@ def fleet(p, cat, fw):
              "route": fw["b_to_a"] if two_way else fw["a_to_b"]}]
 
 
+def in_water(ships, folder):
+    """The fleet with every ship's whole outline in the tile's water while the trial lasts: a lane whose end lies too
+    close to the shore for her starts further on, is sailed slower or by the next smaller hull; the others stay."""
+    from . import shipmodel, worldport
+    from .shippilot import outline
+    out = []
+    for s in ships:
+        seconds = TRIAL_S - s.get("start_s", 0.0)
+        for hull in SMALLER[SMALLER.index(s["hull"]):]:
+            got = worldport.lane_in_water(folder, s["route"], outline(shipmodel.preset(hull)),
+                                          s["speed_kn"] * shipmodel.KNOT, seconds, SHIP_MIN_KN * shipmodel.KNOT)
+            if got is not None:
+                break
+        else:
+            raise ValueError(f"no hull stays in the water on the lane of ship {s['id']}")
+        route, speed = got
+        kn = s["speed_kn"] if route is s["route"] and speed == s["speed_kn"] * shipmodel.KNOT else \
+            math.floor(speed / shipmodel.KNOT * 10.0 + 1e-6) / 10.0
+        out.append({**s, "hull": hull, "speed_kn": kn, "route": route})
+    return out
+
+
 def ships_experiment(p, cat, fw):
     e = experiment(p, cat)
     e["name"] = f"{p['slug']}_ships"
     e["traffic"] = dict(e["traffic"], cars_per_hour=min(e["traffic"]["cars_per_hour"], 600))
-    e["ships"] = {"visual": "auto", "environment": {"wind_mps": "auto"}, "fleet": fleet(p, cat, fw)}
+    e["ships"] = {"visual": "auto", "environment": {"wind_mps": "auto"}, "fleet": in_water(fleet(p, cat, fw), tile_dir(p, cat))}
     return e
 
 
@@ -147,6 +173,8 @@ def main():
             except Exception as err:  # noqa: BLE001
                 traceback.print_exc()
                 st["map"] = f"FAILED: {type(err).__name__}: {err}"
+        elif "map" in status.get(p["slug"], {}):
+            st["map"] = status[p["slug"]]["map"]                    # not built now: what it was
         status[p["slug"]] = st
         status_path.write_text(json.dumps(status, indent=1, ensure_ascii=False))
         print(f"{p['slug']:16s} {json.dumps({k: v for k, v in st.items() if k != 'updated'}, ensure_ascii=False)}",

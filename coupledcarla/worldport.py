@@ -606,6 +606,53 @@ def clip_lane(pts, box_xy):
     return [tuple(c[0]), tuple(c[-1])]
 
 
+LANE_KEEP_M = 10.0          # a lane that must change keeps a hull this far from the bank
+LANE_STEP_M = 5.0
+
+
+def lane_in_water(folder, route, ring, speed_mps, seconds, min_speed_mps):
+    """A ship's whole outline on her straight lane (worldport.fairway: the lane keeps only its own line off the bank):
+    route [[lat, lon], [lat, lon]], ring her outline [[forward, starboard], ...], seconds how long she sails in the
+    trial. (route, speed) as they are when she stays in navigable water; else the lane's longest piece on which she
+    keeps LANE_KEEP_M from the bank, at a speed at which it lasts the trial; None: no such piece at min_speed_mps."""
+    d = Path(folder).expanduser()
+    tile = porttile.PortTile(d)
+    fr = Frame(int(tile.crs.split(":")[1]))
+    (xa, ya), (xb, yb) = (fr.xy(lon, lat) for lat, lon in (route[0], route[-1]))
+    length = math.hypot(xb - xa, yb - ya)
+    ux, uy = (xb - xa) / length, (yb - ya) / length
+    half = float(np.ptp(ring[:, 0])) / 2.0
+    pts = []
+    for p, q in zip(ring, np.roll(ring, -1, axis=0)):               # her outline, a point at least every cell
+        k = np.linspace(0.0, 1.0, int(np.hypot(*(q - p)) / tile.cell) + 2)[:-1, None]
+        pts.append(p + k * (q - p))
+    pts = np.vstack(pts)
+    px, py = xa + pts[:, 0] * ux + pts[:, 1] * uy, ya + pts[:, 0] * uy - pts[:, 1] * ux
+
+    def wet(ok, m):
+        """Per place m along the lane: her whole outline on cells that are ok."""
+        j = np.floor((px + m[:, None] * ux - tile.x0) / tile.cell).astype(int)
+        i = np.floor((tile.y1 - py - m[:, None] * uy) / tile.cell).astype(int)
+        inside = (i >= 0) & (i < tile.ny) & (j >= 0) & (j < tile.nx)
+        good = np.zeros(inside.shape, bool)
+        good[inside] = ok[i[inside], j[inside]]
+        return good.all(axis=1)
+    sails = np.arange(0.0, speed_mps * seconds + LANE_STEP_M, LANE_STEP_M)  # past the lane's end she runs on
+    if wet(tile.navigable, sails).all():
+        return route, speed_mps
+    m = np.arange(0.0, length - half, LANE_STEP_M)                  # up to her bow at the lane's end: she does not arrive
+    runs = _runs(wet(clear_water(tile, LANE_KEEP_M), m)) if len(m) else []
+    if not runs:
+        return None
+    a, b = max(runs, key=lambda r: r[1] - r[0])
+    speed = min(speed_mps, (b - 1 - a) * LANE_STEP_M / seconds)
+    if speed < min_speed_mps:
+        return None
+    lon, lat = fr.lonlat(xa + m[a] * ux, ya + m[a] * uy)
+    start = route[0] if a == 0 else [round(float(lat), 6), round(float(lon), 6)]
+    return [start, *route[1:]], speed
+
+
 def fairway(folder, map_bbox, log=print):
     """{"source", "length_m", "offset_m", "a_to_b": [[lat, lon], ...], "b_to_a": [...]} for the map's box (s, w, n,
     e): an OSM recommended track or navigation line where one crosses the map's water, else the channel's centreline

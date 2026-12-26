@@ -1,0 +1,61 @@
+# Mombasa (Kilindini), Kenya: a participant at the helm of a ship on the port's fairway,
+# from her bridge. Generated from mombasa_ships.yaml by coupledcarla/shipport.py, which checked the start on the
+# map's water (bridge_starts.json). Keys: docs/ships.md. The other ship keeps her route.
+name: mombasa_bridge
+city:
+  name: Mombasa (Kilindini)
+  country: Kenya
+  continent: Africa
+  size: medium
+  population: 1200000
+  lat: -4.064
+  lon: 39.656
+  drive: left
+port:
+  role: container
+  tile: ~/port-twin/mombasa
+map:
+  name: mombasa
+  bbox:
+  - -4.07029
+  - 39.6497
+  - -4.05771
+  - 39.6623
+  lefthand: true
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/mombasa
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 6
+participants:
+- role: helm
+  kind: ship
+  hull: feeder
+  spawn:
+    lat: -4.062762
+    lon: 39.650812
+    heading: 145.0
+  speed_kn: 7.0
+  input: keyboard
+  view: bridge
+  bot:
+    path:
+    - - -4.069686
+      - 39.65565
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: first
+    hull: kcs
+    speed_kn: 5.8
+    route:
+    - - -4.069426
+      - 39.656018
+    - - -4.061798
+      - 39.65069
+trials:
+- duration_s: 262

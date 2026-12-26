@@ -29,6 +29,14 @@ in coupled-sim's TakeOver-*.csv columns (time,event,detail,speed_kmh, then x,y i
 x,z), with the event names request / takeover / no reaction / engaged and the detail "steer; reaction 1.234 s".
 The reaction time is measured at the station, from the first frame that showed the warning to the input; the host's
 own (request to the take-over arriving, simulation time) is in the events too.
+
+A participant's ship (kind `ship`, shippilot.py) has the same `automation`, SHIP_DEFAULTS over these: she follows the
+route on her autopilot (shiproute.Voyage, its triggers also on a CPA) at speed_kn, and gives way with `colregs`
+(colregs.py). The person takes the helm by a rudder order (more than rudder_threshold_deg from where the automation
+holds the wheel), the telegraph, her heading autopilot (H) or the automation button; the wheel and the telegraph follow
+the automation until then, so she is taken over as she sails. Without a reaction she is stopped by the engine
+(no_reaction: brake: astern at stop_order until she lies still; stop: engine stopped, she runs on) with her heading held
+as long as she steers, or the automation goes on (keep).
 """
 import csv
 
@@ -51,16 +59,32 @@ DEFAULTS = {
         "bot_reaction_s": 1.5,     # a bot driver takes over this long after the request
     },
 }
+SHIP_DEFAULTS = {                  # a participant's ship: our own choices, ships' times are longer than a car's
+    "route": None,                 # [[lat, lon], ...]; she starts at the first point, heading for the second
+    "speed_kn": None,              # default: the participant's speed_kn, else the hull's service speed
+    "colregs": False,              # gives way to other ships while automated (true, or colregs.py's settings)
+    "triggers": [],                # shiproute.py's; takeover: true issues a request
+    "takeover": {**DEFAULTS["takeover"],
+                 "budget_s": 30.0,
+                 "no_reaction": "brake",       # brake (engine astern until she lies still) | stop | keep
+                 "stop_order": "half astern",  # the telegraph order of brake
+                 "rudder_threshold_deg": 2.0,
+                 "button": 7,                  # gamepad Start (its button 2 is the helm's heading autopilot)
+                 "bot_reaction_s": 5.0},
+}
+for _k in ("stop_decel", "steer_threshold", "pedal_threshold"):
+    SHIP_DEFAULTS["takeover"].pop(_k)
+NO_REACTION = {"brake": "BrakeToStop", "stop": "StopEngine", "keep": "KeepDriving"}
 AUTOMATED, REQUESTED, MANUAL = "automated", "requested", "manual"
 WHEEL_BUTTON, PAD_BUTTON = 2, 7    # G25 autopilot button (inputs/steering_wheel.py), gamepad Start
 
 
-def spec(value):
-    """A participant's `automation` setting merged over DEFAULTS, or None."""
+def spec(value, kind="driver"):
+    """A participant's `automation` setting merged over DEFAULTS (SHIP_DEFAULTS for a ship), or None."""
     if not value:
         return None
     from .config import _merge
-    return _merge(DEFAULTS, value)
+    return _merge(SHIP_DEFAULTS if kind == "ship" else DEFAULTS, value)
 
 
 def detect(ctl, sp, button=False):
@@ -70,6 +94,12 @@ def detect(ctl, sp, button=False):
     if ctl is None:
         return None
     t = sp["takeover"]
+    if hasattr(ctl, "rudder_deg"):                 # a helm's standing orders (shipinput.Helm)
+        if ctl.autopilot:
+            return "autopilot"
+        if ctl.telegraph is not None:
+            return "telegraph"
+        return "rudder" if abs(ctl.rudder_deg - (ctl.base_deg or 0.0)) > t["rudder_threshold_deg"] else None
     if abs(getattr(ctl, "steer", 0.0)) > t["steer_threshold"]:
         return "steer"
     if getattr(ctl, "brake", 0.0) > t["pedal_threshold"]:
@@ -153,9 +183,11 @@ class TakeOver:
         if self.state == REQUESTED and not self.stopping and t - self.t_request > float(tk["budget_s"]) and \
                 not self.records[-1]["no_reaction"]:
             self.records[-1]["no_reaction"] = True
-            keep = str(tk.get("no_reaction", "brake")).lower() == "keep"
-            self.emit(t, "takeover_no_reaction", f"{self.role} {'keep driving' if keep else 'brake to a stop'}")
-            self._row(t, "no reaction", "KeepDriving" if keep else "BrakeToStop")
+            how = str(tk.get("no_reaction", "brake")).lower()
+            keep = how == "keep"
+            self.emit(t, "takeover_no_reaction", f"{self.role} " + {"keep": "keep driving", "stop": "stop the engine"}
+                      .get(how, "brake to a stop"))
+            self._row(t, "no reaction", NO_REACTION.get(how, "BrakeToStop"))
             if keep:
                 self.state = AUTOMATED
             else:

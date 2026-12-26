@@ -1,0 +1,58 @@
+# Steering a ship at night on the Nieuwe Waterweg at Hoek van Holland (coupledcarla/shiplights.py, docs/ships.md): the
+# participant is at the helm of a feeder, outbound, and has the other ships' navigation lights to tell which way they
+# go: an inbound tanker, and a tug that leaves the south side, crosses ahead of her and goes the same way. The
+# second trial has fog as well, in which the lights reach less far.
+# Build the map once:  python -m coupledcarla.mapmaker "51.9755, 4.1250" --size medium --name hoek_van_holland
+# Steer it yourself:   python -m coupledcarla.run experiments/hoek_van_holland_bridge_night.yaml
+# Without a person:    ... --headless      (her bot follows the channel)
+name: hoek_van_holland_bridge_night
+city:
+  name: hoek_van_holland
+  country: Netherlands
+  continent: Europe
+  size: small
+  population: 10212
+  lat: 51.9755
+  lon: 4.125
+  drive: right
+  country_code: NL
+map:
+  name: hoek_van_holland
+  bbox: [51.96921, 4.11479, 51.98179, 4.13521]
+  lefthand: false
+traffic:
+  cars_per_hour: 300
+  bikes_per_hour: 150
+  buses_per_hour: 4
+simulation:
+  weather: ClearNight              # the ships show their lights from sunset to sunrise (ships.lights: auto)
+participants:
+- role: helm
+  kind: ship
+  hull: feeder
+  spawn: {lat: 51.9717, lon: 4.1325, heading: 300}
+  speed_kn: 8
+  input: keyboard
+  view: bridge
+  bot:
+    path: [[51.9738, 4.1240], [51.9750, 4.1200], [51.9762, 4.1155]]
+displays:                          # as at the host's window by default; here also at a station and in saved frames
+  cluster: true
+  radar: {range_m: 1000, vector_min: 2}
+sound: {enabled: true}             # her engine, the other ships' engines and bow waves
+ships:
+  environment: {wind_mps: auto, current_mps: 0.4, current_to_deg: 290}
+  fleet:
+  - id: inbound
+    hull: tanker
+    speed_kn: 8
+    route: [[51.9744, 4.1160], [51.9721, 4.1230], [51.9705, 4.1290], [51.9697, 4.1330]]
+  - id: crossing
+    hull: tug
+    speed_kn: 11
+    route: [[51.9718, 4.1254], [51.9732, 4.1258], [51.9743, 4.1242], [51.9756, 4.1203], [51.9768, 4.1159]]
+trials:
+- duration_s: 240
+- duration_s: 240
+  simulation:
+    weather: {sun_altitude_angle: -30, fog_density: 88, fog_distance: 0, fog_falloff: 0.1, cloudiness: 90}

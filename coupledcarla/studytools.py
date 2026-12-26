@@ -61,8 +61,9 @@ class HostStudy:
         self.by_role = {p.role: p for p in parts}
         self.rspec = {p.role: s for p in parts if (s := responses.spec(p.cfg.get("response")))}
         self.aspec = {p.role: s for p in parts
-                      if p.kind == "driver" and (s := takeover.spec(p.cfg.get("automation")))}
+                      if p.kind in ("driver", "ship") and (s := takeover.spec(p.cfg.get("automation"), p.kind))}
         self.cars, self.tor, self.fired = {}, {}, set()
+        self.ships = {}           # role -> shiproute.AutomatedShip
         self.responses = responses.ResponseLog(out / "responses.csv", self.rspec) if self.rspec or control else None
         self.tor_file = self.tor_csv = None
         self.logger = self.queue = self.view = self.sync_cb = None
@@ -105,12 +106,25 @@ class HostStudy:
                  f"take-over at {sp['takeover'].get('at_s')} s, budget {sp['takeover']['budget_s']:g} s")
         return car.vehicle
 
+    def add_ship(self, part, ship_world):
+        """An automated participant's ship, after ship_world.add_pilot(part); and the host window's helm goes through
+        intercept()."""
+        ship_world.intercept, ship_world.tors = self.intercept, self.tor
+        sp = self.aspec.get(part.role)
+        if not sp:
+            return
+        self.ships[part.role] = part.ship.automation = ship_world.automate(part.ship, sp)
+        v = part.ship.automation.voyage
+        self.say(f"{part.role}: automated along {v.track.length:.0f} m at {v.speed_kn:g} kn; take-over at "
+                 f"{sp['takeover'].get('at_s')} s, budget {sp['takeover']['budget_s']:g} s")
+
     def bind(self, logger, queue, station_stats=None, sync_cb=None, view=None):
         self.logger, self.queue, self.view, self.sync_cb = logger, queue, view, sync_cb
         self.station_stats = station_stats if station_stats is not None else {}
         logger.listeners.append(self._on_event)
         if self.cars:
             import carla
+        if self.cars or self.ships:
             self.tor_file, self.tor_csv = takeover.open_csv(self.out / "takeover.csv")
         for role, car in self.cars.items():
             vid = car.vehicle.id
@@ -121,6 +135,11 @@ class HostStudy:
             part = self.by_role[role]
             if hasattr(part.input, "send"):      # keyboard lights only while the participant drives
                 part.input.send = lambda c, r=role: queue(c) if self.tor[r].state == MANUAL else None
+        for role, auto in self.ships.items():
+            aid = self.by_role[role].actor.id
+            self.tor[role] = takeover.TakeOver(
+                role, self.aspec[role], lambda t, name, detail, i=aid: logger.event(t, self.frame, name, i, detail),
+                self.tor_csv, where=auto.where)
         for p in self.parts:
             if p.role in self.rspec and not p.station:
                 bot = (p.cfg.get("bot") or {}).get("response")
@@ -223,12 +242,14 @@ class HostStudy:
         if request:
             tor.request(t, "key")
         if tor.state == REQUESTED:
-            if type(part.input).__name__ == "Autopilot":      # a bot (inputs.Autopilot) takes over after a delay
+            if type(part.input).__name__ == "Autopilot" or type(getattr(getattr(part, "ship", None), "input", None)) \
+                    .__name__ == "BotHelm":      # a bot (inputs.Autopilot, a ship's BotHelm) takes over after a delay
                 bot_rt = float(sp["takeover"].get("bot_reaction_s", 1.5))
                 how = "bot" if t - tor.t_request >= bot_rt else None
             else:
                 how = takeover.detect(ctl, sp, button)
             if how and tor.taken_over(t, how):
+                self._handed(part.role)
                 if hasattr(part.input, "restart"):
                     part.input.restart(part.actor.get_world().get_map().get_waypoint(part.actor.get_location()))
                 return False
@@ -236,10 +257,25 @@ class HostStudy:
             self._resume(part.role)
         return tor.state != MANUAL
 
+    def _handed(self, role):
+        if role in self.ships:
+            self.ships[role].hand_over()
+
     def step(self, t, dt, walkers=(), frame=None):
         self.t = t
         self.frame = frame if frame is not None else self.frame
         self._commands()
+        for role, auto in self.ships.items():
+            tor = self.tor[role]
+            tor.tick(t)
+            if tor.state != MANUAL:
+                requests = auto.step(t, tor.stopping)
+                for name, detail in auto.events:
+                    self.logger.event(t, self.frame, name, self.by_role[role].actor.id, detail)
+                auto.events.clear()
+                if requests:
+                    tor.request(t, "trigger")
+            self._tell(role, tor)
         for role, car in self.cars.items():
             tor, part = self.tor[role], self.by_role[role]
             car.light = part.light
@@ -261,13 +297,19 @@ class HostStudy:
                 part.ctl = ctl
             elif part.station:
                 part.ctl = None          # the logger reads the control the station applied
-            if tor.changed and self.control is not None:
-                self.control.send(role, tor.message())
-                tor.changed = False
+            self._tell(role, tor)
+
+    def _tell(self, role, tor):
+        if tor.changed and self.control is not None:
+            self.control.send(role, tor.message())
+            tor.changed = False
 
     def _resume(self, role):
         """The automation continues from the route point nearest the car; take-over triggers it passed while
         the driver drove count as done (else the first step would request a take-over for a point behind)."""
+        if role in self.ships:
+            self.ships[role].resume()
+            return
         car = self.cars[role]
         loc = car.vehicle.get_location()
         pts = [(w.transform.location.x, w.transform.location.y) for w, _ in car.plan]
@@ -287,7 +329,8 @@ class HostStudy:
                 self.responses.update(role, msg)
             return True
         if kind == "takeover" and role in self.tor:
-            self.tor[role].taken_over(t, msg.get("how", "?"), msg.get("reaction_s"))
+            if self.tor[role].taken_over(t, msg.get("how", "?"), msg.get("reaction_s")):
+                self._handed(role)
             return True
         if kind == "engage" and role in self.tor:
             if self.tor[role].engage(t):
@@ -322,8 +365,9 @@ class HostStudy:
         lines = []
         tor = self.tor.get(part.role)
         if tor is not None:
+            how = "rudder, telegraph or Enter" if part.role in self.ships else "steer, brake or Enter"
             lines.append({AUTOMATED: "AUTOMATED", MANUAL: "manual",
-                          REQUESTED: "!!! TAKE OVER !!! (steer, brake or Enter)"}[tor.state])
+                          REQUESTED: f"!!! TAKE OVER !!! ({how})"}[tor.state])
         r = self.responses.local.get(part.role) if self.responses is not None else None
         if r is not None and not r.sp.get("hidden"):
             bits = []
@@ -341,7 +385,9 @@ class HostStudy:
         for p in self.parts:
             row = {"role": p.role, "kind": p.kind, "station": p.station, "connected": p.role in connected or not p.station}
             try:
-                row["speed_kmh"] = round(3.6 * _speed(p.actor), 1) if p.actor is not None else None
+                ship = getattr(p, "ship", None)          # moved by transforms: CARLA knows no velocity
+                row["speed_kmh"] = round(3.6 * (ship.map_pose()[3] if ship is not None else _speed(p.actor)), 1) \
+                    if p.actor is not None else None
             except Exception:  # noqa: BLE001 - the actor is gone (trial over)
                 row["speed_kmh"] = None
             st = self.station_stats.get(p.role) or {}
@@ -351,7 +397,9 @@ class HostStudy:
                 row["response"] = self.responses.state(p.role)
             if p.role in self.tor:
                 tor = self.tor[p.role]
-                row["automation"] = tor.state + (" (braking to a stop)" if tor.stopping else "")
+                stop = str(tor.sp["takeover"].get("no_reaction")).lower() == "stop"
+                row["automation"] = tor.state + ((" (engine stopped)" if stop else " (braking to a stop)")
+                                                 if tor.stopping else "")
                 row["takeovers"] = tor.records
             parts.append(row)
         wall = time.time() - self.t_wall0 if self.t_wall0 else 0.0
@@ -406,6 +454,11 @@ class StationStudy:
             self.paused = bool(msg.get("paused"))
             return True
         return self.tor.on_message(msg) if self.tor is not None else False
+
+    def follow(self, rudder_deg, telegraph):
+        """A ship's helm goes along with the automation's orders until the person takes over."""
+        if self.tor is not None and self.tor.state != MANUAL and hasattr(self.input, "follow"):
+            self.input.follow(rudder_deg, telegraph)
 
     def drive(self, ctl, events, now=None):
         """True when the station applies its own control this frame (no automation, or taken over)."""

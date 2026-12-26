@@ -1,0 +1,62 @@
+# Halifax (harbour), Canada: a participant at the helm of a ship on the port's fairway,
+# from her bridge. Generated from halifax_ships.yaml by coupledcarla/shipport.py, which checked the start on the
+# map's water (bridge_starts.json). Keys: docs/ships.md. The other ship keeps her route.
+name: halifax_bridge
+city:
+  name: Halifax (harbour)
+  country: Canada
+  continent: North America
+  size: medium
+  population: 480000
+  lat: 44.647
+  lon: -63.566
+  drive: right
+port:
+  role: container
+  tile: ~/port-twin/halifax
+map:
+  name: halifax
+  bbox:
+  - 44.64071
+  - -63.57484
+  - 44.65329
+  - -63.55716
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/halifax
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 6
+participants:
+- role: helm
+  kind: ship
+  hull: kcs
+  spawn:
+    lat: 44.643565
+    lon: -63.55906
+    heading: 315.0
+  speed_kn: 7.0
+  input: keyboard
+  view: bridge
+  bot:
+    path:
+    - - 44.652731
+      - -63.572079
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: second
+    hull: feeder
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - 44.651964
+      - -63.572607
+    - - 44.642103
+      - -63.5586
+trials:
+- duration_s: 300

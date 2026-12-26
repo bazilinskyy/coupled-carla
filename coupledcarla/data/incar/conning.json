@@ -1,0 +1,316 @@
+{
+ "name": "Conning panel of a ship's bridge: heading, rate of turn, speeds, rudder and its order, engine, CPA, shore",
+ "width": 0.3,
+ "height": 0.09,
+ "background": "#0A0D12E6",
+ "states": [
+  {
+   "state": "ANY",
+   "elements": [
+    {
+     "type": "text",
+     "text": "HDG",
+     "color": "#8A949C",
+     "x": 0.02,
+     "y": 0.664,
+     "w": 0.08,
+     "h": 0.083
+    },
+    {
+     "type": "text",
+     "text": "{heading}",
+     "color": "#FFFFFF",
+     "x": 0.02,
+     "y": 0.432,
+     "w": 0.15,
+     "h": 0.224
+    },
+    {
+     "type": "text",
+     "text": "COG {cog}",
+     "color": "#9AD0FF",
+     "x": 0.02,
+     "y": 0.299,
+     "w": 0.15,
+     "h": 0.1
+    },
+    {
+     "type": "text",
+     "text": "ROT deg/min",
+     "color": "#8A949C",
+     "x": 0.02,
+     "y": 0.166,
+     "w": 0.15,
+     "h": 0.075
+    },
+    {
+     "type": "text",
+     "text": "{rot}",
+     "color": "#FFFFFF",
+     "x": 0.02,
+     "y": 0.033,
+     "w": 0.15,
+     "h": 0.133
+    },
+    {
+     "type": "text",
+     "text": "STW kn",
+     "color": "#8A949C",
+     "x": 0.19,
+     "y": 0.664,
+     "w": 0.1,
+     "h": 0.083
+    },
+    {
+     "type": "text",
+     "text": "{stw}",
+     "color": "#FFFFFF",
+     "x": 0.19,
+     "y": 0.432,
+     "w": 0.13,
+     "h": 0.224
+    },
+    {
+     "type": "text",
+     "text": "SOG {sog}",
+     "color": "#9AD0FF",
+     "x": 0.19,
+     "y": 0.299,
+     "w": 0.13,
+     "h": 0.1
+    },
+    {
+     "type": "text",
+     "text": "SHORE m",
+     "color": "#8A949C",
+     "x": 0.19,
+     "y": 0.166,
+     "w": 0.13,
+     "h": 0.075,
+     "when": "shore"
+    },
+    {
+     "type": "text",
+     "text": "{shore}",
+     "color": "#FFFFFF",
+     "x": 0.19,
+     "y": 0.033,
+     "w": 0.13,
+     "h": 0.133,
+     "when": "shore"
+    },
+    {
+     "type": "gauge",
+     "value": "{rudder}",
+     "min": -35,
+     "max": 35,
+     "segments": 7,
+     "labels": 3,
+     "startAngle": 200,
+     "endAngle": -20,
+     "color": "#E8EEF2",
+     "x": 0.34,
+     "y": 0.083,
+     "w": 0.3,
+     "h": 0.714
+    },
+    {
+     "type": "text",
+     "text": "RUDDER {rudder}  ORDER {rudder_order}",
+     "color": "#9AD0FF",
+     "x": 0.35,
+     "y": 0.025,
+     "w": 0.28,
+     "h": 0.083
+    },
+    {
+     "type": "text",
+     "text": "ENGINE",
+     "color": "#8A949C",
+     "x": 0.66,
+     "y": 0.681,
+     "w": 0.12,
+     "h": 0.075
+    },
+    {
+     "type": "text",
+     "text": "{engine}",
+     "color": "#FFFFFF",
+     "x": 0.66,
+     "y": 0.515,
+     "w": 0.32,
+     "h": 0.149
+    },
+    {
+     "type": "text",
+     "text": "{rpm} / {rpm_order} rpm",
+     "color": "#9AD0FF",
+     "x": 0.66,
+     "y": 0.382,
+     "w": 0.32,
+     "h": 0.108
+    },
+    {
+     "type": "rect",
+     "color": "#FF3B30",
+     "x": 0.655,
+     "y": 0.042,
+     "w": 0.335,
+     "h": 0.282,
+     "when": "cpa_alarm"
+    },
+    {
+     "type": "text",
+     "text": "CPA {cpa_ship}",
+     "color": "#FFFFFF",
+     "x": 0.66,
+     "y": 0.207,
+     "w": 0.32,
+     "h": 0.091,
+     "when": "cpa"
+    },
+    {
+     "type": "text",
+     "text": "{cpa} m in {tcpa} min",
+     "color": "#FFFFFF",
+     "x": 0.66,
+     "y": 0.066,
+     "w": 0.32,
+     "h": 0.124,
+     "when": "cpa"
+    },
+    {
+     "type": "rect",
+     "color": "#FF3B30",
+     "x": 0.3,
+     "y": 0.714,
+     "w": 0.4,
+     "h": 0.116,
+     "when": "aground",
+     "animation": "blink",
+     "period": 0.8
+    },
+    {
+     "type": "text",
+     "text": "AGROUND",
+     "color": "#FFFFFF",
+     "x": 0.32,
+     "y": 0.722,
+     "w": 0.36,
+     "h": 0.1,
+     "when": "aground"
+    },
+    {
+     "type": "rect",
+     "color": "#FF3B30",
+     "x": 0.3,
+     "y": 0.714,
+     "w": 0.4,
+     "h": 0.116,
+     "when": "contact",
+     "animation": "blink",
+     "period": 0.8
+    },
+    {
+     "type": "text",
+     "text": "CONTACT",
+     "color": "#FFFFFF",
+     "x": 0.32,
+     "y": 0.722,
+     "w": 0.36,
+     "h": 0.1,
+     "when": "contact"
+    }
+   ]
+  },
+  {
+   "state": "MANUAL",
+   "elements": [
+    {
+     "type": "rect",
+     "color": "#33404A",
+     "x": 0.79,
+     "y": 0.672,
+     "w": 0.2,
+     "h": 0.116,
+     "when": "!autopilot"
+    },
+    {
+     "type": "text",
+     "text": "HAND",
+     "color": "#FFFFFF",
+     "x": 0.8,
+     "y": 0.681,
+     "w": 0.18,
+     "h": 0.091,
+     "when": "!autopilot"
+    },
+    {
+     "type": "rect",
+     "color": "#1F5F8B",
+     "x": 0.79,
+     "y": 0.672,
+     "w": 0.2,
+     "h": 0.116,
+     "when": "autopilot"
+    },
+    {
+     "type": "text",
+     "text": "AUTOPILOT",
+     "color": "#FFFFFF",
+     "x": 0.8,
+     "y": 0.681,
+     "w": 0.18,
+     "h": 0.091,
+     "when": "autopilot"
+    }
+   ]
+  },
+  {
+   "state": "AUTOMATED",
+   "elements": [
+    {
+     "type": "rect",
+     "color": "#00B8D433",
+     "x": 0.79,
+     "y": 0.672,
+     "w": 0.2,
+     "h": 0.116
+    },
+    {
+     "type": "text",
+     "text": "AUTOMATED",
+     "color": "#00E5FF",
+     "x": 0.8,
+     "y": 0.681,
+     "w": 0.18,
+     "h": 0.091
+    }
+   ]
+  },
+  {
+   "state": "TAKEOVER",
+   "elements": [
+    {
+     "type": "rect",
+     "color": "#FF3B30",
+     "x": 0.79,
+     "y": 0.672,
+     "w": 0.2,
+     "h": 0.116,
+     "animation": "blink",
+     "period": 0.6
+    },
+    {
+     "type": "text",
+     "text": "TAKE OVER {time_left}",
+     "color": "#FFFFFF",
+     "x": 0.8,
+     "y": 0.681,
+     "w": 0.18,
+     "h": 0.091
+    }
+   ]
+  }
+ ]
+}

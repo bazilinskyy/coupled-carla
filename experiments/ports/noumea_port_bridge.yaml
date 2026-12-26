@@ -1,0 +1,62 @@
+# Nouméa (Grande Rade), New Caledonia: a participant at the helm of a ship on the port's fairway,
+# from her bridge. Generated from noumea_port_ships.yaml by coupledcarla/shipport.py, which checked the start on the
+# map's water (bridge_starts.json). Keys: docs/ships.md. The other ship keeps her route.
+name: noumea_port_bridge
+city:
+  name: Nouméa (Grande Rade)
+  country: New Caledonia
+  continent: Oceania
+  size: small
+  population: 100000
+  lat: -22.269
+  lon: 166.438
+  drive: right
+port:
+  role: cargo
+  tile: ~/port-twin/noumea_port
+map:
+  name: noumea_port
+  bbox:
+  - -22.27529
+  - 166.43121
+  - -22.26271
+  - 166.44479
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/noumea_port
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 2
+participants:
+- role: helm
+  kind: ship
+  hull: feeder
+  spawn:
+    lat: -22.263978
+    lon: 166.439925
+    heading: 275.0
+  speed_kn: 7.0
+  input: keyboard
+  view: bridge
+  bot:
+    path:
+    - - -22.263411
+      - 166.432089
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: second
+    hull: tanker
+    speed_kn: 6.0
+    start_s: 45.0
+    route:
+    - - -22.263907
+      - 166.432681
+    - - -22.264513
+      - 166.441048
+trials:
+- duration_s: 234

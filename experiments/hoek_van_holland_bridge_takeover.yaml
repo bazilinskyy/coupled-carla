@@ -1,0 +1,69 @@
+# A ship that sails herself and asks the person on her bridge to take over, on the Nieuwe Waterweg at Hoek van Holland
+# (coupledcarla/takeover.py, shiproute.py, docs/ships.md): the feeder leaves on her route by herself; when the inbound
+# barge, which sails on her side of the channel, would pass too close, the bridge calls TAKE OVER. The person takes the
+# helm by a rudder order (A/D), the telegraph (W/S), her heading autopilot (H) or Enter; Enter hands her back. Without a
+# reaction in 30 s she is stopped by her engine. The tanker gives way by the collision regulations' rules.
+# Build the map once:  python -m coupledcarla.mapmaker "51.9755, 4.1250" --size medium --name hoek_van_holland
+# Take part:           python -m coupledcarla.run experiments/hoek_van_holland_bridge_takeover.yaml
+# Without a person:    ... --headless      (her bot takes over 5 s after the request)
+# Afterwards:          logs/hoek_van_holland_bridge_takeover/<trial>/takeover.csv and analysis/ship_encounters.csv
+name: hoek_van_holland_bridge_takeover
+city:
+  name: hoek_van_holland
+  country: Netherlands
+  continent: Europe
+  size: small
+  population: 10212
+  lat: 51.9755
+  lon: 4.125
+  drive: right
+  country_code: NL
+map:
+  name: hoek_van_holland
+  bbox: [51.96921, 4.11479, 51.98179, 4.13521]
+  lefthand: false
+traffic:
+  cars_per_hour: 300
+  bikes_per_hour: 150
+  buses_per_hour: 4
+participants:
+- role: helm
+  kind: ship
+  hull: feeder
+  input: keyboard
+  view: bridge
+  automation:
+    route: [[51.9717, 4.1325], [51.9738, 4.1240], [51.9750, 4.1200], [51.9762, 4.1155]]   # starts at the first point
+    speed_kn: 8
+    triggers:
+    - {cpa_m: 120, tcpa_s: 120, ship: barge, takeover: true}  # the barge would pass within 120 m in under 2 min
+    takeover: {budget_s: 30, no_reaction: brake}
+  bot:                             # after taking over: to starboard by hand, steadied, then the heading autopilot
+    rudder: [[46, 20], [75, 0], [85, -15], [100, auto]]
+displays:                          # on her bridge's screen (incar.py, shipdisplay.py)
+  cluster: true                    # the conning panel
+  radar: {range_m: 1000, vector_min: 2}
+  messages:
+  - {at: 5, seconds: 8, text: "Inbound tanker ahead"}
+sound: {enabled: true}             # her engine, the other ships' whistles, wind (Space, P: her own whistle)
+ships:
+  visual: auto
+  whistle: true                    # a ship that gives way sounds rule 34's signal
+  environment:
+    wind_mps: auto
+    current_mps: 0.4
+    current_to_deg: 290
+  fleet:
+  - id: inbound
+    hull: tanker
+    speed_kn: 8
+    colregs: {cpa_m: 220, tcpa_s: 240}     # gives way by the rules (colregs.py); less room than at sea: a channel
+    route: [[51.9744, 4.1160], [51.9721, 4.1230], [51.9705, 4.1290], [51.9697, 4.1330]]
+  - id: barge
+    hull: barge
+    speed_kn: 7
+    start_s: 20
+    triggers: [{at_m: 700, speed_kn: 5}]                       # eases down after 700 m
+    route: [[51.9757, 4.1168], [51.9737, 4.1235], [51.9718, 4.1310]]
+trials:
+- duration_s: 300
