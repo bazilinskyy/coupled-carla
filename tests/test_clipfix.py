@@ -121,8 +121,8 @@ def test_qa_fails_a_clip_with_carlas_own_street_furniture(tmp_path):
     assert found() == []                                        # no summary
     (tmp_path / "summary.json").write_text(json.dumps({"trial": 0}))
     assert found() == []
-    (tmp_path / "summary.json").write_text(json.dumps({"carla_street_furniture": "the server did not take it"}))
-    assert len(found()) == 1
+    (tmp_path / "summary.json").write_text(json.dumps({"carla_street_furniture": {"BP_StreetLightODR": 1082}}))
+    assert len(found()) == 1 and "1082 BP_StreetLightODR" in str(found()[0])
 
 
 def test_qa_fails_a_filmed_drone_that_never_takes_off(tmp_path):

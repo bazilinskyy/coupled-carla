@@ -440,24 +440,42 @@ def test_no_server_no_answer():
 def test_any_server_is_told_to_leave_carlas_street_furniture_out():
     """A Shipping package does not read -ExecCmds, and a film server had been started without it: two clips with CARLA's
     US banners among ours (2026-12-26)."""
-    calls, said = [], []
+    calls = []
 
     def console(host, port, cmd):
         calls.append((host, port, cmd))
         return True
     sc = {"host": "10.0.0.5", "port": 2985}
-    assert multigpu.furniture_off(sc, 1, said.append, console) is True and not said
+    assert multigpu.furniture_off(sc, 1, console) is True
     assert calls == [("10.0.0.5", 2985, "carla.OpenDrive.StreetFurniture 0")]
-    assert multigpu.furniture_off(dict(sc, street_furniture=True), 1, said.append, console) is None      # wanted
-    assert multigpu.furniture_off(sc, 0, said.append, console) is None and len(calls) == 1          # 0.9 has none
-    assert multigpu.furniture_off(sc, 1, said.append, lambda *a: None) is False and "WARNING" in said[0]
+    assert multigpu.furniture_off(dict(sc, street_furniture=True), 1, console) is False             # wanted
+    assert multigpu.furniture_off(sc, 0, console) is False and len(calls) == 1                      # 0.9 has none
+
+
+def test_carlas_street_furniture_is_looked_for_in_the_world_itself():
+    """The server answers yes to a command it does not know (2026-12-26), so only the world shows whether it worked."""
+    class World:
+        def __init__(self, names):
+            self.names, self.ticks = names, 0
+
+        def wait_for_tick(self, seconds):
+            self.ticks += 1
+
+        def get_names_of_all_objects(self):
+            return self.names if self.ticks else []     # it comes in the frames after the roads
+    said = []
+    bare = World(["RoadSurface_clinker_1", "Spectator_C_0", "StaticMeshActor_4"])
+    assert multigpu.furniture_left(bare, said.append) == {} and not said
+    full = World(bare.names + ["BP_StreetLightODR_C_%d" % i for i in range(3)] + ["BP_BusStop_C_7"])
+    assert multigpu.furniture_left(full, said.append) == {"BP_StreetLightODR": 3, "BP_BusStop": 1}
+    assert len(said) == 1 and "WARNING" in said[0] and "3 BP_StreetLightODR" in said[0]
 
 
 def test_a_server_we_start_gets_its_commands_over_rpc_too():
     calls, said = [], []
     n = multigpu.tell({"port": 2000, "clouds": "stock"}, 1, said.append, lambda h, p, c: calls.append(c) or True)
     assert calls == multigpu.console_commands({"clouds": "stock"}) and n == len(calls) == 4 and not said
-    assert multigpu.tell({}, 1, said.append, lambda *a: None) == 0 and "took 0 of" in said[0]
+    assert multigpu.tell({}, 1, said.append, lambda *a: None) == 0 and "answered 0 of" in said[0]
     assert multigpu.tell({}, 0, said.append, lambda *a: None) == 0 and len(said) == 1
 
 

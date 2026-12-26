@@ -980,13 +980,14 @@ def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=()
     except Exception as err:  # noqa: BLE001 - the clip's other checks stand
         rep.metrics["walkers"] = {"error": f"{type(err).__name__}: {err}"}
 
-    # CARLA's own US lamps, trees and banners among the scenery of a generated map (run.load_world, multigpu.furniture_off)
+    # CARLA's own US lamps, trees and banners among the scenery of a generated map (run.load_world, multigpu.furniture_left)
     try:
         said = json.loads((trial / "summary.json").read_text()).get("carla_street_furniture")
     except (OSError, ValueError, AttributeError):
         said = None
     if said:
-        rep.add("carla_furniture", t0, t1, f"CARLA's own street furniture may stand among the scenery: {said}",
+        rep.add("carla_furniture", t0, t1, "CARLA's own street furniture stands among the scenery: "
+                + (", ".join(f"{n} {k}" for k, n in said.items()) if isinstance(said, dict) else str(said)),
                 visible=True, blocking=True)
 
     # a drone whose camera is filmed and that never leaves the ground shows the pavement (or the car it stands on)

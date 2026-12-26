@@ -103,6 +103,7 @@ def load_world(client, xodr, mc, slab=False, keep_lights=False, *, server):
     unless keep_lights: placement.carla_xodr; SUMO's lights are drawn by signals.py). server: the "server" section
     (host, port, street_furniture) of the server that client is connected to: before a world is generated it is told
     to leave CARLA's own street furniture out (multigpu.furniture_off), however that server was started."""
+    load_world.furniture = {}
     if mc.get("carla_level"):   # a baked level (its own roads, buildings and ground): load it by name
         client.set_timeout(600.0)
         try:
@@ -147,10 +148,11 @@ def load_world(client, xodr, mc, slab=False, keep_lights=False, *, server):
                                           server_major=compat.server_major(client))
     except Exception as err:  # noqa: BLE001 - the roads without pavements, as before
         print(f"[run] pavements not added ({type(err).__name__}: {err})", flush=True)
-    load_world.furniture_off = multigpu.furniture_off(server, compat.server_major(client),
-                                                      lambda m: print(f"[run] {m}", flush=True))
+    bare = multigpu.furniture_off(server, compat.server_major(client))
     world = client.generate_opendrive_world(text, params)
     client.set_timeout(60.0)
+    if bare:
+        load_world.furniture = multigpu.furniture_left(world, lambda m: print(f"[run] {m}", flush=True))
     if p["ground"]:
         # A 3 km plane (with collision) 0.3 m under the road surface (roads dip a little in places): the
         # OpenDRIVE-only world has no terrain, so a car leaving the road mesh would otherwise fall out of it.
@@ -176,7 +178,7 @@ def load_world(client, xodr, mc, slab=False, keep_lights=False, *, server):
     return world
 
 
-load_world.furniture_off = None         # what the last generated world's server said (multigpu.furniture_off)
+load_world.furniture = {}               # CARLA's own street furniture found in the last world (multigpu.furniture_left)
 
 
 def _local_time(text):
@@ -656,8 +658,8 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
         else:
             world = load_world(client, mdir / "map.xodr", tc["map"], slab=has_scenery,
                                keep_lights=tc["simulation"]["tls_manager"] == "carla", server=tc["server"])
-        if not tc["map"].get("carla_level") and load_world.furniture_off is False:
-            summary["carla_street_furniture"] = "the server did not take the command that leaves it out"
+        if load_world.furniture:
+            summary["carla_street_furniture"] = load_world.furniture
         if tc["map"].get("carla_level"):     # a baked level's OpenDRIVE fetched once, not per get_map() (compat.py)
             compat.cache_maps(carla)
         if not tc["map"].get("standin"):

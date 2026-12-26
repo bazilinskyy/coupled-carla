@@ -15,8 +15,9 @@ map (scenery.json: the city's lamp register in Eindhoven) as CARLA's lit street-
     python tools/megalights_check.py --scenery maps/tue_campus_twin --level TUeCampus --radii 200,600,1000 \\
         --out ~/cc58/megalights/2026-11-17
 
-Run it on win5090 in a GPU window only. For MegaLights off as a baseline, start the server with
--ExecCmds="r.MegaLights.Enable 0" (frame_budget.py --variants does this per variant).
+Run it on win5090 in a GPU window only. For MegaLights off as a baseline, start an editor -game server with
+-ExecCmds="r.MegaLights.Enable 0" (frame_budget.py --variants does this per variant); a Shipping package does not read
+-ExecCmds: there send it with coupledcarla.compat.console.
 """
 import argparse
 import json

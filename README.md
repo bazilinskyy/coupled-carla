@@ -814,8 +814,9 @@ the encode is not the blur (1080p, CRF 20, 11.9 Mb/s: a kept frame against its e
 sharpness); the lawn was the aerial photo itself (12 cm per texel, now a grass material: carla-digitaltwins
 `twinmodel/export/lawn.py`), and the lawn's texels looked 3-4 times coarser still at 5-10 m, so the texture streaming
 of the twin's ground is suspected too: render servers for clips may raise `r.Streaming.PoolSize` (4000 MB in CARLA
-1.0's DefaultEngine.ini; `-ExecCmds="r.Streaming.PoolSize 12000,r.MaxAnisotropy 16"` on a 32 GB card, capped by
-`r.Streaming.LimitPoolSizeToVRAM`).
+1.0's DefaultEngine.ini; `r.Streaming.PoolSize 12000` and `r.MaxAnisotropy 16` on a 32 GB card, capped by
+`r.Streaming.LimitPoolSizeToVRAM`; an editor server reads them from `-ExecCmds`, a package only over its RPC port:
+`compat.console(host, port, "r.Streaming.PoolSize 12000")`).
 
 **Placement audit.** `python tools/placement_audit.py <experiment> --port <p> [--radius 300] [--frames 12]` checks
 placement on a running server: it spawns the map's scenery, parked stalls and SUMO's signal heads around a point and
@@ -1384,9 +1385,10 @@ van Holland dike shot from 3 m). Servers we start get `-ExecCmds="carla.OpenDriv
 (`server.street_furniture: false`, the default; true keeps them; multi-GPU secondaries too). A Shipping package does not
 read `-ExecCmds` at all, and a server somebody else started may lack it, so `run.load_world` also sends the command over
 the server's RPC port right before it generates a world (`multigpu.furniture_off`, `compat.console`), and a server we
-start gets all our console commands (Lumen, clouds) that way too (`multigpu.tell`). When the server does not take it,
-the trial says so in `summary.json` and the clip QA blocks the clip (`carla_furniture`). Baked levels are unaffected
-(2026-12-06; the package 2026-12-26, after two clips with US banners).
+start gets all our console commands (Lumen, clouds) that way too (`multigpu.tell`). The server says yes to any command,
+known or not, so the new world is then searched for CARLA's lamps and bus shelters (`multigpu.furniture_left`): when any
+stand there, the trial names them in `summary.json` and the clip QA blocks the clip (`carla_furniture`). Baked levels are
+unaffected (2026-12-06; the package 2026-12-26, after two clips with US banners).
 
 **Shade lit like the photos: hardware Lumen with hit lighting, no radiance cache.** In dense twins the shade between
 buildings rendered near black where real photos show a bright, sky-lit street (Shibuya's 10 darkest realism views with
@@ -1405,7 +1407,8 @@ by coupled-carla or by hand, renders the shade this way, and `stock` gives the s
 packages keep hardware Lumen off in their ini, because hardware ray tracing in the view and CARLA's path-traced
 sensors (`rt_lens`) re-cache the scene every frame; coupled-carla uses no path-traced sensor, and `hit` stays the
 default so that servers from those builds get the fix too (a server started some other way from them needs the same
-commands). With them Shibuya's dark views have 0.6 % black pixels, 5th
+commands; a package takes them only over its RPC port, which coupled-carla does since 2026-12-26: until then `hit` had
+no effect on a package, and pkg54 and later had the fix from their ini alone). With them Shibuya's dark views have 0.6 % black pixels, 5th
 percentile 35 (photos 30). Over all realism views (lin5080-2, `DashcamPhoto`, base vs fix) the spot score rises at
 Shibuya by +0.009 [+0.002, +0.017], Eindhoven centre +0.011 [+0.004, +0.018] and TU/e campus +0.005 [+0.001,
 +0.010]; at Eindhoven the shade comes out a little lighter than the photos (5th percentile 44 against 23), TU/e

@@ -198,7 +198,9 @@ def road_lanes(wp, kind=None, limit=8):
 
 def console(host, port, cmd, timeout=60.0):
     """An Unreal console command over CARLA's own RPC port (carla.Client has no call for it; msgpack by hand, as not
-    every venv has msgpack). True: the server took it; False: it refused; None: no answer, or a server without the call."""
+    every venv has msgpack). True: the server passed it on; None: no answer, or a server without the call; False: it
+    could not. CARLA 1.0 also says True to a command it does not know, so look for the effect where it matters
+    (multigpu.furniture_left)."""
     b = str(cmd).encode()
     text = (bytes([0xa0 | len(b)]) if len(b) < 32 else b"\xd9" + bytes([len(b)])) + b
     name = b"console_command"
