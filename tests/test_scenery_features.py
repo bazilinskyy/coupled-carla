@@ -43,7 +43,7 @@ def test_stamp_and_what_an_unstamped_file_has():
     assert sf.have(old) == {"signage": 0, "parked_bikes": 0, "trees": 0, "tree_climate": 3, "furniture_off_lanes": 2,
                             "on_map": 0, "shark_teeth": 2, "bike_stands": 1,     # no markings or BGT stands
                             "signs_at_kerb": 1, "road_markings": 0,              # no road signs to move
-                            "red_cycle_shape": 2,                                # no red strips
+                            "red_cycle_shape": 3,                                # no red strips
                             "grass_blades": 1,                                   # no ground squares
                             "ground_under_ways": 1,                              # nor any to lower
                             "shelters_along_kerb": 1,                            # nor a bus shelter
@@ -358,7 +358,7 @@ def test_red_strips_of_an_older_generated_map_are_rebuilt(tmp_path):
            "items": [[0, 10.0, 10.0, 0.0, 0.0, 1.0, "tree"], [1, 20.0, 5.0, 0.0, 30.0, 3.0, "surface"]]}
     gen = {"name": "eindhoven_centre", "bbox": [51.43, 5.47, 51.45, 5.49]}
     assert sf.have(old)["red_cycle_shape"] == 0
-    assert ("red_cycle_shape", 0, 2) in sf.status(old, gen, tmp_path)
+    assert ("red_cycle_shape", 0, 3) in sf.status(old, gen, tmp_path)
     assert "red_cycle_shape" not in [k for k, _h, _w in sf.status(old, TWIN["map"], tmp_path)]      # a twin: no
     off = dict(gen, scenery={"red_cycle": False})
     assert "red_cycle_shape" not in [k for k, _h, _w in sf.status(old, off, tmp_path)]
