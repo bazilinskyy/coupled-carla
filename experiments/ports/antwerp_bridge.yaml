@@ -1,0 +1,58 @@
+# Antwerp (Scheldt quays), Belgium: a participant at the helm of a ship on the port's fairway,
+# from her bridge. Generated from antwerp_ships.yaml by coupledcarla/shipport.py, which checked the start on the
+# map's water (bridge_starts.json). Keys: docs/ships.md. The other ship keeps her route.
+name: antwerp_bridge
+city:
+  name: Antwerp (Scheldt quays)
+  country: Belgium
+  continent: Europe
+  size: medium
+  population: 530000
+  lat: 51.23
+  lon: 4.399
+  drive: right
+map:
+  name: antwerp
+  bbox:
+  - 51.22371
+  - 4.38896
+  - 51.23629
+  - 4.40904
+  lefthand: false
+  scenery:
+    port_tile: ~/port-twin/antwerp
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 6
+participants:
+- role: helm
+  kind: ship
+  hull: feeder
+  spawn:
+    lat: 51.225288
+    lon: 4.394849
+    heading: 20.0
+  speed_kn: 7.0
+  input: keyboard
+  view: bridge
+  bot:
+    path:
+    - - 51.235229
+      - 4.400956
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: second
+    hull: tanker
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - 51.235617
+      - 4.399353
+    - - 51.224879
+      - 4.392757
+trials:
+- duration_s: 300

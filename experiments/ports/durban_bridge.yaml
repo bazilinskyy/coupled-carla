@@ -1,0 +1,58 @@
+# Durban (Victoria Embankment), South Africa: a participant at the helm of a ship on the port's fairway,
+# from her bridge. Generated from durban_ships.yaml by coupledcarla/shipport.py, which checked the start on the
+# map's water (bridge_starts.json). Keys: docs/ships.md. The other ship keeps her route.
+name: durban_bridge
+city:
+  name: Durban (Victoria Embankment)
+  country: South Africa
+  continent: Africa
+  size: large
+  population: 3900000
+  lat: -29.866
+  lon: 31.025
+  drive: left
+map:
+  name: durban
+  bbox:
+  - -29.87229
+  - 31.01775
+  - -29.85971
+  - 31.03225
+  lefthand: true
+  scenery:
+    port_tile: ~/port-twin/durban
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 12
+participants:
+- role: helm
+  kind: ship
+  hull: kcs
+  spawn:
+    lat: -29.870968
+    lon: 31.020129
+    heading: 55.0
+  speed_kn: 7.0
+  input: keyboard
+  view: bridge
+  bot:
+    path:
+    - - -29.864205
+      - 31.031625
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: second
+    hull: feeder
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - -29.863382
+      - 31.030988
+    - - -29.870851
+      - 31.018291
+trials:
+- duration_s: 300

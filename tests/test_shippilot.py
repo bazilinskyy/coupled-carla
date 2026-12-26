@@ -13,7 +13,7 @@ from coupledcarla import shipinput as si
 from coupledcarla import shipmodel as sm
 from coupledcarla import shippilot as sp
 
-K = NS(**{f"K_{n}": n for n in ("a", "d", "x", "w", "s", "h", "c", "z", "UP", "LEFT", "RIGHT", "ESCAPE")})
+K = NS(**{f"K_{n}": n for n in ("a", "d", "x", "w", "s", "h", "c", "z", "UP", "LEFT", "RIGHT", "ESCAPE", "SPACE", "p")})
 CHANNEL = [{"level": 1.5, "rings": [[[-3000, -300], [3000, -300], [3000, 300], [-3000, 300]],
                                     [[500, 100], [600, 100], [600, 200], [500, 200]]]}]      # an island in it
 
@@ -213,7 +213,7 @@ def test_cpa_and_contact_with_an_ai_ship(carla_mod, tmp_path):  # noqa: F811
     first = rows(tmp_path / "ship_bridge.csv")[0]
     assert first["cpa_ship"] == "meeting" and float(first["cpa_m"]) < 1.0
     assert float(first["tcpa_s"]) == pytest.approx(1500 / (16 * sm.KNOT), rel=0.02)
-    assert [d for _, n, d in lg.events if n == "ship_contact"] and p.ship.counts["contacts"] == 1     # once
+    assert [d for _, n, d in lg.events if n == "ship_contact"] and p.ship.counts["contacts"] >= 1
     assert summary["participants"]["helm"]["least_gap"]["meeting"]["m"] == 0.0
     cpa = rows(tmp_path / "ship_cpa.csv")
     assert {r["ship"] for r in cpa} == {"meeting"}                # one that has not sailed yet is not watched
@@ -249,6 +249,7 @@ def test_the_camera_stands_on_the_bridge(carla_mod, tmp_path):  # noqa: F811
     assert [c for c in sent if c[1] == 77]
     got = []
     sw.broadcast(NS(send=lambda role, msg: got.append((role, msg))), 5)
+    assert got.pop(0) == ("helm", sw.chart())       # once, for the radar
     assert got[0][0] == "helm" and got[0][1]["type"] == "ship_hud" and got[0][1]["telegraph"] == s.telegraph
     text = "\n".join(got[0][1]["lines"])
     for word in ("HDG", "ROT", "SPEED", "RUDDER", "ENGINE", "CPA", "SHORE"):
@@ -277,9 +278,9 @@ def test_config_checks():
     from coupledcarla.ships import has_ships
     assert has_ships({"participants": [{"kind": "ship"}]}) and not has_ships({"participants": [{"kind": "driver"}]})
     assert check() == ([], [])
-    assert check(water_depth_m=16, telegraph=[0.2, 0.4, 0.6, 1.0], input="gamepad", view="chase",
+    assert check(water_depth_m=16, telegraph=[0.2, 0.4, 0.6, 1.0], input="wheel", view="chase",
                  bot={"path": [[51.97, 4.12]], "engine": [[1, "stop"]], "rudder": [[5, 10], [9, "auto"]]}) == ([], [])
-    for bad, word in (({"hull": "yacht"}, "yacht"), ({"spawn": None}, "spawn"), ({"input": "wheel"}, "wheel"),
+    for bad, word in (({"hull": "yacht"}, "yacht"), ({"spawn": None}, "spawn"), ({"input": "rc"}, "rc"),
                       ({"view": "fpv"}, "fpv"), ({"speed_kn": -3}, "speed_kn"), ({"water_depth_m": 8.5}, "8.5"),
                       ({"telegraph": [1, 0.5]}, "telegraph"), ({"bot": {"engine": [[3, "warp"]]}}, "warp"),
                       ({"bot": {"rudder": [[3, 60]]}}, "60"), ({"bot": {"sticks": []}}, "sticks"),

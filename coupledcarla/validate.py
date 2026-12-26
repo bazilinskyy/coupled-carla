@@ -31,7 +31,7 @@ from pathlib import Path
 
 import yaml
 
-from . import config, drones, multigpu, photoreal, responses, shippilot, ships, study, takeover
+from . import config, drones, multigpu, photoreal, responses, shipdisplay, shippilot, shiprider, ships, study, takeover
 
 OVERRIDES = ("simulation", "traffic", "participants", "agents", "logging", "coupling", "ehmi", "eye_contact",
              "sound", "displays", "haptics", "drones", "ships")
@@ -40,8 +40,8 @@ TOP_EXTRA = {"city", "pois", "eye_contact"}
 PART_KEYS = {"role", "kind", "station", "vehicle", "spawn", "input", "view", "window", "bot", "agent", "blueprint",
              "seed", "color", "response", "automation", "sound", "displays", "haptics", "myosuite",
              "route", "destination", "autopilot", "fov", "screens", "vr"} | drones.PILOT_KEYS | \
-    shippilot.PILOT_KEYS                              # SUMO driver; cockpit view; VR (vr.py); drone and ship pilots
-KINDS = {"driver", "pedestrian", "av_passenger", "drone", "ship"}
+    shippilot.PILOT_KEYS | shiprider.RIDER_KEYS       # SUMO driver; cockpit view; VR (vr.py); drones; ships' crews
+KINDS = {"driver", "pedestrian", "av_passenger", "drone", "ship", "ship_passenger"}
 INPUTS = {"keyboard", "wheel", "autopilot", "bot", "gamepad", "rc", "myosuite"}
 SPAWN_KEYS = {"lat", "lon", "heading", "x", "y"}      # x, y: CARLA coordinates (towns.resolve_xy)
 BOT_KEYS = {"path", "start_s", "start", "speed", "look", "crossing", "ehmi", "response", "sticks", "land", "absolute",
@@ -299,7 +299,7 @@ def check_trial_config(rep, tc, where, duration, geo_checks):
                     _schedule(rep, f"{pw} bot response", bot["response"], duration)
                 if "crossing" in bot and bot["crossing"] not in (True, False, "auto"):
                     rep.error(f"{pw} bot crossing", "is auto, true or false (crosswalks.py)")
-                if bot.get("look") and bot["look"] not in ids + roles:
+                if bot.get("look") and kind != "ship_passenger" and bot["look"] not in ids + roles:
                     rep.warn(f"{pw} bot", f"look {bot['look']!r} is neither an agent nor a participant")
         if p.get("response") not in (None, False):
             r = p["response"]
@@ -338,10 +338,23 @@ def check_trial_config(rep, tc, where, duration, geo_checks):
     # drones: missions, observer cameras, drone participants (drones.check_config)
     drones.check_config(tc, where, duration, rep.error, rep.warn,
                         lambda w, pts, kind: geo_checks.append((w, _points(rep, w, pts), kind, None)))
+    shipdisplay.check((tc.get("displays") or {}).get("radar"), f"{where} displays radar", rep.error)
+    for p in parts:
+        if isinstance(p, dict) and isinstance(p.get("displays"), dict):
+            shipdisplay.check(p["displays"].get("radar"), f"{where} participant {p.get('role')} displays radar",
+                              rep.error)
     shippilot.check_config(tc, where, duration, rep.error, rep.warn,
                            lambda w, pts, kind: geo_checks.append((w, _points(rep, w, pts), kind, None)))
+    shiprider.check_config(tc, where, _fleet(tc), rep.error)
     ships.check_config(tc, where, rep.error, rep.warn,
                        lambda w, pts, kind: geo_checks.append((w, _points(rep, w, pts), kind, None)))
+
+
+def _fleet(tc):
+    try:
+        return ships.fleet_of(tc.get("ships") or {})
+    except (OSError, ValueError):            # ships.check_config says it
+        return list((tc.get("ships") or {}).get("fleet") or [])
 
 
 def check_automation(rep, pw, p, duration, geo_checks):
@@ -349,17 +362,25 @@ def check_automation(rep, pw, p, duration, geo_checks):
     if not isinstance(a, dict):
         rep.error(f"{pw} automation", "needs a mapping")
         return
-    if p.get("kind", "driver") != "driver":
-        rep.error(f"{pw} automation", "only a driver can ride in an automated car")
-    _unknown(rep, f"{pw} automation", a, takeover.DEFAULTS)
-    _unknown(rep, f"{pw} automation takeover", a.get("takeover") or {}, takeover.DEFAULTS["takeover"])
-    geo_checks.append((f"{pw} automation route", _points(rep, f"{pw} automation route", a.get("route"), 2), "car",
-                       p.get("role")))
+    kind = p.get("kind", "driver")
+    ship = kind == "ship"
+    if kind not in ("driver", "ship"):
+        rep.error(f"{pw} automation", "only a driver's car or a participant's ship can be automated")
+    defaults = takeover.SHIP_DEFAULTS if ship else takeover.DEFAULTS
+    _unknown(rep, f"{pw} automation", a, defaults)
+    _unknown(rep, f"{pw} automation takeover", a.get("takeover") or {}, defaults["takeover"])
+    geo_checks.append((f"{pw} automation route", _points(rep, f"{pw} automation route", a.get("route"), 2),
+                       "any" if ship else "car", None if ship else p.get("role")))
     if p.get("spawn"):
-        rep.warn(f"{pw} automation", "spawn is ignored: the automated car starts at its route's first point")
-    tk = takeover.spec(a)["takeover"]
-    if str(tk.get("no_reaction")).lower() not in ("brake", "keep"):
-        rep.error(f"{pw} automation takeover", "no_reaction must be brake or keep")
+        rep.warn(f"{pw} automation", f"spawn is ignored: the automated {'ship' if ship else 'car'} starts at "
+                                     f"{'her' if ship else 'its'} route's first point")
+    tk = takeover.spec(a, kind)["takeover"]
+    ways = ("brake", "stop", "keep") if ship else ("brake", "keep")
+    if str(tk.get("no_reaction")).lower() not in ways:
+        rep.error(f"{pw} automation takeover", f"no_reaction must be {', '.join(ways[:-1])} or {ways[-1]}")
+    if ship:
+        shippilot.check_automation(a, tk, f"{pw} automation", rep.error,
+                                   lambda w, pts, k: geo_checks.append((w, _points(rep, w, pts), k, None)))
     if not _num(tk.get("budget_s")) or tk["budget_s"] <= 0:
         rep.error(f"{pw} automation takeover", "budget_s must be a positive number")
     at = tk.get("at_s")
@@ -371,7 +392,7 @@ def check_automation(rep, pw, p, duration, geo_checks):
         elif duration is not None and x >= duration:
             rep.warn(f"{pw} automation takeover", f"request at {x} s, after the trial's end ({duration:g} s)")
     trg = [t for t in a.get("triggers") or [] if isinstance(t, dict)]
-    for t in trg:
+    for t in trg if not ship else ():
         _unknown(rep, f"{pw} automation trigger", t, TRIGGER_KEYS)
     if at is None and not any(t.get("takeover") for t in trg):
         rep.warn(f"{pw} automation", "no take-over request is scheduled (takeover.at_s or a trigger with "

@@ -5,9 +5,11 @@ are ordered until the next order, and the ship follows in her own time.
 Keyboard: A/D order the rudder 5 deg further to port/starboard (held: it keeps going), X midships; W/S the engine
 telegraph one step ahead/astern; H the heading autopilot on (holds the present heading) and off, with it on A/D change
 the heading by 1 deg; Left/Right look around, Up looks ahead again; C the view (bridge, bridge wing, chase), Z the
-other wing; F visual sync; Esc quits. Gamepad (Xbox layout): the left stick orders the rudder (hard over at full stick,
-midships when released), the shoulder buttons step the telegraph (right ahead, left astern), the right stick looks
-around, Y the view, X the autopilot, B midships.
+other wing; Space a short blast of the whistle, P a prolonged one; F visual sync; Esc quits. Gamepad (Xbox layout):
+the left stick orders the rudder (hard over at full stick, midships when released), the shoulder buttons step the
+telegraph (right ahead, left astern), the right stick looks around, Y the view, X the autopilot, B midships, Back a
+short blast. Steering wheel (--input wheel): the wheel orders
+the rudder, its paddles step the telegraph; the keyboard does the rest.
 """
 import math
 import time
@@ -15,7 +17,8 @@ from dataclasses import dataclass, field
 
 from .droneinput import shape
 
-KEYS_HELP = ("A/D rudder  X midships  W/S engine  H autopilot  Left/Right look  Up ahead  C view  Z wing  Esc quit")
+KEYS_HELP = ("A/D rudder  X midships  W/S engine  H autopilot  Left/Right look  Up ahead  C view  Z wing  "
+             "Space/P whistle  Esc quit")
 VIEWS = ("bridge", "bridge_wing", "chase")
 
 # telegraph steps, astern to ahead; a step's index is its place minus STOP (-4 .. 4)
@@ -32,8 +35,10 @@ HOLD_AFTER_S, HOLD_DEG_S = 0.4, 10.0          # a held rudder key keeps turning 
 LOOK_DEG_S = 45.0
 
 GAMEPAD_AXES = {"rudder": (0, 1.0), "look": (2, 1.0)}                                           # XInput, SDL2
-GAMEPAD_BUTTONS = {"view": 3, "autopilot": 2, "midships": 1, "ahead": 5, "astern": 4}
-EVENTS = {"view", "wing", "port", "starboard", "look_ahead", "quit"}
+GAMEPAD_BUTTONS = {"view": 3, "autopilot": 2, "midships": 1, "ahead": 5, "astern": 4, "blast": 6}
+WHEEL_AXES = {"rudder": (0, 1.0)}             # a car's wheel (Logitech G25/G29): paddles right 4, left 5
+WHEEL_BUTTONS = {"ahead": 4, "astern": 5}
+EVENTS = {"view", "wing", "port", "starboard", "look_ahead", "quit", "blast", "long_blast"}
 
 
 def order_index(order):
@@ -61,6 +66,7 @@ class Helm:
     autopilot: bool = False
     look: float = 0.0
     events: list = field(default_factory=list)
+    base_deg: float = None      # at the window: where an automation held the wheel when these keys were read
 
     def message(self):
         """The station's ship_input message (without its quit: the station leaves by itself)."""
@@ -90,6 +96,13 @@ class HelmKeys:
         self.max_rudder = float(max_rudder)
         self._held = {}
         self._last = None
+
+    def follow(self, rudder_deg, telegraph):
+        """Under automation (takeover.py): the wheel and the telegraph go along with its orders, so that a person who
+        takes over finds the ship's own; the next key is an order from there."""
+        h = self.helm
+        h.rudder_deg = h.base_deg = max(-self.max_rudder, min(self.max_rudder, float(rudder_deg)))
+        h.telegraph, h.autopilot, self.start_step = None, False, int(telegraph)
 
     def turn(self, deg):
         h = self.helm
@@ -123,7 +136,8 @@ class HelmKeys:
                 h.autopilot = not h.autopilot
                 h.rudder_deg = 0.0
             else:
-                name = {k.K_c: "view", k.K_z: "wing", k.K_UP: "look_ahead", k.K_ESCAPE: "quit"}.get(key)
+                name = {k.K_c: "view", k.K_z: "wing", k.K_UP: "look_ahead", k.K_ESCAPE: "quit",
+                        k.K_SPACE: "blast", k.K_p: "long_blast"}.get(key)
                 if name:
                     h.events.append(name)
         for key, side in ((k.K_a, -1), (k.K_d, 1)):
@@ -146,13 +160,13 @@ class PygameHelm:
         cfg = cfg or {}
         self.keyboard = HelmKeys(telegraph, max_rudder)
         self.joy = None
-        self.axes = dict(GAMEPAD_AXES)
+        self.axes = dict(WHEEL_AXES if kind == "wheel" else GAMEPAD_AXES)
         for name, v in (cfg.get("axes") or {}).items():
             self.axes[name] = (int(v[0]), float(v[1])) if isinstance(v, (list, tuple)) else (int(v), 1.0)
-        self.buttons = dict(GAMEPAD_BUTTONS, **(cfg.get("buttons") or {}))
-        self.deadband = float(cfg.get("deadband", 0.08))
+        self.buttons = dict(WHEEL_BUTTONS if kind == "wheel" else GAMEPAD_BUTTONS, **(cfg.get("buttons") or {}))
+        self.deadband = float(cfg.get("deadband", 0.02 if kind == "wheel" else 0.08))
         self._stick = 0.0
-        if kind == "gamepad":
+        if kind in ("gamepad", "wheel"):
             pygame.joystick.init()
             idx = int(cfg.get("joystick", 0))
             if pygame.joystick.get_count() > idx:
@@ -165,6 +179,9 @@ class PygameHelm:
         """At a station: where the host's telegraph stands (the first order steps from there) and the hull's limit."""
         self.keyboard.start_step, self.keyboard.max_rudder = int(telegraph), float(max_rudder)
 
+    def follow(self, rudder_deg, telegraph):
+        self.keyboard.follow(rudder_deg, telegraph)
+
     def poll(self, events):
         pg, kb = self.pg, self.keyboard
         pressed = pg.key.get_pressed()
@@ -173,7 +190,7 @@ class PygameHelm:
             return h
 
         def axis(name):
-            i, sign = self.axes[name]
+            i, sign = self.axes.get(name, (-1, 1.0))
             return shape(sign * self.joy.get_axis(i), self.deadband, 0.0) if 0 <= i < self.joy.get_numaxes() else 0.0
         stick = axis("rudder")
         if not h.autopilot and (stick or self._stick):         # released: midships once, then the keys' order stands

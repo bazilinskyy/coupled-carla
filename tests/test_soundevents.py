@@ -255,6 +255,6 @@ def test_places_from_a_map_folder(tmp_path):
 
 
 def test_event_names_documented():
-    assert set(soundscape.Soundscape.EVENTS) == {"horn", "bell", "shout", "hazard", "indicator"}
+    assert set(soundscape.Soundscape.EVENTS) == {"horn", "bell", "shout", "hazard", "indicator", "whistle"}
     assert ac.NB == 8
     assert SimpleNamespace is not None

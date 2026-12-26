@@ -1,0 +1,49 @@
+# A passenger on a ferry on the Nieuwe Waterweg at Hoek van Holland (coupledcarla/shiprider.py, docs/ships.md): they
+# stand on deck at the port rail and look round while the ship sails out and meets a tanker. The button and the slider
+# are for what a study asks them, for example how safe the passing feels.
+# Build the map once:  python -m coupledcarla.mapmaker "51.9755, 4.1250" --size medium --name hoek_van_holland
+# On board yourself:   python -m coupledcarla.run experiments/hoek_van_holland_ship_passenger.yaml
+#                      Left/Right: look round, Up: back over the rail
+# Without a person:    ... --headless      (the bot turns their head)
+name: hoek_van_holland_ship_passenger
+city:
+  name: hoek_van_holland
+  country: Netherlands
+  continent: Europe
+  size: small
+  population: 10212
+  lat: 51.9755
+  lon: 4.125
+  drive: right
+  country_code: NL
+map:
+  name: hoek_van_holland
+  bbox: [51.96921, 4.11479, 51.98179, 4.13521]
+  lefthand: false
+traffic:
+  cars_per_hour: 300
+  bikes_per_hour: 150
+  buses_per_hour: 4
+participants:
+- role: passenger
+  kind: ship_passenger
+  ship: ferry                      # an id of ships.fleet, or the role of a participant who steers a ship
+  view: deck                       # deck | bridge | bridge_wing | chase
+  side: port                       # the rail they stand at; look: degrees from ahead (default: over the rail)
+  input: keyboard
+  response: {button: true, slider: true}
+  bot: {look: [[20, -45], [60, -90], [100, -135]]}
+sound: {enabled: true}             # the ferry's engine, the tanker's as she passes, the bow waves
+ships:
+  environment: {wind_mps: auto, current_mps: 0.4, current_to_deg: 290}
+  fleet:
+  - id: ferry
+    hull: ropax
+    speed_kn: 8
+    route: [[51.9717, 4.1325], [51.9738, 4.1240], [51.9750, 4.1200], [51.9762, 4.1155]]
+  - id: inbound
+    hull: tanker
+    speed_kn: 8
+    route: [[51.9744, 4.1160], [51.9721, 4.1230], [51.9705, 4.1290], [51.9697, 4.1330]]
+trials:
+- duration_s: 180

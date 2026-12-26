@@ -1,0 +1,58 @@
+# Ushuaia (port), Argentina: a participant at the helm of a ship on the port's fairway,
+# from her bridge. Generated from ushuaia_port_ships.yaml by coupledcarla/shipport.py, which checked the start on the
+# map's water (bridge_starts.json). Keys: docs/ships.md. The other ship keeps her route.
+name: ushuaia_port_bridge
+city:
+  name: Ushuaia (port)
+  country: Argentina
+  continent: South America
+  size: small
+  population: 80000
+  lat: -54.811
+  lon: -68.298
+  drive: right
+map:
+  name: ushuaia_port
+  bbox:
+  - -54.81729
+  - -68.30891
+  - -54.80471
+  - -68.28709
+  lefthand: false
+  scenery:
+    port_tile: ~/port-twin/ushuaia_port
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 2
+participants:
+- role: helm
+  kind: ship
+  hull: cruise
+  spawn:
+    lat: -54.814857
+    lon: -68.290198
+    heading: 300.0
+  speed_kn: 7.0
+  input: keyboard
+  view: bridge
+  bot:
+    path:
+    - - -54.809338
+      - -68.307138
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: second
+    hull: ropax
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - -54.810042
+      - -68.307826
+    - - -54.816267
+      - -68.288717
+trials:
+- duration_s: 300

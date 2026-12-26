@@ -38,6 +38,7 @@ RECTS = {   # default place on the screen: (x of the centre, y of the centre or 
     "centre": (0.82, None, 0.24),     # at the bottom right
 }
 DEFAULT_DESIGNS = {"cluster": "cluster", "hud": "hud_speed", "centre": "centre_screen"}
+SHIP_CLUSTER = "conning"        # the cluster of a participant's ship (kind ship)
 LOW_BEAM, HIGH_BEAM, BRAKE_LIGHT, RIGHT_BLINKER, LEFT_BLINKER, REVERSE_LIGHT = 2, 4, 8, 16, 32, 64
 
 
@@ -397,9 +398,11 @@ class InCar:
             return "all"
         return d if d in self.displays else "centre"
 
-    def update(self, t, kmh, lights=0, control=None, limit=None, dt=0.05, automation=None, time_left=None):
+    def update(self, t, kmh, lights=0, control=None, limit=None, dt=0.05, automation=None, time_left=None,
+               extra=None):
         """automation: takeover.py's state of the participant's car (automated / requested / manual), when it has
-        `automation`; a request shows as TAKEOVER with time_left (s) counting down."""
+        `automation`; a request shows as TAKEOVER with time_left (s) counting down. extra: (values, conditions) of the
+        host's for these, a ship's (shippilot.PilotShip.instruments)."""
         if self.t0 is None:
             self.t0 = t
         tt = t - self.t0
@@ -468,6 +471,9 @@ class InCar:
                       "automated": state == "AUTOMATED", "manual": state == "MANUAL", "takeover": state == "TAKEOVER",
                       "message": bool(self.shown), "limit": limit is not None,
                       "over_limit": limit is not None and kmh > limit + 3}
+        if extra:
+            self.values.update(extra[0])
+            self.conds.update(extra[1])
         self.tt = tt
 
     def _message_elements(self, name):
@@ -477,7 +483,8 @@ class InCar:
                 continue
             mx, my, mw, mh = m["x"], m["y"], m["w"], m["h"]
             if name == "cluster" and abs(mx - 0.05) < 1e-6 and abs(mw - 0.9) < 1e-6:
-                mx, my, mw, mh = 0.375, 0.02, 0.25, 0.27     # between the dials, as coupled-sim
+                mx, my, mw, mh = (0.01, 0.84, 0.98, 0.15) if self.kind.startswith("ship") else (0.375, 0.02, 0.25, 0.27)
+                # a ship: the strip on top; a car: between the dials, as coupled-sim
             if name == "centre" and self.displays[name]["design"]["name"] == "message panel":
                 mx, my, mw, mh = 0.0, 0.0, 1.0, 1.0
             back = designs._norm_element({"type": "rect", "x": mx, "y": my, "w": mw, "h": mh,

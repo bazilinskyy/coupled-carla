@@ -215,10 +215,12 @@ What a participant on land needs from a passing ship:
   van Holland, where KVLCC2- and KCS-sized ships pass close to the road), and a canal with inland barges and a
   movable bridge (needs an inland hull; see Open questions).
 
-## Ship passenger (like the AV passenger)
+## Ship passenger (like the AV passenger; built 2026-12-26)
 
 Asked for by Shadab (2026-11-27): a participant who rides on a ship without steering it, as `av_passenger` rides
-in a scripted AV.
+in a scripted AV. Built as `shiprider.py` (README, "A passenger on board"); what differs from the plan below: the places are
+`view: deck | bridge | bridge_wing | chase` with `side`, or `place: [forward, starboard, up]`, the log is
+`ship_passenger.csv`, and they look round with keys or a gamepad, not yet with a mouse or a headset. The plan was:
 
 - **Kind `ship_passenger`**, with `ship: <AI ship id>` and a place on board (`deck: bridge | bow | stern |
   promenade` or an explicit `{x, y, z}` in the ship's frame).
@@ -228,8 +230,6 @@ in a scripted AV.
   the ship's frame).
 - With wave motions (above), the passenger feels them in VR; without, the deck is steady.
 - Logging: the passenger's view direction and position on board, the ship's state, as `av_passenger` is logged.
-
-This comes right after the AI ships, since it reuses them and needs no ship controls.
 
 ## Steering a ship (first version, 2026-12-26)
 
@@ -246,6 +246,71 @@ How to use it, its keys, logs and limits are in the README ("Steering a ship"). 
 - **CPA** is that of two points keeping course and speed; the **gap** is between the hull outlines at the waterline.
 - **Shore**: the water bodies of the map's `scenery.json` at the ship's level. An outline on land, or an edge of it
   crossing the shore, is a grounding.
+
+### Automation, give-way and analysis (2026-12-26)
+
+What the car participant had and the ship did not, built on the car's own modules:
+
+- **Take-over** (`takeover.py`, `studytools.py`): the same state machine, CSV, station warning and dashboard button.
+  `takeover.SHIP_DEFAULTS` holds what differs. `shiproute.AutomatedShip` is the ship's counterpart of `ai.ScriptedCar`:
+  it sails a `shiproute.Voyage` and hands over the rudder and revolutions as they stand. `takeover.detect` reads a helm:
+  an order counts against where the automation holds the wheel. The host ignores a station's orders while the automation
+  has her; only the look and the view pass.
+- **Give-way** (`colregs.GiveWay`): once a second the ship looks at the CPA she would have on the course she wants to
+  steer. The kind of encounter is set at the first sign of risk and kept until past and clear (rule 13). Among the
+  alterations of 20 to 70 deg she takes the smallest that gives the wanted CPA to every ship ahead and keeps `shore_m`
+  of water, found by sailing a copy of her ahead (`Voyage.foresee`, 2 s steps) over a 4 m grid of distances to the shore
+  (`Shore.room`). With no such course she slows down and at last stops her engine (`ship_no_room`). In a channel too narrow
+  for the wanted CPA she does not move over to the starboard side of it, as rule 9 would have her. She returns when her own course clears the others
+  with a quarter to spare; until then she holds the course she altered to, while the course back to her route turns.
+  Nearly opposite courses count as head-on also when each ship has the other a little to port: by rule 15 alone both
+  would stand on. With two equal feeders, tankers, KCS or barges the least hull-to-hull gap was 314 to 546 m
+  head-on, 339 to 421 m crossing and 447 to 546 m overtaking, against contact without the rules (simulated without
+  CARLA, 26 December 2026; `tests/test_shipconduct.py` holds the feeder's three cases).
+- **When the ship that stands on acts**: 300 s before the CPA. In the same runs, with a ship that never gives way, two
+  equal ships still touched when she waited until 180 s.
+- **Analysis** (`shipanalysis.py`): the encounter kinds come from the same function as the ships' conduct, so an AI
+  ship and the table agree on who gives way.
+
+### Displays and sound on the bridge (2026-12-26)
+
+- The host sends `ship_hud` every fifth tick with the conning values, the engine and the ships for the radar, and
+  `ship_chart` (the water's rings of `scenery.json` and the map's edges, beyond which the radar shows nothing known) once, when the station's camera is up. `incar.InCar` draws the panel
+  from `data/incar/conning.json` like any car design; `shipdisplay.Radar` draws the radar.
+- Whistle: COLREGs Annex III gives the least level at 1 m by length (143 dB from 200 m, 138 from 75 m, 130 from 20 m,
+  120 below) in one 1/3-octave band, and the fundamental's range. Our choices: a whistle that just meets it, a pitch in
+  the middle of the range, 5 dB less when A-weighted, 1 s for a short blast and 5 s for a prolonged one (rule 32: about
+  one second; four to six seconds).
+- Engine: `synth.EngineVoice` as a six-cylinder two-stroke turning with the propeller, its level with the cube of the
+  revolutions. The spectrum and both levels are our choices; no measurement of these ships was found.
+- Read in the documents on 26 December 2026: Annex III in the US edition (33 CFR 86.01), whose numbers for ships from 20 m
+  equal those of the IMO text as reprinted by cultofsea.com; the IMO noise code MSC.337(91), section 4.2 (65 dB(A) on the
+  navigating bridge, 70 on its wings); ES-TRIN 2025/1 article 8.10, French edition (70 dB(A) under way and 60 lying still
+  at 25 m; 75 and 65 only as a transitional rule for older vessels).
+- Other ships: the engine at the funnel, its level set by ES-TRIN's two limits and in between with the cube of the
+  revolutions; the bow wave as noise at the bow, 50 dB(A) at 25 m at 10 knots with 60 lg of the speed. Our choices.
+- A steering wheel (`input: wheel`) orders the rudder; its paddles step the telegraph. Not tried with a real wheel.
+
+### Window, lights, contact and ports (2026-12-26)
+
+- **The host's window** uses the station's own drawing code (`stationux.StationUX`): panel, radar, messages, lights and
+  sound. Frames saved without a window get the same overlays.
+- **Lights** (`shiplights.py`): the arcs of rule 21, the ranges of rule 22, and Annex I's intensity
+  I = 3.43e6 T D² K^-D with T = 2e-7 lux and K = 0.8. A light shows where its illuminance is at least T. In fog
+  K = 0.05^(1/V), V the visibility in nautical miles. A sidelight shows 2 deg past dead ahead (Annex I section 9 and 33 CFR
+  84.15: cut off between 1 and 3 deg). Our choices: the after masthead light 4.5 m above the forward one, the limits for fog
+  and rain, the size of a light in the picture, every lamp just as bright as the rule asks. The host sends the ships'
+  lights with their speeds; the overlay projects them into the picture, so CARLA's own fog does not dim them
+  twice. Rain switches them on but does not shorten their reach.
+- **Contact** (`shipcontact.py`): when two waterlines overlap, an impulse along the contact's normal removes the closing
+  speed there, with the mass, sway mass and yaw inertia of the ship model including the added masses; then the ships are
+  moved apart by their inverse masses. No restitution and no friction. A ship aground or replayed from AIS does not move.
+  Only for ships that a participant steers, unless `ships.contact: all`.
+- **AI ships and land**: with somebody on a ship they ground as the participants' ships do, and a start on land is moved
+  along the route; other trials keep their tracks, and the log says `ship_on_land`.
+- **Ports** (`shipport.py`): the start is the first place along the fairway lane that passes the checks in the module's
+  docstring; a hull too large for the port gives way to the next smaller one. It needs `<port>_ships.yaml` and the
+  built map, both made by code that is not in the repository yet.
 
 ### Going astern and stopping
 
@@ -267,8 +332,8 @@ Tried on CARLA 1.0 (level `HoekVanHollandPort`, lin5080-2, 2026-12-26): the exam
 presses at the host's window and at a station, the bot at a station, and the wing and chase views. The key presses were
 simulated; nobody has steered with a real keyboard or gamepad yet. The look on CARLA 0.9.16 (`shapes`) is untested.
 
-Still open: propeller walk (no published coefficients found), bank effects and squat, thrusters, a depth map, contact
-forces, AI ships that give way, radar and chart displays, wheel and telegraph hardware.
+Still open: propeller walk (no published coefficients found), bank effects and squat, thrusters, a depth map, fog signals,
+the lights of ships at anchor or towing, lights in the views from the shore, wheel and telegraph hardware.
 
 ## AI ships
 

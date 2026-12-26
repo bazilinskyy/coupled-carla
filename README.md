@@ -77,7 +77,7 @@ the drivable road network, cycleways in red, the participant in red and SUMO tra
 - [Maps](#cities): [19 cities](#cities), [real-world scenery, terrain and weather](#real-world-scenery-terrain-and-weather), [parked cars](#parked-cars), [night and rain](#night-and-rain), [scenery on CARLA 1.0](#scenery-on-carla-10-and-on-baked-levels), [public transport](#public-transport), [standard CARLA maps](#standard-carla-maps)
 - [Experiments](#experiment-files): [experiment files](#experiment-files), [participants, inputs and views](#participants-inputs-and-views), [coupled experiments](#coupled-experiments-phase-2), [the Eindhoven crossing](#running-the-eindhoven-crossing), [study tools](#study-tools), [simulated humans](#simulated-humans-optional), [session dashboard](#session-dashboard), [VR stations](docs/lab_guide.md#vr-stations), [sound, in-car displays and eHMIs](#sound-in-car-displays-and-designed-ehmis), [drones](#drones), [ships](#ships)
 - [CARLA 1.0 and the digital twin](#phase-3-carla-10-and-the-eindhoven-digital-twin): [running on CARLA 1.0](#running-on-carla-10), [the Eindhoven twin](#the-eindhoven-digital-twin)
-- [Ships](#ships): [the ship model](#how-a-ship-moves), [steering a ship](#steering-a-ship), [how ships look](#how-a-ship-looks), [real ship traffic (AIS)](#real-ship-traffic-an-ais-recording), [a twin of the port of Rotterdam](#a-twin-of-the-port-of-rotterdam) · [Drones](#drones) · [Birds](#birds)
+- [Ships](#ships): [the ship model](#how-a-ship-moves), [steering a ship](#steering-a-ship), [a passenger on board](#a-passenger-on-board), [how ships look](#how-a-ship-looks), [real ship traffic (AIS)](#real-ship-traffic-an-ais-recording), [a twin of the port of Rotterdam](#a-twin-of-the-port-of-rotterdam) · [Drones](#drones) · [Birds](#birds)
 - [Traffic](#traffic) · [Who the pedestrians are](#who-the-pedestrians-are) · [Traffic lights](#traffic-lights)
 - [Data](#logging-and-data): [logging](#logging-and-data), [analysis](#analysis), [trial viewer](#trial-viewer)
 - [Performance](#performance) · [coupled-sim features](#coupled-sim-features-in-coupled-carla) · [Known limits](#known-limits) · [Roadmap](#roadmap)
@@ -125,7 +125,7 @@ under CC0, CC BY 4.0, Licence Ouverte, ODbL or their open data terms). See
 | **Two CARLA generations** | The same experiment files for CARLA 0.9.16 (UE 4.26) and CARLA 1.0 (UE 5.8): renamed blueprints are mapped to their closest stand-ins, and the scenery has a mesh catalogue per version. |
 | **Study tools** | Counterbalanced trial plans per participant, an experiment validator, continuous responses (hold button, slider), take-over requests in automated driving, a session dashboard to run a whole experiment from a browser, station sound (vehicles, AVAS, spoken eHMIs), in-car displays, haptic cues and eHMIs from design files: coupled-sim's study tools on CARLA ([Study tools](#study-tools)). |
 | **Eindhoven digital twin** | Central Eindhoven baked into a CARLA 1.0 level from Dutch open data (AHN terrain, 3DBAG buildings, OSM roads with lane markings, kerbs and sidewalks), driven with SUMO traffic on its own OpenDRIVE ([The Eindhoven digital twin](#the-eindhoven-digital-twin)). |
-| **Ships** | AI ships on routes or replayed from real AIS tracks, seen from the shore, and a participant steering one from her bridge (keyboard, gamepad): an MMG manoeuvring model with current, wind and waves; eight hulls (a VLCC tanker and a product tanker, container ships large and small, a ro-pax ferry, an inland barge, a tug, a cruise ship) or any ship from its dimensions; meshes made from the hulls for CARLA 1.0; traffic from a recorded week of real AIS at Hoek van Holland ([Ships](#ships)). |
+| **Ships** | AI ships on routes or replayed from real AIS tracks, seen from the shore, and a participant steering one from her bridge (keyboard, gamepad, wheel), by hand or after a take-over request, by day, at night and in fog; a passenger on board; AI ships that give way by the collision regulations' rules: an MMG manoeuvring model with current, wind and waves; eight hulls (a VLCC tanker and a product tanker, container ships large and small, a ro-pax ferry, an inland barge, a tug, a cruise ship) or any ship from its dimensions; meshes made from the hulls for CARLA 1.0; traffic from a recorded week of real AIS at Hoek van Holland ([Ships](#ships)). |
 
 ## Make a map of any place
 
@@ -2134,7 +2134,8 @@ flowchart LR
 - **Roles** (`participants[].kind`): `driver` (a manual car: keyboard or G25 wheel, R puts the car back on its
   lane), `pedestrian` (a walker: W/S/A/D, mouse or arrows to look, Shift to run; camera at eye height) and
   `av_passenger` (rides in a scripted AV, front passenger seat; keys 1-9 choose the eHMI message, 0 switches it
-  off). Every station has F for a visual sync and Esc to leave.
+  off). Pilots of [drones](#drones), and a [ship's](#steering-a-ship) helm (`ship`) and
+  [passenger](#a-passenger-on-board) (`ship_passenger`) are kinds too. Every station has F for a visual sync and Esc to leave.
 - **AI participants** (`agents`, [`coupledcarla/ai.py`](coupledcarla/ai.py)):
   - `kind: car`: follows a route through lat/lon points, planned on the lanes, at a speed profile set by
     **triggers** along the route, after coupled-sim's SpeedSettings: `{at: [lat, lon] | at_m: metres,
@@ -3363,7 +3364,7 @@ Tools for running studies with participants, ported from coupled-sim (#80, #88, 
   a 0-100 slider sampled every frame (keys B and N/M, a gamepad's shoulder button and d-pad, a wheel's buttons and
   paddles), shown as a small panel; `<trial>/responses.csv` has coupled-sim's columns
   (`utc;time;frame;button;button_value;presses;slider`) plus role, station frame and sample age.
-- **Automated driving and take-over requests** (`automation:` on a driver, `coupledcarla/takeover.py`): the car
+- **Automated driving and take-over requests** (`automation:` on a driver, or on a [ship](#steering-a-ship), `coupledcarla/takeover.py`): the car
   drives itself along a route; a take-over request (at a time, on a route trigger, from T at the station or the
   dashboard) shows a flashing TAKE OVER with beeps; the driver takes over by steering, braking, throttle or Enter,
   or the car brakes to a stop without a reaction. `<trial>/takeover.csv` uses coupled-sim's TakeOver columns.
@@ -3802,9 +3803,9 @@ all gulls.
 ## Ships
 
 AI ships sail in a trial, to be seen from the shore ([`ships.py`](coupledcarla/ships.py)): drivers, cyclists and
-pedestrians on the quays and dikes see real-sized ships pass, sailed by a ship-manoeuvring model. A ship passenger
-(like the AV passenger) comes later. A participant can also steer a ship from her bridge among them
-([Steering a ship](#steering-a-ship)).
+pedestrians on the quays and dikes see real-sized ships pass, sailed by a ship-manoeuvring model. A participant can also
+steer a ship from her bridge among them ([Steering a ship](#steering-a-ship)), or ride on one
+([A passenger on board](#a-passenger-on-board)).
 
 <table>
 <tr>
@@ -3932,17 +3933,122 @@ participants:
 | H | X | heading autopilot on or off; with it on, A / D change the heading by 1° |
 | Left / Right, Up | right stick | look around, look ahead |
 | C, Z | Y | next view; the other bridge wing |
+| Space, P | Back (short) | a short or a prolonged blast of her whistle |
+| R | | the radar larger, hidden, and back |
 | F | | the flash and beep to synchronise recordings, as for every participant |
 | Esc | | ends the trial |
 
-The view carries a simple conning display: heading, rate of turn, speed through the water and over the ground, rudder
-ordered and actual, engine ordered and actual revolutions, the ship with the nearest closest point of approach (CPA) and
-the distance to the shore.
+With `input: wheel` (`--input wheel` at a station) a car's steering wheel orders the rudder and its paddles step the
+telegraph; the keys do the rest.
+
+The host's window shows a conning panel (heading, rate of turn, speed through the water and over the ground, rudder ordered
+and actual, engine ordered and actual revolutions, the closest point of approach (CPA) of the ship that comes nearest and
+the distance to the shore) and a radar, without any setting; `displays: {cluster: false, radar: false}` takes them away. At
+a station and in the frames of a headless run they are there when `displays` asks for them.
+
+**Automation with take-over requests** works as for the car ([Study tools](#study-tools)): with `automation` she sails a
+route by herself until a request hands her over, at a time, on a trigger, from T at the station or from the dashboard.
+[`experiments/hoek_van_holland_bridge_takeover.yaml`](experiments/hoek_van_holland_bridge_takeover.yaml) asks when a barge
+would pass too close:
+
+```yaml
+  automation:
+    route: [[51.9717, 4.1325], [51.9738, 4.1240], [51.9762, 4.1155]]   # she starts at the first point; no spawn needed
+    speed_kn: 8
+    colregs: true              # gives way to other ships while automated (left out: she does not)
+    triggers:
+    - {cpa_m: 120, tcpa_s: 120, takeover: true}    # a ship would pass within 120 m in under 2 min: a request
+    - {at_m: 900, speed_kn: 5}                     # 900 m along the route: 5 kn
+    takeover: {at_s: 60, budget_s: 30, no_reaction: brake}
+```
+
+The person takes the helm with a rudder order, the telegraph, H or Enter (gamepad: Start); Enter hands her back, and she
+picks up the route from its nearest point. Until then the wheel and the telegraph follow the automation, so she is taken
+over as she sails. The request shows a flashing TAKE OVER box and beeps, at a station and at the host's window alike; it is
+in `takeover.csv`, `events.csv` and the displays' `cues.csv` (`takeover_request`), and a headless run saves a picture at that
+moment. Without a reaction in `budget_s` the engine stops her (`brake`: half astern until she lies still;
+`stop`: engine stopped, she runs on) or the automation goes on (`keep`). `takeover.csv` has the car's columns. The budget
+of 30 s, half astern and the bot's 5 s are our choices.
+
+**Ships that react.** The AI ships keep their routes unless told otherwise. `ships.colregs: true`, or `colregs` on one
+ship, makes them give way by the collision regulations' rules for head-on, crossing and overtaking
+([`colregs.py`](coupledcarla/colregs.py)): to starboard, 20° or more, and back to the route when clear. She sails each alteration ahead in her own
+ship model first and takes only one that keeps `shore_m` (20 m, our choice) of water beside her; where there is none she slows
+down or stops her engine, and the log says so (`ship_no_room`). The ship that stands on acts when the other does not. `triggers` on a ship change her
+speed or course, stop her or send her back to her route, at a place, a time or a CPA
+([`shiproute.py`](coupledcarla/shiproute.py)). Ships replayed from AIS never react.
+
+```yaml
+ships:
+  colregs: true                # or {cpa_m: 300, tcpa_s: 480, min_alter_deg: 20, max_alter_deg: 70, stand_on_s: 300, shore_m: 20}
+  fleet:
+  - {id: inbound, hull: tanker, route: [...], triggers: [{at_m: 700, speed_kn: 5}, {at_s: 120, course_deg: 100}]}
+```
+
+The rules give no distances: 300 m, 480 s, 20° and the rest are our choices. In a channel a ship needs less: with 300 m
+she keeps far out and slow, so the example uses `{cpa_m: 220, tcpa_s: 240}`. Fairway rules, traffic lanes, fog, sound signals
+and VHF are left out, so this gives plausible and repeatable ships, not a rule-proof pilot.
+
+**Her bridge's displays** are drawn by the station and the host's window, with the car's designs and timed messages
+([In-car displays](#sound-in-car-displays-and-designed-ehmis)): `cluster: true` is a conning panel (heading, rate of turn, speeds,
+rudder and its order, engine, CPA, distance to the shore) and `radar` shows the ships around her with vectors over the
+map's water ([`shipdisplay.py`](coupledcarla/shipdisplay.py)). `fov` or `screens: 3` widens the view.
+
+```yaml
+displays:
+  cluster: true
+  radar: {range_m: 1500, vector_min: 3, orientation: north_up, chart: true, cpa_alarm_m: 200}   # or head_up
+  # radar: {show: large}       # normal | large | hidden: how it starts; `rect: [x, y, width]` places it
+  messages: [{at: 5, seconds: 8, text: "Inbound tanker ahead"}]
+```
+
+The radar shows true positions, without clutter, shadows or errors, and the chart has no depths, buoys or fairway lines.
+It stands below the horizon, so that it hides no ship ahead. Hatched grey is beyond the map, where nothing is known; brown is land.
+
+**Sound** (`sound: {enabled: true}`): her engine by its revolutions and her generators, on top of the place's own sounds,
+muffled inside the wheelhouse. Space gives a short blast of her whistle and P a prolonged one; with `ships.whistle: true`
+a ship that gives way sounds rule 34's signal. Whistles follow the
+collision regulations' Annex III in level and pitch by the ship's length (read in the
+[US edition, 33 CFR 86.01](https://www.law.cornell.edu/cfr/text/33/86.01)). The engine's 58 dB(A) and the generators' 48 dB(A)
+are our choices, under the 65 dB(A) limit for a navigating bridge (70 dB(A) on its wings) in section 4.2 of the
+[IMO noise code](https://wwwcdn.imo.org/localresources/en/KnowledgeCentre/IndexofIMOResolutions/Documents/MSC%20-%20Maritime%20Safety/337%2891%29.pdf).
+On board one also hears the other ships within 1.5 km (`sound.ships`; `true`: on the quay too): their engines, as loud
+as [ES-TRIN 2025/1](https://www.cesni.eu/wp-content/uploads/2024/11/ES_TRIN_2025_signed_fr.pdf) article 8.10 allows an
+inland vessel (70 dB(A) under way and 60 dB(A) lying still, at 25 m from her side), and their bow waves. That is a limit, not
+a measurement, and we found no level for sea-going ships or for a bow wave, so both are our choices.
+
+**Navigation lights** ([`shiplights.py`](coupledcarla/shiplights.py)). From sunset to sunrise, in fog (visibility under 1 km)
+and in heavy rain every ship shows the lights of the collision regulations: white masthead lights (two from 50 m of
+length), a green sidelight to starboard, a red one to port and a white sternlight, each over its own arc. They reach as far as
+rule 22 asks for her length (6 nautical miles for the masthead lights and 3 for the others from 50 m), and less far in fog,
+by Annex I's formula. `ships.lights` is `auto`, `true` or `false`. They are drawn over the picture on board a ship (at the
+host's window, at a station, in saved frames), not in the pictures of people on shore or in the film cameras.
+[`experiments/hoek_van_holland_bridge_night.yaml`](experiments/hoek_van_holland_bridge_night.yaml) has a trial on a clear
+night and one in fog.
+
+**Contact** ([`shipcontact.py`](coupledcarla/shipcontact.py)). A ship that a participant steers no longer sails through
+others: at a contact the two lose the speed at which they close, push each other aside by their masses (with the water that
+moves along, from the ship model) and slide past. The event says how fast they met and how much energy went into it.
+`ships.contact: all` does the same between AI ships, whose trials otherwise stay as they were; `false` switches it off. It
+does not rebound, there is no friction and no damage; an AI ship goes on with her route afterwards.
+
+**Other ports.** [`experiments/ports`](experiments/ports) has a bridge experiment (`<port>_bridge.yaml`) for 15 ports, from
+Antwerp to Valparaíso. [`shipport.py`](coupledcarla/shipport.py) makes them from a port's ships experiment and its built map,
+and checks each start: the ship lies in the map's water, clear of the shore, with room ahead, and her bot sails on for
+at least two minutes without touching anything. [`bridge_starts.json`](experiments/ports/bridge_starts.json) has the
+numbers, and why Los Angeles, Shanghai and Valletta have none. The maps and the ships experiments they come from are
+not in the repository yet, so these files need the port maps first; no depths were checked, and none was run in CARLA.
+
+**Analysis.** After the trial, and with `python -m coupledcarla.analysis`, [`shipanalysis.py`](coupledcarla/shipanalysis.py)
+writes `ship_encounters.csv` (per other ship: kind of encounter and who gives way, or `no risk`, least gap, CPA and time to it, PET, her
+first action and how long before the CPA, contact), `ship_voyages.csv` (distance, speeds, orders, groundings, contacts)
+and `ship_timeline.png`, and for an experiment `study_ship_encounters.csv` and `study_ship_voyages.csv`. The browser viewer
+shows the water and each ship's outline.
 
 **Logs.** `ship_bridge.csv` has one row per tick: the orders, the ship's state, the nearest CPA and its time, the least gap
 to another ship and the distance to the shore. `ship_cpa.csv` has range, bearing, CPA, time to CPA and hull-to-hull gap for
 every other ship, twice a second. `events.csv` gets `ship_telegraph`, `ship_autopilot`, `ship_aground` and
-`ship_contact`; `summary.json` the least gap to each ship and the number of groundings and contacts. The participant's
+`ship_contact` (with the closing speed and the energy), for AI ships `ship_gives_way`, `ship_no_room` and `ship_start_moved`, and `ship_lights` when the lights go on or off; `summary.json` the least gap to each ship and the number of groundings and contacts. The participant's
 ship is also in `ships.csv` and `frames.csv` (kind `ship`).
 
 **Stopping and going astern** need more than the MMG model, which holds for a ship going ahead. For a participant's ship
@@ -3963,14 +4069,43 @@ KVLCC2 results, but less: at a depth of 1.2 draughts the model's tactical diamet
 
 **Limits.**
 
-- No propeller walk, bank effect, squat, ship-to-ship interaction, thrusters, tugs, anchors or mooring lines.
+- No propeller walk, bank effect, squat, forces between ships that pass close by, thrusters, tugs, anchors or mooring lines.
 - The depth is one number for the whole map: she grounds at the water's edge, not on shoals. Where the map's water ends at
-  the map's edge there is no shore. A grounded ship stops where she touched and can leave under her own power.
-- Contact with another ship is logged and shown, not simulated: the ships pass through each other.
-- The AI ships keep their routes and do not give way.
+  the map's edge there is no shore. A grounded ship stops where she touched and can leave under her own power. With somebody on a ship the AI ships
+  ground too, and one whose route starts on land starts at the first clear place along it (`ship_start_moved`). In other
+  trials they sail as before, and `ship_on_land` says when one crosses the shore.
+- A contact is two rigid bodies in the plane, over in one tick: no damage, no heel.
+- The lights are hidden by other ships' hulls, not by buildings, quays or the ships' own superstructures. No lights for
+  anchoring, towing or pilots, and an inland barge shows a sea-going ship's. No fog signals (rule 35).
+- AI ships give way only with `colregs`, by the simple rules above.
 - The shares of revolutions on the telegraph, 85 % power astern and the drift angles and turning rates between which
   the low-speed model takes over are our choices, not measurements. KVLCC2 stops shorter than real tankers of her size, as
   her published resistance is that of a 7 m model.
+
+### A passenger on board
+
+A participant of kind `ship_passenger` rides on a ship that others sail, as `av_passenger` rides in an agent's car
+([`shiprider.py`](coupledcarla/shiprider.py)): an AI or AIS ship of `ships.fleet`, or the ship another participant steers.
+[`experiments/hoek_van_holland_ship_passenger.yaml`](experiments/hoek_van_holland_ship_passenger.yaml) puts one on a ferry
+that meets a tanker:
+
+```yaml
+participants:
+- role: passenger
+  kind: ship_passenger
+  ship: ferry                  # an id of ships.fleet, or the role of a participant who steers a ship
+  view: deck                   # deck | bridge | bridge_wing | chase
+  side: port                   # the rail they stand at
+  look: -90                    # degrees from ahead, + to starboard (left out: over the rail on deck, else ahead)
+  input: keyboard              # Left/Right: look round, Up: back; station: true for a station of its own
+  response: {button: true, slider: true}
+  bot: {look: [[20, -45], [60, -90]]}    # without a person: faces these directions from these times
+```
+
+They steer nothing; the answers (`response`), sound and displays work as at other stations. `place: [forward, starboard,
+up]` stands them elsewhere on board, in metres from amidships on the waterline. `ship_passenger.csv` has every tick where they
+stood and looked, the ship's heading, turn and speed, and the nearest other ship. They cannot walk about, and the deck is steady: the
+ships do not heave, roll or pitch.
 
 ### How a ship looks
 
@@ -5975,6 +6110,10 @@ coupledcarla/
   ships.py           the AI and AIS ships on the host: routes, tracks, looks, logs
   shipinput.py       a ship's helm and engine telegraph (keyboard, gamepad), bot helm
   shippilot.py       a participant's ship: orders, bridge views, conning display, CPA, shore, logs
+  shipdisplay.py     the radar and chart on the bridge of a participant's ship
+  shiproute.py       a ship that sails a route by herself: triggers, a participant's automation
+  colregs.py         who gives way when two ships meet, and how an AI ship does it
+  shipanalysis.py    ship encounters and voyages of a trial
   station.py         a participant's station (driver, pedestrian, AV passenger; keyboard, wheel or bot)
   coupling.py        host <-> station control channel (TCP, JSON lines)
   ai.py              scripted AI cars and walkers, eHMI slots, eye contact, the crowd, SUMO yielding

@@ -1,0 +1,58 @@
+# Dakar (port), Senegal: a participant at the helm of a ship on the port's fairway,
+# from her bridge. Generated from dakar_ships.yaml by coupledcarla/shipport.py, which checked the start on the
+# map's water (bridge_starts.json). Keys: docs/ships.md. The other ship keeps her route.
+name: dakar_bridge
+city:
+  name: Dakar (port)
+  country: Senegal
+  continent: Africa
+  size: small
+  population: 1100000
+  lat: 14.679
+  lon: -17.426
+  drive: right
+map:
+  name: dakar
+  bbox:
+  - 14.67271
+  - -17.4325
+  - 14.68529
+  - -17.4195
+  lefthand: false
+  scenery:
+    port_tile: ~/port-twin/dakar
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 2
+participants:
+- role: helm
+  kind: ship
+  hull: barge
+  spawn:
+    lat: 14.676249
+    lon: -17.421807
+    heading: 305.0
+  speed_kn: 7.0
+  input: keyboard
+  view: bridge
+  bot:
+    path:
+    - - 14.682784
+      - -17.431618
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: second
+    hull: tanker
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - 14.682486
+      - -17.431828
+    - - 14.675548
+      - -17.421412
+trials:
+- duration_s: 300

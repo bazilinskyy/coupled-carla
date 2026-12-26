@@ -12,10 +12,14 @@ import math
 import time
 from pathlib import Path
 
-from . import designs, ehmi_design, ehmi_inside
+from . import designs, ehmi_design, ehmi_inside, shipdisplay, shiplights
+from .incar import SHIP_CLUSTER
 from .soundscape import Soundscape, WorldBodies, body_of
 
-SOUND_EVENTS = ("horn", "bell", "shout")     # other road users' sounds the soundscape renders (Soundscape.event)
+SOUND_EVENTS = ("horn", "bell", "shout", "whistle")     # other road users' sounds the soundscape renders (Soundscape.event)
+
+
+SHIP_KINDS = ("ship", "ship_passenger")
 
 
 def welcome_extras(tc, pcfg, kind=None, base=None, log=print, default_states=(), default_ehmi=None):
@@ -33,6 +37,8 @@ def welcome_extras(tc, pcfg, kind=None, base=None, log=print, default_states=(),
                           "rhd": str(disp.get("rhd") or "").lower() == "mirror"
                           and bool((tc.get("map") or {}).get("lefthand")),
                           "hud": {k: disp[k] for k in ("hud_distance_m", "hud_fov_deg", "hud_down_deg") if k in disp}}
+    if kind in SHIP_KINDS and any((pcfg or {}).get(k) for k in ("fov", "screens")):     # the bridge's windows
+        out["cockpit"] = {k: pcfg.get(k) for k in ("fov", "screens")}
     for k in ("sound", "displays", "haptics"):
         merged = config._merge(tc.get(k) or {}, (pcfg or {}).get(k) or {})
         if k == "displays" and merged:
@@ -42,6 +48,7 @@ def welcome_extras(tc, pcfg, kind=None, base=None, log=print, default_states=(),
                     continue
                 d = spec.get("design") if isinstance(spec, dict) and "states" not in spec else spec
                 d = {"cluster": "cluster", "hud": "hud_speed", "centre": "centre_screen"}[name] if d is True else d
+                d = SHIP_CLUSTER if kind == "ship" and name == "cluster" and spec is True else d
                 try:
                     merged[name] = {"design": designs.load(d, "incar", base),
                                     "rect": spec.get("rect") if isinstance(spec, dict) else None}
@@ -87,6 +94,7 @@ def wanted(welcome):
     return bool((w.get("sound") or {}).get("enabled") or (w.get("haptics") or {}).get("enabled")
                 or (w.get("cockpit") or {}).get("wheel") is True
                 or any(disp.get(k) for k in ("cluster", "hud", "centre", "messages", "messages_file"))
+                or w.get("kind") in SHIP_KINDS          # the radar, and the other ships' lights
                 or (w.get("ehmi_designs") and w.get("ehmi_render", "world") in ("station", "both"))
                 or bool((w.get("ehmi_inside") or {}).get("cars") or (w.get("ehmi_inside") or {}).get("own")))
 
@@ -111,6 +119,10 @@ class StationUX:
         self._actors = {}
         self.drones = []
         self.ears = None
+        self.others, self.others_t = [], 0.0    # the other ships as sources of sound, and when they were there
+        self.radar = None           # shipdisplay.Radar: a ship's bridge
+        self.lights = shiplights.Overlay() if self.kind in SHIP_KINDS else None
+        self.ship = None            # her instruments and engine, from the host (ship_hud)
         self._tor_prev = None
         self.t = 0.0
         self.trial = None
@@ -160,11 +172,13 @@ class StationUX:
         hap = w.get("haptics") or {}
         shows = any(disp.get(k) for k in ("cluster", "hud", "centre", "messages", "messages_file"))
         spin = bool((w.get("cockpit") or {}).get("wheel")) and view is not None
-        if self.kind in ("driver", "av_passenger") and (shows or hap.get("enabled") or spin):
+        if self.kind == "ship" and disp.get("radar"):
+            self.radar = shipdisplay.Radar(disp["radar"], self.size)
+        if self.kind in ("driver", "av_passenger", *SHIP_KINDS) and (shows or hap.get("enabled") or spin):
             from .incar import InCar, LimitWatcher
             self.incar = InCar(disp, self.kind, self.size, log=self.log, on_event=self._incar_event,
                                sim_time=w.get("sim_time"))
-            if shows or hap.get("enabled"):
+            if self.kind not in SHIP_KINDS and (shows or hap.get("enabled")):
                 self.limits = LimitWatcher(world.get_map(), log=self.log)
             if view is not None:
                 self._cabin_start(world, actor, view, fov, version)
@@ -266,11 +280,28 @@ class StationUX:
             return
         if msg.get("type") == "sound_event":  # the living city's horns and bells (livingcity.py, reactions.py)
             if self.scape is not None and msg.get("name") in SOUND_EVENTS:
-                self.scape.event(msg["name"], msg.get("actor_id"), msg.get("kind"))
+                at = (msg["x"], msg["y"], msg["z"]) if msg["name"] == "whistle" else None     # ships: no Body
+                self.scape.event(msg["name"], msg.get("actor_id"), msg.get("kind"), at=at, length=msg.get("length"))
             return
         if msg.get("type") in ("drone_hud", "ship_hud"):   # a drone pilot hears from where they stand, not at the
             # drone; a helmsman on the bridge
             self.ears = msg.get("ears")
+            self.ship = msg if msg["type"] == "ship_hud" else None
+            if self.ship is not None:
+                self.others = msg.get("sources") or []
+                self.others_t = self.t
+                if self.lights is not None:
+                    self.lights.on_message(msg.get("lights"), self.t)
+            if self.radar is not None:
+                self.radar.on_message(msg)
+            return
+        if msg.get("type") == "ship_sounds":  # the ships' noise at the other stations (sound.ships: true)
+            if self.kind not in SHIP_KINDS:
+                self.others, self.others_t = msg.get("sources") or [], self.t
+            return
+        if msg.get("type") == "ship_chart":
+            if self.radar is not None:
+                self.radar.on_message(msg)
             return
         if msg.get("type") != "ehmi_state":
             return
@@ -326,6 +357,8 @@ class StationUX:
         for e in events:
             if e.type == pygame.KEYDOWN and e.key == pygame.K_F3 and self.scape is not None:
                 self.scape.toggle_calibration()
+            if e.type == pygame.KEYDOWN and e.key == pygame.K_r and self.radar is not None:
+                self.cue("radar", self.radar.key())
 
     def _automation(self, tor, t):
         """The automation state of takeover.py's StationTakeOver (automated / requested / manual) for the displays,
@@ -335,6 +368,9 @@ class StationUX:
             return None, None
         state = tor.state
         if state == "requested" and self._tor_prev != "requested":
+            tk = tor.sp["takeover"]
+            self.cue("takeover_request", "TAKE OVER", f"budget {float(tk.get('budget_s', 7.0)):g} s, "
+                                                      f"{'beeps' if tk.get('beep', True) else 'no beeps'}")
             if self.haptics is not None:
                 self.haptics.cue("takeover", t, detail="automation")
             if self.scape is not None and not tor.sp["takeover"].get("beep", True):
@@ -344,7 +380,10 @@ class StationUX:
         left = None
         if state == "requested":
             budget = float(tor.sp["takeover"].get("budget_s", 7.0))
-            left = budget - (time.time() - tor.shown_at) if tor.shown_at is not None else budget
+            if getattr(tor, "t_request", None) is not None:        # at the host's window: takeover.TakeOver itself
+                left = budget - (t - tor.t_request)
+            else:
+                left = budget - (time.time() - tor.shown_at) if tor.shown_at is not None else budget
         return state, left
 
     def tick(self, snap, t, events=(), heading=None, tor=None):
@@ -376,17 +415,24 @@ class StationUX:
                 import carla
                 loc = carla.Location(*self.ears[:3])
             bodies = self.bodies(snap, (loc.x, loc.y))
-            self.scape.update(t, (loc.x, loc.y, loc.z, yaw), bodies, own=own, own_control=ctl, drones=self.drones)
+            self.scape.ship = (self.ship or {}).get("engine")
+            dt = max(0.0, min(1.0, t - self.others_t))
+            self.scape.ships = [dict(o, x=o["x"] + o["vx"] * dt, y=o["y"] + o["vy"] * dt) for o in self.others]
+            self.scape.update(t, (loc.x, loc.y, loc.z, yaw), bodies, own=own, own_control=ctl, drones=self.drones,
+                              listener_h=(self.scape.ship or {}).get("above_water"))
+        auto, left = self._automation(tor, t)
         if self.incar is not None:
             kmh = 3.6 * math.hypot(own.vx, own.vy) if own is not None else 0.0
             limit = self.limits.update(t, self.actor.get_location()) if self.limits is not None else None
             dt = t - getattr(self, "_t_prev", t)
             self._t_prev = t
-            auto, left = self._automation(tor, t)
             if own is not None:
                 self.incar.set_electric(own.electric)
+            extra = (self.ship or {}).get("values")
+            if extra:
+                kmh = self.ship["kmh"]
             self.incar.update(t, kmh, own.lights if own is not None else 0, ctl, limit, dt, automation=auto,
-                              time_left=left)
+                              time_left=left, extra=extra)
         if self.haptics is not None:
             near = self._nearest_ehmi() if any(str(c.get("on", "")).startswith("ehmi:")
                                                for c in self.haptics.cues) else None
@@ -439,8 +485,14 @@ class StationUX:
         return (self._segments_of(self.ehmi_draw),
                 ehmi_inside.for_occupant(self._segments_of(self.ehmi_cabin), self.inside_mode))
 
-    def draw(self, surface, fov=90.0):
-        """Draws the station-side eHMIs and the in-car displays onto the station's screen (before flip)."""
+    def draw(self, surface, fov=90.0, cam=None):
+        """Draws the station-side eHMIs and the in-car displays onto the station's screen (before flip). cam: (x, y, z,
+        pitch, yaw, roll) of the picture, else the camera's now."""
+        if self.lights is not None and self.lights.msg and (cam or self.camera is not None):
+            if cam is None:
+                tf = self.camera.get_transform()
+                cam = (tf.location.x, tf.location.y, tf.location.z, tf.rotation.pitch, tf.rotation.yaw, tf.rotation.roll)
+            self.lights.draw(surface, cam, fov, self.t)
         if (self.ehmi_draw or self.ehmi_cabin) and self.camera is not None:
             import pygame
             tf = self.camera.get_transform()
@@ -458,6 +510,8 @@ class StationUX:
                 surface.blit(glow, (0, 0), special_flags=pygame.BLEND_RGB_ADD)
         if self.incar is not None:
             self.incar.draw(surface)
+        if self.radar is not None:
+            self.radar.draw(surface)
         if self.indicator is not None and self.actor is not None:
             self._draw_indicator(surface)
 
@@ -481,7 +535,7 @@ class StationUX:
 
     def wants_frames(self):
         return bool((self.incar is not None and (self.incar.displays or self.cabin is not None)) or self.ehmi_draw
-                    or self.ehmi_cabin or self.indicator is not None)
+                    or self.radar is not None or (self.lights is not None and self.lights.msg) or self.ehmi_cabin or self.indicator is not None)
 
     def save_frame(self, rgb, path, fov=90.0):
         """Headless: the camera image (H x W x 3 RGB) with the displays drawn over it, saved as a JPEG."""
@@ -489,3 +543,5 @@ class StationUX:
         surf = pygame.surfarray.make_surface(rgb.swapaxes(0, 1))
         self.draw(surf, fov)
         pygame.image.save(surf, str(path))
+
+

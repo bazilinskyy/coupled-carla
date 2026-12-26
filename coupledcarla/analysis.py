@@ -14,6 +14,7 @@ The host runs it after every trial. Per trial it writes <trial>/analysis/:
                   (when matplotlib is installed)
   responses.csv   per responding participant: button held (s, share), presses, first press, slider mean/range/end
   takeovers.csv   per take-over request: source, how, reaction time, no reaction
+  ship_*.csv, ship_timeline.png   a participant's ship: her encounters and her voyage (shipanalysis.py)
 
 and for an experiment folder also <experiment>/analysis.csv, every trial's encounters in one table (and
 study_responses.csv, study_takeovers.csv with each trial's participant, position and condition).
@@ -405,10 +406,15 @@ def analyse_trial(trial_dir, radius=30.0, all_walkers=False, poi_frames=False, p
     from .studytools import analyse as study_tables     # responses.csv, takeovers.csv (the study tools)
     study_tables(trial_dir, out)
     cfg_path = trial_dir / "config.yaml"
-    pois = []
+    cfg = {}
     if cfg_path.exists():
         import yaml
-        pois = (yaml.safe_load(cfg_path.read_text()) or {}).get("pois") or []
+        cfg = yaml.safe_load(cfg_path.read_text()) or {}
+    pois = cfg.get("pois") or []
+    from . import shipanalysis
+    for line in shipanalysis.lines(*shipanalysis.analyse(trial_dir, tracks, events, cfg, out, trial_index(trial_dir),
+                                                         plots)):
+        print("  " + line)
     prow, pframes = poi_tables(tracks, pois, poi_frames)
     if prow:
         _write(out / "poi.csv", ["poi", "actor", "actor_id", "min_dist_m", "t_min_dist", "t_within"], prow)
@@ -467,6 +473,10 @@ def main(argv=None):
         res, tor = collect(dirs, Path(args.path))
         if res or tor:
             print(f"wrote study_responses.csv ({len(res)} rows) and study_takeovers.csv ({len(tor)} rows)")
+        from . import shipanalysis
+        n_enc, n_voy = shipanalysis.collect(dirs, Path(args.path))
+        if n_voy:
+            print(f"wrote study_ship_encounters.csv ({n_enc} rows) and study_ship_voyages.csv ({n_voy} rows)")
 
 
 if __name__ == "__main__":

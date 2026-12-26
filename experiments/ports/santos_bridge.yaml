@@ -1,0 +1,58 @@
+# Santos (port), Brazil: a participant at the helm of a ship on the port's fairway,
+# from her bridge. Generated from santos_ships.yaml by coupledcarla/shipport.py, which checked the start on the
+# map's water (bridge_starts.json). Keys: docs/ships.md. The other ship keeps her route.
+name: santos_bridge
+city:
+  name: Santos (port)
+  country: Brazil
+  continent: South America
+  size: large
+  population: 430000
+  lat: -23.933
+  lon: -46.323
+  drive: right
+map:
+  name: santos
+  bbox:
+  - -23.93929
+  - -46.32988
+  - -23.92671
+  - -46.31612
+  lefthand: false
+  scenery:
+    port_tile: ~/port-twin/santos
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 12
+participants:
+- role: helm
+  kind: ship
+  hull: kcs
+  spawn:
+    lat: -23.932009
+    lon: -46.318072
+    heading: 295.0
+  speed_kn: 7.0
+  input: keyboard
+  view: bridge
+  bot:
+    path:
+    - - -23.927337
+      - -46.328709
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: second
+    hull: feeder
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - -23.928152
+      - -46.329133
+    - - -23.933369
+      - -46.317254
+trials:
+- duration_s: 300

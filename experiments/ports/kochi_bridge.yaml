@@ -1,0 +1,58 @@
+# Kochi (Mattancherry), India: a participant at the helm of a ship on the port's fairway,
+# from her bridge. Generated from kochi_ships.yaml by coupledcarla/shipport.py, which checked the start on the
+# map's water (bridge_starts.json). Keys: docs/ships.md. The other ship keeps her route.
+name: kochi_bridge
+city:
+  name: Kochi (Mattancherry)
+  country: India
+  continent: Asia
+  size: small
+  population: 680000
+  lat: 9.966
+  lon: 76.26
+  drive: left
+map:
+  name: kochi
+  bbox:
+  - 9.95971
+  - 76.25362
+  - 9.97229
+  - 76.26638
+  lefthand: true
+  scenery:
+    port_tile: ~/port-twin/kochi
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 2
+participants:
+- role: helm
+  kind: ship
+  hull: barge
+  spawn:
+    lat: 9.961181
+    lon: 76.264432
+    heading: 315.0
+  speed_kn: 7.0
+  input: keyboard
+  view: bridge
+  bot:
+    path:
+    - - 9.971072
+      - 76.254531
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: second
+    hull: tanker
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - 9.970817
+      - 76.254272
+    - - 9.96042
+      - 76.264681
+trials:
+- duration_s: 300

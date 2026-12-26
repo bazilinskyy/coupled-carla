@@ -26,12 +26,14 @@ import math
 import time
 from pathlib import Path
 
+from . import colregs, shipcontact, shiproute
 from . import shipmodel as sm
 
 MESH_PATH = "/Game/CoupledCarla/Ships/SM_CCShip_{0}.SM_CCShip_{0}"
 CUBE = "/Engine/BasicShapes/Cube.Cube"
 CYLINDER = "/Engine/BasicShapes/Cylinder.Cylinder"
-SHIP_KEYS = {"id", "hull", "route", "speed_kn", "start_s", "advance_s", "at_end", "track", "mmsi", "name"}
+SHIP_KEYS = {"id", "hull", "route", "speed_kn", "start_s", "advance_s", "at_end", "track", "mmsi", "name", "triggers",
+             "colregs"}
 ENV_KEYS = {"current_mps", "current_to_deg", "wind_mps", "wind_from_deg", "wave_hs", "wave_tp", "wave_from_deg",
             "gusts", "gust_seed", "gust_ti"}
 AT_END = {"stop", "loop", "remove"}
@@ -288,7 +290,7 @@ def has_ships(tc):
     """Whether a trial sails ships: a `fleet`, a `fleet_file` or a participant's (run.py starts ShipWorld on this)."""
     cfg = tc.get("ships") or {}
     return bool(cfg.get("fleet") or cfg.get("fleet_file")) or \
-        any(isinstance(p, dict) and p.get("kind") == "ship" for p in tc.get("participants") or [])
+        any(isinstance(p, dict) and p.get("kind") in ("ship", "ship_passenger") for p in tc.get("participants") or [])
 
 
 def fleet_of(cfg):
@@ -325,6 +327,7 @@ class AIShip:
         self.at_end = spec.get("at_end", "stop")
         self.speed_kn = float(spec.get("speed_kn") or hull.service_speed_kn)
         self.visual = None
+        self.voyage = None              # shiproute.Voyage: with triggers or colregs
         self.state = "waiting"          # waiting | sailing | stopping | removed
         self.sailed_m = 0.0
 
@@ -341,6 +344,7 @@ class ShipWorld:
         self.ships = []
         self.queue = None
         self.events = []
+        self.sound_events = []          # whistles, for the stations' soundscapes (the runner drains them)
         self.env = None                 # with the water level: prepare()
         self.level = 0.0
         self.modes = {}
@@ -485,9 +489,30 @@ class ShipWorld:
         while ship.t < adv and not ship.autopilot.done:          # already under way when the trial starts
             ship.step(1.0)
         ship.t = 0.0
+        self._sails(s)
         if hull.name not in self.modes:
             self.modes[hull.name] = available_mode(self.world, self.cfg.get("visual", "auto"), hull.name, self.log)
         self.ships.append(s)
+
+    def _sails(self, s):
+        """An AI ship with triggers or colregs (hers, else `ships.colregs`) sails by a Voyage; the others as ever, by
+        the autopilot alone."""
+        s.voyage = None
+        rules = s.spec.get("colregs", self.cfg.get("colregs", False))
+        if rules or s.spec.get("triggers"):
+            s.voyage = self.voyage(s, s.route, s.speed_kn, {"triggers": s.spec.get("triggers"), "colregs": rules})
+            s.voyage.resume(s.ship)
+            s.ship.autopilot = s.voyage.pilot
+
+    def voyage(self, s, route, speed_kn, sp):
+        return shiproute.Voyage(s.name, s.hull, route, speed_kn, sp.get("triggers"), colregs.settings(sp.get("colregs")),
+                                to_ne=lambda p: route_points(self.geo, [p])[0], room=self.room_beside)
+
+    room_beside = None                  # shippilot.BridgeWorld knows the shore
+
+    def seen_by(self, s):
+        """The ships around s (shiproute.seen)."""
+        return [shiproute.seen(o) for o in self.ships if o is not s and o.state not in ("waiting", "removed")]
 
     def _spawn(self, s):
         x, y, yaw = sm.to_carla(s.ship.x, s.ship.y, s.ship.psi)
@@ -503,9 +528,18 @@ class ShipWorld:
     def _advance(self, s, t, dt, events):
         """One tick of a ship under way (`events`: the host window's, for a participant's ship)."""
         x0, y0 = s.ship.x, s.ship.y
+        v = s.voyage if s.state == "sailing" else None
+        if v is not None:
+            v.step(t, s.ship, lambda: self.seen_by(s), self.env.current_ne())
+            s.ship.autopilot = v.pilot
+            events_of, v.events = v.events, []
+            for name, detail in events_of:
+                self.events.append((name, self._aid(s), detail))
+                if name == "ship_gives_way" and self.cfg.get("whistle") and v.way.alter:
+                    self.whistle(s, "short" if v.way.alter > 0 else "double")
         s.ship.step(dt)
         s.sailed_m += math.hypot(s.ship.x - x0, s.ship.y - y0)
-        if s.state == "sailing" and s.ship.autopilot.done:
+        if s.state == "sailing" and (v.arrived if v is not None else s.ship.autopilot.done):
             self._route_end(s, t)
 
     def step(self, t, dt, events=()):
@@ -518,6 +552,7 @@ class ShipWorld:
             if s.state == "removed":
                 continue
             self._advance(s, t, dt, events)
+        self._contacts(t)
         if self.queue is not None:
             carla = self.carla
             for s in self.ships:
@@ -528,6 +563,18 @@ class ShipWorld:
         self.ticks += 1
         self.cost += time.perf_counter() - t0
 
+    def _contacts(self, t):
+        """Ships that touch (shippilot.BridgeWorld)."""
+
+    def whistle(self, s, kind):
+        """Her whistle: from ahead of the bridge, 15 m above the deck (our choice of place)."""
+        x, y, yaw = sm.to_carla(s.ship.x, s.ship.y, s.ship.psi)
+        f = 0.3 * s.hull.lpp
+        self.sound_events.append({"name": "whistle", "actor_id": self._aid(s), "kind": kind, "length": s.hull.lpp,
+                                  "x": round(x + f * math.cos(math.radians(yaw)), 1),
+                                  "y": round(y + f * math.sin(math.radians(yaw)), 1),
+                                  "z": round(s.z + s.hull.freeboard + 15.0, 1)})
+
     def _route_end(self, s, t):
         self.events.append(("ship_arrived", self._aid(s), f"{s.name} after {s.sailed_m:.0f} m, {s.at_end}"))
         if s.at_end == "loop":
@@ -536,6 +583,12 @@ class ShipWorld:
             sh.x, sh.y, sh.psi = n0, e0, math.atan2(e1 - e0, n1 - n0)
             sh.u, sh.vm, sh.r, sh.delta, sh.rudder_cmd = s.speed_kn * sm.KNOT, 0.0, 0.0, 0.0, 0.0
             sh.autopilot = sm.Autopilot(waypoints=s.route[1:], reach_m=0.5 * s.hull.lpp)
+            if s.voyage is not None:
+                done = [trg[1] and "_m" not in trg[0] for trg in s.voyage.triggers]    # those by time: once
+                sh.order_speed(s.speed_kn)
+                self._sails(s)
+                for trg, was in zip(s.voyage.triggers, done):
+                    trg[1] = was
         elif isinstance(s.ship, TrackPlayer):     # a replayed ship: stays at her last fix, or goes
             if s.at_end == "remove":
                 s.visual.destroy(self.carla, self.client)
@@ -623,6 +676,11 @@ def check_config(tc, where, error, warn, points):
     w = f"{where} ships"
     if cfg.get("visual", "auto") not in ("auto", "mesh", "shapes", "none"):
         error(f"{w} visual", f"{cfg.get('visual')!r} is not auto, mesh, shapes or none")
+    colregs.check(cfg.get("colregs"), f"{w} colregs", error)
+    if cfg.get("contact", "participants") not in (*shipcontact.MODES, False, None):
+        error(f"{w} contact", f"{cfg['contact']!r} is not {', '.join(shipcontact.MODES)} or false")
+    if cfg.get("lights", "auto") not in ("auto", True, False, None):
+        error(f"{w} lights", f"{cfg['lights']!r} is not auto, true or false")
     for k in set(cfg.get("environment") or {}) - ENV_KEYS:
         error(f"{w} environment", f"unknown key {k!r} ({', '.join(sorted(ENV_KEYS))})")
     fleet = list(cfg.get("fleet") or [])
@@ -656,7 +714,12 @@ def check_config(tc, where, error, warn, points):
                 error(f"{ws} hull", str(err))
         route = spec.get("route") or []
         track = spec.get("track") or []
+        colregs.check(spec.get("colregs"), f"{ws} colregs", error)
+        if spec.get("triggers"):
+            shiproute.check_triggers(spec["triggers"], ws, error, points)
         if track:
+            if spec.get("triggers") or spec.get("colregs"):
+                error(ws, "a replayed track does what the ship did: no triggers, no colregs")
             if route:
                 error(ws, "a route or a track, not both")
             if len(track) < 2 or any(not isinstance(r, (list, tuple)) or len(r) < 3 for r in track):

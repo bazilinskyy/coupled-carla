@@ -787,6 +787,15 @@ def horn(seconds=1.0, rate=RATE):
     return audio._peak_norm(x * env, rate)
 
 
+def whistle(f0=213.0, seconds=1.0, rate=RATE):
+    """A ship's whistle: one low tone with strong harmonics (an air horn's diaphragm), swelling in and out."""
+    t = np.arange(int(seconds * rate)) / rate
+    ph = 2 * np.pi * f0 * t
+    x = np.tanh(2.5 * np.sin(ph) + 0.8 * np.sin(2 * ph + 0.6))
+    env = np.minimum(1.0, t / 0.12) * np.minimum(1.0, (seconds - t) / 0.2)
+    return audio._peak_norm(x * env, rate)
+
+
 def air_hiss(seconds=1.2, seed=9, rate=RATE):
     """A bus's air release (kneeling, doors, brakes): a burst of high-passed noise with a fast attack."""
     rng = np.random.default_rng(seed)

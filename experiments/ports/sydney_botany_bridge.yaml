@@ -1,0 +1,58 @@
+# Sydney (Port Botany), Australia: a participant at the helm of a ship on the port's fairway,
+# from her bridge. Generated from sydney_botany_ships.yaml by coupledcarla/shipport.py, which checked the start on the
+# map's water (bridge_starts.json). Keys: docs/ships.md. The other ship keeps her route.
+name: sydney_botany_bridge
+city:
+  name: Sydney (Port Botany)
+  country: Australia
+  continent: Oceania
+  size: large
+  population: 5300000
+  lat: -33.97
+  lon: 151.213
+  drive: left
+map:
+  name: sydney_botany
+  bbox:
+  - -33.97629
+  - 151.20542
+  - -33.96371
+  - 151.22058
+  lefthand: true
+  scenery:
+    port_tile: ~/port-twin/sydney_botany
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 12
+participants:
+- role: helm
+  kind: ship
+  hull: barge
+  spawn:
+    lat: -33.973454
+    lon: 151.207267
+    heading: 60.0
+  speed_kn: 7.0
+  input: keyboard
+  view: bridge
+  bot:
+    path:
+    - - -33.967898
+      - 151.219296
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: second
+    hull: feeder
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - -33.967582
+      - 151.219086
+    - - -33.973483
+      - 151.206309
+trials:
+- duration_s: 300
