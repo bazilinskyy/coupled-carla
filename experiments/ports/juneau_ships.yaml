@@ -41,10 +41,10 @@ ships:
   fleet:
   - id: first
     hull: cruise
-    speed_kn: 7.0
+    speed_kn: 5.6
     route:
-    - - 58.293766
-      - -134.397711
+    - - 58.294254
+      - -134.400187
     - - 58.297416
       - -134.416245
   - id: second

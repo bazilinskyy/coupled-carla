@@ -310,7 +310,8 @@ What the car participant had and the ship did not, built on the car's own module
   along the route; other trials keep their tracks, and the log says `ship_on_land`.
 - **Ports** (`shipport.py`): the start is the first place along the fairway lane that passes the checks in the module's
   docstring; a hull too large for the port gives way to the next smaller one. It needs `<port>_ships.yaml` and the
-  built map, both made by code that is not in the repository yet.
+  built map (`ports.py`). `ports.in_water` keeps the ships of `<port>_ships.yaml` off the land for the trial's length, on the
+  tile's 5 m grid (`worldport.lane_in_water`).
 
 ### Going astern and stopping
 

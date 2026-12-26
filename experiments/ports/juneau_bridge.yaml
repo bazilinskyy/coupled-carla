@@ -11,6 +11,9 @@ city:
   lat: 58.299
   lon: -134.406
   drive: right
+port:
+  role: cruise
+  tile: ~/port-twin/juneau
 map:
   name: juneau
   bbox:
@@ -19,6 +22,7 @@ map:
   - 58.30529
   - -134.39403
   lefthand: false
+  elevation_floor_m: 1.0
   scenery:
     port_tile: ~/port-twin/juneau
 traffic:
@@ -30,8 +34,8 @@ participants:
   kind: ship
   hull: cruise
   spawn:
-    lat: 58.294427
-    lon: -134.401066
+    lat: 58.294758
+    lon: -134.402743
     heading: 290.0
   speed_kn: 7.0
   input: keyboard
@@ -55,4 +59,4 @@ ships:
     - - 58.293177
       - -134.398129
 trials:
-- duration_s: 254
+- duration_s: 225

@@ -11,6 +11,9 @@ city:
   lat: 51.23
   lon: 4.399
   drive: right
+port:
+  role: cargo
+  tile: ~/port-twin/antwerp
 map:
   name: antwerp
   bbox:
@@ -19,6 +22,7 @@ map:
   - 51.23629
   - 4.40904
   lefthand: false
+  elevation_floor_m: 1.0
   scenery:
     port_tile: ~/port-twin/antwerp
 traffic:

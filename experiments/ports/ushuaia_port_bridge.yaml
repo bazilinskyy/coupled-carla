@@ -11,6 +11,9 @@ city:
   lat: -54.811
   lon: -68.298
   drive: right
+port:
+  role: cruise
+  tile: ~/port-twin/ushuaia_port
 map:
   name: ushuaia_port
   bbox:
@@ -19,6 +22,7 @@ map:
   - -54.80471
   - -68.28709
   lefthand: false
+  elevation_floor_m: 1.0
   scenery:
     port_tile: ~/port-twin/ushuaia_port
 traffic:

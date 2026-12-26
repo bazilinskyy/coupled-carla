@@ -4048,12 +4048,13 @@ moves along, from the ship model) and slide past. The event says how fast they m
 `ships.contact: all` does the same between AI ships, whose trials otherwise stay as they were; `false` switches it off. It
 does not rebound, there is no friction and no damage; an AI ship goes on with her route afterwards.
 
-**Other ports.** [`experiments/ports`](experiments/ports) has a bridge experiment (`<port>_bridge.yaml`) for 15 ports, from
-Antwerp to Valparaíso. [`shipport.py`](coupledcarla/shipport.py) makes them from a port's ships experiment and its built map,
-and checks each start: the ship lies in the map's water, clear of the shore, with room ahead, and her bot sails on for
-at least two minutes without touching anything. [`bridge_starts.json`](experiments/ports/bridge_starts.json) has the
-numbers, and why Los Angeles, Shanghai and Valletta have none. The maps and the ships experiments they come from are
-not in the repository yet, so these files need the port maps first; no depths were checked, and none was run in CARLA.
+**Other ports.** [`experiments/ports`](experiments/ports) has a bridge experiment (`<port>_bridge.yaml`) for 16 of the 18
+[ports worldwide](#ports-worldwide), from Antwerp to Valparaíso. [`shipport.py`](coupledcarla/shipport.py) makes them from a
+port's ships experiment and its built map, and checks each start: the ship lies in the map's water, clear of the shore, with
+room ahead, and her bot sails on for at least two minutes without touching anything.
+[`bridge_starts.json`](experiments/ports/bridge_starts.json) has the numbers, and why Los Angeles and Valletta have none (no
+room ahead). Build a port's map first (`python -m coupledcarla.ports --only <port>`). No depths were checked, and none of
+these was run in CARLA; replayed without it, no ship touched land or the other ship.
 
 **Analysis.** After the trial, and with `python -m coupledcarla.analysis`, [`shipanalysis.py`](coupledcarla/shipanalysis.py)
 writes `ship_encounters.csv` (per other ship: kind of encounter and who gives way, or `no risk`, least gap, CPA and time to it, PET, her
@@ -4450,7 +4451,10 @@ global open data ([`coupledcarla/worldport.py`](coupledcarla/worldport.py)), int
   terrain tiles cannot measure them);
 - **fairway**: an OSM recommended track or navigation line across the map where there is one, else the longest
   straight line through the map's water that keeps 30 m from the banks; two ships of the port's role sail it, one each
-  way on lanes either side (keeping to starboard), each hull fitted to the fairway's length.
+  way on lanes either side (keeping to starboard), each hull fitted to the fairway's length. Her whole outline stays in the
+  tile's water for the trial's 300 s: where a lane's end lies too close to the shore for her she starts further on, 10 m
+  clear, and where the lane is then too short for 7 knots she sails slower (4 knots at least). In a longer trial a ship that
+  has reached her lane's end runs on, and in some ports onto the shore.
 
 ```bash
 python -m coupledcarla.ports                       # tiles in ~/port-twin/<slug>, experiments, maps
@@ -4459,8 +4463,9 @@ python tools/test_ports.py --duration 40           # smoke test: writes docs/por
 
 The smoke test runs a driver trial and a ships trial on every port map; its results are in
 [`docs/port_tests.md`](docs/port_tests.md). Shanghai was tested with its roads and ships only: the
-OpenStreetMap server did not answer when its scenery was built (`python -m coupledcarla.mapbuild
-experiments/ports/shanghai.yaml --scenery` adds it).
+OpenStreetMap server did not answer when its scenery was built. The scenery has been built since (2026-12-26), but the smoke
+test was not repeated with it. Nor was it repeated after the ships of ten ports got new starts or speeds (2026-12-26): in
+the tested files nine ports had a ship that started or ended on land.
 
 ## Traffic
 

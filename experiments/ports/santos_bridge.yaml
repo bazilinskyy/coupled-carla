@@ -11,6 +11,9 @@ city:
   lat: -23.933
   lon: -46.323
   drive: right
+port:
+  role: container
+  tile: ~/port-twin/santos
 map:
   name: santos
   bbox:
@@ -19,6 +22,7 @@ map:
   - -23.92671
   - -46.31612
   lefthand: false
+  elevation_floor_m: 1.0
   scenery:
     port_tile: ~/port-twin/santos
 traffic:

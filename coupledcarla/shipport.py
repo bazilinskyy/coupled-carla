@@ -24,7 +24,6 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-from . import config
 from . import shipmodel as sm
 from .shippilot import Shore, clear_start, gap, outline, placed
 from .shiproute import Track
@@ -161,9 +160,7 @@ def bridge(cfg, geo, mdir):
         return [round(float(lat), 6), round(float(lon), 6)]
     lat, lon = ll((n, e))
     heading = round(math.degrees(psi) % 360.0, 1)
-    out = {k: copy.deepcopy(v) for k, v in cfg.items() if k in ("city", "map", "traffic")}
-    if "elevation_floor_m" not in config.DEFAULTS["map"]:      # a key of the ports' map builder, not known everywhere yet
-        out["map"].pop("elevation_floor_m", None)
+    out = {k: copy.deepcopy(v) for k, v in cfg.items() if k in ("city", "port", "map", "traffic")}
     out = {"name": f"{cfg['name'].removesuffix('_ships')}_bridge", **out,
            "participants": [{"role": "helm", "kind": "ship", "hull": name,
                              "spawn": {"lat": lat, "lon": lon, "heading": heading}, "speed_kn": SPEED_KN,

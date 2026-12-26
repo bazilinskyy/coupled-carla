@@ -11,6 +11,9 @@ city:
   lat: -33.036
   lon: -71.628
   drive: right
+port:
+  role: container
+  tile: ~/port-twin/valparaiso
 map:
   name: valparaiso
   bbox:
@@ -19,6 +22,7 @@ map:
   - -33.02971
   - -71.6205
   lefthand: false
+  elevation_floor_m: 1.0
   scenery:
     port_tile: ~/port-twin/valparaiso
 traffic:
@@ -30,8 +34,8 @@ participants:
   kind: ship
   hull: kcs
   spawn:
-    lat: -33.040198
-    lon: -71.622308
+    lat: -33.039814
+    lon: -71.622461
     heading: 340.0
   speed_kn: 7.0
   input: keyboard

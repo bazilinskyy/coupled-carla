@@ -41,18 +41,18 @@ ships:
   fleet:
   - id: first
     hull: feeder
-    speed_kn: 7.0
+    speed_kn: 5.4
     route:
-    - - -22.264063
-      - 166.441086
+    - - -22.264045
+      - 166.440844
     - - -22.263411
       - 166.432089
   - id: second
     hull: tanker
-    speed_kn: 7.0
+    speed_kn: 6.0
     start_s: 45.0
     route:
-    - - -22.263861
-      - 166.432052
+    - - -22.263907
+      - 166.432681
     - - -22.264513
       - 166.441048

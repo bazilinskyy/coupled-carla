@@ -7,7 +7,7 @@ import pytest
 import yaml
 from test_ships import GEO, north_east
 
-from coupledcarla import config, shipport, validate
+from coupledcarla import shipport, validate
 
 PORTS = Path(__file__).parents[1] / "experiments" / "ports"
 BRIDGES = sorted(PORTS.glob("*_bridge.yaml"))
@@ -35,7 +35,7 @@ def test_a_start_in_the_water_with_room(tmp_path):
     assert p["hull"] == "kcs" and y == pytest.approx(60, abs=0.2) and x - 115 > -1000 and p["spawn"]["heading"] == 90.0
     assert rep["shore_m"] == pytest.approx(150 - 60 - 16.1, abs=0.5) and rep["free_ahead_m"] >= 575
     assert rep["sailed_s"] == 300.0 and rep["least_gap_m"] == pytest.approx(120 - 16.1 - 5.7, abs=1.0)
-    assert exp["name"] == "test_bridge" and ("elevation_floor_m" in exp["map"]) == ("elevation_floor_m" in config.DEFAULTS["map"])
+    assert exp["name"] == "test_bridge" and exp["map"]["elevation_floor_m"] == 1.0
     assert [s["id"] for s in exp["ships"]["fleet"]] == ["second"]
 
 

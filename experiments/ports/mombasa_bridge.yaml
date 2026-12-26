@@ -11,6 +11,9 @@ city:
   lat: -4.064
   lon: 39.656
   drive: left
+port:
+  role: container
+  tile: ~/port-twin/mombasa
 map:
   name: mombasa
   bbox:
@@ -19,6 +22,7 @@ map:
   - -4.05771
   - 39.6623
   lefthand: true
+  elevation_floor_m: 1.0
   scenery:
     port_tile: ~/port-twin/mombasa
 traffic:
@@ -47,7 +51,7 @@ ships:
   fleet:
   - id: first
     hull: kcs
-    speed_kn: 7.0
+    speed_kn: 5.8
     route:
     - - -4.069426
       - 39.656018

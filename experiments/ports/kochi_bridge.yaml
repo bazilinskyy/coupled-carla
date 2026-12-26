@@ -11,6 +11,9 @@ city:
   lat: 9.966
   lon: 76.26
   drive: left
+port:
+  role: cargo
+  tile: ~/port-twin/kochi
 map:
   name: kochi
   bbox:
@@ -19,6 +22,7 @@ map:
   - 9.97229
   - 76.26638
   lefthand: true
+  elevation_floor_m: 1.0
   scenery:
     port_tile: ~/port-twin/kochi
 traffic:
@@ -30,8 +34,8 @@ participants:
   kind: ship
   hull: barge
   spawn:
-    lat: 9.961181
-    lon: 76.264432
+    lat: 9.961598
+    lon: 76.264014
     heading: 315.0
   speed_kn: 7.0
   input: keyboard

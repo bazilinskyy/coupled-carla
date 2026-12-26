@@ -11,6 +11,9 @@ city:
   lat: -33.97
   lon: 151.213
   drive: left
+port:
+  role: container
+  tile: ~/port-twin/sydney_botany
 map:
   name: sydney_botany
   bbox:
@@ -19,6 +22,7 @@ map:
   - -33.96371
   - 151.22058
   lefthand: true
+  elevation_floor_m: 1.0
   scenery:
     port_tile: ~/port-twin/sydney_botany
 traffic:
@@ -50,8 +54,8 @@ ships:
     speed_kn: 7.0
     start_s: 45.0
     route:
-    - - -33.967582
-      - 151.219086
+    - - -33.967954
+      - 151.218282
     - - -33.973483
       - 151.206309
 trials:

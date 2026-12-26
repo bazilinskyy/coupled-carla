@@ -11,6 +11,9 @@ city:
   lat: 53.5435
   lon: 9.969
   drive: right
+port:
+  role: container
+  tile: ~/port-twin/hamburg
 map:
   name: hamburg
   bbox:
@@ -19,6 +22,7 @@ map:
   - 53.54979
   - 9.97958
   lefthand: false
+  elevation_floor_m: 1.0
   scenery:
     port_tile: ~/port-twin/hamburg
 traffic:

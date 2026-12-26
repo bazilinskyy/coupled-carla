@@ -11,6 +11,9 @@ city:
   lat: 35.103
   lon: 129.045
   drive: right
+port:
+  role: ferry
+  tile: ~/port-twin/busan
 map:
   name: busan
   bbox:
@@ -19,6 +22,7 @@ map:
   - 35.10929
   - 129.05269
   lefthand: false
+  elevation_floor_m: 1.0
   scenery:
     port_tile: ~/port-twin/busan
 traffic:

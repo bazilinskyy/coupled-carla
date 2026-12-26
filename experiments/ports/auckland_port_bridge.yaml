@@ -11,6 +11,9 @@ city:
   lat: -36.842
   lon: 174.775
   drive: left
+port:
+  role: container
+  tile: ~/port-twin/auckland_port
 map:
   name: auckland_port
   bbox:
@@ -19,6 +22,7 @@ map:
   - -36.83571
   - 174.78286
   lefthand: true
+  elevation_floor_m: 1.0
   scenery:
     port_tile: ~/port-twin/auckland_port
 traffic:

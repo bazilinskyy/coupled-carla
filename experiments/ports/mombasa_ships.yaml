@@ -41,7 +41,7 @@ ships:
   fleet:
   - id: first
     hull: kcs
-    speed_kn: 7.0
+    speed_kn: 5.8
     route:
     - - -4.069426
       - 39.656018

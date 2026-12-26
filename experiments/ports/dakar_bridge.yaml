@@ -11,6 +11,9 @@ city:
   lat: 14.679
   lon: -17.426
   drive: right
+port:
+  role: cargo
+  tile: ~/port-twin/dakar
 map:
   name: dakar
   bbox:
@@ -19,6 +22,7 @@ map:
   - 14.68529
   - -17.4195
   lefthand: false
+  elevation_floor_m: 1.0
   scenery:
     port_tile: ~/port-twin/dakar
 traffic:
@@ -30,8 +34,8 @@ participants:
   kind: ship
   hull: barge
   spawn:
-    lat: 14.676249
-    lon: -17.421807
+    lat: 14.676402
+    lon: -17.422037
     heading: 305.0
   speed_kn: 7.0
   input: keyboard

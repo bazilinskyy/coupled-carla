@@ -11,6 +11,9 @@ city:
   lat: -29.866
   lon: 31.025
   drive: left
+port:
+  role: container
+  tile: ~/port-twin/durban
 map:
   name: durban
   bbox:
@@ -19,6 +22,7 @@ map:
   - -29.85971
   - 31.03225
   lefthand: true
+  elevation_floor_m: 1.0
   scenery:
     port_tile: ~/port-twin/durban
 traffic:
