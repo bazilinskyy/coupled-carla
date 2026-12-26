@@ -1,7 +1,7 @@
 """Pull every port of experiments/ports.yaml, write its experiments and build its map.
 
     python -m coupledcarla.ports                  # tiles, experiments/ports/*.yaml and every map
-    python -m coupledcarla.ports --only valletta  # one port
+    python -m coupledcarla.ports --only valletta_port  # one port
     python -m coupledcarla.ports --no-build       # tiles and experiment files only
     python -m coupledcarla.ports --no-fetch       # reuse the tiles (no network for them)
 

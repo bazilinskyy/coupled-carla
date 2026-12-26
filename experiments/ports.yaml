@@ -33,7 +33,7 @@ ports:
   # Europe
   - {slug: hamburg, name: "Hamburg (Landungsbrücken)", country: Germany, continent: Europe, size: large, population: 1900000, lat: 53.5435, lon: 9.9690, drive: right, role: container}
   - {slug: antwerp, name: "Antwerp (Scheldt quays)", country: Belgium, continent: Europe, size: medium, population: 530000, lat: 51.2300, lon: 4.3990, drive: right, role: cargo}
-  - {slug: valletta, name: "Valletta (Grand Harbour)", country: Malta, continent: Europe, size: small, population: 6000, lat: 35.8930, lon: 14.5180, drive: left, role: cruise}
+  - {slug: valletta_port, name: "Valletta (Grand Harbour)", country: Malta, continent: Europe, size: small, population: 6000, lat: 35.8930, lon: 14.5180, drive: left, role: cruise}
   # North America
   - {slug: los_angeles, name: "Los Angeles (San Pedro)", country: USA, continent: North America, size: large, population: 3800000, lat: 33.7380, lon: -118.2730, drive: right, role: container}
   - {slug: halifax, name: "Halifax (harbour)", country: Canada, continent: North America, size: medium, population: 480000, lat: 44.6470, lon: -63.5660, drive: right, role: container}

@@ -1,7 +1,7 @@
 """Smoke-test every port of experiments/ports.yaml: a short headless autopilot trial on each port map, then one with
 its ships (experiments/ports/<slug>_ships.yaml), results written by this tool as a Markdown table and a JSON file.
 
-    python tools/test_ports.py [--duration 40] [--only valletta] [--no-launch --server-port 2960]
+    python tools/test_ports.py [--duration 40] [--only valletta_port] [--no-launch --server-port 2960]
         [--ensure-server "~/alam/ports/server.sh start"] [--out docs/port_tests.md]
 
 Each trial runs `python -m coupledcarla.run <experiment> --trial 0 --input autopilot --headless --duration D` (as

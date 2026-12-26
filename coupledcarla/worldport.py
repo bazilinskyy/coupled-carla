@@ -3,8 +3,8 @@ tools/port_tile_data.py + tools/port_water.py (water_5m.npz and the OSM port obj
 ``map.scenery.port_tile`` (porttile.py, scenery.py) and the ships (ships.py) work on a generated port map outside
 the Netherlands (experiments/ports.yaml, coupledcarla/ports.py).
 
-    python -m coupledcarla.worldport fetch --lat 35.893 --lon 14.518 --size-km 8 --out ~/port-twin/valletta
-    python -m coupledcarla.worldport water ~/port-twin/valletta
+    python -m coupledcarla.worldport fetch --lat 35.893 --lon 14.518 --size-km 8 --out ~/port-twin/valletta_port
+    python -m coupledcarla.worldport water ~/port-twin/valletta_port
 
 Sources (each cell of the grid says which one its height came from, porttile.SOURCES):
   water      OSM: the sea from natural=coastline (land on its left, the sea on its right), natural=water,

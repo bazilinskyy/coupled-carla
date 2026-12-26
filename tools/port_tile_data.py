@@ -2,7 +2,7 @@
 covers in its box, before an export with carla-digitaltwins' TwinModel.
 
     python tools/port_tile_data.py maasmond --out ~/port-twin/maasmond
-    python tools/port_tile_data.py valletta --out ~/port-twin/valletta     # a port of experiments/ports.yaml
+    python tools/port_tile_data.py valletta_port --out ~/port-twin/valletta_port     # a port of experiments/ports.yaml
 
 A tile outside the Netherlands (a slug of experiments/ports.yaml) is pulled from global open data instead
 (coupledcarla/worldport.py: OSM water, coastline and port objects, the AWS Terrain Tiles, the EMODnet or GEBCO bed);
