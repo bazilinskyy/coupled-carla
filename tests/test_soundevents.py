@@ -92,6 +92,19 @@ def test_horn_events_short_long_double_and_per_vehicle_type(clips):
     assert not sc.event("nonsense", 5)
 
 
+def test_a_whistle_before_the_first_update_sounds_at_it(clips):
+    """An AI ship that gives way in the first tick whistles before the listener is placed (it ended the trial)."""
+    sc = _scape()
+    cues = []
+    sc.on_cue = lambda *a: cues.append(a)
+    assert sc.event("whistle", "inbound", "short", at=(300.0, 0.0, 10.0), length=140.0)
+    assert not [k for k in sc.mixer.keys() if k[0] == "event"] and not cues
+    sc.update(0.0, (0.0, 0.0, 1.6, 0.0), [])
+    assert [k[1] for k in sc.mixer.keys() if k[0] == "event"] == ["whistle"] and len(cues) == 1
+    sc.update(0.05, (0.0, 0.0, 1.6, 0.0), [])
+    assert len([k for k in sc.mixer.keys() if k[0] == "event"]) == 1
+
+
 def test_horn_level_near_the_regulation_range(clips):
     sc = _scape(reflections=0)
     car = _car(5, 7.0, 0.0)

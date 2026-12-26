@@ -258,6 +258,8 @@ class Soundscape:
         self.base_dir = Path(base_dir) if base_dir else Path(__file__).resolve().parent.parent
         self.tracks = {}
         self.t_last = None
+        self.lis = None                 # the listener, from the first update(); events before it wait in _early
+        self._early = []
         self.calibrating = False
         self.muted = False
         self._ncue = 0
@@ -580,6 +582,9 @@ class Soundscape:
             self.reported = True
             self.log(f"sound: {len(heard)} vehicles heard within {maxd:.0f} m, reference {self.ref:.1f} dB"
                      + (f", {self.buildings.n} buildings" if self.buildings is not None else ""))
+        early, self._early = self._early, []
+        for e in early:
+            self.event(*e)
 
     def _velocities(self, bodies, t):
         """Velocities from the positions where the reported one is zero: the SUMO bridge moves its vehicles by
@@ -908,6 +913,9 @@ class Soundscape:
         bell events, a pedestrian's shout, the own car's hazard lights; see EVENTS). The source is the body with
         `body_id` as last seen by update() (or `at` = (x, y, z)), heard through the same propagation as everything
         else. Returns True when a sound was started (or a state set); unknown names or bodies: False (logged once)."""
+        if at is not None and self.lis is None:      # a ship's whistle before the first update(): sounded at it
+            self._early.append((name, body_id, kind, seconds, at, length))
+            return True
         b = self._seen.get(body_id) if body_id is not None else None
         own = body_id is None or (self._own_id is not None and body_id == self._own_id)
         self.on_cue("sound_event", name, f"{kind or ''} {body_id if body_id is not None else 'own'}".strip())
