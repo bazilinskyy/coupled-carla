@@ -4189,8 +4189,9 @@ does not rebound, there is no friction and no damage; an AI ship goes on with he
 port's ships experiment and its built map, and checks each start: the ship lies in the map's water, clear of the shore, with
 room ahead, and her bot sails on for at least two minutes without touching anything.
 [`bridge_starts.json`](experiments/ports/bridge_starts.json) has the numbers, and why Los Angeles and Valletta have none (no
-room ahead). Build a port's map first (`python -m coupledcarla.ports --only <port>`). No depths were checked, and none of
-these was run in CARLA; replayed without it, no ship touched land or the other ship.
+room ahead). Build a port's map first (`python -m coupledcarla.ports --only <port>`). No depths were checked. Only
+Busan's was run in CARLA (60 s, 2026-12-26, at 0.4 of real time); replayed without it, no ship of the 16 touched land or
+the other ship.
 
 **Analysis.** After the trial, and with `python -m coupledcarla.analysis`, [`shipanalysis.py`](coupledcarla/shipanalysis.py)
 writes `ship_encounters.csv` (per other ship: kind of encounter and who gives way, or `no risk`, least gap, CPA and time to it, PET, her

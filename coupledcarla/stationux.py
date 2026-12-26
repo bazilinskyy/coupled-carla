@@ -543,5 +543,3 @@ class StationUX:
         surf = pygame.surfarray.make_surface(rgb.swapaxes(0, 1))
         self.draw(surf, fov)
         pygame.image.save(surf, str(path))
-
-
