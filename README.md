@@ -3447,6 +3447,53 @@ Tools for running studies with participants, ported from coupled-sim (#80, #88, 
 - **Analysis**: `python -m coupledcarla.analysis` also summarises responses and take-overs per trial and writes
   `study_responses.csv` and `study_takeovers.csv` per experiment; the viewer shows the responses.
 
+### Online realism study: photo or simulation?
+
+A small online study with many participants of how close the renders come to the street photos they are posed at
+(`coupledcarla/realismstudy.py`, `tools/realism_study.py`). Part 1: one image at a time, "photograph or computer
+simulation?" on a six-point scale; a participant sees each view once, as its photo or as one render, and **half of the
+images are photographs**, half renders (spread over the rounds), in every participant list. It gives the share of
+renders judged a photograph and d' per round and place. Part 2: the photo and two rounds' renders of the same view,
+"which looks more like the photograph?". It gives the preference share per view and round pair. Attention checks (an
+instructed answer, badly blurred images) and repeated images are built in.
+
+```bash
+# the input is pick pages (tools/realism_pick.py page ... --width 960), or --items list.json with {round: path} renders
+python tools/realism_study.py build pick/r73a_r73p pick/r73p_r74q --out ~/studies/s1 --config my_study.yaml \
+    --exclude leave_out.txt
+# before recruiting: how wide will the 95 % intervals be with 30, 60 or 120 participants?
+python tools/realism_study.py plan --site ~/studies/s1/site --n 30 60 120
+# afterwards: the answer files in one folder (or one JSON-lines file)
+python tools/realism_study.py analyse answers/ --key ~/studies/s1/private/key.json --out results/
+```
+
+`build` writes `site/` (host this folder on any static web host; `index.html` also opens from disk) and `private/`
+(never host it: `key.json` says which file is what, `credits.html` lists the photo credits). Image names are salted
+hashes, all images have one size (3:2, 960 px; `--aspect`, `--width`, `--crop-bottom` to cut off a car's bonnet) and no
+metadata. `leave_out.txt` holds `place/view` ids. Texts and settings (consent, contact, completion code, `submit_url`,
+trial numbers, number of participant lists, exclusion limits) are in
+[`coupledcarla/data/realism_study.yaml`](coupledcarla/data/realism_study.yaml): copy it, edit the copy, pass it with
+`--config`. By default `build` makes as many lists (2 to 12) as it takes to show every image, prints how many images
+each number of lists shows, and warns when input images are narrower than the target width (enlarged images look soft).
+With `credits_url` set, the last screen links to the photo credits, which you host after checking them. Participant id and list can be given in the
+URL (`?pid=...&list=0`; Prolific and MTurk parameter names work too). `simulate` writes made-up answers (`--dprime`,
+`--prefer r73p=0.65`, `--careless 0.1`) to try the analysis.
+
+`analyse` writes `summary.md` (main numbers, participants used and left out, split-half reliability),
+`participants.csv` (d', area under the ROC curve, reason for exclusion), `images.csv` and `rounds.csv` (shares with
+Wilson or participant-bootstrap intervals), `pairs.csv` (preferences, with a sign test over views) and `labels.csv`
+(`place, view, round_a, round_b, n, share_b`, for later scoring). Intervals are over participants for these views.
+
+**What the kit does not do:** recruit anyone, host the page, receive the answers (give a `submit_url` of your own that
+accepts a JSON POST and allows the page's origin; without one, participants download a file and send it), or obtain
+ethics approval and data-protection clearance.
+
+**The photos are other people's work** (CC BY-SA 4.0 from Mapillary, KartaView or Panoramax, or a per-file Wikimedia
+Commons licence). They are comparison material, not part of this repository: `build` refuses an output folder inside
+it. Before a study, check each photo's licence, remove photos with recognisable people or number plates
+(`--exclude`), and show participants the credits (`private/credits.html`) after the task. Never use Google Street View
+images.
+
 ## Session dashboard
 
 `python -m coupledcarla.session` serves one page from which the experimenter runs a whole session with several
@@ -6057,6 +6104,7 @@ coupledcarla/
   urbanspeeds.py     urban default speeds per country for netconvert (urban.typ.xml)
   junctionrules.py   speeds of roads a twin's OpenDRIVE gives none (SUMO net); junction rules per country (off)
   study.py           trial plans: conditions, factorial designs, Latin-square/full/random orders per participant
+  realismstudy.py    the online "photo or simulation?" study: static page, participant lists, analysis
   validate.py        experiment validator (python -m coupledcarla.validate)
   responses.py       continuous participant responses (hold button, slider)
   takeover.py        automated driving with take-over requests
@@ -6113,7 +6161,8 @@ tools/               test_cities.py, test_towns.py, run_coupled_test.sh, mesh_ca
                      crowdpeds_check.py, crowd_table.py, crowd_traffic.py (CROWD -> data/crowd_traffic.json),
                      crowd_flow.py (a crossing crowd's speed against its density, model or trial),
                      traffic_seen.py (vehicles and walkers in a clip camera's view), traffic_mix_check.py (a clip's
-                     SUMO traffic without CARLA), speeds_check.py, signal_check.py, signal_heads.py
+                     SUMO traffic without CARLA), speeds_check.py, signal_check.py, signal_heads.py,
+                     realism_study.py (build, simulate and analyse the online realism study)
 docs/                city_tests.md, town_tests.md, make_a_map.md (the map maker, step by step), street_photos.md, signals.md, img/
 make_map.bat, make_map.sh, "Make a map.command"   double-click launchers of the map maker (Windows, Linux, macOS)
 tests/               unit tests (pytest; no CARLA needed), run by GitHub Actions
