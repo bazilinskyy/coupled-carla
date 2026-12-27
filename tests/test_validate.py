@@ -205,3 +205,15 @@ def test_queued_cars_need_their_own_places(tmp_path):
     assert "agent gap1: stands 2 m from agent gap2 on the same route (start_at_m)" in errs
     rep, _ = run(tmp_path, _stream(c0={"arrive": {"at": [51.44287, 5.48897], "at_s": 9}, "start_s": 2}))
     assert any("has both start_s and arrive" in m for m in msgs(rep, "error"))
+
+
+def test_ehmi_strategy_of_an_agent(tmp_path):
+    def with_(**kw):
+        doc = base()
+        doc["agents"][0].update(kw)
+        doc["ehmi"]["states"]["driving"] = {"text": "DRIVING"}
+        return run(tmp_path, doc)[0]
+    good = with_(ehmi="auto", ehmi_strategy={"strategy": "cooperate", "share": 0.5})
+    assert not [m for m in msgs(good) if "strategy" in m]
+    assert any("not one of" in m for m in msgs(with_(ehmi="auto", ehmi_strategy="telepathy"), "error"))
+    assert any("only `ehmi: auto`" in m for m in msgs(with_(ehmi_strategy="sense")))

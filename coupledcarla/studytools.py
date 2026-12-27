@@ -18,7 +18,7 @@ import collections
 import math
 import time
 
-from . import responses, takeover
+from . import remotelog, responses, takeover
 from .takeover import AUTOMATED, MANUAL, REQUESTED
 
 COMMANDS_HERE = ("start", "pause", "resume", "abort", "stop", "takeover", "sync")
@@ -65,6 +65,7 @@ class HostStudy:
         self.cars, self.tor, self.fired = {}, {}, set()
         self.ships = {}           # role -> shiproute.AutomatedShip
         self.responses = responses.ResponseLog(out / "responses.csv", self.rspec) if self.rspec or control else None
+        self.remote = remotelog.HostRemote(remotelog.roles_of(tc), out, self._remote_event, log)   # remote.py's roles
         self.tor_file = self.tor_csv = None
         self.logger = self.queue = self.view = self.sync_cb = None
         self.station_stats = {}
@@ -86,7 +87,11 @@ class HostStudy:
             out["response"] = self.rspec[part.role]
         if part.role in self.aspec:
             out["automation"] = self.aspec[part.role]
+        out.update(self.remote.welcome(part.role))
         return out
+
+    def _remote_event(self, t, frame, name, actor, detail):
+        self.logger.event(t, frame, name, actor, detail)
 
     def spawn(self, world, geo, part, planner=None):
         """The automated driver's car, at the start of its route; None for any other participant."""
@@ -324,6 +329,8 @@ class HostStudy:
 
     def on_message(self, msg, t, frame):
         kind, role = msg.get("type"), msg.get("role")
+        if self.remote.on_message(msg, t, frame):
+            return True
         if kind == "response":
             if self.responses is not None:
                 self.responses.update(role, msg)
@@ -416,6 +423,7 @@ class HostStudy:
 
     def close(self, summary):
         self.state = "ended"
+        self.remote.close(summary)
         if self.tor:
             summary["takeovers"] = [r for tor in self.tor.values() for r in tor.records]
         if self.responses is not None and self.responses.rows:
@@ -507,12 +515,15 @@ def _write(path, fields, rows):
 
 
 def analyse(trial_dir, out):
-    """<trial>/analysis/responses.csv and takeovers.csv (analysis.analyse_trial calls this)."""
+    """<trial>/analysis/responses.csv, takeovers.csv and remote.csv (analysis.analyse_trial calls this)."""
     res, tor = responses.summarise(trial_dir), takeover.summarise(trial_dir)
     if res:
         _write(out / "responses.csv", responses.SUMMARY, res)
     if tor:
         _write(out / "takeovers.csv", takeover.SUMMARY, tor)
+    remote = remotelog.flags(trial_dir)          # remote participants: which trials to leave out
+    if remote:
+        _write(out / "remote.csv", remotelog.SUMMARY, remote)
     return res, tor
 
 

@@ -1,0 +1,62 @@
+# A lifeboat to a ship that runs aground, on the Nieuwe Waterweg at Hoek van Holland (docs/emergency.md): the participant
+# steers a 150 m container feeder outbound. When she grounds (the bot steers her onto the north bank; a person may do
+# better), the lifeboat is called, comes with a blue light and siren, and keeps station beside her. The other ships
+# keep to the collision regulations and give the lifeboat room.
+# Trial 2: no accident; the lifeboat passes on its way to a place, and the police boat comes to the participant's ship.
+# The map: see hoek_van_holland_bridge.yaml.
+name: hoek_van_holland_rescue
+map:
+  name: hoek_van_holland
+  bbox: [51.96921, 4.11479, 51.98179, 4.13521]
+  lefthand: false
+traffic:
+  cars_per_hour: 300
+  bikes_per_hour: 150
+  buses_per_hour: 4
+participants:
+- role: helm
+  kind: ship
+  hull: feeder
+  spawn: {lat: 51.9717, lon: 4.1325, heading: 300}
+  speed_kn: 8
+  input: keyboard                  # keyboard | gamepad | bot
+  view: bridge
+  displays: {radar: true}          # the lifeboat: a blue ring and her name
+  bot:
+    path: [[51.9732, 4.1262], [51.9765, 4.1240]]      # out of the channel, onto the north bank
+    engine: [[20, half ahead], [200, stop]]
+ships:
+  visual: auto
+  colregs: true
+  make_way: true                   # the AI ships give the lifeboat room
+  environment:
+    wind_mps: auto
+    current_mps: 0.4
+    current_to_deg: 290
+  fleet:
+  - id: inbound
+    hull: tanker
+    speed_kn: 8
+    route: [[51.9744, 4.1160], [51.9721, 4.1230], [51.9705, 4.1290], [51.9697, 4.1330]]
+  - id: lifeboat
+    hull: lifeboat                 # lifeboat | police_boat | fire_boat
+    route: [[51.9768, 4.1245], [51.9761, 4.1243]]     # her berth in the harbour, and a point ahead of her
+    mission: {to_ship: helm, when: aground, delay_s: 15}
+trials:
+- duration_s: 420
+- duration_s: 300
+  ships:
+    fleet:
+    - id: inbound
+      hull: tanker
+      speed_kn: 8
+      route: [[51.9744, 4.1160], [51.9721, 4.1230], [51.9705, 4.1290], [51.9697, 4.1330]]
+    - id: lifeboat
+      hull: lifeboat
+      route: [[51.9768, 4.1245], [51.9761, 4.1243]]
+      mission: {to: [51.9703, 4.1325], start_s: 30, delay_s: 0}
+    - id: police
+      hull: police_boat
+      route: [[51.9708, 4.1340], [51.9712, 4.1330]]
+      mission: {to_ship: helm, start_s: 60, delay_s: 10, beside_m: 10, stay_s: 60}
+  patch: {participants: {helm: {bot: {path: [[51.9738, 4.1240], [51.9750, 4.1200], [51.9762, 4.1155]], engine: [[20, slow ahead]]}}}}

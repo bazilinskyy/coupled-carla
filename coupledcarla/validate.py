@@ -31,15 +31,16 @@ from pathlib import Path
 
 import yaml
 
-from . import config, drones, multigpu, photoreal, responses, shipdisplay, shippilot, shiprider, ships, study, takeover
+from . import config, drones, emergency, micromobility, multigpu, photoreal, remotelog, responses, shipdisplay, \
+    shippilot, shiprider, ships, study, takeover, trams
 
 OVERRIDES = ("simulation", "traffic", "participants", "agents", "logging", "coupling", "ehmi", "eye_contact",
-             "sound", "displays", "haptics", "drones", "ships")
+             "sound", "displays", "haptics", "drones", "ships", "micromobility", "emergency")
 TRIAL_KEYS = set(OVERRIDES) | {"duration_s", "name", "block", "condition", "conditions", "patch"}
 TOP_EXTRA = {"city", "port", "pois", "eye_contact"}   # port: experiments/ports.yaml (ports.py)
 PART_KEYS = {"role", "kind", "station", "vehicle", "spawn", "input", "view", "window", "bot", "agent", "blueprint",
              "seed", "color", "response", "automation", "sound", "displays", "haptics", "myosuite",
-             "route", "destination", "autopilot", "fov", "screens", "vr", "crossing_to"} | drones.PILOT_KEYS | \
+             "route", "destination", "autopilot", "fov", "screens", "vr", "crossing_to", "remote"} | drones.PILOT_KEYS | \
     shippilot.PILOT_KEYS | shiprider.RIDER_KEYS       # SUMO driver; cockpit view; VR (vr.py); drones; ships' crews
 KINDS = {"driver", "pedestrian", "av_passenger", "drone", "ship", "ship_passenger"}
 INPUTS = {"keyboard", "wheel", "autopilot", "bot", "gamepad", "rc", "myosuite"}
@@ -49,7 +50,7 @@ BOT_KEYS = {"path", "start_s", "start", "speed", "look", "crossing", "ehmi", "re
 AGENT_KEYS = {"id", "kind", "vehicle", "color", "route", "speed_kmh", "accel", "yield_to_pedestrians", "ehmi",
               "ehmi_slots", "triggers", "at_end", "path", "speed", "start_s", "loop", "crossing", "ehmi_design",
               "ehmi_placement", "ehmi_offset", "yield_to_waiting", "yield_side_m", "ehmi_when_stopped",
-              "start_at_m", "end_before_m", "follow_vehicles", "arrive"}
+              "start_at_m", "end_before_m", "follow_vehicles", "arrive", "ehmi_strategy", "make_way"}
 TRIGGER_KEYS = {"at", "at_m", "speed_kmh", "accel", "yield_s", "blinker", "ehmi", "takeover"}
 RESPONSE_KEYS = {"button", "slider", "slider_start", "slider_speed", "hidden", "press_threshold", "joystick"}
 EHMI_KEYS = {"states", "slots", "design", "placement", "render", "offset", "inside", "indicator"}
@@ -249,6 +250,17 @@ def check_trial_config(rep, tc, where, duration, geo_checks):
                 for s in ("yielding", "driving"):
                     if s not in states:
                         rep.error(aw, f"ehmi auto shows {s!r}, which ehmi.states does not define")
+            if a.get("ehmi_strategy") is not None:         # when the eHMI may say "go" (ehmilink.py)
+                from . import ehmilink
+                wrong = ehmilink.check(a["ehmi_strategy"])
+                if wrong:
+                    rep.error(aw, f"ehmi_strategy: {wrong}")
+                if mode != "auto":
+                    rep.warn(aw, f"has an ehmi_strategy, which only `ehmi: auto` uses (here {mode})")
+                if "go" not in states:
+                    rep.error(aw, "ehmi_strategy shows 'go', which ehmi.states does not define")
+                if a.get("ehmi_when_stopped"):
+                    rep.warn(aw, "ehmi_strategy decides what the eHMI shows: ehmi_when_stopped is not used")
             for trg in a.get("triggers") or []:
                 if not isinstance(trg, dict):
                     rep.error(f"{aw} trigger", f"{trg!r} is not a mapping")
@@ -381,9 +393,12 @@ def check_trial_config(rep, tc, where, duration, geo_checks):
                 _unknown(rep, f"{pw} vr", p.get("vr") or {}, config.DEFAULTS["vr"])
             if p.get("view") == "vr" and not p.get("station"):
                 rep.error(f"{pw} view", "vr needs a station (station: true): the headset is the station's")
+    remotelog.check_config(tc, where, rep.error, rep.warn)      # station: remote, and its settings
     # drones: missions, observer cameras, drone participants (drones.check_config)
     drones.check_config(tc, where, duration, rep.error, rep.warn,
                         lambda w, pts, kind: geo_checks.append((w, _points(rep, w, pts), kind, None)))
+    emergency.check_config(tc, where, duration, rep.error, rep.warn,
+                           lambda w, pts, kind: geo_checks.append((w, _points(rep, w, pts), kind, None)))
     shipdisplay.check((tc.get("displays") or {}).get("radar"), f"{where} displays radar", rep.error)
     for p in parts:
         if isinstance(p, dict) and isinstance(p.get("displays"), dict):
@@ -392,8 +407,12 @@ def check_trial_config(rep, tc, where, duration, geo_checks):
     shippilot.check_config(tc, where, duration, rep.error, rep.warn,
                            lambda w, pts, kind: geo_checks.append((w, _points(rep, w, pts), kind, None)))
     shiprider.check_config(tc, where, _fleet(tc), rep.error)
+    for msg in trams.check_config(tc):       # map.trams, traffic.trams
+        rep.error(where, msg)
     ships.check_config(tc, where, rep.error, rep.warn,
                        lambda w, pts, kind: geo_checks.append((w, _points(rep, w, pts), kind, None)))
+    micromobility.check_config(tc, where, duration, rep.error, rep.warn,
+                               lambda w, pts, kind: geo_checks.append((w, _points(rep, w, pts), kind, None)))
 
 
 def _fleet(tc):

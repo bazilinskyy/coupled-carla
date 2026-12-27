@@ -50,7 +50,7 @@ button.on { background: var(--accent-soft); border-color: var(--accent); }
 #scene { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 16px; }
 #pic { position: relative; width: 100%; max-width: 760px; align-self: center; }
 #pic img { width: 100%; display: block; border-radius: 10px; border: 1px solid var(--line); }
-#pic .views { position: absolute; top: 10px; right: 10px; display: flex; gap: 6px; }
+#pic .views { display: flex; justify-content: flex-end; gap: 6px; margin-bottom: 8px; }
 .empty { color: var(--muted); text-align: center; padding: 70px 20px; border: 1px dashed var(--line); border-radius: 10px; }
 .box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
 .box h2 { margin: 0 0 6px; font-size: 15px; }
@@ -86,9 +86,10 @@ footer { padding: 6px 20px; font-size: 12.5px; color: var(--muted); border-top: 
   </section>
   <section id="scene" aria-label="Scene">
     <div id="saved" hidden></div>
+    <div id="order" hidden></div>
     <div id="pic" hidden>
-      <img id="img" alt="The scene from above">
       <div class="views"><button data-view="scene" class="on">Close-up</button><button data-view="map">Whole map</button></div>
+      <img id="img" alt="The scene from above">
     </div>
     <div id="empty" class="empty">Your scene appears here once a place is chosen.</div>
     <div id="lists"></div>
@@ -99,7 +100,7 @@ footer { padding: 6px 20px; font-size: 12.5px; color: var(--muted); border-top: 
 "use strict";
 const $ = id => document.getElementById(id);
 const EXAMPLES = ["Do people cross sooner when a self-driving car says that it stops?",
-  "I want to test how people drive in rain and at night.", "What can I do with this?"];
+  "I want to test how people drive in rain and at night.", "How do people steer a ship when others tell where they will go?", "What can I do with this?"];
 let last = "", view = "scene", shown = "", timer = null;
 
 function el(tag, cls, text) {
@@ -133,17 +134,32 @@ function lists(s) {
   for (const [k, d] of Object.entries(s.drivers || {}))
     there.push(`${k}: participant who drives a ${d.vehicle} (${d.controls}) from ${d.street}`);
   for (const [k, p] of Object.entries(s.passengers || {}))
-    there.push(`${k}: participant who rides in ${p.car}` + (p.sets_messages ? " and chooses its messages" : ""));
+    there.push(`${k}: participant who ${(s.ships || {})[p.car] ? "stands on the deck of" : "rides in"} ${p.car}` +
+      (p.sets_messages ? " and chooses its messages" : ""));
+  for (const [k, v] of Object.entries(s.ships || {}))
+    there.push(`${k}: ${v.takes_part ? "participant who steers a " : ""}${v.kind} ` + (v.crosses ? "across " : "on ") +
+      `${v.fairway.replace("_", " ")} to the ${v.towards}, ${v.speed_kn} knots` + (v.start_s ? `, from ${v.start_s} s` : ""));
+  for (const [k, d] of Object.entries(s.drones || {}))
+    there.push(`${k}: ` + (d.takes_part ? "participant who flies a drone" : `${d.count} drone${d.count > 1 ? "s" : ""}, ` +
+      {hovers: "hovering", patrols: "on patrol", delivers: "delivering", swarm: "in a swarm"}[d.does]) + ` at ${d.street}`);
   if (there.length) out.push(box("In the scene", there));
   if ((s.place_facts || []).length) out.push(box("The place, from the map", s.place_facts));
   if ((s.meetings || []).length) out.push(box("When they meet", s.meetings.map(m =>
     `${m.car} would reach ${m.person} after about ${m.car_there_at_s} s` + (m.note ? ` (${m.note})` : ""))));
+  if ((s.ship_encounters || []).length) out.push(box("When ships meet", s.ship_encounters.map(m =>
+    `${m.ships.join(" and ")} ${m.how}: nearest after about ${m.nearest_at_s} s, ${m.nearest_m} m between their middles ` +
+    "if nobody acts")));
   if (s.map) {
     const t = s.trials, n = Math.max(1, t.conditions.length) * t.repeats, set = [];
     set.push(`Weather: ${s.weather}`, `Traffic around: ${s.traffic.level}` +
-      (s.traffic.pedestrians ? `, passers-by: ${s.traffic.pedestrians}` : ""));
+      (s.traffic.pedestrians ? `, passers-by: ${s.traffic.pedestrians}` : "") +
+      (s.traffic.robots ? `, delivery robots: ${s.traffic.robots}` : "") +
+      (s.traffic.e_scooters ? `, e-scooters: ${Math.round(100 * s.traffic.e_scooters)}% of the cyclists` : ""));
+    if (s.water) set.push("Other ships " + (s.water.give_way ? "keep clear by the collision rules" : "keep their course") +
+      "; they know " + s.water.ships_know);
     set.push(`${n} trial${n > 1 ? "s" : ""} of ${t.duration_s} s per participant`);
-    t.conditions.forEach(c => set.push(`Condition ${c.name}: ` + ([c.weather].concat(c.changes.map(x =>
+    t.conditions.forEach(c => set.push(`Condition ${c.name}: ` + ([c.weather, c.ships_know && "ships know " + c.ships_know,
+      c.give_way == null ? "" : c.give_way ? "ships give way" : "ships keep their course"].concat(c.changes.map(x =>
       `${x.car} ` + Object.entries(x).filter(([k]) => k !== "car").map(([k, v]) => ({
         ehmi: v === "off" ? "without messages" : "with messages", yields: v ? "stops for people" : "does not stop",
         speed_kmh: `${v} km/h`})[k]).join(", "))).filter(Boolean).join("; ") || "as in the scene")));
@@ -152,6 +168,28 @@ function lists(s) {
   if ((s.assumptions || []).length) out.push(box("Chosen for you, please check", s.assumptions, "warn"));
   $("lists").replaceChildren(...out);
   $("lists").style.cssText = "display:flex;flex-direction:column;gap:12px";
+}
+function order(o) {                                  // a new map: only the person starts it
+  const b = $("order");
+  b.hidden = !o || !o.state;
+  if (b.hidden) return;
+  b.className = "box " + ({failed: "bad", ready: "ok"}[o.state] || "warn");
+  const p = o.order || {}, out = [el("h2", "", {asked: "Build a map of this place?", building: "Building the map",
+    ready: "The new map is ready", failed: "The map could not be built"}[o.state])];
+  if (p.place) out.push(el("div", "", `${p.place}, ${p.across}`));
+  if (o.state === "asked") {
+    out.push(el("div", "", `It takes about ${p.minutes} minutes and downloads open data of the place (OpenStreetMap and others).`));
+    const yes = el("button", "primary", "Build this map"), no = el("button", "", "No");
+    yes.onclick = () => post("/api/map", {go: true}).then(tick);
+    no.onclick = () => post("/api/map", {go: false}).then(tick);
+    const row = el("div");
+    row.style.cssText = "display:flex;gap:8px;margin-top:8px";
+    row.append(yes, no);
+    out.push(row);
+  }
+  if (o.state === "building") o.steps.slice(-4).forEach(t => out.push(el("div", "", `${t.title}: ${t.text || t.state}`)));
+  if (o.state === "failed") out.push(el("div", "", o.text));
+  b.replaceChildren(...out);
 }
 function picture(s, version) {
   $("pic").hidden = !s.map;
@@ -176,8 +214,8 @@ function show(st) {
     msgs.push(el("div", "msg assistant", "Hello! Tell me what you want to find out, in your own words. I ask what I " +
       "need to know and build the scene here on the right."));
     if (st.missing && !st.ready) msgs.push(el("div", "msg problem", st.missing));
-    if (st.maps === 0) msgs.push(el("div", "msg problem", "No place is built yet. Make one first with the map maker: " +
-      "python -m coupledcarla.mapmaker --web"));
+    if (st.maps === 0) msgs.push(el("div", "msg problem", "No place is built yet. Name the place you want: I can " +
+      "order a map of it."));
   }
   chat.replaceChildren(...msgs);
   if (stick || st.busy) chat.scrollTop = chat.scrollHeight;
@@ -198,6 +236,7 @@ function show(st) {
   $("model").disabled = st.busy;
   if (st.model !== current) { current = st.model; models(); }
   $("cost").textContent = !st.cost_known ? "What it costs is on your account with them." : st.cost ? `Cost so far: about $${st.cost.toFixed(2)}.` : "";
+  order(st.map_order);
   lists(st.scene);
   picture(st.scene, st.version);
 }
@@ -221,7 +260,7 @@ async function tick() {
   let busy = false;
   try {
     const st = await (await fetch("/api/state")).json(), now = JSON.stringify(st);
-    busy = st.busy;
+    busy = st.busy || (st.map_order || {}).state === "building";
     if (now !== last) { last = now; show(st); }
   } catch (e) {
     last = "";

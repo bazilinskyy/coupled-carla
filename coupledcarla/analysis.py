@@ -415,6 +415,12 @@ def analyse_trial(trial_dir, radius=30.0, all_walkers=False, poi_frames=False, p
     for line in shipanalysis.lines(*shipanalysis.analyse(trial_dir, tracks, events, cfg, out, trial_index(trial_dir),
                                                          plots)):
         print("  " + line)
+    from . import emergency                 # how the participants reacted to emergency vehicles
+    for line in emergency.analyse(trial_dir, tracks, events, out, trial_index(trial_dir)):
+        print("  " + line)
+    from . import shiprescue                # rescue craft: from the call to on station
+    for line in shiprescue.analyse(trial_dir, events, out, trial_index(trial_dir)):
+        print("  " + line)
     prow, pframes = poi_tables(tracks, pois, poi_frames)
     if prow:
         _write(out / "poi.csv", ["poi", "actor", "actor_id", "min_dist_m", "t_min_dist", "t_within"], prow)

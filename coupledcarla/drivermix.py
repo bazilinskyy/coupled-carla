@@ -93,6 +93,11 @@ def apply(vid, vclass, seed=42, traci_mod=None, red_running=True):
         import traci as traci_mod
     p = draw(kind, rng_for(vid, seed))
     v = traci_mod.vehicle
+    if kind == "bike":
+        from . import micromobility
+        tid = v.getTypeID(vid)
+        if micromobility.is_scooter(tid):           # an e-scooter: its type's speed and acceleration, no red lights
+            p = micromobility.scooter_draw(tid, p, rng_for(vid, seed + 1))
     if kind == "bike" and not red_running:
         p["red_runner"] = False
     if kind == "bike" and p["red_runner"]:      # its type's red-running twin (traffic.py: variants.add.xml), first:

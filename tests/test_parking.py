@@ -408,3 +408,19 @@ def test_a_server_with_cleaned_content_parks_more_models(monkeypatch):
     monkeypatch.setattr(liveries, "_clean", frozenset([marker]))
     p = parking._parked_cars(Base)(None, _World(*bps), None, {}, data=data)
     assert [b for b, _ in p.cars] == ids[:-1]                               # the last takes no number plate
+
+
+def test_no_car_is_parked_across_the_way_of_the_trials_own_people():
+    # eindhoven_crossing.yaml: the bot stepped off the kerb into a parked car and stood there (CARLA, 2026-12-27)
+    data = _data10(*["SM_LincolnMKZ_Parked"] * 4)           # at x 0, 6, 12, 18, y 2, along y; each with its glass
+    said = []
+    left = parking.off_walks(data, [[(6.3, -5.0), (6.3, 9.0)]], said.append)
+    assert [it[1] for it in left["items"]] == [0.0, 0.0, 12.0, 12.0, 18.0, 18.0]     # the glass goes with its car
+    assert "1 stalls" in said[0] and len(data["items"]) == 8
+    assert parking.off_walks(data, [[(3.0, -5.0), (3.0, 9.0)]], said.append) is data            # between two cars
+    assert {it[1] for it in parking.off_walks(data, [[(-3.0, 2.0), (13.0, 2.0)]], said.append)["items"]} == {18.0}
+    assert {it[1] for it in parking.off_walks(data, [[(12.0, 2.0)]], said.append)["items"]} == {0.0, 6.0, 18.0}
+    for walks in (None, [], [[]]):
+        assert parking.off_walks(data, walks, said.append) is data
+    turned = dict(data, items=[it[:4] + [0.0] + it[5:] for it in data["items"][:2]])            # along x: 2.4 m to a side
+    assert parking.off_walks(turned, [[(2.5, -5.0), (2.5, 9.0)]], said.append)["items"] == []

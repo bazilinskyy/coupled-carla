@@ -37,6 +37,7 @@ SUNSET_DEG = -0.833
 RANGES_NM = [                   # rule 22: (from this length, masthead, sidelights, sternlight)
     (50.0, 6.0, 3.0, 3.0), (20.0, 5.0, 2.0, 2.0), (12.0, 3.0, 2.0, 2.0), (0.0, 2.0, 1.0, 2.0)]
 WHITE, RED, GREEN = (255, 248, 225), (255, 40, 30), (40, 255, 90)
+BLUE, BLUE_HZ, BLUE_NM = (70, 110, 255), 2.0, (3.0, 1.0)
 SPILL_DEG = 2.0                 # how far a sidelight shows past dead ahead
 LAMP_M = 0.3                    # a lamp seen from close by
 
@@ -57,6 +58,18 @@ def fit(length, beam, freeboard, bridge_x, bridge_up):
             ("red", bridge_x - 3.0, -0.47 * beam, side_up, RED, -112.5, SPILL_DEG, side_nm),
             ("stern", -0.5 * length, 0.0, freeboard + 1.5, WHITE, 112.5, 247.5, stern_nm)]
     return out
+
+
+def blue(length, freeboard, bridge_x, bridge_up, night):
+    """The blue flashing light of a rescue craft (shiprescue.py), a row as fit()'s: all round, above the wheelhouse. How
+    far it shows by night and by day is our choice."""
+    return "blue", round(bridge_x - 1.5, 2), 0.0, round(bridge_up + 2.5, 2), BLUE, -180.0, 180.0, \
+        BLUE_NM[0 if night else 1]
+
+
+def flashes(name, t):
+    """Whether a light is lit at time t: the blue one flashes."""
+    return name != "blue" or (t * BLUE_HZ) % 1.0 < 0.5
 
 
 def transmissivity(visibility_m):
@@ -143,7 +156,9 @@ class Overlay:
         size = surface.get_size()
         f = size[0] / (2.0 * math.tan(math.radians(fov) / 2.0))
         cores = []
-        for x, y, z, rgb, e, *_ in seen(self.now(t), cam[:3], self.msg["k"], self.msg.get("own")):
+        for x, y, z, rgb, e, _, name in seen(self.now(t), cam[:3], self.msg["k"], self.msg.get("own")):
+            if not flashes(name, t):
+                continue
             at = project((x, y, z), cam, size, fov)
             if at is None or not (0 <= at[0] < size[0] and 0 <= at[1] < size[1]):
                 continue

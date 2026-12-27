@@ -26,14 +26,14 @@ import math
 import time
 from pathlib import Path
 
-from . import colregs, shipcontact, shiproute
+from . import colregs, ferry, shipcontact, shipintent, shiprescue, shiproute, smallcraft
 from . import shipmodel as sm
 
 MESH_PATH = "/Game/CoupledCarla/Ships/SM_CCShip_{0}.SM_CCShip_{0}"
 CUBE = "/Engine/BasicShapes/Cube.Cube"
 CYLINDER = "/Engine/BasicShapes/Cylinder.Cylinder"
 SHIP_KEYS = {"id", "hull", "route", "speed_kn", "start_s", "advance_s", "at_end", "track", "mmsi", "name", "triggers",
-             "colregs"}
+             "colregs", "intent", "timetable", "mission", "make_way"}
 ENV_KEYS = {"current_mps", "current_to_deg", "wind_mps", "wind_from_deg", "wave_hs", "wave_tp", "wave_from_deg",
             "gusts", "gust_seed", "gust_ti"}
 AT_END = {"stop", "loop", "remove"}
@@ -45,8 +45,10 @@ ESTIMATE_NEEDS = {"lpp", "beam", "draught", "cb", "service_speed_kn", "d_prop", 
 def hull_of(spec):
     """A fleet entry's hull: a preset's name (shipmodel.PRESETS), or {estimate: {lpp, beam, draught, cb,
     service_speed_kn, d_prop, a_rudder, [h_rudder, x_g, depth, name]}}: estimated from its particulars
-    (shipmodel.estimate_hull), e.g. a ship whose MMG coefficients are not published."""
+    (shipmodel.estimate_hull), e.g. a ship whose MMG coefficients are not published. Small craft: smallcraft.py."""
     h = spec.get("hull", "kvlcc2")
+    if smallcraft.mine(h):
+        return smallcraft.make(h, spec.get("id"))
     if isinstance(h, dict):
         est = dict(h.get("estimate") or {})
         name = str(est.pop("name", None) or spec.get("id") or "estimated")
@@ -92,6 +94,8 @@ def shape_parts(hull):
     """The `shapes` look: (mesh path, uniform scale in m, dx forward, dy starboard, dz up) per part, from amidships on
     the waterline. Boxes a beam wide along the hull (their tops at the deck), a deckhouse over the stern and a funnel
     behind it."""
+    if smallcraft.is_craft(hull):
+        return hull.shapes()
     L, B, fb = hull.lpp, hull.beam, hull.freeboard
     n = max(2, math.ceil(L / B))
     span = L - B
@@ -305,6 +309,11 @@ def fleet_of(cfg):
     return fleet
 
 
+def ferry_points(spec):
+    """The berths of a ship with a timetable, as [lat, lon]."""
+    return [b["at"] for b in (spec.get("timetable") or {}).get("berths") or [] if b.get("at")]
+
+
 def track_fixes(geo, track):
     """[[t_s, lat, lon, heading_deg, sog_kn], ...] -> TrackPlayer fixes in the model's earth frame."""
     out = []
@@ -327,7 +336,9 @@ class AIShip:
         self.at_end = spec.get("at_end", "stop")
         self.speed_kn = float(spec.get("speed_kn") or hull.service_speed_kn)
         self.visual = None
-        self.voyage = None              # shiproute.Voyage: with triggers or colregs
+        self.voyage = None              # shiproute.Voyage: with triggers, colregs, a mission or make_way
+        self.ferry = None               # ferry.Ferry: with a timetable
+        self.way = None                 # shiprescue.MakeWay: gives rescue craft room
         self.state = "waiting"          # waiting | sailing | stopping | removed
         self.sailed_m = 0.0
 
@@ -349,8 +360,10 @@ class ShipWorld:
         self.level = 0.0
         self.modes = {}
         self.log_f = None
+        self.extras, self.debug = None, None     # smallcraft.Extras; the debug drawer (run.py) for its lines
         self.log_every = max(1, round(float(self.cfg.get("log_every_s", 0.5)) / tc["simulation"]["step"]))
         self.ticks, self.cost = 0, 0.0
+        self.intent, self._told = shipintent.settings(self.cfg.get("intent")), {}
 
     # -- set-up -----------------------------------------------------------------------------------------------
     def environment(self):
@@ -435,7 +448,7 @@ class ShipWorld:
         pts = []
         for spec in fleet_of(self.cfg):
             try:
-                pts += [(e, -n) for n, e in route_points(self.geo, spec.get("route") or
+                pts += [(e, -n) for n, e in route_points(self.geo, spec.get("route") or ferry_points(spec) or
                                                          [r[1:3] for r in (spec.get("track") or [])[::10]])]
             except (TypeError, ValueError, IndexError):
                 pass
@@ -464,6 +477,7 @@ class ShipWorld:
         self.log_f = open(self.out / "ships.csv", "w", newline="")
         self.log_w = csv.writer(self.log_f, delimiter=";")
         self.log_w.writerow(LOG_COLUMNS)
+        self.extras = smallcraft.extras(self)
 
     def _add(self, spec):
         hull = hull_of(spec)
@@ -476,20 +490,31 @@ class ShipWorld:
                 self.modes[hull.name] = available_mode(self.world, self.cfg.get("visual", "auto"), hull.name, self.log)
             self.ships.append(s)
             return
-        route = route_points(self.geo, spec["route"])
+        fer = None
+        if spec.get("timetable"):
+            fer = ferry.Ferry(spec["timetable"], hull, spec.get("speed_kn") or hull.service_speed_kn,
+                              lambda p: route_points(self.geo, [p])[0],
+                              ferry.start_clock((self.tc.get("simulation") or {}).get("time")))
+        route = fer.leg() if fer else route_points(self.geo, spec["route"])
         if len(route) < 2:
             raise ValueError("a route needs at least two points")
         (n0, e0), (n1, e1) = route[0], route[1]
         psi = math.atan2(e1 - e0, n1 - n0)
-        ship = sm.Ship.at_speed(hull, float(spec.get("speed_kn") or hull.service_speed_kn), x=n0, y=e0, psi=psi,
-                                env=self.env, wave_every_s=1.0)
-        ship.autopilot = sm.Autopilot(waypoints=route[1:], reach_m=0.5 * hull.lpp)
+        ship = getattr(hull, "ship_class", sm.Ship).at_speed(
+            hull, float(spec.get("speed_kn") or hull.service_speed_kn), x=n0, y=e0, psi=psi, env=self.env, wave_every_s=1.0)
+        if smallcraft.is_craft(hull):
+            ship.room = self.room_beside         # a beating yacht tacks off the shore
+        ship.autopilot = sm.Autopilot(waypoints=route[1:], reach_m=shiproute.reach(hull))
         s = AIShip(spec, hull, route, ship, self.level)
         adv = float(spec.get("advance_s", 0.0))
         while ship.t < adv and not ship.autopilot.done:          # already under way when the trial starts
             ship.step(1.0)
         ship.t = 0.0
         self._sails(s)
+        if fer:                                   # she starts alongside her first berth
+            s.ferry, ship.autopilot, ship.n = fer, None, 0.0
+            ship.x, ship.y, ship.psi = fer.pose()
+            ship.all_quadrants = True             # she gathers way from rest
         if hull.name not in self.modes:
             self.modes[hull.name] = available_mode(self.world, self.cfg.get("visual", "auto"), hull.name, self.log)
         self.ships.append(s)
@@ -498,21 +523,61 @@ class ShipWorld:
         """An AI ship with triggers or colregs (hers, else `ships.colregs`) sails by a Voyage; the others as ever, by
         the autopilot alone."""
         s.voyage = None
+        if s.spec.get("mission"):       # a rescue craft (shiprescue.py)
+            s.voyage = shiprescue.mission_for(self, s)
+            s.voyage.resume(s.ship)
+            s.ship.autopilot = s.voyage.pilot
+            return
         rules = s.spec.get("colregs", self.cfg.get("colregs", False))
-        if rules or s.spec.get("triggers"):
+        way = s.spec.get("make_way", self.cfg.get("make_way", False))
+        s.way = shiprescue.MakeWay(way, self.room_beside) if way else None
+        if rules or way or s.spec.get("triggers"):
             s.voyage = self.voyage(s, s.route, s.speed_kn, {"triggers": s.spec.get("triggers"), "colregs": rules})
             s.voyage.resume(s.ship)
             s.ship.autopilot = s.voyage.pilot
 
     def voyage(self, s, route, speed_kn, sp):
-        return shiproute.Voyage(s.name, s.hull, route, speed_kn, sp.get("triggers"), colregs.settings(sp.get("colregs")),
-                                to_ne=lambda p: route_points(self.geo, [p])[0], room=self.room_beside)
+        v = shiproute.Voyage(s.name, s.hull, route, speed_kn, sp.get("triggers"),
+                             colregs.settings(sp.get("colregs"), s.hull),
+                             to_ne=lambda p: route_points(self.geo, [p])[0], room=self.room_beside)
+        v.intent_s = 60.0 * self.intent["minutes"] if self.shares(s) else None
+        return v
 
     room_beside = None                  # shippilot.BridgeWorld knows the shore
+    water_at = None                     # ... and the water at places (north, east) (shiprescue.py)
 
     def seen_by(self, s):
-        """The ships around s (shiproute.seen)."""
-        return [shiproute.seen(o) for o in self.ships if o is not s and o.state not in ("waiting", "removed")]
+        """The ships around s (shiproute.seen), with the tracks that reach her (shipintent.py)."""
+        hears = self.shares(s)
+        return [shiproute.seen(o, *(self.told(o) if hears else ())) for o in self.ships
+                if o is not s and o.state not in ("waiting", "removed")]
+
+    def shares(self, s):
+        """Whether ship s sends and receives tracks."""
+        return shipintent.equipped(s.name, self.intent, s.spec.get("intent"))
+
+    @staticmethod
+    def voyage_of(s):
+        """The voyage that decides where s goes: an AI ship's, or that of a participant's automation; None for a ferry
+        at her berth (ferry.py moves or holds her)."""
+        if s.ferry is not None and s.ferry.assisted:
+            return None
+        auto = getattr(s, "automation", None)
+        return s.voyage or (auto.voyage if auto is not None and auto.active else None)
+
+    def told(self, o):
+        """(track or None, whether she asks the others to act too) that ship o tells, worked out once a second. A ferry at
+        her berth tells none: the others see her lie there, or come and go slowly."""
+        if not self.shares(o) or o.ferry is not None and o.ferry.assisted or not getattr(o.voyage, "tells", True):
+            return None, False
+        key = int(o.ship.t)
+        if self._told.get(o.name, (None,))[0] != key:
+            v, pilot = self.voyage_of(o), getattr(o.ship, "autopilot", None)
+            points = pilot.waypoints[pilot.index:] if getattr(pilot, "waypoints", None) else None
+            self._told[o.name] = key, (
+                shipintent.of_ship(o.ship, 60.0 * self.intent["minutes"], v, points),
+                bool(self.intent["strategy"] == "agree" and v is not None and v.way is not None and v.way.short))
+        return self._told[o.name][1]
 
     def _spawn(self, s):
         x, y, yaw = sm.to_carla(s.ship.x, s.ship.y, s.ship.psi)
@@ -528,18 +593,26 @@ class ShipWorld:
     def _advance(self, s, t, dt, events):
         """One tick of a ship under way (`events`: the host window's, for a participant's ship)."""
         x0, y0 = s.ship.x, s.ship.y
+        if s.ferry is not None and s.ferry.step(self, s, t, dt):      # at a berth: held or brought alongside
+            s.sailed_m += math.hypot(s.ship.x - x0, s.ship.y - y0)
+            s.ferry.write(self.out)
+            return
         v = s.voyage if s.state == "sailing" else None
         if v is not None:
+            if s.way is not None:
+                s.way.step(t, v, s.ship, shiprescue.signalling(self, s))
             v.step(t, s.ship, lambda: self.seen_by(s), self.env.current_ne())
             s.ship.autopilot = v.pilot
             events_of, v.events = v.events, []
             for name, detail in events_of:
                 self.events.append((name, self._aid(s), detail))
+                if name == "rescue_under_way":
+                    self.whistle(s, "long")
                 if name == "ship_gives_way" and self.cfg.get("whistle") and v.way.alter:
                     self.whistle(s, "short" if v.way.alter > 0 else "double")
         s.ship.step(dt)
         s.sailed_m += math.hypot(s.ship.x - x0, s.ship.y - y0)
-        if s.state == "sailing" and (v.arrived if v is not None else s.ship.autopilot.done):
+        if s.ferry is None and s.state == "sailing" and (v.arrived if v is not None else s.ship.autopilot.done):
             self._route_end(s, t)
 
     def step(self, t, dt, events=()):
@@ -553,11 +626,15 @@ class ShipWorld:
                 continue
             self._advance(s, t, dt, events)
         self._contacts(t)
+        if self.extras is not None:
+            self.extras.step(t, dt)
         if self.queue is not None:
             carla = self.carla
             for s in self.ships:
                 if s.visual is not None and s.state != "removed":
                     x, y, yaw = sm.to_carla(s.ship.x, s.ship.y, s.ship.psi)
+                    if s.ferry is not None and s.ferry.flipped:       # her other end first: her picture stays as it was
+                        yaw += 180.0
                     for c in s.visual.commands(carla, x, y, s.z, yaw):
                         self.queue(c)
         self.ticks += 1
@@ -582,7 +659,7 @@ class ShipWorld:
             sh = s.ship
             sh.x, sh.y, sh.psi = n0, e0, math.atan2(e1 - e0, n1 - n0)
             sh.u, sh.vm, sh.r, sh.delta, sh.rudder_cmd = s.speed_kn * sm.KNOT, 0.0, 0.0, 0.0, 0.0
-            sh.autopilot = sm.Autopilot(waypoints=s.route[1:], reach_m=0.5 * s.hull.lpp)
+            sh.autopilot = sm.Autopilot(waypoints=s.route[1:], reach_m=shiproute.reach(s.hull))
             if s.voyage is not None:
                 done = [trg[1] and "_m" not in trg[0] for trg in s.voyage.triggers]    # those by time: once
                 sh.order_speed(s.speed_kn)
@@ -634,6 +711,8 @@ class ShipWorld:
         logger.drone_rows(t, frame, self.records())
         if self.ticks % self.log_every:
             return
+        if self.extras is not None:
+            self.extras.log_frame(t, frame)
         kn = 1.0 / sm.KNOT
         for s in self.ships:
             if s.state in ("waiting", "removed"):
@@ -653,7 +732,8 @@ class ShipWorld:
                 f"{sh.wave_force[1] / 1e3:.1f}", sh.autopilot.index if sh.autopilot else "", s.state, self._aid(s)])
 
     def summary(self):
-        return {"ships": len(self.ships), "looks": dict(self.modes),
+        fer = {s.name: s.ferry.totals() for s in self.ships if s.ferry is not None}
+        return {"ships": len(self.ships), "looks": dict(self.modes), **({"ferries": fer} if fer else {}),
                 "sailed_m": {s.name: round(s.sailed_m, 1) for s in self.ships},
                 "arrived": [s.name for s in self.ships if s.state in ("stopping", "removed")],
                 "ms_per_tick": round(1000 * self.cost / max(1, self.ticks), 3)}
@@ -662,6 +742,8 @@ class ShipWorld:
         if self.log_f is not None:
             self.log_f.close()
             self.log_f = None
+        if self.extras is not None:
+            self.extras.close()
         for s in self.ships:
             if s.visual is not None:
                 s.visual.destroy(self.carla, self.client)
@@ -677,6 +759,11 @@ def check_config(tc, where, error, warn, points):
     if cfg.get("visual", "auto") not in ("auto", "mesh", "shapes", "none"):
         error(f"{w} visual", f"{cfg.get('visual')!r} is not auto, mesh, shapes or none")
     colregs.check(cfg.get("colregs"), f"{w} colregs", error)
+    shipintent.check(cfg.get("intent"), f"{w} intent", error)
+    if cfg.get("intent") and not (cfg.get("colregs") or any(isinstance(s, dict) and s.get("colregs") for s in
+                                                            cfg.get("fleet") or [])):
+        warn(f"{w} intent", "no ship has colregs: the tracks only show on a participant's radar")
+    shiprescue.check_make_way(cfg.get("make_way"), f"{w} make_way", error)
     if cfg.get("contact", "participants") not in (*shipcontact.MODES, False, None):
         error(f"{w} contact", f"{cfg['contact']!r} is not {', '.join(shipcontact.MODES)} or false")
     if cfg.get("lights", "auto") not in ("auto", True, False, None):
@@ -689,6 +776,8 @@ def check_config(tc, where, error, warn, points):
             fleet = fleet_of(cfg)
         except (OSError, ValueError) as err:
             warn(f"{w} fleet_file", f"cannot read {cfg['fleet_file']} ({err}); make it with tools/ais_tracks.py")
+    names = {str(q.get("id")) for q in fleet if isinstance(q, dict) and q.get("id")} | {
+        str(p.get("role")) for p in tc.get("participants") or [] if isinstance(p, dict) and p.get("kind") == "ship"}
     for i, spec in enumerate(fleet):
         ws = f"{w} fleet[{i}]"
         if not isinstance(spec, dict):
@@ -697,7 +786,9 @@ def check_config(tc, where, error, warn, points):
         for k in set(spec) - SHIP_KEYS:
             error(ws, f"unknown key {k!r} ({', '.join(sorted(SHIP_KEYS))})")
         h = spec.get("hull", "kvlcc2")
-        if isinstance(h, dict):
+        if smallcraft.mine(h):
+            smallcraft.check_fleet(spec, cfg.get("environment"), ws, error, warn)
+        elif isinstance(h, dict):
             est = h.get("estimate")
             if set(h) != {"estimate"} or not isinstance(est, dict):
                 error(f"{ws} hull", "a preset's name or {estimate: {lpp, beam, draught, cb, service_speed_kn, "
@@ -712,9 +803,19 @@ def check_config(tc, where, error, warn, points):
                 sm.preset(h)
             except ValueError as err:
                 error(f"{ws} hull", str(err))
+        if spec.get("timetable") is not None:
+            colregs.check(spec.get("colregs"), f"{ws} colregs", error)
+            ferry.check(spec, ws, error, warn, points, (tc.get("simulation") or {}).get("time"))
+            shiprescue.check_mission(spec, ws, names, error, points)
+            shiprescue.check_make_way(spec.get("make_way"), f"{ws} make_way", error)
+            continue
         route = spec.get("route") or []
         track = spec.get("track") or []
         colregs.check(spec.get("colregs"), f"{ws} colregs", error)
+        if "intent" in spec and not isinstance(spec["intent"], bool):
+            error(f"{ws} intent", "is true or false (whether she sends and receives tracks)")
+        shiprescue.check_mission(spec, ws, names, error, points)
+        shiprescue.check_make_way(spec.get("make_way"), f"{ws} make_way", error)
         if spec.get("triggers"):
             shiproute.check_triggers(spec["triggers"], ws, error, points)
         if track:

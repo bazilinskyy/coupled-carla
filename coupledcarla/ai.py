@@ -32,6 +32,7 @@ DEFAULT_EHMI = {
     "driving": {"text": "DRIVING", "color": [255, 170, 0]},
     "yielding": {"text": "I'M STOPPING", "color": [0, 190, 255]},
     "go": {"text": "GO AHEAD", "color": [0, 230, 120]},
+    "making_way": {"text": "MAKING WAY", "color": [90, 140, 255]},     # for an emergency vehicle (make_way: true)
 }
 
 
@@ -279,6 +280,12 @@ class ScriptedCar:
         self.light = None
         self.ehmi_mode = cfg.get("ehmi", "off")         # off | auto | manual (a passenger sets it)
         self.ehmi = "driving" if self.ehmi_mode == "auto" else "off"
+        # ehmi_strategy (ehmilink.py): an auto eHMI says "go" only once the other lanes allow it; the runner's LinkWorld
+        # sets link_state while the car yields
+        self.link, self.link_state = None, None
+        if cfg.get("ehmi_strategy"):
+            from .ehmilink import make
+            self.link = make(cfg["ehmi_strategy"])
         self.braking_for = None
         self.clear_since = None
         self.triggers = []
@@ -295,6 +302,11 @@ class ScriptedCar:
         # yield_to_waiting (default on with yield_to_pedestrians) the car yields to one beside its route ahead, as
         # at a zebra, before it steps off (it steps off once the car shows it yields)
         self.waiting = []
+        # make_way (emergency.py): to the side and stop for an emergency vehicle; the runner sets self.sirens
+        self.sirens, self.make_way = {}, None
+        if cfg.get("make_way"):
+            from .emergency import MakeWay
+            self.make_way = MakeWay(cfg["make_way"], width_m=2 * self.vehicle.bounding_box.extent.y)
 
     def _start_for(self, arrive, geo):
         """When to release the car for `arrive` ({at: [lat, lon], at_s: T}): its FRONT passes the point of its route
@@ -391,6 +403,9 @@ class ScriptedCar:
         # never faster than the bends ahead allow (the steering is held to STEER_LAT_ACC): at the trigger's 18 km/h
         # the AV could not make the right turn into Nachtegaallaan and ran 9 m wide over the pavement (2026-12-13)
         bends = curve_speed(self.plan, self.progress)
+        way = self._way(t, dt, loc, v) if getattr(self, "make_way", None) is not None else None
+        if way is not None:
+            bends = min(bends, way["limit_kmh"] / 3.6)
         self.agent.set_target_speed(max(0.0, min(self.target, 3.6 * bends)))
         ctl = self.agent.run_step()
         ctl.steer = self._human_steer(ctl.steer, speed, dt)
@@ -435,10 +450,18 @@ class ScriptedCar:
                     stop, reason = True, self.braking_for
         # SUMO traffic light ahead
         if self.light and self.light[2] in "rRyYs":
-            if self.light[1] < 4.0 + speed * 1.0 + speed ** 2 / (2 * 3.5):
+            # once braking for it, until it changes or is passed: the distance needed shrinks with the speed, and the car
+            # let go and braked again five times a second (eindhoven_emergency in CARLA, 2026-12-27)
+            if self.light[1] < 4.0 + speed * 1.0 + speed ** 2 / (2 * 3.5) or \
+                    (self.braking_for or "").startswith(f"light {self.light[0]} "):
+                gap = self.light[1] - LIGHT_STOP_M
+                stop_gap = gap if not stop else 0.0 if stop_gap is None else min(gap, stop_gap)
                 stop, reason = True, f"light {self.light[0]} {self.light[2]}"
+        if way is not None and way["stop"] and not stop:      # an emergency vehicle (_way)
+            if way["gap"] is None or speed ** 2 / (2 * max(0.5, way["gap"])) > 1.0 or way["gap"] < 3.0:
+                stop, reason, stop_gap = True, f"emergency {self.make_way.who}", way["gap"]
         if stop:
-            if stop_gap is not None and (reason or "").startswith("pedestrian waiting"):
+            if stop_gap is not None and (reason or "").startswith(("pedestrian waiting", "light ")):
                 # a steady, visible slow-down to rest at the line (a pedestrian reads yielding from it too)
                 th, br = approach_control(speed, stop_gap, ceiling=bends)
                 ctl = carla.VehicleControl(throttle=th, brake=br, steer=ctl.steer)   # it may be in its turn
@@ -464,13 +487,30 @@ class ScriptedCar:
         if self.ehmi_mode == "auto":
             yielding = (reason or "").startswith("pedestrian")
             state = "yielding" if yielding else "driving"
-            if yielding and speed < 0.3 and self.cfg.get("ehmi_when_stopped"):
+            if way is not None and not yielding:
+                state = self.make_way.s["state"]
+            if getattr(self, "link", None) is not None and yielding:
+                state = self.link_state or "yielding"
+            elif yielding and speed < 0.3 and self.cfg.get("ehmi_when_stopped"):
                 state = self.cfg["ehmi_when_stopped"]     # e.g. go: standing for the pedestrian (crossgate.py)
             self.set_ehmi(state, "auto")
         if self.agent.done() and self.cfg.get("at_end", "stop") == "stop":
             ctl = carla.VehicleControl(throttle=0.0, brake=1.0)
         self.apply(ctl)
         return ctl
+
+    def _way(self, t, dt, loc, v):
+        """emergency.MakeWay for this tick, and the lane offset it asks for: the planner follows the line that far
+        beside the lane's middle. None: nothing to make way for."""
+        wp = self.plan[min(self.progress, len(self.plan) - 1)][0]
+        me = (loc.x, loc.y, self.vehicle.get_transform().rotation.yaw, v.x, v.y)
+        way = self.make_way.step(t, dt, me, self.sirens, bool(wp.is_junction), wp.lane_width)
+        self.events += [(name, f"{self.id} {detail}") for name, detail in self.make_way.events]
+        self.make_way.events.clear()
+        planner = getattr(self.agent, "_local_planner", None)
+        if hasattr(planner, "set_offset"):       # CARLA 0.9.14 and later
+            planner.set_offset(self.make_way.offset)
+        return way
 
     def _standing_off_road(self, walker):
         """A walker standing still on no driving lane (a pavement, a crossing's landing) is not in the car's path:
@@ -694,6 +734,7 @@ STEP_MAX_M = 0.8     # ... and a road surface ahead at most this much above its 
 CLIMB_S = 0.6        # ... over this long
 WAIT_HOLD_M = 25.0   # while yielding to it, the reach grows by this (it shrinks with speed)
 APPROACH_DECEL = 1.5  # m/s^2: the speed profile a car yielding to a waiting pedestrian follows to its stop line
+LIGHT_STOP_M = 1.0    # its front stops this far before a red light's line
 APPROACH_CREEP = 2.0  # m/s: a car that came to rest short of its line creeps up to it at most this fast
 
 
@@ -740,7 +781,7 @@ class ScriptedWalker:
             spawn, _, rest = crosswalks.snap(marks, xy[0], xy[1:], cfg.get("crossing", "auto"), log=log, who=self.id)
             if spawn is not None:
                 xy = [spawn[:2]] + list(rest)
-        pts = [ground(cmap, x, y) for x, y in xy]
+        self.points = pts = [ground(cmap, x, y) for x, y in xy]
         want = cfg.get("blueprint", "walker.pedestrian.*")
         bps = sorted(world.get_blueprint_library().filter(want), key=lambda b: b.id) if "*" in want else []
         if bps and want == "walker.pedestrian.*":      # the place's look (walkerlooks.py), fixed by the walker's id

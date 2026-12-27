@@ -21,6 +21,14 @@ follow each other, so later arrivals shift with the waits before them):
   ehmi      the AV yields and its eHMI says so from the moment it brakes; the pedestrian goes after a reaction time,
             when no other car is close
 
+and, with --conditions, eHMIs that invite the pedestrian to cross only when the other lanes allow it, by the rule that
+the AV in CARLA has too (coupledcarla/ehmilink.py). Until then they say only that the AV yields; the pedestrian goes
+when no other car is close and the invitation has been up for the reaction time, or the AV has (almost) stopped:
+
+  sense     the AV's own sensors see no other vehicle arriving
+  connect   ... and connected vehicles tell it where they are; connect25: a quarter of the vehicles is connected
+  coop      ... and connected vehicles that can stop comfortably yield as well (coop, coop50, coop25, coop10)
+
 ASSUMED, not found: how the pedestrian uses the eHMI (reaction time after the cue: normal, REACTION_S, the order of
 the published crossing-initiation times) and the implicit cue (AV_STOPPED_MPS). So "the eHMI saves time" is built in.
 What the experiment measures is how much of it survives in each place's streets and traffic, and, for the ehmi
@@ -28,6 +36,10 @@ condition, what would have happened had the pedestrian gone on the eHMI alone, w
   trust_conflict    another motor vehicle would have reached their crossing line while they were on the road
   trust_collision   ... and within COLLISION_M of where they were then (at constant speeds: before anyone reacts)
   other_oncoming    whether that vehicle (the first to arrive) came from the other direction than the AV
+  message           whether the AV invited the pedestrian to cross, and message_s how long after it began to brake
+  trust_wait_s      how long a pedestrian who trusts the message has waited when they step off
+  trust_delay_s     ... and how long the AV has been held up when they are across
+  withdrawn, asked  invitations taken back before the pedestrian had gone; other vehicles asked to yield
   cue_to_go_s       how long after the cue the other traffic let the pedestrian go
 
 encounters.csv has one row per pedestrian; report writes places.csv, summary.json and prints both. Confidence
@@ -37,6 +49,9 @@ jams up in some maps over a long run (teleports): report --until 300 keeps the f
 streets asks what the conflicts depend on: lanes, traffic or the place, and whether the answer changes with the
 walking speed, without the most jammed places, in the first minutes, and in other runs (--other). It writes
 streets.csv (one row per site), streets.json and the figures streets_lanes and streets_places (.png and .pdf).
+
+strategies compares the eHMIs above: how often the invitation is contradicted, how often it comes at all and what it
+costs in time. It writes strategies.csv, strategies.json and the figure strategies (.png and .pdf).
 """
 import argparse
 import csv
@@ -54,7 +69,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from coupledcarla import ehmilink  # noqa: E402
+
 CONDITIONS = ("none", "yield", "ehmi")
+STRATEGIES = {"sense": ("sense", 0.0), "connect": ("connect", 1.0), "connect50": ("connect", 0.5),
+              "connect25": ("connect", 0.25), "connect10": ("connect", 0.1), "coop": ("cooperate", 1.0),
+              "coop50": ("cooperate", 0.5), "coop25": ("cooperate", 0.25), "coop10": ("cooperate", 0.1)}
 WALK_MPS = 1.34             # CROWD's world median crossing speed (data/crowd_pedestrians.json): the same everywhere
 REACTION_S = (1.5, 0.3)     # mean, sd; clipped to 0.8-2.5 s (as the crossing cue of the pedestrian bots, README)
 AV_STOPPED_MPS = 0.5        # without an eHMI the pedestrian goes when the AV is slower than this
@@ -68,7 +88,8 @@ MEAN_ARRIVAL_S = 25.0       # mean time from one encounter's end to the next ped
 STEP = 0.1
 FIELDS = ("place", "seed", "condition", "site", "width_m", "lanes", "flow_vph", "t", "wait_s", "censored", "at_once",
           "av_yields", "av_gave_up", "av_dist_m", "av_speed_kmh", "av_delay_s", "others_at_cue", "other_tta_s",
-          "trust_conflict", "trust_collision", "other_oncoming", "cue_to_go_s")
+          "trust_conflict", "trust_collision", "other_oncoming", "cue_to_go_s", "message", "message_s", "trust_wait_s",
+          "trust_delay_s", "withdrawn", "asked")
 
 
 def setup(exp, work, duration, seed, when, local=True):
@@ -200,6 +221,8 @@ class Site:
         self.next = t0 + rng.expovariate(1 / MEAN_ARRIVAL_S)
         self.clear_until = 0.0
         self.edges = {ln.rsplit("_", 1)[0] for ln in c["lanes"]}
+        self.link, self.go_t = None, None        # the AV's Link (STRATEGIES) and since when it invites
+        self.held = {}                           # vehicles that yield as well: id -> their deceleration
 
     def dist(self, v):
         """m along the lane from the vehicle's front to the crossing line; None when it is not on the site's street."""
@@ -221,7 +244,37 @@ class Site:
                     best = (v, d, speed, lane)
         return best
 
+    def hold(self, wanted):
+        """The vehicles that agreed to yield (Link.asked) brake to a stop before the line; the others drive on."""
+        here = set(self.s.vehicle.getIDList())
+        for v in [v for v in self.held if v not in wanted]:
+            del self.held[v]
+            if v in here:
+                self.s.vehicle.setSpeed(v, -1)
+        for v, (decel, ahead) in wanted.items():
+            self.held[v] = decel
+            self.s.vehicle.setSpeed(v, ehmilink.braking_speed(decel, ahead))
+
+    def look(self, t, cars):
+        """The message of the AV with a strategy now, and the other vehicles that are to yield too."""
+        a, b = self.c["a"], self.c["b"]
+        mx, my = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+        near = {v: ehmilink.Car(v, c[0], c[1], c[2], c[3], *c[6]) for v, c in cars.items()
+                if abs(c[0] - mx) < 300.0 and abs(c[1] - my) < 300.0}
+        me = near.pop(self.av["id"], None)
+        if me is None:
+            return False
+        state = self.link.step(t, a, b, me, list(near.values()))
+        self.hold({v: (d, ehmilink.to_line(a, b, near[v])[0]) for v, d in self.link.asked.items()})
+        if state != "go":
+            self.go_t = None
+        elif self.go_t is None:
+            self.go_t = t
+        return state == "go"
+
     def release(self):
+        self.hold({})
+        self.link = self.go_t = None
         if self.av:
             if self.av["id"] in self.s.vehicle.getIDList():
                 self.s.vehicle.setSpeed(self.av["id"], -1)
@@ -234,16 +287,24 @@ class Site:
         near = [(v, c) for v, c in cars.items() if abs(c[0] - mx) < 150.0 and abs(c[1] - my) < 150.0]
         if not self.av:
             return [c for _v, c in near]
-        lane, d = self.av["lane"], self.av["d"]
-        return [c for v, c in near if v != self.av["id"] and not (c[4] == lane and (self.dist(v) or -1.0) > d)]
+        stop = {self.av["lane"]: self.av["d"]}
+        for v in self.held:                      # those that yield as well, and whoever is behind them
+            d = self.dist(v) if v in cars else None
+            if d is not None and d >= 0:
+                stop[cars[v][4]] = min(d, stop.get(cars[v][4], math.inf))
+        return [c for v, c in near if v != self.av["id"] and v not in self.held and
+                not (c[4] in stop and (self.dist(v) or -1.0) > stop[c[4]])]
 
     def step(self, t, cars):
         from coupledcarla import crowdpeds
         c = self.c
         if self.av and self.av["id"] not in cars:
             self.av = None
+            self.release()
         if self.av:
             self.drive_av(t)
+        if self.av and self.cond in STRATEGIES:
+            self.look(t, cars)
         if self.ped is None:
             if t < self.clear_until:
                 return
@@ -267,14 +328,17 @@ class Site:
                 v, d, speed, lane = f
                 self.av = {"id": v, "d": d, "lane": lane, "t": t, "speed": speed,
                            "b": speed * speed / (2 * (d - STOP_SHORT_M)), "judged": False}
+                if self.cond in STRATEGIES:
+                    self.link, self.go_t = ehmilink.Link(*STRATEGIES[self.cond]), None
                 p["row"].update(av_yields=1, av_dist_m=round(d, 1), av_speed_kmh=round(3.6 * speed, 1))
                 self.drive_av(t)
                 return
         go = free
         if self.av:
             av = self.av
-            if self.cond == "ehmi":
-                cue = t - av["t"] >= p["react"]
+            if self.cond != "yield":
+                since = av["t"] if self.cond == "ehmi" else self.go_t
+                cue = since is not None and t - since >= p["react"]
                 if cue and not av["judged"]:       # had they gone on the eHMI alone
                     av["judged"] = True
                     hits = [(*h, o) for h, o in ((arrival(a, b, o), o) for o in fronts) if h]
@@ -282,13 +346,18 @@ class Site:
                     if hits and min(hits)[0] < cross_s:
                         o, me = min(hits)[2], cars[av["id"]]
                         p["row"]["other_oncoming"] = int(o[2] * me[2] + o[3] * me[3] < 0)
+                    p["row"].update(message=1, message_s=round(since - av["t"], 1), trust_wait_s=round(wait, 1),
+                                    trust_delay_s=round(t - av["t"] + cross_s, 1))
                     p["row"].update(others_at_cue=len(hits), other_tta_s=min((h[0] for h in hits), default=None),
                                     trust_conflict=int(any(tta < cross_s for tta, _, _ in hits)),
                                     trust_collision=int(any(tta < cross_s and abs(WALK_MPS * tta - at) < COLLISION_M
                                                             for tta, at, _ in hits)))
-            else:
-                cue = self.s.vehicle.getSpeed(av["id"]) < AV_STOPPED_MPS
+            if self.cond != "ehmi":
+                cue = (self.cond != "yield" and cue) or self.s.vehicle.getSpeed(av["id"]) < AV_STOPPED_MPS
             go = free and cue
+            if self.link:
+                p["row"].update(message=p["row"].get("message", 0), withdrawn=self.link.withdrawn,
+                                asked=max(len(self.held), p["row"].get("asked", 0)))
             if not go and t - av["t"] > HOLD_S:
                 self.release()
                 p["gave_up"] += 1
@@ -346,13 +415,13 @@ def run_one(exp, out, conditions, seed, duration, when):
             cars = {}
             for v in sumo.vehicle.getIDList():
                 if v not in length:
-                    length[v] = sumo.vehicle.getLength(v) if motor(sumo, v) else None
+                    length[v] = (sumo.vehicle.getLength(v), sumo.vehicle.getWidth(v)) if motor(sumo, v) else None
                 if length[v] is not None:
                     x, y = sumo.vehicle.getPosition(v)
                     a, sp = math.radians(sumo.vehicle.getAngle(v)), sumo.vehicle.getSpeed(v)
                     ux, uy = math.sin(a), math.cos(a)
                     cars[v] = (x, y, sp * ux, sp * uy, sumo.vehicle.getLaneID(v),
-                               (x - length[v] * ux, y - length[v] * uy))
+                               (x - length[v][0] * ux, y - length[v][0] * uy), (*length[v], (ux, uy)))
             for s in live:
                 s.step(k * STEP, cars)
         sumo.close()
@@ -738,6 +807,93 @@ def street_figures(out, table, rows):
     save(fig, "streets_places")
 
 
+# --- strategies -----------------------------------------------------------------------------------------------------
+
+STRATEGY_NAMES = {"ehmi": "Invites as soon as it brakes", "sense": "Waits: own sensors",
+                  "connect25": "Waits: 25% connected", "connect50": "Waits: 50% connected",
+                  "connect": "Waits: all connected", "coop10": "Asks others: 10% connected",
+                  "coop25": "Asks others: 25% connected", "coop50": "Asks others: 50% connected",
+                  "coop": "Asks others: all connected"}
+
+
+def strategy_measures(c):
+    """{column: (what it is, function of rows)} for a condition; "yields": encounters in which the AV yielded."""
+    def of(sel, value):
+        return lambda rows: mean([value(r) for r in rows if r["condition"] == c and sel(r)])
+
+    def yields(r):
+        return r["av_yields"] > 0
+
+    def shown(r):
+        return yields(r) and r.get("trust_conflict") is not None
+    return {"invited": ("AV yields in which it invited the pedestrian to cross", of(yields, lambda r: float(shown(r)))),
+            "conflict": ("invitations with another vehicle on its way to the pedestrian", of(shown, lambda r: r["trust_conflict"])),
+            "collision": ("invitations with another vehicle on a collision course", of(shown, lambda r: r["trust_collision"])),
+            "conflicts_per_yield": ("AV yields with a contradicted invitation",
+                                    of(yields, lambda r: float(shown(r) and r["trust_conflict"] > 0))),
+            "message_s": ("from the AV's braking to the invitation (s)", of(shown, lambda r: r.get("message_s") or 0.0)),
+            "withdrawn": ("AV yields in which an invitation was taken back", of(yields, lambda r: float((r.get("withdrawn") or 0) > 0))),
+            "asked": ("other cars asked to yield, per AV yield", of(yields, lambda r: r.get("asked") or 0)),
+            "wait_s": ("wait of pedestrians who could not cross at once (s)", of(lambda r: not r["at_once"], lambda r: r["wait_s"])),
+            "av_delay_s": ("the AV held up per yield (s)", of(lambda r: yields(r) and r.get("av_delay_s") is not None,
+                                                              lambda r: r["av_delay_s"]))}
+
+
+def cmd_strategies(a):
+    out = Path(a.out).resolve()
+    rows = [r for r in load(out) if r["t"] - r["wait_s"] <= a.until]
+    there = [c for c in STRATEGY_NAMES if any(r["condition"] == c for r in rows)]
+    if not there:
+        raise SystemExit("no strategies in this run: python tools/place_crossings.py run ... --conditions ehmi sense connect coop")
+    few = [r for r in rows if r["av_yields"] or not r["at_once"]]      # the others count in none of the measures
+    res = {"places": len({r["place"] for r in rows}), "sites": len({(r["place"], r["site"]) for r in rows}),
+           "runs per place": len({r["seed"] for r in rows}), "strategies": {}}
+    for c in there:
+        rs = [r for r in few if r["condition"] == c]
+        res["strategies"][c] = {"AV yields": sum(r["av_yields"] > 0 for r in rs), **{
+            k: [None if v is None else round(v, 4) for v in boot(rs, fn, a.samples)]
+            for k, (_, fn) in strategy_measures(c).items()}}
+    res["by lanes"] = {k: {c: [None if v is None else round(v, 4) for v in boot(
+        [r for r in few if r["condition"] == c and lane_class(r["lanes"]) == k], strategy_measures(c)["conflict"][1], a.samples)]
+        for c in there} for k in LANE_CLASSES}
+    with open(out / "strategies.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["place", "condition", "AV yields", *strategy_measures("ehmi")])
+        for p in sorted({r["place"] for r in few}):
+            for c in there:
+                rs = [r for r in few if r["place"] == p and r["condition"] == c]
+                w.writerow([p, c, sum(r["av_yields"] > 0 for r in rs), *(
+                    "" if (v := fn(rs)) is None else round(v, 4) for _, fn in strategy_measures(c).values())])
+    (out / "strategies.json").write_text(json.dumps(res, indent=1))
+
+    def show(v, f=1.0):
+        return "-" if v[0] is None else f"{f * v[0]:.1f}" + (f" [{f * v[1]:.1f}, {f * v[2]:.1f}]" if v[1] is not None else "")
+    print(f"What the AV's message says and what it costs: {res['places']} places, {res['sites']} streets, "
+          f"{res['runs per place']} runs each (95 % intervals over streets)")
+    for k, (text, _) in strategy_measures("ehmi").items():
+        print(f"  {k}: {text}" + ("" if k in ("message_s", "asked", "wait_s", "av_delay_s") else " (%)"))
+    head = list(strategy_measures("ehmi"))
+    print("| Strategy | AV yields | " + " | ".join(head) + " |\n|" + "---|" * (len(head) + 2))
+    for c in there:
+        d = res["strategies"][c]
+        print(f"| {STRATEGY_NAMES[c]} | {d['AV yields']} | " + " | ".join(
+            show(d[k], 1 if k in ("message_s", "asked", "wait_s", "av_delay_s") else 100) for k in head) + " |")
+    print("Contradicted invitations by motor lanes crossed (%):", {
+        k: {c: show(v, 100) for c, v in d.items()} for k, d in res["by lanes"].items()})
+    strategy_figure(out, res, there)
+    return 0
+
+
+def strategy_figure(out, res, there):
+    import dotpanels
+
+    def column(key, f):
+        return [[None if v is None else f * v for v in res["strategies"][c][key]] for c in there]
+    dotpanels.save(out, "strategies", [STRATEGY_NAMES[c] for c in there], [
+        ("Contradicted invitations (%)", True, column("conflict", 100)),
+        ("Yields with an invitation (%)", True, column("invited", 100)), ("Pedestrian's wait (s)", False, column("wait_s", 1))])
+
+
 PLACE_NAMES = {"bogota": "Bogotá", "burlington_vt": "Burlington", "eindhoven_centre": "Eindhoven",
                "london_westminster": "London", "new_york_midtown": "New York", "noumea": "Nouméa",
                "portland_or": "Portland", "sao_paulo": "São Paulo", "tokyo_shibuya": "Tokyo"}
@@ -755,7 +911,8 @@ def main():
     r.add_argument("--sites", type=int, default=8)
     r.add_argument("--min-flow", type=float, default=60.0, help="motor vehicles an hour")
     r.add_argument("--jobs", type=int, default=4)
-    r.add_argument("--conditions", nargs="+", default=list(CONDITIONS), choices=CONDITIONS)
+    r.add_argument("--conditions", nargs="+", default=list(CONDITIONS),
+                   choices=(*CONDITIONS, *STRATEGIES))
     r.set_defaults(func=cmd_run)
     p = sub.add_parser("report")
     p.add_argument("out")
@@ -765,6 +922,11 @@ def main():
     p.add_argument("out")
     p.add_argument("--other", nargs="*", default=[], help="folders of other runs, for the same table")
     p.set_defaults(func=cmd_streets)
+    p = sub.add_parser("strategies")
+    p.add_argument("out")
+    p.add_argument("--until", type=float, default=math.inf, help="only pedestrians who arrived before this time (s)")
+    p.add_argument("--samples", type=int, default=1000, help="resamples for the intervals")
+    p.set_defaults(func=cmd_strategies)
     k = sub.add_parser("_task")
     k.add_argument("args")
     k.set_defaults(func=cmd_task)

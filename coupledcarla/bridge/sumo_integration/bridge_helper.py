@@ -122,6 +122,8 @@ class BridgeHelper(object):
         """
         Returns an appropriate blueprint based on the received sumo actor (actor_id: its SUMO id, for its rider).
         """
+        if sumo_actor.vclass.value == 'tram':       # coupled-carla: shown by trams.py, no CARLA vehicle
+            return None
         blueprint_library = BridgeHelper.blueprint_library
         # coupled-carla: a type's variant (drivers.RED_RUNNER) or a vehicle's own copy (drivermix.py: <type>@<id>)
         type_id = sumo_actor.type_id.split('@')[0].split('#')[0]

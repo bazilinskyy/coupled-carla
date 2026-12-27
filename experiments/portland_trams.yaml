@@ -1,0 +1,47 @@
+# Portland, Oregon, with its trams: the MAX light rail and the Portland Streetcar on their real tracks, stops and
+# timetable (TriMet's GTFS feed), partly in the street with the cars, partly on their own track beside it, through
+# downtown at 08:00 on a weekday (the hour of an experiment without simulation.time). Trams ask
+# the traffic lights for their green (traffic.trams.priority).
+# The box is experiments/cities/portland_or.yaml's; a map of its own, so that that one stays without trams. On a map
+# built before: python -m coupledcarla.mapbuild experiments/portland_trams.yaml --sumo-net
+# Run it:  python -m coupledcarla.run experiments/portland_trams.yaml --input autopilot --headless
+# With and without priority in SUMO alone: python tools/tram_priority.py experiments/portland_trams.yaml
+name: portland_trams
+city:
+  name: Portland, Oregon
+  country: USA
+  continent: North America
+  size: medium
+  population: 650000
+  lat: 45.5189
+  lon: -122.6793
+  drive: right
+map:
+  name: portland_trams
+  bbox: [45.51261, -122.68827, 45.52519, -122.67033]
+  lefthand: false
+  trams: gtfs                      # the tram routes of the timetable the map's buses use
+traffic:
+  cars_per_hour: auto
+  bikes_per_hour: auto
+  buses_per_hour: 10
+  trams:
+    dwell_s: 20
+    length_m: 30.0                 # a streetcar's order of size; a two-car MAX train is about twice as long
+    sections: 5
+    priority:
+      extend_s: 10                 # a green is held on for a tram by at most this
+simulation:
+  sumo_step: 0.1
+  sumo_thread: true
+  sumo_near: true
+sound:
+  enabled: true
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+  spawn: {lat: 45.52148, lon: -122.67163, heading: 201}      # 1st Avenue, beside the tracks of MAX Blue and Red
+trials:
+- duration_s: 300

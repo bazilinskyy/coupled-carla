@@ -299,6 +299,7 @@ class Soundscape:
         self.lv = (0.0, 0.0)
         self.ship = None                # a participant's ship: {rpm, service_rpm, inside} (stationux.py)
         self.ships = []                 # the other ships: shippilot.BridgeWorld.sources()
+        self.trams = []                 # the trams: trams.TramWorld.sources()
         self.rng = np.random.default_rng(17)
         self._buffers()
         self.cues = self._prepare_cues((cfg.get("auditory_ehmi") or {}))
@@ -376,6 +377,7 @@ class Soundscape:
         self.hazard = False             # the own car's hazard lights (event "hazard"), ticking like the blinker
         self.indicator = None           # the own car's indicator set by an event (left/right), else its lights
         country = self.env.country
+        self.siren_told = {}        # body id -> on or off, as a "siren" event said
         self.siren_buf = synth.siren("wail" if country in ("US", "CA", "MX", "AU", "NZ") else "two_tone")
         self.horn_buf = synth.horn(1.0)
         self.hiss_buf = synth.air_hiss()
@@ -549,6 +551,7 @@ class Soundscape:
             self._own(own, own_control, t, dt)
         self._ship_engine()
         self._ships(lvx, lvy)
+        self._trams(lvx, lvy)
         self._drones(drones or [], lvx, lvy, own_drone)
         self._walkers(walkers, t)
         self._aps(aps or [])
@@ -844,6 +847,7 @@ class Soundscape:
         sir = cfg.get("sirens", "lights")
         if sir and sir != "off" and any(k in (b.type_id or "") for k in EMERGENCY):
             on_s = (int(b.lights or 0) & SPECIAL1) if sir == "lights" else (sir == "always" and kmh > 5)
+            on_s = self.siren_told.get(b.id, on_s)      # the "siren" event (emergency.py)
             v = voice("siren", lambda: synth.ShapedMono(self.siren_buf, loop=True, start=b.id * 997))
             v.rate = dop
             lw = v.band_db(float(cfg.get("siren_lw_dba", 125.0)))
@@ -902,17 +906,22 @@ class Soundscape:
         "bell": "a bicycle bell (body_id: the bike; kind: one ring, or double)",
         "shout": "a pedestrian's shout ('hey!'; body_id: the walker, None: next to the listener)",
         "whistle": "a ship's whistle at `at`, by her length (m): kind short (1 s), long (5 s), double (two short)",
+        "tram_bell": "a tram's bell at `at`: kind single (one stroke) or double (two)",
         "hazard": "the own car's hazard lights: kind on | off (the relay ticks, as the blinker)",
         "indicator": "the own car's indicator: kind left | right | off (when the car's light state is not used)",
     }
     EVENT_DBA = {"horn_car": (95.0, 7.0), "horn_bus": (100.0, 7.0), "horn_truck": (108.0, 7.0),
-                 "bell": (72.0, 2.0), "shout": (85.0, 1.0)}
+                 "bell": (72.0, 2.0), "shout": (85.0, 1.0),
+                 "tram_bell": (88.0, 7.0)}      # our choice: well above a street, as a horn's
 
     def event(self, name, body_id=None, kind=None, seconds=None, at=None, length=None):
         """A sound event from another part of the simulator (the living city's drivers and cyclists emit horn and
         bell events, a pedestrian's shout, the own car's hazard lights; see EVENTS). The source is the body with
         `body_id` as last seen by update() (or `at` = (x, y, z)), heard through the same propagation as everything
         else. Returns True when a sound was started (or a state set); unknown names or bodies: False (logged once)."""
+        if name == "siren":          # an emergency vehicle's siren goes on or off (emergency.py, repeated)
+            self.siren_told[body_id] = kind != "off"
+            return True
         if at is not None and self.lis is None:      # a ship's whistle before the first update(): sounded at it
             self._early.append((name, body_id, kind, seconds, at, length))
             return True
@@ -947,6 +956,12 @@ class Soundscape:
             one = synth.whistle(math.sqrt(lo * hi), seconds or WHISTLE_S.get(kind, 1.0))
             buf = np.concatenate([one, np.zeros(audio.RATE, np.float32), one]) if kind == "double" else one
             lp, d, own = level - 5.0, 1.0, False
+        elif name == "tram_bell":
+            if at is None:
+                return False
+            buf = synth.bell(880.0, 1.6, 2 if kind == "double" else 1)     # a bigger, lower bell than a bicycle's
+            lp, d = self.EVENT_DBA["tram_bell"]
+            own = False
         elif name == "bell":
             buf = self.bells[zlib.crc32(str(body_id).encode()) % len(self.bells)]
             if kind == "double":
@@ -1250,24 +1265,26 @@ class Soundscape:
         at the service revolutions, and `ship_moored_db` 60 dB(A) lying still, taken for the generators, which always run. A
         limit is no measurement, and for sea-going ships there is none: our choice, as are the law with the revolutions (the
         shaft's power, their cube) and the bow wave, `ship_wave_db` at 25 m from the bow at 10 knots with 60 lg of the speed."""
-        cfg, keep = self.cfg, set()
+        cfg, keep = self.cfg, self._ship_sirens(lvx, lvy)
         lx, ly, lz = self.lis[:3]
         maxd = float(cfg.get("ship_distance_m", 1500.0))
         near = sorted(((math.dist((o["x"], o["y"], o["z"]), (lx, ly, lz)), o) for o in self.ships), key=lambda q: q[0])
         if cfg.get("ships", "auto") is False:
             near = []
         for dist, o in [q for q in near if q[0] <= maxd][:int(cfg.get("max_ships", 6))]:
-            still = 10 ** (float(cfg.get("ship_moored_db", 60.0)) / 10)
-            main = max(0.0, 10 ** (float(cfg.get("ship_db", 70.0)) / 10) - still) * min(1.5, o["share"]) ** 3
+            still_db, db = o.get("still_db", cfg.get("ship_moored_db", 60.0)), o.get("db", cfg.get("ship_db", 70.0))
+            still = 10 ** (float(still_db or 0.0) / 10)          # small craft bring their own (smallcraft.noise)
+            main = max(0.0, 10 ** (float(db or 0.0) / 10) - still) * min(1.5, o["share"]) ** 3
             half = 20.0 * math.log10(25.0 + o["b"] / 2) + 8.0            # level at 25 m from the side -> sound power
             c, s = math.cos(math.radians(o["yaw"])), math.sin(math.radians(o["yaw"]))
             kn = o["stw"] / 0.514444
-            wave = float(cfg.get("ship_wave_db", 50.0)) + 60.0 * math.log10(kn / 10.0) + 20.0 * math.log10(25.0) + 8.0 \
+            wave = float(o.get("wave_db", cfg.get("ship_wave_db", 50.0))) + 60.0 * math.log10(kn / 10.0) + 20.0 * math.log10(25.0) + 8.0 \
                 if kn > 1.0 else None
             load = min(1.0, o["share"] ** 3)
             info = {"kind": "ship", "d": dist}
             for part, along, up, lwa, shape in (
-                    ("engine", -0.4 * o["l"], o["fb"] + 10.0, 10.0 * math.log10(main + still) + half,
+                    ("engine", -0.4 * o["l"], o["fb"] + (10.0 if "db" not in o else 0.5),
+                     10.0 * math.log10(main + still) + half if db is not None else None,
                      [0.0, -3.0, -6.0, -9.0, -14.0, -20.0, -27.0, -35.0]),
                     ("wave", 0.48 * o["l"], 0.5, wave, [-20.0, -12.0, -6.0, -3.0, 0.0, -2.0, -6.0, -14.0])):
                 if lwa is None:
@@ -1293,6 +1310,67 @@ class Soundscape:
         for key in self.mixer.keys():
             if isinstance(key, tuple) and key[0] == "ship" and key not in keep:
                 self.mixer.remove(key)
+
+    def _trams(self, lvx, lvy):
+        """The nearest trams within `tram_distance_m`: wheels on rails (`tram_db` dB(A) at 7.5 m at 40 km/h, + 30 lg of
+        speed) and, always, the fans and converters (`tram_still_db` at 7.5 m). Our choices, no measured tram."""
+        cfg, keep = self.cfg, set()
+        lx, ly, lz = self.lis[:3]
+        near = sorted(((math.dist((o["x"], o["y"], o["z"]), (lx, ly, lz)), o) for o in self.trams), key=lambda q: q[0])
+        if cfg.get("trams", True) is False:
+            near = []
+        reach, most = float(cfg.get("tram_distance_m", 300.0)), int(cfg.get("max_trams", 4))
+        for dist, o in [q for q in near if q[0] <= reach][:most]:
+            kmh = 3.6 * math.hypot(o["vx"], o["vy"])
+            half = 20.0 * math.log10(7.5) + 8.0                             # level at 7.5 m -> sound power
+            info = {"kind": "tram", "d": dist}
+            for part, up, db, shape in (
+                    ("rail", 0.3,
+                     float(cfg.get("tram_db", 78.0)) + 30.0 * math.log10(kmh / 40.0) if kmh > 1.0 else None,
+                     [-14.0, -8.0, -4.0, 0.0, 0.0, -3.0, -8.0, -16.0]),
+                    ("fans", 3.2, float(cfg.get("tram_still_db", 55.0)),
+                     [-8.0, -3.0, 0.0, -1.0, -4.0, -8.0, -14.0, -22.0])):
+                if db is None:
+                    continue
+                key = ("tram", o["id"], part)
+                keep.add(key)
+                v = self.mixer.get(key)
+                if v is None:
+                    v = self.mixer.add(key, synth.BandNoise(
+                        "pink", seed=zlib.crc32(f"{o['id']}{part}".encode()) % 9973,
+                        flutter_db=1.5 if part == "rail" else 0.3, kinds=("direct",)))
+                p = self._propagation(key, o["x"], o["y"], o["z"] + up, up, self.t_last or 0.0, refl=0)
+                body = Body(o["id"], "tram", "tram", o["x"], o["y"], o["z"], o["vx"], o["vy"], 0.0, 0.0)
+                v.rate = self._doppler(body, o["x"] - lx, o["y"] - ly, max(p.d, 1e-3), lvx, lvy)
+                lw = _shape(shape, db + half)
+                self._apply(v, lw, p, self._on)
+                info[part + "_db"] = ac.a_weighted(lw - p.att[0])
+            self.info[("tram", o["id"])] = info
+        for key in self.mixer.keys():
+            if isinstance(key, tuple) and key[0] == "tram" and key not in keep:
+                self.mixer.remove(key)
+
+    def _ship_sirens(self, lvx, lvy):
+        """The sirens of rescue craft under way (shiprescue.py): a car siren's sound and level (`siren_lw_dba`), from
+        4 m above the deck, as far off as they can be heard. Returns their mixer keys."""
+        keep = set()
+        if self.cfg.get("sirens", "lights") in ("off", False, None) or self.cfg.get("ships", "auto") is False:
+            return keep
+        for o in self.ships:
+            if not o.get("siren"):
+                continue
+            key = ("ship", o["id"], "siren")
+            keep.add(key)
+            v = self.mixer.get(key) or self.mixer.add(key, synth.ShapedMono(self.siren_buf, loop=True,
+                                                                            start=o["id"] * 997))
+            x, y, up = o["x"], o["y"], o["fb"] + 4.0
+            p = self._propagation(key, x, y, o["z"] + up, up, self.t_last or 0.0, refl=0)
+            body = Body(o["id"], "ship", "ship", x, y, o["z"] + up, o["vx"], o["vy"], 0.0, 0.0)
+            v.rate = self._doppler(body, x - self.lis[0], y - self.lis[1], max(p.d, 1e-3), lvx, lvy)
+            lw = v.band_db(float(self.cfg.get("siren_lw_dba", 125.0)))
+            self._apply(v, lw, p, self._on)
+            self.info[key] = {"kind": "siren", "d": p.d, "siren_db": ac.a_weighted(lw - p.att[0])}
+        return keep
 
     def _wipers(self, t, kmh):
         """The own car's windscreen wipers while it rains (`wipers`: auto, or off): intermittent below 1 mm/h (a sweep

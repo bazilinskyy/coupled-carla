@@ -1045,7 +1045,8 @@ parallel, diagonal or perpendicular), else a default share of road sides by road
 unclassified 0.5, tertiary 0.4, secondary 0.15 in Europe, the Americas and Oceania; none on primary roads, on sides
 with two lanes in one direction, or in Japan), and OSM/BGT car parks as rows of stalls. Never within 5 m of a
 junction or crossing, 10 m of signals, 12 m of a bus stop or 5 m of a fire hydrant, nor across a driveway (the
-first and last 12 m of each `service=driveway`/untagged service way), beside a bus lane or on a lane. The bus stops are
+first and last 12 m of each `service=driveway`/untagged service way), beside a bus lane or on a lane. A trial also leaves
+empty the stalls that a participant's or scripted walker's own way goes through (`parking.off_walks`). The bus stops are
 OSM's and, on every map, the stops the trial's buses serve (`transit.json` on the SUMO net): baked twins have no
 OSM extract, and until 2026-12-06 their stalls knew no stops, so a delivery van parked in one at Shibuya's stop11
 and the bus serving it drove through the van. A trial leaves those stalls empty in any `parked.json`, and living
@@ -1406,7 +1407,7 @@ from Open-Meteo), so a trial of Auckland run in Eindhoven gets Auckland's hour. 
 Eindhoven box had 11 live buses, 9 of them placed (the other two off the matched lines); Leuven, Auckland and
 Sydney publish real-time feeds only with a key.
 
-Trams and trains are left out (CARLA has no tram and the maps have no rails); a line that leaves and
+Trains are left out, and trams come only when an experiment asks for them ([Trams and ferries](#trams-and-ferries)); a line that leaves and
 re-enters the box runs as separate sections; GTFS frequencies are per line and hour, averaged over its
 directions.
 
@@ -1574,9 +1575,10 @@ browser: say what you want to find out, answer its questions, and watch the scen
 beside the chat. **Save** gives an ordinary [experiment file](#experiment-files), which you run like any other. You
 write no code and no YAML.
 
-**Use it** to set up a study on a street: people crossing in front of a (self-driving) car, driving, or riding along, with
-conditions to compare. **Do not use it yet** for [ships](#ships), [drones](#drones), the [digital twins](#the-eindhoven-digital-twin)
-or a place without a map; for those, start from one of the files in [`experiments/`](experiments).
+**Use it** to set up a study on a street (people crossing in front of a self-driving car, driving, or riding along), on the
+water ([steering a ship](#steering-a-ship), standing on a ship's deck) or with [drones](#drones), with conditions to compare.
+If your place has no map yet, it orders one for you. **Do not use it yet** for the
+[digital twins](#the-eindhoven-digital-twin); for those, start from one of the files in [`experiments/`](experiments).
 
 **Where it runs.** The page needs no graphics card and no CARLA, so you can prepare an experiment on a laptop (Windows,
 Linux or macOS). Running the experiment needs the PC with CARLA ([Quick start](#quick-start)).
@@ -1586,8 +1588,9 @@ Linux or macOS). Running the experiment needs the PC with CARLA ([Quick start](#
 1. Install Coupled CARLA: [set up once](docs/make_a_map.md#set-up-once), steps 1 to 3.
 2. Open a terminal in the `coupled-carla` folder and switch its Python on, in every new terminal:
    `source .venv/bin/activate` (Windows: `.venv\Scripts\activate`). The commands below assume this.
-3. Have a map of your place. `python -m coupledcarla.mapmaker --web` makes one in a few minutes
-   ([Make a map of any place](#make-a-map-of-any-place)). It must be a generated map, not a twin.
+3. Have a map of your place, or let the assistant order one: name the place, look at the order that appears on the page and
+   press *Build this map*. It takes some minutes. `python -m coupledcarla.mapmaker --web` does the same without the
+   assistant ([Make a map of any place](#make-a-map-of-any-place)). Twins are not offered.
 4. Give it a language model, one of these two:
    - **Your own, free and without a key.** Install [Ollama](https://ollama.com) and get a model that can use tools:
      `ollama pull qwen3.8:27b` (19 GB, for a graphics card with 24 GB; there are smaller ones, which make more
@@ -1638,9 +1641,12 @@ Somebody who drives alone needs no station: they drive in the window that `run` 
 
 | It can | It cannot yet |
 |---|---|
-| use every map that is [already built](#make-a-map-of-any-place) (not the twins) | build a new map |
+| use every map that is [already built](#make-a-map-of-any-place), and order a new one, which you start with a button | make a digital twin |
 | self-driving cars at one speed that may stop for people, with message displays | cars that turn off at a junction or change speed on the way |
-| people who cross, walk or stand; participants on foot, driving, or as passengers | place ships, drones, single cyclists or objects |
+| people who cross, walk or stand; participants on foot, driving, or as passengers | place single cyclists or objects |
+| ships along a harbour's fairway or across it, steered by a participant or not, by the collision rules or not, [sending their tracks](docs/connected.md#on-the-water-ships-that-send-their-tracks) or not; passengers on deck | know how deep the water is |
+| small boats (water taxi, rubber boat, yacht, rowing boat, uncrewed workboat), [delivery robots and e-scooters](#delivery-robots-e-scooters-and-small-craft) | give each robot a route of its own |
+| drones that hover, patrol, deliver or fly as a swarm; a participant who flies one | plan a drone's route point by point |
 | surrounding traffic, weather, conditions, repeats and their order | start the simulator, or look at the scene in CARLA |
 
 You can always go on by hand: the saved file is plain YAML ([Experiment files](#experiment-files)).
@@ -1670,21 +1676,23 @@ Ollama and the companies' services have been tested against stand-in servers or 
   one-way street two-way. The box "The place, from the map" and the same lines in the saved file are written by the program
   itself; trust those over the conversation. Read the list of assumptions too, and do the trial run before you invite
   participants.
-- **What it may do.** The language model writes no code and no files. It can only call the 19 actions
+- **What it may do.** The language model writes no code and no files. It can only call the 25 actions
   in `assistant.py` (find a street, add a car, set the weather, ...), each of which is checked; positions come from
-  the map's own streets, not from the model. The experiment goes through `coupledcarla.validate`, and Save says so when
-  an error is left.
+  the map's own streets and water, not from the model. A new map is built only when you press the button. The experiment
+  goes through `coupledcarla.validate`, and Save says so when an error is left.
 - **What is sent.** With a model on this computer nothing leaves it. Otherwise your messages, the scene and its pictures
   go to the service or machine you chose, and its rules on keeping them apply (Anthropic keeps them for 30 days with
   Claude Opus 5.6); the page says at the bottom who gets them. Nothing that participants do is sent; do not type their
   personal data. The page itself listens on this computer only.
+- **Looking up a place** for a new map sends its name to OpenStreetMap's search, and building it downloads open data of the
+  place, as the map maker always does.
 - **Cost.** A model of your own costs nothing to ask. For Claude the page shows what the conversation has cost so far;
   the other services show it on your account with them.
 
 | Problem | What to do |
 |---|---|
 | The page says there is no language model | `python -m coupledcarla.assistant --check`; start Ollama or your model server, or set a key |
-| Your place is not found | it has no map yet, or only a twin: make a generated map ([step 3](#set-it-up-once)) and start over |
+| Your place is not found | it has no map yet, or only a twin: ask the assistant to order a map of it ([step 3](#set-it-up-once)) |
 | The model stops halfway or gives odd answers | say it again in simpler words, press *Undo*, or choose a larger model in the menu |
 | "Saved, but it cannot run yet" | the page lists the errors; paste them into the chat and ask it to fix them |
 
@@ -1847,6 +1855,62 @@ at the kerbs while the cars have green and crosses in waves on the walk signal. 
 direction at once, both diagonals included.
 
 **All details: [docs/crossings.md](docs/crossings.md)** (signal phases, crowd density, logs, measurements in Shibuya, walkers that fell or got stuck).
+
+### Cars and ships that tell each other
+
+A yielding automated vehicle speaks for itself only: its display can invite somebody to cross while another car still comes
+in the next lane. With `ehmi_strategy` on a car (`now`, `sense`, `connect` or `cooperate`) it holds the invitation back until
+the other lanes allow it, or asks connected cars to stop too. On the water `ships: {intent: share}` lets ships send the
+track that they are going to sail, so that they stop giving way to meetings that a bend only suggests. In SUMO, in 248
+streets of 31 cities, another vehicle contradicted 29.5% of the invitations of a car that invites as soon as it brakes, 7.3%
+when it watches the other lanes with its own sensors, and 0.0% when all cars are connected and stop when asked. Try
+[`eindhoven_ehmi_link.yaml`](experiments/eindhoven_ehmi_link.yaml) and
+[`hoek_van_holland_intent.yaml`](experiments/hoek_van_holland_intent.yaml).
+
+**All details: [docs/connected.md](docs/connected.md)** (settings, what is assumed, results in 31 cities and on 400 waterways).
+
+### Emergency vehicles and rescue craft
+
+An ambulance, police car or fire engine can drive through the traffic with blue lights and siren (`emergency:`). SUMO's
+traffic moves aside, lights can turn green ahead of it, people wait at the kerb, and a scripted automated car can pull over
+and show MAKING WAY. On the water a lifeboat, police boat or fire boat can be called to a place or to a ship that has run
+aground, and keeps station beside her while other ships give her room. The log and the analysis show when each participant
+could hear and see it and how they reacted. All of it is off by default. Examples:
+[`eindhoven_emergency.yaml`](experiments/eindhoven_emergency.yaml),
+[`hoek_van_holland_rescue.yaml`](experiments/hoek_van_holland_rescue.yaml).
+
+**All details: [docs/emergency.md](docs/emergency.md)** (settings, how others make way, what was measured and what is assumed).
+
+### Delivery robots, e-scooters and small craft
+
+Small road and water users can join a trial. Delivery robots drive on the pavements, wait at the kerb for a gap or a green
+light, let people pass and show their state on a small display. E-scooters ride among SUMO's cyclists, as a share of them or
+scripted; CARLA has no scooter mesh, so they look like bicycles. On the water there are a water taxi, a RIB, a sailing yacht
+that tacks, a rowing boat and an uncrewed workboat, with the collision rules, lights, sound and logs like the ships. All are
+off by default. Examples: [`eindhoven_robots_scooters.yaml`](experiments/eindhoven_robots_scooters.yaml),
+[`hoek_van_holland_small_craft.yaml`](experiments/hoek_van_holland_small_craft.yaml).
+
+**All details: [docs/small_users.md](docs/small_users.md)** (settings, how they move and give way, what is assumed).
+
+### Trams and ferries
+
+With `map.trams: auto` a generated map gets its real tram lines from OpenStreetMap or the city's timetable feed: in the
+street and on their own track, with stops, dwell times and the hour's frequency, optional priority at traffic lights, a bell,
+and a body that bends in curves (boxes: there is no tram model, and no rails). A ship of the fleet with a `timetable:` is a
+ferry: she leaves her berth on time, sails, gives way, comes alongside and goes back, and logs every delay. Examples:
+[`portland_trams.yaml`](experiments/portland_trams.yaml), [`halifax_ferry.yaml`](experiments/halifax_ferry.yaml).
+
+**All details: [docs/trams_ferries.md](docs/trams_ferries.md)** (settings, where the lines come from, what signal priority gains, limits).
+
+### Remote participants in a web browser
+
+A pedestrian, driver, cyclist, AV passenger or ship's helm can take part from home in an ordinary web browser, with nothing
+to install: `station: remote` in the experiment. A gateway in the lab (`python -m coupledcarla.remote`) acts as their
+station, sends its picture and sound, and adapts to the line. One-time codes, a connection check and fail-safe controls are
+built in, and every second's delay is logged so that bad trials can be left out. Try the page without CARLA:
+`python -m coupledcarla.remote --demo street` (or `bridge`). So far tested with the demo and a stand-in for CARLA.
+
+**All details: [docs/remote.md](docs/remote.md)** (how to reach the page from outside, settings, lost connections, logs, privacy, measured delays).
 
 ### Running the Eindhoven crossing
 
@@ -4326,7 +4390,7 @@ into pandas or R).
 
 ## Experiments without CARLA
 
-Three tools run the trials' traffic in SUMO alone, so they need no graphics card. Each explains its rules, its
+Four tools run trials without CARLA (three in SUMO alone, one with the ship model), so they need no graphics card. Each explains its rules, its
 assumptions and its limits at the top of the file.
 
 <details><summary><b>The commands, and how conflicts are counted</b></summary>
@@ -4342,6 +4406,10 @@ python tools/place_crossings.py streets DIR    # by lanes, traffic and city: str
 python tools/crowd_heldout.py tables --out DIR
 python tools/crowd_heldout.py dashcam experiments/eindhoven_centre.yaml experiments/cities/*.yaml --out DIR
 python tools/crowd_heldout.py report DIR
+
+# when should a yielding car invite somebody to cross, and what do ships gain by sending their tracks? (docs/connected.md)
+python tools/place_crossings.py strategies DIR
+python tools/ship_intent.py run --out DIR --jobs 8
 
 # how many cars a yielding road passes in SUMO (the gaps in signaltiming.py are fitted to it)
 python tools/yield_capacity.py

@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import llm
+from . import llm, maporder
 from . import scenebuilder as sb
 
 PAGE = Path(__file__).resolve().parent / "data" / "assistant.html"
@@ -38,7 +38,7 @@ the scene with your tools while you talk; they see it on a map beside the chat a
 
 How to work
 - Find out what the study needs: the place, who takes part (someone crossing, someone driving, a passenger in a
-  self-driving car), what happens, and what is compared. Ask about one or two things at a time, in plain words, and
+  self-driving car, someone who steers a ship, rides on one or flies a drone), what happens, and what is compared. Ask about one or two things at a time, in plain words, and
   only what changes the scene. With each question call suggest_answers so they can click a reply.
 - As soon as you know the place and the main event, build a first version and improve it from there. People find it
   easier to react to a scene than to describe one.
@@ -58,14 +58,21 @@ How to work
   the person that the scene is ready. Add only what was asked for or agreed on. Mention a warning only when it matters to them.
 - About a place say only what place_facts and find_roads say: whether cars drive one way or both ways, marked crossings,
   distances. Never guess these, and do not repeat them in set_assumptions: the page and the file show place_facts.
+- Ships sail on the fairways that find_fairways gives; on a map without one there is no water for them. A ship under way
+  needs minutes, not seconds: trials with ships last about 300 seconds. ship_encounters tells how near two ships come when
+  nobody acts; for a study in which somebody must act, let them come within about 100 m, 100 to 200 seconds from the start.
+- When no ready map is the place they want, look it up with find_place, ask which result they mean if it is not clear, and
+  call order_map. That only puts the order on the page: they start it with a button, it takes minutes, and you are told
+  when it is ready. Do not say that it is being built before you are told.
 - When a wish does not fit the street that was agreed on, say so and ask before you move the scene to another street.
 
-What this version can do: maps that are already built, self-driving cars that keep to one speed and may stop for people,
-their message displays, people who cross, walk or stand, participants on foot, driving, or as passengers, surrounding
-traffic (cars, buses and cyclists together, as a level), weather, and comparing conditions. It cannot yet place ships,
-drones, single cyclists or objects, build a new map, make 3D models, or start the simulator. The simulator itself can do some of these (ships, drones, new maps with the
-map maker: python -m coupledcarla.mapmaker --web), but by hand. If something is asked that you cannot do, say so
-plainly, and offer the nearest thing you can do; never pretend that it is in the scene.
+What this version can do: maps that are built and ordering new ones, self-driving cars that keep to one speed and may
+stop for people, their message displays, people who cross, walk or stand, participants on foot, driving, or as passengers,
+ships on a fairway or across it (steered by a participant or not) and passengers on their decks, drones that hover, patrol,
+deliver or fly as a swarm and a participant who flies one, surrounding traffic (cars, buses and cyclists together, as a
+level), weather, and comparing conditions. It cannot yet place single cyclists or objects, make a digital twin or 3D
+models, or start the simulator. If something is asked that you cannot do, say so plainly, and offer the nearest thing you
+can do; never pretend that it is in the scene.
 
 Write short, friendly messages in plain text without markdown, in the language the person uses. Avoid file and
 programming terms; talk about streets, seconds and metres, not road ids or tool names. When the scene is ready, sum it
@@ -108,9 +115,42 @@ _PERSON = {
     "button": _BUTTON, "slider": _SLIDER}
 _DRIVER = {"road": _ROAD, "at_m": _AT, "controls": {"type": "string", "enum": ["wheel", "keyboard", "gamepad"]},
            "vehicle": {"type": "string", "enum": list(sb.VEHICLES)}, "button": _BUTTON, "slider": _SLIDER}
-_PASSENGER = {"car": {"type": "string", "description": "the id of the self-driving car"},
+_PASSENGER = {"car": {"type": "string", "description": "the id of the self-driving car, or of the ship on whose deck they "
+                                                         "stand"},
               "sets_messages": {"type": "boolean", "description": "true: the passenger chooses the car's messages"},
               "button": _BUTTON, "slider": _SLIDER}
+
+_WATER = {"give_way": {"type": "boolean", "description": "ships that nobody steers keep clear by the collision rules "
+                                                             "(COLREGs); false: they keep their course"},
+          "ships_know": {"type": "string", "enum": list(sb.SHIPS_KNOW),
+                         "description": "what ships know of each other: only what they see; where others will go, as every "
+                                        "ship sends its planned track (also shown on a participant's radar); or that, and a "
+                                        "ship without room asks the other to act too"}}
+_SHIP = {
+    "kind": {"type": "string", "enum": list(sb.HULLS), "description": "a small boat has no deck for passengers; a "
+             "sailing yacht goes as the wind lets her and she and a rowing boat (at most 5 knots) are not steered by a "
+             "participant"},
+    "fairway": {"type": "string", "description": "an id from find_fairways"},
+    "towards": {"type": "string", "description": "the direction she sails, one of the fairway's directions (or "
+                                                 "directions_across when she crosses)"},
+    "at_m": {"type": "number", "minimum": 0, "description": "where she starts: metres along the fairway in her own direction, "
+             "0 (the default) is where she enters it, for every ship; when she crosses: where, metres along it in its first direction"},
+    "speed_kn": {"type": "number", "minimum": 1, "maximum": 25, "description": "knots, default 7"},
+    "start_s": {"type": "number", "minimum": 0, "description": "she appears after so many seconds (default 0)"},
+    "crosses": {"type": "boolean", "description": "true: from shore to shore over the fairway, as a ferry"},
+    "takes_part": {"type": "boolean", "description": "true: a real participant steers her"},
+    "controls": {"type": "string", "enum": ["keyboard", "gamepad"]},
+    "view": {"type": "string", "enum": [v for v in sb.SHIP_VIEWS if v != "deck"]}, "button": _BUTTON, "slider": _SLIDER}
+_DRONE = {
+    "does": {"type": "string", "enum": list(sb.DRONES), "description": "for a participant's own drone: hovers"},
+    "road": _ROAD, "at_m": _AT,
+    "radius_m": {"type": "number", "minimum": 20, "maximum": 1000, "description": "how far they go from there (default 150)"},
+    "count": {"type": "integer", "minimum": 1, "maximum": 60, "description": "how many drones (default 1)"},
+    "height_m": {"type": "number", "minimum": 5, "maximum": 120, "description": "only for hovers: metres above the ground"},
+    "start_s": {"type": "number", "minimum": 0},
+    "takes_part": {"type": "boolean", "description": "true: a real participant flies it, taking off at the kerb there"},
+    "controls": {"type": "string", "enum": ["gamepad", "keyboard", "rc"]},
+    "view": {"type": "string", "enum": list(sb.DRONE_VIEWS)}, "button": _BUTTON, "slider": _SLIDER}
 
 
 def _tool(name, text, props=None, required=()):
@@ -119,10 +159,38 @@ def _tool(name, text, props=None, required=()):
                              "additionalProperties": False}}
 
 
+def _any(*tables):
+    """One property table for change_item: where two kinds of items share a name (view, start_s), what either allows."""
+    out = {"id": _ID}
+    for t in tables:
+        for k, v in t.items():
+            if k in out and out[k] != v:
+                v = {**v, **({"enum": list(dict.fromkeys(out[k]["enum"] + v["enum"]))} if "enum" in v else {})}
+                if "minimum" in v and "minimum" in out[k]:
+                    v["minimum"] = min(v["minimum"], out[k]["minimum"])
+                if "maximum" in v and "maximum" in out[k]:
+                    v["maximum"] = max(v["maximum"], out[k]["maximum"])
+                else:
+                    v.pop("maximum", None)
+                v.pop("description", None)
+            out[k] = v
+    return out
+
+
+CHANGES = _any(_CAR, _PERSON, _DRIVER, _PASSENGER, _SHIP, _DRONE)
 TOOLS = [
     _tool("list_maps", "The places that are ready to use, with their map names."),
     _tool("choose_map", "Choose the place. Choosing another one later removes everything placed so far.",
           {"map": {"type": "string"}}, ["map"]),
+    _tool("find_place", "Look up a place that has no map yet, by name or address, to order a map of it.",
+          {"query": {"type": "string"}}, ["query"]),
+    _tool("order_map", "Put the order for a new map on the page. The person starts it there; you are told when it is ready.",
+          {"number": {"type": "integer", "minimum": 1, "description": "the number of the place in find_place's results"},
+           "size": {"type": "string", "enum": list(maporder.SIZES), "description": "medium (1.4 km across) suits most "
+                                                                                   "studies"},
+           "name": {"type": "string", "description": "a short name for the map, e.g. Zadar harbour"}}, ["number"]),
+    _tool("find_fairways", "Where ships can sail on the chosen map: straight stretches of open water with their length, "
+                           "width and directions."),
     _tool("find_roads", "Stretches of street on the chosen map: by street name, by a landmark (a station, a shop; "
                         "gives the streets nearest to it), or without a query the longest streets. Each stretch runs "
                         "between two junctions and has its length, lanes, speed limit, marked crossings and the "
@@ -134,18 +202,27 @@ TOOLS = [
     _tool("add_person", "Put a person at the kerb: an animated one, or the participant's place on foot.",
           {"id": _ID, **_PERSON}, ["id", "road", "at_m", "side", "action"]),
     _tool("add_driver", "Add a participant who drives a car themself.", {"id": _ID, **_DRIVER}, ["id", "road", "at_m"]),
-    _tool("add_passenger", "Add a participant who rides in one of the self-driving cars.",
+    _tool("add_ship", "Put a ship on a fairway, sailing by itself or steered by a participant.", {"id": _ID, **_SHIP},
+          ["id", "kind", "fairway", "towards"]),
+    _tool("add_drone", "Put drones over a place on a street, or a participant's own drone.", {"id": _ID, **_DRONE},
+          ["id", "does", "road", "at_m"]),
+    _tool("set_water", "How all ships behave that nobody steers.", _WATER),
+    _tool("add_passenger", "Add a participant who rides in one of the self-driving cars or stands on a ship's deck.",
           {"id": _ID, **_PASSENGER}, ["id", "car"]),
-    _tool("change_item", "Change some properties of a car, person, driver or passenger that is in the scene; the "
+    _tool("change_item", "Change some properties of something that is in the scene; the "
                          "others stay as they are.",
-          {"id": _ID, **_CAR, **_PERSON, **_DRIVER, **_PASSENGER}, ["id"]),
-    _tool("remove_item", "Take a car, person, driver or passenger out of the scene.", {"id": _ID}, ["id"]),
+          CHANGES, ["id"]),
+    _tool("remove_item", "Take something out of the scene.", {"id": _ID}, ["id"]),
     _tool("set_traffic", "The ordinary traffic around the scene, " + "; ".join(
         f"{k}: {c} cars, {b} cyclists and {u} buses an hour" for k, (c, b, u) in sb.TRAFFIC.items() if c) + \
         ". New scenes have none, which keeps trials alike.",
           {"level": {"type": "string", "enum": list(sb.TRAFFIC)},
            "pedestrians": {"type": "string", "description": "passers-by near the participants: a number from 0 to 80, or "
-                                                              "auto for as many as the real place has"}},
+                                                              "auto for as many as the real place has"},
+           "robots": {"type": "integer", "minimum": 0, "maximum": 12, "description": "delivery robots on the pavements near "
+                      "the participants, which cross streets and show their state on a small display (default 0)"},
+           "e_scooters": {"type": "number", "minimum": 0, "maximum": 1, "description": "the share of the cyclists who ride "
+                          "an e-scooter instead (default 0); needs a level with cyclists"}},
           ["level"]),
     _tool("set_weather", "The weather and light of the whole experiment (a condition can have its own).",
           {"weather": _WEATHER}, ["weather"]),
@@ -157,7 +234,7 @@ TOOLS = [
           {"duration_s": {"type": "number", "minimum": 5, "maximum": 3600},
            "conditions": {"type": "array", "items": {
                "type": "object", "additionalProperties": False, "required": ["name"],
-               "properties": {"name": _ID, "weather": _WEATHER, "changes": {"type": "array", "items": {
+               "properties": {"name": _ID, "weather": _WEATHER, **_WATER, "changes": {"type": "array", "items": {
                    "type": "object", "additionalProperties": False, "required": ["car"],
                    "properties": {"car": {"type": "string"}, "ehmi": _CAR["ehmi"], "yields": _CAR["yields"],
                                   "speed_kmh": _CAR["speed_kmh"]}}}}}},
@@ -179,7 +256,9 @@ TOOLS = [
 SCHEMAS = {t["name"]: t["input_schema"] for t in TOOLS}
 DOING = {"list_maps": "Looking at the places", "choose_map": "Opening the map", "find_roads": "Looking for streets",
          "add_car": "Adding a car", "add_person": "Adding a person", "add_driver": "Adding a driver",
-         "add_passenger": "Adding a passenger", "change_item": "Changing the scene", "remove_item": "Removing something",
+         "add_passenger": "Adding a passenger", "add_ship": "Adding a ship", "add_drone": "Adding a drone",
+         "find_fairways": "Looking at the water", "set_water": "Setting how ships behave",
+         "find_place": "Looking the place up", "order_map": "Preparing the order", "change_item": "Changing the scene", "remove_item": "Removing something",
          "set_traffic": "Setting the traffic", "set_weather": "Setting the weather",
          "set_messages": "Setting the messages", "set_trials": "Setting up the trials",
          "show_picture": "Looking at the scene", "check_experiment": "Checking the experiment"}
@@ -251,6 +330,8 @@ class Assistant:
         self.chat = []                           # what the page shows: {who, text}
         self.answers, self.doing, self.busy = [], "", False
         self.notes, self.undo_to = [], []
+        if getattr(self, "maps", None) is None or self.maps.view()["state"] != "building":
+            self.maps = maporder.MapOrder()      # a map that is being built goes on being built
         self.cost, self.cost_known = 0.0, True
 
     # -- the tools
@@ -276,18 +357,50 @@ class Assistant:
                 return "You cannot see pictures. Check the layout with get_scene and check_experiment instead; the " \
                        "person does see the picture.", None, False
             return "Blue: self-driving cars and their way, starting at the dot. Orange: participants. Green: animated " \
-                   "people. Dashed: where they walk.", got, False
+                   "people. Purple: ships, to scale, and their way. Teal: drones. Dashed: where they walk or sail.", got, False
         return got if isinstance(got, str) else json.dumps(got, ensure_ascii=False), None, False
 
     def _list_maps(self):
-        return self.scene.maps() or "No map is built yet. The person makes one with the map maker: " \
-                                    "python -m coupledcarla.mapmaker --web"
+        return self.scene.maps() or "No map is built yet. Order one: find_place, then order_map."
+
+    def _find_place(self, query):
+        try:
+            return self.maps.find(query)
+        except ValueError as e:
+            raise sb.SceneError(str(e)) from None
+
+    def _order_map(self, number, size="medium", name=None):
+        try:
+            o = self.maps.propose(number, size, name)
+        except ValueError as e:
+            raise sb.SceneError(str(e)) from None
+        return {"on_the_page": o, "now": "ask the person to look at the order and press Build this map"}
+
+    def build_map(self, go=True):
+        """The person's answer to the order on the page."""
+        with self.lock:
+            if not go:
+                self.notes.append("The person does not want the new map that you ordered")
+                return self.maps.cancel()
+
+        def done(name, problem):
+            with self.lock:
+                self.notes.append(f"The new map {name} is ready: choose it with choose_map" if name else
+                                  f"The new map could not be built: {problem}")
+                self.chat.append({"who": "note", "text": "The new map is ready. Say how to go on." if name else
+                                  f"The map could not be built. {problem}"})
+        return self.maps.start(done)
+
+    def _find_fairways(self):
+        self.scene.need_map()
+        return self.scene.waterways().describe() or "This map has no open water of 500 m or more: ships cannot sail here."
 
     def _choose_map(self, map):  # noqa: A002 - the tool's own word
         dropped = self.scene.choose_map(map)
         s = self.scene.streets
         return {"chosen": map, "drives_on_the_left": s.lefthand, "removed": dropped or [],
-                "landmarks": sorted({m[0] for m in s.landmarks})[:40], "longest_streets": s.find(limit=6)[0]}
+                "landmarks": sorted({m[0] for m in s.landmarks})[:40], "longest_streets": s.find(limit=6)[0],
+                "fairways_for_ships": self.scene.waterways().describe()}
 
     def _find_roads(self, query="", min_length_m=60.0, two_way=None):
         roads, by = self.scene.find_roads(query, min_length_m, two_way)
@@ -295,8 +408,8 @@ class Assistant:
 
     def _placed(self, item):
         s = self.scene.summary()
-        return {"done": item, "now": next((s[k][item] for k in ("cars", "people", "drivers", "passengers")
-                                            if item in s[k]), None), "meetings": s["meetings"],
+        return {"done": item, "now": next((s[k][item] for k in sb.SECTIONS if item in s[k]), None), "meetings": s["meetings"],
+                **({"ship_encounters": s["ship_encounters"]} if s.get("ship_encounters") else {}),
                 "place_facts": s["place_facts"]}
 
     def _add(self, fn, args):
@@ -315,6 +428,16 @@ class Assistant:
 
     def _add_passenger(self, **a):
         return self._add(self.scene.add_passenger, a)
+
+    def _add_ship(self, **a):
+        return self._add(self.scene.add_ship, a)
+
+    def _add_drone(self, **a):
+        return self._add(self.scene.add_drone, a)
+
+    def _set_water(self, **a):
+        self.scene.set_water(**a)
+        return "done"
 
     def _change_item(self, **a):
         return self._add(self.scene.change_item, a)
@@ -471,7 +594,7 @@ class Assistant:
                     "can_undo": bool(self.undo_to) and not self.busy, "cost": round(self.cost, 2),
                     "cost_known": self.cost_known, "ready": self.model is not None,
                     "model": self.model and self.model.by, "goes_to": self.model and llm.goes_to(self.model),
-                    "maps": len(self.scene.maps()) if not self.chat else None}
+                    "maps": len(self.scene.maps()) if not self.chat else None, "map_order": self.maps.view()}
 
 
 def make_handler(assistant, port, missing=None, effort=EFFORT):
@@ -543,6 +666,8 @@ def make_handler(assistant, port, missing=None, effort=EFFORT):
                 except llm.Problem as e:
                     return self._send(409, {"error": str(e)})
                 return self._send(200 if ok else 409, {"ok": ok, "error": "The assistant is still working."})
+            if path == "/api/map":
+                return self._send(200, {"ok": assistant.build_map(req.get("go") is True)})
             if path == "/api/undo":
                 return self._send(200, {"ok": assistant.undo()})
             if path == "/api/save":

@@ -157,6 +157,9 @@ def vtype(bp, vclass, cf, speed_factor, probability):
 
 
 def bike(bp, cf, probability):
+    from . import micromobility
+    if micromobility.is_scooter(bp):               # an e-scooter among the bicycles
+        return micromobility.scooter_vtype(bp, cf, probability)
     return (f'<vType id="{bp}" vClass="bicycle" probability="{probability}" carFollowModel="{cf}" maxSpeed="6.5" '
             f'speedFactor="normc(0.8,0.15,0.5,1.1)" latAlignment="right" minGapLat="0.4" {attrs(BIKE)} '
             f'{size_attrs(bp, "bicycle")}').rstrip() + "/>"

@@ -1,4 +1,5 @@
 """tools/place_crossings.py and tools/crowd_heldout.py: their geometry and statistics (no SUMO run, no CARLA)."""
+import json
 import math
 import sys
 from pathlib import Path
@@ -93,3 +94,24 @@ def test_the_sites_table_and_what_lanes_explain():
     r2, left = pc.explained(table, ["lane_class"])
     assert abs(r2["r2"] - 1) < 1e-9 and max(map(abs, left)) < 1e-9            # here the lanes explain everything
     assert pc.explained(table, ["place"])[0]["r2"] < 1e-9
+
+
+def test_strategies_compare_the_messages(tmp_path, capsys):
+    from types import SimpleNamespace as NS
+    base = {"place": "p", "seed": 1, "lanes": 2, "t": 20.0, "wait_s": 5.0, "at_once": 0, "av_yields": 1, "av_gave_up": 0,
+            "av_delay_s": 9.0, "trust_collision": 0}
+    rows = []
+    for k in range(8):
+        rows += [{**base, "site": f"s{k}", "condition": "ehmi", "trust_conflict": int(k < 4)},
+                 {**base, "site": f"s{k}", "condition": "coop", "asked": 2, "withdrawn": 0, "message_s": 1.0, "wait_s": 4.0,
+                  "trust_conflict": None if k == 0 else 0}]
+    (tmp_path / "runs").mkdir()
+    (tmp_path / "runs" / "p_1.json").write_text(json.dumps({"rows": rows, "teleports": {}}))
+    pytest.importorskip("matplotlib")
+    pc.cmd_strategies(NS(out=tmp_path, until=math.inf, samples=50))
+    got = json.loads((tmp_path / "strategies.json").read_text())["strategies"]
+    assert got["ehmi"]["conflict"][0] == 0.5 and got["ehmi"]["conflict"][1] < 0.5 < got["ehmi"]["conflict"][2]
+    assert got["coop"]["conflict"][0] == 0 and got["coop"]["invited"][0] == 0.875 and got["coop"]["asked"][0] == 2
+    assert got["coop"]["wait_s"][0] == 4.0 and got["ehmi"]["message_s"][0] == 0
+    assert "Asks others: all connected" in capsys.readouterr().out
+    assert (tmp_path / "strategies.png").stat().st_size > 5000 and len((tmp_path / "strategies.csv").read_text().splitlines()) == 3

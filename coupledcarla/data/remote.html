@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Take part</title>
+<style nonce="__NONCE__">
+:root {
+  --bg: #f4f5f7; --panel: #ffffff; --text: #1d2330; --muted: #5d6676; --line: #e3e6eb;
+  --accent: #1f6feb; --accent-dark: #1858c4; --accent-soft: #e8f0fe;
+  --ok: #1a7f37; --ok-soft: #e6f4ea; --warn: #805600; --warn-soft: #fff8e1; --bad: #c62828; --bad-soft: #fdecea;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14171c; --panel: #1c2027; --text: #e7eaf0; --muted: #9aa3b2; --line: #2c323c;
+    --accent: #2f73e0; --accent-dark: #3a78e6; --accent-soft: #1d2a40;
+    --ok: #4cc26a; --ok-soft: #16301f; --warn: #e0b341; --warn-soft: #33290f; --bad: #ff6b6b; --bad-soft: #3a1b1b;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); display: flex; flex-direction: column;
+  font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, "Helvetica Neue", Arial, sans-serif; }
+header { display: flex; align-items: center; gap: 10px; padding: 10px 20px; background: var(--panel);
+  border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+header h1 { margin: 0; font-size: 18px; font-weight: 650; flex: 1; }
+main { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; padding: 24px 20px; gap: 16px; }
+main > section { width: 100%; max-width: 680px; }
+.box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin-bottom: 16px; }
+.box h2 { margin: 0 0 8px; font-size: 16px; }
+.box p { margin: 0 0 10px; }
+#own { white-space: pre-wrap; }
+button { font: inherit; cursor: pointer; border-radius: 9px; border: 1px solid var(--line); background: var(--panel);
+  color: var(--text); padding: 7px 13px; }
+button:hover:enabled { border-color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+#code { font: 600 20px/1.3 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .12em; text-transform: uppercase;
+  color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 8px 12px;
+  width: 230px; max-width: 100%; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+td, th { text-align: left; padding: 5px 8px 5px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 500; }
+#help td:first-child { white-space: nowrap; font-weight: 600; width: 34%; }
+.note { color: var(--muted); font-size: 13.5px; }
+.msg { border-radius: 9px; padding: 9px 12px; margin: 10px 0 0; }
+.msg.ok { background: var(--ok-soft); color: var(--ok); } .msg.bad { background: var(--bad-soft); color: var(--bad); }
+.msg.warn { background: var(--warn-soft); color: var(--warn); }
+td.ok { color: var(--ok); font-weight: 600; } td.bad { color: var(--bad); font-weight: 600; }
+body.playing main { padding: 0; background: #000; }
+#play { max-width: none; flex: 1; min-height: 0; position: relative; display: flex; align-items: center;
+  justify-content: center; }
+#screen { width: 100%; height: 100%; object-fit: contain; display: block; outline: none; }
+.over { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  background: rgba(10, 12, 16, .72); padding: 20px; }
+.over .box { max-width: 460px; margin: 0; }
+#numbers { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+footer { padding: 6px 20px; font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--line); }
+:fullscreen header, :fullscreen footer { display: none; }
+:-webkit-full-screen header, :-webkit-full-screen footer { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Take part</h1>
+  <span id="numbers" hidden></span>
+  <span id="bar" class="row" hidden>
+    <button id="helpbtn">Keys</button>
+    <button id="soundbtn">Sound off</button>
+    <button id="fullbtn">Full screen</button>
+    <button id="leavebtn">Leave</button>
+  </span>
+</header>
+<main>
+  <section id="join">
+    <form class="box" id="joinform">
+      <h2>Your code</h2>
+      <p>Type the code that the researcher gave you. It works once.</p>
+      <div class="row">
+        <input id="code" aria-label="Code" autocomplete="off" autocapitalize="characters" spellcheck="false"
+          maxlength="12" placeholder="XXXX-XXXX">
+        <button class="primary" id="joinbtn">Continue</button>
+      </div>
+      <div id="joinmsg" class="msg bad" role="alert" hidden></div>
+    </form>
+    <p class="note">You need a computer with a keyboard and a current Chrome, Firefox, Edge or Safari. A network cable works
+      better than Wi-Fi.</p>
+  </section>
+  <section id="intro" hidden>
+    <div class="box" id="ownbox" hidden><h2>Instructions</h2><div id="own"></div></div>
+    <div class="box"><h2>Your keys</h2><table id="help"></table></div>
+    <div class="box">
+      <h2>Connection check</h2>
+      <p id="checktext">About five seconds. Close other programs that use the internet first.</p>
+      <button id="checkbtn" class="primary">Check my connection</button>
+      <table id="results" hidden></table>
+      <div id="checkmsg" class="msg" role="status" hidden></div>
+    </div>
+    <div class="box">
+      <h2>Start</h2>
+      <p>The picture opens in full screen. Press Esc to leave full screen; the experiment goes on.</p>
+      <div class="row"><button id="startbtn" class="primary" disabled>Start</button></div>
+    </div>
+  </section>
+  <section id="play" hidden>
+    <canvas id="screen" width="1280" height="720" tabindex="0" aria-label="The view of the simulation"></canvas>
+    <div class="over" id="wait"><div class="box"><h2 id="waittitle">Please wait</h2><p id="waittext"></p></div></div>
+    <div class="over" id="keys" hidden><div class="box"><h2>Your keys</h2><table id="help2"></table>
+      <p></p><button id="keysclose" class="primary">Close</button></div></div>
+    <div class="over" id="lost" hidden><div class="box" role="alert"><h2>Connection lost</h2>
+      <p>What you control is kept safe until you are back. The page tries to connect again by itself; your place is kept.</p>
+      <p id="lostcount" class="note"></p><button id="again" class="primary">Try now</button></div></div>
+  </section>
+  <section id="end" hidden><div class="box"><h2 id="endtitle"></h2><p id="endtext"></p></div></section>
+</main>
+<footer id="foot">While the picture is open, this page sends your key presses for the simulation, your gamepad and mouse
+  movements, and how good the connection is. It stores nothing but a temporary pass, which goes when you close this
+  tab.</footer>
+<script nonce="__NONCE__">
+"use strict";
+const $ = id => document.getElementById(id);
+const PICTURE = 1, SOUND = 2, NO_INPUT = 0xFFFFFFFF;
+const TEXT = {
+  waiting: ["Please wait", "The experiment starts soon. Keep this page open."],
+  between: ["Please wait", "This part is over. The next one starts soon."],
+  over: ["The experiment is over", "Thank you for taking part. You can close this page."],
+};
+let ws = null, token = null, info = null, mode = "join", state = "waiting", final = false;
+let lastMessage = 0, lastPicture = 0, retry = 0, retryTimer = null;
+
+function store(v) { try { v ? sessionStorage.setItem("place", v) : sessionStorage.removeItem("place"); } catch (e) { /* off */ } }
+function stored() { try { return sessionStorage.getItem("place"); } catch (e) { return null; } }
+function show(name) {
+  mode = name;
+  for (const id of ["join", "intro", "play", "end"]) $(id).hidden = id !== name;
+  $("bar").hidden = $("numbers").hidden = name !== "play";
+  $("foot").hidden = name === "play";
+  document.body.classList.toggle("playing", name === "play");
+}
+function note(id, text, cls) { const e = $(id); e.textContent = text; e.hidden = !text; if (cls) e.className = "msg " + cls; }
+function table(id, rows, mark) {
+  const t = $(id);
+  t.replaceChildren(...rows.map(r => {
+    const tr = document.createElement("tr");
+    r.forEach((c, i) => {
+      const td = document.createElement("td");
+      if (mark && i === 3) { td.className = c ? "ok" : "bad"; td.textContent = c ? "OK" : "Not enough"; }
+      else td.textContent = c;                       // never as HTML
+      tr.append(td);
+    });
+    return tr;
+  }));
+}
+function end(title, text) {
+  final = true; store(null); clearTimeout(retryTimer); stopSound();
+  $("endtitle").textContent = title; $("endtext").textContent = text;
+  show("end");
+  if (document.fullscreenElement) document.exitFullscreen();
+  if (document.pointerLockElement) document.exitPointerLock();
+}
+
+// -- connection ----------------------------------------------------------------------------------------------------
+function send(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
+function drop() {
+  if (!ws) return;
+  ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
+  try { ws.close(); } catch (e) { /* gone */ }
+  ws = null;
+}
+function connect(first) {
+  drop();
+  const s = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
+  s.binaryType = "arraybuffer";
+  ws = s;
+  let opened = false;
+  s.onopen = () => { opened = true; lastMessage = performance.now(); s.send(JSON.stringify(first)); };
+  s.onmessage = e => { lastMessage = performance.now(); typeof e.data === "string" ? text(JSON.parse(e.data)) : binary(e.data); };
+  s.onclose = e => { if (ws === s) { ws = null; closed(e.code, opened); } };
+}
+function closed(code) {
+  $("joinbtn").disabled = false;
+  if (final) return;
+  if (code === 4001) return end("Opened somewhere else", "The experiment goes on in another window. You can close this one.");
+  if (code === 4002) return end("A new code was made", "Ask the researcher for the new code and open the page again.");
+  if (code === 1008) return end("Something went wrong", "The connection was closed because of an unexpected message. Tell the researcher.");
+  if (!token) return note("joinmsg", "No connection to the experiment. Please try again.");
+  lost();
+}
+function lost() {
+  release();
+  stopSound();
+  if (mode === "play") $("lost").hidden = false;
+  else { note("checkmsg", "The connection was lost. Connecting again ...", "warn"); testing = false; }
+  const wait = Math.min(5, 1 + retry++);
+  $("lostcount").textContent = `Next try in ${wait} s (try ${retry}).`;
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(() => connect({type: "resume", token}), 1000 * wait);
+}
+$("again").onclick = () => { clearTimeout(retryTimer); connect({type: "resume", token}); };
+setInterval(() => {                                   // a dead line closes no WebSocket for minutes: notice it here
+  if (!ws || final || mode !== "play") return;
+  if (performance.now() - lastMessage > 5000) { drop(); lost(); }
+}, 500);
+
+const waits = {};
+function wait(type, ms) {
+  return new Promise((ok, no) => {
+    const t = setTimeout(() => { delete waits[type]; no(new Error(type)); }, ms);
+    waits[type] = m => { clearTimeout(t); delete waits[type]; ok(m); };
+  });
+}
+function text(m) {
+  if (waits[m.type]) waits[m.type](m);
+  if (m.type === "refused") {
+    store(null); drop();                              // the gateway closes next: its reason stays on the page
+    if (token) return end("Your place is closed", m.why);
+    show("join"); note("joinmsg", m.why); $("joinbtn").disabled = false;
+  } else if (m.type === "joined") {
+    token = m.token; store(token); retry = 0; $("lost").hidden = true; setInfo(m);
+    if (m.resumed) {
+      if (mode !== "play") { show("play"); $("lost").hidden = true; }
+      send({type: "sound", on: soundOn}); soundLabel();
+    } else {
+      show("intro"); passed(false); note("checkmsg", ""); $("results").hidden = true; $("checkbtn").disabled = false;
+    }
+  } else if (m.type === "info") setInfo(m);
+  else if (m.type === "state") setState(m.state);
+  else if (m.type === "ping") send({type: "pong", n: m.n});
+  else if (m.type === "beep") beep(m.on);
+}
+function setInfo(m) {
+  info = m;
+  allowed = new Set(m.keys);
+  table("help", m.help); table("help2", m.help);
+  $("own").textContent = m.instructions; $("ownbox").hidden = !m.instructions;
+}
+function setState(s) {
+  state = s;
+  if (s === "over") return end(...TEXT.over);
+  $("wait").hidden = s === "running" && lastPicture > 0;
+  const t = TEXT[s] || ["Please wait", "The picture comes in a moment."];
+  $("waittitle").textContent = t[0]; $("waittext").textContent = t[1];
+  if (s !== "running") lastPicture = 0;
+}
+
+// -- joining -------------------------------------------------------------------------------------------------------
+$("joinform").onsubmit = e => {
+  e.preventDefault();
+  const code = $("code").value.trim();
+  if (!code) return $("code").focus();
+  note("joinmsg", ""); $("joinbtn").disabled = true;
+  connect({type: "join", code});
+};
+if (location.hash.length > 1) {                       // a link with #CODE fills it in; a fragment is never sent
+  $("code").value = decodeURIComponent(location.hash.slice(1)).slice(0, 12);
+  history.replaceState(null, "", location.pathname);
+}
+if (stored()) { token = stored(); $("joinbtn").disabled = true; connect({type: "resume", token}); }
+
+// -- connection check ------------------------------------------------------------------------------------------------
+let testing = false, padding = null, canStart = false;
+function passed(ok) { canStart = ok; $("startbtn").disabled = !ok; }
+function frames(ms) {
+  return new Promise(ok => {
+    let n = 0; const t0 = performance.now();
+    const f = t => { n++; t - t0 < ms ? requestAnimationFrame(f) : ok(1000 * n / Math.max(1, t - t0)); };
+    requestAnimationFrame(f);
+  });
+}
+$("checkbtn").onclick = async () => {
+  if (testing) return;
+  testing = true; passed(false); $("checkbtn").disabled = true; note("checkmsg", "Checking ...", "warn");
+  try {
+    const trips = [];
+    for (let n = 0; n < 12; n++) {
+      const t0 = performance.now(), back = wait("probe", 4000);
+      send({type: "probe", n});
+      await back;
+      trips.push(performance.now() - t0);
+    }
+    trips.sort((a, b) => a - b);
+    const fps = await frames(1000);
+    padding = {bytes: 0, first: 0, size: 0, last: 0, timer: 0};
+    const done = wait("speed_done", 20000);
+    send({type: "speed"});
+    await done;
+    const p = padding, mbps = p.last > p.first ? 8e-3 * (p.bytes - p.size) / (p.last - p.first) : 0;
+    padding = null;
+    const answer = wait("checked", 4000);
+    send({type: "check", rtt_ms: trips[6], mbps, fps, width: screen.width, height: screen.height});
+    const r = await answer;
+    table("results", r.rows, true); $("results").hidden = false;
+    passed(r.may_start);
+    note("checkmsg", r.ok ? "Your connection is good enough. You can start." :
+      r.may_start ? "Your connection is weaker than it should be. You can start, but the picture may be coarse or late." :
+      "Your connection is not good enough yet. Use a network cable, move closer to the router, close other programs, " +
+      "then check again. If it stays like this, tell the researcher.", r.ok ? "ok" : r.may_start ? "warn" : "bad");
+  } catch (e) {
+    if (ws) note("checkmsg", "The check did not finish. Please load this page again and repeat it.", "bad");
+  }
+  padding = null; testing = false; $("checkbtn").disabled = false;
+};
+
+// -- playing -------------------------------------------------------------------------------------------------------
+function fullscreen() {
+  const d = document.documentElement, f = d.requestFullscreen || d.webkitRequestFullscreen;
+  if (f) { const p = f.call(d); if (p && p.catch) p.catch(() => {}); }
+}
+$("startbtn").onclick = () => {
+  if (!canStart || !ws) return;
+  soundOn = true; startSound(); send({type: "sound", on: true}); send({type: "ready"});
+  soundLabel(); fullscreen(); show("play"); setState(state); $("screen").focus();
+};
+$("fullbtn").onclick = () => { fullscreen(); $("screen").focus(); };
+$("helpbtn").onclick = () => { $("keys").hidden = !$("keys").hidden; };
+$("keysclose").onclick = () => { $("keys").hidden = true; $("screen").focus(); };
+$("leavebtn").onclick = () => {
+  if (!confirm("Leave the experiment? You cannot come back without a new code.")) return;
+  send({type: "leave"}); end("You left the experiment", "Thank you. You can close this page.");
+};
+
+let allowed = new Set(), held = new Set(), downs = [], look = 0, seq = 0, sentAt = new Map(), shownSeq = -1, lastSend = 0;
+function release() { held.clear(); downs = []; look = 0; }
+function pad() {
+  const all = navigator.getGamepads ? navigator.getGamepads() : [];
+  for (const g of all) if (g && g.connected && g.mapping === "standard") {
+    const r = v => Math.round(1000 * Math.max(-1, Math.min(1, v || 0))) / 1000;
+    return {axes: [0, 1, 2, 3].map(i => r(g.axes[i])),
+      buttons: Array.from({length: 17}, (_, i) => g.buttons[i] ? Math.max(0, r(g.buttons[i].value || +g.buttons[i].pressed)) : 0)};
+  }
+  return null;
+}
+function sendInput() {
+  if (mode !== "play" || !ws || ws.readyState !== 1) return;
+  const now = performance.now(), n = seq++;
+  sentAt.set(n, now);
+  if (sentAt.size > 900) for (const k of sentAt.keys()) { if (sentAt.size <= 600) break; sentAt.delete(k); }
+  send({type: "input", seq: n, t: now, keys: [...held].slice(0, 16), downs: downs.splice(0, 16), look: Math.round(look),
+    pad: pad(), hidden: document.hidden || !document.hasFocus()});
+  look = 0; lastSend = now;
+}
+setInterval(sendInput, 33);
+function changed() { if (performance.now() - lastSend > 8) sendInput(); }
+addEventListener("keydown", e => {
+  if (mode !== "play" || e.ctrlKey || e.metaKey || e.altKey) { if (e.metaKey) release(); return; }
+  if (!allowed.has(e.code) || (e.target.tagName === "BUTTON" && (e.code === "Space" || e.code === "Enter"))) return;
+  e.preventDefault();
+  if (e.repeat) return;
+  held.add(e.code); downs.push(e.code); changed();
+});
+addEventListener("keyup", e => { if (e.key === "Meta") release(); if (held.delete(e.code)) changed(); });
+addEventListener("blur", () => { release(); sendInput(); });
+document.addEventListener("visibilitychange", () => { release(); sendInput(); });
+$("screen").addEventListener("click", () => {
+  $("screen").focus();
+  if (info && info.kind === "pedestrian" && $("screen").requestPointerLock) {
+    const p = $("screen").requestPointerLock(); if (p && p.catch) p.catch(() => {});
+  }
+});
+addEventListener("mousemove", e => {
+  if (mode === "play" && (document.pointerLockElement === $("screen") || (e.buttons & 1 && e.target === $("screen"))))
+    look = Math.max(-2000, Math.min(2000, look + e.movementX));
+});
+
+const ctx = $("screen").getContext("2d", {alpha: false});
+let decoding = false, next = null, lag = [], shown = 0;
+function decode(blob) {
+  if (window.createImageBitmap) return createImageBitmap(blob);
+  return new Promise((ok, no) => {
+    const i = new Image(), u = URL.createObjectURL(blob);
+    i.onload = () => { URL.revokeObjectURL(u); ok(i); };
+    i.onerror = () => { URL.revokeObjectURL(u); no(new Error("picture")); };
+    i.src = u;
+  });
+}
+function binary(data) {
+  const kind = new Uint8Array(data, 0, 1)[0];
+  if (kind === PICTURE) { next = data; if (!decoding) draw(); }        // a newer one replaces one that waits
+  else if (kind === SOUND) play(data);
+  else if (padding) {
+    const now = performance.now(), n = data.byteLength;
+    if (!padding.bytes) { padding.first = now; padding.size = n; }
+    padding.bytes += n; padding.last = now;
+    if (!padding.timer) padding.timer = setTimeout(confirmPadding, 10);  // not one message for each block
+  }
+}
+function confirmPadding() { if (padding) { padding.timer = 0; send({type: "got", bytes: padding.bytes}); } }
+async function draw() {
+  decoding = true;
+  while (next) {
+    const data = next; next = null;
+    const v = new DataView(data), n = v.getUint32(1), input = v.getUint32(5);
+    try {
+      const image = await decode(new Blob([new Uint8Array(data, 13)], {type: "image/jpeg"}));
+      const c = $("screen");
+      if (c.width !== image.width || c.height !== image.height) { c.width = image.width; c.height = image.height; }
+      ctx.drawImage(image, 0, 0);
+      if (image.close) image.close();
+    } catch (e) { /* a broken picture: the next one is whole */ }
+    const now = performance.now();
+    let ms = null;
+    if (input !== NO_INPUT && input > shownSeq) {                       // the first picture that shows this input
+      if (sentAt.has(input)) { ms = Math.round(10 * (now - sentAt.get(input))) / 10; lag.push(ms); }
+      shownSeq = input;
+    }
+    send({type: "ack", n, input_ms: ms});
+    shown++;
+    if (!lastPicture) { lastPicture = now; if (state === "running") $("wait").hidden = true; }
+    lastPicture = now;
+  }
+  decoding = false;
+}
+setInterval(() => {
+  if (mode === "play" && state === "running") {
+    lag.sort((a, b) => a - b);
+    $("numbers").textContent = `${shown} pictures/s` + (lag.length ? `, ${Math.round(lag[lag.length >> 1])} ms delay` : "");
+  } else $("numbers").textContent = "";
+  lag = []; shown = 0;
+}, 1000);
+
+// -- sound -----------------------------------------------------------------------------------------------------------
+let audio = null, soundOn = false, playAt = 0, beeping = null, gain = null;
+const MU = Float32Array.from({length: 256}, (_, b) => {
+  const y = b / 127.5 - 1; return Math.sign(y) * (Math.pow(256, Math.abs(y)) - 1) / 255;
+});
+function startSound() {
+  const A = window.AudioContext || window.webkitAudioContext;
+  if (!A) return;
+  if (!audio) { audio = new A(); gain = audio.createGain(); gain.connect(audio.destination); }
+  if (audio.resume) audio.resume();
+}
+function stopSound() { playAt = 0; beep(false); }
+function play(data) {
+  if (!audio || !soundOn) return;
+  const v = new DataView(data), ch = v.getUint8(1), rate = v.getUint16(2), b = new Uint8Array(data, 4);
+  const n = Math.floor(b.length / ch), buf = audio.createBuffer(ch, n, rate);
+  for (let c = 0; c < ch; c++) { const out = buf.getChannelData(c); for (let i = 0; i < n; i++) out[i] = MU[b[i * ch + c]]; }
+  const now = audio.currentTime;
+  if (playAt < now + 0.01) playAt = now + 0.1;                          // ran dry: a tenth of a second in hand
+  if (playAt > now + 0.5) return;                                       // too far behind: leave a piece out
+  const s = audio.createBufferSource(); s.buffer = buf; s.connect(gain); s.start(playAt); playAt += n / rate;
+}
+function beep(on) {                                                     // the take-over warning: three 1 kHz beeps a second
+  if (beeping) { clearInterval(beeping); beeping = null; }
+  if (!on || !audio || !soundOn) return;
+  const one = () => { const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + 0.01;
+    o.frequency.value = 1000; g.gain.value = 0.35; o.connect(g); g.connect(gain); o.start(t); o.stop(t + 0.15); };
+  one(); beeping = setInterval(one, 333);
+}
+function soundLabel() { $("soundbtn").textContent = soundOn ? "Sound off" : "Sound on"; }
+$("soundbtn").onclick = () => {
+  soundOn = !soundOn; soundOn ? startSound() : stopSound(); send({type: "sound", on: soundOn}); soundLabel(); $("screen").focus();
+};
+</script>
+</body>
+</html>

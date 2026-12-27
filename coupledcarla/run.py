@@ -27,10 +27,11 @@ import carla
 import yaml
 
 from . import analysis, bikeriders, compat, config, crossgate, crowdpeds, crowdwindow, drivermix, inputs, livingcity, look, mapbuild, \
-    nightlights, parking, photoreal, reactions, realworld, season, soundrec, study, towns, traffic
+    nightlights, parking, photoreal, reactions, realworld, season, soundrec, study, towns, traffic, trams
+from . import emergency
 from .ai import DEFAULT_EHMI, MutualGaze, PathWalker, ScriptedCar, ScriptedWalker, SumoYield, draw_ehmi
 from . import ehmi_design, ehmi_inside, farring, levels, levelxodr, livemap, multigpu, placement, plates, \
-    liveries, staticactors, stationux, walkerlooks
+    liveries, micromobility, staticactors, stationux, walkerlooks
 from .bridge.synchronization import BridgeHelper, CarlaSimulation, SimulationSynchronization, SumoSimulation
 from .coupling import ControlServer
 from .display import View
@@ -599,6 +600,7 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
     bikeriders.setup(tc)                       # who rides the bicycles (bikeriders.py), and which kinds there are
     bikeriders.count(tc, walkerlooks.country(), log)
     liveries.setup(tc, log)                    # no logo-liveried vehicles in traffic (liveries.py)
+    micromobility.add_scooters(tc, log)        # a share of the bicycles as e-scooters (micromobility.py)
     look.resolve_auto(tc, log)                 # camera_profile "auto": the place's fitted look (look.py)
     town = tc["map"].get("carla_town")       # a CARLA standard map (towns.py)
     if towns.resolve_xy(tc, geo):            # points given as CARLA {x, y}
@@ -652,7 +654,8 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
     liveries.ask_again(client.get_world().get_blueprint_library(), tc, server.proc is not None, log)
     look.DEBUG_COMPRESS = compat.server_major(client) == 0     # debug colours (traffic lights, eHMIs): look.py
     sync = view = recorder = world = logger = drone_world = ship_world = film = host_audio = photo = navw = city = react = None
-    bird_world = None
+    tram_world = None
+    bird_world = micro = None
     own_logs = []
     collisions, agents = [], []
     summary = {"trial": trial_idx, "ticks": 0}
@@ -818,6 +821,12 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             drone_world = DroneWorld(world, client, geo, tc, mdir, out, log, side.debug)
         if ships_has(tc):          # AI ships (ships.py), and participants of kind ship among them (shippilot.py)
             ship_world = BridgeWorld(world, client, geo, tc, mdir, out, log)
+        if trams.enabled(tc, mdir):          # the trams SUMO drives, shown, heard and minding walkers (trams.py)
+            tram_world = trams.TramWorld(world, client, tc, out, sync.ratio if sync.pipelined else 1, log,
+                                         BridgeHelper.offset)
+            tram_world.focus = lambda: [a.get_location() for a in focus_actors]
+            if sync.pipelined:
+                sync.hooks.append(tram_world.read)
         if drone_world is not None and float(drones_view["far_m"] or 0) > 0:
             # the traffic of every street a pilot's camera sees, not only within lod_radius_m (drones.view)
             sync.view_focus = lambda: drone_world.view_points() if drone_world.pilots else []
@@ -973,11 +982,20 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             here, route = p.actor.get_location(), getattr(p.input, "route_xy", None)
             way = list(route(2000.0) or []) if callable(route) else []
             return [(here.x, here.y)] + (way or [geo.to_carla(*q[:2]) for q in p.cfg.get("route") or []])
+        def walks_of():
+            """The lines the trial's own people walk or cross along, in CARLA x, y: no parked car stands on them."""
+            out_ = [list(p.crossing_line) for p in parts if p.crossing_line]
+            for p in parts:
+                if p.kind == "pedestrian" and p.crossing and p.crossing[2]:
+                    here = p.actor.get_location()
+                    out_.append([(here.x, here.y)] + [q[:2] for q in p.crossing[2]])
+            return out_ + [[(q.x, q.y) for q in a.points] for a in agents
+                           if isinstance(a, ScriptedWalker) and getattr(a, "points", None)]
         if has_scenery:
             if not town or towns.own_parked(world, tc, mdir, log):     # a town may keep its own parked cars
                 parked = parking.scenery(client, world, mdir, tc, log,
                                          on_spawn=lambda ids: carla_sim._kinds.update({i: False for i in ids}),
-                                         paths=[path_of(p) for p in parts])
+                                         paths=[path_of(p) for p in parts], walks=walks_of())
             if parked is not None:
                 parked.update(parked_points())
                 log(f"parked: {parked.n} cars within {parked.radius:.0f} m of the participants"
@@ -1029,6 +1047,13 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                     carla.Location(x=x, y=y, z=0.0), project_to_road=False, lane_type=drive) is not None
         except Exception as err:  # noqa: BLE001 - a refinement: never fail the trial for it
             log(f"yielding: every standing walker counts as in the way ({type(err).__name__}: {err})")
+        ehmi_link = None
+        if any(getattr(ag, "link", None) is not None for ag in agents):
+            import traci
+            from .ehmilink import LinkWorld
+            ehmi_link = LinkWorld(traci.vehicle, sumo_yield.keep, traci.TraCIException)
+            log("eHMI strategies: " + ", ".join(f"{ag.id} {ag.link.strategy} ({100 * ag.link.share:.0f} % connected)"
+                                                for ag in agents if getattr(ag, "link", None) is not None))
         box_guard = None
         try:      # nobody enters a scramble box it cannot leave (boxguard.py; lights pedsignals.py named scramble*)
             from . import boxguard
@@ -1059,6 +1084,7 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
         if crowd is not None:     # SUMO's speeds: CARLA reads 0 m/s for a SUMO vehicle placed with physics off
             crowd.velocities = sync.velocity
             crowd.poses = sync.poses
+            crowd.trams = tram_world.vehicles if tram_world is not None else None
             if hasattr(crowd, "signals"):     # cross at signals with the light (pedsignals.py)
                 from .pedsignals import PedSignals
                 crowd.signals = PedSignals.from_sumo(sumo.net, BridgeHelper.offset)
@@ -1072,6 +1098,15 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                 if getattr(crowd, "crossings", None) is not None and sumo_yield is not None:
                     crowd.crossings.keepout = sumo_yield.keepout     # a vehicle that stood for them: out of its path
                     crowd.crossings.waiting = sumo_yield.waiting     # ... and round its rear
+        # delivery robots and scripted e-scooters (micromobility.py); the crowd walks round the robots
+        micro = micromobility.make(tc, world, client, geo, mdir, sumo.net, BridgeHelper.offset,
+                                   sumo_yield.on_carriageway, crowd, [(c.x, c.y) for c in crowd_centres], duration,
+                                   side.debug, carla_sim.queue, log)
+        if micro is not None and crowd is not None:
+            crowd.bodies = micro.bodies
+        if micro is not None and micro.scooters is not None and sync.pipelined:   # TraCI only while SUMO stands still
+            sync.hooks.append(lambda: micro.scooters.step(micro_t[0]))
+        micro_t = [0.0]
         # Controls and light states of the host's participants, agents and crowd go with the tick's batch (one
         # call per tick; on CARLA 1.0 several separate ones stall the tick, see side.py).
         queue = carla_sim.queue
@@ -1113,6 +1148,16 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             log(f"living city: not started ({type(err).__name__}: {err})")
             city = react = None
 
+        emerg = emergency.make(tc, mdir, out, log)      # emergency vehicles with blue lights (emergency.py), or None
+        if emerg is not None:
+            if hasattr(crowd, "sirens"):
+                crowd.sirens = emerg.holds_walker
+            for ag in agents:
+                if getattr(ag, "make_way", None) is not None:
+                    ag.make_way.sign = -1.0 if (tc["map"] or {}).get("lefthand") else 1.0
+            if sync.pipelined:                    # TraCI only while SUMO is not stepping
+                sync.hooks.append(lambda: emerg.sumo_step(t))
+
         # no SUMO trip starts among the walkers or in a film camera's picture (bridge _drop_departures_in_sight)
         walkers_near = getattr(crowd, "walkers_near", None)
         sync.depart_block = lambda x, y: bool((walkers_near is not None and walkers_near(x, y, DEPART_WALKER_M)) or
@@ -1129,8 +1174,11 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             drone_world.queue = queue
             drone_world.start([a.get_location() for a in focus_actors])
         if ship_world is not None:
-            ship_world.queue = queue
+            ship_world.queue, ship_world.debug = queue, side.debug
             ship_world.start()
+        if tram_world is not None:
+            tram_world.queue = queue
+            tram_world.start()
         bird_world = start_birds(tc, world, client, mdir, out, log, wx, focus_actors, drone_world,
                                  lambda: film, parts, geo, queue, duration=duration)
         if tc["logging"]["carla_recorder"]:
@@ -1139,6 +1187,7 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
         own_logs = [x for x in [p.input for p in parts] + [crowd] if hasattr(x, "open_log")]
         for x in own_logs:      # inputs and the crowd with logs of their own (myodriver.py, embodiedped.py)
             x.open_log(out)
+        own_logs += [emerg] if emerg is not None else []
         logger.velocities = sync.velocity        # SUMO vehicles' speeds in frames.csv (see above)
         if drone_world is not None:              # AI actors near the drones and where their cameras look, too
             # (not the whole camera footprint: logging every actor there cost 50 ms per tick in twin_drones)
@@ -1280,7 +1329,7 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             if navw is not None:
                 navw.step(t, cmap)
             walkers_now = walkers_all + (crowd.on_road() if crowd is not None else []) + \
-                (navw.on_road() if navw is not None else [])
+                (navw.on_road() if navw is not None else []) + (micro.on_road() if micro is not None else [])
             # pedestrians waiting at the kerb to cross or crossing (gated bots here, station bots by their "intent",
             # people by where the experiment has them cross: crossing_to)
             waiting = [part.actor for part in parts if part.kind == "pedestrian" and
@@ -1290,7 +1339,14 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             for ag in agents:
                 if isinstance(ag, ScriptedCar):
                     ag.waiting = waiting
+                    if emerg is not None:
+                        ag.sirens = emerg.sirens
                 ag.step(t, step, walkers_now)
+            if ehmi_link is not None and summary["ticks"] % 5 == 0:      # eHMIs that mind the other lanes (ehmilink.py)
+                link_step(ehmi_link, t, agents, parts, sync)
+                for name, detail in ehmi_link.events:
+                    logger.event(t, snap.frame, name, "", detail)
+                ehmi_link.events.clear()
             tools.step(t, step, walkers_now, snap.frame)      # automated drivers' cars, dashboard commands
             if crowd is not None and hasattr(crowd, "tick"):       # bicycles pushed by crossing walkers
                 crowd.tick()
@@ -1303,6 +1359,13 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                 drone_world.step(t, step, events, snap)
                 drone_world.broadcast(control, summary["ticks"])
                 laps("drones")
+            if micro is not None:         # the delivery robots and their transforms
+                micro_t[0] = t
+                micro.step(t, step, walkers_all + (crowd.walkers if crowd is not None else []) +
+                           (navw.walkers if navw is not None else []),
+                           lambda: micromobility.boxes(sync, [p.actor for p in parts if p.kind == "driver"] + [
+                               a.vehicle for a in agents if isinstance(a, ScriptedCar)]))
+                laps("micromobility")
             if ship_world is not None:    # the ship model and the ships' transforms
                 ship_world.step(t, step, events)
                 ship_world.broadcast(control, summary["ticks"])
@@ -1313,6 +1376,10 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                         view.sound(se)
                 ship_world.sound_events.clear()
                 laps("ships")
+            if tram_world is not None:    # the trams' boxes, bells and noise
+                tram_world.step(t, step, walkers_all + list(getattr(crowd, "walkers", None) or ()))
+                tram_world.broadcast(control, summary["ticks"], host_audio)
+                laps("trams")
             if bird_world is not None:    # the flocks' boids and the birds' transforms
                 bird_world.step(t, step)
                 laps("birds")
@@ -1321,6 +1388,12 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             sync.tick()
             if bikewin is not None and not sync.pipelined:
                 bikewin.step(t)
+            if tram_world is not None:
+                if not sync.pipelined:
+                    tram_world.read()
+                tram_world.share(sync.poses, sync.velocity)
+            if micro is not None and micro.scooters is not None and not sync.pipelined:
+                micro.scooters.step(t)
             if sig_driver is not None:
                 import traci
                 sig_driver.step(traci.simulation.getTime(), traci)
@@ -1329,7 +1402,8 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             laps.start()      # sync.tick() timed its own parts
             # every walker near a SUMO vehicle, on the road or about to step onto it (yielding.py predicts them)
             sumo_yield.step(sync, world, walkers_all + list(getattr(crowd, "walkers", None) or
-                                                            (crowd.on_road() if crowd is not None else [])), step)
+                                                            (crowd.on_road() if crowd is not None else [])) +
+                            (micro.walkers if micro is not None else []), step)
             if box_guard is not None and summary["ticks"] % 5 == 0:
                 box_guard.step()
             if passing is not None and summary["ticks"] % 5 == 2:
@@ -1338,6 +1412,13 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                 gap_accept.step()
             if red_hold is not None and summary["ticks"] % 5 == 1:
                 red_hold.step()
+            if emerg is not None:
+                if not sync.pipelined:
+                    emerg.sumo_step(t)
+                emerg.step(t, snap.frame, BridgeHelper.offset, sync.sumo2carla_ids, carla_sim, emergency.ears(parts),
+                           logger, lambda se: (control.broadcast({"type": "sound_event", **se})
+                                               if control is not None else None,
+                                               host_audio.sound_event(se) if host_audio is not None else None))
             laps("yield")
             if city is not None:
                 city.step(t, types)
@@ -1469,8 +1550,8 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                 if cid not in types:
                     a = world.get_actor(cid)
                     tid = a.type_id if a else ""
-                    kind = compat.traffic_kind(tid, sa.vclass if sa else None, tc["traffic"]["bike_types"],
-                                               tc["traffic"]["bus_type"])
+                    kind = micromobility.kind(sa.type_id if sa else None) or compat.traffic_kind(
+                        tid, sa.vclass if sa else None, tc["traffic"]["bike_types"], tc["traffic"]["bus_type"])
                     types[cid] = (kind, tid)
                     logger.event(t, snap.frame, "spawn", cid, f"{kind} {tid} sumo:{sid}")
                 ai[cid] = types[cid]
@@ -1548,6 +1629,10 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                 drone_world.log_frame(logger, t, snap.frame)
             if ship_world is not None:
                 ship_world.log_frame(logger, t, snap.frame)
+            if tram_world is not None:
+                tram_world.log_frame(logger, t, snap.frame)
+            if micro is not None:
+                micro.log_frame(logger, t, snap.frame)
             tools.log(t, snap.frame)
             if live is not None:
                 live.tick(t, snap, summary["ticks"], logger, world, sync, types, crowd, drone_world)
@@ -1659,6 +1744,10 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             summary["bike_window"] = bikewin.summary()
         if ship_world is not None:
             summary["ships"] = ship_world.summary()
+        if tram_world is not None:
+            summary["trams"] = tram_world.summary()
+        if micro is not None:
+            summary["micromobility"] = micro.summary()
         if bird_world is not None:
             summary["birds"] = bird_world.summary()
         if sync is not None and getattr(sync, "view_focus", None):
@@ -1700,6 +1789,10 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             drone_world.close()
         if ship_world is not None:
             ship_world.close()
+        if tram_world is not None:
+            tram_world.close()
+        if micro is not None:
+            micro.close()
         if bird_world is not None:
             bird_world.close()
         if navw is not None:
@@ -1745,6 +1838,40 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
             except Exception as err:  # noqa: BLE001 - the trial's logs are written; analysis can be re-run
                 log(f"analysis failed ({err}); run python -m coupledcarla.analysis {out}")
     return summary
+
+
+def link_step(link, t, agents, parts, sync):
+    """The scene for the eHMI strategies (ehmilink.LinkWorld): every SUMO vehicle as CARLA has it, the participants'
+    vehicles and the other scripted cars, and who wants to cross where."""
+    from .ehmilink import from_pose, line_of
+
+    def car(vid, actor):
+        tf, v, box = actor.get_transform(), actor.get_velocity(), actor.bounding_box.extent
+        return from_pose(vid, (tf.location.x, tf.location.y, tf.rotation.yaw, math.hypot(v.x, v.y), box.x, box.y))
+    ids = {c: s for s, c in sync.sumo2carla_ids.items()}
+    cars = {cid: from_pose(ids[cid], pose) for cid, pose in getattr(sync, "poses", {}).items() if cid in ids}
+    scripted = [ag for ag in agents if isinstance(ag, ScriptedCar)]
+    for ag in scripted:
+        cars[ag.vehicle.id] = car(ag.id, ag.vehicle)
+    for part in parts:
+        if part.actor.type_id.startswith("vehicle.") and part.actor.id not in cars:
+            cars[part.actor.id] = car(part.role, part.actor)
+            cars[part.actor.id].radio = False             # a person drives: neither told nor asked
+    crossers = {}
+    for part in parts:
+        if part.kind == "pedestrian":
+            loc = part.actor.get_location()
+            line = part.crossing_line
+            if line is None and getattr(part, "crossing", None):
+                if getattr(part, "link_from", None) is None:
+                    part.link_from = (loc.x, loc.y)
+                line = line_of(part.link_from, part.crossing[2])
+            crossers[str(part.actor.id)] = ((loc.x, loc.y), line)
+    mine = [(ag, cars[ag.vehicle.id]) for ag in scripted if ag.link is not None]
+    # what a scripted car does is set by the experiment: it is seen or tells where it is, but is not asked to yield
+    for ag in scripted:
+        cars[ag.vehicle.id].asks = False
+    link.step(t, mine, list(cars.values()), crossers)
 
 
 def crossing_gate(bot, agents, parts, seed, log=print):
@@ -1802,7 +1929,7 @@ def _set_stations(participants, roles):
     roles = set(roles)
     for p in participants:
         if p["role"] in roles:
-            p["station"] = True
+            p["station"] = p.get("station") or True      # remote stays remote (remotelog.py)
         elif p.get("station"):
             _make_local([p])
 

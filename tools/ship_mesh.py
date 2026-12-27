@@ -35,7 +35,8 @@ COLOURS = {      # for previews (Unreal gets materials): sRGB 0-1
     "HullWhite": (0.90, 0.91, 0.92), "Hatch": (0.42, 0.30, 0.20)}
 BOXES = ["BoxRed", "BoxBlue", "BoxGreen", "BoxGrey", "BoxWhite", "BoxOrange"]
 STYLES = {"KVLCC2": "tanker", "KCS": "container", "FEEDER": "container", "ROPAX": "ropax", "CRUISE": "cruise",
-          "BARGE": "barge", "TUG": "tug", "TANKER": "tanker"}       # others: tanker
+          "BARGE": "barge", "TUG": "tug", "TANKER": "tanker",
+          "LIFEBOAT": "tug", "POLICE_BOAT": "tug", "FIRE_BOAT": "tug"}       # others: tanker
 # per style: topside paint, forecastle height (m), bulbous bow, container tiers
 STYLE_HULL = {"tanker": ("Hull", 3.0, True, 0), "container": ("Hull", 3.0, True, 4), "ropax": ("HullWhite", 2.0, True, 0),
               "cruise": ("HullWhite", 2.0, True, 0), "barge": ("Hull", 0.0, False, 0), "tug": ("Hull", 1.6, False, 0)}

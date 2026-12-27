@@ -1,0 +1,43 @@
+# An ambulance with blue lights and siren through Eindhoven's morning traffic (docs/emergency.md): over Fellenoord past
+# the station, where the participant drives and an automated car makes way for it, round at the end of the dual
+# carriageway and down Vestdijk. Trial 1 with the lights turning green for it, trial 2 without.
+name: eindhoven_emergency
+
+map:
+  name: eindhoven_centre
+  bbox: [51.4360, 5.4700, 51.4500, 5.4930]
+  drop_uturns: true
+
+simulation:
+  step: 0.02
+  weather: CloudyNoon
+
+traffic:
+  cars_per_hour: auto
+  bikes_per_hour: auto
+  buses_per_hour: 12
+
+participants:
+  - role: driver
+    vehicle: vehicle.lincoln.mkz_2020
+    input: keyboard
+    view: driver
+    spawn: {lat: 51.44453, lon: 5.47883}   # Fellenoord by the station
+
+agents:
+  - id: av1
+    vehicle: vehicle.tesla.model3
+    route: [[51.44385, 5.47500], [51.44505, 5.48102]]     # Fellenoord, ahead of the ambulance
+    speed_kmh: 30
+    start_s: 72
+    ehmi: auto             # MAKING WAY while it does
+    make_way: true
+
+emergency:
+  vehicles:
+    - {id: ambulance1, kind: ambulance, start_s: 60,
+       route: [[51.44418, 5.47097], [51.44453, 5.47883], [51.43820, 5.48300]]}
+
+trials:
+  - {duration_s: 240, emergency: {priority: {enabled: true}}}
+  - {duration_s: 240}

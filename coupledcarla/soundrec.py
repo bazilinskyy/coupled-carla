@@ -283,7 +283,9 @@ class HostAudio:
     def sound_event(self, se):
         """A sound event of the living city (horn, bell, from livingcity.py and reactions.py): the soundscape renders
         it from that actor (Soundscape.event)."""
-        if se.get("name") in ("horn", "bell", "shout"):
+        if se.get("name") == "tram_bell":
+            self.scape.event("tram_bell", None, se.get("kind"), at=(se["x"], se["y"], se["z"]))
+        if se.get("name") in ("horn", "bell", "shout", "siren"):
             self.scape.event(se["name"], se.get("actor_id"), se.get("kind"))
 
     def close(self, summary=None):
