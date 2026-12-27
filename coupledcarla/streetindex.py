@@ -20,6 +20,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 KERB_M = 1.0              # a person stands this far off the road's edge
+ISLAND_M = 2 * KERB_M     # less room than this between the two halves of a divided street: nowhere to stand between them
 MIN_START_M = 5.0         # a car starts at least this far from the end of its first stretch
 LANDMARK_KEYS = ("railway", "public_transport", "amenity", "shop", "tourism", "leisure", "office", "building",
                  "historic", "place", "man_made")
@@ -151,6 +152,7 @@ class Streets:
             if (self.dir / "meta.json").exists() else {}
         self.bbox, self.lefthand = meta.get("bbox"), bool(meta.get("lefthand"))
         self.crossings, self.landmarks = [], []
+        self._halves_at = {}
         self._osm()
 
     # -- coordinates
@@ -256,8 +258,10 @@ class Streets:
              "road_width_m": round(sum(self.edges(r.id, r.length / 2)[4:]), 1), "traffic_light_at_end": r.b in self.lit}
         half = self.other_half(r, r.length / 2)
         if half is not None:
-            d["one_half_of_a_divided_street"] = f"the other half is {half.id} ({self.label(half)}): somebody who " \
-                                                "crosses here ends between the two"
+            where = f"the other half is {half.id} ({self.label(half)}): somebody who crosses here "
+            d["one_half_of_a_divided_street"] = where + ("ends on the island between the two" if
+                                                         self.island(r, r.length / 2) else
+                                                         "crosses both, there is no island between them")
         d["marked_crossings_at_m"] = [s for s, _ in self.crossings_on(r)] or "none"
         return d
 
@@ -266,8 +270,8 @@ class Streets:
         r = self.road(road_id)
         x, y, _, _ = along(r.line, at_m)
         o, half = self.opposite(r), self.other_half(r, at_m)
-        ways = "cars drive both ways" if o is not None and o.car else \
-            "one side of a divided street" if half is not None else "cars drive one way only"
+        ways = "cars drive both ways" if o is not None and o.car else "cars drive one way only" if half is None else \
+            "one side of a divided street" if self.island(r, at_m) else "cars drive both ways, no island between them"
         cr = [abs(s - at_m) for s, _ in self.crossings_on(r)]
         mark = "no marked crossing on this stretch" if not cr else "at a marked crossing" if min(cr) <= 5 else \
             f"no marked crossing here, the nearest {min(cr):.0f} m along the street"
@@ -359,14 +363,10 @@ class Streets:
         if not 0 <= at_m <= r.length:
             raise ValueError(f"{at_m:g} m is off this stretch: {r.id} ({self.label(r)}) is {r.length:.0f} m long")
 
-    def edges(self, road_id, at_m):
-        """(x, y, ux, uy, left, right): a point on the lane, its direction, and how far the road reaches to either
-        side of it there (both directions' lanes, cycle lanes included, pavements not)."""
-        r = self.road(road_id)
-        self.check_at(r, at_m)
-        x, y, ux, uy = along(r.line, at_m)
-        left = right = 1.5
-        for q in (r, self.opposite(r)):
+    def _across(self, roads, x, y, ux, uy):
+        """(rightmost, leftmost): how far the lanes of these roads reach beside a point, + to the left, or None."""
+        out = []
+        for q in roads:
             for pts, w, _, walk in (q.lanes if q is not None else ()):
                 if walk or len(pts) < 2:
                     continue
@@ -375,8 +375,47 @@ class Streets:
                     continue
                 px, py, _, _ = along(pts, s)
                 off = (px - x) * -uy + (py - y) * ux            # + left
-                left, right = max(left, off + w / 2), max(right, -off + w / 2)
-        return x, y, ux, uy, left, right
+                out += [off - w / 2, off + w / 2]
+        return (min(out), max(out)) if out else None
+
+    def _halves(self, r, at_m):
+        """(reach of this road's lanes, reach of the other half's or None, metres between them) at a place."""
+        key = (r.id, round(at_m, 1))
+        if key not in self._halves_at:
+            x, y, ux, uy = along(r.line, at_m)
+            own = self._across((r, self.opposite(r)), x, y, ux, uy) or (0.0, 0.0)
+            own = (min(-1.5, own[0]), max(1.5, own[1]))
+            h = self.other_half(r, at_m)
+            far = h and self._across((h, self.opposite(h)), x, y, ux, uy)
+            gap = max(far[0] - own[1], own[0] - far[1]) if far else None
+            self._halves_at[key] = own, far or None, gap
+        return self._halves_at[key]
+
+    def island(self, r, at_m):
+        """Is there room to stand between this road and the other half of its divided street?"""
+        gap = self._halves(r, at_m)[2]
+        return gap is not None and gap >= ISLAND_M
+
+    def edges(self, road_id, at_m):
+        """(x, y, ux, uy, left, right): a point on the lane, its direction, and how far the road reaches to either
+        side of it there (both directions' lanes, cycle lanes included, pavements not). The other half of a divided
+        street belongs to it unless an island lies between: Eindhoven's Stationsplein is two one-way roads side by side,
+        and a crossing of one of them ended on the lane of the other, where the car waited for good (2026-12-27)."""
+        r = self.road(road_id)
+        self.check_at(r, at_m)
+        x, y, ux, uy = along(r.line, at_m)
+        own, far, gap = self._halves(r, at_m)
+        if far and gap < ISLAND_M:
+            own = (min(own[0], far[0]), max(own[1], far[1]))
+        return x, y, ux, uy, own[1], -own[0]
+
+    def on_road(self, x, y):
+        """The road with car lanes on one of whose lanes a point lies, or None."""
+        for r in self.roads.values():
+            for pts, w, _, walk in (r.lanes if r.car else ()):
+                if not walk and len(pts) > 1 and project(pts, x, y)[1] < w / 2:
+                    return r
+        return None
 
     def kerb(self, road_id, at_m, side, extra=0.0):
         """(x, y) just off the road on the left or right side, seen in the road's own direction."""
