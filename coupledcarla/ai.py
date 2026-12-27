@@ -190,7 +190,9 @@ class MutualGaze:
                                       f"{prole}<->{crole} {d:.1f} m, pedestrian {a_p:.0f} deg, vehicle {a_c:.0f} deg")
 
 
-RAMP_LAG_S = 0.0          # how much later than its speed ramp says a released car reaches a point (not measured yet)
+# how much later than its speed ramp says a released car reaches a point: 0.05-0.07 s for every car of two trials
+# in CARLA 1.0 (14 cars, tesla.model3 to 30 km/h at 2 m/s2 over 80-130 m, eindhoven_centre, 2026-12-27)
+RAMP_LAG_S = 0.06
 
 
 def plan_cut(plan, start_m=0.0, end_before_m=0.0):
@@ -205,8 +207,10 @@ def plan_cut(plan, start_m=0.0, end_before_m=0.0):
     if start_m + end_before_m > at[-1] - 1.0:
         raise ValueError(f"the route is {at[-1]:.0f} m long: too short for start_at_m {start_m:g} + end_before_m "
                          f"{end_before_m:g}")
-    first = next(i for i, d in enumerate(at) if d >= start_m)
-    last = max(i for i, d in enumerate(at) if d <= at[-1] - end_before_m)
+    # 5 cm of slack: the summed steps of a 2 m plan come out as 31.9996 or 40.0003, and two cars 8 m apart on paper
+    # stood 6 m apart (gap study, CARLA, 2026-12-27)
+    first = next(i for i, d in enumerate(at) if d >= start_m - 0.05)
+    last = max(i for i, d in enumerate(at) if d <= at[-1] - end_before_m + 0.05)
     return plan[first:max(last, first + 1) + 1]
 
 
@@ -214,6 +218,7 @@ class ScriptedCar:
     kind = "agent"
     start_s = 0.0             # holds at its start with the brake on until this trial time (cfg start_s)
     held = False
+    follow_from = None        # plan index from which a follow_vehicles: false car follows again (past its arrive point)
 
     def __init__(self, world, geo, cfg, planner=None):
         from .routing import SafeGlobalRoutePlanner   # needs CARLA's PythonAPI (agents); stations do not
@@ -233,7 +238,10 @@ class ScriptedCar:
         plan = []
         for a, b in zip([start.transform.location] + pts[1:-1], pts[1:]):
             seg = self.planner.trace_route(a, b)
-            plan += seg[1:] if plan else seg
+            # a leg ends within two steps before its point and the next starts at the lane point nearest to it:
+            # drop that one only when it is the leg's last point again (else the plan has a 6 m hole there)
+            again = plan and seg and plan[-1][0].transform.location.distance(seg[0][0].transform.location) < 0.5
+            plan += seg[1:] if again else seg
         # start_at_m / end_before_m: this car's part of a route that several cars share (a stream released one
         # by one, gaptask.py): it stands start_at_m along the route and stops end_before_m before its end
         start_m, end_m = float(cfg.get("start_at_m") or 0.0), float(cfg.get("end_before_m") or 0.0)
@@ -261,6 +269,12 @@ class ScriptedCar:
         if cfg.get("arrive") and plan:
             self.start_s = self._start_for(cfg["arrive"], geo)
         self.held = self.start_s > 0
+        # a car that keeps its speed whatever is ahead (follow_vehicles: false) does so up to its `arrive` point,
+        # where its gap is measured; once its rear is past it, it follows the car ahead like any other, so the cars
+        # of a stream queue at a red light or at the route's end instead of driving into each other
+        self.follow_from = None
+        if cfg.get("arrive") and plan and not cfg.get("follow_vehicles", True):
+            self.follow_from = self._past(cfg["arrive"], geo)
         self.yield_until = None
         self.light = None
         self.ehmi_mode = cfg.get("ehmi", "off")         # off | auto | manual (a passenger sets it)
@@ -286,13 +300,34 @@ class ScriptedCar:
         """When to release the car for `arrive` ({at: [lat, lon], at_s: T}): its FRONT passes the point of its route
         abreast of `at` at trial time T, by this route's real length to there and its speed ramp (gaptask.py)."""
         from .gaptask import ramp_time
-        idx = self._index_near(carla.Location(*geo.to_carla(*arrive["at"])))
-        ahead = self._metres_to(idx) - self.vehicle.bounding_box.extent.x
+        ahead = self._metres_abreast(carla.Location(*geo.to_carla(*arrive["at"]))) - self.vehicle.bounding_box.extent.x
         need = ramp_time(ahead, self.base_speed, self.accel) + RAMP_LAG_S
         if need > float(arrive["at_s"]):
             raise ValueError(f"agent {self.id}: cannot arrive at {float(arrive['at_s']):g} s, the {ahead:.0f} m to "
                              f"there take {need:.1f} s from a standing start: give it a later at_s or a start nearer by")
         return float(arrive["at_s"]) - need
+
+    def _past(self, arrive, geo):
+        """The plan index at which the car's rear is 2 m past its `arrive` point (its centre a car length + 2 m)."""
+        at = self._metres_abreast(carla.Location(*geo.to_carla(*arrive["at"])))
+        return self._index_at_m(at + 2 * self.vehicle.bounding_box.extent.x + 2.0)
+
+    def _metres_abreast(self, loc):
+        """Metres along the plan to the point of it abreast of `loc`: its foot on the plan's line in plan view. The
+        nearest plan POINT is up to a step off (2 m: 0.24 s at 30 km/h, which a gap study measured as cars 0.24 s
+        early, 2026-12-27)."""
+        best, acc = None, 0.0
+        for (a, _), (b, _) in zip(self.plan, self.plan[1:]):
+            pa, pb = a.transform.location, b.transform.location
+            dx, dy = pb.x - pa.x, pb.y - pa.y
+            seg2 = dx * dx + dy * dy
+            k = 0.0 if seg2 < 1e-9 else max(0.0, min(1.0, ((loc.x - pa.x) * dx + (loc.y - pa.y) * dy) / seg2))
+            d = math.hypot(pa.x + k * dx - loc.x, pa.y + k * dy - loc.y)
+            step = pa.distance(pb)
+            if best is None or d < best[0]:
+                best = (d, acc + k * step)
+            acc += step
+        return best[1] if best else 0.0
 
     def _index_near(self, loc):
         return min(range(len(self.plan)), key=lambda i: self.plan[i][0].transform.location.distance(loc))
@@ -328,6 +363,9 @@ class ScriptedCar:
         best = min(range(self.progress, min(len(self.plan), self.progress + 40)),
                    key=lambda i: self.plan[i][0].transform.location.distance(loc), default=self.progress)
         self.progress = best
+        if self.follow_from is not None and self.progress >= self.follow_from:
+            self.agent.ignore_vehicles(False)
+            self.follow_from = None
         for trg in self.triggers:
             idx, spec, fired = trg
             if not fired and self.progress >= idx:

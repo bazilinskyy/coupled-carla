@@ -223,11 +223,43 @@ def stream_conditions(gaps_s, orders, route, at, seed=1, name="gaps", tail_s=TAI
     return conditions, design, plans
 
 
-def stream_yaml(conditions, design, plans, command=""):
+def route_after_m(route, at):
+    """Metres of `route` ([[lat, lon], ...]) after the point of it nearest to `at`, along its straight pieces: how
+    far the cars can drive on once past the participant (the road itself is a little longer in bends)."""
+    lat0 = math.radians(at[0])
+    xy = [((lon - at[1]) * math.cos(lat0) * 111320.0, (lat - at[0]) * 110540.0) for lat, lon in route]
+    best = None
+    for i, ((x1, y1), (x2, y2)) in enumerate(zip(xy, xy[1:])):
+        dx, dy = x2 - x1, y2 - y1
+        k = 0.0 if dx == dy == 0 else max(0.0, min(1.0, -(x1 * dx + y1 * dy) / (dx * dx + dy * dy)))
+        d = math.hypot(x1 + k * dx, y1 + k * dy)
+        if best is None or d < best[0]:
+            best = (d, i, k)
+    _, i, k = best
+    legs = [math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(xy, xy[1:])]
+    return (1.0 - k) * legs[i] + sum(legs[i + 1:])
+
+
+def stream_notes(plans, design, route, at, speed_kmh=30.0):
+    """Warnings about a stream's route, as sentences: the first car must not reach the route's end, where it stops
+    and the others queue behind it in the participant's view, before the trial is over."""
+    after = route_after_m(route, at)
+    first = min(cars[0]["arrival_s"] for _, cars in plans)
+    need = (design["trial"]["duration_s"] - first) * speed_kmh / 3.6
+    if after >= need:
+        return []
+    return [f"the route goes on for about {after:.0f} m after the participant: the first car reaches its end "
+            f"{first + after / (speed_kmh / 3.6):.0f} s into the {design['trial']['duration_s']} s trial and stops "
+            f"there, the others queue behind it. Add route points until it is about {math.ceil(need / 10) * 10} m."]
+
+
+def stream_yaml(conditions, design, plans, command="", notes=()):
     """The block for an experiment file, with the gaps of each order as a comment."""
     lines = ["# Cars released one by one so that set time gaps pass the participant (gaptask.py)."]
     if command:
         lines.append(f"# Made by: {command}")
+    for note in notes:
+        lines.append(f"# WARNING: {note}")
     for name, cars in plans:
         lines.append(f"#   {name}: first car at {cars[0]['arrival_s']:.1f} s, then gaps of "
                      + ", ".join(f"{c['gap_s']:g}" for c in cars[1:]) + " s")

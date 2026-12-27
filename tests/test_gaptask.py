@@ -465,3 +465,19 @@ def test_cli_experiment(capsys):
     assert len(yaml.safe_load(out)["conditions"]) == 2
     assert gap_report.main(argv[:-1] + ["30"]) == 2 and "must be at least" in capsys.readouterr().err
     assert gap_report.main(argv + ["--route", "51.44", "5.49", "51.45"]) == 2
+
+
+def test_a_route_that_ends_in_view_is_warned_about():
+    # the cars stop at the route's end (at_end: stop): with 185 m after the crossing the first car stood there 36 s
+    # into a 60 s trial and the others queued behind it in view (CARLA, 2026-12-27)
+    assert gaptask.route_after_m(ROUTE, AT) == pytest.approx(185.0, abs=6.0)
+    assert gaptask.route_after_m(ROUTE[:2], AT) == pytest.approx(0.0, abs=6.0)       # the route ends at the crossing
+    conditions, design, plans = gaptask.stream_conditions(SIX, 6, ROUTE, AT, speed_kmh=SPEED, line_m=130.0)
+    notes = gaptask.stream_notes(plans, design, ROUTE, AT, SPEED)
+    assert len(notes) == 1 and "goes on for about 18" in notes[0] and "Add route points" in notes[0]
+    far = ROUTE + [[51.4419599, 5.4825313]]
+    assert gaptask.route_after_m(far, AT) > 440.0
+    assert gaptask.stream_notes(plans, design, far, AT, SPEED) == []
+    text = gaptask.stream_yaml(conditions, design, plans, "cmd", notes)
+    assert text.splitlines()[2].startswith("# WARNING: the route goes on for about")
+    assert yaml.safe_load(text)["design"] == design

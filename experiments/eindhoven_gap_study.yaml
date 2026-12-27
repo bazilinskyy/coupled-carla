@@ -38,7 +38,7 @@ participants:
     bot: {path: [[51.4427501, 5.4890203]], start_s: 47, speed: 1.4}
 
 # Cars released one by one so that set time gaps pass the participant (gaptask.py).
-# Made by: python tools/gap_report.py experiment --gaps 2 3 4 5 6 8 --speed 30 --route 51.4430915 5.4908132 51.4428289 5.4889912 51.4424551 5.4863984 --at 51.4428727 5.4889750 --line-m 130 --tail 14
+# Made by: python tools/gap_report.py experiment --gaps 2 3 4 5 6 8 --speed 30 --route 51.4430915 5.4908132 51.4428289 5.4889912 51.4424551 5.4863984 51.4419599 5.4825313 --at 51.4428727 5.4889750 --line-m 130 --tail 14 --out /private/tmp/claude-501/s/194714462755/scratchpad/gap_block.yaml
 #   gaps_1: first car at 13.6 s, then gaps of 4, 5, 3, 8, 6, 2 s
 #   gaps_2: first car at 13.6 s, then gaps of 5, 8, 4, 2, 3, 6 s
 #   gaps_3: first car at 13.6 s, then gaps of 8, 2, 5, 6, 4, 3 s
@@ -48,142 +48,142 @@ participants:
 conditions:
   gaps_1:
     agents:
-      - {id: gap1, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 13.64}, start_at_m: 48.0, end_before_m: 0.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap2, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 18.21}, start_at_m: 40.0, end_before_m: 8.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap3, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 23.77}, start_at_m: 32.0, end_before_m: 16.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap4, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 27.33}, start_at_m: 24.0, end_before_m: 24.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap5, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 35.9}, start_at_m: 16.0, end_before_m: 32.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap6, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 42.46}, start_at_m: 8.0, end_before_m: 40.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap7, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 45.03}, start_at_m: 0.0, end_before_m: 48.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap1, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 13.64},
+        start_at_m: 48.0, end_before_m: 0.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap2, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 18.21},
+        start_at_m: 40.0, end_before_m: 8.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap3, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 23.77},
+        start_at_m: 32.0, end_before_m: 16.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap4, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 27.33},
+        start_at_m: 24.0, end_before_m: 24.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap5, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 35.9},
+        start_at_m: 16.0, end_before_m: 32.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap6, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 42.46},
+        start_at_m: 8.0, end_before_m: 40.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap7, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 45.03},
+        start_at_m: 0.0, end_before_m: 48.0, follow_vehicles: false, yield_to_pedestrians: false}
   gaps_2:
     agents:
-      - {id: gap1, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 13.64}, start_at_m: 48.0, end_before_m: 0.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap2, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 19.21}, start_at_m: 40.0, end_before_m: 8.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap3, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 27.77}, start_at_m: 32.0, end_before_m: 16.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap4, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 32.33}, start_at_m: 24.0, end_before_m: 24.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap5, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 34.9}, start_at_m: 16.0, end_before_m: 32.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap6, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 38.46}, start_at_m: 8.0, end_before_m: 40.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap7, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 45.03}, start_at_m: 0.0, end_before_m: 48.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap1, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 13.64},
+        start_at_m: 48.0, end_before_m: 0.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap2, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 19.21},
+        start_at_m: 40.0, end_before_m: 8.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap3, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 27.77},
+        start_at_m: 32.0, end_before_m: 16.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap4, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 32.33},
+        start_at_m: 24.0, end_before_m: 24.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap5, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 34.9},
+        start_at_m: 16.0, end_before_m: 32.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap6, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 38.46},
+        start_at_m: 8.0, end_before_m: 40.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap7, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 45.03},
+        start_at_m: 0.0, end_before_m: 48.0, follow_vehicles: false, yield_to_pedestrians: false}
   gaps_3:
     agents:
-      - {id: gap1, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 13.64}, start_at_m: 48.0, end_before_m: 0.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap2, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 22.21}, start_at_m: 40.0, end_before_m: 8.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap3, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 24.77}, start_at_m: 32.0, end_before_m: 16.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap4, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 30.33}, start_at_m: 24.0, end_before_m: 24.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap5, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 36.9}, start_at_m: 16.0, end_before_m: 32.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap6, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 41.46}, start_at_m: 8.0, end_before_m: 40.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap7, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 45.03}, start_at_m: 0.0, end_before_m: 48.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap1, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 13.64},
+        start_at_m: 48.0, end_before_m: 0.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap2, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 22.21},
+        start_at_m: 40.0, end_before_m: 8.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap3, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 24.77},
+        start_at_m: 32.0, end_before_m: 16.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap4, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 30.33},
+        start_at_m: 24.0, end_before_m: 24.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap5, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 36.9},
+        start_at_m: 16.0, end_before_m: 32.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap6, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 41.46},
+        start_at_m: 8.0, end_before_m: 40.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap7, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 45.03},
+        start_at_m: 0.0, end_before_m: 48.0, follow_vehicles: false, yield_to_pedestrians: false}
   gaps_4:
     agents:
-      - {id: gap1, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 13.64}, start_at_m: 48.0, end_before_m: 0.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap2, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 16.21}, start_at_m: 40.0, end_before_m: 8.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap3, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 22.77}, start_at_m: 32.0, end_before_m: 16.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap4, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 31.33}, start_at_m: 24.0, end_before_m: 24.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap5, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 34.9}, start_at_m: 16.0, end_before_m: 32.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap6, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 40.46}, start_at_m: 8.0, end_before_m: 40.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap7, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 45.03}, start_at_m: 0.0, end_before_m: 48.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap1, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 13.64},
+        start_at_m: 48.0, end_before_m: 0.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap2, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 16.21},
+        start_at_m: 40.0, end_before_m: 8.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap3, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 22.77},
+        start_at_m: 32.0, end_before_m: 16.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap4, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 31.33},
+        start_at_m: 24.0, end_before_m: 24.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap5, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 34.9},
+        start_at_m: 16.0, end_before_m: 32.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap6, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 40.46},
+        start_at_m: 8.0, end_before_m: 40.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap7, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 45.03},
+        start_at_m: 0.0, end_before_m: 48.0, follow_vehicles: false, yield_to_pedestrians: false}
   gaps_5:
     agents:
-      - {id: gap1, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 13.64}, start_at_m: 48.0, end_before_m: 0.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap2, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 20.21}, start_at_m: 40.0, end_before_m: 8.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap3, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 23.77}, start_at_m: 32.0, end_before_m: 16.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap4, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 26.33}, start_at_m: 24.0, end_before_m: 24.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap5, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 30.9}, start_at_m: 16.0, end_before_m: 32.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap6, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 39.46}, start_at_m: 8.0, end_before_m: 40.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap7, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 45.03}, start_at_m: 0.0, end_before_m: 48.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap1, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 13.64},
+        start_at_m: 48.0, end_before_m: 0.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap2, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 20.21},
+        start_at_m: 40.0, end_before_m: 8.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap3, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 23.77},
+        start_at_m: 32.0, end_before_m: 16.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap4, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 26.33},
+        start_at_m: 24.0, end_before_m: 24.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap5, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 30.9},
+        start_at_m: 16.0, end_before_m: 32.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap6, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 39.46},
+        start_at_m: 8.0, end_before_m: 40.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap7, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 45.03},
+        start_at_m: 0.0, end_before_m: 48.0, follow_vehicles: false, yield_to_pedestrians: false}
   gaps_6:
     agents:
-      - {id: gap1, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 13.64}, start_at_m: 48.0, end_before_m: 0.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap2, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 17.21}, start_at_m: 40.0, end_before_m: 8.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap3, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 21.77}, start_at_m: 32.0, end_before_m: 16.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap4, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 28.33}, start_at_m: 24.0, end_before_m: 24.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap5, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 33.9}, start_at_m: 16.0, end_before_m: 32.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap6, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 36.46}, start_at_m: 8.0, end_before_m: 40.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
-      - {id: gap7, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]],
-        speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 45.03}, start_at_m: 0.0, end_before_m: 48.0,
-        follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap1, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 13.64},
+        start_at_m: 48.0, end_before_m: 0.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap2, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 17.21},
+        start_at_m: 40.0, end_before_m: 8.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap3, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 21.77},
+        start_at_m: 32.0, end_before_m: 16.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap4, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 28.33},
+        start_at_m: 24.0, end_before_m: 24.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap5, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 33.9},
+        start_at_m: 16.0, end_before_m: 32.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap6, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 36.46},
+        start_at_m: 8.0, end_before_m: 40.0, follow_vehicles: false, yield_to_pedestrians: false}
+      - {id: gap7, kind: car, route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984],
+        [51.4419599, 5.4825313]], speed_kmh: 30.0, accel: 2.0, arrive: {at: [51.4428727, 5.488975], at_s: 45.03},
+        start_at_m: 0.0, end_before_m: 48.0, follow_vehicles: false, yield_to_pedestrians: false}
 design:
   factors:
     gaps: [gaps_1, gaps_2, gaps_3, gaps_4, gaps_5, gaps_6]

@@ -3717,7 +3717,8 @@ the next reaching it; the headway is front to front. The interval before the fir
 ```bash
 # 1. the cars of an experiment: one condition per order of the gaps, as a block for its file
 python tools/gap_report.py experiment --gaps 2 3 4 5 6 8 --speed 30 --at 51.4428727 5.4889750 --line-m 130 \
-    --route 51.4430915 5.4908132 51.4428289 5.4889912 51.4424551 5.4863984 --out gaps_block.yaml
+    --route 51.4430915 5.4908132 51.4428289 5.4889912 51.4424551 5.4863984 51.4419599 5.4825313 \
+    --out gaps_block.yaml
 python -m coupledcarla.run experiments/eindhoven_gap_study.yaml --participant 3      # the example made this way
 # 2. the gaps the trials really offered, and the critical gap
 python tools/gap_report.py analyse logs/my_gap_study --out out/gaps          # --decision button: the held button
@@ -3749,11 +3750,20 @@ A car of such a stream is a scripted car with four more keys, which any experime
 | `arrive: {at: [lat, lon], at_s: T}` | The car is released so that its front passes the point of its route abreast of `at` at trial time T: from the route's own length to there, the car's length and its speed ramp (`accel` up to `speed_kmh`). The trial stops with a message when T is too soon to get there. Triggers that change its speed before that point make it late. |
 | `start_s` | Instead of `arrive`: it stands with the brake on until this trial time. |
 | `start_at_m`, `end_before_m` | It stands this far along its route and stops this far before its end, so that cars of one route queue at both ends. |
-| `follow_vehicles: false` | It does not brake for vehicles ahead (CARLA's agent otherwise brakes hard within 5 m plus 1 m per m/s). |
+| `follow_vehicles: false` | It does not brake for vehicles ahead (CARLA's agent otherwise brakes hard within 5 m plus 1 m per m/s). With `arrive` this holds up to that point: once its rear is 2 m past it, the car follows the one ahead again, so a stream queues at a red light further on instead of driving into itself. |
 
-The times are planned for an ideal speed ramp; how closely CARLA's cars keep them is not measured yet (in the same
-lane all cars are late by the same amount, which leaves the gaps as planned), and the analysis below measures the
-gaps that were really offered from the log, whatever the plan. The analysis works with any stream of cars.
+Run in CARLA 1.0 (two trials of the example, 14 cars, 2026-12-27) every car reached the line within 0.01 s of its
+planned time and no car slowed on its way there (lowest speed after the ramp 29.9 km/h), so the gaps offered were
+the planned ones to 0.02 s. The plan is an ideal speed ramp plus 0.06 s, the lag those cars had behind it
+(`RAMP_LAG_S` in `ai.py`, measured for a Tesla Model 3 to 30 km/h at 2 m/s²; another car or speed may differ by a few
+hundredths). The analysis below measures the gaps that were really offered from the log, whatever the plan, and
+works with any stream of cars.
+
+**Let the route go on past the participant.** A scripted car stops at its route's end, and the cars of a stream
+queue there: the route must be long enough that the first car is still driving when the trial ends (its speed times
+the trial's length after its arrival; about 390 m for the example). The tool warns when it is shorter, on screen and
+in the block it writes. In the example the first car stands still 300 m past the participant from 52 s on: the pole
+of a sign beside a bend of its lane stops it (a defect of that map, on the backlog), and the cars behind it queue.
 
 **The crossing line** runs from the participant's kerb across the road: `--line X1 Y1 X2 Y2` in CARLA metres (kerb
 first), else from the participant's first position along `--across` degrees (compass), else along the spawn heading

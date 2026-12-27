@@ -41,7 +41,10 @@ def experiment(a):
         a.gaps, a.orders or len(a.gaps), route, a.at, seed=a.seed, name=a.name, speed_kmh=a.speed, line_m=a.line_m,
         accel=a.accel, spacing_m=a.spacing, vehicle=a.vehicle, vehicle_length_m=a.length, min_gap_s=a.min_gap,
         tail_s=a.tail)
-    text = gaptask.stream_yaml(conditions, design, plans, "python tools/gap_report.py " + " ".join(a.argv))
+    notes = gaptask.stream_notes(plans, design, route, a.at, a.speed)
+    for note in notes:
+        print(f"warning: {note}", file=sys.stderr)
+    text = gaptask.stream_yaml(conditions, design, plans, "python tools/gap_report.py " + " ".join(a.argv), notes)
     if a.out:
         Path(a.out).write_text(text, encoding="utf-8")
         print(f"written: {a.out} ({len(conditions)} conditions of {len(a.gaps) + 1} cars, trials of "

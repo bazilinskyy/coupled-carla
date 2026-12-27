@@ -94,6 +94,9 @@ def test_plan_cut_gives_each_car_its_part_of_a_shared_route(ai):
     cut = ai.plan_cut(plan, start_m=16.0, end_before_m=24.0)
     assert cut[0][0].transform.location.x == 16.0 and cut[-1][0].transform.location.x == 76.0
     assert ai.plan_cut(plan, end_before_m=8.0)[0] is plan[0]
+    uneven = [(types.SimpleNamespace(transform=types.SimpleNamespace(location=Loc(x=x, y=0.0))), None)
+              for x in (0.0, 2.0, 3.9996, 6.0003, 8.0, 10.0)]              # summed steps are never exact
+    assert [ai.plan_cut(uneven, start_m=m)[0][0].transform.location.x for m in (4.0, 6.0)] == [3.9996, 6.0003]
     with pytest.raises(ValueError, match="100 m long: too short for start_at_m 60 \\+ end_before_m 40"):
         ai.plan_cut(plan, 60.0, 40.0)
 
@@ -122,6 +125,70 @@ def test_arrive_sets_the_release_from_the_routes_own_length(ai, monkeypatch):
     geo = types.SimpleNamespace(to_carla=lambda lat, lon: (lat, lon, 0.0))
     start = car._start_for({"at": [150.0, 3.0], "at_s": 40.0}, geo)
     front = 150.0 - 2.3                                       # the front bumper is half a car ahead
-    assert start == pytest.approx(40.0 - gaptask.ramp_time(front, 30.0, 2.0))
+    assert start == pytest.approx(40.0 - gaptask.ramp_time(front, 30.0, 2.0) - ai.RAMP_LAG_S)
+    assert 0.0 <= ai.RAMP_LAG_S < 0.5                         # a measured lag of the ramp, not a design choice
     with pytest.raises(ValueError, match="av1: cannot arrive at 5 s"):
         car._start_for({"at": [150.0, 3.0], "at_s": 5.0}, geo)
+    # between two plan points the distance is exact, not that of the nearer point (1 m steps here, 2 m in CARLA)
+    assert car._metres_abreast(Loc(x=150.4, y=3.0)) == pytest.approx(150.4)
+    assert car._metres_abreast(Loc(x=-5.0, y=0.0)) == 0.0 and car._metres_abreast(Loc(x=900.0, y=0.0)) == 200.0
+    later = car._start_for({"at": [150.4, 3.0], "at_s": 40.0}, geo)
+    assert later == pytest.approx(40.0 - gaptask.ramp_time(150.4 - 2.3, 30.0, 2.0) - ai.RAMP_LAG_S)
+
+
+def test_a_stream_car_follows_again_once_past_its_arrival_point(ai):
+    # follow_vehicles: false holds a gap up to the point it is measured at; after it the car must brake for the
+    # car ahead, or a stream drives into its own queue at the next red light (gap study, CARLA, 2026-12-27)
+    sys.modules["carla"].Location = lambda x, y, z=0.0: Loc(x=x, y=y)
+    car, _ = scripted_car(ai, [], VehicleLightState.NONE)
+    car.plan = _plan(201)
+    geo = types.SimpleNamespace(to_carla=lambda lat, lon: (lat, lon, 0.0))
+    car.follow_from = car._past({"at": [150.0, 3.0], "at_s": 40.0}, geo)
+    assert car.follow_from == 157                             # 150 m + the 4.6 m car + 2 m, on a 1 m plan
+    calls, where = [], {"x": 150.0}
+    car.agent.ignore_vehicles = calls.append
+    car.vehicle.get_location = lambda: Loc(x=where["x"], y=0.0)
+    car.progress = 140
+    car.step(1.0, 0.02)
+    assert calls == [] and car.follow_from == 157             # abreast of the point: still keeps its speed
+    where["x"] = 157.2
+    car.step(2.0, 0.02)
+    car.step(2.02, 0.02)
+    assert calls == [False] and car.follow_from is None       # switched once
+
+
+def test_a_route_ends_at_its_point_on_a_road_above_height_zero(monkeypatch):
+    # CARLA's planner ends a route within 2 steps of the destination in 3D: a lat/lon point (height 0) on a road
+    # 4.7 m up was never reached and the route ran to the road's end (eindhoven_centre, 2026-12-27)
+    seen = []
+
+    class GlobalRoutePlanner:
+        def __init__(self, wmap, res):
+            self._wmap = wmap
+
+        def trace_route(self, origin, destination):
+            seen.append((origin, destination))
+            return ["route"]
+
+    grp = types.ModuleType("agents.navigation.global_route_planner")
+    grp.GlobalRoutePlanner = GlobalRoutePlanner
+    for name in ("agents", "agents.navigation"):
+        monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+    monkeypatch.setitem(sys.modules, "agents.navigation.global_route_planner", grp)
+    monkeypatch.setitem(sys.modules, "carla", types.ModuleType("carla"))
+    monkeypatch.delitem(sys.modules, "coupledcarla.routing", raising=False)
+    monkeypatch.delattr(coupledcarla, "routing", raising=False)
+    routing = importlib.import_module("coupledcarla.routing")
+    try:
+        wmap = types.SimpleNamespace(get_waypoint=lambda loc: types.SimpleNamespace(
+            transform=types.SimpleNamespace(location=Loc(x=round(loc.x), y=round(loc.y), z=4.7))))
+        planner = routing.SafeGlobalRoutePlanner(wmap, 2.0)
+        assert planner.trace_route(Loc(x=0.2, y=0.4, z=0.0), Loc(x=99.6, y=0.1, z=0.0)) == ["route"]
+        (a, b), = seen
+        assert (a.x, a.y, a.z) == (0, 0, 4.7) and (b.x, b.y, b.z) == (100, 0, 4.7)
+        off_road = types.SimpleNamespace(get_waypoint=lambda loc: None)
+        assert routing.on_lane(off_road, a) is a              # no lane near it: the point as given
+    finally:
+        sys.modules.pop("coupledcarla.routing", None)
+        if getattr(coupledcarla, "routing", None) is routing:
+            delattr(coupledcarla, "routing")

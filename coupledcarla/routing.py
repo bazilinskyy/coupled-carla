@@ -10,6 +10,12 @@ CARLA's planner also adds the loose ends of the map (a lane that ends without a 
 direction vectors (net_vector None), and its turn decision takes every other edge leaving a node into np.cross: a
 route that turns at a node where such a dead end leaves crashed ("At least one array has zero dimension"; the AV's
 right turn from Parklaan into Nachtegaallaan, eindhoven_centre, 2026-12-12). Those edges get their vectors here.
+
+CARLA's trace_route ends a route at its destination only when a lane point comes within two resolution steps of
+it, measured in 3D. A destination given at height 0 (a lat/lon point) on a road more than that above 0 was never
+"reached": the route ran on to the end of that road, and a route through several points doubled back to each of
+them (cars of a gap study turned round after their crossing and drove into each other, eindhoven_centre at 4.7 m,
+2026-12-27). trace_route here puts both ends on their lanes first.
 """
 import math
 import os
@@ -57,6 +63,11 @@ class SafeGlobalRoutePlanner(GlobalRoutePlanner):
             self._topology.append(seg)
 
 
+    def trace_route(self, origin, destination):
+        """CARLA's trace_route with both ends on their lanes (with the road's height), so that the route ends at
+        `destination` on a road at any height, not at the end of its road (see the module text)."""
+        return super().trace_route(on_lane(self._wmap, origin), on_lane(self._wmap, destination))
+
     def _find_loose_ends(self):
         super()._find_loose_ends()
         for _, _, e in self._graph.edges(data=True):
@@ -68,6 +79,12 @@ class SafeGlobalRoutePlanner(GlobalRoutePlanner):
                 e["net_vector"] = list(d / n) if n > 1e-6 else [g.x, g.y, g.z]
                 e["entry_vector"] = np.array([f.x, f.y, f.z])
                 e["exit_vector"] = np.array([g.x, g.y, g.z])
+
+
+def on_lane(world_map, location):
+    """`location` on the driving lane nearest to it, as CARLA's planner looks it up: with the road's height."""
+    wp = world_map.get_waypoint(location)
+    return wp.transform.location if wp is not None else location
 
 
 def route(world_map, start, end, resolution=2.0, planner=None):
