@@ -167,3 +167,41 @@ def test_main_prints_the_plan(tmp_path, capsys):
     assert "0 errors" in out and "participant 2  (2.0 min of trials)" in out
     assert out.index("block b", out.index("participant 2")) < out.index("block a", out.index("participant 2"))
     assert config.DEFAULTS["design"]["order"] == "latin"
+
+
+# --- cars released by time (gaptask.py) ---------------------------------------------------------------------------
+
+def _stream(**over):
+    cars = [{"id": f"gap{k + 1}", "route": [[51.44309, 5.49081], [51.44246, 5.48640]], "speed_kmh": 30,
+             "arrive": {"at": [51.44287, 5.48897], "at_s": 14.0 + 5 * k}, "start_at_m": 16.0 - 8 * k,
+             "end_before_m": 8.0 * k, "follow_vehicles": False, "yield_to_pedestrians": False} for k in range(3)]
+    for k, change in over.items():
+        cars[int(k[1:])].update(change)
+    doc = base(agents=cars)
+    doc["participants"] = doc["participants"][:1]
+    return doc
+
+
+def test_a_stream_of_queued_cars_is_accepted(tmp_path):
+    rep, _ = run(tmp_path, _stream())
+    assert not rep.errors, msgs(rep)
+
+
+def test_stream_keys_are_checked(tmp_path):
+    rep, _ = run(tmp_path, _stream(c0={"start_at_m": -2, "follow_vehicles": "no"},
+                                   c1={"arrive": {"at": [51.44287, 5.48897], "at_s": 60}, "start_at_m": 6.0},
+                                   c2={"arrive": {"at": [51.44287, 5.48897]}, "start_s": 3, "end_before_m": "far"}))
+    errs, warns = "\n".join(msgs(rep, "error")), "\n".join(msgs(rep, "warning"))
+    assert "agent gap1: start_at_m -2 is not a number of 0 or more" in errs
+    assert "agent gap1: follow_vehicles 'no' is not true or false" in errs
+    assert "agent gap2: arrives at 60 s, after the trial's end" in warns
+    assert "agent gap3: end_before_m 'far' is not a number of 0 or more" in errs
+    assert "agent gap3: arrive {'at': [51.44287, 5.48897]} is not {at: [lat, lon], at_s: seconds}" in errs
+
+
+def test_queued_cars_need_their_own_places(tmp_path):
+    rep, _ = run(tmp_path, _stream(c1={"start_at_m": 14.0}))
+    errs = "\n".join(msgs(rep, "error"))
+    assert "agent gap1: stands 2 m from agent gap2 on the same route (start_at_m)" in errs
+    rep, _ = run(tmp_path, _stream(c0={"arrive": {"at": [51.44287, 5.48897], "at_s": 9}, "start_s": 2}))
+    assert any("has both start_s and arrive" in m for m in msgs(rep, "error"))

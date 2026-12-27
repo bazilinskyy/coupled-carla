@@ -352,3 +352,116 @@ def test_cli_warns_about_few_decisions_and_skips_a_bad_trial(tmp_path, capsys):
     text = (out / "summary.md").read_text()
     assert "fewer than 30 decisions" in text and "b_trial1" in text
     assert gap_report.main(["analyse", str(tmp_path / "out"), "--out", str(out)]) == 1
+
+
+# ---------------------------------------------------------------------------------------------- cars of a trial
+
+ROUTE = [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]]
+AT = [51.4428727, 5.4889750]
+SIX = [2, 3, 4, 5, 6, 8]
+
+
+def test_ramp_time_from_standstill():
+    v = 30 / 3.6
+    assert gaptask.ramp_time(0, 30, 2) == 0
+    assert gaptask.ramp_time(4.0, 30, 2) == pytest.approx(2.0)                   # still speeding up: s = a t2 / 2
+    ramp = v * v / 4
+    assert gaptask.ramp_time(ramp, 30, 2) == pytest.approx(v / 2)
+    assert gaptask.ramp_time(ramp + 50, 30, 2) == pytest.approx(v / 2 + 50 / v)
+
+
+def test_orders_have_every_gap_in_every_place_and_after_every_other():
+    orders = gaptask.gap_orders(SIX, 6, seed=1)
+    assert all(sorted(o) == [float(g) for g in SIX] for o in orders)
+    for place in range(6):
+        assert sorted(o[place] for o in orders) == [float(g) for g in SIX]
+    follows = {(a, b) for o in orders for a, b in zip(o, o[1:])}
+    assert len(follows) == 30                                                    # each ordered pair once
+    assert gaptask.gap_orders(SIX, 6, seed=1) == orders != gaptask.gap_orders(SIX, 6, seed=2)
+    assert gaptask.gap_orders(SIX, 8, seed=1)[6] == orders[0]                    # a full set, then again
+    with pytest.raises(ValueError, match="twice"):
+        gaptask.gap_orders([2, 2, 3], 2, 1)
+
+
+def test_stream_agents_queue_the_cars_and_time_their_arrival():
+    seq = [4.0, 2.0, 8.0]
+    agents, cars = gaptask.stream_agents(seq, ROUTE, AT, speed_kmh=SPEED, line_m=130.0)
+    assert [a["id"] for a in agents] == ["gap1", "gap2", "gap3", "gap4"]
+    assert [a["start_at_m"] for a in agents] == [24.0, 16.0, 8.0, 0.0]           # the first to pass stands in front
+    assert [a["end_before_m"] for a in agents] == [0.0, 8.0, 16.0, 24.0]         # and drives farthest
+    assert all(a["follow_vehicles"] is False and a["yield_to_pedestrians"] is False for a in agents)
+    assert all(a["route"] == ROUTE and a["arrive"]["at"] == AT and "start_s" not in a for a in agents)
+    times = [a["arrive"]["at_s"] for a in agents]
+    for (t0, t1), gap in zip(zip(times, times[1:]), seq):
+        assert t1 - t0 == pytest.approx(gap + PASS, abs=0.011)                   # rear to front, the car's own length
+    front = 130.0 - 24.0 - LEN / 2                # the first car is released at 2 s and runs this far to the crossing
+    assert times[0] == pytest.approx(gaptask.SETTLE_S + gaptask.ramp_time(front, SPEED, 2.0), abs=0.006)
+    for a, c in zip(agents, cars):                # every car is released after the one in front of it
+        a["release"] = c["arrival_s"] - gaptask.ramp_time(130.0 - a["start_at_m"] - LEN / 2, SPEED, 2.0)
+    assert all(b["release"] - a["release"] > 0.2 for a, b in zip(agents, agents[1:]))
+    assert "vehicle" not in agents[0]
+    assert gaptask.stream_agents(seq, ROUTE, AT, vehicle="vehicle.audi.tt")[0][0]["vehicle"] == "vehicle.audi.tt"
+
+
+@pytest.mark.parametrize("kw, needle", [
+    ({"line_m": 60.0}, "must be at least"),
+    ({"spacing_m": 5.0}, "leaves no room"),
+    ({"seq": [0.3]}, "safe following time"),
+    ({"seq": []}, "no gaps"),
+    ({"route": ROUTE[:1]}, "at least two"),
+    ({"seq": [1.2], "speed_kmh": 10.0, "line_m": 300.0, "min_gap_s": 1.0}, "before the one in front"),
+])
+def test_streams_that_cannot_work_are_refused(kw, needle):
+    args = {"seq": [4.0, 2.0, 8.0], "route": ROUTE, "at": AT, "line_m": 130.0, **kw}
+    with pytest.raises(ValueError, match=needle):
+        gaptask.stream_agents(args.pop("seq"), args.pop("route"), args.pop("at"), **args)
+
+
+def test_a_stream_offers_its_gaps_in_the_logs(tmp_path):
+    """The schedule a stream follows, driven as the synthetic logs drive it, is measured back as the same gaps."""
+    seq = [5.0, 2.0, 8.0, 3.0]
+    _, cars = gaptask.stream_agents(seq, ROUTE, AT, speed_kmh=SPEED, line_m=130.0)
+    rows = trial(tmp_path, arr=[c["arrival_s"] for c in cars])
+    assert [r["gap_s"] for r in rows[1:]] == pytest.approx(seq, abs=0.02)
+
+
+def test_conditions_design_and_yaml_block():
+    conditions, design, plans = gaptask.stream_conditions(SIX, 6, ROUTE, AT, speed_kmh=SPEED, line_m=130.0)
+    assert list(conditions) == [f"gaps_{i}" for i in range(1, 7)] == design["factors"]["gaps"]
+    assert all(len(c["agents"]) == 7 for c in conditions.values())
+    last = max(cars[-1]["arrival_s"] for _, cars in plans)
+    assert design["trial"]["duration_s"] == math.ceil(last + gaptask.TAIL_S)
+    assert design["practice"] == [{"condition": "gaps_1", "duration_s": design["trial"]["duration_s"],
+                                   "name": "practice"}]
+    text = gaptask.stream_yaml(conditions, design, plans, "python tools/gap_report.py experiment ...")
+    assert yaml.safe_load(text) == {"conditions": conditions, "design": design}
+    assert "#   gaps_1: first car at" in text and max(len(line) for line in text.splitlines()[2:]) <= 130
+
+
+def _made_by(path):
+    line = next(ln for ln in path.read_text(encoding="utf-8").splitlines() if ln.startswith("# Made by: "))
+    return line.split("gap_report.py ", 1)[1].split()
+
+
+def test_the_eindhoven_gap_study_is_what_the_tool_writes(tmp_path):
+    """experiments/eindhoven_gap_study.yaml holds the tool's block: its `Made by` command gives the same cars."""
+    exp = ROOT / "experiments" / "eindhoven_gap_study.yaml"
+    doc = yaml.safe_load(exp.read_text(encoding="utf-8"))
+    assert gap_report.main(_made_by(exp) + ["--out", str(tmp_path / "block.yaml")]) == 0
+    block = yaml.safe_load((tmp_path / "block.yaml").read_text(encoding="utf-8"))
+    assert doc["conditions"] == block["conditions"] and doc["design"] == block["design"]
+    spawn = doc["participants"][0]["spawn"]
+    assert [spawn["lat"], spawn["lon"]] == block["conditions"]["gaps_1"]["agents"][0]["arrive"]["at"]
+    last = max(a["arrive"]["at_s"] for c in doc["conditions"].values() for a in c["agents"])
+    assert doc["participants"][0]["bot"]["start_s"] > last + 1.0      # the bot crosses behind the last car
+
+
+def test_cli_experiment(capsys):
+    argv = ["experiment", "--gaps", "2", "4", "--route", *"51.4430915 5.4908132 51.4424551 5.4863984".split(),
+            "--at", "51.4428727", "5.4889750", "--line-m", "130"]
+    assert gap_report.main(argv) == 0
+    out = capsys.readouterr().out
+    assert "Made by: python tools/gap_report.py experiment --gaps 2 4" in out
+    assert len(yaml.safe_load(out)["conditions"]) == 2
+    assert gap_report.main(argv[:-1] + ["30"]) == 2 and "must be at least" in capsys.readouterr().err
+    assert gap_report.main(argv + ["--route", "51.44", "5.49", "51.45"]) == 2

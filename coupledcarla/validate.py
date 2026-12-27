@@ -48,7 +48,8 @@ BOT_KEYS = {"path", "start_s", "start", "speed", "look", "crossing", "ehmi", "re
             "after_crash", "engine", "rudder"}
 AGENT_KEYS = {"id", "kind", "vehicle", "color", "route", "speed_kmh", "accel", "yield_to_pedestrians", "ehmi",
               "ehmi_slots", "triggers", "at_end", "path", "speed", "start_s", "loop", "crossing", "ehmi_design",
-              "ehmi_placement", "ehmi_offset", "yield_to_waiting", "yield_side_m", "ehmi_when_stopped"}
+              "ehmi_placement", "ehmi_offset", "yield_to_waiting", "yield_side_m", "ehmi_when_stopped",
+              "start_at_m", "end_before_m", "follow_vehicles", "arrive"}
 TRIGGER_KEYS = {"at", "at_m", "speed_kmh", "accel", "yield_s", "blinker", "ehmi", "takeover"}
 RESPONSE_KEYS = {"button", "slider", "slider_start", "slider_speed", "hidden", "press_threshold", "joystick"}
 EHMI_KEYS = {"states", "slots", "design", "placement", "render", "offset", "inside", "indicator"}
@@ -218,8 +219,29 @@ def check_trial_config(rep, tc, where, duration, geo_checks):
         if kind not in ("car", "walker"):
             rep.error(aw, f"kind {kind!r} is neither car nor walker")
         if kind == "car":
+            # a car with start_at_m stands along its route, not at its first point: checked below, not by position
             geo_checks.append((f"{aw} route", _points(rep, f"{aw} route", a.get("route"), 2), "car",
-                               a.get("id")))
+                               None if _num(a.get("start_at_m")) and a["start_at_m"] > 0 else a.get("id")))
+            for key in ("start_s", "start_at_m", "end_before_m"):      # a car of a timed stream (gaptask.py)
+                if key in a and not (_num(a[key]) and a[key] >= 0):
+                    rep.error(aw, f"{key} {a[key]!r} is not a number of 0 or more")
+            if _num(a.get("start_s")) and duration and a["start_s"] >= duration:
+                rep.warn(aw, f"starts at {a['start_s']} s, after the trial's end")
+            arrive = a.get("arrive")
+            if arrive is not None:
+                if not isinstance(arrive, dict) or set(arrive) != {"at", "at_s"}:
+                    rep.error(aw, f"arrive {arrive!r} is not {{at: [lat, lon], at_s: seconds}}")
+                else:
+                    if not (_num(arrive["at_s"]) and arrive["at_s"] >= 0):
+                        rep.error(aw, f"arrive at_s {arrive['at_s']!r} is not a number of 0 or more")
+                    elif duration and arrive["at_s"] >= duration:
+                        rep.warn(aw, f"arrives at {arrive['at_s']} s, after the trial's end")
+                    geo_checks.append((f"{aw} arrive at", _points(rep, f"{aw} arrive at", [arrive["at"]]), "any",
+                                       None))
+                    if "start_s" in a:
+                        rep.error(aw, "has both start_s and arrive: arrive sets when it starts")
+            if "follow_vehicles" in a and not isinstance(a["follow_vehicles"], bool):
+                rep.error(aw, f"follow_vehicles {a['follow_vehicles']!r} is not true or false")
             mode = a.get("ehmi", "off")
             if mode not in ("off", "auto", "manual"):
                 rep.error(aw, f"ehmi {mode!r} is not off, auto or manual")
@@ -245,6 +267,21 @@ def check_trial_config(rep, tc, where, duration, geo_checks):
                 rep.warn(aw, f"starts at {a['start_s']} s, after the trial's end")
     if len(set(ids)) != len(ids):
         rep.error(f"{where} agents", "agent ids are not unique")
+    queued = {}           # cars of one route that stand along it (start_at_m): each needs its own place
+    for a in agents:
+        if isinstance(a, dict) and a.get("kind", "car") == "car" and isinstance(a.get("route"), list) and a["route"] \
+                and _num(a.get("start_at_m", 0)):
+            try:
+                first = tuple(float(c) for c in a["route"][0])
+            except (TypeError, ValueError):
+                continue
+            queued.setdefault(first, []).append((float(a.get("start_at_m", 0)), a.get("id")))
+    for cars in queued.values():
+        cars.sort(key=lambda c: c[0])
+        for (ma, ida), (mb, idb) in zip(cars, cars[1:]):
+            if mb > 0 and mb - ma < VEHICLE_GAP_M:
+                rep.error(f"{where} agent {idb}", f"stands {mb - ma:g} m from agent {ida} on the same route "
+                                                  f"(start_at_m): the second car cannot spawn there")
     parts = tc.get("participants") or []
     roles = [p.get("role") for p in parts if isinstance(p, dict)]
     if len(set(roles)) != len(roles):

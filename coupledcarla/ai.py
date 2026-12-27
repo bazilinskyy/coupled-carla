@@ -190,8 +190,30 @@ class MutualGaze:
                                       f"{prole}<->{crole} {d:.1f} m, pedestrian {a_p:.0f} deg, vehicle {a_c:.0f} deg")
 
 
+RAMP_LAG_S = 0.0          # how much later than its speed ramp says a released car reaches a point (not measured yet)
+
+
+def plan_cut(plan, start_m=0.0, end_before_m=0.0):
+    """A route plan ([(waypoint, option)]) from `start_m` along it to `end_before_m` before its end. Cars with one
+    route can so stand one behind the other at its start (start_at_m) and come to rest one behind the other at its
+    end (end_before_m). ValueError when the route is too short for both."""
+    if not plan or (start_m <= 0 and end_before_m <= 0):
+        return plan
+    at = [0.0]
+    for a, b in zip(plan, plan[1:]):
+        at.append(at[-1] + a[0].transform.location.distance(b[0].transform.location))
+    if start_m + end_before_m > at[-1] - 1.0:
+        raise ValueError(f"the route is {at[-1]:.0f} m long: too short for start_at_m {start_m:g} + end_before_m "
+                         f"{end_before_m:g}")
+    first = next(i for i, d in enumerate(at) if d >= start_m)
+    last = max(i for i, d in enumerate(at) if d <= at[-1] - end_before_m)
+    return plan[first:max(last, first + 1) + 1]
+
+
 class ScriptedCar:
     kind = "agent"
+    start_s = 0.0             # holds at its start with the brake on until this trial time (cfg start_s)
+    held = False
 
     def __init__(self, world, geo, cfg, planner=None):
         from .routing import SafeGlobalRoutePlanner   # needs CARLA's PythonAPI (agents); stations do not
@@ -207,24 +229,38 @@ class ScriptedCar:
         plates.tag(bp)
         if bp.has_attribute("color") and cfg.get("color"):
             bp.set_attribute("color", cfg["color"])
-        tf = start.transform
-        tf.location.z += 0.5
-        self.vehicle = world.spawn_actor(bp, tf)
-        self.apply = self.vehicle.apply_control   # the runner sends it with the tick's batch instead (run.py)
         self.planner = planner or SafeGlobalRoutePlanner(cmap, 2.0)
         plan = []
         for a, b in zip([start.transform.location] + pts[1:-1], pts[1:]):
             seg = self.planner.trace_route(a, b)
             plan += seg[1:] if plan else seg
+        # start_at_m / end_before_m: this car's part of a route that several cars share (a stream released one
+        # by one, gaptask.py): it stands start_at_m along the route and stops end_before_m before its end
+        start_m, end_m = float(cfg.get("start_at_m") or 0.0), float(cfg.get("end_before_m") or 0.0)
+        try:
+            plan = plan_cut(plan, start_m, end_m)
+        except ValueError as e:
+            raise ValueError(f"agent {self.id}: {e}") from None
         self.plan = plan
+        tf = plan[0][0].transform if start_m > 0 and plan else start.transform
+        tf.location.z += 0.5
+        self.vehicle = world.spawn_actor(bp, tf)
+        self.apply = self.vehicle.apply_control   # the runner sends it with the tick's batch instead (run.py)
         self.base_speed = float(cfg.get("speed_kmh", 40))
+        opts = {"max_brake": 0.8}
+        if not cfg.get("follow_vehicles", True):        # a car of a timed stream keeps its speed whatever is ahead
+            opts["ignore_vehicles"] = True
         self.agent = basic_agent.BasicAgent(self.vehicle, target_speed=self.base_speed,
-                                            opt_dict={"max_brake": 0.8}, map_inst=cmap, grp_inst=self.planner)
+                                            opt_dict=opts, map_inst=cmap, grp_inst=self.planner)
         self.agent.ignore_traffic_lights(True)          # lights come from SUMO (signals.py)
         self.agent.set_global_plan(plan, stop_waypoint_creation=True, clean_queue=True)
         self.target = 0.0
         self.desired = self.base_speed
         self.accel = float(cfg.get("accel", 2.0))
+        self.start_s = float(cfg.get("start_s") or 0.0)
+        if cfg.get("arrive") and plan:
+            self.start_s = self._start_for(cfg["arrive"], geo)
+        self.held = self.start_s > 0
         self.yield_until = None
         self.light = None
         self.ehmi_mode = cfg.get("ehmi", "off")         # off | auto | manual (a passenger sets it)
@@ -246,6 +282,25 @@ class ScriptedCar:
         # at a zebra, before it steps off (it steps off once the car shows it yields)
         self.waiting = []
 
+    def _start_for(self, arrive, geo):
+        """When to release the car for `arrive` ({at: [lat, lon], at_s: T}): its FRONT passes the point of its route
+        abreast of `at` at trial time T, by this route's real length to there and its speed ramp (gaptask.py)."""
+        from .gaptask import ramp_time
+        idx = self._index_near(carla.Location(*geo.to_carla(*arrive["at"])))
+        ahead = self._metres_to(idx) - self.vehicle.bounding_box.extent.x
+        need = ramp_time(ahead, self.base_speed, self.accel) + RAMP_LAG_S
+        if need > float(arrive["at_s"]):
+            raise ValueError(f"agent {self.id}: cannot arrive at {float(arrive['at_s']):g} s, the {ahead:.0f} m to "
+                             f"there take {need:.1f} s from a standing start: give it a later at_s or a start nearer by")
+        return float(arrive["at_s"]) - need
+
+    def _index_near(self, loc):
+        return min(range(len(self.plan)), key=lambda i: self.plan[i][0].transform.location.distance(loc))
+
+    def _metres_to(self, index):
+        return sum(self.plan[i - 1][0].transform.location.distance(self.plan[i][0].transform.location)
+                   for i in range(1, index + 1))
+
     def _index_at_m(self, metres):
         acc = 0.0
         for i in range(1, len(self.plan)):
@@ -259,6 +314,13 @@ class ScriptedCar:
         return route_length(self.plan)
 
     def step(self, t, dt, walkers=()):
+        if t < self.start_s:                       # not released yet: stands with the brake on
+            ctl = carla.VehicleControl(throttle=0.0, brake=1.0, steer=0.0)
+            self.apply(ctl)
+            return ctl
+        if self.held:
+            self.held = False
+            self.events.append(("agent_starts", f"{self.id} at {t:.2f} s"))
         v = self.vehicle.get_velocity()
         speed = math.hypot(v.x, v.y)
         loc = self.vehicle.get_location()

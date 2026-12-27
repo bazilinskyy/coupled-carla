@@ -1,11 +1,14 @@
 """Gap acceptance: plan a stream of cars, measure the gaps a participant was offered and estimate the critical gap.
 
     python tools/gap_report.py schedule --gaps 2 3 4 5 6 8 --repeats 3 --speed 30 --seed 1
+    python tools/gap_report.py experiment --gaps 2 3 4 5 6 8 --speed 30 --route LAT LON LAT LON ... --at LAT LON \\
+        --line-m 165 [--orders 6] [--out FILE.yaml]
     python tools/gap_report.py analyse LOGDIR... --out DIR [--decision step|button] [--line X1 Y1 X2 Y2]
     python tools/gap_report.py simulate --n 20 --critical 4.5 --spread 0.8 --seed 1 --out DIR
 
-`schedule` prints when each car has to pass the participant's crossing line (the experiment files cannot yet release
-scripted cars by time, so this is a table, not a YAML block). `analyse` finds the trials under the folders and writes
+`schedule` prints when each car has to pass the participant's crossing line. `experiment` writes the `conditions`
+and `design` of an experiment file: one condition per order of the gaps, each a stream of scripted cars released one
+by one (README "Gap acceptance"). `analyse` finds the trials under the folders and writes
 gaps.csv, critical_gap.csv, participants.csv and summary.md. `simulate` writes synthetic trial logs to try it on.
 See coupledcarla/gaptask.py and README "Gap acceptance".
 """
@@ -27,6 +30,24 @@ def schedule(a):
         print(f"{c['car']:>4} {r['release_s']:>10.2f} {r['start_m']:>8.1f} {c['arrival_s']:>10.2f} {gap:>6} "
               f"{head:>10}")
     print(f"{len(cars)} cars at {a.speed:g} km/h; the last one reaches the line at {cars[-1]['arrival_s']:.1f} s")
+    return 0
+
+
+def experiment(a):
+    if len(a.route) < 4 or len(a.route) % 2:
+        raise ValueError("--route takes pairs LAT LON, at least two of them")
+    route = [[a.route[i], a.route[i + 1]] for i in range(0, len(a.route), 2)]
+    conditions, design, plans = gaptask.stream_conditions(
+        a.gaps, a.orders or len(a.gaps), route, a.at, seed=a.seed, name=a.name, speed_kmh=a.speed, line_m=a.line_m,
+        accel=a.accel, spacing_m=a.spacing, vehicle=a.vehicle, vehicle_length_m=a.length, min_gap_s=a.min_gap,
+        tail_s=a.tail)
+    text = gaptask.stream_yaml(conditions, design, plans, "python tools/gap_report.py " + " ".join(a.argv))
+    if a.out:
+        Path(a.out).write_text(text, encoding="utf-8")
+        print(f"written: {a.out} ({len(conditions)} conditions of {len(a.gaps) + 1} cars, trials of "
+              f"{design['trial']['duration_s']} s)")
+    else:
+        print(text, end="")
     return 0
 
 
@@ -78,6 +99,24 @@ def main(argv=None):
     s.add_argument("--no-spread", action="store_true", help="allow all the largest gaps in the first half")
     s.add_argument("--approach", type=float, default=100.0, help="start distance before the line, m")
     s.set_defaults(func=schedule)
+    e = sub.add_parser("experiment", help="conditions and design for an experiment file: cars released by time")
+    e.add_argument("--gaps", type=float, nargs="+", required=True, help="rear-to-front time gaps in s, each once")
+    e.add_argument("--orders", type=int, help="how many orders of the gaps (default: as many as gaps)")
+    e.add_argument("--speed", type=float, default=30.0, help="km/h, constant")
+    e.add_argument("--route", type=float, nargs="+", required=True, metavar="LATLON",
+                   help="the cars' route as LAT LON pairs, from well before the crossing to well past it")
+    e.add_argument("--at", type=float, nargs=2, required=True, metavar=("LAT", "LON"), help="the crossing")
+    e.add_argument("--line-m", type=float, required=True, help="about how far along the route the crossing is, m")
+    e.add_argument("--accel", type=float, default=2.0, help="m/s2 from standstill")
+    e.add_argument("--spacing", type=float, default=gaptask.QUEUE_M, help="start points this far apart, m")
+    e.add_argument("--vehicle", help="blueprint of the cars (default: the scripted car's)")
+    e.add_argument("--length", type=float, help="vehicle length in m (default: the blueprint's)")
+    e.add_argument("--min-gap", type=float, help="shortest gap accepted, s (default: by the speed)")
+    e.add_argument("--tail", type=float, default=gaptask.TAIL_S, help="trial time after the last car, s")
+    e.add_argument("--name", default="gaps", help="conditions are NAME_1, NAME_2 ...")
+    e.add_argument("--seed", type=int, default=1)
+    e.add_argument("--out", help="write the YAML here instead of printing it")
+    e.set_defaults(func=experiment)
     a = sub.add_parser("analyse", help="gaps and critical gap from trial logs")
     a.add_argument("logs", nargs="+", help="trial folders, or folders above them")
     a.add_argument("--out", required=True)
@@ -106,6 +145,7 @@ def main(argv=None):
     m.add_argument("--out", required=True)
     m.set_defaults(func=simulate)
     args = ap.parse_args(argv)
+    args.argv = list(sys.argv[1:] if argv is None else argv)
     try:
         return args.func(args)
     except ValueError as err:

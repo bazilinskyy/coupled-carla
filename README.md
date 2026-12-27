@@ -2360,6 +2360,8 @@ flowchart LR
     `yield_to_pedestrians`, for pedestrians (human or AI) in its path, braking to rest ~4 m short and holding
     until the path has been clear for 0.8 s. Its eHMI is `manual` (set by an AV-passenger station or by
     triggers), `auto` ("I'M STOPPING" while it yields, "DRIVING" otherwise) or `off`.
+    Cars released at set times (`start_s` or `arrive`, `start_at_m`, `end_before_m`, `follow_vehicles`): see
+    [Gap acceptance](#gap-acceptance-controlled-gaps-and-the-critical-gap).
   - `kind: walker`: walks a path of lat/lon points (`speed`, `start_s`, `loop`) with direct walker control,
     so it needs no CARLA navigation mesh.
 - **eHMI** states and colours are configurable (`ehmi.states`), and so is where a car shows them
@@ -3702,8 +3704,10 @@ the next reaching it; the headway is front to front. The interval before the fir
 (`coupledcarla/gapaccept.py` is unrelated: it is how SUMO vehicles accept gaps at give-way junctions.)
 
 ```bash
-# 1. when each car must pass the line (every gap 3 times, random order, the largest not all first)
-python tools/gap_report.py schedule --gaps 2 3 4 5 6 8 --repeats 3 --speed 30 --seed 1
+# 1. the cars of an experiment: one condition per order of the gaps, as a block for its file
+python tools/gap_report.py experiment --gaps 2 3 4 5 6 8 --speed 30 --at 51.4428727 5.4889750 --line-m 130 \
+    --route 51.4430915 5.4908132 51.4428289 5.4889912 51.4424551 5.4863984 --out gaps_block.yaml
+python -m coupledcarla.run experiments/eindhoven_gap_study.yaml --participant 3      # the example made this way
 # 2. the gaps the trials really offered, and the critical gap
 python tools/gap_report.py analyse logs/my_gap_study --out out/gaps          # --decision button: the held button
 # try the whole chain without a simulator
@@ -3711,11 +3715,34 @@ python tools/gap_report.py simulate --n 20 --critical 4.5 --spread 0.8 --seed 1 
 python tools/gap_report.py analyse out/sim --out out/sim_report
 ```
 
-**Not yet in the simulator.** The analysis and the schedule are ready, but a trial cannot yet release scripted cars
-at set times, so `schedule` prints a table (car, release time, start distance, arrival time, gap, headway) and there
-is no example experiment. That needs a start time per scripted car, cars that do not brake for the car ahead, and
-start points one behind the other. The analysis measures the gaps from the log, so it works with any stream of cars.
-Use cars that do not yield (`yield_to_pedestrians: false`), else the offered gaps depend on the participant.
+**The cars of a trial.** `experiment` writes `conditions` and `design` for an experiment file
+([`experiments/eindhoven_gap_study.yaml`](experiments/eindhoven_gap_study.yaml) is made this way: 2 to 8 s at
+30 km/h, six orders, a practice trial). Every condition is one order of the gaps, each gap once, as a stream of
+scripted cars (`agents`); the orders are the rows of a balanced Latin square, so over `--orders` equal to the number
+of gaps every gap is in every place once and follows every other gap once, and the design gives each participant all
+orders in a balanced sequence. One trial yields at most one accepted gap, hence several short trials instead of one
+long stream. The cars share `--route`, which must run from well before the crossing (`--at`, the participant's
+place) to well past it. They stand one behind the other at its start, 8 m apart (`--spacing`), the first to pass in
+front, are released one by one, keep their speed whatever is ahead of them, do not yield, and come to rest one behind
+the other at the route's end. `--line-m` is about how far along the route the crossing is: it sets when the stream
+begins (the first car is released 2 s into the trial) and the tool refuses a road too short for the queue plus the
+run up to speed and 3 s at speed. A shorter run brings the first car sooner; a longer one puts the queue farther out
+of the participant's sight. A condition replaces the experiment's `agents`, and other traffic would change the gaps
+(`traffic: {cars_per_hour: 0, ...}`). Tell participants to let the first car pass: the wait for it is a lag.
+`schedule` prints a plain table of arrival times for a stream with repeats, for other simulators.
+
+A car of such a stream is a scripted car with four more keys, which any experiment can use:
+
+| Key | Meaning |
+|---|---|
+| `arrive: {at: [lat, lon], at_s: T}` | The car is released so that its front passes the point of its route abreast of `at` at trial time T: from the route's own length to there, the car's length and its speed ramp (`accel` up to `speed_kmh`). The trial stops with a message when T is too soon to get there. Triggers that change its speed before that point make it late. |
+| `start_s` | Instead of `arrive`: it stands with the brake on until this trial time. |
+| `start_at_m`, `end_before_m` | It stands this far along its route and stops this far before its end, so that cars of one route queue at both ends. |
+| `follow_vehicles: false` | It does not brake for vehicles ahead (CARLA's agent otherwise brakes hard within 5 m plus 1 m per m/s). |
+
+The times are planned for an ideal speed ramp; how closely CARLA's cars keep them is not measured yet (in the same
+lane all cars are late by the same amount, which leaves the gaps as planned), and the analysis below measures the
+gaps that were really offered from the log, whatever the plan. The analysis works with any stream of cars.
 
 **The crossing line** runs from the participant's kerb across the road: `--line X1 Y1 X2 Y2` in CARLA metres (kerb
 first), else from the participant's first position along `--across` degrees (compass), else along the spawn heading
@@ -6557,6 +6584,7 @@ coupledcarla/
   geo.py             WGS84 <-> CARLA coordinates
   export_trial.py    trial -> trial.json for the viewer
 experiments/         eindhoven_centre.yaml, eindhoven_crossing.yaml and eindhoven_crowd.yaml (coupled), eindhoven_twin.yaml,
+                     eindhoven_gap_study.yaml (gap acceptance: cars released at set times),
                      cities.yaml, cities/<slug>.yaml, places/<name>.yaml (made by the map maker), ports.yaml, ports/<slug>.yaml, towns/ (CARLA towns)
 viewer/              index.html (three.js trial viewer), data/ (demo trials)
 tools/               test_cities.py, test_towns.py, run_coupled_test.sh, mesh_catalog.py, plot_maps.py, viewer_shots.py,

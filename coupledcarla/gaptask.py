@@ -94,6 +94,10 @@ def gap_schedule(gaps_s, repeats, speed_kmh, seed, order="random", lead_s=5.0, v
             rng.shuffle(seq)
     else:
         seq = sorted(gaps, reverse=order == "descending") * repeats
+    return _cars(seq, speed_kmh, lead_s, vehicle_length_m)
+
+
+def _cars(seq, speed_kmh, lead_s, vehicle_length_m):
     pass_s = vehicle_length_m / (speed_kmh / 3.6)          # the car itself takes this long to clear the line
     cars = [{"car": 1, "arrival_s": float(lead_s), "gap_s": None, "headway_s": None, "speed_kmh": float(speed_kmh),
              "length_m": float(vehicle_length_m)}]
@@ -114,6 +118,128 @@ def release_plan(schedule, approach_m):
         out.append({"car": c["car"], "release_s": release, "start_m": v * (c["arrival_s"] - release),
                     "arrival_s": c["arrival_s"], "gap_s": c["gap_s"]})
     return out
+
+
+# ---------------------------------------------------------------------------------------------- cars of a trial
+
+QUEUE_M = 8.0                   # start points of a stream's cars, one behind the other, this far apart
+SETTLE_S = 2.0                  # no car is released before this trial time (actors settle after spawning)
+CRUISE_S = 3.0                  # every car drives at its speed for at least this long before the line
+TAIL_S = 6.0                    # the trial lasts this long after the last car
+
+
+def ramp_time(distance_m, speed_kmh, accel):
+    """Seconds a scripted car (ai.ScriptedCar: its target speed rises by `accel` m/s2 from standstill to
+    `speed_kmh`) takes over `distance_m`."""
+    v = speed_kmh / 3.6
+    ramp_m = v * v / (2 * accel)
+    if distance_m <= ramp_m:
+        return math.sqrt(2 * max(0.0, distance_m) / accel)
+    return v / accel + (distance_m - ramp_m) / v
+
+
+def gap_orders(gaps_s, orders, seed):
+    """`orders` sequences with every gap once: the gaps shuffled (seeded), then the rows of a balanced Latin square
+    (study.williams_row), so that over a full set every gap is in every place once and follows every other gap
+    once. A full set has as many rows as gaps (twice as many with an odd number); more orders start it again."""
+    from .study import williams_row
+    gaps = [float(g) for g in gaps_s]
+    if len(set(gaps)) != len(gaps):
+        raise ValueError("gaps_s holds a gap twice: an order has every gap once")
+    if not isinstance(orders, int) or orders < 1:
+        raise ValueError(f"orders must be a whole number of at least 1, not {orders!r}")
+    random.Random(seed).shuffle(gaps)
+    return [[gaps[i] for i in williams_row(len(gaps), r)] for r in range(orders)]
+
+
+def stream_agents(seq, route, at, speed_kmh=30.0, line_m=150.0, accel=2.0, spacing_m=QUEUE_M, vehicle=None,
+                  prefix="gap", vehicle_length_m=None, min_gap_s=None, settle_s=SETTLE_S, cruise_s=CRUISE_S):
+    """(agents, cars) for one trial: the `agents` entries of an experiment (ai.ScriptedCar) that offer the gaps
+    `seq` in this order at the point `at` ([lat, lon], the participant's crossing), and the schedule they follow.
+
+    The cars share `route` ([[lat, lon], ...] from well before the crossing to well past it). They stand one behind
+    the other at its start, `spacing_m` apart, the first to pass in front; each is released so that its front passes
+    the crossing at its time (`arrive`), keeps its speed whatever is ahead (follow_vehicles: false,
+    yield_to_pedestrians: false) and comes to rest one behind the other at the route's end.
+
+    line_m: about how far along the route the crossing is. It only sets when the stream begins (the first car is
+    released at `settle_s`) and is checked against the space the queue and the speed ramp need; the times at the
+    crossing come from the route itself when the trial starts. vehicle_length_m: default the blueprint's
+    (`vehicle`, else the scripted car's own)."""
+    gaps = [float(g) for g in seq]
+    if not gaps:
+        raise ValueError("no gaps: give at least one gap in seconds")
+    if vehicle_length_m is None:        # the blueprint's own length, so that the gaps are rear to front
+        vehicle_length_m = 2 * analysis.dims(vehicle or SIM_CAR)[0]
+    for name, value in (("speed_kmh", speed_kmh), ("accel", accel), ("line_m", line_m), ("spacing_m", spacing_m)):
+        _positive(name, value)
+    least = safe_gap_s(speed_kmh) if min_gap_s is None else float(min_gap_s)
+    short = [g for g in gaps if not math.isfinite(g) or g < least]
+    if short:
+        raise ValueError(f"gap(s) {', '.join(f'{g:g}' for g in short)} s are shorter than the safe following time of "
+                         f"{least:g} s at {speed_kmh:g} km/h: the cars would tailgate or overlap")
+    if len(route) < 2:
+        raise ValueError("route needs at least two [lat, lon] points")
+    if spacing_m < vehicle_length_m + 1.0:
+        raise ValueError(f"spacing_m {spacing_m:g} leaves no room between cars {vehicle_length_m:g} m long")
+    v, n = speed_kmh / 3.6, len(gaps) + 1
+    queue_m = (n - 1) * spacing_m
+    front_m = line_m - queue_m - vehicle_length_m / 2          # the first car's front bumper to the crossing
+    need_m = v * v / (2 * accel) + v * cruise_s
+    if front_m < need_m:
+        raise ValueError(f"line_m {line_m:g}: {n} cars queue over {queue_m:g} m and need {need_m:.0f} m more to "
+                         f"reach {speed_kmh:g} km/h and hold it for {cruise_s:g} s: the crossing must be at least "
+                         f"{queue_m + need_m + vehicle_length_m / 2:.0f} m along the route")
+    cars = _cars(gaps, speed_kmh, settle_s + ramp_time(front_m, speed_kmh, accel), vehicle_length_m)
+    for c in cars[1:]:          # a car is released after the one in front of it: each is spacing_m farther away
+        if c["headway_s"] - spacing_m / v < 0.2:
+            raise ValueError(f"a gap of {c['gap_s']:g} s at {speed_kmh:g} km/h would release a car before the one "
+                             f"in front of it has left: use a smaller spacing_m ({spacing_m:g}) or a larger gap")
+    agents = []
+    for k, c in enumerate(cars):
+        a = {"id": f"{prefix}{k + 1}", "kind": "car"}
+        if vehicle:
+            a["vehicle"] = vehicle
+        a.update(route=[[float(p[0]), float(p[1])] for p in route], speed_kmh=float(speed_kmh), accel=float(accel),
+                 arrive={"at": [float(at[0]), float(at[1])], "at_s": round(c["arrival_s"], 2)},
+                 start_at_m=round((n - 1 - k) * spacing_m, 2), end_before_m=round(k * spacing_m, 2),
+                 follow_vehicles=False, yield_to_pedestrians=False)
+        agents.append(a)
+    return agents, cars
+
+
+def stream_conditions(gaps_s, orders, route, at, seed=1, name="gaps", tail_s=TAIL_S, **kw):
+    """({condition: {agents: [...]}}, design, [(condition, cars)]) for an experiment file: one condition per order
+    of the gaps (gap_orders), and a design that gives every participant all of them in a balanced order, after one
+    practice trial with the first order. A condition replaces the experiment's `agents`."""
+    conditions, plans = {}, []
+    for i, seq in enumerate(gap_orders(gaps_s, orders, seed)):
+        agents, cars = stream_agents(seq, route, at, **kw)
+        conditions[f"{name}_{i + 1}"] = {"agents": agents}
+        plans.append((f"{name}_{i + 1}", cars))
+    duration = math.ceil(max(cars[-1]["arrival_s"] for _, cars in plans) + tail_s)
+    design = {"factors": {name: list(conditions)}, "order": "latin", "trial": {"duration_s": duration},
+              "practice": [{"condition": f"{name}_1", "duration_s": duration, "name": "practice"}]}
+    return conditions, design, plans
+
+
+def stream_yaml(conditions, design, plans, command=""):
+    """The block for an experiment file, with the gaps of each order as a comment."""
+    lines = ["# Cars released one by one so that set time gaps pass the participant (gaptask.py)."]
+    if command:
+        lines.append(f"# Made by: {command}")
+    for name, cars in plans:
+        lines.append(f"#   {name}: first car at {cars[0]['arrival_s']:.1f} s, then gaps of "
+                     + ", ".join(f"{c['gap_s']:g}" for c in cars[1:]) + " s")
+    lines.append("conditions:")
+    for name, cond in conditions.items():
+        lines.append(f"  {name}:")
+        lines.append("    agents:")
+        for a in cond["agents"]:
+            flow = yaml.safe_dump(a, default_flow_style=True, sort_keys=False, width=100).rstrip().split("\n")
+            lines += ["      - " + flow[0]] + ["        " + more.strip() for more in flow[1:]]
+    lines.append(yaml.safe_dump({"design": design}, sort_keys=False, default_flow_style=None, width=110).rstrip())
+    return "\n".join(lines) + "\n"
 
 
 # ---------------------------------------------------------------------------------------------- the crossing line
