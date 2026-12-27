@@ -1,5 +1,6 @@
 """Paved ground between the pavements and the buildings of a dense area (coupledcarla/forecourts.py)."""
 import math
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -196,7 +197,8 @@ def test_a_maps_plan_is_kept_until_something_changes(tmp_path, monkeypatch):
         return text + "+", 1, [(box(0, 0, 4, 2), 0.15)], {"lanes": 1}, [(1.0, 2.0, 10.0, 3.0, 0.0, 0.1)]
     monkeypatch.setattr(P, "_pavements_for", work)
     low = [{"level": 5.9, "rings": [[[0.0, 0.0], [2.5, 0.0], [2.5, 2.5]]]}]
-    monkeypatch.setattr(F, "lowered", lambda sqs, text, kerb: low)
+    known = []
+    monkeypatch.setattr(F, "lowered", lambda sqs, text, kerb, by_grid=True, check=None: known.append(by_grid) or low)
     for k in range(2):
         assert P.pavements_for(mdir, "a", {}, log=said.append) == ("a+", 1)
         assert P.forecourts_of(mdir) == [(1.0, 2.0, 10.0, 3.0, 0.0, 0.1)] and P.provenance_of(mdir) == {"lanes": 1}
@@ -212,6 +214,10 @@ def test_a_maps_plan_is_kept_until_something_changes(tmp_path, monkeypatch):
     for f in (tmp_path / "plans").iterdir():
         f.write_bytes(b"damaged")
     assert P.pavements_for(mdir, "b", {}, log=said.append) == ("b+", 1) and len(calls) == 5
+    (tmp_path / "plans" / f"{P._GRID[str(mdir)][0]}.elsewhere").touch()     # check_lawn found it wrong: once more, without
+    for _ in range(2):
+        assert P.pavements_for(mdir, "b", {}, log=said.append) == ("b+", 1) and not P._GRID[str(mdir)][1]
+    assert len(calls) == 6 and known == [True] * 5 + [False]
     for d in (P._SLABS, P._PROV, P._FORECOURTS, P._LOWERED):
         d.pop(str(mdir), None)
 
@@ -502,3 +508,169 @@ def test_the_lawn_never_comes_through_a_wide_lane():
     level = [(25.0, 25.0, 10.0, 1.0, 0.0, 0.0)]
     (v, t), = F.lawn_meshes(level, bare=[(30.625, 20.625)])
     assert len(t) == 6 * (10 * 10 - 1)
+
+
+def _junction_49():
+    """Burlington's junction 49: one cycle path (road 1692) between the ends of two (1496, 1334), these cut to 3 m."""
+    lanes = ('<lanes><laneOffset s="0" a="{}" b="0" c="0" d="0"/><laneSection s="0"><center><lane id="0" type="none"/></center><right>'
+             '<lane id="-1" type="biking"><width sOffset="0" a="2.0" b="0" c="0" d="0"/></lane></right></laneSection></lanes></road>')
+
+    def path(rid, junction, x, y, hdg, length, shape, off, link=""):
+        return (f'<road name="" length="{length}" id="{rid}" junction="{junction}"><link>{link}</link><planView><geometry s="0" x="{x}" '
+                f'y="{y}" hdg="{hdg}" length="{length}">{shape}</geometry></planView><elevationProfile><elevation s="0" a="37.74" b="0" '
+                f'c="0" d="0"/></elevationProfile>' + lanes.format(off))
+    turn = ('<paramPoly3 aU="0" bU="8.94427191" cU="-7.15541753" dU="0" aV="0" bV="0" cV="3.57770876" dV="0" pRange="normalized"/>')
+    on = '<{}cessor elementType="road" elementId="{}" contactPoint="{}"/>'
+    return xodr(path(1692, 49, 370.38555712, 2053.73459922, 0.53147817, 5.90591096, turn, 2.0,
+                     on.format("prede", 1496, "end") + on.format("suc", 1334, "start")),
+                path(1496, -1, 370.25 - 3 * math.cos(0.069), 2055.73 - 3 * math.sin(0.069), 0.069, 3.0, "<line/>", 0.0),
+                path(1334, -1, 370.25, 2055.73, 0.069 - math.pi, 3.0, "<line/>", 0.0))
+
+
+def test_a_junctions_fill_is_carlas_own():
+    """As CARLA's library (Map::GenerateJunctionFill) printed it: its caps lean into the junction, y the other way."""
+    (x0, y0, fill, lanes, verts), = lawn.junction_fills(parse(_junction_49())[0])
+    assert (x0, y0) == pytest.approx((368.34, -2058.73), abs=0.03)
+    assert ["".join(".f"[int(c)] for c in row) for row in fill] == (
+        ["f" * 17] * 2 + ["fff...........fff"] * 7 + ["ffff...........ff"] * 2 + ["f" * 17] * 2)
+    assert verts[:, 2] == pytest.approx(37.74) and lanes.area == pytest.approx(6.65, abs=0.05)
+
+
+def test_the_lawns_grid_starts_where_carlas_does():
+    """From the lanes' own edge it lay 0.9 m off on three of four maps, and what was lowered lay beside the paving."""
+    f = REAL_LAWN(parse(_junction_49())[0])
+    # the outermost of the junction's fill, here its box; CARLA: 50 m and twice 10 m on, and half a cell
+    assert (f.y0 + 2058.73 + 70.0) % 2.5 == pytest.approx(1.25, abs=0.03)
+    j, i = np.nonzero(f.paved)
+    assert len(i) and (f.y0 + j * f.step).min() > -2058.9 and (f.x0 + i * f.step).max() < 377.0
+
+
+@pytest.mark.parametrize("name", ["burlington_vt", "chernihiv", "new_york_midtown", "eindhoven_centre"])
+def test_the_lawns_grid_starts_where_carlas_does_on_four_maps(name):
+    """tests/data/lawn_grid.json.gz: the outermost roads of each map, and the bounds CARLA's library gave its whole mesh.
+    Nobody has that library at hand, so the start is our own sum (lawn.height); 0.9 m beside it, grass came through."""
+    import gzip
+    import json
+    from pathlib import Path
+    with gzip.open(Path(__file__).parent / "data" / "lawn_grid.json.gz", "rt") as f:
+        cut = json.load(f)[name]
+    got = REAL_LAWN(parse(cut["xodr"])[0], P.KERB_HEIGHT_M)
+    assert got.step == cut["step"]
+    # CARLA pads the mesh by 50 m and twice 10, and the lawn's points lie in the middle of cells of 2.5 m
+    assert (got.x0, got.y0) == pytest.approx([v - 70.0 + 1.25 for v in cut["carla"][0]], abs=0.03)
+
+
+def test_a_lawn_that_lies_elsewhere_is_told_and_left_alone(tmp_path, monkeypatch):
+    """Where the sum does not hold, rays say so after the load, and the next plan lowers and raises nothing by it."""
+    monkeypatch.setitem(sys.modules, "carla", SimpleNamespace(Location=lambda x, y, z: (x, y, z)))
+    monkeypatch.setattr(P, "PLANS", tmp_path / "plans")
+    monkeypatch.setattr(lawn, "height", REAL_LAWN)
+    street = xodr(road("1", 0, 0, 0.0, 200, z=7.0, slope=0.02))
+    sqs = [(x, 15.0, 10.0, 6.4 + 0.02 * x, 0.02, 0.0) for x in range(25, 180, 10)]
+    at, md = [], str(tmp_path)
+    low = F.lowered(sqs, street, P.KERB_HEIGHT_M, check=at)
+    assert 20 < len(at) <= F.CHECKS and F.lowered(sqs, street, P.KERB_HEIGHT_M) == low
+    dip = F.lowered(sqs, street, P.KERB_HEIGHT_M, known=False)
+    assert 0 < len(dip) < len(low) and all(b in low for b in dip)       # the dip under the paving needs no grid
+    monkeypatch.setitem(P._LAWNS, md, [(x, y, 0.0, z, 0.0, 0.0, "check") for x, y, z in at])
+    want = {(round(x, 1), round(y, 1)): z for x, y, z in at}
+
+    def world(off, label="Terrain"):
+        return SimpleNamespace(cast_ray=lambda a, b: [SimpleNamespace(label=label, location=SimpleNamespace(
+            z=want[round(a[0] - 0.003, 1), round(a[1] - 0.002, 1)] + off))])
+    said = []
+    monkeypatch.setitem(P._GRID, md, ("key", True))
+    assert P.check_lawn(world(0.01), md, said.append) == 1.0 and not said
+    assert P.check_lawn(world(0.2, "Roads"), md, said.append) is None and not said      # no terrain there (yet)
+    assert P.check_lawn(world(0.2), md, said.append) == 0.0 and "elsewhere" in said[0]
+    assert (tmp_path / "plans" / "key.elsewhere").exists()
+    monkeypatch.setitem(P._GRID, md, ("key", False))
+    assert P.check_lawn(world(0.2), md, said.append) is None and len(said) == 1
+
+
+def test_level_lawn_stays_under_the_paving_it_reaches_under():
+    """2026-12-27, Eindhoven: 160 m2 of our own raised lawn up to 2 cm over sloping paving round a bed."""
+    paving = [(6.25, 1.25, 2.5, 5.0, 0.02, 0.01), (6.25, 3.75, 2.5, 5.02, 0.02, 0.0)]
+    bed = [(3.75, 2.5, 2.5, 5.0, 0.0, 0.0), (6.25, 2.5, 2.5, 5.01, 0.0, 0.0)]        # the second reaches under the paving
+    _, z = F._raised(bed, None, paving)
+    top = {p: min(q[3] + q[4] * (p[0] / 1000 - q[0]) + q[5] * (p[1] / 1000 - q[1]) for q in paving
+                  if max(abs(p[0] / 1000 - q[0]), abs(p[1] / 1000 - q[1])) <= q[2] / 2) for p in z
+           if 5000 <= p[0] <= 7500 and 0 <= p[1] <= 5000}
+    assert len(top) > 5 and all(z[p] <= t - F.VERGE_LIP_M + 1e-9 for p, t in top.items())
+    assert z[2500, 2500] == 5.0         # the bed itself keeps its height
+
+
+# New York, CARLA (1505, -615): 9.8 m2 of lawn over the paving of a street corner, its points under the junction's fill
+SPOT = [(1503.75, -616.25, 2.5, 12.439, -0.0145, 0.0048), (1506.25, -613.75, 2.5, 12.4119, -0.0152, -0.004),
+        (1508.75, -611.25, 2.5, 12.3832, -0.0172, -0.0025), (1508.75, -613.75, 2.5, 12.3478, -0.0361, 0.0309),
+        (1507.5, -617.5, 5.0, 12.2783, -0.0345, 0.03), (1511.25, -611.25, 2.5, 12.3352, -0.0212, 0.0152),
+        (1511.25, -613.75, 2.5, 12.258, -0.0357, 0.0466)]
+SPOT_LAWN = [[12.446, 12.444, 12.438, 12.431, 12.428, 6.535, 6.535], [12.446, 12.465, 6.535, 12.426, 12.424, 6.535, 6.535],
+             [12.445, 12.449, 12.44, 12.412, 12.407, 6.535, 6.535], [12.447, 12.438, 12.427, 12.409, 12.396, 6.535, 6.535],
+             [12.425, 12.417, 12.427, 12.398, 12.379, 12.358, 6.535], [12.42, 12.406, 12.398, 12.391, 12.383, 12.347, 12.326],
+             [12.42, 12.406, 12.398, 12.392, 12.39, 12.345, 12.326]]
+
+
+def _spot(roads=(), cover=(), up=0.0):
+    z = np.array(SPOT_LAWN) + up
+    ground = SimpleNamespace(step=2.5, x0=1499.991, y0=-619.644, grid=z, by_road=np.ones(z.shape, bool), paved=z > 10.0,
+                             pressed=lambda h: h)
+
+    def lawn_at(x, y):
+        u, v = (x - ground.x0) / 2.5, (y - ground.y0) / 2.5
+        i, j = int(u), int(v)
+        u, v = u - i, v - j
+        return z[j, i] + (u * (z[j, i + 1] - z[j, i]) + v * (z[j + 1, i + 1] - z[j, i + 1]) if u >= v else
+                          v * (z[j + 1, i] - z[j, i]) + u * (z[j + 1, i + 1] - z[j + 1, i]))
+    return F.raised(SPOT, list(roads), P.KERB_HEIGHT_M, P.TRAFFIC, list(cover), ground), lawn_at
+
+
+def _top(sqs, x, y):
+    return max((q[3] + q[4] * (x - q[0]) + q[5] * (y - q[1]) for q in sqs if max(abs(x - q[0]), abs(y - q[1])) <= q[2] / 2), default=None)
+
+
+def _spot_points():
+    return [(x, y) for x in np.arange(1502.53, 1512.4, 0.1) for y in np.arange(-619.55, -610.1, 0.1) if _top(SPOT, x, y) is not None]
+
+
+def test_paving_goes_up_over_a_lawn_the_server_leaves():
+    sqs, lawn_at = _spot()
+    at = _spot_points()
+    grass = [[(x, y) for x, y in at if lawn_at(x, y) > _top(q, x, y)] for q in (SPOT, sqs)]
+    assert len(grass[0]) > 3000 and len(grass[1]) < 0.6 * len(grass[0])        # 100 a square metre
+    # what is left is a lawn higher than paving may go up
+    assert all(lawn_at(x, y) - _top(SPOT, x, y) > F.RAISED_MAX_M - 2 * F.RAISED_FIT_M - 0.01 for x, y in grass[1])
+    rise = {p: _top(sqs, *p) - _top(SPOT, *p) for p in at}
+    assert 0.02 < max(rise.values()) <= F.RAISED_MAX_M + F.RAISED_FIT_M and min(rise.values()) > -F.RAISED_FIT_M
+    # no step grows by more than 1 cm: side by side they go up together
+    beside = [abs(rise[p] - rise[q]) for p in rise for q in ((p[0] + 0.1, p[1]), (p[0], p[1] + 0.1)) if q in rise]
+    assert beside and max(beside) <= 0.01 + 0.1 * F.RAISED_SLOPE
+    assert sum(q[2] ** 2 for q in sqs) == pytest.approx(sum(q[2] ** 2 for q in SPOT))       # no square is lost
+    assert _spot(up=-0.5)[0] == SPOT                                    # nothing comes through: as they were
+    assert _spot(cover=[box(1495, -625, 1520, -605)])[0] == SPOT        # nor in sight, under a pavement
+    assert F.raised(SPOT, [], 0.15, P.TRAFFIC, [], None) == SPOT and F.raised([], [], 0.15, P.TRAFFIC, [], None) == []
+
+
+def test_raised_paving_stays_under_the_kerb_beside_it():
+    """A lane 2.5 cm over the paving along x = 1508.75: the raise leaves it 1 cm, and water still runs off to it."""
+    p, s = (1508.6, -612.5), _spot()[0]
+    beside = parse(xodr(road("1", p[0] + 3.2 + 0.15, 600, math.pi / 2, 30, z=_top(SPOT, *p) + 0.025)))[0]
+    held = _spot(roads=beside)[0]
+    assert _top(held, *p) <= _top(SPOT, *p) + 0.015 + F.RAISED_FIT_M < _top(s, *p)
+    assert any(_top(held, x, y) > _top(SPOT, x, y) + 0.02 for x, y in _spot_points())       # away from it, it goes up
+
+
+def test_a_tree_and_a_post_go_up_with_raised_paving(tmp_path):
+    sqs, _ = _spot()
+    x, y = max(_spot_points(), key=lambda p: _top(sqs, *p) - _top(SPOT, *p))
+    got = []
+    for paving in (SPOT, sqs):
+        P._FORECOURTS[str(tmp_path)] = paving
+        try:
+            items = [[0, x, y, 12.2, 0, 1, kind] for kind in ("tree", "furniture", "sign")]
+            P.lift_for(tmp_path)(items)
+        finally:
+            P._FORECOURTS.pop(str(tmp_path))
+        got.append([m[3] for m in items])
+        assert got[-1] == [pytest.approx(_top(paving, x, y), abs=0.01)] * 3
+    assert all(b - a > 0.02 for a, b in zip(*got))

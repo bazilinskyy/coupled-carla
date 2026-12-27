@@ -139,6 +139,7 @@ class Road:
     def __init__(self, e):
         self.id = e.get("id")
         self.junction = e.get("junction", "-1")
+        self.links = {q.get("elementId") for q in e.findall("link/*") if q.get("elementType") == "road"}
         self.length = float(e.get("length"))
         self.geoms = sorted((Geometry(g) for g in e.findall("planView/geometry")), key=lambda g: g.s)
         self.elevation = _records(e, "elevationProfile/elevation")

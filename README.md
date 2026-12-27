@@ -1030,6 +1030,15 @@ map loads; a built map needs no new build:
    further than that takes (`forecourts.apron`), by the outlines the server already reads for water
    ([`unreal/patches/OpenDriveGenerator_WaterTerrain.patch`](unreal/patches/OpenDriveGenerator_WaterTerrain.patch)); a
    server built without that patch may show its lawn through it.
+   The server never lowers the lawn's points under a road, a pavement or the sheet it fills its junctions with
+   (`Map::GenerateJunctionFill`; `lawn.junction_fills` works that out). Where such a point holds the lawn up, the paving
+   goes up instead (`forecourts.raised`): at most 4 cm, 1 cm over the lawn, spread at 2.5 cm a metre so that no step
+   between two squares grows by 1 cm, and never over the kerb or the lane beside it. What stands there goes up with it.
+   All this needs the place of the lawn's grid, which starts at the lowest corner of CARLA's whole road mesh. It is
+   worked out from the OpenDRIVE (to 2 cm on four maps, `tests/test_forecourts.py`) and checked after each load with
+   up to 400 rays (`pavements.check_lawn`, 0.1 to 0.2 s). Where fewer than 80 % find the lawn within 3 cm of the plan,
+   the log says so, and from the next load on this map gets only the dip under the paving's middle: nothing is raised,
+   and nothing lowered along edges, by a grid that is not CARLA's.
 4. What stands there stands on it (`pavements.lift_for`): street furniture, trees and lamps at the pavement's height at
    that spot, a sign's plates with their post, no grass blades, and the houses beside it. Those stood on the scenery's own
    ground, which lies under CARLA's lawn: of New York's 2,625 houses 1,229
@@ -1039,15 +1048,16 @@ map loads; a built map needs no new build:
 The plan is worked out at a map's first load, on all cores, and kept in `~/.cache/coupled-carla/pavements` until the
 map, its options or this code change. On win5090's WSL that first load took 35 s in Chernihiv (20 s without the
 paving), 42 s in Burlington (24 s), 95 s in New York (40 s) and 85 s in eindhoven_centre (28 s), a later load of
-eindhoven_centre 14 s; on lin5080 the plan alone takes 17, 19, 42 and 66 s. The check of the raised lawn
-against the lanes, added after these times were taken, makes a first load 1 to 8 s longer. Later loads take 2 to 4 s for it, nearly
-all for the raised lawn. In eindhoven_centre a frame takes 0.1 to 0.4 ms longer (9.3 to 9.9 ms before, a 1600x900
-camera, four views). Known gaps: along roads and at junctions CARLA's lawn still covers 0.1 to 0.3 % of the paving, a
-median 2 to 3 cm over it, as the server does not lower the lawn's points under a road. Within 8 m of a lane that is 33 m2 in
-Burlington, 72 in Chernihiv, 585 in New York and 1,098 in eindhoven_centre, over 3 m2 in 2, 5, 38 and 86 squares of
-5 m (at most 13.8 m2 in New York, at CARLA x, y (1505, -620), and 16.5 in eindhoven_centre, at (1890, -430)). In New
-York three quarters of it lies under the sheet CARLA fills its junctions with (`Map::GenerateJunctionFill`): rays hit
-that sheet, pictures do not show it, so counts by plain rays had missed those patches. Further, a corner between a street's
+eindhoven_centre 14 s. Raising the paving, added after these times were taken, makes a first load 4 to 21 s longer:
+on lin5080 the plan alone takes 26 s for Burlington, 26 for Chernihiv, 66 for New York and 97 for eindhoven_centre
+(22, 21, 50 and 76 before). Later loads take 2 to 4 s for it, nearly all for the raised lawn. In eindhoven_centre a
+frame takes 0.1 to 0.4 ms longer (9.3 to 9.9 ms before, a 1600x900 camera, four views). Known gaps: along roads and at
+junctions CARLA's lawn still covers 0.1 to 0.4 % of the paving within 8 m of a lane: 17 m2 in Burlington, 13 in
+Chernihiv, 289 in New York and 210 in eindhoven_centre (33, 72, 585 and 1,098 before the paving was raised). More than
+3 m2 in a square of 5 m it covers in 9 places in New York and 11 in eindhoven_centre, mostly where 4 cm is not enough
+or a kerb is in the way (at most 15.4 m2, up to 24 cm high, in New York at CARLA x, y (1505, -620)). Three quarters of
+New York's lies under the junctions' sheet: rays hit that, pictures do not show it, so counts by plain rays miss it.
+Further, a corner between a street's
 pavement and one beyond a cycle path has no kerb piece, so the paving there lies at the street's height (New York,
 CARLA x, y (708.7, -390.1)); the paving's outline runs in steps of 1.25 m along a slanted front; and each square is
 flat, so where the ground twists, neighbours meet at the middle of an edge but not at its ends: over 4 cm on 0.1 to

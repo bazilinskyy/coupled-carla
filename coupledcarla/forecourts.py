@@ -15,6 +15,7 @@ the rest the nearest building decides: beside a home it is a garden, beside a sh
 where the area is dense. The Dutch register's "erf" (a yard) says neither, so there the building decides too. The
 squares are worked out from the map's own files when it loads: older maps need no new build.
 """
+import functools
 import math
 
 TILE_M = 10.0
@@ -635,6 +636,14 @@ def _raised(turf, own=None, paving=(), rims=(), bare=()):
                         got[p] = min(got.get(p, math.inf), z + zx * a + zy * b)
         return got, cells
     z_of, cells = heights(turf)
+    if z_of and len(paving):        # it reaches under the paving round it: on slopes it lay up to 2 cm over that (Eindhoven)
+        import numpy as np
+        from shapely import STRtree, box, points
+        a, at, low = np.array([s[:6] for s in paving], dtype=float), np.array(list(z_of)) / 1000.0, np.full(len(z_of), np.inf)
+        r = a[:, 2] / 2
+        i, k = STRtree(box(a[:, 0] - r, a[:, 1] - r, a[:, 0] + r, a[:, 1] + r)).query(points(at), predicate="intersects")
+        np.minimum.at(low, i, a[k, 3] + a[k, 4] * (at[i, 0] - a[k, 0]) + a[k, 5] * (at[i, 1] - a[k, 1]) - VERGE_LIP_M)
+        z_of = {p: min(z, t) for (p, z), t in zip(z_of.items(), low.tolist())}
     quads = {c: corners(*c) for c in cells}
     def piece(x, y):
         return round((x - PIT_M / 2) * 1000), round((y - PIT_M / 2) * 1000)
@@ -766,28 +775,27 @@ APRON_SURE_M = (0.04, 0.02)     # ... or might: lawn.height is right to this, wi
 APRON_PIECE_M = 1.25   # ... looked at in points this far apart on the paving
 
 
-def apron(sqs, lawn, within=None):
-    """The edges of the squares of paving (CARLA x, y) as more such bodies. The dip (bodies) keeps a step of the lawn's
-    grid (lawn.height) away from the edges, and there a lawn higher than the paving came through it (roadside126 in
-    Eindhoven, 2026-12-26). The points of the grid whose triangles would reach the paving are lowered, together and no
-    further than that takes: the lawn's points lie 2.5 to 5 m apart, and each one lowered opens the paving's edge
-    beside it too (at the lowest square near them the lawn lay 0.3 m down beside a slope, Burlington)."""
+def _settled(sqs, lawn, within=None):
+    """The lawn's grid (lawn.height) under the squares of paving (CARLA x, y), its points lowered as far as they may be
+    so that no triangle comes through: (h, own, free, k, u, tri, share, top). h: the points' heights then; own: as they
+    were, with what the sum may be out by; free: those the server lowers (not under a road or a junction's fill, nor in the dip);
+    k, tri, share, top: points all over the squares, each with its square, the lawn's triangle over it, its corners'
+    shares and the height the lawn must stay under."""
     import numpy as np
-    from shapely import box, contains_xy, prepare, unary_union
-    from .placement import TERRAIN_WATER_M
-    if not sqs or lawn is None:
-        return []
-    a, step, at = np.array(sqs, dtype=float), lawn.step, (lawn.x0, lawn.y0)
+    from shapely import contains_xy, prepare
+    a, step, at = np.array([q[:6] for q in sqs], dtype=float), lawn.step, (lawn.x0, lawn.y0)
     ny, nx = lawn.grid.shape
     at_x, at_y = at[0] + np.arange(nx) * step, at[1] + np.arange(ny) * step
     inner = _within(sqs, step) if within is None else within      # the dip's own
     prepare(inner)
-    deep = contains_xy(inner, *(v.ravel() for v in np.meshgrid(at_x, at_y))) & ~lawn.paved.ravel()
+    held = lawn.paved.ravel()
+    deep = contains_xy(inner, *(v.ravel() for v in np.meshgrid(at_x, at_y))) & ~held
     own = (lawn.grid + np.where(lawn.by_road, *APRON_SURE_M)).ravel()
-    h, free = np.where(deep, own - DIP_M, own), ~lawn.paved.ravel() & ~deep
-    tri, share, top = [], [], []
+    h, free = np.where(deep, own - DIP_M, own), ~held & ~deep
+    which, tri, share, top = [], [], [], []
     for T in np.unique(a[:, 2]):            # points all over the squares, the lawn's triangle over each and its shares
-        b, n = a[a[:, 2] == T], math.ceil(T / APRON_PIECE_M)
+        of = np.flatnonzero(a[:, 2] == T)
+        b, n = a[of], math.ceil(T / APRON_PIECE_M)
         o = (np.arange(n + 1) / n - 0.5) * (T - 0.02)
         dx, dy = (v.ravel()[None] for v in np.meshgrid(o, o))
         u, v = (b[:, :1] + dx - at[0]) / step, (b[:, 1:2] + dy - at[1]) / step
@@ -796,14 +804,15 @@ def apron(sqs, lawn, within=None):
         on = (i >= 0) & (j >= 0) & (i < nx - 1) & (j < ny - 1)
         i, j, u, v, z = i[on], j[on], (u.ravel() - np.floor(u).ravel())[on], (v.ravel() - np.floor(v).ravel())[on], z[on]
         c = j * nx + i
+        which.append(np.repeat(of, dx.size)[on])
         tri.append(np.stack([c, np.where(u >= v, c + 1, c + nx), c + nx + 1]))
         share.append(np.stack([1 - np.maximum(u, v), np.abs(u - v), np.minimum(u, v)]))
         top.append(z)
-    tri, share, top = np.concatenate(tri, 1), np.concatenate(share, 1), np.concatenate(top)
-    some = free[tri].any(0) & ((h[tri] * share).sum(0) > top - 1.0)
-    tri, share, top = tri[:, some], share[:, some], top[some]
+    which, tri, share, top = np.concatenate(which), np.concatenate(tri, 1), np.concatenate(share, 1), np.concatenate(top)
+    some = (h[tri] * share).sum(0) > top - 1.0
+    which, tri, share, top = which[some], tri[:, some], share[:, some], top[some]
     # none goes under the lowest paving its triangles touch; a triangle still too high then has a point under a road, which
-    # the server leaves
+    # the server leaves (raised)
     floor = np.full(len(h), np.inf)
     np.minimum.at(floor, tri.ravel(), np.where(share > 1e-6, top, np.inf).ravel())
     floor = np.where(free, np.minimum(floor, h), h)
@@ -811,15 +820,154 @@ def apron(sqs, lawn, within=None):
     move /= np.maximum((move ** 2).sum(0), 1e-3)
     for _ in range(60):
         over = (h[tri] * share).sum(0) - top
-        up = over > 0.002
+        up = (over > 0.002) & free[tri].any(0)
         if not up.any():
             break
         down = np.zeros(len(h))
         np.maximum.at(down, tri[:, up].ravel(), (move[:, up] * (over[up] + 0.002)).ravel())
         h = np.maximum(h - down, floor)
+    return h, own, free, which, tri, share, top
+
+
+RAISED_MAX_M = 0.04     # paving goes up by at most this over a lawn the server leaves ...
+RAISED_OVER_M = 0.01    # ... to this over it, and stays this far under a lane or a pavement's top beside it
+RAISED_SLOPE = 0.025    # ... falling off to its old height, and to that room beside a kerb, no steeper than this ...
+RAISED_FIT_M = 0.004    # ... in pieces that follow it this closely, or as small as half a PIT_M
+RAISED_GRID_M = 0.3125  # ... worked out in points this far apart
+
+
+def _slopes(k, v, wide, fall):
+    """Values v > 0 at the points k (row * wide + column) of a grid, spread around them, less fall for each point on:
+    (points, sorted, and their values), the highest where several reach."""
+    import numpy as np
+    way = [(a * wide + b, math.hypot(a, b) * fall) for a in (-1, 0, 1) for b in (-1, 0, 1)]
+    for _ in range(100):
+        n, total = len(k), v.sum()
+        k, v = np.concatenate([k + a for a, _ in way]), np.concatenate([v - b for _, b in way])
+        k, v = k[v > 0], v[v > 0]
+        o = np.lexsort((-v, k))
+        o = o[np.r_[True, np.diff(k[o]) != 0]] if len(o) else o
+        k, v = k[o], v[o]
+        if len(k) == n and v.sum() - total < 1e-9:
+            break
+    return k, v
+
+
+def raised(sqs, roads, kerb, kinds, cover, lawn=None, within=None):
+    """The squares of paving (CARLA x, y), those the lawn comes through in sight (not under one of the polygons cover:
+    pavements, lanes) and those beside them divided, their pieces tilted to lie RAISED_OVER_M over it. The server never
+    lowers a point of its lawn under a lane, a pavement or a junction's fill (lawn.paved), and its triangles, 2.5 to 5 m
+    wide, reach out of there over the paving: patches of grass of up to 14 m2 at street corners (New York, 2026-12-27).
+    The rise is one surface over all of them, at most RAISED_MAX_M high and RAISED_SLOPE steep, so what lies side by side
+    goes up together; a lawn higher than that stays in sight."""
+    import numpy as np
+    from shapely import STRtree, box, points
+    if not sqs or lawn is None:
+        return sqs
+    h, own, free, k, tri, share, top = _settled(sqs, lawn, within)
+    h = lawn.pressed(np.where(free & (h < own - 1e-6), h, np.minimum(h, lawn.grid.ravel())))    # as it will be, not as it might
+    k = np.unique(k[(h[tri] * share).sum(0) > top + APRON_M - EVEN_M])       # squares it may come through
+    if not len(k):
+        return sqs
+    ny, nx = lawn.grid.shape
+    a, g = np.array([q[:6] for q in sqs], dtype=float), RAISED_GRID_M
+    r = a[:, 2] / 2
+    x0, y0 = (a[:, 0] - r).min() - 10.0, (a[:, 1] - r).min() - 10.0
+    wide = int(((a[:, 0] + r).max() + 10.0 - x0) / g) + 2
+    tree = STRtree(box(a[:, 0] - r, a[:, 1] - r, a[:, 0] + r, a[:, 1] + r))
+
+    def spot(c):
+        return x0 + (c % wide) * g, y0 + (c // wide) * g
+
+    def tops(c):
+        """The paving's height at these points of the fine grid, the highest square's; -inf beside it."""
+        x, y = spot(c)
+        n, q = tree.query(points(x, y), predicate="intersects")
+        z = np.full(len(c), -np.inf)
+        np.maximum.at(z, n, a[q, 3] + a[q, 4] * (x[n] - a[q, 0]) + a[q, 5] * (y[n] - a[q, 1]))
+        return z
+    near = []
+    for q in k:
+        x, y, t = a[q, :3]
+        i, j = (np.arange(math.ceil((v - t / 2 - v0) / g), math.floor((v + t / 2 - v0) / g) + 1) for v, v0 in ((x, x0), (y, y0)))
+        near.append((j[:, None] * wide + i[None]).ravel())
+    c = np.unique(np.concatenate(near))
+    x, y = spot(c)
+    u, v = (x - lawn.x0) / lawn.step, (y - lawn.y0) / lawn.step
+    i, j = np.floor(u).astype(int).clip(0, nx - 2), np.floor(v).astype(int).clip(0, ny - 2)
+    u, v, q = u - i, v - j, j * nx + i
+    over = ((1 - np.maximum(u, v)) * h[q] + np.abs(u - v) * np.where(u >= v, h[q + 1], h[q + nx]) + np.minimum(u, v) * h[q + nx + 1]
+            - tops(c))
+    n = np.flatnonzero((over > 0) & (over < np.inf))
+    cover = STRtree([o for o in cover if not o.is_empty])
+    seen = np.ones(len(n), bool)
+    seen[np.unique(cover.query(points(x[n], y[n]), predicate="within")[0])] = False
+    n = n[seen]
+    if not len(n):
+        return sqs
+    fall = RAISED_SLOPE * g
+    c, up = _slopes(c[n], np.minimum(over[n] + RAISED_OVER_M, RAISED_MAX_M), wide, fall)
+    # the room under the kerbs and lanes beside it
+    beside = np.concatenate([np.array(edge_points(roads, step=1.0, top=kerb), dtype=float).reshape(-1, 3),
+                             np.array(rim_points(roads, kinds), dtype=float).reshape(-1, 3)]) * (1.0, -1.0, 1.0)
+    n, q = STRtree(points(beside[:, 0], beside[:, 1])).query(points(*spot(c)), predicate="dwithin", distance=0.75)
+    room = np.full(len(c), np.inf)
+    np.minimum.at(room, n, beside[q, 2] - RAISED_OVER_M - tops(c)[n])
+    n = np.flatnonzero(room < RAISED_MAX_M)
+    held, less = _slopes(c[n], RAISED_MAX_M - np.maximum(room[n], 0.0), wide, fall)
+    if len(held):
+        n = np.searchsorted(held, c).clip(0, len(held) - 1)
+        up = np.minimum(up, RAISED_MAX_M - np.where(held[n] == c, less[n], 0.0))
+
+    def rise(x, y):
+        u, v = (x - x0) / g, (y - y0) / g
+        i, j = np.floor(u).astype(int), np.floor(v).astype(int)
+        u, v, out = u - i, v - j, 0.0
+        for b, d, w in ((0, 0, (1 - u) * (1 - v)), (1, 0, u * (1 - v)), (0, 1, (1 - u) * v), (1, 1, u * v)):
+            q = (j + d) * wide + i + b
+            n = np.searchsorted(c, q).clip(0, len(c) - 1)
+            out = out + w * np.where(c[n] == q, up[n], 0.0)
+        return out
+    whole = np.unique(tree.query(points(*(v[up > 0] for v in spot(c))), predicate="intersects")[1])
+    o = np.arange(9) / 8.0 - 0.5
+    dx, dy = (v.ravel()[None] for v in np.meshgrid(o, o))
+    square, out, a = (dx ** 2).sum(), [], a[whole]
+    while len(a):
+        T = a[:, 2]
+        z = rise(a[:, :1] + dx * a[:, 2:3], a[:, 1:2] + dy * a[:, 2:3])
+        m, gx, gy = z.mean(1), (z * dx).sum(1) / square, (z * dy).sum(1) / square
+        flat = z.max(1) < 1e-4
+        fits = flat | (np.abs(m[:, None] + gx[:, None] * dx + gy[:, None] * dy - z).max(1) <= RAISED_FIT_M) & (T <= TILE_MIN_M) | (T < PIT_M)
+        m, gx, gy = (np.where(flat, 0.0, v)[fits] for v in (m, gx, gy))
+        b = a[fits]
+        out.append(np.c_[b[:, :3], b[:, 3] + m, b[:, 4] + gx / b[:, 2], b[:, 5] + gy / b[:, 2]])
+        b, parts = a[~fits], []
+        for p in (-0.25, 0.25):
+            for q in (-0.25, 0.25):
+                e = b[:, 2]
+                parts.append(np.c_[b[:, 0] + p * e, b[:, 1] + q * e, e / 2, b[:, 3] + p * e * b[:, 4] + q * e * b[:, 5], b[:, 4:6]])
+        a = np.concatenate(parts)
+    whole = set(whole.tolist())
+    return [q for n, q in enumerate(sqs) if n not in whole] + [tuple(q) for q in np.concatenate(out).tolist()]
+
+
+def apron(sqs, lawn, within=None):
+    """The edges of the squares of paving (CARLA x, y) as more such bodies. The dip (bodies) keeps a step of the lawn's
+    grid (lawn.height) away from the edges, and there a lawn higher than the paving came through it (roadside126 in
+    Eindhoven, 2026-12-26). The points of the grid whose triangles would reach the paving are lowered, together and no
+    further than that takes: the lawn's points lie 2.5 to 5 m apart, and each one lowered opens the paving's edge
+    beside it too (at the lowest square near them the lawn lay 0.3 m down beside a slope, Burlington)."""
+    import numpy as np
+    from shapely import box, unary_union
+    from .placement import TERRAIN_WATER_M
+    if not sqs or lawn is None:
+        return []
+    h, own, free, *_ = _settled(sqs, lawn, within)
+    nx, step = lawn.grid.shape[1], lawn.step
     k = np.flatnonzero(free & (h < own - 1e-6))
     levels = {}
-    for *c, q in zip(at_x[k % nx].tolist(), at_y[k // nx].tolist(), np.floor(h[k] / APRON_STEP_M).astype(int).tolist()):
+    for *c, q in zip((lawn.x0 + (k % nx) * step).tolist(), (lawn.y0 + (k // nx) * step).tolist(),
+                     np.floor(h[k] / APRON_STEP_M).astype(int).tolist()):
         levels.setdefault(q, []).append(c)
     out, h = [], step / 2
     for k, c in sorted(levels.items()):
@@ -830,22 +978,91 @@ def apron(sqs, lawn, within=None):
     return out
 
 
-def lowered(sqs, text, kerb):
-    """All bodies the server lowers its lawn by for these squares (CARLA x, y): text the map's OpenDRIVE, kerb its
-    pavements' height over the road."""
+def lawn_under(paving, text, kerb):
+    """(lawn.height with .pressed (lawn.pressing), the ground its dip may take) under squares of paving on the map with this
+    OpenDRIVE text; (None, None) without either."""
+    from . import lawn
+    own, streets = _ground(text, kerb, lawn.height) if paving else (None, ())
+    if own is None:
+        return None, None
+    # the raised lawn (verges) is PIT_M wide along the edges in the open, so a point of the grid that near may be lowered
+    return own, _within(paving, own.step - PIT_M, streets)
+
+
+@functools.lru_cache(maxsize=1)
+def _ground(text, kerb, height):
+    """(lawn.height with .pressed, None without roads; its roads' outlines) of a map: a plan asks for them three times."""
     from . import lawn
     from shapely.geometry import Polygon
     from .odroutline import lane_outlines, parse
-    roads = parse(text)[0] if sqs else []
-    own = lawn.height(roads, kerb) if roads else None
-    paving = [s for s in sqs if len(s) == 6]        # a square of lawn has a mark behind these: under it nothing is lowered
-    if own is None or not paving:
+    roads = parse(text)[0]
+    own = height(roads, kerb) if roads else None
+    if own is None:
+        return None, ()
+    done = []
+
+    def pressed(h):
+        if not done:
+            done.append(lawn.pressing(own, roads, kerb))
+        return done[0](h)
+    own.pressed = pressed
+    return own, [Polygon([(x, -y) for x, y in ring]).buffer(0) for r in roads
+                 for ring in lane_outlines(r, lawn.SURFACES, step=2.0) if len(ring) >= 3]
+
+
+CHECKS, CHECK_M, CHECK_SHARE = 400, 0.03, 0.8     # right to 3 cm: 85 to 96 % on four maps, 61 to 73 % with the grid 0.9 m off
+
+
+def checks(low, lawn):
+    """[(x, y, z)]: up to CHECKS of the lawn's points lowered by the bodies low beside one that is not, and the height the server
+    must then have there, if its grid lies where lawn (lawn.height) has it (pavements.check_lawn)."""
+    import numpy as np
+    from shapely import contains_xy, polygons, prepare
+    from .placement import TERRAIN_WATER_M
+    ny, nx = lawn.grid.shape
+    x, y, h = lawn.x0 + np.arange(nx) * lawn.step, lawn.y0 + np.arange(ny) * lawn.step, lawn.grid.copy()
+    for b in low:
+        rings = [np.array(r) for r in b["rings"]]
+        p = np.concatenate(rings)
+        i0, i1 = np.searchsorted(x, (p[:, 0].min(), p[:, 0].max()))
+        j0, j1 = np.searchsorted(y, (p[:, 1].min(), p[:, 1].max()))
+        if i1 <= i0 or j1 <= j0:
+            continue
+        inside = np.zeros((j1 - j0, i1 - i0), bool)
+        for r in rings:
+            a0, a1 = np.searchsorted(x, (r[:, 0].min(), r[:, 0].max()))
+            b0, b1 = np.searchsorted(y, (r[:, 1].min(), r[:, 1].max()))
+            if a1 > a0 and b1 > b0:
+                g = polygons(r)
+                prepare(g)
+                inside[b0 - j0:b1 - j0, a0 - i0:a1 - i0] ^= contains_xy(g, *np.meshgrid(x[a0:a1], y[b0:b1]))
+        part = h[j0:j1, i0:i1]
+        part[inside] = np.minimum(part[inside], b["level"] - TERRAIN_WATER_M)
+    down = ~lawn.paved & (h < lawn.grid - 0.1)
+    calm = np.zeros_like(down)
+    still = ~lawn.paved & (h >= lawn.grid)
+    for a in (-1, 0, 1):
+        for b in (-1, 0, 1):
+            calm |= np.roll(still, (a, b), (0, 1))
+    j, i = np.nonzero(down & calm)
+    k = np.linspace(0, len(i) - 1, min(CHECKS, len(i))).astype(int)
+    return list(zip(x[i[k]].tolist(), y[j[k]].tolist(), h[j[k], i[k]].tolist()))
+
+
+def lowered(sqs, text, kerb, known=True, check=None):
+    """All bodies the server lowers its lawn by for these squares (CARLA x, y): text the map's OpenDRIVE, kerb its
+    pavements' height over the road. known: False where its grid lies elsewhere than worked out (pavements.check_lawn):
+    only what needs no grid, the dip under the paving. check: a list that gets checks()."""
+    paving = [s for s in sqs if len(s) == 6]
+    own, within = lawn_under(paving, text, kerb)
+    if own is None:
         return []
-    streets = [Polygon([(x, -y) for x, y in ring]).buffer(0) for r in roads for ring in lane_outlines(r, lawn.SURFACES, step=2.0)
-               if len(ring) >= 3]
-    # the raised lawn (verges) is PIT_M wide along the edges in the open, so a point of the grid that near may be lowered
-    within = _within(paving, own.step - PIT_M, streets)
-    return bodies(paving, within=within) + apron(paving, own, within)
+    out = bodies(paving, within=within)
+    if known:
+        out += apron(paving, own, within)
+        if check is not None:
+            check += checks(out, own)
+    return out
 
 
 def items(sqs, mesh):

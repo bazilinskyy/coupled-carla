@@ -2789,12 +2789,14 @@ class Scenery:
     said_bodies = False
     lawn_raised = None      # the world (its id: another after each load) the raised lawn was made in
 
-    def _raise_lawn(self, meshes):
-        """CARLA's lawn level with the paving round it (forecourts.lawn_meshes): made once a world, it stays."""
+    def _raise_lawn(self, meshes, check=None):
+        """CARLA's lawn level with the paving round it (forecourts.lawn_meshes): made once a world, it stays. check(world) first."""
         make = getattr(self.world, "spawn_custom_mesh", None)
         if not meshes or make is None or Scenery.lawn_raised == self.world.id:
             return
         Scenery.lawn_raised = self.world.id
+        if check is not None:
+            check(self.world)       # before a mesh of ours lies over it
         for vertices, triangles in meshes:
             make(vertices, triangles, "grass")
         self.log(f"scenery: CARLA's lawn raised to the paving round it ({len(meshes)} meshes, forecourts.py)")
@@ -2909,7 +2911,7 @@ class Scenery:
                     self.meshes = list(self.meshes) + [forecourts.MESH]
                 items = list(items) + forecourts.items(sqs, self.meshes.index(forecourts.MESH))
                 if "ground" in kinds:
-                    self._raise_lawn(pavements.lawn_meshes_of(mdir))
+                    self._raise_lawn(pavements.lawn_meshes_of(mdir), lambda w: pavements.check_lawn(w, mdir, log))
         except Exception as err:  # noqa: BLE001 - they stay at the ground's height
             log(f"scenery: items not lifted onto the pavements ({type(err).__name__}: {err})")
         try:        # grime, puddles, arrows and other flat things on a climbing street

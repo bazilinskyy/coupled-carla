@@ -83,6 +83,7 @@ _TEXTS = {}         # str(map dir) -> its OpenDRIVE with the pavements (the heig
 _FORECOURTS = {}    # str(map dir) -> forecourts.squares of the last world generated (CARLA x, y)
 _LOWERED = {}       # str(map dir) -> the bodies the server lowers its lawn by for both (forecourts.lowered)
 _LAWNS = {}         # str(map dir) -> its squares of lawn level with that paving (forecourts.squares' level)
+_GRID = {}          # str(map dir) -> (its plan's key, whether CARLA's lawn lies where lawn.height has it: check_lawn)
 _PROV = {}          # str(map dir) -> the pavements' provenance (provenance_of)
 
 
@@ -1516,18 +1517,24 @@ def pavements_for(mdir, xodr_text, mc=None, log=print, server_major=1):
     _LAWNS.pop(str(mdir), None)
     _LOWERED.pop(str(mdir), None)
     _TEXTS.pop(str(mdir), None)
+    _GRID.pop(str(mdir), None)
     want = (mc.get("scenery") or {}).get("pavements", "auto")
     if want in (False, "off", "false", None) or (want == "auto" and server_major < 1):
         return xodr_text, 0
     if mc.get("sidewalks") or not (mdir / "map.osm").exists() or not (mdir / "geo.net.xml").exists():
         return xodr_text, 0
     key = _plan_key(mdir, xodr_text, mc)
+    known = not (PLANS / f"{key}.elsewhere").exists()      # check_lawn
+    _GRID[str(mdir)] = (key, known)
+    key += "" if known else "-dip"
     had = _plan_load(key)
     if had is None:
         lines = []
         had = _pavements_for(mdir, xodr_text, mc, lines.append)
         from . import forecourts
-        had += (forecourts.lowered(had[4], had[0], KERB_HEIGHT_M), lines)
+        at = []
+        low = forecourts.lowered(had[4], had[0], KERB_HEIGHT_M, known, at)
+        had = (*had[:4], had[4] + [(x, y, 0.0, z, 0.0, 0.0, "check") for x, y, z in at], low, lines)
         _plan_save(key, had)
     text, n, slabs, prov, sqs, _LOWERED[str(mdir)], lines = had
     if n:
@@ -1630,6 +1637,7 @@ def _pavements_for(mdir, xodr_text, mc, log):
 
 def _forecourts(mdir, text, rings):
     """forecourts.squares of a map in CARLA x, y: text its OpenDRIVE with the pavements, rings these ((ring, z))."""
+    from shapely import transform
     from shapely.geometry import Polygon
     from . import forecourts
     from .odroutline import parse, lane_outlines
@@ -1642,6 +1650,10 @@ def _forecourts(mdir, text, rings):
     sqs = forecourts.squares(roads, slabs, lanes, houses, lawns_of(mdir, carla=False), paves, KERB_HEIGHT_M,
                              water=_blockers(mdir)[n:], home=paves.home, kinds=TRAFFIC, level=level, rims=rims)
     paving, turf = ([(x, -y, T, z, zx, -zy) for x, y, T, z, zx, zy in q] for q in (sqs, level))
+    if _GRID.get(str(mdir), (None, True))[1]:
+        cover = [transform(g, lambda p: p * (1.0, -1.0)) for g in slabs + lanes]
+        paving = forecourts.raised(paving, roads, KERB_HEIGHT_M, TRAFFIC, cover,
+                                   *forecourts.lawn_under(paving, text, KERB_HEIGHT_M))
     rims = [(x, -y, what) for x, y, what in rims]
     off = forecourts.over_lanes(roads, TRAFFIC, *_raised_lawn(turf, paving, rims, text)) if turf or rims else []
     return paving + [(*q, "lawn") for q in turf] + \
@@ -1663,11 +1675,10 @@ def lawns_level_of(mdir):
     return [tuple(s[:6]) for s in _LAWNS.get(str(Path(mdir))) or [] if s[6] == "lawn"]
 
 
-@functools.lru_cache(maxsize=1)
 def _own_lawn(text):
     """lawn.height of a map's OpenDRIVE."""
-    from . import lawn, odroutline
-    return lawn.height(odroutline.parse(text)[0], KERB_HEIGHT_M)
+    from . import forecourts, lawn
+    return forecourts._ground(text, KERB_HEIGHT_M, lawn.height)[0]
 
 
 def _raised_lawn(turf, paving, rims, text):
@@ -1685,6 +1696,35 @@ def lawn_meshes_of(mdir):
         return []
     return forecourts.lawn_meshes(*_raised_lawn(turf, forecourts_of(mdir), rest, _TEXTS.get(str(Path(mdir)))),
                                   off=[c[:2] for c in rest if c[2] == "off"])
+
+
+def check_lawn(world, mdir, log=print):
+    """Does CARLA's lawn lie where it was worked out (forecourts.checks, by rays)? The share of the points that is right,
+    None without an answer. Under CHECK_SHARE it says so, and the map's next plan leaves out what depends on it: its lawn is
+    lowered only well inside the paving, no paving raised. (On all of a map's edges, 0.9 m off: grass over 0.1 to 0.3 % of
+    the paving.)"""
+    from . import forecourts
+    import carla
+    key, known = _GRID.get(str(Path(mdir)), (None, False))
+    at = [s for s in _LAWNS.get(str(Path(mdir))) or [] if s[6] == "check"]
+    if not known or not at or not hasattr(world, "cast_ray"):
+        return None
+    off = []
+    for x, y, _, z, *_ in at:
+        # a hair beside the point itself: a ray through a corner of triangles meets none
+        a, b = (carla.Location(x + 0.003, y + 0.002, z + d) for d in (5.0, -5.0))
+        hit = [h.location.z for h in world.cast_ray(a, b) if str(h.label) == "Terrain"]
+        if hit:
+            off.append(abs(max(hit) - z))
+    if len(off) < min(50, len(at)):
+        return None         # its collision is not there yet, or no terrain
+    share = sum(d < forecourts.CHECK_M for d in off) / len(off)
+    if share < forecourts.CHECK_SHARE:
+        log(f"paving: CARLA's lawn lies elsewhere than worked out ({share:.0%} of {len(off)} points right, lawn.py): grass may "
+            "show along the paving's edges; from the next load on nothing is lowered or raised there by that sum")
+        PLANS.mkdir(parents=True, exist_ok=True)
+        (PLANS / f"{key}.elsewhere").touch()
+    return share
 
 
 LIFT_SKIP = {"building", "ground", "water", "roof", "facade", "marking", "puddle"}
