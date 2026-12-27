@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scene assistant</title>
+<style>
+:root {
+  --bg: #f4f5f7; --panel: #ffffff; --text: #1d2330; --muted: #5d6676; --line: #e3e6eb;
+  --accent: #1f6feb; --accent-dark: #1858c4; --accent-soft: #e8f0fe;
+  --ok: #1a7f37; --ok-soft: #e6f4ea; --warn: #805600; --warn-soft: #fff8e1; --bad: #c62828; --bad-soft: #fdecea;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14171c; --panel: #1c2027; --text: #e7eaf0; --muted: #9aa3b2; --line: #2c323c;
+    --accent: #2f73e0; --accent-dark: #3a78e6; --accent-soft: #1d2a40;
+    --ok: #4cc26a; --ok-soft: #16301f; --warn: #e0b341; --warn-soft: #33290f; --bad: #ff6b6b; --bad-soft: #3a1b1b;
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); display: flex; flex-direction: column;
+  font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, "Helvetica Neue", Arial, sans-serif; }
+header { display: flex; align-items: center; gap: 12px; padding: 10px 20px; background: var(--panel);
+  border-bottom: 1px solid var(--line); }
+header h1 { margin: 0; font-size: 18px; font-weight: 650; flex: 1; }
+main { flex: 1; display: flex; min-height: 0; }
+#talk { width: 44%; min-width: 340px; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
+#chat { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+.msg { max-width: 88%; padding: 10px 14px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg.assistant { background: var(--panel); border: 1px solid var(--line); align-self: flex-start; }
+.msg.you { background: var(--accent); color: #fff; align-self: flex-end; }
+.msg.problem { background: var(--bad-soft); color: var(--bad); align-self: flex-start; }
+#doing { color: var(--muted); font-size: 14px; padding: 0 20px 6px; min-height: 28px; }
+#answers { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 20px 10px; }
+form { display: flex; gap: 8px; padding: 12px 20px 16px; border-top: 1px solid var(--line); background: var(--panel); }
+textarea { flex: 1; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 9px; padding: 9px 12px; resize: none; height: 64px; }
+textarea:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button { font: inherit; cursor: pointer; border-radius: 9px; border: 1px solid var(--line); background: var(--panel);
+  color: var(--text); padding: 7px 13px; }
+select { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 9px;
+  padding: 7px 10px; max-width: 260px; min-width: 0; }
+select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button:hover:enabled { border-color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+button.chip { background: var(--accent-soft); border-color: transparent; text-align: left; }
+button.on { background: var(--accent-soft); border-color: var(--accent); }
+#scene { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+#pic { position: relative; width: 100%; max-width: 760px; align-self: center; }
+#pic img { width: 100%; display: block; border-radius: 10px; border: 1px solid var(--line); }
+#pic .views { position: absolute; top: 10px; right: 10px; display: flex; gap: 6px; }
+.empty { color: var(--muted); text-align: center; padding: 70px 20px; border: 1px dashed var(--line); border-radius: 10px; }
+.box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.box h2 { margin: 0 0 6px; font-size: 15px; }
+.box ul { margin: 0; padding-left: 20px; }
+.box.warn { background: var(--warn-soft); color: var(--warn); }
+.box.ok { background: var(--ok-soft); }
+.box.bad { background: var(--bad-soft); color: var(--bad); }
+code { display: block; background: var(--bg); color: var(--text); border-radius: 6px; padding: 6px 9px; margin: 4px 0 8px;
+  font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+#chat .note { background: none; border: 0; color: var(--muted); font-size: 13.5px; padding: 0 4px; }
+footer { padding: 6px 20px; font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--line); }
+@media (max-width: 860px) { header { flex-wrap: wrap; } header h1 { flex: 1 0 100%; } main { flex-direction: column; overflow-y: auto; } #talk { width: 100%; min-width: 0; height: 70vh;
+  flex: none; border-right: 0; } #scene { overflow: visible; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Scene assistant</h1>
+  <select id="model" aria-label="Language model" title="The language model that helps you" hidden></select>
+  <button id="undo" disabled>Undo</button>
+  <button id="new">Start over</button>
+  <button id="save" class="primary" disabled>Save</button>
+</header>
+<main>
+  <section id="talk" aria-label="Conversation">
+    <div id="chat" aria-live="polite"></div>
+    <div id="doing" role="status"></div>
+    <div id="answers"></div>
+    <form id="form">
+      <textarea id="text" aria-label="Your message" placeholder="Describe the experiment you want" maxlength="8000"></textarea>
+      <button class="primary" id="send">Send</button>
+    </form>
+  </section>
+  <section id="scene" aria-label="Scene">
+    <div id="saved" hidden></div>
+    <div id="pic" hidden>
+      <img id="img" alt="The scene from above">
+      <div class="views"><button data-view="scene" class="on">Close-up</button><button data-view="map">Whole map</button></div>
+    </div>
+    <div id="empty" class="empty">Your scene appears here once a place is chosen.</div>
+    <div id="lists"></div>
+  </section>
+</main>
+<footer><span id="where"></span> Do not type personal data of participants. <span id="cost"></span></footer>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const EXAMPLES = ["Do people cross sooner when a self-driving car says that it stops?",
+  "I want to test how people drive in rain and at night.", "What can I do with this?"];
+let last = "", view = "scene", shown = "", timer = null;
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;       // never as HTML
+  return e;
+}
+async function post(path, body) {
+  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(body || {})});
+  return [r.ok, await r.json()];
+}
+function box(title, items, cls) {
+  const b = el("div", "box " + (cls || "")), ul = el("ul");
+  b.append(el("h2", "", title), ul);
+  items.forEach(t => ul.append(el("li", "", t)));
+  return b;
+}
+function metres(v) { return Math.round(v) + " m"; }
+function lists(s) {
+  const out = [], there = [];
+  for (const [k, c] of Object.entries(s.cars || {}))
+    there.push(`${k}: self-driving ${c.colour} ${c.vehicle} on ${c.street}, ${c.speed_kmh} km/h, ` +
+      (c.yields ? "stops for people" : "does not stop for people") +
+      (c.ehmi === "auto" ? ", shows messages" : "") + `, starts ${metres(c.before_m)} before the meeting point`);
+  for (const [k, p] of Object.entries(s.people || {}))
+    there.push(`${k}: ${p.takes_part ? "participant on foot" : "animated person"} on ${p.street}, ` +
+      {cross: "crosses", walk: "walks along the street", stand: "stands"}[p.action] +
+      (p.takes_part ? "" : ` from ${p.start_s} s`));
+  for (const [k, d] of Object.entries(s.drivers || {}))
+    there.push(`${k}: participant who drives a ${d.vehicle} (${d.controls}) from ${d.street}`);
+  for (const [k, p] of Object.entries(s.passengers || {}))
+    there.push(`${k}: participant who rides in ${p.car}` + (p.sets_messages ? " and chooses its messages" : ""));
+  if (there.length) out.push(box("In the scene", there));
+  if ((s.place_facts || []).length) out.push(box("The place, from the map", s.place_facts));
+  if ((s.meetings || []).length) out.push(box("When they meet", s.meetings.map(m =>
+    `${m.car} would reach ${m.person} after about ${m.car_there_at_s} s` + (m.note ? ` (${m.note})` : ""))));
+  if (s.map) {
+    const t = s.trials, n = Math.max(1, t.conditions.length) * t.repeats, set = [];
+    set.push(`Weather: ${s.weather}`, `Traffic around: ${s.traffic.level}` +
+      (s.traffic.pedestrians ? `, passers-by: ${s.traffic.pedestrians}` : ""));
+    set.push(`${n} trial${n > 1 ? "s" : ""} of ${t.duration_s} s per participant`);
+    t.conditions.forEach(c => set.push(`Condition ${c.name}: ` + ([c.weather].concat(c.changes.map(x =>
+      `${x.car} ` + Object.entries(x).filter(([k]) => k !== "car").map(([k, v]) => ({
+        ehmi: v === "off" ? "without messages" : "with messages", yields: v ? "stops for people" : "does not stop",
+        speed_kmh: `${v} km/h`})[k]).join(", "))).filter(Boolean).join("; ") || "as in the scene")));
+    out.push(box(s.title || "Settings", set));
+  }
+  if ((s.assumptions || []).length) out.push(box("Chosen for you, please check", s.assumptions, "warn"));
+  $("lists").replaceChildren(...out);
+  $("lists").style.cssText = "display:flex;flex-direction:column;gap:12px";
+}
+function picture(s, version) {
+  $("pic").hidden = !s.map;
+  $("empty").hidden = !!s.map;
+  const want = `/api/picture.png?view=${view}&v=${version}`;
+  if (s.map && want !== shown) { shown = want; $("img").src = want; }
+}
+function say(text) {
+  if (!text.trim()) return;
+  $("text").value = "";
+  $("send").disabled = true;
+  post("/api/say", {text}).then(([ok, r]) => {
+    if (!ok) { $("text").value = text; $("doing").textContent = r.error; $("send").disabled = false; return; }
+    tick();
+  });
+}
+function show(st) {
+  const chat = $("chat");
+  const stick = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 60;
+  const msgs = st.chat.map(m => el("div", "msg " + m.who, m.text));
+  if (!st.chat.length) {
+    msgs.push(el("div", "msg assistant", "Hello! Tell me what you want to find out, in your own words. I ask what I " +
+      "need to know and build the scene here on the right."));
+    if (st.missing && !st.ready) msgs.push(el("div", "msg problem", st.missing));
+    if (st.maps === 0) msgs.push(el("div", "msg problem", "No place is built yet. Make one first with the map maker: " +
+      "python -m coupledcarla.mapmaker --web"));
+  }
+  chat.replaceChildren(...msgs);
+  if (stick || st.busy) chat.scrollTop = chat.scrollHeight;
+  $("doing").textContent = st.busy ? st.doing + " …" : "";
+  const quick = st.chat.length ? st.answers : (st.ready ? EXAMPLES : []);
+  $("answers").replaceChildren(...quick.map(t => {
+    const b = el("button", "chip", t);
+    b.type = "button";
+    b.onclick = () => say(t);
+    return b;
+  }));
+  $("send").disabled = st.busy || !st.ready;
+  $("undo").disabled = !st.can_undo;
+  $("save").disabled = st.busy || !st.scene.map;
+  $("new").disabled = st.busy;
+  $("where").textContent = !st.ready ? "" : st.goes_to ? `Your messages and pictures of the scene are sent to ${st.goes_to}.`
+    : "The language model runs on this computer: nothing you type leaves it.";
+  $("model").disabled = st.busy;
+  if (st.model !== current) { current = st.model; models(); }
+  $("cost").textContent = !st.cost_known ? "What it costs is on your account with them." : st.cost ? `Cost so far: about $${st.cost.toFixed(2)}.` : "";
+  lists(st.scene);
+  picture(st.scene, st.version);
+}
+let current, known = null;
+async function models(again) {                        // the models to choose from; asked for once, and after a failure
+  if (!known || again) known = await (await fetch("/api/models")).json().catch(() => []);
+  const m = $("model"), list = known.slice();
+  if (current && !list.some(o => o.id === current)) list.unshift({id: current, label: current});
+  m.replaceChildren(...(current ? [] : [new Option("Choose a language model", "")]),
+    ...list.map(o => new Option(o.label, o.id)));
+  m.value = current || "";
+  m.hidden = !list.length;
+}
+$("model").onchange = async () => {
+  const [ok, r] = await post("/api/model", {id: $("model").value});
+  if (!ok) { $("model").value = current || ""; $("doing").textContent = r.error; return; }
+  tick();
+};
+async function tick() {
+  clearTimeout(timer);
+  let busy = false;
+  try {
+    const st = await (await fetch("/api/state")).json(), now = JSON.stringify(st);
+    busy = st.busy;
+    if (now !== last) { last = now; show(st); }
+  } catch (e) {
+    last = "";
+    $("doing").textContent = "The assistant is not running any more. Start it again in the terminal.";
+  }
+  timer = setTimeout(tick, busy ? 700 : 3000);
+}
+$("form").onsubmit = e => { e.preventDefault(); if (!$("send").disabled) say($("text").value); };
+$("text").onkeydown = e => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("form").requestSubmit(); }
+};
+document.querySelectorAll("[data-view]").forEach(b => b.onclick = () => {
+  view = b.dataset.view;
+  document.querySelectorAll("[data-view]").forEach(o => o.classList.toggle("on", o === b));
+  last = "";
+  tick();
+});
+$("undo").onclick = () => post("/api/undo").then(() => { $("saved").hidden = true; tick(); });
+let sure = null;
+$("new").onclick = () => {                            // a second click within 4 s: no dialog
+  if (!sure) {
+    $("new").textContent = "Really start over?";
+    sure = setTimeout(() => { sure = null; $("new").textContent = "Start over"; }, 4000);
+    return;
+  }
+  clearTimeout(sure);
+  sure = null;
+  $("new").textContent = "Start over";
+  $("saved").hidden = true;
+  post("/api/new").then(tick);
+};
+$("save").onclick = async () => {
+  const [ok, r] = await post("/api/save"), b = $("saved");
+  b.hidden = false;
+  if (!ok) { b.className = "box bad"; b.replaceChildren(el("h2", "", r.error)); return; }
+  b.className = "box " + (r.errors.length ? "warn" : "ok");
+  b.replaceChildren(el("h2", "", r.errors.length ? "Saved, but it cannot run yet" : "Saved"), el("div", "", r.file));
+  r.errors.forEach(t => b.append(el("div", "", t)));
+  if (!r.errors.length) b.append(el("div", "", "Try it with robots instead of participants:"), el("code", "", r.try),
+    el("div", "", "Run it with participants (number 1, then 2, ...):"), el("code", "", r.run));
+  if (!r.errors.length && r.stations.length) {
+    b.append(el("div", "", "and in another terminal the screen of each participant (on another computer add --host and this one's address):"));
+    r.stations.forEach(t => b.append(el("code", "", t)));
+  }
+  $("scene").scrollTop = 0;
+};
+tick();
+</script>
+</body>
+</html>

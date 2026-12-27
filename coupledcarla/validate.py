@@ -39,7 +39,7 @@ TRIAL_KEYS = set(OVERRIDES) | {"duration_s", "name", "block", "condition", "cond
 TOP_EXTRA = {"city", "port", "pois", "eye_contact"}   # port: experiments/ports.yaml (ports.py)
 PART_KEYS = {"role", "kind", "station", "vehicle", "spawn", "input", "view", "window", "bot", "agent", "blueprint",
              "seed", "color", "response", "automation", "sound", "displays", "haptics", "myosuite",
-             "route", "destination", "autopilot", "fov", "screens", "vr"} | drones.PILOT_KEYS | \
+             "route", "destination", "autopilot", "fov", "screens", "vr", "crossing_to"} | drones.PILOT_KEYS | \
     shippilot.PILOT_KEYS | shiprider.RIDER_KEYS       # SUMO driver; cockpit view; VR (vr.py); drones; ships' crews
 KINDS = {"driver", "pedestrian", "av_passenger", "drone", "ship", "ship_passenger"}
 INPUTS = {"keyboard", "wheel", "autopilot", "bot", "gamepad", "rc", "myosuite"}
@@ -48,7 +48,7 @@ BOT_KEYS = {"path", "start_s", "start", "speed", "look", "crossing", "ehmi", "re
             "after_crash", "engine", "rudder"}
 AGENT_KEYS = {"id", "kind", "vehicle", "color", "route", "speed_kmh", "accel", "yield_to_pedestrians", "ehmi",
               "ehmi_slots", "triggers", "at_end", "path", "speed", "start_s", "loop", "crossing", "ehmi_design",
-              "ehmi_placement", "ehmi_offset", "yield_to_waiting", "ehmi_when_stopped"}
+              "ehmi_placement", "ehmi_offset", "yield_to_waiting", "yield_side_m", "ehmi_when_stopped"}
 TRIGGER_KEYS = {"at", "at_m", "speed_kmh", "accel", "yield_s", "blinker", "ehmi", "takeover"}
 RESPONSE_KEYS = {"button", "slider", "slider_start", "slider_speed", "hidden", "press_threshold", "joystick"}
 EHMI_KEYS = {"states", "slots", "design", "placement", "render", "offset", "inside", "indicator"}
@@ -277,6 +277,15 @@ def check_trial_config(rep, tc, where, duration, geo_checks):
                                        else None))
         if kind == "pedestrian" and not (isinstance(sp, dict) and ("lat" in sp or "x" in sp)):
             rep.error(pw, "a pedestrian needs spawn: {lat, lon}")
+        to = p.get("crossing_to")
+        if to is not None:
+            if kind != "pedestrian" or not (isinstance(sp, dict) and "lat" in sp):
+                rep.error(f"{pw} crossing_to", "is for a pedestrian with spawn: {lat, lon}")
+            elif not (isinstance(to, dict) and set(to) == {"lat", "lon"}):
+                rep.error(f"{pw} crossing_to", "needs {lat, lon}, the far side of the road")
+            else:
+                geo_checks.append((f"{pw} crossing_to", _points(rep, f"{pw} crossing_to", [[to["lat"], to["lon"]]]),
+                                   "walk", None))
         if kind == "av_passenger":
             ag = next((a for a in agents if isinstance(a, dict) and a.get("id") == p.get("agent")), None)
             if ag is None:

@@ -82,6 +82,13 @@ You do this once per computer. If someone has set up Coupled CARLA for you, skip
 All your maps are listed under "Your maps" (and shown as grey squares on the world map); click one to see its
 summary again or drive it.
 
+### Make an experiment on it
+
+The scene assistant sets up a study on your (generated) map with you, in a chat: who takes part, which cars come, what is
+compared. Start it with `.venv/bin/python -m coupledcarla.assistant` (Windows: `.venv\Scripts\python -m
+coupledcarla.assistant`); how to set it up and use it is in the
+[README](../README.md#scene-assistant-describe-the-experiment-in-words).
+
 ### The same from a terminal
 
 ```

@@ -236,3 +236,22 @@ def test_approach_control_keeps_to_the_bends_ahead():
     assert ai.approach_control(4.2, 15.0) == (0.0, 0.0)           # without the ceiling: rolling on
     th, br = ai.approach_control(2.0, 15.0, ceiling=3.0)            # under both: as before
     assert br < 0.25
+
+
+def test_a_person_waiting_or_crossing_counts_until_across():
+    from coupledcarla.crossgate import crossing
+    line = ((0.0, 0.0), (8.0, 0.0))
+    assert crossing((0, 0), *line) and crossing((-1, 2), *line) and crossing((4, -3), *line)
+    assert not crossing((7.5, 0), *line) and not crossing((9, 0), *line)          # across
+    assert not crossing((0, 20), *line) and not crossing((-9, 0), *line)          # walked away
+    assert not crossing((0, 0), (1, 1), (1, 1))
+
+
+def test_somebody_at_the_far_kerb_is_seen_with_yield_side_m():
+    pytest.importorskip("carla")
+    pytest.importorskip("traci")
+    car = car_on_route([(x, 0.0) for x in range(0, 101, 2)], (0.0, 0.0))
+    car.waiting, car.cfg = [Walker(20.0, 6.5)], {}
+    assert car._waiting_ahead(speed=8.0) is None
+    car.cfg = {"yield_side_m": 7.5}
+    assert car._waiting_ahead(speed=8.0) is not None

@@ -392,7 +392,9 @@ class ScriptedCar:
         """(walker, metres along the route to it) for the nearest waiting pedestrian beside the route ahead, or None.
         Measured along the planned route, not straight ahead, so that a pedestrian at a zebra just round a corner is
         seen before the car has turned (Nachtegaallaan's zebra lies 13 m into the street from Parklaan). Reach: a
-        comfortable stop (WAIT_DECEL) from this speed plus WAIT_REACH_M; beside: within WAIT_SIDE_M of the route."""
+        comfortable stop (WAIT_DECEL) from this speed plus WAIT_REACH_M; beside: within WAIT_SIDE_M of the route
+        (the car's `yield_side_m`: more for somebody at the far kerb of a wide road)."""
+        beside = float(getattr(self, "cfg", {}).get("yield_side_m", WAIT_SIDE_M))
         reach = WAIT_REACH_M + speed * 1.0 + speed ** 2 / (2 * WAIT_DECEL) + (WAIT_HOLD_M if hold else 0.0)
         loc = self.vehicle.get_location()
         best = None
@@ -406,10 +408,10 @@ class ScriptedCar:
                 p = self.plan[i][0].transform.location
                 along += math.hypot(p.x - prev.x, p.y - prev.y)
                 prev = p
-                if along > reach + WAIT_SIDE_M:
+                if along > reach + beside:
                     break
                 side = math.hypot(wl.x - p.x, wl.y - p.y)
-                if side < WAIT_SIDE_M and (near is None or side < near[0]):
+                if side < beside and (near is None or side < near[0]):
                     near = (side, along)          # the route's point abreast of the pedestrian
                 elif near is not None and side > near[0] + 1.0:
                     break
