@@ -2872,7 +2872,9 @@ facade pushed against it for the rest of the trial. Now, for every crowd on ever
   (`walker_stuck`), with 2 or more episodes of bodies overlapping in view (`walker_overlap`), or with a walker in
   view told to walk that makes under 35% of its pace in the direction it faces, nobody within 1 m in front, for 3 s
   or more (`walker_wall`: pressing into a building, named from the map's footprints, or into something else it cannot
-  pass; `walkerspace.pressing`).
+  pass; `walkerspace.pressing`). A walker a vehicle killed is a finding of the clip QA and of `behaviour_audit`
+  (`walker_dead`: its place, time, vehicle and that vehicle's distance; CARLA kills walkers it passes without touching
+  them): it blocks while the body is in the picture, else it is a note, and both count the deaths of the whole trial.
   `python -m tools.walker_spacing <trials> --film-only` measures a trial: overlaps, walkers passing through each
   other or through parked bikes and furniture, nearest-neighbour distances, group spacing, sliding, sudden turns,
   U-turns and stuck walkers.

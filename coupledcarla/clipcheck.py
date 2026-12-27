@@ -53,6 +53,13 @@ participant for station clips):
               it and gets under walkerspace.PRESS_SHARE of its walk's way for PRESS_S: sliding along a facade, or
               standing at a vending machine), blocking in view from WALL_BLOCK_S (walkerspace.pressing); with
               walker_stuck (told to walk, going nowhere) and walker_overlap (bodies through each other)
+  walker_dead a walker that a vehicle killed (the crowd's crowd_dead / crowd_killed and the scramble's crossing_dead /
+              crossing_killed events): where and when, by which vehicle and how far that was from the walker. CARLA
+              kills without contact (WalkerBase.cpp: anything over 0.5 m/s near its capsule) and the body lies there
+              until nobody sees it. Blocks when the body is in the picture in the shown time (from the walker's death
+              until its body is removed; what stands in front of it is not known), else a note; the deaths of the
+              whole trial are counted in metrics["dead_walkers"]. 2026-12-27: eindhoven_cyclist passed QA with a
+              mother and child falling dead 5 m in front of the camera at 17.7 s
 Metrics: the participants' max lateral acceleration and yaw rate in the window, the closest road user to the camera
 (lens: metres from the lens to the nearest body, when and who), the minimum clearance between a bus
 and another vehicle body, the camera jitter (RMS and max residual), counts per check.
@@ -131,6 +138,11 @@ GROUND_TYPES = ("vehicle.", "walker.")  # the actors whose height says where the
 #                         (2026-12-13 audit77, crossing_four_views: av1 and the pilot's drone 26.6 m up were the only
 #                         two within 40 m, the median took the drone and the driver read "22 m underground")
 OFF_ROAD_EVENTS = ("left_road", "reset_to_lane", "respawn")
+DEAD_EVENTS = {"crowd_dead": "crowd", "crowd_killed": "crowd", "crossing_dead": "crossing", "crossing_killed": "crossing"}
+DEAD_BY_S = 3.0         # a dead walker's vehicle: the nearest one moving over DEAD_BY_MPS in this long before its death was
+DEAD_BY_MPS = 0.5       # logged (CARLA's WalkerBase.cpp VehicleKillSpeed), when the event does not name it
+DEAD_BY_M = 3.0         # ... and passing it this near
+DEAD_BODY_M = 1.0       # a body reaches this far to the side of its logged place (it fell): in the picture from there
 KERB_M = 0.5            # a moving car's body corner this far outside the map's driving lanes is over the kerb
 KERB_SHRINK = 0.15      # m off the body box (mirrors, a box larger than the body)
 KERB_MIN_S = 0.3        # lasting at least this long
@@ -352,6 +364,18 @@ def box_of(row, sizes, max_width):
     return (row["x"] + c * cx, row["y"] + sn * cx, row["yaw"], s["length"] / 2.0, w / 2.0)
 
 
+CLASS_SIZE = {"car": (4.5, 1.9), "bike": (1.8, 0.7)}     # length, width (m) of a vehicle without a measured size
+
+
+def body_of(row, sizes, max_width):
+    """box_of, with its class's size for a vehicle that has none (CARLA 1.0's citybikes)."""
+    b = box_of(row, sizes, max_width)
+    if b is None:
+        length, width = CLASS_SIZE["bike" if road_class(row) == "bike" else "car"]
+        b = (row["x"], row["y"], row["yaw"], length / 2.0, width / 2.0)
+    return b
+
+
 _PROBES = {}
 
 
@@ -487,7 +511,6 @@ def interactions(samples, sizes, max_width, pass_gap=None, pass_rel=PASS_REL, tt
     from the positions about vel_base s before (a car placed by the bridge reports none; VEL_BASE_S); bodies as
     oriented boxes (sizes, else a class default), walkers as 0.25 m circles; hidden actors (below -10 m) left out."""
     pass_gap = PASS_GAP if pass_gap is None else pass_gap
-    default = {"car": (4.5, 1.9), "bike": (1.8, 0.7)}
     out = []
     hist = {}               # id -> [(t, x, y)] of the last vel_base s and one before
     for t, rows in samples:
@@ -499,10 +522,7 @@ def interactions(samples, sizes, max_width, pass_gap=None, pass_rel=PASS_REL, tt
             if cls == "walker":
                 box = (r["x"], r["y"], 0.0, 0.25, 0.25)
             else:
-                box = box_of(r, sizes, max_width)
-                if box is None:
-                    L, W = default[cls]
-                    box = (r["x"], r["y"], r["yaw"], L / 2.0, W / 2.0)
+                box = body_of(r, sizes, max_width)
             h = hist.setdefault(aid, [])
             while len(h) > 1 and h[1][0] <= t - vel_base + 1e-6:
                 del h[0]
@@ -980,6 +1000,19 @@ def check_trial(trial, t0, t1, camera="main", fov=None, map_dir=None, viewers=()
     except Exception as err:  # noqa: BLE001 - the clip's other checks stand
         rep.metrics["walkers"] = {"error": f"{type(err).__name__}: {err}"}
 
+    # walkers killed by a vehicle, whose bodies lie there until nobody sees them
+    def body_seen(t, x, y, z=None):
+        c = cam_at(t)
+        if c is None:
+            return visible(t, x, y, z)
+        side = math.degrees(math.atan2(DEAD_BODY_M, max(0.5, math.hypot(x - c[1], y - c[2]))))
+        ahead = (x - c[1]) * math.cos(math.radians(c[4])) + (y - c[2]) * math.sin(math.radians(c[4]))
+        return ahead > -DEAD_BODY_M and in_view(c, x, y, fov, margin_deg=side, z=z)
+    try:
+        dead_check(rep, trial, spans or [(t0, t1)], body_seen, sizes, drivers.MAX_WIDTH)
+    except Exception as err:  # noqa: BLE001 - a check that failed must not read as "nobody died"
+        rep.add("walker_dead", t0, t1, f"not checked: {type(err).__name__}: {err}", visible=True, blocking=True)
+
     # CARLA's own US lamps, trees and banners among the scenery of a generated map (run.load_world, multigpu.furniture_left)
     try:
         said = json.loads((trial / "summary.json").read_text()).get("carla_street_furniture")
@@ -1171,6 +1204,130 @@ def walker_check(rep, trial, lo, hi, cam_rows, fov, visible, footprints=None):
     rep.metrics["walkers"].update({k: pr[k] for k in ("pressing_walkers", "pressing_s")})
 
 
+_KILLED = re.compile(r"^(?:walker )?(\d+)\b.*? at (-?[\d.]+), (-?[\d.]+): vehicle (\S+) passed ([\d.]+) m from it at "
+                     r"([\d.]+) m/s at ([\d.]+) s")
+_DEAD_AT = re.compile(r" at (-?[\d.]+), (-?[\d.]+)")
+
+
+def dead_events(events_csv):
+    """[{kind, walker, t, x, y, vehicle, gap_m, mps}] by time, one per walker that a vehicle killed. kind "crowd": walker
+    is its actor id; "crossing": the scramble's own number (it has no actor id in the events; a number killed again
+    after its walker was replaced is another death). x .. mps are None where the events do not say."""
+    out, open_ = [], {}
+    try:
+        with open(events_csv, newline="") as f:
+            for r in csv.DictReader(f, delimiter=";"):
+                kind = DEAD_EVENTS.get(r["event"])
+                if kind is None:
+                    continue
+                m = re.search(r"\d+", r["detail"] or "")
+                w = r["actor_id"] or (m.group(0) if m else "")
+                d = open_.get((kind, w))
+                if d is None:
+                    d = open_[(kind, w)] = {"kind": kind, "walker": w, "t": float(r["timestamp"]), "x": None, "y": None,
+                                            "vehicle": None, "gap_m": None, "mps": None}
+                    out.append(d)
+                k = _KILLED.search(r["detail"] or "")
+                if k:
+                    d.update(x=float(k.group(2)), y=float(k.group(3)), vehicle=k.group(4), gap_m=float(k.group(5)),
+                             mps=float(k.group(6)), t=min(d["t"], float(k.group(7))))
+                elif d["x"] is None and _DEAD_AT.search(r["detail"] or ""):
+                    x, y = _DEAD_AT.search(r["detail"]).groups()
+                    d.update(x=float(x), y=float(y))
+                if r["event"] == "crossing_dead":       # replaced: its body is gone, the number lives on
+                    d["gone"] = float(r["timestamp"])
+                    open_.pop((kind, w), None)
+    except (OSError, KeyError, ValueError):
+        pass
+    return sorted(out, key=lambda d: d["t"])
+
+
+def dead_check(rep, trial, spans, seen, sizes, max_width):
+    """Clip QA "walker_dead" (see the module's text): one problem per killed walker. spans: the shown times [(a, b)];
+    seen(t, x, y, z): whether a body lying there is in the picture. Reads frames.csv once more, only when a walker died
+    (a death before the window leaves its body in it)."""
+    trial = Path(trial)
+    dead = dead_events(trial / "events.csv")
+    rep.metrics["dead_walkers"] = {"trial": len(dead), "window": 0, "seen": 0}
+    if not dead:
+        return
+    actors = {d["walker"] for d in dead if d["kind"] == "crowd"}
+    crossing = [d for d in dead if d["kind"] == "crossing"]
+    want = [(d["t"] - DEAD_BY_S, d["t"] + 0.5) for d in dead]
+    track, veh, near, moved = {}, {}, {}, {}
+    t_last = None
+    with open(trial / "frames.csv", newline="") as f:
+        rd = csv.reader(f, delimiter=";")
+        col = {k: i for i, k in enumerate(next(rd))}
+        c_t, c_id, c_ty, c_x, c_y, c_z = (col[k] for k in ("timestamp", "actor_id", "type_id", "pos_x", "pos_y", "pos_z"))
+        c_yaw, c_vx, c_vy, c_kind = col["rot_yaw"], col["vel_x"], col["vel_y"], col["kind"]
+        for r in rd:
+            try:
+                t = float(r[c_t])
+                if r[c_ty].startswith("walker."):
+                    if r[c_id] in actors:
+                        track.setdefault(r[c_id], []).append((t, float(r[c_x]), float(r[c_y]), float(r[c_z])))
+                    elif crossing:
+                        for d in crossing:              # its actor: the walker nearest to its place as it died
+                            if d["x"] is not None and abs(t - d["t"]) <= 0.1:
+                                g = math.hypot(float(r[c_x]) - d["x"], float(r[c_y]) - d["y"])
+                                if g < 1.0 and g < near.get(id(d), (9e9,))[0]:
+                                    near[id(d)] = (g, float(r[c_z]))
+                elif r[c_ty].startswith("vehicle.") and any(a <= t <= b for a, b in want):
+                    row = {"type": r[c_ty], "kind": r[c_kind], "x": float(r[c_x]), "y": float(r[c_y]),
+                           "yaw": float(r[c_yaw])}
+                    h = moved.setdefault(r[c_id], [])       # speed from its places: the bridge's vehicles log none
+                    while len(h) > 1 and h[1][0] <= t - VEL_BASE_S + 1e-6:
+                        del h[0]
+                    v = math.hypot(row["x"] - h[0][1], row["y"] - h[0][2]) / (t - h[0][0]) if h and t > h[0][0] else 0.0
+                    h.append((t, row["x"], row["y"]))
+                    row["speed"] = max(v, math.hypot(float(r[c_vx] or 0), float(r[c_vy] or 0)))
+                    veh.setdefault(t, []).append((r[c_id], row, float(r[c_z])))
+                t_last = t
+            except (ValueError, IndexError):     # a run that ended early leaves half a line
+                continue
+    for d in dead:
+        if d["kind"] == "crowd":
+            body = [q for q in track.get(d["walker"], ()) if q[0] >= d["t"] - 1e-6]
+            if body and d["x"] is None:
+                d["x"], d["y"] = round(body[0][1], 1), round(body[0][2], 1)
+        else:                       # its rows carry no number of the scramble's: it lies where it died until replaced
+            z = near.get(id(d), (0.0, None))[1]
+            end = d.get("gone", t_last if t_last is not None else d["t"])
+            n = max(1, int(math.ceil((end - d["t"]) / 0.1)))
+            body = ([(d["t"] + (end - d["t"]) * k / n, d["x"], d["y"], z) for k in range(n + 1)]
+                    if d["x"] is not None else [])
+        if d["vehicle"] is None and d["x"] is not None:
+            best = None
+            for t, rows in veh.items():
+                if not d["t"] - DEAD_BY_S <= t <= d["t"] + 0.1:
+                    continue
+                at = min(track.get(d["walker"], ()) if d["kind"] == "crowd" else (), key=lambda q: abs(q[0] - t),
+                         default=(t, d["x"], d["y"], None))
+                for vid, row, z in rows:
+                    if row["speed"] < DEAD_BY_MPS:
+                        continue
+                    b = body_of(row, sizes, max_width)
+                    if at[3] is not None and abs(z - at[3]) > LEVEL_DZ_M:
+                        continue
+                    g = point_box_distance(at[1], at[2], b)
+                    if g <= DEAD_BY_M and (best is None or g < best[0]):
+                        best = (g, vid, row["speed"], t)
+            if best:
+                d.update(gap_m=round(best[0], 2), vehicle=best[1], mps=round(best[2], 1), passed_t=round(best[3], 2))
+        shown = [q[0] for q in body if any(a <= q[0] <= b for a, b in spans) and seen(*q)]
+        by = (f"vehicle {d['vehicle']} passed {d['gap_m']:.2f} m from it at {d['mps'] * 3.6:.0f} km/h" if d["vehicle"]
+              else "no vehicle near it in the log")
+        where = f" at {d['x']:.1f}, {d['y']:.1f}" if d["x"] is not None else ""
+        what = f"{d['kind']} walker {d['walker']} killed{where} at {d['t']:.1f} s: {by}"
+        if shown:
+            what += f"; its body is in the picture for {shown[-1] - shown[0]:.1f} s"
+        t0_, t1_ = (shown[0], shown[-1]) if shown else (d["t"], d["t"])
+        rep.add("walker_dead", t0_, t1_, what, detail={k: v for k, v in d.items()}, visible=bool(shown))
+        rep.metrics["dead_walkers"]["window"] += any(a <= d["t"] <= b for a, b in spans)
+        rep.metrics["dead_walkers"]["seen"] += bool(shown)
+
+
 def _xy_at(s, t):
     for tt, r in s:
         if tt >= t:
@@ -1236,6 +1393,10 @@ def summary_lines(name, rep):
     s = m.get("sumo") or {}
     lines.append(f"  SUMO: {s.get('teleports_total', 0)} teleports ({s.get('teleports_near_window', 0)} near the window), "
                  f"collisions {s.get('collisions_total')}")
+    dw = m.get("dead_walkers") or {}
+    if dw.get("trial"):
+        lines.append(f"  walkers killed by a vehicle: {dw['trial']} in the whole trial, {dw['window']} in the shown time, "
+                     f"{dw['seen']} with the body in the picture")
     for p in rep["problems"]:
         if p["in_window"]:
             flag = "BLOCK" if p["blocking"] else ("view " if p["in_view"] else "     ")

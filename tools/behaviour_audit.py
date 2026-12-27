@@ -315,7 +315,12 @@ def audit(trial, t0, t1, camera="main", map_dir=None, viewers=(), fov=None):
             sub = "walker_in_vehicle" if "inside" in what else ("walker" if what.count("walker") >= 2 else "vehicle")
         elif sub == "conflict":
             sub = " ".join(sorted({k for k in ("bike", "car", "walker", "bus") if k in what})) or "conflict"
-        add("clip:" + p["check"], sub, p["t"], p.get("t_end", p["t"]), [], what, p.get("in_view", False),
+        if sub == "walker_dead":
+            d = p.get("detail") or {}
+            sub, ids = d.get("kind", ""), [i for i in (d.get("walker"), d.get("vehicle")) if i]
+        else:
+            ids = []
+        add("clip:" + p["check"], sub, p["t"], p.get("t_end", p["t"]), ids, what, p.get("in_view", False),
             p.get("blocking", False))
     metrics = {"clipcheck": rep.get("metrics", {})}
 
@@ -729,6 +734,9 @@ def main(argv=None):
     if a.json:
         Path(a.json).write_text(json.dumps(rep, indent=1, default=str))
     print(f"{a.clip or a.trial}: window {start:.1f}-{start + (dur or 20):.1f} s")
+    dw = rep["metrics"]["clipcheck"].get("dead_walkers") or {}
+    print(f"  walkers killed by a vehicle: {dw.get('trial', 0)} in the whole trial, {dw.get('window', 0)} in the window, "
+          f"{dw.get('seen', 0)} with the body in the picture")
     for k, (b, v, o) in sorted(rep["counts"].items()):
         print(f"  {k:40s} blocking {b:3d}  in view {v:3d}  off view {o:3d}")
     for p in [p for p in rep["problems"] if p["in_window"]][:12]:
