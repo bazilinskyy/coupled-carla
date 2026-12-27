@@ -40,7 +40,8 @@ import math
 import random
 
 CROSS_SIDE_M = 5.0   # crossing(): this far beside the line somebody still counts as crossing there
-CROSS_DONE_M = 0.8   # ... and this close to its far end as having crossed
+CROSS_DONE_M = 1.3   # ... and this close to its far end as having crossed: the end lies 1 m beyond the road's edge, and a
+                     # walker stops up to 1 m short of it (at 0.8 the car waited for somebody who had crossed, 2026-12-27)
 
 
 def crossing(pos, start, end):

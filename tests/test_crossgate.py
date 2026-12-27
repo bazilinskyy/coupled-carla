@@ -247,6 +247,16 @@ def test_a_person_waiting_or_crossing_counts_until_across():
     assert not crossing((0, 0), (1, 1), (1, 1))
 
 
+def test_a_walker_that_stops_short_of_the_far_point_has_crossed():
+    """Positions of the scene assistant's trial in CARLA (2026-12-27): the robot came to rest 0.96 m before the end."""
+    from coupledcarla.crossgate import crossing
+    start, rest = (599.240, -1272.626), (593.053, -1268.485)
+    n = math.hypot(rest[0] - start[0], rest[1] - start[1])
+    end = tuple(r + (r - s) / n * 0.96 for s, r in zip(start, rest))
+    assert crossing(start, start, end) and crossing((595.771, -1270.316), start, end)      # at the kerb, on the road
+    assert not crossing(rest, start, end)
+
+
 def test_somebody_at_the_far_kerb_is_seen_with_yield_side_m():
     pytest.importorskip("carla")
     pytest.importorskip("traci")
