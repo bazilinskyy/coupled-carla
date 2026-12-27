@@ -19,6 +19,7 @@ def _trial(tmp_path, events, walkers, bike_y=0.0, seconds=10.0, step=0.1, cam_ya
     """walkers {id: (x, y, from s, until s)}; a bicycle along y = bike_y at 5 m/s, x = 0 at 0 s, its
     logged speed 0 as the bridge places it; a camera at the origin,
     3 m up, looking along cam_yaw."""
+    tmp_path.mkdir(exist_ok=True)
     rows, cam = [HEAD], ["t;x;y;z;yaw;pitch\n"]
     for i in range(int(round(seconds / step)) + 1):
         t = round(i * step, 2)
@@ -76,6 +77,23 @@ def test_a_body_from_before_the_clip_blocks_until_it_is_removed(tmp_path):
     assert hits[0]["blocking"] and hits[0]["t"] == pytest.approx(6.0) and hits[0]["t_end"] == pytest.approx(7.0)
     rep, hits = _dead(trial, 7.5, 9.5)
     assert not hits[0]["blocking"] and rep["metrics"]["dead_walkers"] == {"trial": 1, "window": 0, "seen": 0}
+
+
+def test_a_walker_taken_away_as_it_dies_is_a_note(tmp_path):
+    """The crowd takes a dead walker away at once only where no camera sees it."""
+    trial = _trial(tmp_path, [KILLED], {"7": (20.0, 1.2, 0, 4.0)})
+    assert not _dead(trial)[1][0]["blocking"]
+    trial = _trial(tmp_path / "b", [KILLED], {"7": (20.0, 1.2, 0, 4.3)})
+    assert _dead(trial)[1][0]["blocking"]
+
+
+def test_without_a_camera_log_it_says_so(tmp_path):
+    trial = _trial(tmp_path, [KILLED], {"7": (20.0, 1.2, 0, 10)})
+    (tmp_path / "film" / "main" / "camera.csv").unlink()
+    s = (tmp_path / "frames.csv").read_text().replace(";90;sumo;;", ";90;participant;driver;")
+    (tmp_path / "frames.csv").write_text(s)
+    hit = _dead(trial)[1][0]
+    assert hit["blocking"] and "no camera log" in hit["what"]
 
 
 def test_a_body_only_in_the_time_cut_out_of_the_clip_does_not_block(tmp_path):
