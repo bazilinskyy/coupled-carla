@@ -36,7 +36,9 @@ def test_renamed_assets_gone_from_catalogues_and_docs():
     old = [o.rsplit("/", 1)[-1] for o in RENAMES["renamed"]]
     new = [n.rsplit("/", 1)[-1] for n in RENAMES["renamed"].values()]
     for f in ("coupledcarla/data/street_props.json", "coupledcarla/data/meshes_1.0.json",
-              "unreal/StreetProps/SOURCES.md", "coupledcarla/streetlife.py", "tools/street_props.py", "README.md"):
+              "unreal/StreetProps/SOURCES.md", "coupledcarla/streetlife.py", "tools/street_props.py", "README.md",
+              "docs/street_furniture.md", "docs/traffic.md", "docs/pedestrian_looks.md", "docs/crossings.md",
+              "docs/realism_pilot.md"):
         text = (REPO / f).read_text()
         assert not [o for o in old if o in text], f
     props = json.loads((DATA / "street_props.json").read_text())["meshes"]
