@@ -574,11 +574,18 @@ class Builder:
                 items.append(("warning", m["car"], f"reaches {m['person']} after {m['car_there_at_s']} s, but a trial "
                                                    f"lasts {dur:g} s"))
         for k, p in self.state["people"].items():
-            half = p["action"] == "cross" and self.streets.other_half(self.streets.road(p["road"]), p["at_m"])
-            if half:
+            r = self.streets.road(p["road"])
+            half = p["action"] == "cross" and self.streets.other_half(r, p["at_m"])
+            if half and self.streets.island(r, p["at_m"]):
                 items.append(("warning", k, f"crosses only one half of a divided street and ends in the middle: "
                                             f"{half.id} ({self.streets.label(half)}) is the other half. A two-way "
                                             f"street without a divide suits a crossing better"))
+            w = self.walk(k)
+            for what, q in (("starts", w[0]), ("ends", w[-1]))[:len(w)]:
+                on = self.streets.on_road(*q)
+                if on:
+                    items.append(("warning", k, f"{what} on a traffic lane of {on.id} ({self.streets.label(on)}), where "
+                                                f"cars stop for them: choose another place along the street"))
         starts = [(k, self.way(k)["points"][0]) for k in self.state["cars"]]
         starts += [(k, _err(self.streets.on_lane, d["road"], d["at_m"])[:2]) for k, d in self.state["drivers"].items()]
         for i, (a, p) in enumerate(starts):

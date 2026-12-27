@@ -153,14 +153,46 @@ def test_the_scene_becomes_an_experiment_the_validator_accepts(b, root):
     assert "#   - the car drives 30 km/h" in path.read_text()
 
 
+def one_way_halves(net, apart=0.0):
+    """The two directions of Main Strasse as two one-way roads, `apart` metres between them."""
+    other = net.roads["-10#0"]
+    other.lanes = [([(x, y + apart) for x, y in pts], w, *rest) for pts, w, *rest in other.lanes]
+    other.line = [(x, y + apart) for x, y in other.line]
+    net.opposite = lambda r: None
+    return other
+
+
 def test_crossing_half_a_divided_street_is_said(b):
     net = b.streets
-    other = next(r for r in net.roads.values() if r.id == "-10#0")
-    net.opposite = lambda r: None                          # the two directions as two one-way roads
+    other = one_way_halves(net, apart=4.0)
     assert net.other_half(net.road("10#0"), 100) is other and net.other_half(net.road("20"), 50) is None
-    assert "-10#0" in net.describe(net.road("10#0"))["one_half_of_a_divided_street"]
+    assert net.island(net.road("10#0"), 100)
+    assert "ends on the island" in net.describe(net.road("10#0"))["one_half_of_a_divided_street"]
     b.add_person("pedestrian", "10#0", 120, "right", takes_part=True)
-    assert any("ends in the middle" in m for _, k, m in b.check() if k == "pedestrian")
+    (_, y0), (_, y1) = b.walk("pedestrian")
+    assert y0 == pytest.approx(-5.2 - 1, abs=0.1) and y1 == pytest.approx(1, abs=0.1)
+    said = [m for _, k, m in b.check() if k == "pedestrian"]
+    assert any("ends in the middle" in m for m in said) and not any("traffic lane" in m for m in said)
+
+
+def test_two_halves_without_an_island_are_crossed_together(b):
+    """Stationsplein in CARLA (2026-12-27): the robot ended its crossing on the other half's lane and the car stayed."""
+    net = b.streets
+    one_way_halves(net)
+    assert not net.island(net.road("10#0"), 100)
+    assert "crosses both" in net.describe(net.road("10#0"))["one_half_of_a_divided_street"]
+    assert "no island" in net.spot("10#0", 120)
+    b.add_person("pedestrian", "10#0", 120, "right", takes_part=True)
+    (_, y0), (_, y1) = b.walk("pedestrian")
+    assert y0 == pytest.approx(-5.2 - 1, abs=0.1) and y1 == pytest.approx(3.2 + 1, abs=0.1)
+    assert not [i for i in b.check() if i[1] == "pedestrian"]
+    assert net.on_road(120, 1.0).id == "-10#0" and net.on_road(120, 4.2) is None
+
+
+def test_somebody_on_a_traffic_lane_is_said(b):
+    b.add_person("pedestrian", "10#0", 120, "right", takes_part=True)
+    b.walk = lambda k: [(120, -6.2), (120, 1.0)]
+    assert any("ends on a traffic lane of -10#0" in m for _, k, m in b.check() if k == "pedestrian")
 
 
 def test_a_car_sees_somebody_at_the_far_kerb(b):
