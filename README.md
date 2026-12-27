@@ -1107,7 +1107,10 @@ strips across the carriageway at the stones' real size. Gutters get a dirt band,
 `surface` and the BGT's open paving (on Delft's clinkers oil stains read as ragged patches of asphalt). Maps built
 before 2026-12-23 lose the misplaced ones before their next trial (feature `wear_by_surface`: 2,464 on DelftCentre,
 2,344 on TUeCampus). Flat things on the road (markings, strips, litter, leaves, puddles) have no collision body, so cars on
-CARLA's physics do not climb them; litter and
+CARLA's physics do not climb them. They lie on their road's slope since 2026-12-27 (`coupledcarla/onslope.py`, at load, so
+built maps need no new build): laid level, a strip of gutter grime on a 2 % street had one end 4 cm in the air, and in
+Burlington 2,000 of 5,594 flat things had an edge more than 5 cm over or under the road (New York 470 of 10,557,
+Chernihiv 1,111 of 4,756, eindhoven_centre 105 of 8,403). Litter and
 gum stains lie around bins, benches, cafes and stations; puddles stand in the gutters only when the road is wet. Dutch
 city bikes (step-through and diamond frames, five colours, 12 % subscription bikes with a plain blue front tyre, 18 % city e-bikes
 with the battery in the rack (about 4.2 million of the Netherlands' 23 million bikes in 2024), 6 % CARLA 1.0's own

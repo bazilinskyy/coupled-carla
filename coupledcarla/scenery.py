@@ -2912,6 +2912,16 @@ class Scenery:
                     self._raise_lawn(pavements.lawn_meshes_of(mdir))
         except Exception as err:  # noqa: BLE001 - they stay at the ground's height
             log(f"scenery: items not lifted onto the pavements ({type(err).__name__}: {err})")
+        try:        # grime, puddles, arrows and other flat things on a climbing street
+            if (Path(mdir) / "map.xodr").exists():
+                from . import onslope
+                from .crowdpeds import mesh_dims
+                items, dims = [list(it) if it is not None else None for it in items], mesh_dims()
+                n_flat = onslope.lay(items, Path(mdir) / "map.xodr", lambda k: dims.get(self.meshes[k]))
+                if n_flat:
+                    log(f"scenery: {n_flat} flat things given their road's slope (onslope.py)")
+        except Exception as err:  # noqa: BLE001 - they stay level
+            log(f"scenery: flat things not laid on their road's slope ({type(err).__name__}: {err})")
         for it in items:
             if it is None:
                 continue
