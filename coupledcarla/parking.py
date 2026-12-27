@@ -1941,13 +1941,58 @@ def _seg_dist(p, a, b):
     return math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy)
 
 
-def scenery(client, world, mdir, tc, log=print, on_spawn=None, paths=None):
+WALK_CLEAR_M = 0.7          # a parked car keeps this far from the line somebody of the trial walks: a walker's width and a bit
+
+
+def off_walks(data, walks, log=print):
+    """trial_data without the cars that stand in the way of the trial's own people: walks, the lines they walk or cross
+    along ([[(x, y), ...], ...] in CARLA x, y). At eindhoven_crossing.yaml's kerb a parked car stood across the bot's
+    way: it stepped off, met the car and stood there for the rest of the trial (CARLA, 2026-12-27)."""
+    walks = [[(float(p[0]), float(p[1])) for p in w] for w in walks or [] if w]
+    if not walks:
+        return data
+    cat, gone = catalogue_sizes(data["catalog"]), set()
+    for it in data["items"]:
+        size = cat.get(data["meshes"][it[0]])
+        if size is None:                 # (a car's window glass goes with its car)
+            continue
+        hx, hy = size["ext"][0] + WALK_CLEAR_M, size["ext"][1] + WALK_CLEAR_M
+        c, s = math.cos(math.radians(it[4])), math.sin(math.radians(it[4]))
+        for w in walks:
+            own = [((x - it[1]) * c + (y - it[2]) * s, -(x - it[1]) * s + (y - it[2]) * c) for x, y in w]
+            if any(_meets_box(a, b, hx, hy) for a, b in zip(own, own[1:] or own)):
+                gone.add((it[1], it[2]))
+                break
+    if not gone:
+        return data
+    log(f"parked: {len(gone)} stalls left empty where the trial's own people walk")
+    return dict(data, items=[it for it in data["items"] if (it[1], it[2]) not in gone])
+
+
+def _meets_box(a, b, hx, hy):
+    """Whether the segment a-b meets the box |x| <= hx, |y| <= hy."""
+    lo, hi = 0.0, 1.0
+    for p, q, h in ((a[0], b[0], hx), (a[1], b[1], hy)):
+        d = q - p
+        if abs(d) < 1e-9:
+            if abs(p) > h:
+                return False
+            continue
+        t0, t1 = sorted(((-h - p) / d, (h - p) / d))
+        lo, hi = max(lo, t0), min(hi, t1)
+        if lo > hi:
+            return False
+    return True
+
+
+def scenery(client, world, mdir, tc, log=print, on_spawn=None, paths=None, walks=None):
     """A scenery.Scenery streaming the parked cars of this trial around the participants, or None. paths: the
-    participants' routes ([[(x, y), ...], ...]) that ParkedCars puts its vehicle actors along."""
+    participants' routes ([[(x, y), ...], ...]) that ParkedCars puts its vehicle actors along. walks: off_walks."""
     from .scenery import Scenery
     data = trial_data(mdir, tc, log)
     if not data or not data["items"]:
         return None
+    data = off_walks(data, walks, log)
     pc = (tc.get("simulation") or {}).get("parked") or {}
     if as_actors(world, tc):
         if any(len(p) < 2 for p in paths or []):      # somebody may go anywhere: no emblem on the static cars either

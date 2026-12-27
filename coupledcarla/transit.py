@@ -9,8 +9,8 @@ counted per hour, for a weekday, a Saturday and a Sunday. All of it goes to tran
 Trial (`routes`): each line runs at its timetable's frequency for the trial's local hour (simulation.time, else
 08:00 on a weekday), else at the OSM `interval` tag, else at a default; buses are already spread along the line at
 t = 0, as they would be, and stop at every stop. At simulation.time "now", the lines whose agency publishes
-GTFS-Realtime vehicle positions start with their buses where the real ones are at that moment. Trams and trains are left out: CARLA has no tram, and the maps
-have no rails.
+GTFS-Realtime vehicle positions start with their buses where the real ones are at that moment. Trams
+have their own modules (tramnet.py, trams.py; map.trams, off by default); trains are left out.
 """
 import csv
 import io
@@ -453,7 +453,7 @@ def _days_in(lo, hi):
     return out
 
 
-def gtfs_frequencies(bbox, cache, refs):
+def gtfs_frequencies(bbox, cache, refs, types=GTFS_BUS_TYPES):
     """For each line ref seen in OSM: trips per hour per direction that enter the box, for each day type.
 
     Returns ({ref: {"weekday": [24], "saturday": [24], "sunday": [24]}}, [feed ids used])."""
@@ -489,7 +489,7 @@ def gtfs_frequencies(bbox, cache, refs):
                 rtype = 3
             name = (r.get("route_short_name") or "").strip() or (r.get("route_long_name") or "").strip()
             ref = keys.get(_key(name)) or keys.get(_base(name))
-            if rtype in GTFS_BUS_TYPES and ref:
+            if rtype in types and ref:
                 routes[r["route_id"]] = ref
         if not routes:
             continue

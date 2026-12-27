@@ -1094,6 +1094,9 @@ def _room_behind(i, pos, u, room=None, side=None):
     return True
 
 
+NOT_KILLING = set()         # actor ids among the poses that are no CARLA vehicles, so its rule kills nobody (trams.py)
+
+
 def kill_suspects(pos, poses, dt, reach=KILL_REACH_M, min_mps=KILL_MPS):
     """{walker i: (vehicle id, gap m, speed)} for the walkers at pos {i: (x, y) or None} that a vehicle of poses (the
     bridge's {id: (x, y, yaw, speed, half length, half width)}) moving at min_mps or faster passes within reach of
@@ -1105,7 +1108,7 @@ def kill_suspects(pos, poses, dt, reach=KILL_REACH_M, min_mps=KILL_MPS):
             grid.setdefault((int(p[0] // cell), int(p[1] // cell)), []).append(i)
     out = {}
     for vid, (x, y, yaw, sp, hl, hw) in (poses or {}).items():
-        if abs(sp) < min_mps:
+        if abs(sp) < min_mps or vid in NOT_KILLING:
             continue
         ahead = sp * 1.25 * max(dt, 1e-3)
         c, s_ = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))

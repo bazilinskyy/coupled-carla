@@ -16,7 +16,8 @@ from . import designs, ehmi_design, ehmi_inside, shipdisplay, shiplights
 from .incar import SHIP_CLUSTER
 from .soundscape import Soundscape, WorldBodies, body_of
 
-SOUND_EVENTS = ("horn", "bell", "shout", "whistle")     # other road users' sounds the soundscape renders (Soundscape.event)
+# others' sounds the soundscape renders (Soundscape.event)
+SOUND_EVENTS = ("horn", "bell", "shout", "whistle", "tram_bell", "siren")
 
 
 SHIP_KINDS = ("ship", "ship_passenger")
@@ -119,6 +120,7 @@ class StationUX:
         self._actors = {}
         self.drones = []
         self.ears = None
+        self.trams, self.trams_t = [], 0.0      # the trams as sources of sound (trams.py)
         self.others, self.others_t = [], 0.0    # the other ships as sources of sound, and when they were there
         self.radar = None           # shipdisplay.Radar: a ship's bridge
         self.lights = shiplights.Overlay() if self.kind in SHIP_KINDS else None
@@ -280,7 +282,7 @@ class StationUX:
             return
         if msg.get("type") == "sound_event":  # the living city's horns and bells (livingcity.py, reactions.py)
             if self.scape is not None and msg.get("name") in SOUND_EVENTS:
-                at = (msg["x"], msg["y"], msg["z"]) if msg["name"] == "whistle" else None     # ships: no Body
+                at = (msg["x"], msg["y"], msg["z"]) if msg["name"] in ("whistle", "tram_bell") else None   # no Body
                 self.scape.event(msg["name"], msg.get("actor_id"), msg.get("kind"), at=at, length=msg.get("length"))
             return
         if msg.get("type") in ("drone_hud", "ship_hud"):   # a drone pilot hears from where they stand, not at the
@@ -298,6 +300,9 @@ class StationUX:
         if msg.get("type") == "ship_sounds":  # the ships' noise at the other stations (sound.ships: true)
             if self.kind not in SHIP_KINDS:
                 self.others, self.others_t = msg.get("sources") or [], self.t
+            return
+        if msg.get("type") == "tram_sounds":  # the trams' running noise (trams.py)
+            self.trams, self.trams_t = msg.get("sources") or [], self.t
             return
         if msg.get("type") == "ship_chart":
             if self.radar is not None:
@@ -418,6 +423,8 @@ class StationUX:
             self.scape.ship = (self.ship or {}).get("engine")
             dt = max(0.0, min(1.0, t - self.others_t))
             self.scape.ships = [dict(o, x=o["x"] + o["vx"] * dt, y=o["y"] + o["vy"] * dt) for o in self.others]
+            dt = max(0.0, min(1.0, t - self.trams_t))
+            self.scape.trams = [dict(o, x=o["x"] + o["vx"] * dt, y=o["y"] + o["vy"] * dt) for o in self.trams]
             self.scape.update(t, (loc.x, loc.y, loc.z, yaw), bodies, own=own, own_control=ctl, drones=self.drones,
                               listener_h=(self.scape.ship or {}).get("above_water"))
         auto, left = self._automation(tor, t)

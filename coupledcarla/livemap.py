@@ -276,7 +276,8 @@ class LiveFeed:
             for sid, cid in list(sync.sumo2carla_ids.items()):
                 got = at(cid)
                 if got is not None:
-                    kind = {"car": "sumo", "bike": "bike", "bus": "bus"}.get((types.get(cid) or ("car",))[0], "sumo")
+                    kind = {"car": "sumo", "bike": "bike", "scooter": "bike", "bus": "bus"}.get(
+                        (types.get(cid) or ("car",))[0], "sumo")
                     rows.append(feature(aff, kind, cid, sid, *got))
         for w in getattr(crowd, "walkers", None) or []:
             got = at(w.id)

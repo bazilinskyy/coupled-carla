@@ -201,6 +201,18 @@ def prepare(cfg, map_dir, work, duration_s, log=print):
             s = pt[2]
             log(f"public transport ({s['day']} {s['hour']:02d}:00): {s['lines_running']} of {s['lines']} OSM bus "
                 f"lines running, {s['buses']} buses")
+    tram = None      # trams on the map's tram lines (map.trams, traffic.trams: trams.py)
+    from . import trams
+    if trams.enabled(cfg, map_dir):
+        import sumolib
+        tram = trams.routes(map_dir, work, end, trams.options(cfg), when, tc["seed"], sumolib.net.readNet(
+            str(net), withInternal=False, withPedestrianConnections=False), pt[1] if pt else None, log)
+        if tram:
+            routes.append(tram[0])
+            additional += [] if pt else [tram[1]]
+            log(f"trams ({tram[2]['day']} {tram[2]['hour']:02d}:00): {tram[2]['lines_running']} of {tram[2]['lines']} "
+                f"lines running, {tram[2]['trams']} trams")
+    timetabled = [x[0] for x in (pt, tram) if x]
     cars_per_hour, flows, csum = tc["cars_per_hour"], None, None
     try:   # measured counts and the road-network demand estimate (counts.py)
         from . import counts
@@ -266,7 +278,7 @@ def prepare(cfg, map_dir, work, duration_s, log=print):
         routes.append(rou.name)
     try:     # no vehicle starts on a stub road shorter than itself (stubjoin.py); the bus routes keep their stops
         from . import stubjoin
-        stubjoin.clear_stub_departures([work / r for r in routes if not (pt and r == pt[0])], net, log)
+        stubjoin.clear_stub_departures([work / r for r in routes if r not in timetabled], net, log)
     except Exception as err:  # noqa: BLE001 - a refinement: never fail the trial for it
         log(f"stub roads: departures not checked ({type(err).__name__}: {err})")
     # City-sized maps: SUMO on the roads around the participants only, the demand cut to them (sumocrop.py)
@@ -279,7 +291,7 @@ def prepare(cfg, map_dir, work, duration_s, log=print):
         else:
             import sumolib
             small, _ = sumocrop.crop_net(net, pts, radius, Path(map_dir) / "sumo_areas", log)
-            stops = pt[1] if pt else None
+            stops = pt[1] if pt else tram[1] if tram else None
             rou, stops_out, n = sumocrop.cut_demand(small, net, routes, work, stops=stops, log=log)
             snet = sumolib.net.readNet(str(small), withInternal=False, withPedestrianConnections=False)
             kept_add = []
@@ -322,10 +334,14 @@ def prepare(cfg, map_dir, work, duration_s, log=print):
             boxguard.clear_departures([work / r for r in routes], sumo_net, log)
     except Exception as err:  # noqa: BLE001 - a refinement: never fail the trial for it
         log(f"box guard: departures not checked ({type(err).__name__}: {err})")
+    from . import emergency
+    blue = emergency.prepare(cfg, sumo_net, work, log)     # emergency vehicles with blue lights (emergency.py)
+    if blue:
+        additional = [*additional, blue]
     cfg_file = work / "trial.sumocfg"
     remove_xml = '\n    <time-to-teleport.remove value="true"/>' if teleport_remove else ""
     additional_xml = f'\n    <additional-files value="{",".join(additional)}"/>' if additional else ""
-    stop_xml = '\n    <stop-output value="sumo_stops.xml"/>' if pt else ""
+    stop_xml = '\n    <stop-output value="sumo_stops.xml"/>' if timetabled else ""
     cfg_file.write_text(f"""<configuration>
   <input>
     <net-file value="{sumo_net}"/>

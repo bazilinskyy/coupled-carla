@@ -16,13 +16,18 @@ import copy
 import math
 from types import SimpleNamespace
 
+import numpy as np
+
+from . import shipintent
 from . import shipmodel as sm
+from . import smallcraft
 from .colregs import GiveWay, closest_approach
 
 WHEN = ("at_m", "at", "at_s", "cpa_m", "tcpa_s", "ship")
 DO = ("speed_kn", "course_deg", "stop", "resume", "takeover")
 TRIGGER_KEYS = set(WHEN) | set(DO)
 WATCH_S = 1.0                     # how often she looks at the other ships
+KEEP_S = 10.0                     # sail_ahead() sails again after this, or when she changes her mind
 AHEAD_S = 900.0                   # foresee() looks at most this far ahead, ...
 FORESEE_DT = 2.0                  # ... in steps of this (s)
 
@@ -78,21 +83,31 @@ class Track:
         return [p for p, c in zip(self.points, self.cum) if c > m + 1e-6] or [self.points[-1]]
 
 
-def seen(s):
-    """What the others see of a ship (an AIShip): her place, heading, velocity and hull."""
-    return SimpleNamespace(name=s.name, hull=s.hull, x=s.ship.x, y=s.ship.y, psi=s.ship.psi, vel=s.ship.velocity_ne())
+def reach(hull):
+    """How near she comes to a point of her route before she steers for the next (m)."""
+    return hull.reach_m if smallcraft.is_craft(hull) else 0.5 * hull.lpp
+
+
+def seen(s, track=None, asks=False):
+    """What the others see of a ship (an AIShip): her place, heading, velocity and hull; of a sailing vessel also the
+    side the wind is on (tack); and what she tells those who can hear it (shipintent.py): her track, and whether she
+    asks for help."""
+    return SimpleNamespace(name=s.name, hull=s.hull, x=s.ship.x, y=s.ship.y, psi=s.ship.psi, vel=s.ship.velocity_ne(),
+                           tack=getattr(s.ship, "tack", 0), wind_from=getattr(s.ship, "wind_from", None),
+                           track=track, asks=asks)
 
 
 class Voyage:
     """Sails a ship along her route: step() each tick sets `pilot` (the Autopilot to steer by) and orders the engine.
     requests: how many triggers asked for a take-over in this step; events: (name, detail) for the log."""
+    share = 1.0                                  # of her speed, while she makes way for a rescue craft (shiprescue.py)
 
     def __init__(self, name, hull, route, speed_kn, triggers=(), colregs=None, to_ne=None, room=None):
         """room(hull, [(north, east, heading rad), ...]): the least water (m) beside her outline at each of these poses,
         0 or less on land (shippilot.Shore.room); None: no land known."""
         self.name, self.hull, self.speed_kn = name, hull, float(speed_kn)
         self.track = Track(route)
-        self.reach = 0.5 * hull.lpp
+        self.reach = reach(hull)
         self.course = None                       # a trigger's course, off the route
         self.way = GiveWay(colregs) if colregs else None
         self.room, self.beside = room, None      # beside: the water beside her when she last was on her own way
@@ -105,6 +120,8 @@ class Voyage:
                 trg["_m"] = float(trg["at_m"])
             self.triggers.append([trg, False])
         self.arrived = False
+        self._sailed = {}                        # sail_ahead's last tracks
+        self.intent_s = None                     # shipintent.py: she is equipped and sends this many seconds of her track
         self.pilot = None
         self.requests = 0
         self.events = []
@@ -126,7 +143,7 @@ class Voyage:
         self.follow(self.track.ahead())
         self._ordered = None
         if self.way:
-            self.way.met, self.way.alter, self.way.factor = {}, 0.0, 1.0
+            self.way.met, self.way.alter, self.way.factor, self.way.helps = {}, 0.0, 1.0, set()
 
     def _holds(self, trg, t, ship, others):
         if "_m" in trg and self.track.m < min(trg["_m"], self.track.length - 1.0):
@@ -176,9 +193,10 @@ class Voyage:
             if self.room is not None and not self.way.alter:
                 self.beside = float(self.room(self.hull, [(ship.x, ship.y, ship.psi)])[0])
             alter, factor = self.way.decide(
-                SimpleNamespace(name=self.name, hull=self.hull, x=ship.x, y=ship.y, psi=ship.psi,
-                                vel=ship.velocity_ne()), self._intended(ship), others(), current,
-                None if self.room is None else lambda *a: self.foresee(ship, *a), self.speed_kn * sm.KNOT)
+                seen(SimpleNamespace(name=self.name, hull=self.hull, ship=ship), self.sent(ship, plain=True)),
+                self._intended(ship), others(), current,
+                None if self.room is None else lambda *a: self.foresee(ship, *a), self._full(ship),
+                getattr(ship, "can_head", None))
             self.events += self.way.events
             self.way.events = []
             if alter:
@@ -187,10 +205,62 @@ class Voyage:
                 self.follow(self.track.ahead(self.track.m + self.reach))
         if self.course is not None and not (self.way and self.way.alter):
             self._steer(self.course)
-        kn = 0.0 if self.arrived else self.speed_kn * factor
+        kn = 0.0 if self.arrived else self.speed_kn * factor * self.share
         if kn != self._ordered:
             self._ordered = kn
             ship.order_speed(kn)
+
+    def sent(self, ship, plain=False):
+        """Her track for the others (shipintent.py), None when she is not equipped; plain: the one she would sail with
+        nobody about, by which she judges whether she has to act."""
+        if self.intent_s is None:
+            return None
+        return self.sail_ahead(ship, self.intent_s, plain)
+
+    def _plan(self, plain):
+        """What her track depends on besides her place: while it stays the same the track is used again (KEEP_S)."""
+        way = self.way
+        return (self.course, self.speed_kn * self.share, self.arrived, *((way.alter != 0.0, round(way.to, 2) if way.alter else 0.0,
+                                                             way.factor) if way is not None and not plain else ()))
+
+    def sail_ahead(self, ship, seconds, plain=False):
+        """A copy of the ship sailed ahead for so long, her places every shipintent.STEP_S: on her route or the course of a
+        trigger; when she has altered for others on that course first (HOLD_S), unless plain. Kept for KEEP_S."""
+        step, plan = shipintent.STEP_S, self._plan(plain)
+        kept = self._sailed.get(plain)
+        if kept is None or kept[0] != plan or not 0.0 <= ship.t - kept[1] <= KEEP_S:
+            kept = self._sailed[plain] = plan, ship.t, self._sail(ship, seconds + KEEP_S, plain)
+        t = np.arange(len(kept[2])) * step
+        now = ship.t - kept[1] + np.arange(int(round(seconds / step)) + 1) * step
+        return np.column_stack([np.interp(now, t, kept[2][:, k]) for k in (0, 1)])
+
+    def _sail(self, ship, seconds, plain):
+        s = copy.copy(ship)
+        s.log, s.wave_every_s, s._wave_t = [], math.inf, s.t
+        track, way = copy.copy(self.track), None if plain else self.way
+        altered = way is not None and (way.alter or way.factor < 1.0)
+
+        def on_her_way():
+            s.order_speed(0.0 if self.arrived else self.speed_kn * self.share)
+            s.autopilot = sm.Autopilot(heading=self.course) if self.course is not None else sm.Autopilot(
+                waypoints=track.ahead(track.m + self.reach), reach_m=self.reach)
+        if altered:
+            s.order_speed(self.speed_kn * way.factor)
+            s.autopilot = sm.Autopilot(heading=sm.wrap(way.to if way.alter else self._intended(ship)))
+        else:
+            on_her_way()
+        out, every = [(s.x, s.y)], round(shipintent.STEP_S / FORESEE_DT)
+        for k in range(1, int(round(seconds / FORESEE_DT)) + 1):
+            s.step(FORESEE_DT)
+            track.at(s.x, s.y)
+            if altered and k * FORESEE_DT >= shipintent.HOLD_S:
+                altered = False
+                on_her_way()
+            if self.course is None and not altered and (s.autopilot.done or track.m >= track.length - 1.0):
+                s.order_speed(0.0)
+            if k % every == 0:
+                out.append((s.x, s.y))
+        return np.array(out)
 
     def foresee(self, ship, course, share, hold_s):
         """Sails a copy of the ship ahead: this course (rad) at this share of her speed for hold_s, then back to her route
@@ -231,12 +301,16 @@ class Voyage:
             least = min(least, self.room(self.hull, poses).min())
         return max(0.0, float(least)) / want
 
+    def _full(self, ship):
+        """Her speed when nothing slows her (m/s): the ordered one; a small craft's, what she makes of it now."""
+        v = self.speed_kn * sm.KNOT
+        return ship.makes(v) if hasattr(ship, "makes") else v
+
     def _intended(self, ship):
         """The course she would steer with nobody about."""
-        if self.course is not None:
-            return self.course
         ahead = self.track.ahead(self.track.m + self.reach)[0]
-        return math.atan2(ahead[1] - ship.y, ahead[0] - ship.x)
+        course = self.course if self.course is not None else math.atan2(ahead[1] - ship.y, ahead[0] - ship.x)
+        return ship.sails_to(course) if hasattr(ship, "sails_to") else course      # a yacht: what the wind lets her
 
     def _steer(self, heading):
         if self.pilot is self.route_pilot:

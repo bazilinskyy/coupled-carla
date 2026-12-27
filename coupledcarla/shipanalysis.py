@@ -19,10 +19,11 @@ more, a heading order changed by ACTION_HEADING_DEG or more, or a telegraph orde
 import csv
 import math
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 
-from . import colregs
+from . import colregs, smallcraft
 
 RADIUS_M = 1000.0
 RISK_CPA_M, RISK_TCPA_S = 500.0, 600.0
@@ -167,6 +168,8 @@ def encounter(own, ship, hulls, br, events):
     risk = (cpa < RISK_CPA_M) & (tcpa > 0.0) & (tcpa < RISK_TCPA_S)
     i = int(np.argmax(risk)) if risk.any() else k
     kind, gives = colregs.encounter((n[i], e[i]), psi[i], (vn[i], ve[i]), (m[i], f[i]), chi[i], (wn[i], we[i]))
+    # small craft: rule 18 (`narrow_channel` is not looked at)
+    kind, gives = smallcraft.conduct((kind, gives), SimpleNamespace(hull=ha), SimpleNamespace(hull=hb), {})
     if not risk.any():                       # they never came close enough for a rule to apply
         kind, gives = "no risk", False
     out = {"role": own.name, "ship": ship.name, "hull": hb.name, "t_first": round(float(t[0]), 2),

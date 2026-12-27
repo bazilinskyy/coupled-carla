@@ -136,6 +136,30 @@ def test_arrive_sets_the_release_from_the_routes_own_length(ai, monkeypatch):
     assert later == pytest.approx(40.0 - gaptask.ramp_time(150.4 - 2.3, 30.0, 2.0) - ai.RAMP_LAG_S)
 
 
+@pytest.mark.parametrize("kmh", [15.0, 30.0, 50.0])
+def test_a_car_stops_once_at_a_red_light(ai, kmh):
+    # it let go of the brake and took it again five times a second, as the distance it needs shrinks with its speed
+    # (eindhoven_emergency in CARLA, 2026-12-27)
+    car, _ = scripted_car(ai, [], VehicleLightState.NONE)
+    car.plan, v, left = _plan(5), kmh / 3.6, 60.0
+    car.vehicle.get_velocity = lambda: Loc(x=v, y=0.0)
+    car.target = car.desired = kmh
+    speeds = []
+    for k in range(2000):
+        car.light = ("vri1", left, "r")
+        ctl = car.step(0.02 * k, 0.02)
+        v = max(0.0, v + 0.02 * (3.0 * ctl.throttle * (v < kmh / 3.6) - 7.0 * ctl.brake - 0.1))
+        left -= 0.02 * v
+        speeds.append(v)
+    assert [e[0] for e in car.events] == ["agent_stops"]
+    assert v < 0.05 and 0.3 < left < 2.0
+    hard = max(a - b for a, b in zip(speeds, speeds[1:]) if a > 0.5) / 0.02          # the brake holds it below that
+    assert hard < 5.0
+    car.light = ("vri1", left, "G")
+    ctl = car.step(40.0, 0.02)
+    assert car.events[-1][0] == "agent_goes" and ctl.throttle > 0.0
+
+
 def test_a_stream_car_follows_again_once_past_its_arrival_point(ai):
     # follow_vehicles: false holds a gap up to the point it is measured at; after it the car must brake for the
     # car ahead, or a stream drives into its own queue at the next red light (gap study, CARLA, 2026-12-27)

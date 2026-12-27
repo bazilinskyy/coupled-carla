@@ -22,7 +22,7 @@ from pathlib import Path
 
 import yaml
 
-from . import streetindex
+from . import smallcraft, streetindex
 
 ROOT = Path(__file__).resolve().parent.parent
 FOLDER = "assistant"                 # experiments/assistant/<name>.yaml
@@ -43,9 +43,25 @@ TRAFFIC = {"none": (0, 0, 0), "light": (600, 300, 4), "normal": (1800, 900, 6), 
 EHMI = {"driving": {"text": "DRIVING", "color": [255, 170, 0]},
         "yielding": {"text": "I'M STOPPING", "color": [0, 190, 255]},
         "go": {"text": "GO AHEAD", "color": [0, 230, 120]}}
+SECTIONS = ("cars", "people", "drivers", "passengers", "ships", "drones")
+HULLS = {"container ship": "kcs", "container feeder": "feeder", "coastal tanker": "tanker", "large tanker": "kvlcc2",
+         "ferry": "ropax", "cruise ship": "cruise", "inland barge": "barge", "tug": "tug",
+         "water taxi": "water_taxi", "fast rubber boat": "rib", "sailing yacht": "yacht", "rowing boat": "rowing_boat",
+         "uncrewed workboat": "workboat"}
+SHIP_VIEWS = {"bridge": "bridge", "bridge wing": "bridge_wing", "behind the ship": "chase", "deck": "deck"}
+SHIPS_KNOW = {"what they see": None, "where others will go": "share", "that and help": "agree"}     # shipintent.py
+DRONES = {"hovers": "hover", "patrols": "patrol", "delivers": "delivery", "swarm": "swarm"}
+DRONE_VIEWS = {"from the drone": "fpv", "from the ground": "los", "behind the drone": "chase"}
+FLY_M = 45.0                         # a pilot's test robot flies this high
 SLOTS = ("front", "rear", "roof", "road", "eyes")
 ACCEL = 2.0                          # m/s2, a scripted car's default
 _DRAWING = threading.Lock()
+
+
+def hull_of(kind):
+    """The hull of one of HULLS: a ship's or a small craft's."""
+    from . import ships
+    return ships.hull_of({"hull": HULLS[kind]})
 
 
 class SceneError(ValueError):
@@ -75,10 +91,12 @@ def travel_s(metres, kmh, accel=ACCEL):
 class Builder:
     def __init__(self, root=ROOT):
         self.root = Path(root)
-        self.streets = None
+        self.streets, self.water = None, None
         self.state = {"map": None, "name": None, "title": "", "question": "", "cars": {}, "people": {}, "drivers": {},
-                      "passengers": {}, "traffic": {"level": "none", "cars_per_hour": 0, "bikes_per_hour": 0,
-                                                    "buses_per_hour": 0, "pedestrians": 0},
+                      "passengers": {}, "ships": {}, "drones": {},
+                      "water": {"give_way": True, "ships_know": "what they see"},
+                      "traffic": {"level": "none", "cars_per_hour": 0, "bikes_per_hour": 0, "buses_per_hour": 0,
+                                  "pedestrians": 0, "robots": 0, "e_scooters": 0.0},
                       "weather": "cloudy", "ehmi": copy.deepcopy(EHMI),
                       "trials": {"duration_s": 60, "conditions": [], "repeats": 1, "order": "latin"},
                       "assumptions": []}
@@ -116,6 +134,7 @@ class Builder:
         del self.history[n:]
         if self.state["map"] != old_map:
             self.streets, self.near = self._streets(self.state["map"]) if self.state["map"] else None, None
+            self.water = None
         self.version += 1
         return True
 
@@ -126,7 +145,7 @@ class Builder:
         if self._sources is None:
             self._sources = {}
             base = self.root / "experiments"
-            files = [f for sub in ("places", "cities", ".") for f in sorted((base / sub).glob("*.yaml"))]
+            files = [f for sub in ("places", "cities", "ports", ".") for f in sorted((base / sub).glob("*.yaml"))]
             for f in files:
                 try:
                     doc = yaml.safe_load(f.read_text(encoding="utf-8"))
@@ -159,16 +178,16 @@ class Builder:
         if name == self.state["map"]:
             return
         new = copy.deepcopy(self.state)
-        dropped = [k for sec in ("cars", "people", "drivers", "passengers") for k in new[sec]]
-        for sec in ("cars", "people", "drivers", "passengers"):       # their streets are on the old map
+        dropped = [k for sec in SECTIONS for k in new[sec]]
+        for sec in SECTIONS:       # their streets are on the old map
             new[sec] = {}
-        new["trials"]["conditions"] = [dict(c, changes=[]) for c in new["trials"]["conditions"]]
+        new["trials"]["conditions"] = [dict(c, changes=[], give_way=None, ships_know=None) for c in new["trials"]["conditions"]]
         new["map"] = name
-        old, self.streets = self.streets, self._streets(name)
+        old, self.streets, self.water = (self.streets, self.water), self._streets(name), None
         try:
             self._change(new)
         except SceneError:
-            self.streets = old
+            self.streets, self.water = old
             raise
         self.near = None
         return dropped
@@ -182,6 +201,13 @@ class Builder:
             self.near = (m[0], m[2], m[3])
         return got
 
+    def waterways(self):
+        """The map's water for ships (waterways.py), looked up once."""
+        if self.water is None:
+            from . import waterways
+            self.water = waterways.Waterways(self.root / "maps" / self.state["map"], self.need_map())
+        return self.water
+
     def place_facts(self):
         """What the map says about the places in the scene. Written here, not by the language model, which can be
         wrong about them."""
@@ -190,6 +216,10 @@ class Builder:
         st, out = self.state, {}
         for k, v in list(st["people"].items()) + list(st["drivers"].items()) or list(st["cars"].items()):
             out.setdefault(self.streets.spot(v["road"], v["at_m"], self.near), []).append(k)
+        for k, v in st["ships"].items():
+            f = next(x for x in self.waterways().describe() if x["id"] == v["fairway"])
+            out.setdefault(f"{f['id']}: water of about {f['width_m']} m between the shores, {f['length_m']} m long, "
+                           f"{' to '.join(f['directions'][::-1])}; its depth is not known", []).append(k)
         return [f"{', '.join(ks)} on {t}" for t, ks in out.items()]
 
     def need_map(self):
@@ -200,17 +230,17 @@ class Builder:
     # -- items
 
     def _section(self, item):
-        for sec in ("cars", "people", "drivers", "passengers"):
+        for sec in SECTIONS:
             if item in self.state[sec]:
                 return sec
         raise SceneError(f"there is no {item!r} in the scene; it has: "
-                         f"{', '.join(k for s in ('cars', 'people', 'drivers', 'passengers') for k in self.state[s]) or 'nothing yet'}")
+                         f"{', '.join(k for s in SECTIONS for k in self.state[s]) or 'nothing yet'}")
 
     def _put(self, sec, item, values):
         self.need_map()
         if not NAME_RE.match(item or ""):
             raise SceneError(f"the id {item!r} needs small letters, digits and _ only, starting with a letter")
-        for s in ("cars", "people", "drivers", "passengers"):
+        for s in SECTIONS:
             if item in self.state[s]:
                 raise SceneError(f"{item!r} is already in the scene; use change_item, or another id")
         new = copy.deepcopy(self.state)
@@ -238,8 +268,31 @@ class Builder:
                                         slider=slider))
 
     def add_passenger(self, item, car, sets_messages=False, button=None, slider=None):
-        """A participant who rides in one of the self-driving cars (and may choose its messages)."""
+        """A participant who rides in one of the self-driving cars (and may choose its messages), or on a ship's deck."""
         self._put("passengers", item, dict(car=car, sets_messages=sets_messages, button=button, slider=slider))
+
+    def add_ship(self, item, kind, fairway, towards, at_m=0.0, speed_kn=7.0, start_s=0.0, crosses=False,
+                 takes_part=False, controls="keyboard", view="bridge", button=None, slider=None):
+        """A ship under way on a fairway, or across it; takes_part: a participant steers her."""
+        self._put("ships", item, dict(kind=kind, fairway=fairway, towards=towards, at_m=at_m, speed_kn=speed_kn,
+                                      start_s=start_s, crosses=crosses, takes_part=takes_part, controls=controls,
+                                      view=view, button=button, slider=slider))
+
+    def set_water(self, give_way=None, ships_know=None):
+        """How the ships that nobody steers behave: by the collision rules or straight on, and what they know."""
+        new = copy.deepcopy(self.state)
+        if give_way is not None:
+            new["water"]["give_way"] = bool(give_way)
+        if ships_know is not None:
+            new["water"]["ships_know"] = one_of(ships_know, SHIPS_KNOW, "ships_know")
+        self._change(new)
+
+    def add_drone(self, item, does, road, at_m, radius_m=150.0, count=1, height_m=None, start_s=2.0, takes_part=False,
+                  controls="gamepad", view="from the drone", button=None, slider=None):
+        """Drones round a place on a street, or a participant's own drone, which takes off beside it."""
+        self._put("drones", item, dict(does=does, road=road, at_m=at_m, radius_m=radius_m, count=count,
+                                       height_m=height_m, start_s=start_s, takes_part=takes_part, controls=controls,
+                                       view=view, button=button, slider=slider))
 
     def change_item(self, item, **values):
         sec = self._section(item)
@@ -255,7 +308,7 @@ class Builder:
         new = copy.deepcopy(self.state)
         del new[sec][item]
         gone = []
-        if sec == "cars":
+        if sec in ("cars", "ships"):
             for k, p in list(new["passengers"].items()):
                 if p["car"] == item:
                     del new["passengers"][k]
@@ -265,24 +318,31 @@ class Builder:
                     p["looks_at"] = None
             for c in new["trials"]["conditions"]:
                 c["changes"] = [x for x in c["changes"] if x["car"] != item]
+                if not new["ships"]:
+                    c["give_way"] = c["ships_know"] = None
         self._change(new)
         return gone
 
     # -- settings
 
     def set_traffic(self, level="normal", pedestrians=0, cars_per_hour=None, bikes_per_hour=None,
-                    buses_per_hour=None):
+                    buses_per_hour=None, robots=0, e_scooters=0.0):
         """The traffic around the scene, over the whole map; pedestrians: a number near the participants or "auto"
-        (as many as the place's real streets have)."""
+        (as many as the place's real streets have); robots: delivery robots on the pavements near the participants;
+        e_scooters: the share of the cyclists that ride one instead (micromobility.py)."""
         one_of(level, TRAFFIC, "traffic level")
         if pedestrians != "auto" and not (isinstance(pedestrians, int) and 0 <= pedestrians <= 80):
             raise SceneError("pedestrians is a number from 0 to 80, or \"auto\"")
+        if not (isinstance(robots, int) and 0 <= robots <= 12):
+            raise SceneError("robots is a number from 0 to 12")
         c, b, u = TRAFFIC[level]
+        if not 0.0 <= e_scooters <= 1.0 or e_scooters and not (b if bikes_per_hour is None else bikes_per_hour):
+            raise SceneError("e_scooters is a share of the cyclists, from 0 to 1: it needs a traffic level with cyclists")
         new = copy.deepcopy(self.state)
         new["traffic"] = {"level": level, "cars_per_hour": c if cars_per_hour is None else cars_per_hour,
                           "bikes_per_hour": b if bikes_per_hour is None else bikes_per_hour,
                           "buses_per_hour": u if buses_per_hour is None else buses_per_hour,
-                          "pedestrians": pedestrians}
+                          "pedestrians": pedestrians, "robots": robots, "e_scooters": e_scooters}
         self._change(new)
 
     def set_weather(self, weather):
@@ -301,7 +361,7 @@ class Builder:
         self._change(new)
 
     def set_trials(self, duration_s=60.0, conditions=(), repeats=1, order="latin"):
-        """conditions: [{name, weather, changes: [{car, ehmi, yields, speed_kmh}]}]; without any, one trial. Every
+        """conditions: [{name, weather, changes: [{car, ehmi, yields, speed_kmh}], give_way, ships_know}]; without any, one trial. Every
         participant gets every condition `repeats` times, ordered per participant (latin: balanced)."""
         new = copy.deepcopy(self.state)
         got = []
@@ -315,7 +375,8 @@ class Builder:
                 changes.append({k: v for k, v in x.items() if v is not None})
             if c.get("weather"):
                 one_of(c["weather"], WEATHERS, "weather")
-            got.append({"name": c["name"], "weather": c.get("weather"), "changes": changes})
+            got.append({"name": c["name"], "weather": c.get("weather"), "changes": changes,
+                        "give_way": c.get("give_way"), "ships_know": c.get("ships_know")})
         if len({c["name"] for c in got}) != len(got):
             raise SceneError("two conditions have the same name")
         new["trials"] = {"duration_s": duration_s, "conditions": got, "repeats": repeats, "order": order}
@@ -374,8 +435,61 @@ class Builder:
             one_of(d["controls"], ("wheel", "keyboard", "gamepad"), f"{k}: controls")
             one_of(d["vehicle"], VEHICLES, f"{k}: vehicle")
         for k, p in st["passengers"].items():
-            if p["car"] not in st["cars"]:
-                raise SceneError(f"{k} rides in {p['car']!r}, which is not one of the cars")
+            if p["car"] not in st["cars"] and p["car"] not in st["ships"]:
+                raise SceneError(f"{k} rides in {p['car']!r}, which is not one of the cars or ships")
+            if p["car"] in st["ships"] and p["sets_messages"]:
+                raise SceneError(f"{k} is on a ship: ships show no messages that a passenger could choose")
+            if p["car"] in st["ships"] and st["ships"][p["car"]]["start_s"] > 0:
+                raise SceneError(f"{p['car']} carries {k}, so she must be there from the start: start_s 0")
+            if p["car"] in st["ships"] and smallcraft.mine(HULLS.get(st["ships"][p["car"]]["kind"])):
+                raise SceneError(f"{k} cannot stand on {p['car']}: a small boat has no deck for a participant; use a ship")
+        for k, v in st["ships"].items():
+            one_of(v["kind"], HULLS, f"{k}: kind")
+            one_of(v["view"], SHIP_VIEWS, f"{k}: view")
+            one_of(v["controls"], ("keyboard", "gamepad"), f"{k}: controls")
+            if v["takes_part"] and v["view"] == "deck":
+                raise SceneError(f"{k}: who steers stands on the bridge; a passenger is added with add_passenger")
+            if not 1.0 <= v["speed_kn"] <= 25.0:
+                raise SceneError(f"{k}: speed_kn must be between 1 and 25 (7 is usual in a port)")
+            if v["takes_part"] and v["start_s"] > 0:
+                raise SceneError(f"{k}: a participant's ship is there from the start: start_s 0")
+            hull = hull_of(v["kind"])
+            if smallcraft.is_craft(hull):
+                if v["takes_part"] and hull.propulsion != "power":
+                    raise SceneError(f"{k}: a participant can steer a boat with an engine, not a {v['kind']}")
+                if v["speed_kn"] > hull.top_kn:
+                    raise SceneError(f"{k}: a {v['kind']} makes at most {hull.top_kn:.0f} knots")
+            self.voyage(k)
+        for k, d in st["drones"].items():
+            one_of(d["does"], DRONES, f"{k}: does")
+            one_of(d["view"], DRONE_VIEWS, f"{k}: view")
+            one_of(d["controls"], ("gamepad", "keyboard", "rc"), f"{k}: controls")
+            if not 1 <= d["count"] <= 60:
+                raise SceneError(f"{k}: count must be between 1 and 60")
+            if d["height_m"] is not None and not 5 <= d["height_m"] <= 120:
+                raise SceneError(f"{k}: height_m must be between 5 and 120 (the EU's limit for most flights)")
+            if not 20 <= d["radius_m"] <= 1000:
+                raise SceneError(f"{k}: radius_m must be between 20 and 1000")
+
+    def voyage(self, item):
+        """The way of a ship, [(x, y), ...], checked against the shores."""
+        v = self.state["ships"][item]
+        w = self.waterways()
+        way = _err(w.lane, v["fairway"], v["towards"], v["at_m"], v["crosses"])
+        hull = hull_of(v["kind"])
+        first, last = w.fits(way, hull)
+        free = last - first
+        if free < (max(60.0, 2.0 * hull.lpp) if v["crosses"] else 300.0):
+            raise SceneError(f"{item}: a {v['kind']} ({hull.lpp:.0f} m long) has only {free:.0f} m of water before her there "
+                             f"(the shore or the end of the fairway, not its depth). " + (
+                                 "Let her cross somewhere else along the fairway (at_m), or choose a smaller ship"
+                                 if v["crosses"] else "at_m counts in her own direction: 0 is where she enters the fairway, "
+                                 "for a ship the other way too. Choose a smaller at_m, or a smaller ship"))
+        return [streetindex.along(way, first)[:2], streetindex.along(way, last)[:2]]
+
+    def drone_place(self, item):
+        d = self.state["drones"][item]
+        return _err(self.streets.kerb, d["road"], d["at_m"], "right", 2.0)
 
     # -- the experiment
 
@@ -397,6 +511,10 @@ class Builder:
         doc["simulation"] = {"step": 0.02, "weather": copy.deepcopy(WEATHERS[st["weather"]])}
         doc["traffic"] = {k: tr[k] for k in ("cars_per_hour", "bikes_per_hour", "buses_per_hour")}
         doc["traffic"]["walkers"] = {"count": tr["pedestrians"]}
+        micro = {**({"robots": {"count": tr["robots"]}} if tr.get("robots") else {}),
+                 **({"scooters": {"share": tr["e_scooters"]}} if tr.get("e_scooters") else {})}
+        if micro:
+            doc["micromobility"] = micro
         ehmi = any(c["ehmi"] != "off" for c in st["cars"].values()) or st["passengers"] or \
             any("ehmi" in x for c in st["trials"]["conditions"] for x in c["changes"])
         if ehmi:
@@ -407,7 +525,9 @@ class Builder:
 
         def answers(p):
             return {"response": {k: p[k] for k in ("button", "slider") if p[k]}} if p["button"] or p["slider"] else {}
-        stations = any(p["takes_part"] for p in st["people"].values()) or bool(st["passengers"])
+        own = [k for sec in ("ships", "drones") for k, v in st[sec].items() if v["takes_part"]]
+        stations = any(p["takes_part"] for p in st["people"].values()) or bool(st["passengers"]) or \
+            len(own) + (len(st["drivers"]) if own else 0) > 1      # else the host's own window is theirs
         for k, p in st["people"].items():
             if p["takes_part"]:
                 pts = self.walk(k)
@@ -424,6 +544,10 @@ class Builder:
                 if p["action"] == "cross":       # cars yield to them at the kerb already (crossgate.crossing)
                     parts[-1]["crossing_to"] = dict(zip(("lat", "lon"), ll(pts[-1])))
         for k, p in st["passengers"].items():
+            if p["car"] in st["ships"]:
+                parts.append({"role": k, "kind": "ship_passenger", "station": True, "ship": p["car"], "view": "deck",
+                              "input": "keyboard", **answers(p)})
+                continue
             parts.append({"role": k, "kind": "av_passenger", "station": True, "agent": p["car"],
                           "bot": {"ehmi": "auto"}, **answers(p)})
         for k, d in st["drivers"].items():
@@ -433,6 +557,7 @@ class Builder:
                           "vehicle": VEHICLES[d["vehicle"]], "input": d["controls"],
                           "spawn": {"lat": at[0], "lon": at[1], "heading": streetindex.heading(ux, uy)},
                           **answers(d)})
+        self._water_and_air(doc, parts, ll, answers, stations)
         doc["participants"] = parts
         if stations:
             doc["coupling"] = {"visual_sync_at_s": [2]}
@@ -450,12 +575,18 @@ class Builder:
             if not p["takes_part"]:
                 agents.append({"id": k, "kind": "walker", "path": [ll(q) for q in self.walk(k)],
                                "speed": p["speed_ms"], "start_s": p["start_s"]})
-        doc["agents"] = agents
+        if agents or not (st["ships"] or st["drones"]):
+            doc["agents"] = agents
         t = st["trials"]
         if t["conditions"]:
             doc["conditions"] = {}
             for c in t["conditions"]:
                 over = {}
+                water = {k: c[k] for k in ("give_way", "ships_know") if c.get(k) is not None}
+                if water:
+                    if not st["ships"]:
+                        raise SceneError(f"condition {c['name']} changes how ships behave, but there are none")
+                    over["ships"] = self._rules({**st["water"], **water})
                 if c["weather"]:
                     over["simulation"] = {"weather": copy.deepcopy(WEATHERS[c["weather"]])}
                 patch = {}
@@ -475,6 +606,90 @@ class Builder:
         else:
             doc["trials"] = [{"duration_s": t["duration_s"]} for _ in range(t["repeats"])]
         return doc
+
+    @staticmethod
+    def _rules(water):
+        return {"colregs": bool(water["give_way"]), "intent": one_of(water["ships_know"], SHIPS_KNOW, "ships_know")
+                and SHIPS_KNOW[water["ships_know"]]}
+
+    def _water_and_air(self, doc, parts, ll, answers, stations):
+        """The ships and drones of the scene, and the participants who steer them."""
+        st = self.state
+        seat = {"station": True} if stations else {}
+        fleet = []
+        for k, v in st["ships"].items():
+            way = self.voyage(k)
+            if v["takes_part"]:
+                at = ll(way[0])
+                parts.append({"role": k, "kind": "ship", **seat, "hull": HULLS[v["kind"]],
+                              "spawn": {"lat": at[0], "lon": at[1], "heading": streetindex.heading(
+                                  way[-1][0] - way[0][0], way[-1][1] - way[0][1])},
+                              "speed_kn": v["speed_kn"], "input": v["controls"], "view": SHIP_VIEWS[v["view"]],
+                              "displays": {"cluster": True, "radar": {"range_m": 1500, "vector_min": 2}},
+                              "bot": {"path": [ll(q) for q in way[1:]]}, **answers(v)})
+            else:
+                fleet.append({"id": k, "hull": HULLS[v["kind"]], "speed_kn": v["speed_kn"],
+                              **({"start_s": v["start_s"]} if v["start_s"] else {}), "route": [ll(q) for q in way]})
+        if st["ships"]:
+            doc["ships"] = {"visual": "auto", "environment": {"wind_mps": "auto"}, **self._rules(st["water"]),
+                            "fleet": fleet}
+        missions = []
+        for k, d in st["drones"].items():
+            x, y = self.drone_place(k)[:2]
+            at = dict(zip(("lat", "lon"), ll((x, y))))
+            r = d["radius_m"]
+            if d["takes_part"]:
+                h = d["height_m"] or FLY_M
+                loop = [(x + r * a, y + r * b) for a, b in ((0.0, 0.5), (0.5, 0.0), (0.0, -0.5), (-0.5, 0.0))]
+                loop = [q for q in loop if self.streets.inside(*q)]
+                parts.append({"role": k, "kind": "drone", **seat, "airframe": "consumer", "mode": "position",
+                              "input": d["controls"], "view": DRONE_VIEWS[d["view"]], "spawn": {**at, "heading": 0},
+                              "geofence": {"radius_m": max(100.0, r), "max_altitude_m": 120},
+                              "bot": {"path": [[*at.values(), h]] + [[*ll(q), h] for q in loop] +
+                                      [[*at.values(), h], [*at.values(), 3]], "speed": 7, "start_s": 4, "land": True},
+                              **answers(d)})
+                continue
+            m = {"kind": DRONES[d["does"]], "id": k, "start_s": d["start_s"]}
+            if d["does"] == "hovers":
+                m["point"] = {**at, "height_m": d["height_m"] or 30.0}
+                if d["count"] > 1:
+                    raise SceneError(f"{k}: one drone hovers at a point; add another one for each")
+            else:
+                m["count"] = d["count"]
+                m["radius_m"] = r
+                m["depot" if d["does"] == "delivers" else "centre"] = at
+                if d["height_m"] is not None:
+                    raise SceneError(f"{k}: only a hovering drone or a participant's test flight has a height; the others "
+                                     f"keep above the roofs by themselves")
+            missions.append(m)
+        if missions:
+            doc["drones"] = {"missions": missions}
+
+    def encounters(self):
+        """How near each two ships come when both keep course and speed, and when."""
+        out, ways = [], {}
+        for k, v in self.state["ships"].items():
+            way = self.voyage(k)
+            n = math.dist(*way)
+            u = v["speed_kn"] * 0.514444
+            d = ((way[1][0] - way[0][0]) / n, (way[1][1] - way[0][1]) / n)
+            ways[k] = (way[0], (d[0] * u, d[1] * u), v["start_s"], v["start_s"] + n / u)
+        names = list(ways)
+        for i, a in enumerate(names):
+            for b in names[i + 1:]:
+                (p, v, s, e), (q, w, s2, e2) = ways[a], ways[b]
+                t0, t1 = max(s, s2), min(e, e2)
+                if t1 <= t0:
+                    continue
+                dx, dy = q[0] + w[0] * (t0 - s2) - p[0] - v[0] * (t0 - s), q[1] + w[1] * (t0 - s2) - p[1] - v[1] * (t0 - s)
+                rx, ry = w[0] - v[0], w[1] - v[1]
+                rr = rx * rx + ry * ry
+                t = 0.0 if rr < 1e-6 else min(t1 - t0, max(0.0, -(dx * rx + dy * ry) / rr))
+                turn = abs((math.degrees(math.atan2(w[1], w[0]) - math.atan2(v[1], v[0])) + 180) % 360 - 180)
+                out.append({"ships": [a, b], "how": "meet head-on" if turn > 150 else "same direction" if turn < 30 else
+                            "cross", "nearest_m": round(math.hypot(dx + rx * t, dy + ry * t)),
+                            "nearest_at_s": round(t0 + t), "between_their_middles_if_nobody_acts": True})
+        return out
 
     def yaml_text(self):
         st = self.state
@@ -530,7 +745,7 @@ class Builder:
         out["messages"] = {k: v["text"] for k, v in st["ehmi"].items()}
         if s is None:
             return out
-        for sec in ("cars", "people", "drivers", "passengers"):
+        for sec in SECTIONS:
             out[sec] = {}
             for k, v in st[sec].items():
                 d = dict(v)
@@ -548,6 +763,8 @@ class Builder:
                         d["note"] = f"asked to start {v['before_m']:g} m before, the map allows {w['before_m']:.0f} m"
                 out[sec][k] = d
         out["meetings"] = self.meetings()
+        if st["ships"]:
+            out["water"], out["ship_encounters"] = st["water"], self.encounters()
         out["place_facts"] = self.place_facts()
         return out
 
@@ -559,8 +776,8 @@ class Builder:
             return [("error", "map", "no map is chosen yet")]
         items = []
         if not doc["participants"]:
-            items.append(("error", "participants", "nobody takes part yet: add a person with takes_part, a driver or "
-                                                   "a passenger"))
+            items.append(("error", "participants", "nobody takes part yet: add a person with takes_part, a driver, a "
+                                                   "passenger, or a ship or drone that somebody steers"))
         with tempfile.TemporaryDirectory() as d:
             f = Path(d) / f"{doc['name']}.yaml"
             f.write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
@@ -586,6 +803,10 @@ class Builder:
                 if on:
                     items.append(("warning", k, f"{what} on a traffic lane of {on.id} ({self.streets.label(on)}), where "
                                                 f"cars stop for them: choose another place along the street"))
+        for e in self.encounters():
+            if e["nearest_at_s"] >= dur:
+                items.append(("warning", e["ships"][0], f"comes nearest to {e['ships'][1]} after {e['nearest_at_s']} s, "
+                                                        f"but a trial lasts {dur:g} s"))
         starts = [(k, self.way(k)["points"][0]) for k in self.state["cars"]]
         starts += [(k, _err(self.streets.on_lane, d["road"], d["at_m"])[:2]) for k, d in self.state["drivers"].items()]
         for i, (a, p) in enumerate(starts):
@@ -606,6 +827,11 @@ class Builder:
         walks = {k: self.walk(k) for k in self.state["people"]}
         drivers = {k: s.on_lane(d["road"], d["at_m"]) for k, d in self.state["drivers"].items()}
         focus = [p for w in walks.values() for p in w] + [d[:2] for d in drivers.values()]
+        voyages = {k: self.voyage(k) for k in self.state["ships"]}
+        flights = {k: self.drone_place(k)[:2] for k in self.state["drones"]}
+        for w in voyages.values():                       # with room for the ship herself round where she starts
+            focus += [w[1]] + [(w[0][0] + a, w[0][1] + b) for a in (-90, 90) for b in (-90, 90)]
+        focus += list(flights.values())
         focus = focus or [p for w in ways.values() for p in w]
         for k, w in ways.items():                        # a car's start only when that keeps the people visible
             if focus and all(math.dist(w[0], q) < 160 for q in focus):
@@ -620,6 +846,9 @@ class Builder:
             else:
                 pts = [p for r in s.roads.values() if r.car for p in (r.line[0], r.line[-1]) if s.inside(*p)] or [(0, 0)]
                 xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+                if voyages or self.waterways().shore is not None:       # the water too
+                    x0, y0, x1, y1 = self.water.box
+                    xs, ys = xs + [x0, x1], ys + [y0, y1]
                 half = max(max(xs) - min(xs), max(ys) - min(ys)) / 2 + 30
                 cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
             per_m = px / (2 * half)                      # pixels per metre; 0.72 points per pixel at 100 dpi
@@ -634,6 +863,14 @@ class Builder:
                 lines = [(ln[0], ln[1]) for r in s.roads.values() for ln in r.lanes if ln[2] == car and len(ln[0]) > 1]
                 ax.add_collection(LineCollection([a for a, _ in lines], colors=colour, capstyle="round",
                                                  linewidths=[max(0.8, w * per_m * 0.72) for _, w in lines], zorder=2))
+            if self.waterways().shore is not None:
+                from matplotlib.path import Path as Outline
+                from matplotlib.patches import PathPatch
+                pts, codes = [], []
+                for ring in self.water.shore.rings:              # rings in rings are islands
+                    pts += [(q[0], -q[1]) for q in ring] + [(ring[0][0], -ring[0][1])]
+                    codes += [Outline.MOVETO] + [Outline.LINETO] * (len(ring) - 1) + [Outline.CLOSEPOLY]
+                ax.add_patch(PathPatch(Outline(pts, codes), fc="#c9dff0", ec="#8fb4d1", lw=0.8, zorder=1))
             for x, y, _ in s.crossings:
                 ax.plot([x], [y], marker="s", color="white", ms=max(2, 2.5 * per_m * 0.72), mec="#666", mew=0.5, zorder=3)
             near = [r for r in s.roads.values() if r.name and r.car and r.length > 40]
@@ -682,6 +919,22 @@ class Builder:
                 arrow((x, y), (x + ux * 14, y + uy * 14), "#c2410c")
                 ax.plot(x, y, marker="s", color="#c2410c", ms=10, zorder=8)
                 tag(x, y, k, "#c2410c")
+            for k, w in voyages.items():
+                v = self.state["ships"][k]
+                colour = "#c2410c" if v["takes_part"] else "#6d28d9"
+                self._ship_shape(ax, w, hull_of(v["kind"]), colour)
+                ax.plot([p[0] for p in w], [p[1] for p in w], color=colour, lw=1.8, ls="--", zorder=6)
+                arrow(streetindex.along(w, max(0.0, _line(w) - half * 0.16))[:2], w[-1], colour)
+                tag(*w[0], k, colour)
+            for k, (x, y) in flights.items():
+                d = self.state["drones"][k]
+                colour = "#c2410c" if d["takes_part"] else "#0f766e"
+                if d["does"] != "hovers" or d["takes_part"]:
+                    a = [math.radians(g) for g in range(0, 361, 6)]
+                    ax.plot([x + d["radius_m"] * math.cos(g) for g in a], [y + d["radius_m"] * math.sin(g) for g in a],
+                            color=colour, lw=1.2, ls=":", zorder=6)
+                ax.plot(x, y, marker="X", color=colour, ms=11, zorder=8)
+                tag(x, y, k + (f" ({d['count']})" if d["count"] > 1 else ""), colour)
             bar = next(b for b in (500, 200, 100, 50, 20, 10) if b < half * 0.7)
             x0, y0 = cx - half * 0.94, cy - half * 0.93
             ax.plot([x0, x0 + bar], [y0, y0], color="black", lw=3, zorder=10, solid_capstyle="butt")
@@ -692,6 +945,14 @@ class Builder:
             buf = BytesIO()
             FigureCanvasAgg(fig).print_png(buf)
         return buf.getvalue()
+
+    @staticmethod
+    def _ship_shape(ax, way, hull, colour):
+        """Her outline at the start, to scale."""
+        from .shippilot import outline, placed
+        ring = placed(outline(hull), way[0][0], -way[0][1],
+                      math.degrees(math.atan2(way[0][1] - way[-1][1], way[-1][0] - way[0][0])))
+        ax.fill(ring[:, 0], -ring[:, 1], fc=colour, ec="white", lw=0.8, alpha=0.85, zorder=8)
 
     # -- saving
 

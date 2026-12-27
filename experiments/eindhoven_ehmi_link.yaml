@@ -1,0 +1,62 @@
+# When may a yielding automated vehicle (AV) invite a pedestrian to cross? Four versions of the same encounter on the
+# two-way street of eindhoven_crossing.yaml, with traffic in the other lane (coupledcarla/ehmilink.py, docs/connected.md):
+#   now        "GO AHEAD" as soon as the AV brakes, whatever the other cars do
+#   sense      only when the AV's own sensors see no other car coming; until then "I'M STOPPING"
+#   connect    ... and connected cars (here half of them) tell it where they are
+#   cooperate  ... and connected cars that can stop in time are asked to yield too
+# The bot pedestrian trusts the message: it sets off when it reads GO AHEAD.
+#   python -m coupledcarla.run experiments/eindhoven_ehmi_link.yaml --local               # robots only
+#   python -m coupledcarla.run experiments/eindhoven_ehmi_link.yaml --participant 1       # with python -m coupledcarla.station --role pedestrian
+name: eindhoven_ehmi_link
+
+map:
+  name: eindhoven_centre
+  bbox: [51.4360, 5.4700, 51.4500, 5.4930]
+
+simulation:
+  step: 0.02
+  weather: CloudyNoon
+
+traffic:
+  cars_per_hour: 1800
+  bikes_per_hour: 0
+  buses_per_hour: 0
+
+ehmi:
+  states:
+    driving: {text: "DRIVING", color: [255, 170, 0]}
+    yielding: {text: "I'M STOPPING", color: [0, 190, 255]}
+    go: {text: "GO AHEAD", color: [0, 230, 120]}
+
+participants:
+  - role: pedestrian
+    kind: pedestrian
+    station: true
+    spawn: {lat: 51.4428727, lon: 5.4889750, heading: 165}
+    crossing_to: {lat: 51.4427501, lon: 5.4890203}
+    response: {button: "Hold while you feel safe to cross"}
+    bot: {path: [[51.4427501, 5.4890203]], start: {of: av1, ehmi: [go], max_wait_s: 45}, speed: 1.4, look: av1}
+
+agents:
+  - id: av1
+    kind: car
+    vehicle: vehicle.tesla.model3
+    color: "20,60,140"
+    route: [[51.4430915, 5.4908132], [51.4428289, 5.4889912], [51.4424551, 5.4863984]]
+    speed_kmh: 30
+    accel: 2.0
+    yield_to_pedestrians: true
+    ehmi: auto
+    ehmi_slots: [front]
+
+conditions:
+  now: {patch: {agents: {av1: {ehmi_strategy: now}}}}
+  sense: {patch: {agents: {av1: {ehmi_strategy: sense}}}}
+  connect: {patch: {agents: {av1: {ehmi_strategy: {strategy: connect, share: 0.5}}}}}
+  cooperate: {patch: {agents: {av1: {ehmi_strategy: {strategy: cooperate, share: 0.5}}}}}
+
+design:
+  factors: {condition: [now, sense, connect, cooperate]}
+  order: latin
+  repeat: 2
+  trial: {duration_s: 60}

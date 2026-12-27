@@ -35,6 +35,7 @@ from pathlib import Path
 import requests
 
 from . import config, realworld, urbanspeeds
+from .tramnet import wanted as trams_wanted
 
 OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.openstreetmap.fr/api/interpreter",
             "https://overpass.kumi.systems/api/interpreter",
@@ -475,7 +476,7 @@ def _xodr_hash(out):
     return levelxodr.map_signature(out)["hash"]
 
 
-def stamp_net(out, tracks=None, lht=False, smooth=True, buses=None, stubs=None):
+def stamp_net(out, tracks=None, lht=False, smooth=True, buses=None, stubs=None, trams=None):
     """Records which map.xodr (its signature: roads, lanes, geometry) map.net.xml was just built from, whether
     the OSM cycle tracks were added (tracks: cycletracks.add's summary, {} when there were none to add), for a
     left-hand OpenDRIVE (lht) how its sides were read (lhtxodr.VERSION), whether netsmooth smoothed it
@@ -496,6 +497,8 @@ def stamp_net(out, tracks=None, lht=False, smooth=True, buses=None, stubs=None):
         stamp["bus_contraflow"] = buses if buses is not None else {"version": buscontraflow.VERSION}
         from . import stubjoin
         stamp["stubjoin"] = stubs if stubs is not None else {"version": stubjoin.VERSION}
+        if trams is not None:       # only with map.trams (tramnet.py): the stamp of every other map stays as it was
+            stamp["trams"] = trams
     except (OSError, ValueError) as err:
         log(f"net stamp not written ({err})")
         return None
@@ -503,7 +506,7 @@ def stamp_net(out, tracks=None, lht=False, smooth=True, buses=None, stubs=None):
     return stamp
 
 
-def net_status(out, cycle_tracks=False, smooth=False):
+def net_status(out, cycle_tracks=False, smooth=False, trams=None):
     """(ok, why): whether map.net.xml was built from the map's current map.xodr. By the stamp sumo_net() writes
     (the OpenDRIVE's signature, not its date), else, for maps built before stamps, by file times: a net older than
     map.xodr was built from another OpenDRIVE (2026-11-28: wsl5090's twin maps had 24 Nov OpenDRIVE with 16-17 Nov
@@ -554,6 +557,10 @@ def net_status(out, cycle_tracks=False, smooth=False):
         if (stamp.get("stubjoin") or {}).get("version") != stubjoin.VERSION:
             return False, ("map.net.xml has the OpenDRIVE's split-street stub roads between two junctions "
                            "(stubjoin.py joins those junctions)")
+        if trams:
+            from . import tramnet
+            if (stamp.get("trams") or {}).get("version") != tramnet.VERSION:
+                return False, "map.net.xml has no tram tracks yet (map.trams, tramnet.py)"
         if smooth:
             from . import netsmooth
             if stamp.get("smooth") != netsmooth.VERSION:
@@ -578,7 +585,7 @@ def ensure_net(cfg, out, log=log):
     Returns "ok", "rebuilt" or "stale"."""
     out = Path(out)
     ok, why = net_status(out, _cycle_tracks_wanted(out, cfg.get("map")),
-                         smooth=(cfg.get("map") or {}).get("smooth_net", True))
+                         smooth=(cfg.get("map") or {}).get("smooth_net", True), trams=trams_wanted(cfg.get("map")))
     for f in ("map.net.xml", "geo.net.xml"):
         if strip_geoid_file(out / f):
             log(f"{f}: geoid grid removed from its projection (pyproj needs no vertical datum for x, y)")
@@ -627,7 +634,7 @@ def rebuild_net(cfg, out):
         if not (out / "twin_parking.json").exists():     # its plain car parks (stall lines), when found
             write_twin_parking(Path(meta["opendrive"]).expanduser(), meta.get("carla_level"), out)
     sumo_net(out, guess_tls=not mc.get("carla_town"), internal_junctions=mc.get("internal_junctions", False),
-             smooth=mc.get("smooth_net", True), drop_uturns=mc.get("drop_uturns", False))
+             smooth=mc.get("smooth_net", True), drop_uturns=mc.get("drop_uturns", False), **_trams(mc))
     if meta and mc.get("transit", True) and (meta.get("transit") is not None or (out / "transit.json").exists()):
         old = out / "transit.json"
         if old.exists():      # names the old net's edges: kept aside, so a failed rebuild leaves no stale copy
@@ -639,12 +646,19 @@ def rebuild_net(cfg, out):
     return out
 
 
+def _trams(mc):
+    """sumo_net's argument for map.trams; nothing when it is off."""
+    v = trams_wanted(mc)
+    return {"trams": v} if v else {}
+
+
 def _cycle_tracks_wanted(out, mc=None):
     v = (mc or {}).get("cycle_tracks", "auto")
     return v not in (False, None, "off", "false")
 
 
-def sumo_net(out, guess_tls=True, internal_junctions=False, smooth=True, drop_uturns=False, cycle_tracks=True):
+def sumo_net(out, guess_tls=True, internal_junctions=False, smooth=True, drop_uturns=False, cycle_tracks=True,
+             trams=None):
     """OpenDRIVE -> map.net.xml with CARLA's road ids, by the vendored netconvert_carla.py (CARLA 1.0 does not ship
     it). The SUMO net never gets the sidewalks (see config.py); bus-only lanes (OpenDRIVE "restricted") are open to
     buses, taxis and emergency vehicles (bridge/util/data/*.typ.xml). No internal junctions unless internal_junctions
@@ -736,6 +750,17 @@ def sumo_net(out, guess_tls=True, internal_junctions=False, smooth=True, drop_ut
         log(f"contraflow bus lanes: not added ({type(err).__name__}: {err})")
         from . import buscontraflow
         buses = {"version": buscontraflow.VERSION, "error": type(err).__name__}
+    tram, tram_lines = None, None    # tram tracks (map.trams only: tramnet.py)
+    if trams:
+        from . import tramnet
+        try:
+            meta = json.loads((out / "meta.json").read_text()) if (out / "meta.json").exists() else {}
+            bbox = meta.get("bbox") or _bbox_of(out / "geo.net.xml")
+            tram = tramnet.apply(out, netconvert, extra, log, bbox=bbox, source=trams)
+            tram_lines = tram.pop("_lines", None)
+        except Exception as err:  # noqa: BLE001 - the net without trams
+            log(f"trams: not added ({type(err).__name__}: {err})")
+            tram = {"version": tramnet.VERSION, "error": type(err).__name__}
     if smooth:      # no sideways jumps or kinks in SUMO's paths, slower sharp turns and bends (netsmooth.py)
         rules = None
         try:        # speeds of roads the OpenDRIVE leaves without one (junctionrules.py)
@@ -751,7 +776,13 @@ def sumo_net(out, guess_tls=True, internal_junctions=False, smooth=True, drop_ut
         except Exception as err:  # noqa: BLE001 - the net as netconvert made it still drives
             log(f"net smoothing failed ({err}); map.net.xml as netconvert made it")
     strip_geoid_file(out / "map.net.xml")
-    stamp_net(out, tracks, lht, smooth=smooth, buses=buses, stubs=stubs)  # a failed smoothing is not tried again before the next VERSION
+    if tram_lines:
+        try:
+            tram.update(tramnet.write_lines(out, tram_lines, tram["source"], tram["feeds"], bbox, log=log))
+        except Exception as err:  # noqa: BLE001 - tracks without lines: no trams run
+            log(f"trams: lines not matched ({type(err).__name__}: {err})")
+    stamp_net(out, tracks, lht, smooth=smooth, buses=buses, stubs=stubs, trams=tram)  # a failed
+    # smoothing is not tried again before the next VERSION
 
 
 def build_transit(cfg, out, meta):
@@ -870,7 +901,7 @@ def build_from_opendrive(cfg, out):
     write_twin_parking(src, mc.get("carla_level"), out)     # its plain car parks, for the stall lines
     sumo_net(out, guess_tls=not mc.get("carla_town"),   # a CARLA town's lights are its own signals: none guessed
              internal_junctions=mc.get("internal_junctions", False), smooth=mc.get("smooth_net", True),
-             drop_uturns=mc.get("drop_uturns", False))
+             drop_uturns=mc.get("drop_uturns", False), **_trams(mc))
     bbox = mc.get("bbox") or _bbox_of(out / "geo.net.xml")
     meta = {"name": mc["name"], "lefthand": bool(mc.get("lefthand")), "buildings": 0, "bbox": bbox,
             "built": time.strftime("%Y-%m-%d %H:%M:%S"), "opendrive": str(src), "carla_level": mc.get("carla_level"),
@@ -944,7 +975,7 @@ def build(cfg, force=False, scenery_only=False, transit_only=False, refetch=Fals
         # nets built before bus lanes were open to buses (a CARLA town's without guessed lights)
         sumo_net(out, guess_tls=not mc.get("carla_town"), internal_junctions=mc.get("internal_junctions", False),
                  smooth=mc.get("smooth_net", True),
-                 drop_uturns=mc.get("drop_uturns", False))
+                 drop_uturns=mc.get("drop_uturns", False), **_trams(mc))
         build_transit(dict(cfg, map=dict(mc, bbox=meta.get("bbox") or mc["bbox"])), out, meta)   # a twin's box
         (out / "meta.json").write_text(json.dumps(meta, indent=2))
         log(f"public transport rebuilt: {out}")
@@ -1028,7 +1059,7 @@ def build(cfg, force=False, scenery_only=False, transit_only=False, refetch=Fals
     stats = check_xodr(xodr)
 
     sumo_net(out, internal_junctions=mc.get("internal_junctions", False), smooth=mc.get("smooth_net", True),
-             drop_uturns=mc.get("drop_uturns", False))
+             drop_uturns=mc.get("drop_uturns", False), **_trams(mc))
     if mc.get("road_surfaces", True):       # brick and sett lanes as OpenDRIVE lane materials (road_surfaces.py)
         try:
             from . import road_surfaces

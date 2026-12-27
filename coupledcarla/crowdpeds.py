@@ -1949,7 +1949,9 @@ class CrowdSim:
         self.drive = None               # walkerspace.RoadWall of map.xodr's DRIVE_LANES (make)
         self.send = None   # (actor, WalkerControl) -> None; the runner sends them with the tick's batch
         self.velocities = None   # {actor id: (vx, vy)}: SUMO vehicles' speeds (CARLA reads 0 m/s for them)
+        self.sirens = None       # emergency.EmergencyRun.holds_walker(a, b): an emergency vehicle comes, wait
         self.signals = None      # pedsignals.PedSignals: at a signal, cross only when the cars crossing it have red
+        self.trams = None        # trams.TramWorld.vehicles, when trams run
         self.poses = None        # the bridge's SUMO vehicle poses: walkers on the road wait for a car in their way
         self.decider = None      # embodiedped.EmbodiedCrossing: crossing decisions from what each walker sees
         self.on_stand = self.on_walk = self.on_vanish = None
@@ -2330,6 +2332,9 @@ class CrowdSim:
                 continue
             out.append((loc.x, loc.y, vx, vy))
             self._ids.append(v.id)
+        for vid, row in (self.trams() if self.trams is not None else ()):      # no CARLA vehicles (trams.py)
+            out.append(row)
+            self._ids.append(vid)
         return out
 
     def open_log(self, out):
@@ -2537,7 +2542,9 @@ class CrowdSim:
         t_c = critical_gap(d, st["speed"], t - st["wait_from"])
         light = self.signals.may_cross((loc.x, loc.y), (tx, ty), need_s=d / max(0.5, st["speed"]) + 2.0) \
             if self.signals is not None else None
-        if light is False or not gap_ok((loc.x, loc.y), (tx, ty), vehicles, t_c, False):
+        siren = getattr(self, "sirens", None)            # an emergency vehicle comes: wait
+        if light is False or siren is not None and siren((loc.x, loc.y), (tx, ty)) or \
+                not gap_ok((loc.x, loc.y), (tx, ty), vehicles, t_c, False):
             self._stand(k, actor, st, "kerb", send)
             return False
         self.events.append(("crowd_crosses", f"{actor.id} across {d:.1f} m on its walk after "
@@ -2783,6 +2790,8 @@ class CrowdSim:
             out.append((loc.x, loc.y, v.x, v.y))
         return out
 
+    bodies = None                         # () -> [(x, y, vx, vy, radius)] (run.py)
+
     def _others(self, crossings=True):
         """[(x, y, vx, vy, group, radius)] of every walker on the street: the crowd's, its crossing crowds' and the
         participants on foot (a wide body: PARTICIPANT_RADIUS)."""
@@ -2793,6 +2802,8 @@ class CrowdSim:
         if self.props:          # the scenery's furniture, posts and trunks near the walkers: standing bodies
             out += [(x, y, 0.0, 0.0, -4, r) for x, y, r in
                     self._props_near([st["pos"] for st in self.state if st["alive"]], self.PROP_NEAR_M)]
+        if self.bodies is not None:        # what else moves on the pavement: delivery robots (micromobility.py)
+            out += [(x, y, vx, vy, -5, r) for x, y, vx, vy, r in self.bodies()]
         if not crossings:
             return out
         cc = self.crossings
@@ -3097,6 +3108,8 @@ class CrowdSim:
                     t_c = critical_gap(width, st["speed"], t - st["wait_from"])
                     light = self.signals.may_cross(pts[0], pts[1], need_s=width / max(0.5, st["speed"]) + 2.0) \
                         if self.signals is not None else None
+                    if self.sirens is not None and self.sirens(pts[0], pts[1]):    # an emergency vehicle comes
+                        light = False
                     if light is False or not (gap_ok(pts[0], pts[1], vehicles, t_c, marked) if self.decider is None
                                               else self.decider.decide(actor.id, t, pts[0], pts[1], t_c, vehicles,
                                                                        self._ids, marked)):

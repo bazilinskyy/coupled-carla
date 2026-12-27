@@ -232,7 +232,7 @@ class Station:
                         return EXIT_HOST_CLOSED
                 elif kind == "flash":
                     self.flash_until = time.time() + 1.0
-                elif kind in ("ehmi_state", "drones", "sound_event", "ship_chart", "ship_sounds"):
+                elif kind in ("ehmi_state", "drones", "sound_event", "ship_chart", "ship_sounds", "tram_sounds"):
                     if kind == "ehmi_state":     # every car's eHMI state (a gated pedestrian bot reads it)
                         if msg.get("all"):
                             self.ehmi_seen.update({int(k): v for k, v in msg["all"].items()})

@@ -165,10 +165,10 @@ class TrialLogger:
 
     def drone_rows(self, ts, frame, records):
         """Drones (drones.py), whose state comes from the flight model rather than CARLA's snapshot: records of
-        (role, kind, type_id, actor_id, transform, velocity, acceleration); vehicle columns empty."""
-        for role, kind, type_id, aid, tf, v, a in records:
+        (role, kind, type_id, actor_id, transform, velocity, acceleration[, eHMI state]); vehicle columns empty."""
+        for role, kind, type_id, aid, tf, v, a, *ehmi in records:
             self.w.writerow(self._row(ts, frame, aid, kind, role, type_id, _State(tf, v, a), 0, False, False,
-                                      None, None, ""))
+                                      None, None, *(ehmi or [""])))
 
     @staticmethod
     def _udp_entry(row):

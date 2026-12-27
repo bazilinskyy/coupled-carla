@@ -317,6 +317,23 @@ def test_near_asks_only_about_vehicles_around_the_participant(mods, monkeypatch)
     assert s.sumo2carla_ids == {} and "near" not in sumo.subs
 
 
+def test_a_sumo_vehicle_without_a_carla_model_is_unsubscribed_once(mods, monkeypatch):
+    # a tram near the driver: SUMO refuses to drop a subscription that is gone, which ended the trial at its first
+    # tick (portland_trams, 2026-12-27)
+    class Strict(_StepSumo):
+        def unsubscribe(self, i):
+            del self.subs[i]
+    sumo = Strict(mods, {1: {"tram": (50.0, 0.0), "car": (20.0, 0.0)}}, vx=0.0)
+    s, carla_sim = _bridge(mods, monkeypatch, sumo, 5, near=True)
+    seen = []
+    monkeypatch.setattr(mods.sync.BridgeHelper, "get_carla_blueprint",
+                        staticmethod(lambda a, _colour, i: seen.append(i) or (None if i == "tram" else "bp")))
+    for _ in range(30):
+        s.tick()
+    assert set(s.sumo2carla_ids) == {"car"} and "tram" not in sumo.subs
+    assert seen.count("tram") == 1                    # asked once, then left to its own module
+
+
 class _ArriveSumo(_StepSumo):
     """Vehicle "a" departs at step 1 and arrives (leaves SUMO) at step 2."""
 

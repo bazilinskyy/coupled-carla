@@ -27,7 +27,8 @@ from pathlib import Path
 
 import numpy as np
 
-from . import cockpit, colregs, config, look, shipcontact, shiplights, shiprider, shiproute, takeover
+from . import cockpit, colregs, config, look, shipcontact, shipintent, shiplights, shiprescue, shiprider, shiproute, \
+    smallcraft, takeover
 from . import shipmodel as sm
 from .colregs import closest_approach
 from .drones import DroneView
@@ -185,6 +186,8 @@ def bridge_eye(hull, mode="mesh"):
     formulas per hull); the `shapes` look: the front of its deckhouse, near the top."""
     L, fb, x_ap = hull.lpp, hull.freeboard, -0.512 * hull.lpp
     wing = 0.49 * hull.beam
+    if smallcraft.is_craft(hull):
+        return (*hull.eye, wing)
     if mode != "mesh":
         _, house, hx, _, hz = shape_parts(hull)[-2]
         return hx + house / 2 + 0.5, hz + 0.4 * house, wing
@@ -195,7 +198,7 @@ def bridge_eye(hull, mode="mesh"):
         x, floor = x_ap + 0.76 * L, fb + 10 * 2.9
     elif name == "BARGE":
         x, floor = x_ap + 0.12 * L - 0.4, fb + 4.0
-    elif name == "TUG":
+    elif name in ("TUG", "LIFEBOAT", "POLICE_BOAT", "FIRE_BOAT"):
         x, floor = 0.2 * L, fb + 2.8
     else:                                        # tanker and container ship: accommodation aft, 5 or 7 decks
         x, floor = x_ap + 0.1 * L, fb + 2.9 * (7 if name == "KCS" else 5)
@@ -220,7 +223,7 @@ class PilotShip(AIShip):
         self.look = 0.0
         self.quit = False
         shares = tuple(cfg.get("telegraph") or SHARES)
-        full, astern = hull.revolutions_for(hull.service_speed_kn * sm.KNOT), sm.astern_revolutions(hull)
+        full, astern = hull.revolutions_for(hull.service_speed_kn * sm.KNOT), getattr(hull, "astern", None) or sm.astern_revolutions(hull)
         self.steps = [astern * s for s in reversed(shares)] + [0.0] + [full * s for s in shares]
         # the telegraph stands at the step nearest to the revolutions she starts with
         self.telegraph = self.nearest_step(ship.n)
@@ -441,6 +444,8 @@ class BridgeWorld(ShipWorld):
         """An AI ship whose hull would lie on land at the start of her route starts at the first place along it that is
         clear, in a trial with somebody on a ship (self.on_board; the other trials stay as they were)."""
         x, y, yaw = sm.to_carla(s.ship.x, s.ship.y, s.ship.psi)
+        if s.ferry is not None:                   # at her berth, beside the quay
+            return
         if isinstance(s.ship, TrackPlayer) or not self.shore.on_land(placed(self._ring(s.hull), x, y, yaw)):
             return
         track = shiproute.Track(s.route)
@@ -451,7 +456,7 @@ class BridgeWorld(ShipWorld):
             return
         sh = s.ship
         sh.x, sh.y, sh.psi = track.pose(m)
-        sh.autopilot = sm.Autopilot(waypoints=track.ahead(m), reach_m=0.5 * s.hull.lpp)
+        sh.autopilot = sm.Autopilot(waypoints=track.ahead(m), reach_m=shiproute.reach(s.hull))
         self._sails(s)
         self.events.append(("ship_start_moved", "", f"{s.name} {m:.0f} m along her route, clear of the land"))
         self.log(f"ships: {s.name} would start on land: {m:.0f} m along her route instead")
@@ -462,7 +467,7 @@ class BridgeWorld(ShipWorld):
             return
         self.land_t = t
         for s in self.ships:
-            if isinstance(s, PilotShip) or s.state in ("waiting", "removed"):
+            if isinstance(s, PilotShip) or s.state in ("waiting", "removed") or (s.ferry and s.ferry.assisted):
                 continue
             ring = placed(self._ring(s.hull), *sm.to_carla(s.ship.x, s.ship.y, s.ship.psi))
             on = self.shore.room(ring).min() < 1.0 and self.shore.on_land(ring) > 0
@@ -516,7 +521,8 @@ class BridgeWorld(ShipWorld):
             sp = cfg["spawn"]
             n, e = earth_from_carla(*self.geo.to_carla(sp["lat"], sp["lon"]))
             psi, kn = math.radians(float(sp.get("heading", 0.0))), float(cfg.get("speed_kn", 0.0))
-        ship = sm.Ship.at_speed(hull, kn, x=n, y=e, psi=psi, env=self.env, wave_every_s=1.0, all_quadrants=True)
+        ship = getattr(hull, "ship_class", sm.Ship).at_speed(hull, kn, x=n, y=e, psi=psi, env=self.env, wave_every_s=1.0,
+                                                             all_quadrants=True)
         mode = available_mode(self.world, self.cfg.get("visual", "auto"), hull.name, self.log)
         x, y, yaw = sm.to_carla(ship.x, ship.y, ship.psi)
         visual = spawn_visual(self.world, mode, hull, (x, y, self.level), yaw, part.role, self.log) \
@@ -557,6 +563,13 @@ class BridgeWorld(ShipWorld):
             rings = np.vstack([placed(ring, *sm.to_carla(*p)) for p in poses])
             return self.shore.room(rings).reshape(len(poses), -1).min(axis=1)
         return room
+
+    @property
+    def water_at(self):
+        """For shiprescue.py: the water at places (north, east) of the model's frame."""
+        if not self.shore.known:
+            return None
+        return lambda points: self.shore.room(np.column_stack([points[:, 1], -points[:, 0]]))
 
     def _bot_helm(self, cfg):
         bot = cfg.get("bot") or {}
@@ -779,7 +792,8 @@ class BridgeWorld(ShipWorld):
         if not isinstance(s, PilotShip):
             before = (s.ship.x, s.ship.y, s.ship.psi)
             super()._advance(s, t, dt, events)
-            if self.on_board and not isinstance(s.ship, TrackPlayer) and s.state != "removed":
+            if self.on_board and not isinstance(s.ship, TrackPlayer) and s.state != "removed" and not (
+                    s.ferry and s.ferry.assisted):
                 self._grounds(s, before)
             return
         self._command(s, t, dt, events)
@@ -868,7 +882,8 @@ class BridgeWorld(ShipWorld):
                "engine": {"rpm": round(60 * own.ship.n, 1), "inside": s.view == "bridge",
                           "above_water": round(at.z - own.z, 1),
                           "service_rpm": round(60 * own.hull.revolutions_for(own.hull.service_speed_kn * sm.KNOT), 1)},
-               "lights": self.lights(own) if self.shining else None, "sources": self.sources(own)}
+               "lights": self.lights(own) if self.shining or any(map(shiprescue.blue, self._under_way())) else None,
+               "sources": self.sources(own)}
         if own is s:
             out.update(telegraph=s.telegraph, max_rudder=s.hull.rudder_max_deg,
                        rudder=round(math.degrees(s.ship.rudder_cmd), 1), values=s.instruments(), radar=self.radar(s))
@@ -887,7 +902,9 @@ class BridgeWorld(ShipWorld):
         fits, rows = self.__dict__.setdefault("_fits", {}), []
         for o in self._under_way():
             h = o.hull
-            if h.name not in fits:
+            if smallcraft.is_craft(h):               # a status lamp changes: not kept
+                fits[h.name] = smallcraft.lights(h, smallcraft.status_of(o))
+            elif h.name not in fits:
                 fwd, up, _ = bridge_eye(h)
                 fits[h.name] = [(*(v if isinstance(v, (str, tuple)) else round(v, 2) for v in row),)
                                 for row in shiplights.fit(h.lpp, h.beam, h.freeboard, fwd, up)]
@@ -895,7 +912,9 @@ class BridgeWorld(ShipWorld):
             vn, ve = o.ship.velocity_ne()
             rows.append({"id": o.name, "x": round(x, 2), "y": round(y, 2), "z": round(o.z, 2), "yaw": round(yaw, 2),
                          "vx": round(float(ve), 2), "vy": round(float(-vn), 2), "l": h.lpp, "b": h.beam,
-                         "fb": round(h.freeboard, 2), "lights": fits[h.name]})
+                         "fb": round(h.freeboard, 2), "lights": (fits[h.name] if self.shining else []) + (
+                             [shiplights.blue(h.lpp, h.freeboard, *bridge_eye(h)[:2], self.shining)]
+                             if shiprescue.blue(o) else [])})
         return {"k": self.k, "own": own.name, "ships": rows}
 
     def sources(self, own=None):
@@ -912,7 +931,8 @@ class BridgeWorld(ShipWorld):
             out.append({"id": k, "x": round(x, 1), "y": round(y, 1), "z": round(o.z, 1), "yaw": round(yaw, 1),
                         "vx": round(float(ve), 2), "vy": round(float(-vn), 2), "l": o.hull.lpp, "b": o.hull.beam,
                         "fb": round(o.hull.freeboard, 1), "rpm": round(60 * n, 1), "share": round(n / service, 3),
-                        "stw": round(o.ship.speed, 2)})
+                        "stw": round(o.ship.speed, 2), **(smallcraft.noise(o.hull) if smallcraft.is_craft(o.hull) else {}),
+                        **({"siren": True} if shiprescue.siren(o) else {})})
         return out
 
     def broadcast(self, control, ticks):
@@ -944,8 +964,17 @@ class BridgeWorld(ShipWorld):
         near = {o["ship"]: o for o in s.others}
         return {"own": row(s), "ships": [
             {"id": o.name, **dict(zip(("x", "y", "yaw", "vx", "vy", "l", "b"), row(o))),
-             "cpa": round(near[o.name]["cpa_m"], 1), "tcpa": round(near[o.name]["tcpa_s"], 1)}
+             "cpa": round(near[o.name]["cpa_m"], 1), "tcpa": round(near[o.name]["tcpa_s"], 1), **self.sent_to(s, o),
+             **({"rescue": True} if shiprescue.blue(o) else {})}
             for o in self.ships if o.name in near and o is not s]}
+
+    def sent_to(self, s, o):
+        """What ship o tells ship s (shipintent.py): her track and what she is doing, for the radar."""
+        if not (self.shares(s) and self.shares(o)):
+            return {}
+        track = self.told(o)[0]
+        return {**({"track": shipintent.to_carla(track)} if track is not None else {}),
+                "says": shipintent.says(self.voyage_of(o))}
 
     def speed_kmh(self, part):
         s = getattr(part, "ship", None)
@@ -1176,9 +1205,14 @@ def check_config(tc, where, duration, error, warn, points):
             error(w, "a ship needs spawn: {lat, lon, heading} on the water")
         hull = None
         try:
+            if smallcraft.mine(p.get("hull")) and smallcraft.check_hull(p["hull"], f"{w} hull", error) is None:
+                continue
             hull = hull_of({"hull": p.get("hull", "feeder"), "id": p.get("role")})
         except (TypeError, ValueError) as err:
             error(f"{w} hull", str(err))
+        if smallcraft.is_craft(hull):
+            smallcraft.check_pilot(p, hull, w, error)
+            hull = None
         kn = p.get("speed_kn", 0.0)
         if isinstance(kn, bool) or not isinstance(kn, (int, float)) or kn < 0:
             error(f"{w} speed_kn", "must be 0 or more (she starts ahead or stopped)")

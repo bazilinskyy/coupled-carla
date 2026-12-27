@@ -394,7 +394,18 @@ TANKER = _generic("TANKER", 135.0, 22.5, 8.5, 0.80, 14.5, 5.0, 20.0, 12.0, 14.0,
 CRUISE = _generic("CRUISE", 270.0, 32.2, 8.2, 0.66, 21.0, 6.0, 60.0, 14.0, 35.0, 0.88, 32.0, "passenger_liner", 0.0,
                   290.0, "a generic cruise ship (290 m overall; the hull up to 14 m), twin screws as one")
 
-PRESETS = {"kvlcc2": KVLCC2, "kvlcc2_l7": KVLCC2_L7, "kcs": KCS, "ropax": ROPAX, "barge": BARGE, "tug": TUG,
+# rescue craft (shiprescue.py): generic, their particulars, engine lag and rudder rate our choice. The estimate is for
+# displacement ships: a planing boat's lift is not in it, so these are slower than such boats can be
+_quick = dict(rpm_lag_s=3.0, rudder_rate_deg=8.0)
+LIFEBOAT = replace(_generic("LIFEBOAT", 17.0, 5.6, 1.1, 0.42, 22.0, 0.9, 0.8, 2.6, 2.6, 0.40, 4.0, "tender", 0.0, 19.0,
+                            "a generic rescue lifeboat (19 x 5.6 m), twin screws as one"), **_quick)
+POLICE_BOAT = replace(_generic("POLICE_BOAT", 22.0, 5.8, 1.3, 0.42, 20.0, 1.1, 1.1, 3.0, 3.0, 0.50, 4.5, "tender", 0.0,
+                               24.0, "a generic harbour police launch (24 x 5.8 m), twin screws as one"), **_quick)
+FIRE_BOAT = replace(_generic("FIRE_BOAT", 30.0, 8.5, 2.4, 0.48, 14.0, 1.8, 2.6, 4.6, 5.0, 0.45, 6.5, "tender", 0.0,
+                             32.5, "a generic harbour fire boat (32.5 x 8.5 m), twin screws as one"), **_quick)
+
+PRESETS = {"lifeboat": LIFEBOAT, "police_boat": POLICE_BOAT, "fire_boat": FIRE_BOAT,
+           "kvlcc2": KVLCC2, "kvlcc2_l7": KVLCC2_L7, "kcs": KCS, "ropax": ROPAX, "barge": BARGE, "tug": TUG,
            "feeder": FEEDER, "cruise": CRUISE, "tanker": TANKER}
 
 

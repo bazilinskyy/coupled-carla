@@ -355,7 +355,7 @@ class SimulationSynchronization(object):
         the camera): it is taken out of SUMO before it is shown. So is one that depart_block(x, y) (CARLA) names: a
         trip starting among walkers (a Mini inserted on the Shibuya scramble's corner killed 15 waiting walkers,
         2026-11-29) or in a film camera's picture (run.py). Buses (their line's first stop) and CARLA actors' twins
-        stay. Returns the departures that remain."""
+        and the scripted e-scooters (micromobility.py) stay. Returns the departures that remain."""
         hide = float(getattr(self, "depart_hide_m", 0.0) or 0.0)
         if hide <= 0 or not departed or not self.focus:
             return departed
@@ -367,7 +367,9 @@ class SimulationSynchronization(object):
         keep = set()
         for vid in departed:
             try:
-                if vid.startswith("carla") or traci.vehicle.getVehicleClass(vid) == "bus":
+                # (coupledcarla/emergency.py's vehicles are the experiment's: they stay, too)
+                if vid.startswith(("carla", "scooter_", "emergency_")) or \
+                        traci.vehicle.getVehicleClass(vid) in ("bus", "tram"):
                     keep.add(vid)
                     continue
                 x, y = traci.vehicle.getPosition(vid)
@@ -836,7 +838,8 @@ class SimulationSynchronization(object):
                         self.sumo.unsubscribe(sumo_actor_id)
                         continue
                     self._spawn_in_carla(sumo_actor_id, BridgeHelper.get_carla_transform(*pose), False)
-                    if sumo_actor_id not in self.sumo2carla_ids:
+                    # (one with no CARLA vehicle, a tram, is unsubscribed already: SUMO refuses a second time)
+                    if sumo_actor_id not in self.sumo2carla_ids and sumo_actor_id in self._sumo_live:
                         self.sumo.unsubscribe(sumo_actor_id)
             for sumo_actor_id in sorted(self.sumo2carla_ids):
                 if sumo_actor_id not in self.adopted and sumo_actor_id not in near and self._boundaries > 0:

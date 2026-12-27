@@ -90,6 +90,9 @@ DEFAULTS = {
                                      # or "warn" and run on (scenery, paving, parked cars may stand on other roads)
         "cycle_tracks": "auto",      # OSM's cycle tracks added to SUMO's net as bike-only edges, joined to the roads at
                                      # junctions (coupledcarla/cycletracks.py); false: bikes on the roads' lanes only
+        "trams": False,              # tram tracks and lines from open data in SUMO's net (tramnet.py; needs a rebuild
+                                     # of the net: mapbuild --sumo-net): auto (OSM's tram routes, else the buses'
+                                     # timetable's tram routes) | osm | gtfs
         "stale_net": "rebuild",      # map.net.xml not built from the map's map.xodr (mapbuild.net_status: build stamp,
                                      # else file times): "rebuild" it and transit.json before the trial, "warn", "stop"
         "stale_scenery": "rebuild",  # scenery.json built before one of the code's scenery features (sceneryfeatures.py:
@@ -300,6 +303,22 @@ DEFAULTS = {
             "default_headway_min": 10,
             "live": "auto",          # start with the real buses where they are now (GTFS-Realtime): "auto" when
         },                           # simulation.time is "now", true, or false
+        "trams": {                   # with map.trams: the trams of those lines (coupledcarla/trams.py)
+            "enabled": True,         # false: tracks in the net, no trams
+            "dwell_s": 20,           # at every stop
+            "default_headway_min": 10,   # lines with neither a timetable nor OSM's interval tag
+            "length_m": 30.0,        # one tram: `sections` stiff parts that bend in curves (our choice, as the sizes)
+            "sections": 5,
+            "width_m": 2.65,
+            "height_m": 3.4,
+            "max_speed_kmh": 50.0,
+            "priority": False,       # signal priority (trampriority.py): true, or {extend_s: 10, ahead_m: 150, ...}
+            "visual": "shapes",      # boxes of the engine's cubes (there is no tram model) | none
+            "max_shown": 6,          # trams shown in CARLA at once, the nearest to the participants ...
+            "show_m": 300.0,         # ... within this distance
+            "yield_to_walkers": True,    # they brake for walkers on the track
+            "bell": True,            # they ring at walkers in the way and when they leave a stop
+        },
         "cycling": {                 # where and how many cyclists ride (coupledcarla/cycling.py)
             "routes": "auto",        # "auto": bike trips follow the OSM cycle routes (LCN/RCN/NCN, knooppunten) and
                                      # cycle tracks and lanes of the map; false: uniform random trips only
@@ -434,7 +453,41 @@ DEFAULTS = {
         },
     },
     "participants": [],
+    "remote": {                      # participants with station: remote: in a web browser over the internet (remote.py,
+                                     # remotelog.py); every number our choice; a participant's own `remote` overrides
+        "input_timeout_s": 0.5,      # input older than this: the keys count as released, a walker stands still
+        "car": "brake",              # ... and a car brakes to a stop (brake) or only rolls out (coast)
+        "car_decel": 2.0,            # m/s2 of that braking
+        "ship_timeout_s": 5.0,       # a ship keeps her last orders this long, then holds her heading (autopilot)
+        "ship_engine": "stop",       # ... and ship_stop_after_s later gets this telegraph order (keep: none)
+        "ship_stop_after_s": 20.0,
+        "instructions": None,        # text on the page before the start, above the role's keys
+        "check": {                   # the connection check before joining
+            "required": True,        # false: a failed check only warns
+            "max_rtt_ms": 150.0, "min_mbps": 3.0, "min_fps": 25.0, "min_width": 1000, "min_height": 560},
+        "flag": {                    # remotelog.flags(): which trials to leave out
+            "max_input_to_picture_ms": 250.0,    # a second whose median is above this, or with fewer pictures than
+            "min_fps": 12.0,                     # this, or lost in part, is a poor one
+            "max_poor_share": 0.10,  # more poor seconds than this share of the trial
+            "max_lost_s": 2.0},      # or the connection lost for this long in one go
+    },
     "agents": [],                    # scripted AI cars and walkers (coupledcarla/ai.py)
+    "emergency": {                   # ambulances, police cars and fire engines with blue lights (emergency.py,
+                                     # docs/emergency.md)
+        "vehicles": [],              # {id, kind (ambulance | police | fire), start_s, from and to ([lat, lon]) or
+                                     # route: [[lat, lon], ...], lights (true), siren (true), priority, vehicle, color}
+        "reaction_m": 40.0,          # vehicles this near ahead make way (SUMO's bluelight device; 0: nobody does)
+        "speed_factor": 1.4,         # x the speed limit, with blue lights
+        "red_kmh": 20.0,             # at most this fast through a red light
+        "priority": {"enabled": False,       # green ahead for it (default of the vehicles' own `priority`) ...
+                     "ahead_s": 25.0,        # ... asked for this long before it is there,
+                     "min_green_s": 5.0,     # ... other streams keep this much green,
+                     "max_hold_s": 60.0},    # ... and its own green is held at most this long
+        "walkers_wait_s": 8.0,       # people of the crowd stay on the kerb for one that would be there within this
+        "audible_db": 45.0,          # dB(A) at the ear from which the log counts the siren as heard
+        "near_m": 50.0,              # emergency_near and the reactions table: within this of a participant
+        "log_every_s": 0.2,          # emergency.csv
+    },
     "drones": {                      # AI drones and the look of all drones (coupledcarla/drones.py); a participant
                                      # of kind `drone` flies one (input keyboard | gamepad | rc | bot)
         "missions": [],              # {kind: delivery | patrol | swarm | hover, id, count, airframe (consumer |
@@ -510,6 +563,10 @@ DEFAULTS = {
                                      # before the trial starts), at_end: stop | loop | remove}
                                      # or track: [[t_s, lat, lon, heading_deg, sog_kn], ...] (a replayed AIS
                                      # track, no route; tools/ais_tracks.py)
+                                     # or timetable: {berths: [{name, at, heading_deg, via, side}, ...], interval_s |
+                                     # departures, first_s, dwell_s, double_ended, ...}: a ferry (ferry.py)
+                                     # small craft (smallcraft.py): hull water_taxi | rib | yacht | rowing_boat |
+                                     # workboat, or {craft: {type, lpp, beam, service_speed_kn, tack_m, ...}}
         "fleet_file": None,          # a YAML file whose ships.fleet is added to fleet (a replay from the AIS
                                      # recording, which stays out of git), relative to the current folder
                                      # triggers: [{at_m | at | at_s | cpa_m, tcpa_s, ship; speed_kn | course_deg |
@@ -518,7 +575,13 @@ DEFAULTS = {
                                      # starboard, two: to port), heard at the stations with sound
         "colregs": False,            # the routed ships give way by the collision regulations' rules for head-on,
                                      # crossing and overtaking (colregs.py): true, or {cpa_m, tcpa_s, ...}; a replayed
-                                     # track never does
+                                      # track never does; narrow_channel: true: small craft keep clear of the ships
+        "intent": None,              # ships send each other their tracks (shipintent.py): share | agree, or {strategy,
+                                     # share: the part of the ships that is equipped, minutes}; intent: true | false on
+                                     # a ship decides for her
+        "make_way": False,           # routed ships give rescue craft under way with a blue light room (shiprescue.py,
+                                     # docs/emergency.md): true, or {within_m, aside_m, slow, ...}; a fleet entry's
+                                     # `mission: {to_ship | to, when, ...}` makes her such a craft
         "lights": "auto",            # the ships' navigation lights as seen from a participant's ship (shiplights.py): auto
                                      # (from sunset to sunrise and in restricted visibility) | true | false
         "contact": "participants",   # ships that touch push each other away (shipcontact.py): participants (contacts of
@@ -536,6 +599,25 @@ DEFAULTS = {
             "gust_ti": None,         # measured at Hoek van Holland, shipmodel.GUST_TI_HOEK_VAN_HOLLAND)
         },
         "log_every_s": 0.5,          # ships.csv (frames.csv has every frame)
+    },
+    "micromobility": {               # delivery robots and e-scooters (coupledcarla/micromobility.py); off as it is here
+        "visual": "auto",            # the robots: auto | shapes (cubes and wheels) | none (log only)
+        "robots": {
+            "fleet": [],             # {id, route: [[lat, lon], ...] over pavements and across roads, speed_kmh, start_s,
+                                     # at_end: stop | return | remove}
+            "count": 0,              # and this many on random ways over the pavements ...
+            "radius_m": 150,         # ... that start this near to a participant ...
+            "seed": 1,               # ... drawn with this
+            "speed_kmh": 6.0,        # at most 6
+            "display": True,         # its own eHMI: waiting, crossing, after you, ...
+        },
+        "scooters": {
+            "share": 0.0,            # of SUMO's bicycle traffic
+            "speed_kmh": 25.0,       # their top speed (a rider's own is a little lower)
+            "blueprint": "auto",     # what they are shown as: auto = the most frequent bicycle (CARLA has no scooter)
+            "fleet": [],             # scripted: {id, route: [[lat, lon], ...], speed_kmh, start_s,
+                                     # triggers: [{at_m | at_s, speed_kmh}]}
+        },
     },
     "birds": {                       # flying birds over the participants (coupledcarla/birds.py, data/birds.json;
                                      # meshes tools/bird_mesh.py + tools/ue_bird_assets.py, CARLA 1.0 only)
@@ -632,6 +714,11 @@ DEFAULTS = {
         "ship_wave_db": 50.0,        # the bow wave at 25 m from the bow at 10 knots, + 60 lg of the speed (our choices)
         "ship_distance_m": 1500.0,   # ships are heard within this, at most `max_ships` of them
         "max_ships": 6,
+        "trams": True,               # trams within `tram_distance_m`, at most `max_trams`: wheels on rails at 7.5 m and
+        "tram_db": 78.0,             # 40 km/h, + 30 lg of the speed, and fans and converters at 7.5 m (our choices)
+        "tram_still_db": 55.0,
+        "tram_distance_m": 300.0,
+        "max_trams": 4,
         "takeover_db": 72.0,         # the take-over alarm in the car
         "record": False,             # host: write the first participant's soundscape to <trial>/audio.wav in
                                      # simulation time (as --record-audio); stations: also what they play
@@ -787,7 +874,8 @@ def trial_config(cfg, trial):
     """The experiment config with one trial's overrides merged in."""
     over = {k: v for k, v in trial.items() if k in ("simulation", "traffic", "participants", "agents", "logging",
                                                       "coupling", "ehmi", "eye_contact", "sound", "displays",
-                                                      "haptics", "drones", "ships")}
+                                                       "haptics", "drones", "ships", "micromobility",
+                                                       "emergency")}
     out = _merge(cfg, over)
     # patch: {agents: {id: {...}}, participants: {role: {...}}} changes one agent or participant (a condition can
     # switch av1's eHMI without repeating the whole agents list)

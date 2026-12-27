@@ -1,0 +1,76 @@
+# Small craft on the Nieuwe Waterweg at Hoek van Holland (coupledcarla/smallcraft.py, docs/small_users.md): the
+# participant stands on the bridge of a container feeder, outbound, among a water taxi, a RIB, a yacht that beats against
+# the wind, a rowing boat near the shore, an uncrewed workboat and an inbound tanker. The small ones keep clear of the
+# ships (narrow_channel), and of each other by the kind of vessel.
+# Build the map once:  python -m coupledcarla.mapmaker "51.9755, 4.1250" --size medium --name hoek_van_holland
+# Steer it yourself:   python -m coupledcarla.run experiments/hoek_van_holland_small_craft.yaml
+# Without a person:    python -m coupledcarla.run experiments/hoek_van_holland_small_craft.yaml --headless
+name: hoek_van_holland_small_craft
+city:
+  name: hoek_van_holland
+  country: Netherlands
+  continent: Europe
+  size: small
+  population: 10212
+  lat: 51.9755
+  lon: 4.125
+  drive: right
+  country_code: NL
+map:
+  name: hoek_van_holland
+  bbox: [51.96921, 4.11479, 51.98179, 4.13521]
+  lefthand: false
+traffic:
+  cars_per_hour: 300
+  bikes_per_hour: 150
+  buses_per_hour: 4
+participants:
+- role: helm
+  kind: ship
+  hull: feeder                     # or a powered small craft: water_taxi, rib, workboat
+  spawn: {lat: 51.9717, lon: 4.1325, heading: 300}
+  speed_kn: 6
+  input: keyboard                  # keyboard | gamepad | bot
+  view: bridge
+  bot:
+    path: [[51.9738, 4.1240], [51.9750, 4.1200], [51.9762, 4.1155]]
+    engine: [[20, half ahead], [200, slow ahead]]
+ships:
+  visual: auto
+  colregs: {narrow_channel: true}  # small craft and sailing vessels keep clear of the ships in this fairway (rule 9b)
+  environment:
+    wind_mps: 7                    # the yacht sails by it: from the west-north-west, down the channel
+    wind_from_deg: 300
+    current_mps: 0.4
+    current_to_deg: 290
+  fleet:
+  - id: inbound
+    hull: tanker
+    speed_kn: 8
+    start_s: 90
+    colregs: false                 # bound to the fairway: she keeps to her route, the small ones keep clear of her
+    route: [[51.9744, 4.1160], [51.9721, 4.1230], [51.9705, 4.1290], [51.9697, 4.1330]]
+  - id: taxi                       # across the channel and back
+    hull: water_taxi
+    speed_kn: 20
+    start_s: 20
+    route: [[51.9746, 4.1240], [51.9721, 4.1250], [51.9722, 4.1262], [51.9743, 4.1256]]
+  - id: rib
+    hull: rib
+    speed_kn: 26
+    start_s: 200
+    route: [[51.9742, 4.1160], [51.9727, 4.1235], [51.9712, 4.1285], [51.9706, 4.1330]]
+  - id: sail                       # to the west-north-west, dead into the wind: she tacks
+    hull: {craft: {type: yacht, tack_m: 45}}
+    route: [[51.9712, 4.1310], [51.9735, 4.1220], [51.9752, 4.1165]]
+  - id: dinghy
+    hull: rowing_boat
+    route: [[51.9740, 4.1270], [51.9749, 4.1240], [51.9758, 4.1205]]
+  - id: survey                     # uncrewed: its light and text say what it does
+    hull: workboat
+    route: [[51.9727, 4.1205], [51.9718, 4.1250]]
+    triggers:
+    - {at_m: 150, stop: true}      # holds, ...
+    - {at_s: 160, speed_kn: 5, resume: true}
+trials:
+- duration_s: 330

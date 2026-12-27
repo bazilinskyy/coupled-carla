@@ -1,0 +1,69 @@
+# The bridge at Hoek van Holland with the helmsman at home, in a web browser (coupledcarla/remote.py, docs/remote.md):
+# rudder, engine telegraph, autopilot, look-out, conning panel and radar as at a station. When the connection is lost the
+# feeder keeps her orders for 5 s, then holds her heading by the autopilot, and 20 s later her engine goes to stop.
+#
+#   host:      python -m coupledcarla.run experiments/hoek_van_holland_bridge_remote.yaml
+#   gateway:   python -m coupledcarla.remote --host <host> --experiment experiments/hoek_van_holland_bridge_remote.yaml
+#   try the page without CARLA:  python -m coupledcarla.remote --demo bridge
+name: hoek_van_holland_bridge_remote
+city:
+  name: hoek_van_holland
+  country: Netherlands
+  continent: Europe
+  size: small
+  population: 10212
+  lat: 51.9755
+  lon: 4.125
+  drive: right
+  country_code: NL
+map:
+  name: hoek_van_holland
+  bbox: [51.96921, 4.11479, 51.98179, 4.13521]
+  lefthand: false
+traffic:
+  cars_per_hour: 300
+  bikes_per_hour: 150
+  buses_per_hour: 4
+participants:
+- role: helm
+  kind: ship
+  station: remote                  # a browser over the internet, through the gateway
+  hull: feeder                     # a preset of shipmodel.py, or {estimate: {...}} as for the AI ships
+  spawn: {lat: 51.9717, lon: 4.1325, heading: 300}
+  speed_kn: 8                      # under way; 0: stopped
+  view: bridge                     # bridge | bridge_wing | chase (C changes it)
+  # water_depth_m: 16              # one depth for the whole map: the hull's shallow-water corrections; none: deep
+  bot:
+    path: [[51.9738, 4.1240], [51.9750, 4.1200], [51.9762, 4.1155]]
+    engine: [[20, half ahead], [130, slow ahead], [190, stop], [200, half astern], [300, stop]]
+displays:                          # on her bridge's screen, in the picture that the browser shows
+  cluster: true                    # the conning panel
+  radar: {range_m: 1500}
+remote:
+  ship_timeout_s: 5                # no input for this long: heading autopilot on the present heading
+  ship_stop_after_s: 20            # ... and this much later the telegraph order below
+  ship_engine: stop                # any telegraph order, or keep
+  flag: {max_input_to_picture_ms: 400, max_poor_share: 0.1, max_lost_s: 5}   # a ship answers slowly: more is allowed
+ships:
+  visual: auto                     # the mesh where the server has it (CARLA 1.0 + tools/ue_ship_assets.py), else shapes
+  environment:
+    wind_mps: auto                 # the trial's real wind with weather real, else CARLA's
+    current_mps: 0.4               # the ebb setting out to sea (to the west-north-west)
+    current_to_deg: 290
+  fleet:
+  - id: inbound
+    hull: tanker
+    speed_kn: 8
+    route: [[51.9744, 4.1160], [51.9721, 4.1230], [51.9705, 4.1290], [51.9697, 4.1330]]
+  - id: barge
+    hull: barge
+    speed_kn: 7
+    start_s: 60
+    route: [[51.9746, 4.1165], [51.9726, 4.1230], [51.9711, 4.1290], [51.9704, 4.1330]]
+  - id: following
+    hull: kcs
+    speed_kn: 6
+    start_s: 170
+    route: [[51.9716, 4.1335], [51.9733, 4.1275], [51.9752, 4.1210], [51.9768, 4.1160]]
+trials:
+- duration_s: 330

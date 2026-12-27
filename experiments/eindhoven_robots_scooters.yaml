@@ -1,0 +1,62 @@
+# Delivery robots on the pavements and e-scooters among the cyclists (coupledcarla/micromobility.py,
+# docs/small_users.md), around Fellenoord at Eindhoven's station.
+# The participant drives; SUMO's cars and av1 yield to a robot on a crossing as to a pedestrian there.
+# Build the map once:  python -m coupledcarla.mapbuild experiments/eindhoven_centre.yaml
+# Run:                 python -m coupledcarla.run experiments/eindhoven_robots_scooters.yaml
+name: eindhoven_robots_scooters
+
+map:
+  name: eindhoven_centre
+  bbox: [51.4360, 5.4700, 51.4500, 5.4930]
+  drop_uturns: true
+
+simulation:
+  step: 0.02
+  weather: CloudyNoon
+
+traffic:
+  cars_per_hour: auto
+  bikes_per_hour: auto
+  buses_per_hour: 12
+  walkers: {count: auto}           # the crowd walks round the robots, the robots round the crowd
+
+participants:
+  - role: driver
+    vehicle: vehicle.lincoln.mkz_2020
+    input: keyboard                # keyboard | wheel | autopilot
+    view: driver
+    spawn: {lat: 51.44453, lon: 5.47883}
+
+micromobility:
+  visual: auto                     # shapes from the engine; none: only in the logs
+  robots:
+    speed_kmh: 6
+    count: 3                       # on random ways over the pavements within radius_m of the participant, ...
+    radius_m: 150
+    seed: 1                        # ... the same ones in every run
+    fleet:
+      - id: courier                # along the pavement and over one road, and back
+        route: [[51.444713, 5.478286], [51.444507, 5.477011], [51.445337, 5.476992]]
+        start_s: 5
+        at_end: return
+      - id: parcel
+        route: [[51.445624, 5.480975], [51.445136, 5.481065], [51.445196, 5.482389]]
+        speed_kmh: 4.5
+        start_s: 15
+  scooters:
+    share: 0.15                    # of the bicycle traffic
+    speed_kmh: 25
+    fleet:
+      - id: commuter
+        route: [[51.44463, 5.48068], [51.44548, 5.47631]]
+        start_s: 20
+        triggers:
+          - {at_m: 120, speed_kmh: 12}
+          - {at_m: 180, speed_kmh: 25}
+
+logging:
+  radius_m: 150
+
+trials:
+  - {duration_s: 180}
+  - {duration_s: 180, micromobility: {robots: {display: false}, scooters: {share: 0.4}}}

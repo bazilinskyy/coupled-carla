@@ -1971,7 +1971,8 @@ class LivingCity:
         st = self.crowd.state[k]
         x, y = st["pos"]
         sx, sy = _carla_to_sumo(x, y, BridgeHelper.offset)
-        bike_types = [t for t in traci.vehicletype.getIDList() if traci.vehicletype.getVehicleClass(t) == "bicycle"]
+        bike_types = [t for t in traci.vehicletype.getIDList() if traci.vehicletype.getVehicleClass(t) == "bicycle"
+                      and "#scooter" not in t]
         if not bike_types:
             return
         try:
