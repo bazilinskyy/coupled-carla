@@ -2043,7 +2043,8 @@ map's OpenDRIVE often keeps only the cars' direction: the Eindhoven twin's Vestd
 lane south, so the 11 lines that run south from the station matched 317 m of their 1.4 km, were cut there and never
 drove the Vestdijk. Each one-way car edge along such a way, or along an OSM bus route's own track running against
 the cars where buses have no edge of their own (OSM's routes are mapped where the buses run, its lane tags often are
-not), gets a bus-only edge back (`bcf_<edge>`, 3.2 m) beside its inner car lane, where the real lane lies, with its
+not; only a route mapped per direction of travel, `public_transport:version=2`, counts: the others' direction is a
+guess that sent buses over the grass of Chernihiv's prospekt Myru), gets a bus-only edge back (`bcf_<edge>`, 3.2 m) beside its inner car lane, where the real lane lies, with its
 connections in and out; where the OpenDRIVE put a cycle track or sidewalk there instead (it drew the street without
 the bus lane's width) and the street has two car lanes or more, the buses take the inner car lane, closed to cars,
 its turns moved to the lane beside it. Neither the buses' nor the cars' network may lose an edge, else the net stays

@@ -36,7 +36,7 @@ from pathlib import Path
 
 from . import contraflow as cf
 
-VERSION = 1
+VERSION = 2              # 2 (2026-12-27): only routes with a direction of travel are evidence (route_lines)
 BUS_LANE_W = 3.2         # m: a Dutch bus lane (CROW: 3.10-3.25 m)
 MATCH_M = 8.0            # a car-lane sample is on a way when its centre line is this near: OSM draws a street with a
 #                          contraflow bus lane on the middle of all its lanes, ~6 m from the twin Vestdijk's inner
@@ -204,11 +204,14 @@ def plan_from_lines(edges, lines, lefthand=False, share=cf.SHARE):
 
 def route_lines(net, map_dir, bbox):
     """[(pts in the cars' direction, "route", id)]: the OSM bus routes' tracks (real/osm_transit.json, transit.py's
-    relations) reversed, so that a one-way car edge they run against matches them as a tagged way would."""
+    relations) reversed, so that a one-way car edge they run against matches them as a tagged way would. Only those
+    that are one direction of travel (public_transport:version=2): the others' direction is a guess, and half the time
+    it sent buses against the cars where no such lane exists (Chernihiv's prospekt Myru, over the grass; 51 streets of
+    Midtown New York; film82, 2026-12-27)."""
     from . import transit
     rels = transit.parse_relations(transit.osm_routes(bbox, Path(map_dir) / "real" / "osm_transit.json"))
     return [([net.convertLonLat2XY(lon, lat) for lat, lon in piece][::-1], "route", f"r{line['osm_id']}.{k}")
-            for line in rels for k, piece in enumerate(line["pieces"])]
+            for line in rels if line["directed"] for k, piece in enumerate(line["pieces"])]
 
 
 def buses_have_way(net, e, share=cf.SHARE):

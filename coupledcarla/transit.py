@@ -102,7 +102,9 @@ def _length(pts):
 
 
 def parse_relations(data):
-    """Overpass JSON -> lines: tags, track pieces (lists of (lat, lon)) and stops in route order."""
+    """Overpass JSON -> lines: tags, track pieces (lists of (lat, lon)) and stops in route order. "directed": the
+    relation is one direction of travel, its ways in the order the bus drives them (public_transport:version=2); an
+    older one holds both directions or an unsorted heap of ways, and which way its pieces run is only _chain's guess."""
     lines = []
     for rel in data.get("elements", []):
         if rel.get("type") != "relation":
@@ -138,6 +140,7 @@ def parse_relations(data):
                       "from": tags.get("from", ""), "to": tags.get("to", ""), "route": tags.get("route", "bus"),
                       "operator": tags.get("operator", ""), "colour": tags.get("colour", ""),
                       "interval_min": _interval(tags.get("interval", "")),
+                      "directed": tags.get("public_transport:version") == "2",
                       "pieces": pieces, "stops": stops or platforms})
     return lines
 

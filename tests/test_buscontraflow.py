@@ -132,3 +132,21 @@ def test_a_cycle_track_beside_the_street_hands_the_buses_the_inner_car_lane():
     one = {"c": dict(edges["c"], lanes=edges["c"]["lanes"][:2]), "track": edges["track"]}
     r1 = B.plan_from_lines(one, [([(0.0, 0.0), (100.0, 0.0)], "lane", "w1")])[0]
     assert r1["takes_lane"] is None
+
+
+def test_only_a_route_with_a_direction_of_travel_is_evidence(tmp_path):
+    # Chernihiv, prospekt Myru (one-way, three lanes, no bus tag): lines 5 and 33A, relations without
+    # public_transport:version, got a bus lane against the cars, over the grass beside the road
+    import json
+
+    class Net:
+        def convertLonLat2XY(self, lon, lat):
+            return lon, lat
+    way = {"type": "way", "ref": 1, "role": "", "geometry": [{"lat": 51.490, "lon": 31.29}, {"lat": 51.495, "lon": 31.29}]}
+
+    def rel(i, **tags):
+        return {"type": "relation", "id": i, "tags": {"type": "route", "route": "bus", "ref": str(i), **tags}, "members": [way]}
+    (tmp_path / "real").mkdir()
+    (tmp_path / "real" / "osm_transit.json").write_text(json.dumps({"elements": [
+        rel(5), rel(6, **{"public_transport:version": "1"}), rel(7, **{"public_transport:version": "2"})]}))
+    assert [i for _, _, i in B.route_lines(Net(), tmp_path, [51.48, 31.28, 51.50, 31.30])] == ["r7.0"]
