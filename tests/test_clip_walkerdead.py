@@ -19,7 +19,7 @@ def _trial(tmp_path, events, walkers, bike_y=0.0, seconds=10.0, step=0.1, cam_ya
     """walkers {id: (x, y, from s, until s)}; a bicycle along y = bike_y at 5 m/s, x = 0 at 0 s, its
     logged speed 0 as the bridge places it; a camera at the origin,
     3 m up, looking along cam_yaw."""
-    tmp_path.mkdir(exist_ok=True)
+    tmp_path.mkdir(exist_ok=True, parents=True)
     rows, cam = [HEAD], ["t;x;y;z;yaw;pitch\n"]
     for i in range(int(round(seconds / step)) + 1):
         t = round(i * step, 2)
@@ -121,6 +121,27 @@ def test_no_deaths_no_finding_and_a_failed_check_blocks(tmp_path):
     (tmp_path / "frames.csv").write_text(s)
     with pytest.raises(KeyError):
         clipcheck.dead_check(rep, trial, [(0.0, 10.0)], lambda *a: True, {}, {})
+
+
+def test_a_clip_cut_between_cameras_tells_of_a_death_once(tmp_path):
+    import json
+
+    import clip_check
+    t = tmp_path / "t"
+    _trial(t, [(2.0, "crowd_killed", KILLED[2].replace("at 4.0 s", "at 2.0 s")),
+               (6.0, "crowd_killed", KILLED[2].replace("7 crowd at 20.0", "8 crowd at -20.0").replace("at 4.0 s", "at 6.0 s"))],
+           {"7": (20.0, 1.2, 0, 3.5), "8": (-20.0, 1.2, 0, 10)})
+    (t / "film" / "b").mkdir()
+    (t / "film" / "b" / "camera.csv").write_text((t / "film" / "main" / "camera.csv").read_text())
+    (tmp_path / "c").mkdir()
+    (tmp_path / "c" / "run.json").write_text(json.dumps({"trial_dir": str(t)}))
+    clip = {"name": "c", "kind": "film", "edit": "cut", "start_s": 1, "duration_s": 8, "fps": 25,
+            "cameras": [{"name": "main"}, {"name": "b"}]}
+    rep, _ = clip_check.check_clip(clip, tmp_path)
+    hits = [p for p in rep["problems"] if p["check"] == "walker_dead"]
+    assert [(p["detail"]["walker"], p["blocking"], p["in_window"]) for p in hits] == [("7", True, True), ("8", False, True)]
+    assert rep["counts_in_window"]["walker_dead"] == 2
+    assert rep["metrics"]["dead_walkers"] == {"trial": 2, "window": 2, "seen": 1}
 
 
 def test_the_audit_reports_it_too(tmp_path):

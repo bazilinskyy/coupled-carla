@@ -167,6 +167,33 @@ def frame_qa(clip, frames_dir, sheets=None, log=None):
     return rep
 
 
+def one_death_once(parts):
+    """The reports of a clip cut between cameras: every camera's report tells of every walker killed in the trial. Each
+    is kept in the parts whose picture shows its body, else once, where it falls into the part's time (after cutwalls' branch clipdead).
+    Changes the reports; returns the clip's own metrics["dead_walkers"], or None."""
+    key = lambda p: (p["detail"]["kind"], p["detail"]["walker"], p["detail"]["t"]) if isinstance(p["detail"], dict) \
+        else p["what"]   # noqa: E731 - "not checked" has no walker
+    keep = {}       # one death -> the problems of it to keep
+    for p in [p for r in parts for p in r["problems"] if p["check"] == "walker_dead"]:
+        best = keep.setdefault(key(p), [p])
+        if best[0] is not p:
+            rank = [(q["in_view"], q["in_window"]) for q in (best[0], p)]
+            if p["in_view"] and best[0]["in_view"]:
+                best.append(p)
+            elif rank[1] > rank[0]:
+                keep[key(p)] = [p]
+    kept = {id(p) for ps in keep.values() for p in ps}
+    for r in parts:
+        drop = [p for p in r["problems"] if p["check"] == "walker_dead" and id(p) not in kept]
+        if any(p["in_window"] for p in drop):
+            r["counts_in_window"]["walker_dead"] -= sum(p["in_window"] for p in drop)
+        r["problems"] = [p for p in r["problems"] if p["check"] != "walker_dead" or id(p) in kept]
+    dead = [r["metrics"].get("dead_walkers") for r in parts]
+    if not all(dead):
+        return None
+    return {"trial": dead[0]["trial"], "window": sum(d["window"] for d in dead), "seen": sum(ps[0]["in_view"] for ps in keep.values())}
+
+
 def check_clip(clip, work, root=ROOT):
     """(report, trial dir) of a clip from its run.json, or (None, reason)."""
     run = Path(work) / clip["name"] / "run.json"
@@ -194,6 +221,7 @@ def check_clip(clip, work, root=ROOT):
             for q in r["problems"]:
                 q.setdefault("camera", cam.get("name", "main"))
             parts.append(r)
+        dead = one_death_once(parts)
         counts = {}
         for r in parts:
             for k, v in (r.get("counts_in_window") or {}).items():
@@ -204,6 +232,8 @@ def check_clip(clip, work, root=ROOT):
                                by_camera={c.get("name", "main"): r["metrics"] for c, r in zip(cams, parts)}),
                "problems": sorted((q for r in parts for q in r["problems"]), key=lambda q: q.get("t", 0.0)),
                "cameras": [c.get("name", "main") for c in cams]}
+        if dead:
+            rep["metrics"]["dead_walkers"] = dead
     else:
         t1 = spans[-1][1] if spans else t0 + dur
         rep = clipcheck.check_trial(trial, t0, t1, map_dir=map_dir_of(trial, root), spans=spans, **clip_args(clip))
