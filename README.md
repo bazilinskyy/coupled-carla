@@ -2433,7 +2433,8 @@ flowchart LR
   on the visual-sync bar measures it.
 - **Logging**: agents get rows every frame (`kind = agent`, with an `ehmi` column), and the events include
   `station_joined`, `station_left`, `station_stats` (round trip to the host and rendered fps, every 5 s),
-  `ehmi` (with who set it), `trigger`, `agent_stops` / `agent_goes` (with the reason), `sumo_yields`,
+  `ehmi` (with who set it), `trigger`, `agent_stops` / `agent_goes` (with the reason), `agent_starts` (a car
+  released at its time), `sumo_yields`,
   `visual_sync`, and `collision` for every participant and agent. Each station also writes
   `logs/stations/<role>_<time>.csv`: one row per rendered frame with wall-clock time, CARLA frame, simulation
   time, round trip, visual-sync flag, speed and eHMI.
