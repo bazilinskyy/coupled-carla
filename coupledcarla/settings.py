@@ -14,12 +14,21 @@ secret (API keys; never printed, logged, committed or sent anywhere but to their
   freesound_api_key       Freesound recordings (engines, horns, rain, city ambience)
   opentopography_api_key  OpenTopography elevation (Copernicus 30 m, national lidar) outside the countries we cover
   tomtom_api_key          TomTom traffic speeds where no open counts exist
-  anthropic_api_key       Claude (vision) critiques of street-photo spots (realism_check.py critique; optional)
+  anthropic_api_key       the scene assistant (assistant.py), and Claude (vision) critiques of street-photo spots
+                          (realism_check.py critique); optional
+  openai_api_key, gemini_api_key, mistral_api_key, openrouter_api_key
+                          other language models for the scene assistant (llm.py); optional, as is every key: it also
+                          works with a model on this computer
+  assistant_server_api_key  the key of config's assistant_server, when that model server wants one
 A key is looked up in its environment variable first (GOOGLE_MAPS_API_KEY, MAPILLARY_TOKEN, ...), then in `secret`,
 then in the older per-user file ~/.config/coupled-carla/<name> where there was one.
 
 config (this machine):
   mute_sound   true: nothing is played on the speakers (as COUPLED_CARLA_MUTE=1); recordings still work
+  assistant_model   the scene assistant's language model as service:model, e.g. ollama:qwen3.8:27b (empty: the first
+               there is; python -m coupledcarla.assistant --list)
+  assistant_ollama  the address of an Ollama elsewhere (empty: http://127.0.0.1:11434)
+  assistant_server  another model server with the OpenAI chat API, e.g. http://127.0.0.1:8000/v1 for vLLM
   config_dir   where the Google tiles ledger, credits and the plugin's key live (default ~/.config/coupled-carla)
 """
 import json
@@ -31,7 +40,10 @@ ROOT = Path(__file__).resolve().parent.parent
 ENV = {"google_maps_api_key": "GOOGLE_MAPS_API_KEY", "mapillary_token": "MAPILLARY_TOKEN",
        "sketchfab_api_token": "SKETCHFAB_API_TOKEN", "freesound_api_key": "FREESOUND_API_KEY",
        "opentopography_api_key": "OPENTOPOGRAPHY_API_KEY", "tomtom_api_key": "TOMTOM_API_KEY",
-       "anthropic_api_key": "COUPLED_CARLA_ANTHROPIC_API_KEY"}   # not ANTHROPIC_API_KEY: never an ambient key
+       "anthropic_api_key": "COUPLED_CARLA_ANTHROPIC_API_KEY",   # not ANTHROPIC_API_KEY: never an ambient key
+       "openai_api_key": "COUPLED_CARLA_OPENAI_API_KEY", "gemini_api_key": "COUPLED_CARLA_GEMINI_API_KEY",
+       "mistral_api_key": "COUPLED_CARLA_MISTRAL_API_KEY", "openrouter_api_key": "COUPLED_CARLA_OPENROUTER_API_KEY",
+       "assistant_server_api_key": "COUPLED_CARLA_ASSISTANT_SERVER_API_KEY"}
 LEGACY = {"google_maps_api_key": "google_maps_key", "mapillary_token": "mapillary_token"}
 HOW = {"google_maps_api_key": "console.cloud.google.com: a project with billing, the Map Tiles API, an API key",
        "mapillary_token": "mapillary.com/dashboard/developers: register an app, its client token",
@@ -39,7 +51,10 @@ HOW = {"google_maps_api_key": "console.cloud.google.com: a project with billing,
        "freesound_api_key": "freesound.org/apiv2/apply",
        "opentopography_api_key": "portal.opentopography.org: MyOpenTopo, Request API key",
        "tomtom_api_key": "developer.tomtom.com: the dashboard's key",
-       "anthropic_api_key": "platform.claude.com: Settings, API keys"}
+       "anthropic_api_key": "platform.claude.com: Settings, API keys",
+       "openai_api_key": "platform.openai.com: API keys", "gemini_api_key": "aistudio.google.com: Get API key",
+       "mistral_api_key": "console.mistral.ai: API keys", "openrouter_api_key": "openrouter.ai: Keys",
+       "assistant_server_api_key": "whoever runs the model server (many need none)"}
 _MISSING = object()
 
 

@@ -26,7 +26,7 @@ from pathlib import Path
 import carla
 import yaml
 
-from . import analysis, bikeriders, compat, config, crowdpeds, crowdwindow, drivermix, inputs, livingcity, look, mapbuild, \
+from . import analysis, bikeriders, compat, config, crossgate, crowdpeds, crowdwindow, drivermix, inputs, livingcity, look, mapbuild, \
     nightlights, parking, photoreal, reactions, realworld, season, soundrec, study, towns, traffic
 from .ai import DEFAULT_EHMI, MutualGaze, PathWalker, ScriptedCar, ScriptedWalker, SumoYield, draw_ehmi
 from . import ehmi_design, ehmi_inside, farring, levels, levelxodr, livemap, multigpu, placement, plates, \
@@ -426,6 +426,7 @@ class Participant:
         self.cfg, self.role, self.kind = p, p["role"], p.get("kind", "driver")
         self.station = bool(p.get("station", False))
         self.actor = self.agent = self.input = self.bot = None
+        self.crossing_line = None  # (start, end) in CARLA x, y: crossing_to, where this person wants to cross
         self.crossing = None       # a pedestrian bot's (spawn, yaw, path) on its placed crosswalk (crossing_of)
         self.ctl, self.light, self.light_key = None, None, None
         self.ehmi_schedule = []
@@ -838,6 +839,13 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                 if p.get("input") == "bot" or p.get("bot"):
                     part.crossing = crossing_of(part, world, geo, log)
                 part.actor = spawn_pedestrian(world, geo, p, part.crossing)
+                if p.get("crossing_to"):         # cars yield to this person at the kerb already (crossgate.crossing)
+                    moved = part.crossing if part.crossing and part.crossing[0] else None     # on a placed crosswalk
+                    to = p["crossing_to"]
+                    part.crossing_line = (tuple(moved[0][:2]) if moved else
+                                          geo.to_carla(p["spawn"]["lat"], p["spawn"]["lon"])[:2],
+                                          tuple(moved[2][-1][:2]) if moved else
+                                          geo.to_carla(to["lat"], to["lon"])[:2])
                 if not part.station and (p.get("input") == "bot" or p.get("bot")):
                     bot = p.get("bot") or {}
                     pts = [ground(world.get_map(), x, y) for x, y in part.crossing[2]]
@@ -1268,9 +1276,12 @@ def run_trial(cfg, trial_idx, args, control=None, dashboard=None):
                 navw.step(t, cmap)
             walkers_now = walkers_all + (crowd.on_road() if crowd is not None else []) + \
                 (navw.on_road() if navw is not None else [])
-            # pedestrians waiting at the kerb to cross or crossing (gated bots here, station bots by their "intent")
+            # pedestrians waiting at the kerb to cross or crossing (gated bots here, station bots by their "intent",
+            # people by where the experiment has them cross: crossing_to)
             waiting = [part.actor for part in parts if part.kind == "pedestrian" and
-                       (getattr(part.bot, "at_crossing", False) or getattr(part, "intent_waiting", False))]
+                       (getattr(part.bot, "at_crossing", False) or getattr(part, "intent_waiting", False)
+                        or part.crossing_line and crossgate.crossing(
+                            (part.actor.get_location().x, part.actor.get_location().y), *part.crossing_line))]
             for ag in agents:
                 if isinstance(ag, ScriptedCar):
                     ag.waiting = waiting

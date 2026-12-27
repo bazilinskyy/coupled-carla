@@ -23,6 +23,7 @@
   <a href="https://bazilinskyy.github.io/coupled-carla/">Project page</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#make-a-map-of-any-place">Make a map</a> ·
+  <a href="#scene-assistant-describe-the-experiment-in-words">Scene assistant</a> ·
   <a href="#videos">Videos</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#coupled-experiments-phase-2">Coupled experiments</a> ·
@@ -73,9 +74,9 @@ the drivable road network, cycleways in red, the participant in red and SUMO tra
 ## Contents
 - [Citation](#citation) · [License](#license) · [Support](#support-coupled-carla)
 - [What you get](#what-you-get) · [Videos](#videos) · [Screenshots](#screenshots) · [How it works](#how-it-works)
-- [Quick start](#quick-start) · [Make a map of any place](#make-a-map-of-any-place) (for first-time users, no programming)
+- [Quick start](#quick-start) · [Make a map of any place](#make-a-map-of-any-place) · [Describe an experiment in words](#scene-assistant-describe-the-experiment-in-words) (for first-time users, no programming)
 - [Maps](#cities): [19 cities](#cities), [real-world scenery, terrain and weather](#real-world-scenery-terrain-and-weather), [parked cars](#parked-cars), [night and rain](#night-and-rain), [scenery on CARLA 1.0](#scenery-on-carla-10-and-on-baked-levels), [public transport](#public-transport), [standard CARLA maps](#standard-carla-maps)
-- [Experiments](#experiment-files): [experiment files](#experiment-files), [participants, inputs and views](#participants-inputs-and-views), [coupled experiments](#coupled-experiments-phase-2), [the Eindhoven crossing](#running-the-eindhoven-crossing), [study tools](#study-tools), [simulated humans](#simulated-humans-optional), [session dashboard](#session-dashboard), [VR stations](docs/lab_guide.md#vr-stations), [sound, in-car displays and eHMIs](#sound-in-car-displays-and-designed-ehmis), [drones](#drones), [ships](#ships)
+- [Experiments](#experiment-files): [experiment files](#experiment-files), [scene assistant](#scene-assistant-describe-the-experiment-in-words), [participants, inputs and views](#participants-inputs-and-views), [coupled experiments](#coupled-experiments-phase-2), [the Eindhoven crossing](#running-the-eindhoven-crossing), [study tools](#study-tools), [simulated humans](#simulated-humans-optional), [session dashboard](#session-dashboard), [VR stations](docs/lab_guide.md#vr-stations), [sound, in-car displays and eHMIs](#sound-in-car-displays-and-designed-ehmis), [drones](#drones), [ships](#ships)
 - [CARLA 1.0 and the digital twin](#phase-3-carla-10-and-the-eindhoven-digital-twin): [running on CARLA 1.0](#running-on-carla-10), [the Eindhoven twin](#the-eindhoven-digital-twin)
 - [Ships](#ships): [the ship model](#how-a-ship-moves), [steering a ship](#steering-a-ship), [a passenger on board](#a-passenger-on-board), [how ships look](#how-a-ship-looks), [real ship traffic (AIS)](#real-ship-traffic-an-ais-recording), [a twin of the port of Rotterdam](#a-twin-of-the-port-of-rotterdam) · [Drones](#drones) · [Birds](#birds)
 - [Traffic](#traffic) · [Who the pedestrians are](#who-the-pedestrians-are) · [Traffic lights](#traffic-lights)
@@ -121,6 +122,7 @@ under CC0, CC BY 4.0, Licence Ouverte, ODbL or their open data terms). See
 | **Logging** | coupled-sim-style per-frame CSV at 50 Hz (participants always, AI actors near them), events, live JSON over UDP 40131, SUMO's trajectory output for the whole network, CARLA's recorder for replay. |
 | **Trial viewer** | Browser replay of any trial in 3D with the OSM buildings, timeline, follow camera, light state and events. |
 | **Experiment files** | YAML: map, server, simulation, traffic, participants, points of interest, logging, a trial sequence with per-trial overrides. |
+| **Scene assistant** | Describe an experiment in your own words; a language model asks what it needs to know and builds the scene and the experiment file with you ([Scene assistant](#scene-assistant-describe-the-experiment-in-words)). |
 | **Coupled experiments** | Stations for a driver, a pedestrian and an AV passenger on any machine of the LAN; scripted AI cars (routes, coupled-sim-style triggers, eHMI on the front, rear, roof, road or as "eyes") and walkers; a pedestrian crowd; SUMO traffic yields to pedestrians; eye-contact events; visual sync; round trips and frame latency logged. |
 | **Two CARLA generations** | The same experiment files for CARLA 0.9.16 (UE 4.26) and CARLA 1.0 (UE 5.8): renamed blueprints are mapped to their closest stand-ins, and the scenery has a mesh catalogue per version. |
 | **Study tools** | Counterbalanced trial plans per participant, an experiment validator, continuous responses (hold button, slider), take-over requests in automated driving, a session dashboard to run a whole experiment from a browser, station sound (vehicles, AVAS, spoken eHMIs), in-car displays, haptic cues and eHMIs from design files: coupled-sim's study tools on CARLA ([Study tools](#study-tools)). |
@@ -199,6 +201,9 @@ stopped with "No roads found here" (now a town found as its boundary is centred 
 in the sea showed no error on the page. Hallstatt's 1 km square cuts its one lakeside road at both ends, so only a
 0.8 km loop in the centre stays drivable (dead ends are removed so that a car can always drive on); the summary now
 says so when less than 2 km of road is left.
+
+**Next: an experiment on your map.** The [scene assistant](#scene-assistant-describe-the-experiment-in-words) builds one with
+you in a chat, also without programming: `python -m coupledcarla.assistant`.
 
 **Limits of the generated map.** The buildings are CARLA's stand-in models at the real footprints and heights, not the real facades
 (only digital twins have those). Road markings come from the map's data: lane lines from CARLA's OpenDRIVE
@@ -448,14 +453,16 @@ cp default.config config && cp default.secret secret && chmod 600 secret
 | `freesound_api_key` | recordings for the soundscape (engines, horns, rain, city ambience) | freesound.org/apiv2/apply |
 | `opentopography_api_key` | elevation outside the countries with national data (Copernicus 30 m, lidar) | portal.opentopography.org |
 | `tomtom_api_key` | traffic speeds where no open counts exist | developer.tomtom.com |
-| `anthropic_api_key` | optional Claude critiques of street-photo spots (`realism_check.py critique`) | platform.claude.com |
+| `openai_api_key`, `gemini_api_key`, `mistral_api_key`, `openrouter_api_key` | other language models for the [scene assistant](#scene-assistant-describe-the-experiment-in-words), which also works without any key | the service's own site |
+| `assistant_server_api_key` | the assistant's own model server (`assistant_server` in `config`), if it wants a key | whoever runs it |
+| `anthropic_api_key` | the [scene assistant](#scene-assistant-describe-the-experiment-in-words), and optional Claude critiques of street-photo spots (`realism_check.py critique`) | platform.claude.com |
 
 An environment variable with the entry's name in capitals (`GOOGLE_MAPS_API_KEY`, `MAPILLARY_TOKEN`, ...) wins over
 `secret`. The CARLA server's photorealistic-tiles plugin runs inside the server and reads its key on the server
 machine from `GOOGLE_MAPS_API_KEY` or `~/.config/coupled-carla/google_maps_key` (Windows:
 `%USERPROFILE%\.config\coupled-carla\google_maps_key`). `config` holds `mute_sound` (true: nothing is played on
-the speakers, as `COUPLED_CARLA_MUTE=1`; recordings still work) and `config_dir` (where the tiles ledger and credits
-live).
+the speakers, as `COUPLED_CARLA_MUTE=1`; recordings still work), `config_dir` (where the tiles ledger and credits
+live), and `assistant_model`, `assistant_ollama` and `assistant_server` for the scene assistant.
 
 Build a map once, then run its trials:
 
@@ -464,6 +471,9 @@ Build a map once, then run its trials:
 .venv/bin/python -m coupledcarla.run experiments/eindhoven_centre.yaml                    # all trials, keyboard
 .venv/bin/python -m coupledcarla.run experiments/eindhoven_centre.yaml --trial 0 --input wheel
 ```
+
+To make an experiment of your own without writing its file, describe it to the
+[scene assistant](#scene-assistant-describe-the-experiment-in-words): `.venv/bin/python -m coupledcarla.assistant`.
 
 Headless test drive (autopilot, saves a chase-camera frame every 10 s):
 
@@ -2108,6 +2118,127 @@ trials:                    # run in order; each may override simulation, traffic
 Every trial writes its merged configuration to `config.yaml` next to its logs, so a trial can always be traced
 back to the exact settings it ran with.
 
+## Scene assistant: describe the experiment in words
+
+For people who know their research question but not the simulator. You chat with a language model on a page in your
+browser: say what you want to find out, answer its questions, and watch the scene appear on a map of the real street
+beside the chat. **Save** gives an ordinary [experiment file](#experiment-files), which you run like any other. You
+write no code and no YAML.
+
+**Use it** to set up a study on a street: people crossing in front of a (self-driving) car, driving, or riding along, with
+conditions to compare. **Do not use it yet** for [ships](#ships), [drones](#drones), the [digital twins](#the-eindhoven-digital-twin)
+or a place without a map; for those, start from one of the files in [`experiments/`](experiments).
+
+**Where it runs.** The page needs no graphics card and no CARLA, so you can prepare an experiment on a laptop (Windows,
+Linux or macOS). Running the experiment needs the PC with CARLA ([Quick start](#quick-start)).
+
+### Set it up (once)
+
+1. Install Coupled CARLA: [set up once](docs/make_a_map.md#set-up-once), steps 1 to 3.
+2. Open a terminal in the `coupled-carla` folder and switch its Python on, in every new terminal:
+   `source .venv/bin/activate` (Windows: `.venv\Scripts\activate`). The commands below assume this.
+3. Have a map of your place. `python -m coupledcarla.mapmaker --web` makes one in a few minutes
+   ([Make a map of any place](#make-a-map-of-any-place)). It must be a generated map, not a twin.
+4. Give it a language model, one of these two:
+   - **Your own, free and without a key.** Install [Ollama](https://ollama.com) and get a model that can use tools:
+     `ollama pull qwen3.8:27b` (19 GB, for a graphics card with 24 GB; there are smaller ones, which make more
+     mistakes).
+   - **A company's, with your key.** `python -m coupledcarla.settings --set openai_api_key` asks for the key and keeps
+     it in [`secret`](#the-config-and-secret-files); the other names are in the table below. You pay the company for use.
+5. `python -m coupledcarla.assistant --check` says which maps and which language model it found, and what is missing.
+
+### Use it
+
+```bash
+python -m coupledcarla.assistant        # opens http://127.0.0.1:8795 in your browser; Ctrl+C in the terminal stops it
+```
+
+1. **Describe the experiment** in your own words, for example: *"I want to know if people cross earlier when a
+   self-driving car shows a message that it stops. Somewhere in Eindhoven near the station."*
+2. **Answer its questions**, by typing or by clicking one of the suggested answers. It picks the street, places the car
+   and the participant so that they meet, and sets up the conditions.
+3. **Look at the scene** on the right: the picture from above (*Close-up* or *Whole map*), the list of what is in it,
+   the facts about the place, and what the assistant assumed for you.
+4. **Change it by saying so**: *"Make the car blue"*, *"at night in rain"*, *"add trials where the car does not
+   stop"*, *"leave the traffic out"*. *Undo* takes back its last turn, *Start over* empties the scene.
+5. **Press Save.** The page shows the file, `experiments/assistant/<name>.yaml`, and the commands to run it.
+
+<p align="center"><img src="docs/img/assistant_scene.png" width="420" alt="A street from above: the car av1 drives along Stationsplein, the participant ped1 crosses in front of it"></p>
+
+*The scene from above, as the page shows it, from a conversation with Qwen3.8 27B on our own machine: the self-driving
+car `av1` and the participant `ped1` on Stationsplein, Eindhoven. Map data © OpenStreetMap contributors.*
+
+### Run what it made
+
+On the PC with CARLA. If you prepared it on another computer, copy the experiment file and the map's folder
+`maps/<map>/` to the same places there.
+
+```bash
+python -m coupledcarla.validate experiments/assistant/<name>.yaml               # check the file
+python -m coupledcarla.run experiments/assistant/<name>.yaml --local            # first a trial run: robots play the participants
+python -m coupledcarla.run experiments/assistant/<name>.yaml --participant 1    # then participant 1, in their own trial order
+python -m coupledcarla.station --role ped1                                      # their screen, in a second terminal
+```
+
+Everyone who takes part on foot or as a passenger sits at a *station*, started with the last command and the name they have
+in the scene; on another computer add `--host <address of the CARLA PC>` ([Coupled experiments](#coupled-experiments-phase-2)).
+Somebody who drives alone needs no station: they drive in the window that `run` opens. The results are in `logs/`
+([Logging and data](#logging-and-data)).
+
+### What it can do
+
+| It can | It cannot yet |
+|---|---|
+| use every map that is [already built](#make-a-map-of-any-place) (not the twins) | build a new map |
+| self-driving cars at one speed that may stop for people, with message displays | cars that turn off at a junction or change speed on the way |
+| people who cross, walk or stand; participants on foot, driving, or as passengers | place ships, drones, single cyclists or objects |
+| surrounding traffic, weather, conditions, repeats and their order | start the simulator, or look at the scene in CARLA |
+
+You can always go on by hand: the saved file is plain YAML ([Experiment files](#experiment-files)).
+
+### Choose a language model
+
+The menu at the top of the page lists the models it can use now and switches between them, also halfway. In the terminal,
+`--list` prints them and `--model` picks one, e.g. `--model ollama:qwen3.8:27b` or `--model openai`.
+
+| `--model` | What | What you need |
+|---|---|---|
+| `ollama` | a model on this computer, with [Ollama](https://ollama.com) | a model that can use tools, better one that also sees pictures. Ollama on another machine: its address as `assistant_ollama` in `config` |
+| `local` | any server with the OpenAI chat API: vLLM, LM Studio, llama.cpp | the server with tool calling on; its address as `assistant_server` in `config`, e.g. `http://127.0.0.1:8000/v1` (the usual ports on this computer are tried without it) |
+| `claude` | Anthropic | `anthropic_api_key`, and `uv pip install "anthropic>=2.25"` |
+| `openai` | OpenAI | `openai_api_key` |
+| `gemini` | Google | `gemini_api_key` |
+| `mistral` | Mistral | `mistral_api_key` |
+| `openrouter` | OpenRouter: many companies' models with one key | `openrouter_api_key` |
+
+Add a name for one model of a service: `openai:gpt-6.2-sol`. Without `--model` it takes `assistant_model` of `config`,
+else the first service with a key, else a model on this computer. Tried so far with a real model: Qwen3.8 27B on vLLM.
+Ollama and the companies' services have been tested against stand-in servers or not at all (2026-12-27).
+
+### Good to know
+
+- **Check what it tells you.** It can misunderstand you, and it can be wrong about a place: Qwen3.8 27B once called a
+  one-way street two-way. The box "The place, from the map" and the same lines in the saved file are written by the program
+  itself; trust those over the conversation. Read the list of assumptions too, and do the trial run before you invite
+  participants.
+- **What it may do.** The language model writes no code and no files. It can only call the 19 actions
+  in `assistant.py` (find a street, add a car, set the weather, ...), each of which is checked; positions come from
+  the map's own streets, not from the model. The experiment goes through `coupledcarla.validate`, and Save says so when
+  an error is left.
+- **What is sent.** With a model on this computer nothing leaves it. Otherwise your messages, the scene and its pictures
+  go to the service or machine you chose, and its rules on keeping them apply (Anthropic keeps them for 30 days with
+  Claude Opus 5.6); the page says at the bottom who gets them. Nothing that participants do is sent; do not type their
+  personal data. The page itself listens on this computer only.
+- **Cost.** A model of your own costs nothing to ask. For Claude the page shows what the conversation has cost so far;
+  the other services show it on your account with them.
+
+| Problem | What to do |
+|---|---|
+| The page says there is no language model | `python -m coupledcarla.assistant --check`; start Ollama or your model server, or set a key |
+| Your place is not found | it has no map yet, or only a twin: make a generated map ([step 3](#set-it-up-once)) and start over |
+| The model stops halfway or gives odd answers | say it again in simpler words, press *Undo*, or choose a larger model in the menu |
+| "Saved, but it cannot run yet" | the page lists the errors; paste them into the chat and ask it to fix them |
+
 ## Participants, inputs and views
 
 | Input | What it does |
@@ -2729,7 +2860,15 @@ facing a yielding car with an eHMI in VR, test-track and Wizard-of-Oz studies (r
 signal), not one study's value. A car with `yield_to_pedestrians` yields to such a waiting pedestrian too
 (`yield_to_waiting`, default on): a pedestrian at the kerb within 5.5 m beside its route, within its braking reach
 along the route (so a zebra just round a corner is seen), makes it brake gently (about 2 m/s²) to stop 2.5 m short
-of the crossing point; `ehmi_when_stopped: go` shows GO AHEAD while it stands. A bot AV passenger with
+of the crossing point; `ehmi_when_stopped: go` shows GO AHEAD while it stands.
+
+A real participant does not announce that they want to cross. Give their place `crossing_to: {lat, lon}`, the far
+side of the road, and cars that yield treat them as waiting from the start of the trial until they have crossed:
+the car brakes, and an `auto` eHMI says so, while they still stand at the kerb. Without it a car reacts only once they
+step into its path. For somebody at the far kerb of a wide road give the car `yield_side_m`, a little more than the
+distance from its lane to that kerb (default 5.5).
+
+A bot AV passenger with
 `bot: {ehmi: auto}` leaves the car's eHMI to the automation (yielding while it yields) instead of a schedule.
 `experiments/eindhoven_crowd.yaml` and `eindhoven_station_ux.yaml` use it at the real zebra across Nachtegaallaan
 at Parklaan, Eindhoven (OSM `crossing:markings=zebra`, a separate red cycle path beside it); the AV turns right off
@@ -6303,6 +6442,9 @@ coupledcarla/
   study.py           trial plans: conditions, factorial designs, Latin-square/full/random orders per participant
   realismstudy.py    the online "photo or simulation?" study: static page, participant lists, analysis
   validate.py        experiment validator (python -m coupledcarla.validate)
+  assistant.py       the scene assistant: a chat page that builds an experiment (data/assistant.html); scenebuilder.py:
+                     its scene and the YAML it becomes; streetindex.py: a built map's streets by name, without SUMO;
+                     llm.py: the language models it can use, local or with a key
   responses.py       continuous participant responses (hold button, slider)
   takeover.py        automated driving with take-over requests
   gaptask.py         gap-acceptance task: car schedule, offered and accepted gaps from logs, critical gap

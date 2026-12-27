@@ -52,6 +52,8 @@ maps = [
 ]
 # VR stations (vr.py, vrxr.py): OpenXR through pyopenxr (Apache-2.0), an OpenGL context from glfw (zlib), PyOpenGL (BSD)
 vr = ["pyopenxr>=1.1.5301", "glfw>=2.7", "PyOpenGL>=3.1.7"]
+# the scene assistant (assistant.py): Claude through Anthropic's API
+assistant = ["anthropic>=2.25"]
 # tools/: figures and viewer screenshots (then: python -m playwright install chromium)
 tools = ["playwright"]
 dev = ["pytest"]
@@ -74,6 +76,7 @@ coupled-carla-analysis = "coupledcarla.analysis:main"
 coupled-carla-export = "coupledcarla.export_trial:main"
 coupled-carla-cities = "coupledcarla.cities:main"
 coupled-carla-towns = "coupledcarla.towns:main"
+coupled-carla-assistant = "coupledcarla.assistant:main"
 
 [tool.setuptools.dynamic]
 version = { attr = "coupledcarla.__version__" }

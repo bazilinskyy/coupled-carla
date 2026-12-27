@@ -39,6 +39,22 @@ Pure Python (no CARLA): the runner and the station feed it the vehicle's state e
 import math
 import random
 
+CROSS_SIDE_M = 5.0   # crossing(): this far beside the line somebody still counts as crossing there
+CROSS_DONE_M = 0.8   # ... and this close to its far end as having crossed
+
+
+def crossing(pos, start, end):
+    """Whether a participant at pos is waiting to cross from start to end or on the way there (all x, y in metres).
+    A person's wish to cross cannot be read off like a gated bot's, so the experiment gives it (`crossing_to`): from
+    the start of the trial until they reach the far side, wherever they stand near that line."""
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    n = math.hypot(dx, dy)
+    if n < 0.1:
+        return False
+    px, py = pos[0] - start[0], pos[1] - start[1]
+    along, side = (px * dx + py * dy) / n, abs(px * dy - py * dx) / n
+    return -CROSS_SIDE_M <= along < n - CROSS_DONE_M and side <= CROSS_SIDE_M
+
 DECEL_MIN = 0.4           # m/s2: slower than this over the window does not count as slowing (speed noise, coasting)
 DECEL_WINDOW_S = 0.5      # the window the deceleration is measured over
 STAND_MS = 0.5            # m/s: a vehicle this slow counts as standing (yielding by its motion)
