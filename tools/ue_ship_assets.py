@@ -19,6 +19,9 @@ import sys
 
 import unreal
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from tools import ue_sweep  # noqa: E402
+
 DEST = "/Game/CoupledCarla/Ships"
 REMAKE = False            # --materials: the materials anew, also where they exist
 EAL = unreal.EditorAssetLibrary
@@ -191,6 +194,8 @@ def main(argv):
     ap.add_argument("--src", required=True)
     ap.add_argument("--materials", action="store_true", help="make the materials anew")
     a = ap.parse_args(argv)
+    folder = ue_sweep.folder_of(unreal, DEST)
+    before = ue_sweep.files(folder)
     global REMAKE
     REMAKE = a.materials
     if not EAL.does_directory_exist(DEST):
@@ -203,11 +208,9 @@ def main(argv):
         mesh = import_glb(os.path.join(a.src, name + ".glb"), name)
         assign(mesh, mats)
         EAL.save_asset("%s/%s" % (DEST, name), only_if_is_dirty=False)
-    for p in EAL.list_assets(DEST, recursive=True):          # what Interchange made besides ours (slot materials)
-        n = p.split("/")[-1].split(".")[0]
-        if not n.startswith(("M_CCShip", "MI_CCShip", "SM_CCShip")):
-            EAL.delete_asset(p.split(".")[0])
+    ue_sweep.sweep(EAL, DEST, before, ("M_CCShip", "MI_CCShip", "SM_CCShip"))      # Interchange's placeholder materials
     unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
+    ue_sweep.check(before, folder)
     log("done: %s" % ", ".join(sorted(p.split("/")[-1].split(".")[0] for p in EAL.list_assets(DEST))))
 
 
