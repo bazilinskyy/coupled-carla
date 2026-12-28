@@ -17,7 +17,7 @@ import yaml
 from coupledcarla import assistant as asst
 from coupledcarla import llm
 from coupledcarla import scenebuilder as sb
-from coupledcarla import streetindex, validate
+from coupledcarla import settings, streetindex, validate
 
 PROJ = "+proj=utm +zone=31 +ellps=WGS84 +datum=WGS84 +units=m +no_defs"
 OFF = (-671000.0, -5701000.0)
@@ -445,6 +445,54 @@ def test_save_gives_the_commands_for_every_participants_screen(root):
                                     "python -m coupledcarla.station --role driver --input wheel"]
 
 
+def test_a_model_is_connected_on_the_page(root, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "ROOT", tmp_path)
+    monkeypatch.setattr(llm, "USUAL", {"local": ("http://127.0.0.1:9/v1",), "ollama": ("http://127.0.0.1:9",)})
+    for name in settings.ENV.values():
+        monkeypatch.delenv(name, raising=False)
+    given = []
+
+    def works(service, key="", address="", effort=None):
+        given.append((service, key, address))
+        if key == "wrong":
+            raise llm.Problem("Google did not accept the key.")
+        return llm.Chat(service, "m", "http://127.0.0.1:9"), 1.24
+    monkeypatch.setattr(llm, "attach", works)
+    a = asst.Assistant(None, root)
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
+    port = httpd.server_address[1]
+    httpd.RequestHandlerClass = asst.make_handler(a, port, llm.NONE + " And more.")
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{port}"
+    try:
+        st = json.loads(ask(url + "/api/state")[1])
+        assert not st["ready"] and st["missing"] is None                   # the page shows its button instead
+        assert ask(url + "/api/say", {"text": "x"})[0] == 409
+        assert [s["id"] for s in json.loads(ask(url + "/api/services")[1])][:4] == ["ollama", "local", "claude", "gemini"]
+        body = {"service": "gemini", "key": "wrong"}
+        assert ask(url + "/api/connect", body, Origin="https://evil.example")[0] == 403 and given == []
+        code, got = ask(url + "/api/connect", body)
+        assert code == 409 and b"did not accept" in got and a.model is None
+        code, got = ask(url + "/api/connect", {"service": "gemini", "key": "right"})
+        assert code == 200 and json.loads(got) == {"ok": True, "model": "gemini:m", "took_s": 1.2}
+        assert json.loads(ask(url + "/api/state")[1])["ready"]
+        a.busy = True
+        assert ask(url + "/api/forget", {"service": "gemini"})[0] == 409
+        a.busy = False
+        assert ask(url + "/api/forget", {"service": "gemini"})[0] == 200 and a.model is None
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def test_connect_in_the_terminal(monkeypatch, capsys):
+    monkeypatch.setattr(asst.getpass, "getpass", lambda prompt: "SECRET-KEY")
+    monkeypatch.setattr(llm, "attach", lambda *a, **k: (llm.Chat("gemini", "m", "https://x.example"), 0.5))
+    assert asst.main(["--connect", "gemini"]) == 0 and asst.main(["--connect", "skynet"]) == 1
+    out = capsys.readouterr().out
+    assert "gemini:m works" in out and "goes to Google" in out and "SECRET" not in out
+
+
 def test_the_page_refuses_other_sites(page):
     a, url = page
     assert ask(url + "/api/say", {"text": "x"}, Origin="https://evil.example")[0] == 403
@@ -458,7 +506,7 @@ def test_without_a_model_it_says_how_to_get_one(root, monkeypatch, capsys):
     monkeypatch.setattr(llm, "get_config", lambda name, default=None: "")
     monkeypatch.setattr(llm, "USUAL", {"local": ("http://127.0.0.1:9/v1",), "ollama": ("http://127.0.0.1:9",)})
     model, missing = llm.choose()
-    assert model is None and "ollama" in missing and "openai_api_key" in missing
+    assert model is None and "ollama" in missing and "--connect" in missing and "gemini" in missing
     assert asst.Assistant(None, root).view()["ready"] is False and llm.available() == []
     assert asst.main(["--check"]) == 1 and "no language model" in capsys.readouterr().out
     assert asst.main(["--list"]) == 1

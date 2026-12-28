@@ -1621,12 +1621,16 @@ Linux or macOS). Running the experiment needs the PC with CARLA ([Quick start](#
 3. Have a map of your place, or let the assistant order one: name the place, look at the order that appears on the page and
    press *Build this map*. It takes some minutes. `python -m coupledcarla.mapmaker --web` does the same without the
    assistant ([Make a map of any place](#make-a-map-of-any-place)). Twins are not offered.
-4. Give it a language model, one of these two:
-   - **Your own, free and without a key.** Install [Ollama](https://ollama.com) and get a model that can use tools:
-     `ollama pull qwen3.8:27b` (19 GB, for a graphics card with 24 GB; there are smaller ones, which make more
-     mistakes).
-   - **A company's, with your key.** `python -m coupledcarla.settings --set openai_api_key` asks for the key and keeps
-     it in [`secret`](#the-config-and-secret-files); the other names are in the table below. You pay the company for use.
+4. Give it a language model. Start the assistant (next step), press **Models** at the top of the page and choose:
+   - **A company's, with your key:** Claude, Gemini, OpenAI, Mistral or OpenRouter. The window says where to get a key.
+     Paste it and press *Try and keep*.
+   - **Your own, free and without a key.** Install [Ollama](https://ollama.com), get a model that can use tools
+     (`ollama pull qwen3.8:27b`: 19 GB, for a graphics card with 24 GB; there are smaller ones, which make more
+     mistakes) and press *Use*. For LM Studio, vLLM or llama.cpp, fill in the address of your server.
+
+   Either way it first asks the model a small question that needs a tool, and keeps the key or address only when that
+   works. Without the page: `python -m coupledcarla.assistant --connect gemini` (or another name from
+   [the table below](#choose-a-language-model)).
 5. `python -m coupledcarla.assistant --check` says which maps and which language model it found, and what is missing.
 
 ### Use it
@@ -1683,22 +1687,31 @@ You can always go on by hand: the saved file is plain YAML ([Experiment files](#
 
 ### Choose a language model
 
-The menu at the top of the page lists the models it can use now and switches between them, also halfway. In the terminal,
-`--list` prints them and `--model` picks one, e.g. `--model ollama:qwen3.8:27b` or `--model openai`.
+**On the page:** *Models* connects a service or your own model, tries it, and takes keys away again (*Forget*). The menu
+beside it lists the models that can be used now and switches between them, also halfway through a conversation. Your
+choice is kept for the next time.
 
-| `--model` | What | What you need |
+**In the terminal:** `--connect SERVICE` asks for the key (nothing is shown) or the address, `--test` asks the model a small
+question that needs a tool, `--list` prints what can be used now, and `--model` picks one for this time, e.g.
+`--model ollama:qwen3.8:27b` or `--model openai`.
+
+| Service | What | What you need |
 |---|---|---|
 | `ollama` | a model on this computer, with [Ollama](https://ollama.com) | a model that can use tools, better one that also sees pictures. Ollama on another machine: its address as `assistant_ollama` in `config` |
 | `local` | any server with the OpenAI chat API: vLLM, LM Studio, llama.cpp | the server with tool calling on; its address as `assistant_server` in `config`, e.g. `http://127.0.0.1:8000/v1` (the usual ports on this computer are tried without it) |
-| `claude` | Anthropic | `anthropic_api_key`, and `uv pip install "anthropic>=2.25"` |
-| `openai` | OpenAI | `openai_api_key` |
-| `gemini` | Google | `gemini_api_key` |
-| `mistral` | Mistral | `mistral_api_key` |
-| `openrouter` | OpenRouter: many companies' models with one key | `openrouter_api_key` |
+| `claude` | Anthropic | a key from [platform.claude.com](https://platform.claude.com) (`anthropic_api_key`). In an environment from before 2026-12-27 also `uv pip install "anthropic>=2.25"` |
+| `openai` | OpenAI | a key from [platform.openai.com](https://platform.openai.com) (`openai_api_key`) |
+| `gemini` | Google | a key from [aistudio.google.com](https://aistudio.google.com/apikey) (`gemini_api_key`). There is a free tier; what you send on it may be used to improve Google's products |
+| `mistral` | Mistral | a key from [console.mistral.ai](https://console.mistral.ai) (`mistral_api_key`) |
+| `openrouter` | OpenRouter: many companies' models with one key | a key from [openrouter.ai](https://openrouter.ai) (`openrouter_api_key`) |
+
+Keys are kept in [`secret`](#the-config-and-secret-files) on this computer (never in git), are sent to their own service
+only, and are never shown again. The name in brackets is the key's entry there, if you prefer to fill in the file.
 
 Add a name for one model of a service: `openai:gpt-6.2-sol`. Without `--model` it takes `assistant_model` of `config`,
-else the first service with a key, else a model on this computer. Tried so far with a real model: Qwen3.8 27B on vLLM.
-Ollama and the companies' services have been tested against stand-in servers or not at all (2026-12-27).
+else the first service with a key, else a model on this computer. Tried so far with a real model: Qwen3.8 27B on vLLM,
+connected on the page. Claude, Gemini, OpenAI, Mistral and OpenRouter have answered this program, but only to turn down a
+made-up key: no conversation with them has been tried yet, nor one with Ollama (2026-12-27).
 
 ### Good to know
 
@@ -1721,7 +1734,8 @@ Ollama and the companies' services have been tested against stand-in servers or 
 
 | Problem | What to do |
 |---|---|
-| The page says there is no language model | `python -m coupledcarla.assistant --check`; start Ollama or your model server, or set a key |
+| The page says it needs a language model | press *Models*, or `python -m coupledcarla.assistant --connect` with a service's name |
+| "Did not use the tool it was asked to use" | the model cannot build scenes: choose another, or switch tool calling on in your server (vLLM: `--enable-auto-tool-choice` and a `--tool-call-parser`) |
 | Your place is not found | it has no map yet, or only a twin: ask the assistant to order a map of it ([step 3](#set-it-up-once)) |
 | The model stops halfway or gives odd answers | say it again in simpler words, press *Undo*, or choose a larger model in the menu |
 | "Saved, but it cannot run yet" | the page lists the errors; paste them into the chat and ask it to fix them |

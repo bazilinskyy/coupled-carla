@@ -5,13 +5,15 @@ lab, or a service with a key.
   ollama       models of an Ollama on this computer (config: assistant_ollama)     none
   local        any server with the OpenAI chat API: vLLM, LM Studio, llama.cpp     assistant_server_api_key, if it wants one
                (config: assistant_server, e.g. http://127.0.0.1:8000/v1)
-  claude       Anthropic (pip install -e ".[assistant]")                           anthropic_api_key
+  claude       Anthropic, through its own package                                  anthropic_api_key
   openai       OpenAI                                                            openai_api_key
   gemini       Google                                                            gemini_api_key
   mistral      Mistral                                                           mistral_api_key
   openrouter   OpenRouter, many companies' models with one key                     openrouter_api_key
 
 A model is written service:model, e.g. ollama:qwen3.8:27b or openai:gpt-6.2-sol; the service alone takes its usual model.
+attach() tries a key or an address with a small question and keeps it only when the model answers with a tool: the
+page's Models window and `python -m coupledcarla.assistant --connect SERVICE` use it.
 Keys go to their own service only, and only the keys of this project are used, never one that happens to be in the
 environment for another program.
 
@@ -24,12 +26,15 @@ others get the plain form.
 import base64
 import json
 import re
+import socket
+import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
 import requests
 
-from .settings import get_config, get_secret
+from .settings import ENV, HOW, drop_secret, get_config, get_secret, merge_secrets, set_config
 
 MAX_TOKENS = 16000
 LOCAL_CONTEXT = 32768        # tokens; Ollama's own default (4096 on a GPU under 24 GB) does not even hold the tools
@@ -39,6 +44,9 @@ CLAUDE_PRICES = {"claude-opus-5-6": (4.0, 5.0, 0.2, 20.0), "claude-opus-5-5": (4
 #                                      tokens: input, written to the cache, read from the cache, output (2026-12)
 NOT_CHAT = re.compile(r"embed|whisper|tts|audio|realtime|image|dall|moderation|transcri|rerank|ocr|speech|video|sora|"
                       r"imagen|veo|lyria|search|clip|instruct-0914|babbage|davinci|deep-research|codex", re.I)
+
+
+NONE = "There is no language model yet."
 
 
 class Problem(Exception):
@@ -153,6 +161,8 @@ class HttpProblem(Problem):
         except ValueError:
             said = r.text
         self.said = " ".join(said.split())[:300]
+        if self.status == 400 and re.search(r"valid api.?key|api.?key not valid", said, re.I):
+            self.status = 401                    # Google's way to say it
         super().__init__({401: f"{name} did not accept the key.", 403: f"This key may not use the model ({self.said}).",
                           404: f"{name} does not have this model ({self.said}).",
                           429: f"{name} takes no more requests at the moment, or the credit is used up ({self.said})."}
@@ -233,7 +243,7 @@ class Chat(Http):
         text = msg.get("content") or ""
         if isinstance(text, list):               # content parts
             text = "".join(p.get("text", "") for p in text if isinstance(p, dict) and p.get("type") == "text")
-        return Reply(unthink(text), calls, stop, raw)
+        return Reply(unthink(text), calls, stop, raw, 0.0 if self.service == "local" else None)
 
     def models(self):
         got = self.call("GET", "/models", timeout=8)
@@ -451,21 +461,59 @@ USUAL = {"local": ("http://127.0.0.1:1234/v1", "http://127.0.0.1:8000/v1", "http
 HOME = {"127.0.0.1", "localhost", "::1"}
 
 
-def _addresses(service):
-    given = str(get_config(SERVICES[service]["config"], "") or "").strip()
+HINTS = {
+    "claude": "You pay Anthropic for what you use.",
+    "openai": "You pay OpenAI for what you use.",
+    "gemini": "Google has a free tier; what you send on it may be used to improve Google's products.",
+    "mistral": "You pay Mistral for what you use.",
+    "openrouter": "Models of many companies with one key.",
+    "ollama": "Free and without a key. Install it from ollama.com, then in a terminal: ollama pull qwen3.8:27b (19 GB, "
+              "for a graphics card with 24 GB; a smaller model that can use tools works too, with more mistakes).",
+    "local": "Your own server with the OpenAI chat API: LM Studio, vLLM or llama.cpp, with tool calling switched on. "
+             "Leave the address empty for the usual ports of this computer."}
+KEY = re.compile(r"[\x21-\x7e]{8,500}")
+TRIAL = [{"name": "report_colour", "description": "Reports a colour.", "input_schema": {
+    "type": "object", "properties": {"colour": {"type": "string"}}, "required": ["colour"]}}]
+
+
+def _addresses(service, address=None):
+    given = address or str(get_config(SERVICES[service]["config"], "") or "").strip()
     if not given:
         return USUAL[service]
     u = urlparse(given)
     if u.scheme not in ("http", "https") or not u.hostname:
-        raise Problem(f"{SERVICES[service]['config']} in config must look like {USUAL[service][-1]}")
+        s = SERVICES[service]
+        raise Problem(f"The address of {s['name']} ({s['config']} in config) must look like {USUAL[service][-1]}")
     return (given,)
 
 
-def _reach(service):
+def _server_key(service, address=None):
+    """The kept key of the lab's server, for the address it was given for only: never for another one, nor for whatever
+    happens to listen on a usual port."""
+    kept = str(get_config("assistant_server", "") or "").strip()
+    if service != "local" or not kept or (address and address.rstrip("/") != kept.rstrip("/")):
+        return None
+    return get_secret("assistant_server_api_key")[0]
+
+
+def _open(base):
+    """Whether something listens at an address. In WSL a closed port does not refuse but stays silent, so not for long."""
+    u = urlparse(base)
+    try:
+        port = u.port or (443 if u.scheme == "https" else 80)
+        with socket.create_connection((u.hostname, port), timeout=1 if u.hostname in HOME else 4):
+            return True
+    except (OSError, ValueError):
+        return False
+
+
+def _reach(service, address=None, key=None):
     """(address, its models [{id, ...}]) of a model server that answers, or (None, [])."""
-    for base in _addresses(service):
-        key = get_secret("assistant_server_api_key")[0] if service == "local" and get_config(
-            "assistant_server", "") else None                # never to whatever happens to listen on a usual port
+    key = key or _server_key(service, address)
+    bases = _addresses(service, address)
+    with ThreadPoolExecutor(len(bases)) as pool:
+        there = list(pool.map(_open, bases))
+    for base in [b for b, answers in zip(bases, there) if answers]:
         try:
             return base, SERVICES[service]["kind"](service, "", base, key).models()
         except (Problem, AttributeError, KeyError, TypeError):
@@ -477,12 +525,13 @@ def _claude(key, model, effort):
     try:
         import anthropic
     except ImportError:
-        raise Problem('The package for Claude is missing. In a terminal: pip install -e ".[assistant]"') from None
+        raise Problem('The package for Claude is missing. In a terminal: uv pip install "anthropic>=2.25"') from None
     return Claude(anthropic.Anthropic(api_key=key), model, effort)
 
 
-def connect(choice, effort="medium"):
-    """The model behind service[:model]. Problem when it cannot be used, with what to do."""
+def connect(choice, effort="medium", key=None, address=None):
+    """The model behind service[:model]. Problem when it cannot be used, with what to do. key and address: instead of
+    the kept ones (attach)."""
     choice = str(choice).strip()
     service, _, model = choice.partition(":")
     if service not in SERVICES:
@@ -493,25 +542,25 @@ def connect(choice, effort="medium"):
                           f"{', '.join(SERVICES)}")
     s = SERVICES[service]
     if s.get("key"):
-        key = get_secret(s["key"])[0]
+        key = key or get_secret(s["key"])[0]
         if not key:
-            raise Problem(f"There is no key for {s['name']} yet. In a terminal: python -m coupledcarla.settings --set "
-                          f"{s['key']}")
+            raise Problem(f"There is no key for {s['name']} yet. Give it under Models on the page, or in a terminal: "
+                          f"python -m coupledcarla.settings --set {s['key']}")
         if service == "claude":
             return _claude(key, model or s["model"], effort)
         m = s["kind"](service, model or s["model"], s["base"], key)
         m.effort = effort
         return m
-    base, there = _reach(service)
+    base, there = _reach(service, address, key)
     if base is None:
-        raise Problem(f"{s['name']} does not answer at {' or '.join(_addresses(service))}")
+        raise Problem(f"{s['name']} does not answer at {' or '.join(_addresses(service, address))}")
     there = [m for m in there if not NOT_CHAT.search(m["id"])] or there
     found = next((m for m in there if m["id"] == model), None) if model else (there or [None])[0]
     if found is None:
         raise Problem(f"{s['name']} has no {model or 'model that can use tools'}" +
-                      (f"; it has {', '.join(m['id'] for m in there[:8])}" if there else ""))
-    m = s["kind"](service, found["id"], base, get_secret("assistant_server_api_key")[0]
-                  if service == "local" and get_config("assistant_server", "") else None)
+                      (f"; it has {', '.join(m['id'] for m in there[:8])}" if there else
+                       ". Get one in a terminal, for example: ollama pull qwen3.8:27b" if service == "ollama" else ""))
+    m = s["kind"](service, found["id"], base, (key or _server_key(service, address)) if service == "local" else None)
     if service == "ollama":
         m.look()
         m.remote = found.get("remote", False)
@@ -519,6 +568,98 @@ def connect(choice, effort="medium"):
         n = found.get("max_model_len")           # vLLM says it
         m.context = n if isinstance(n, int) and n > 0 else LOCAL_CONTEXT
     return m
+
+
+def trial(model):
+    """Seconds that a small question took. Problem when the model does not answer it with a tool: then it cannot build
+    a scene either."""
+    t = time.monotonic()
+    got = model.ask("Use the tool when you are asked to.", TRIAL,
+                    [{"role": "user", "text": "Report the colour blue with the tool."}])
+    if not any(c.name == "report_colour" and c.input for c in got.calls):
+        raise Problem(f"{model.model} answers, but it did not use the tool it was asked to use, so it cannot build "
+                      "scenes. Choose another model" +
+                      (", or switch tool calling on in the server." if model.service == "local" else "."))
+    return time.monotonic() - t
+
+
+def attach(service, key="", address="", model="", effort="medium"):
+    """(model, seconds of its trial): connects a service with a new key or address, tries it, and only then keeps the
+    key in `secret`, and the address and the choice in `config`."""
+    if service not in SERVICES:
+        raise Problem(f"The service is one of {', '.join(SERVICES)}.")
+    s, key, address = SERVICES[service], str(key or "").strip(), str(address or "").strip()
+    entry = s.get("key") or ("assistant_server_api_key" if service == "local" else None)
+    if key and not KEY.fullmatch(key):
+        raise Problem("This does not look like a key: a key is one piece of plain letters, digits and signs.")
+    if key and entry and get_secret(entry)[1] == "env":
+        raise Problem(f"This key comes from the environment variable {ENV[entry]}, which goes before a kept one. "
+                      "Change it there.")
+    if not s.get("key"):
+        if address and "://" not in address:
+            address = "http://" + address
+        if service == "local" and address and not urlparse(address).path.strip("/"):
+            address = address.rstrip("/") + "/v1"
+        if key and not address:
+            address = str(get_config(s["config"], "") or "").strip()
+            if not address:
+                raise Problem("Give the address of the server too: its key is sent there and nowhere else.")
+    try:
+        m = connect(f"{service}:{model}" if model else service, effort, key or None, address or None)
+        took = trial(m)
+    except Problem as e:
+        raise Problem(str(e).replace(key, "(the key)") if key else str(e)) from None
+    if not s.get("key") and address:
+        if service == "local" and not key and not _server_key(service, address):
+            drop_secret("assistant_server_api_key")         # it was another server's
+        set_config(s["config"], address)
+    if key and entry:
+        merge_secrets({entry: key})
+    set_config("assistant_model", m.by)
+    return m, took
+
+
+def forget(service):
+    """Takes the kept key or address of a service out of `secret` and `config`."""
+    s = SERVICES.get(service)
+    if s is None:
+        raise Problem(f"The service is one of {', '.join(SERVICES)}.")
+    entry = s.get("key") or "assistant_server_api_key"
+    if s.get("key") and get_secret(entry)[1] == "env":
+        raise Problem(f"This key comes from the environment variable {ENV[entry]}. Remove it there.")
+    if s.get("key") or service == "local":
+        drop_secret(entry)
+    if s.get("config"):
+        set_config(s["config"], "")
+    if str(get_config("assistant_model", "") or "").partition(":")[0] == service:
+        set_config("assistant_model", "")
+
+
+def services():
+    """Every service and how it stands, for the page's Models window. Never a key, only whether there is one."""
+    def look(service):
+        s = SERVICES[service]
+        one = {"id": service, "name": "Your own model server" if service == "local" else s["name"],
+               "hint": HINTS[service], "needs": "key" if s.get("key") else "address"}
+        if s.get("key"):
+            key, where = get_secret(s["key"])
+            one.update(ready=bool(key), kept=bool(key) and where != "env", get_key=HOW[s["key"]],
+                       state=("Key from the environment" if where == "env" else "Key kept") if key else "No key yet")
+        else:
+            one.update(address=str(get_config(s["config"], "") or ""), usual=USUAL[service][0])
+            try:
+                base, there = _reach(service)
+                n = len([m for m in there if not NOT_CHAT.search(m["id"])])
+                one.update(ready=bool(n), state="Not running" if base is None else
+                           "Running, but without a model that can use tools" if not n else
+                           f"Running, {n} model{'' if n == 1 else 's'}")
+            except Problem as e:
+                one.update(ready=False, state=str(e))
+            one["kept"] = bool(one["address"])
+        return one
+    names = ("ollama", "local", "claude", "gemini", "openai", "mistral", "openrouter")
+    with ThreadPoolExecutor(len(names)) as pool:
+        return list(pool.map(look, names))
 
 
 def goes_to(model):
@@ -575,7 +716,7 @@ def choose(wanted=None, effort="medium"):
             return connect(service, effort), None
         except Problem:
             continue
-    return None, ("There is no language model yet. Without a key: start Ollama (ollama.com) and get a model that can use "
+    return None, (NONE + " Without a key: start Ollama (ollama.com) and get a model that can use "
                   "tools and see pictures, for example: ollama pull qwen3.8:27b on a GPU with 24 GB. With a key: python "
-                  "-m coupledcarla.settings --set followed by " +
-                  ", ".join(s["key"] for s in SERVICES.values() if s.get("key")))
+                  "-m coupledcarla.assistant --connect followed by " +
+                  ", ".join(k for k, s in SERVICES.items() if s.get("key")))

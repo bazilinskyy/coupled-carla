@@ -4,6 +4,8 @@ file that the simulator can run.
     python -m coupledcarla.assistant                     # the page, http://127.0.0.1:8795/
     python -m coupledcarla.assistant --check             # is everything there: maps, a language model?
     python -m coupledcarla.assistant --list              # the language models that can be used now
+    python -m coupledcarla.assistant --connect gemini    # ask for a key or an address, try it and keep it
+    python -m coupledcarla.assistant --test              # does the model answer, and can it use tools?
     python -m coupledcarla.assistant --model ollama:qwen3.8:27b
 
 A language model leads the conversation: one on this computer or in the lab (Ollama, vLLM, LM Studio, llama.cpp), or
@@ -14,9 +16,11 @@ picture, can undo, and saves the experiment themselves.
 
 What the model gets: the conversation, the names of the maps and streets, and the pictures of the scene. Never
 participants' data or anything from logs/. With a model on this computer nothing leaves it; the page always says where
-it goes. Without --model it takes `assistant_model` of the project's `config`, else the first model it finds.
+it goes. Without --model it takes the model chosen on the page last time (`assistant_model` of the project's `config`),
+else the first model it finds.
 """
 import argparse
+import getpass
 import json
 import threading
 import webbrowser
@@ -26,6 +30,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import llm, maporder
 from . import scenebuilder as sb
+from .settings import set_config
 
 PAGE = Path(__file__).resolve().parent / "data" / "assistant.html"
 PORT = 8795
@@ -599,6 +604,32 @@ class Assistant:
 
 def make_handler(assistant, port, missing=None, effort=EFFORT):
     allowed = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    if missing and missing.startswith(llm.NONE):
+        missing = None                               # the page says it with a button
+
+    def models(path, req):
+        """The Models window: (ok, body)."""
+        if assistant.busy:
+            return False, {"error": "The assistant is still working."}
+        try:
+            if path == "/api/forget":
+                service = str(req.get("service", ""))
+                llm.forget(service)
+                if assistant.model is not None and assistant.model.service == service:
+                    assistant.use(None)
+                return True, {"ok": True}
+            if path == "/api/connect":
+                m, took = llm.attach(*(str(req.get(k) or "") for k in ("service", "key", "address")), effort=effort)
+            else:
+                m, took = llm.connect(str(req.get("id", "")), effort), None
+                set_config("assistant_model", m.by)
+        except llm.Problem as e:
+            return False, {"error": str(e)}
+        except (OSError, SystemExit) as e:           # the files cannot be written, or are not JSON
+            return False, {"error": f"config or secret cannot be used: {e}"}
+        if not assistant.use(m):
+            return False, {"error": "The assistant is still working."}
+        return True, {"ok": True, "model": m.by, "took_s": took and round(took, 1)}
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "coupled-carla-assistant"
@@ -630,6 +661,8 @@ def make_handler(assistant, port, missing=None, effort=EFFORT):
                 return self._send(200, dict(assistant.view(), missing=missing))
             if u.path == "/api/models":
                 return self._send(200, llm.available())
+            if u.path == "/api/services":
+                return self._send(200, llm.services())
             if u.path == "/api/picture.png":
                 view = parse_qs(u.query).get("view", ["scene"])[0]
                 try:
@@ -655,17 +688,14 @@ def make_handler(assistant, port, missing=None, effort=EFFORT):
             path = urlparse(self.path).path
             if path == "/api/say":
                 if assistant.model is None:
-                    return self._send(409, {"error": missing or "no model"})
+                    return self._send(409, {"error": missing or "Connect a language model first: press Models."})
                 if assistant.busy:
                     return self._send(409, {"error": "The assistant is still working."})
                 threading.Thread(target=assistant.say, args=(req.get("text", ""),), daemon=True).start()
                 return self._send(200, {"ok": True})
-            if path == "/api/model":
-                try:
-                    ok = assistant.use(llm.connect(str(req.get("id", "")), effort))
-                except llm.Problem as e:
-                    return self._send(409, {"error": str(e)})
-                return self._send(200 if ok else 409, {"ok": ok, "error": "The assistant is still working."})
+            if path in ("/api/model", "/api/connect", "/api/forget"):
+                ok, body = models(path, req)
+                return self._send(200 if ok else 409, body)
             if path == "/api/map":
                 return self._send(200, {"ok": assistant.build_map(req.get("go") is True)})
             if path == "/api/undo":
@@ -711,6 +741,31 @@ def serve(assistant, port=PORT, open_browser=True, missing=None, effort=EFFORT):
     return 0
 
 
+def connect(service, effort=EFFORT):
+    """--connect: asks in the terminal for the key (not shown) or the address, tries it and keeps it."""
+    s = llm.SERVICES.get(service)
+    if s is None:
+        print(f"{service}: one of {', '.join(llm.SERVICES)}")
+        return 1
+    key = address = ""
+    if s.get("key"):
+        print(f"{s['name']}: get a key at {llm.HOW[s['key']]}. {llm.HINTS[service]}")
+        key = getpass.getpass("Paste the key (nothing is shown; Enter alone tries the one that is kept): ")
+    else:
+        address = input(f"Address (Enter alone: {llm.get_config(s['config'], '') or llm.USUAL[service][0]}): ")
+        if service == "local":
+            key = getpass.getpass("Its key, if it wants one (nothing is shown): ")
+    print("Trying it; a model on your own computer may first have to load ...")
+    try:
+        m, took = llm.attach(service, key, address, effort=effort)
+    except llm.Problem as e:
+        print(f"{e} Nothing was kept.")
+        return 1
+    print(f"{m.by} works ({took:.1f} s) and is the assistant's model from now on. What you type goes to "
+          f"{llm.goes_to(m) or 'nobody: it stays on this computer'}.")
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--port", type=int, default=PORT)
@@ -721,7 +776,12 @@ def main(argv=None):
                     help="how long Claude or OpenAI thinks (default medium)")
     ap.add_argument("--list", action="store_true", help="the language models that can be used now, then stop")
     ap.add_argument("--check", action="store_true", help="say what is there and what is missing, then stop")
+    ap.add_argument("--connect", metavar="SERVICE", help="ask for the key or address of a service (" +
+                    ", ".join(llm.SERVICES) + "),\ntry it and keep it, then stop")
+    ap.add_argument("--test", action="store_true", help="ask the model a small question that needs a tool, then stop")
     args = ap.parse_args(argv)
+    if args.connect:
+        return connect(args.connect, args.effort)
     if args.list:
         got = llm.available()
         for m in got:
@@ -732,6 +792,13 @@ def main(argv=None):
         model, missing = llm.choose(args.model, args.effort)
     except llm.Problem as e:                 # an address in config that cannot be one
         model, missing = None, str(e)
+    if args.test:
+        try:
+            print(missing or f"{model.by} works: it used the tool after {llm.trial(model):.1f} s")
+        except llm.Problem as e:
+            print(e)
+            return 1
+        return 1 if missing else 0
     a = Assistant(model)
     if args.check:
         maps = a.scene.maps()
