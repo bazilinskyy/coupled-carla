@@ -170,7 +170,12 @@ def match(lines, net):
     for line in lines:
         for k, piece in enumerate(line["pieces"]):
             trace = _densify([net.convertLonLat2XY(lon, lat) for lat, lon in piece], 10.0)
-            for edges in _connected(_nearest_edges(trace, net), net):
+            parts = _connected(_nearest_edges(trace, net), net)
+            if not line.get("directed", True):      # which way it runs is only a guess: the way that the streets allow
+                back = _connected(_nearest_edges(trace[::-1], net), net)
+                if _kept_m(back) > _kept_m(parts):
+                    parts = back
+            for edges in parts:
                 if sum(e.getLength() for e in edges) < MIN_PART_M:
                     continue
                 ids = [e.getID() for e in edges]
@@ -197,6 +202,11 @@ def match(lines, net):
                            {"piece": k, "edges": ids, "length_m": round(sum(e.getLength() for e in edges)),
                             "track_m": round(_length(piece)), "stops": [s[3] for s in seq]})
     return out, list(stops.values())
+
+
+def _kept_m(parts):
+    """Metres of the matched parts that are long enough to keep."""
+    return sum(m for m in (sum(e.getLength() for e in p) for p in parts) if m >= MIN_PART_M)
 
 
 MIN_PART_M = 300        # shorter matched stretches of a line are left out (a bus would appear and vanish at once)
