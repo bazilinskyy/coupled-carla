@@ -19,6 +19,7 @@ import unreal
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from tools import ue_ship_assets as S  # noqa: E402
+from tools import ue_sweep  # noqa: E402
 
 DEST = "/Game/CoupledCarla/Port"
 S.DEST = DEST                     # the ships' helpers import into and make materials in this folder
@@ -79,6 +80,8 @@ def main(argv):
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", required=True)
     a = ap.parse_args(argv)
+    folder = ue_sweep.folder_of(unreal, DEST)
+    before = ue_sweep.files(folder)
     if not EAL.does_directory_exist(DEST):
         EAL.make_directory(DEST)
     mats = materials()
@@ -87,11 +90,9 @@ def main(argv):
         mesh = S.import_glb(os.path.join(a.src, name + ".glb"), name)
         S.assign(mesh, mats)
         EAL.save_asset("%s/%s" % (DEST, name), only_if_is_dirty=False)
-    for p in EAL.list_assets(DEST, recursive=True):          # what Interchange made besides ours (slot materials)
-        n = p.split("/")[-1].split(".")[0]
-        if not n.startswith(("M_CCPort", "MI_CCPort", "SM_CCPort")):
-            EAL.delete_asset(p.split(".")[0])
+    ue_sweep.sweep(EAL, DEST, before, ("M_CCPort", "MI_CCPort", "SM_CCPort"))      # Interchange's placeholder materials
     unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
+    ue_sweep.check(before, folder)
     S.log("port done: %d meshes" % len(names))
 
 

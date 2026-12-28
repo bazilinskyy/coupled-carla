@@ -24,6 +24,9 @@ import sys
 
 import unreal
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from tools import ue_sweep  # noqa: E402
+
 DEST = "/Game/CoupledCarla/Drones"
 EAL = unreal.EditorAssetLibrary
 MEL = unreal.MaterialEditingLibrary
@@ -412,6 +415,8 @@ def main(argv):
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", required=True, help="folder with tools/drone_mesh.py's output")
     a = ap.parse_args(argv)
+    folder = ue_sweep.folder_of(unreal, DEST)
+    before = ue_sweep.files(folder)
     EAL.make_directory(DEST)
     info = json.load(open(os.path.join(a.src, "drone_props.json")))
     check = import_glb(os.path.join(a.src, "SM_CCDrone_AxisCheck.glb"), "SM_CCDrone_AxisCheck")
@@ -442,11 +447,9 @@ def main(argv):
         build_blueprint("BP_CCDrone_%s" % af, meshes, mats, props, False, body_key)
         build_blueprint("BP_CCDrone_%s_Parked" % af, meshes, mats, props, True, body_key)
     # Interchange makes placeholder materials for the glTF's slots, even with import_materials off: delete them
-    for p in EAL.list_assets(DEST, recursive=True):
-        n = p.split("/")[-1].split(".")[0]
-        if not n.startswith(("M_CCDrone", "MI_CCDrone", "SM_CCDrone", "BP_CCDrone")):
-            EAL.delete_asset(p.split(".")[0])
+    ue_sweep.sweep(EAL, DEST, before, ("M_CCDrone", "MI_CCDrone", "SM_CCDrone", "BP_CCDrone"))
     unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
+    ue_sweep.check(before, folder)
     log("done: %s" % ", ".join(sorted(p.split("/")[-1].split(".")[0] for p in EAL.list_assets(DEST))))
 
 

@@ -35,6 +35,9 @@ import sys
 
 import unreal
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from tools import ue_sweep  # noqa: E402
+
 ROOT = "/Game/CoupledCarla/Street"
 MATS = ROOT + "/Materials"
 TEX = ROOT + "/Textures"
@@ -484,6 +487,8 @@ def main(argv):
     ap.add_argument("--only", default=None, help="comma-separated mesh names")
     a = ap.parse_args(argv)
     manifest = json.load(open(os.path.join(a.src, "street_props.json")))
+    folder = ue_sweep.folder_of(unreal, ROOT)
+    before = ue_sweep.files(folder)
     for d in (ROOT, MATS, TEX):
         EAL.make_directory(d)
     only = set(a.only.split(",")) if a.only else None
@@ -519,15 +524,14 @@ def main(argv):
             name, report[name]["ext"], report[name]["off"], err,
             ("; slots without material: %s" % missing) if missing else "", coll))
     # Interchange makes placeholder materials for the glTF's slots even with import_materials off: delete them
-    for p in EAL.list_assets(ROOT, recursive=True):
-        n = p.split("/")[-1].split(".")[0]
-        if not n.startswith(("M_CC_Street", "MI_CC_", "SM_CC_", "T_CC_")):
-            EAL.delete_asset(p.split(".")[0])
+    # (only those of this run: the lamps' blueprints, tools/ue_lamp_lights.py, live in this folder too)
+    ue_sweep.sweep(EAL, ROOT, before, ("M_CC_Street", "MI_CC_", "SM_CC_", "T_CC_"))
     unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
     if a.report:
         with open(a.report, "w") as f:
             json.dump(report, f, indent=1)
     bad = [n for n, r in report.items() if "error" in r or r.get("max_err_m", 0) > 0.02]
+    ue_sweep.check(before, folder)
     log("done: %d meshes, %d with problems %s" % (len(report), len(bad), bad))
 
 

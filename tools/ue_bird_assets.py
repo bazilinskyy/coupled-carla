@@ -33,6 +33,9 @@ import sys
 
 import unreal
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from tools import ue_sweep  # noqa: E402
+
 DEST = "/Game/CoupledCarla/Birds"
 EAL = unreal.EditorAssetLibrary
 MEL = unreal.MaterialEditingLibrary
@@ -248,6 +251,8 @@ def main(argv):
     ap.add_argument("--src", required=True, help="folder with tools/bird_mesh.py's output")
     ap.add_argument("--birds", required=True, help="coupledcarla/data/birds.json")
     a = ap.parse_args(argv)
+    folder = ue_sweep.folder_of(unreal, DEST)
+    before = ue_sweep.files(folder)
     if unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem) is None:
         log("FAILED: no StaticMeshEditorSubsystem (a -run=pythonscript commandlet): run it with -ExecutePythonScript")
         return
@@ -278,11 +283,9 @@ def main(argv):
         log("%s: bounds (%.1f, %.1f, %.1f) .. (%.1f, %.1f, %.1f) cm, slots %s" % (
             mesh_name, bb.min.x, bb.min.y, bb.min.z, bb.max.x, bb.max.y, bb.max.z,
             [str(s.get_editor_property("material_slot_name")) for s in mesh.get_editor_property("static_materials")]))
-    for p in EAL.list_assets(DEST, recursive=True):        # Interchange's placeholder materials for the glTF slots
-        n = p.split("/")[-1].split(".")[0]
-        if not n.startswith(("M_CCBird", "MI_CCBird", "SM_CCBird")):
-            EAL.delete_asset(p.split(".")[0])
+    ue_sweep.sweep(EAL, DEST, before, ("M_CCBird", "MI_CCBird", "SM_CCBird"))      # Interchange's placeholder materials
     unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
+    ue_sweep.check(before, folder)
     log("done: %s" % ", ".join(sorted(p.split("/")[-1].split(".")[0] for p in EAL.list_assets(DEST))))
 
 
