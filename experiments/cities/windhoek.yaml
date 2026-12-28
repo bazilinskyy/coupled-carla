@@ -1,0 +1,33 @@
+# Windhoek, Namibia (Africa, medium, ~490,000 people, left-hand traffic). Generated from experiments/cities.yaml.
+name: windhoek
+city:
+  name: Windhoek
+  country: Namibia
+  continent: Africa
+  size: medium
+  population: 490000
+  lat: -22.569
+  lon: 17.084
+  drive: left
+map:
+  bbox:
+  - -22.57529
+  - 17.07719
+  - -22.56271
+  - 17.09081
+  lefthand: true
+traffic:
+  cars_per_hour: auto
+  bikes_per_hour: auto
+  buses_per_hour: 10
+simulation:
+  sumo_step: 0.1
+  sumo_thread: true
+  sumo_near: true
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

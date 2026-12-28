@@ -415,3 +415,33 @@ def test_the_example_is_valid():
     assert rep.errors == []
     kinds = {s["hull"] if isinstance(s["hull"], str) else s["hull"]["craft"]["type"] for s in cfg["ships"]["fleet"]}
     assert set(sc.CRAFT) <= kinds
+
+
+def test_every_type_has_a_mesh_of_its_size():
+    """tools/craft_mesh.py: the length and the freeboard of the type, its keel no deeper than the draught, the lights to
+    their own sides (y is to port), and only materials that tools/ue_ship_assets.py makes."""
+    np = pytest.importorskip("numpy")
+    from tools.craft_mesh import build_craft
+    from tools.ship_mesh import COLOURS
+    for c in sc.CRAFT.values():
+        m, _, info = build_craft(c)
+        assert set(m.parts) <= set(COLOURS), c.craft
+        v = {k: np.concatenate(p[0]) for k, p in m.parts.items()}
+        every = np.concatenate(list(v.values()))
+        assert info["loa"] == pytest.approx(c.lpp, rel=0.07), c.craft
+        assert every[:, 2].min() >= -c.draught - 0.01 and every[:, 2].max() > c.freeboard
+        assert np.abs(every[:, 1]).max() <= 0.62 * c.beam
+        if "NavRed" in v:
+            assert v["NavRed"][:, 1].min() > 0 > v["NavGreen"][:, 1].max()
+        elif c.craft != "rowing_boat":
+            raise AssertionError(c.craft)
+
+
+def test_the_chase_view_has_a_small_craft_in_the_picture():
+    """The camera behind her sees her amidships near the middle (pitch, field of view 90 deg at 16:9: 29 deg up and down)."""
+    from coupledcarla import shippilot as sp
+    for hull in (*sc.CRAFT.values(), sm.preset("FEEDER")):
+        s = NS(eye=sp.bridge_eye(hull), look=0.0, hull=hull, view="chase", wing=1)
+        fwd, side, up, look, pitch = sp.BridgeWorld._stand(s)
+        below = math.degrees(math.atan2(up, -fwd))
+        assert fwd < -hull.lpp and side == look == 0.0 and abs(below + pitch) < 15.0, hull.name

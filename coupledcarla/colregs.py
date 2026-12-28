@@ -85,6 +85,56 @@ def encounter(p, psi, v, q, psi_q, w):
     return "crossing", see > 0.0
 
 
+RULE = {"head_on": 14, "overtaking": 13, "channel": 9, "sail": 18}      # of the one that gives way; crossing: 15
+
+
+def rule(kind, gives):
+    """The number of the rule that says what she has to do in this kind of encounter; None: none does (one lies still, or
+    a boat under oars, whose place is our choice). The one that stands on: rule 17."""
+    if kind in ("stopped", "oars", "no risk"):
+        return None
+    return (15 if kind == "crossing" else RULE.get(kind, 17)) if gives else 17
+
+
+def meeting(me, others, only=None, cpa_m=None, tcpa_s=None):
+    """What a take-over request is about: the other ship that would pass within cpa_m in less than tcpa_s, the soonest
+    one (only: this one), as {ship, kind, gives_way, rule, bearing_deg (+ starboard), cpa_m, tcpa_s}; None: no such ship.
+    me and others: shiproute.seen()'s objects."""
+    sp, best = settings(True, me.hull), None
+    for o in others:
+        if only not in (None, o.name):
+            continue
+        cpa, tcpa = closest_approach((me.x, me.y), me.vel, (o.x, o.y), o.vel)
+        if not (0.0 < tcpa < (sp["tcpa_s"] if tcpa_s is None else tcpa_s)
+                and cpa < (sp["cpa_m"] if cpa_m is None else cpa_m)) or best is not None and tcpa >= best["tcpa_s"]:
+            continue
+        kind, gives = smallcraft.conduct(encounter((me.x, me.y), me.psi, me.vel, (o.x, o.y), o.psi, o.vel), me, o, sp)
+        best = {"ship": o.name, "kind": kind, "gives_way": bool(gives), "rule": rule(kind, gives),
+                "bearing_deg": round(relative_bearing((me.x, me.y), me.psi, (o.x, o.y)), 1),
+                "cpa_m": round(cpa, 1), "tcpa_s": round(tcpa, 1)}
+    return best
+
+
+def says(m, level="rule"):
+    """The lines under TAKE OVER for a meeting(): level situation: what comes from where; rule: also her duty."""
+    if not m or level not in ("situation", "rule"):
+        return []
+    b = m["bearing_deg"]
+    side = "ahead" if abs(b) <= HEAD_ON_DEG else "astern" if abs(b) > 180.0 - HEAD_ON_DEG else \
+        "to starboard" if b > 0 else "to port"
+    what = {"head_on": "Vessel ahead on the opposite course", "crossing": f"Vessel crossing, {side}",
+            "overtaking": f"Slower vessel {side}", "overtaken": f"Vessel overtaking you, {side}",
+            "stopped": f"Vessel lying still {side}", "sail": f"Sailing vessel {side}",
+            "oars": f"Rowing boat {side}", "channel": f"Vessel in the channel, {side}"}[m["kind"]]
+    out = [f"{what}, {m['tcpa_s'] / 60.0:.1f} min"]
+    if level == "rule":
+        do = "Keep your course and speed" if not m["gives_way"] else \
+            {"head_on": "Alter course to starboard", "crossing": "Give way, do not cross ahead of her",
+             "sail": "Give way to sail"}.get(m["kind"], "Keep clear of her")
+        out.append(do + (f" (rule {m['rule']})" if m["rule"] else ""))
+    return out
+
+
 class GiveWay:
     """One ship's conduct. decide() is called about once a second with her intended course and the other ships and
     returns the alteration from that course (deg, + starboard; 0: none) and the share of her speed to keep."""

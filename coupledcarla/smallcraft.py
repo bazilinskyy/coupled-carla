@@ -1,4 +1,4 @@
-"""Small craft on the water: a water taxi, a RIB, a sailing yacht, a rowing boat and an uncrewed workboat, sailed among
+"""Small craft on the water: a water taxi, a RIB, a private motor yacht, a sailing yacht, a rowing boat and an uncrewed workboat, sailed among
 the ships of a trial. They are entries of the ships' fleet, so routes, triggers, COLREGs, contacts, the radar, the
 sound and the logs of ships.py and shippilot.py work for them as for a ship:
 
@@ -6,7 +6,7 @@ sound and the logs of ships.py and shippilot.py work for them as for a ship:
       colregs: true
       environment: {wind_mps: 7, wind_from_deg: 240}
       fleet:
-      - {id: taxi, hull: water_taxi, speed_kn: 22, route: [[lat, lon], ...]}        # or rib, workboat, rowing_boat
+      - {id: taxi, hull: water_taxi, speed_kn: 22, route: [[lat, lon], ...]}        # or rib, motor_yacht, workboat
       - {id: sail, hull: yacht, route: [...]}                                       # beats where the wind is ahead
       - {id: dinghy, hull: {craft: {type: rowing_boat, lpp: 4.2}}, route: [...]}    # a type with other particulars
 
@@ -200,7 +200,8 @@ class Craft:
             w = B * (1.0 if k < n - 1 else 0.7)
             x = -L / 2 + B / 2 + k * (L - B) / (n - 1) + (0.0 if k < n - 1 else 0.5 * (B - w))
             parts.append((CUBE, w, x, 0.0, fb - w / 2))
-        size, x, top = {"water_taxi": (1.7, -0.05 * L, 0.3), "rib": (0.8, -0.1 * L, 0.25), "yacht": (1.0, 0.02 * L, 0.3),
+        size, x, top = {"water_taxi": (1.7, -0.05 * L, 0.3), "rib": (0.8, -0.1 * L, 0.25),
+                        "motor_yacht": (2.4, -0.08 * L, 0.5), "yacht": (1.0, 0.02 * L, 0.3),
                         "rowing_boat": (0.45, 0.0, 0.25), "workboat": (0.9, -0.2 * L, 0.35)}[self.craft]
         # the crew of a rowing boat sits low; everything else stands on the deck, a little sunk into it
         z = fb + size / 2 - (0.1 if self.propulsion == "oars" else 0.2 * size)
@@ -212,6 +213,8 @@ CRAFT = {c.craft: c for c in (
           rpm=1700.0, engine_kw=200.0, eye=(0.6, 2.1)),
     Craft("RIB", "rib", 7.0, 2.6, 0.5, 1.7, 0.75, 28.0, planing=True, tau_s=3.0, turn_lengths=2.0, lateral_g=0.5,
           rpm=2500.0, engine_kw=150.0, eye=(0.0, 1.9)),
+    Craft("MOTOR_YACHT", "motor_yacht", 13.0, 4.3, 1.1, 18.0, 1.5, 20.0, planing=True, tau_s=7.0, turn_lengths=3.0,
+          lateral_g=0.25, spin_dps=8.0, rpm=1400.0, engine_kw=700.0, eye=(-0.4, 4.3)),
     Craft("YACHT", "yacht", 9.5, 3.3, 1.8, 5.5, 1.1, 6.0, "sail", tau_s=8.0, turn_lengths=1.5, spin_dps=0.0, drift=0.02,
           rpm=60.0, eye=(-2.5, 2.4)),
     Craft("ROWING_BOAT", "rowing_boat", 5.0, 1.5, 0.25, 0.4, 0.4, 2.8, "oars", tau_s=4.0, turn_lengths=1.0,

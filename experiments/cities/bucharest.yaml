@@ -1,0 +1,33 @@
+# Bucharest (University Square), Romania (Europe, medium, ~1,800,000 people, right-hand traffic). Generated from experiments/cities.yaml.
+name: bucharest
+city:
+  name: Bucharest (University Square)
+  country: Romania
+  continent: Europe
+  size: medium
+  population: 1800000
+  lat: 44.4355
+  lon: 26.102
+  drive: right
+map:
+  bbox:
+  - 44.42921
+  - 26.09319
+  - 44.44179
+  - 26.11081
+  lefthand: false
+traffic:
+  cars_per_hour: auto
+  bikes_per_hour: auto
+  buses_per_hour: 10
+simulation:
+  sumo_step: 0.1
+  sumo_thread: true
+  sumo_near: true
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

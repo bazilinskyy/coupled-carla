@@ -1,0 +1,29 @@
+# Singapore (Downtown Core), Singapore (Asia, large, ~5,900,000 people, left-hand traffic). Generated from experiments/cities.yaml.
+name: singapore
+city:
+  name: Singapore (Downtown Core)
+  country: Singapore
+  continent: Asia
+  size: large
+  population: 5900000
+  lat: 1.2835
+  lon: 103.848
+  drive: left
+map:
+  bbox:
+  - 1.27721
+  - 103.84171
+  - 1.28979
+  - 103.85429
+  lefthand: true
+traffic:
+  cars_per_hour: auto
+  bikes_per_hour: auto
+  buses_per_hour: 20
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

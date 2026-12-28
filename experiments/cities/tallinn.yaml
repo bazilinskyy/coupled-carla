@@ -1,0 +1,33 @@
+# Tallinn (Old Town), Estonia (Europe, medium, ~450,000 people, right-hand traffic). Generated from experiments/cities.yaml.
+name: tallinn
+city:
+  name: Tallinn (Old Town)
+  country: Estonia
+  continent: Europe
+  size: medium
+  population: 450000
+  lat: 59.436
+  lon: 24.749
+  drive: right
+map:
+  bbox:
+  - 59.42971
+  - 24.73663
+  - 59.44229
+  - 24.76137
+  lefthand: false
+traffic:
+  cars_per_hour: auto
+  bikes_per_hour: auto
+  buses_per_hour: 10
+simulation:
+  sumo_step: 0.1
+  sumo_thread: true
+  sumo_near: true
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

@@ -1,0 +1,33 @@
+# Havana (Centro), Cuba (North America, medium, ~2,100,000 people, right-hand traffic). Generated from experiments/cities.yaml.
+name: havana
+city:
+  name: Havana (Centro)
+  country: Cuba
+  continent: North America
+  size: medium
+  population: 2100000
+  lat: 23.1365
+  lon: -82.362
+  drive: right
+map:
+  bbox:
+  - 23.13021
+  - -82.36884
+  - 23.14279
+  - -82.35516
+  lefthand: false
+traffic:
+  cars_per_hour: auto
+  bikes_per_hour: auto
+  buses_per_hour: 10
+simulation:
+  sumo_step: 0.1
+  sumo_thread: true
+  sumo_near: true
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

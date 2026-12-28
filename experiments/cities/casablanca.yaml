@@ -1,0 +1,29 @@
+# Casablanca (Centre), Morocco (Africa, large, ~3,700,000 people, right-hand traffic). Generated from experiments/cities.yaml.
+name: casablanca
+city:
+  name: Casablanca (Centre)
+  country: Morocco
+  continent: Africa
+  size: large
+  population: 3700000
+  lat: 33.5945
+  lon: -7.618
+  drive: right
+map:
+  bbox:
+  - 33.58821
+  - -7.62555
+  - 33.60079
+  - -7.61045
+  lefthand: false
+traffic:
+  cars_per_hour: auto
+  bikes_per_hour: auto
+  buses_per_hour: 20
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

@@ -46,7 +46,8 @@ EHMI = {"driving": {"text": "DRIVING", "color": [255, 170, 0]},
 SECTIONS = ("cars", "people", "drivers", "passengers", "ships", "drones")
 HULLS = {"container ship": "kcs", "container feeder": "feeder", "coastal tanker": "tanker", "large tanker": "kvlcc2",
          "ferry": "ropax", "cruise ship": "cruise", "inland barge": "barge", "tug": "tug",
-         "water taxi": "water_taxi", "fast rubber boat": "rib", "sailing yacht": "yacht", "rowing boat": "rowing_boat",
+         "water taxi": "water_taxi", "fast rubber boat": "rib", "motor yacht": "motor_yacht",
+         "sailing yacht": "yacht", "rowing boat": "rowing_boat",
          "uncrewed workboat": "workboat"}
 SHIP_VIEWS = {"bridge": "bridge", "bridge wing": "bridge_wing", "behind the ship": "chase", "deck": "deck"}
 SHIPS_KNOW = {"what they see": None, "where others will go": "share", "that and help": "agree"}     # shipintent.py

@@ -219,9 +219,11 @@ class BotHelm:
     """A helm without a person (tests, demos). path: waypoints [(north, east), ...] in the model's earth frame,
     steered for with the heading autopilot; engine: [[t, order], ...] telegraph orders; rudder: [[t, deg | "auto"],
     ...] rudder orders by hand ("auto": back to the autopilot). Orders hold until the next one; before start_s and
-    without orders the ship keeps her revolutions, and she holds her heading when there is no path."""
+    without orders the ship keeps her revolutions, and she holds her heading when there is no path.
+    from_takeover: the times count from the moment she takes the helm from the automation."""
 
-    def __init__(self, path=(), engine=(), rudder=(), start_s=0.0):
+    def __init__(self, path=(), engine=(), rudder=(), start_s=0.0, from_takeover=False):
+        self.from_takeover, self.t0 = bool(from_takeover), None
         self.path = [tuple(map(float, p)) for p in path]
         self.engine = sorted((float(t), order_index(o)) for t, o in engine or ())
         self.rudder = sorted(((float(t), None if r == "auto" else float(r)) for t, r in rudder or ()),
@@ -230,6 +232,9 @@ class BotHelm:
 
     def orders(self, t):
         """The Helm at time t."""
+        if self.from_takeover:
+            self.t0 = t if self.t0 is None else self.t0
+            t -= self.t0
         steps = [o for at, o in self.engine if at <= t]
         hands = [r for at, r in self.rudder if at <= t]
         by_hand = hands[-1] if hands else None

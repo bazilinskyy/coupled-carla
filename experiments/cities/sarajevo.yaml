@@ -1,0 +1,29 @@
+# Sarajevo, Bosnia and Herzegovina (Europe, small, ~275,000 people, right-hand traffic). Generated from experiments/cities.yaml.
+name: sarajevo
+city:
+  name: Sarajevo
+  country: Bosnia and Herzegovina
+  continent: Europe
+  size: small
+  population: 275000
+  lat: 43.8585
+  lon: 18.418
+  drive: right
+map:
+  bbox:
+  - 43.85221
+  - 18.40928
+  - 43.86479
+  - 18.42672
+  lefthand: false
+traffic:
+  cars_per_hour: auto
+  bikes_per_hour: auto
+  buses_per_hour: 4
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

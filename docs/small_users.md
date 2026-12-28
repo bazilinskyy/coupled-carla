@@ -1,6 +1,6 @@
 # Small road and water users
 
-Delivery robots and e-scooters on the street (`coupledcarla/micromobility.py`), and water taxi, RIB, sailing yacht, rowing
+Delivery robots and e-scooters on the street (`coupledcarla/micromobility.py`), and water taxi, RIB, private motor yacht, sailing yacht, rowing
 boat and an uncrewed workboat on the water (`coupledcarla/smallcraft.py`). All of it is off unless the experiment asks for
 it. Examples: `experiments/eindhoven_robots_scooters.yaml` and `experiments/hoek_van_holland_small_craft.yaml`.
 
@@ -65,12 +65,13 @@ ships:
   colregs: {narrow_channel: true}
   environment: {wind_mps: 7, wind_from_deg: 300}
   fleet:
-    - {id: taxi, hull: water_taxi, speed_kn: 20, route: [...]}     # rib, yacht, rowing_boat, workboat
+    - {id: taxi, hull: water_taxi, speed_kn: 20, route: [...]}     # rib, motor_yacht, yacht, rowing_boat, workboat
     - {id: sail, hull: {craft: {type: yacht, tack_m: 45}}, route: [...]}
 ```
 
 They are entries of the ships' fleet, so routes, triggers, contacts, radar, lights, sound and logs work as in
-[ships.md](ships.md). A participant can steer the powered ones.
+[ships.md](ships.md). A participant can steer the powered ones, also with automation and take-over requests
+([ships.md](ships.md), "Take-over by the rules").
 
 - **Motion.** The ship model does not hold for boats of 5 to 10 m. They use a first-order model (`CraftShip`) with our own
   round numbers: it is plausible from the shore, not a prediction for a boat.
@@ -78,7 +79,12 @@ They are entries of the ships' fleet, so routes, triggers, contacts, radar, ligh
   tacks when her route leads into it.
 - **COLREGs.** Power gives way to sail (rule 18), two yachts follow rule 12, and by our choice power gives way to oars.
   `narrow_channel` (off by default) makes small craft keep clear of ships of 20 m and more, everywhere on the map.
-- **Looks.** Cubes for the hull; mast, sail, oars and the workboat's status text are debug lines.
+- **Looks.** Each type has a mesh made from its particulars ([`tools/craft_mesh.py`](../tools/craft_mesh.py), 1,200 to 2,500
+  triangles, no third-party model). `python -m tools.ship_mesh OUT craft` writes them and
+  [`tools/ue_ship_assets.py`](../tools/ue_ship_assets.py) imports them into a CARLA 1.0 editor tree, like the ships. Sails, oars and
+  the workboat's status text are debug lines, as they move. Without the meshes (CARLA 0.9.16, a server without the import, a
+  craft with particulars of its own) the hull is made of cubes, and those only look right on a boat that lies still: CARLA sets
+  a prop's scale back to 1 when it moves it, so under way they shrink to cubes of 1 m.
 - **Sound.** The limits of Directive 2013/53/EU at 25 m, not measurements.
 
 ## Logs

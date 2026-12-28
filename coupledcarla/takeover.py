@@ -36,7 +36,8 @@ route on her autopilot (shiproute.Voyage, its triggers also on a CPA) at speed_k
 holds the wheel), the telegraph, her heading autopilot (H) or the automation button; the wheel and the telegraph follow
 the automation until then, so she is taken over as she sails. Without a reaction she is stopped by the engine
 (no_reaction: brake: astern at stop_order until she lies still; stop: engine stopped, she runs on) with her heading held
-as long as she steers, or the automation goes on (keep).
+as long as she steers, or the automation goes on (keep). With `explain` the warning also says which ship the request is
+about and, with `rule`, what the collision regulations ask; the log has that encounter in every case.
 """
 import csv
 
@@ -70,6 +71,8 @@ SHIP_DEFAULTS = {                  # a participant's ship: our own choices, ship
                  "stop_order": "half astern",  # the telegraph order of brake
                  "rudder_threshold_deg": 2.0,
                  "button": 7,                  # gamepad Start (its button 2 is the helm's heading autopilot)
+                 "explain": "none",            # under TAKE OVER: none | situation (what comes from where) | rule (also
+                                               # what the collision regulations ask of her; colregs.says)
                  "bot_reaction_s": 5.0},
 }
 for _k in ("stop_decel", "steer_threshold", "pedal_threshold"):
@@ -126,6 +129,8 @@ class TakeOver:
         self.t_request = self.source = None
         self.stopping = False
         at = sp["takeover"].get("at_s")
+        self.meeting = None         # what the request is about (a ship's: colregs.meeting), and how it is looked up:
+        self.look = None            # look(source)
         self.schedule = sorted(float(x) for x in (at if isinstance(at, (list, tuple)) else [at]) if x is not None)
         self.records = []           # one dict per request, for summary.json
         self.w = writer             # takeover.csv (open_csv), shared by the trial's automated cars
@@ -147,7 +152,11 @@ class TakeOver:
         self.state, self.t_request, self.source, self.stopping = REQUESTED, t, source, False
         self.records.append({"role": self.role, "t_request": round(t, 3), "source": source, "how": None,
                              "reaction_s": None, "host_reaction_s": None, "no_reaction": False})
-        self.emit(t, "takeover_request", f"{self.role} source={source}")
+        m = self.meeting = self.look(source) if self.look is not None else None
+        if self.look is not None:
+            self.records[-1].update(meeting=m, explain=self.sp["takeover"].get("explain", "none"))
+        self.emit(t, "takeover_request", f"{self.role} source={source}" + (
+            f" ship={m['ship']} kind={m['kind']} gives_way={int(m['gives_way'])} rule={m['rule'] or ''}" if m else ""))
         self._row(t, "request", source)
         self.changed = True
         return True
@@ -195,7 +204,11 @@ class TakeOver:
             self.changed = True
 
     def message(self):
-        return {"type": "takeover", "state": self.state, "stopping": self.stopping, "source": self.source}
+        out = {"type": "takeover", "state": self.state, "stopping": self.stopping, "source": self.source}
+        if self.state == REQUESTED and self.meeting:
+            from .colregs import says
+            out["lines"] = says(self.meeting, self.sp["takeover"].get("explain", "none"))
+        return out
 
 
 def open_csv(path):
@@ -216,6 +229,7 @@ class StationTakeOver:
         self.sp, self.send, self.bot = sp, send, bot
         self.state = AUTOMATED
         self.stopping = False
+        self.lines = []                # what the request is about (takeover.explain)
         self.shown_at = None           # station time of the first frame showing the warning
         self.drawn = False             # draw() runs: a window shows the warning (else headless: a bot)
         self.sound = None
@@ -230,6 +244,7 @@ class StationTakeOver:
         if new == REQUESTED and self.state != REQUESTED:
             self.shown_at = None       # set at the next rendered frame
         self.state, self.stopping = new, bool(msg.get("stopping"))
+        self.lines = [str(x)[:80] for x in msg.get("lines") or []][:3]
         return True
 
     def frame_shown(self, now):
@@ -289,11 +304,20 @@ class StationTakeOver:
         if self.state == REQUESTED:
             self.frame_shown(now)
             a = 0.4 + 0.6 * abs(((now * 3.0) % 2.0) - 1.0)      # pulses three times a second
-            box = pygame.Surface((min(520, w - 40), 110), pygame.SRCALPHA)
+            rows = [font.render(x, True, (255, 255, 255)) for x in self.lines]
+            wide = max([520] + [r.get_width() + 40 for r in rows])
+            box = pygame.Surface((min(wide, w - 40), 110), pygame.SRCALPHA)
             box.fill((255, 30, 20, int(200 * a)))
             screen.blit(box, ((w - box.get_width()) // 2, h // 2 - 150))
             text = big.render("TAKE OVER", True, (255, 255, 255))
             screen.blit(text, ((w - text.get_width()) // 2, h // 2 - 150 + (110 - text.get_height()) // 2))
+            if rows:                                            # steady, to be read
+                step = rows[0].get_height() + 6
+                under = pygame.Surface((box.get_width(), step * len(rows) + 14), pygame.SRCALPHA)
+                under.fill((20, 20, 24, 215))
+                screen.blit(under, ((w - under.get_width()) // 2, h // 2 - 40))
+                for k, r in enumerate(rows):
+                    screen.blit(r, ((w - r.get_width()) // 2, h // 2 - 32 + step * k))
 
 
 def beeps(freq=44100, size=-16, channels=2):

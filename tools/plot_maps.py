@@ -76,7 +76,7 @@ def main(out):
         entries.append((c["slug"], f"{c['name']}\n{c['continent']}, {c['size']}, ~{c['population'] / 1e6:.2g} M",
                         ISO2.get(c.get("country", ""))))
     entries = [e for e in entries if (ROOT / "maps" / e[0] / "geo.net.xml").exists()]
-    cols = 5
+    cols = 5 if len(entries) <= 35 else 8
     rows = (len(entries) + cols - 1) // cols
     fig, axes = plt.subplots(rows, cols, figsize=(cols * 2.6, rows * 2.9), dpi=150)
     for ax in axes.flat[len(entries):]:
@@ -84,8 +84,8 @@ def main(out):
     for ax, (slug, title, _) in zip(axes.flat, entries):
         draw(ax, ROOT / "maps" / slug, title)
     fig.suptitle("Maps built from OpenStreetMap: drivable roads (dark), cycleways (red), buildings (beige); "
-                 "1.4 km squares, north up", fontsize=9)
-    fig.tight_layout()
+                 "1.4 km squares, north up", fontsize=11, y=1.0 - 0.12 / (rows * 2.9))
+    fig.tight_layout(rect=(0, 0, 1, 1.0 - 0.4 / (rows * 2.9)))          # the heading above the first row's titles
     fig.canvas.draw()
     add_title_flags(fig, [(ax, code) for ax, (_, _, code) in zip(axes.flat, entries)])
     Path(out).parent.mkdir(parents=True, exist_ok=True)

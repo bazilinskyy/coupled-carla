@@ -145,6 +145,7 @@ class HostStudy:
             self.tor[role] = takeover.TakeOver(
                 role, self.aspec[role], lambda t, name, detail, i=aid: logger.event(t, self.frame, name, i, detail),
                 self.tor_csv, where=auto.where)
+            self.tor[role].look = auto.meeting
         for p in self.parts:
             if p.role in self.rspec and not p.station:
                 bot = (p.cfg.get("bot") or {}).get("response")

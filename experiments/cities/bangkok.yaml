@@ -1,0 +1,33 @@
+# Bangkok (Silom), Thailand (Asia, large, ~11,000,000 people, left-hand traffic). Generated from experiments/cities.yaml.
+name: bangkok
+city:
+  name: Bangkok (Silom)
+  country: Thailand
+  continent: Asia
+  size: large
+  population: 11000000
+  lat: 13.7275
+  lon: 100.53
+  drive: left
+map:
+  bbox:
+  - 13.72121
+  - 100.52353
+  - 13.73379
+  - 100.53647
+  lefthand: true
+traffic:
+  cars_per_hour: auto
+  bikes_per_hour: auto
+  buses_per_hour: 20
+simulation:
+  sumo_step: 0.1
+  sumo_thread: true
+  sumo_near: true
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

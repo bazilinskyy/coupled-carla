@@ -33,3 +33,33 @@ Smoke test, 2026-12-25 and 26: 40 s headless autopilot trial per map, CARLA 0.9.
 | 🇳🇨&nbsp;Nouméa | Oceania | small | right | 1782 | 2465 | overture | 67 | 18542 | – | 12 | 0.992 | 0 | 0 | 0 | 0 | ok |
 | 🇵🇬&nbsp;Port&nbsp;Moresby&nbsp;(Town) | Oceania | medium | left | 414 | 430 | overture | 158 | 13262 | 1 (0) | 14 | 0.992 | 0 | 0 | 0 | 0 | ok |
 | 🇫🇯&nbsp;Suva | Oceania | small | left | 742 | 1431 | overture | 69 | 21237 | – | 3 | 0.993 | 0 | 0 | 0 | 0 | ok |
+
+The 20 maps added on 2026-12-28, tested the same day in the same way:
+
+| Map | Continent | Size | Traffic | Lane links | Buildings | Building heights | Relief (m) | Scenery meshes | Bus lines (with timetable) | SUMO vehicles shown | Real-time factor | Left road | Stuck | Put back on lane | Collisions | Result |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 🇬🇭&nbsp;Accra&nbsp;(Makola) | Africa | medium | right | 1104 | 3477 | overture | 32 | 9054 | 46 (0) | 14 | 0.859 | 0 | 0 | 0 | 0 | ok |
+| 🇪🇹&nbsp;Addis&nbsp;Ababa&nbsp;(Piassa) | Africa | large | right | 2276 | 4930 | overture | 103 | 19622 | 94 (53) | 17 | 0.873 | 0 | 0 | 0 | 0 | ok |
+| 🇲🇦&nbsp;Casablanca&nbsp;(Centre) | Africa | large | right | 2947 | 1693 | overture | 40 | 7266 | 19 (0) | 7 | 0.822 | 0 | 0 | 0 | 0 | ok |
+| 🇳🇦&nbsp;Windhoek | Africa | medium | left | 1765 | 1943 | overture | 72 | 17227 | 7 (0) | 43 | 0.707 | 0 | 0 | 0 | 0 | ok |
+| 🇹🇿&nbsp;Dar&nbsp;es&nbsp;Salaam&nbsp;(Kariakoo) | Africa | large | left | 6831 | 3797 | overture | 20 | 11045 | 37 (0) | 15 | 0.779 | 0 | 0 | 0 | 0 | ok |
+| 🇧🇩&nbsp;Dhaka&nbsp;(Motijheel) | Asia | large | left | 4352 | 2671 | overture | 31 | 9080 | 1 (0) | 17 | 0.805 | 0 | 0 | 0 | 0 | ok |
+| 🇳🇵&nbsp;Kathmandu&nbsp;(Ratna&nbsp;Park) | Asia | medium | left | 1907 | 8079 | overture | 38 | 14671 | 9 (0) | 26 | 0.835 | 0 | 0 | 0 | 0 | ok |
+| 🇦🇪&nbsp;Dubai&nbsp;(Deira) | Asia | large | right | 1662 | 842 | overture | 40 | 5147 | 6 (0) | 12 | 0.918 | 0 | 0 | 0 | 0 | ok |
+| 🇸🇬&nbsp;Singapore&nbsp;(Downtown&nbsp;Core) | Asia | large | left | 2755 | 2113 | overture | 122 | 17115 | 76 (76) | 43 | 0.835 | 0 | 0 | 0 | 0 | ok |
+| 🇻🇳&nbsp;Hanoi&nbsp;(Hoàn&nbsp;Kiếm) | Asia | large | right | 2989 | 9709 | overture | 31 | 24321 | 35 (0) | 23 | 0.666 | 0 | 0 | 0 | 0 | ok |
+| 🇹🇭&nbsp;Bangkok&nbsp;(Silom) | Asia | large | left | 1840 | 3212 | overture | 50 | 12349 | 47 (5) | 2 | 0.899 | 0 | 0 | 0 | 0 | ok |
+| 🇵🇱&nbsp;Warsaw&nbsp;(Śródmieście) | Europe | medium | right | 1972 | 1069 | overture | 18 | 14612 | 59 (53) | 8 | 0.791 | 0 | 0 | 0 | 0 | ok |
+| 🇷🇴&nbsp;Bucharest&nbsp;(University&nbsp;Square) | Europe | medium | right | 2647 | 1878 | overture | 21 | 9807 | 25 (23) | 24 | 0.865 | 0 | 0 | 0 | 0 | ok |
+| 🇪🇪&nbsp;Tallinn&nbsp;(Old&nbsp;Town) | Europe | medium | right | 1759 | 1560 | overture | 53 | 16213 | 85 (30) | 44 | 0.889 | 0 | 0 | 0 | 0 | ok |
+| 🇧🇦&nbsp;Sarajevo | Europe | small | right | 1714 | 3010 | overture | 113 | 20532 | 11 (0) | 9 | 0.877 | 0 | 0 | 0 | 0 | ok |
+| 🇵🇦&nbsp;Panama&nbsp;City&nbsp;(Bella&nbsp;Vista) | North America | medium | right | 1376 | 1681 | overture | 67 | 15834 | 5 (0) | 5 | 0.88 | 0 | 0 | 0 | 0 | ok |
+| 🇨🇺&nbsp;Havana&nbsp;(Centro) | North America | medium | right | 4024 | 3415 | overture | 32 | 11487 | 30 (0) | 26 | 0.627 | 0 | 0 | 0 | 0 | ok |
+| 🇵🇪&nbsp;Lima&nbsp;(Centre) | South America | large | right | 2400 | 2627 | overture | 42 | 8678 | 95 (0) | 36 | 0.872 | 0 | 0 | 0 | 0 | ok |
+| 🇧🇴&nbsp;La&nbsp;Paz&nbsp;(San&nbsp;Francisco) | South America | medium | right | 2382 | 5447 | overture | 162 | 19207 | 64 (0) | 27 | 0.836 | 0 | 0 | 0 | 0 | ok |
+| 🇼🇸&nbsp;Apia | Oceania | small | left | 1031 | 1131 | overture | 52 | 14372 | – | 14 | 0.876 | 1 | 0 | 0 | 0 | ok |
+
+All 20 load and drive with their scenery, without collisions, stuck cars or hand edits. The autopilot left the road once, in Apia.
+The real-time factor is 0.63-0.92 (median 0.85). It is not comparable with the table above: other jobs used the machine's processor and
+graphics card, CARLA ran on the software Vulkan driver, and the busy cities' switches were not yet set (Havana, the slowest,
+has them now).

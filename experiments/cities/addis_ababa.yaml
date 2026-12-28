@@ -1,0 +1,29 @@
+# Addis Ababa (Piassa), Ethiopia (Africa, large, ~5,700,000 people, right-hand traffic). Generated from experiments/cities.yaml.
+name: addis_ababa
+city:
+  name: Addis Ababa (Piassa)
+  country: Ethiopia
+  continent: Africa
+  size: large
+  population: 5700000
+  lat: 9.035
+  lon: 38.752
+  drive: right
+map:
+  bbox:
+  - 9.02871
+  - 38.74563
+  - 9.04129
+  - 38.75837
+  lefthand: false
+traffic:
+  cars_per_hour: auto
+  bikes_per_hour: auto
+  buses_per_hour: 20
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

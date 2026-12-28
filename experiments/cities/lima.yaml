@@ -1,0 +1,33 @@
+# Lima (Centre), Peru (South America, large, ~11,000,000 people, right-hand traffic). Generated from experiments/cities.yaml.
+name: lima
+city:
+  name: Lima (Centre)
+  country: Peru
+  continent: South America
+  size: large
+  population: 11000000
+  lat: -12.05
+  lon: -77.036
+  drive: right
+map:
+  bbox:
+  - -12.05629
+  - -77.04243
+  - -12.04371
+  - -77.02957
+  lefthand: false
+traffic:
+  cars_per_hour: auto
+  bikes_per_hour: auto
+  buses_per_hour: 20
+simulation:
+  sumo_step: 0.1
+  sumo_thread: true
+  sumo_near: true
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300
