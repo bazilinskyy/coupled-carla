@@ -165,6 +165,27 @@ def merge_secrets(entries, root=None):
     return sorted(k for k in entries if k in ENV)
 
 
+def drop_secret(name, root=None):
+    """Takes a key out of the project's `secret`; the other entries stay."""
+    path = Path(root or ROOT) / "secret"
+    data = _json(path)
+    if data.get(name):
+        data[name] = ""
+        _write_secret(path, data)
+
+
+def set_config(name, value, root=None):
+    """Writes one entry into the project's `config`, keeping the others; the file is made when there is none."""
+    path = Path(root or ROOT) / "config"
+    data = _json(path)
+    if data.get(name) == value:
+        return
+    data[name] = value
+    tmp = path.with_name(".config.tmp")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
 def _write_secret(path, data):
     tmp = path.with_name(".secret.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)

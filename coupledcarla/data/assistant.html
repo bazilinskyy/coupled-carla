@@ -6,6 +6,7 @@
 <title>Scene assistant</title>
 <style>
 :root {
+  color-scheme: light dark;
   --bg: #f4f5f7; --panel: #ffffff; --text: #1d2330; --muted: #5d6676; --line: #e3e6eb;
   --accent: #1f6feb; --accent-dark: #1858c4; --accent-soft: #e8f0fe;
   --ok: #1a7f37; --ok-soft: #e6f4ea; --warn: #805600; --warn-soft: #fff8e1; --bad: #c62828; --bad-soft: #fdecea;
@@ -62,6 +63,25 @@ code { display: block; background: var(--bg); color: var(--text); border-radius:
   font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
 #chat .note { background: none; border: 0; color: var(--muted); font-size: 13.5px; padding: 0 4px; }
 footer { padding: 6px 20px; font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--line); }
+dialog { width: min(680px, 94vw); max-height: 88vh; padding: 0; color: var(--text); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 14px; }
+dialog::backdrop { background: rgb(0 0 0 / .45); }
+#modelhead { position: sticky; top: 0; display: flex; align-items: center; gap: 12px; padding: 14px 18px;
+  background: var(--panel); border-bottom: 1px solid var(--line); }
+#modelhead h2 { flex: 1; margin: 0; font-size: 17px; }
+#services { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; }
+#services h3 { margin: 6px 0 0; font-size: 13.5px; color: var(--muted); font-weight: 600; }
+.service h2 { display: flex; justify-content: space-between; gap: 10px; margin: 0; }
+.state { font-weight: 500; font-size: 13px; color: var(--muted); }
+.state.good { color: var(--ok); }
+.service p { margin: 4px 0 10px; font-size: 13.5px; color: var(--muted); }
+.service form { flex-wrap: wrap; padding: 0; border: 0; background: none; }
+input { flex: 1; min-width: 200px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line);
+  border-radius: 9px; padding: 7px 11px; }
+input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.said { margin-top: 8px; font-size: 14px; }
+.said.good { color: var(--ok); }
+.said.wrong { color: var(--bad); }
 @media (max-width: 860px) { header { flex-wrap: wrap; } header h1 { flex: 1 0 100%; } main { flex-direction: column; overflow-y: auto; } #talk { width: 100%; min-width: 0; height: 70vh;
   flex: none; border-right: 0; } #scene { overflow: visible; } }
 </style>
@@ -70,6 +90,7 @@ footer { padding: 6px 20px; font-size: 12.5px; color: var(--muted); border-top: 
 <header>
   <h1>Scene assistant</h1>
   <select id="model" aria-label="Language model" title="The language model that helps you" hidden></select>
+  <button id="connect">Models</button>
   <button id="undo" disabled>Undo</button>
   <button id="new">Start over</button>
   <button id="save" class="primary" disabled>Save</button>
@@ -95,6 +116,10 @@ footer { padding: 6px 20px; font-size: 12.5px; color: var(--muted); border-top: 
     <div id="lists"></div>
   </section>
 </main>
+<dialog id="models" aria-labelledby="modeltitle">
+  <div id="modelhead"><h2 id="modeltitle">Language models</h2><button id="modelclose">Close</button></div>
+  <div id="services"></div>
+</dialog>
 <footer><span id="where"></span> Do not type personal data of participants. <span id="cost"></span></footer>
 <script>
 "use strict";
@@ -213,7 +238,14 @@ function show(st) {
   if (!st.chat.length) {
     msgs.push(el("div", "msg assistant", "Hello! Tell me what you want to find out, in your own words. I ask what I " +
       "need to know and build the scene here on the right."));
-    if (st.missing && !st.ready) msgs.push(el("div", "msg problem", st.missing));
+    if (!st.ready) {
+      if (st.missing) msgs.push(el("div", "msg problem", st.missing));
+      const m = el("div", "msg assistant", "First I need a language model: Claude, Gemini or another company's with your " +
+        "key, or one that runs on your own computer. "), b = el("button", "primary", "Connect a model");
+      b.onclick = openModels;
+      m.append(el("br"), b);
+      msgs.push(m);
+    }
     if (st.maps === 0) msgs.push(el("div", "msg problem", "No place is built yet. Name the place you want: I can " +
       "order a map of it."));
   }
@@ -250,6 +282,72 @@ async function models(again) {                        // the models to choose fr
   m.value = current || "";
   m.hidden = !list.length;
 }
+function service(s) {                                 // one service in the Models window
+  const b = el("div", "box service"), h = el("h2", "", s.name), f = el("form"), said = el("div", "said"), fields = {};
+  said.setAttribute("role", "status");
+  h.append(el("span", "state" + (s.ready ? " good" : ""), s.state));
+  b.append(h, el("p", "", s.hint + (s.get_key ? ` Get a key at ${s.get_key}.` : "")), f, said);
+  const field = (name, label, type) => {
+    const i = fields[name] = el("input");
+    i.type = type; i.placeholder = label; i.autocomplete = type === "password" ? "new-password" : "off";
+    i.spellcheck = false;
+    i.setAttribute("aria-label", `${s.name}: ${label}`);
+    f.append(i);
+  };
+  if (s.needs === "address") { field("address", s.usual, "text"); fields.address.value = s.address; }
+  if (s.needs === "key") field("key", s.ready ? "Paste another key" : "Paste your key", "password");
+  if (s.id === "local") field("key", "Its key, if it wants one", "password");
+  const go = el("button", "primary", s.needs === "key" && !s.ready ? "Try and keep" : "Use");
+  f.append(go);
+  if (s.kept) {
+    const no = el("button", "", "Forget");
+    no.type = "button";
+    no.title = s.needs === "key" ? "Take the key off this computer" : "Forget this address";
+    no.onclick = async () => {
+      const [ok, r] = await post("/api/forget", {service: s.id});
+      if (ok) { known = null; tick(); fill(); } else { said.className = "said wrong"; said.textContent = r.error; }
+    };
+    f.append(no);
+  }
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const body = {service: s.id};
+    for (const [k, i] of Object.entries(fields)) body[k] = i.value;
+    document.querySelectorAll("#services button").forEach(x => x.disabled = true);
+    said.className = "said";
+    said.textContent = "Trying it. A model on your own computer may first have to load, which can take minutes …";
+    const [ok, r] = await post("/api/connect", body).catch(() => [false, {error: "The assistant does not answer."}]);
+    document.querySelectorAll("#services button").forEach(x => x.disabled = false);
+    if (!ok) { said.className = "said wrong"; said.textContent = r.error + " Nothing was kept."; return; }
+    known = null;
+    await fill(s.id, `It works: ${r.model} answered in ${r.took_s} s. The assistant uses it from now on.`);
+    current = undefined;
+    last = "";
+    tick();
+  };
+  return [b, said];
+}
+async function fill(id, text) {
+  const all = await (await fetch("/api/services")).json(), out = [];
+  for (const [title, own] of [["On your own computers", true], ["With a company's key", false]]) {
+    out.push(el("h3", "", title));
+    for (const s of all.filter(s => (s.needs === "address") === own)) {
+      const [b, said] = service(s);
+      if (s.id === id) { said.className = "said good"; said.textContent = text; }
+      out.push(b);
+    }
+  }
+  out.push(el("p", "state", "Keys are kept in the file “secret” of this project, on this computer, and are sent to their own " +
+    "service only. With a company's model, your messages and the pictures of the scene go to that company."));
+  $("services").replaceChildren(...out);
+}
+async function openModels() {
+  $("services").replaceChildren(el("p", "state", "Looking what is there …"));
+  $("models").showModal();
+  await fill().catch(() => $("services").replaceChildren(el("p", "state", "The assistant does not answer.")));
+}
+$("connect").onclick = openModels;
+$("modelclose").onclick = () => $("models").close();
 $("model").onchange = async () => {
   const [ok, r] = await post("/api/model", {id: $("model").value});
   if (!ok) { $("model").value = current || ""; $("doing").textContent = r.error; return; }

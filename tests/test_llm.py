@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from coupledcarla import assistant as asst
-from coupledcarla import llm
+from coupledcarla import llm, settings
 
 PNG = b"\x89PNG-not-really"
 TOOLS = [{"name": "look", "description": "Look.", "input_schema": {"type": "object", "properties": {}}}]
@@ -237,3 +237,76 @@ def test_changing_the_model_halfway(server, tmp_path):
     assert [i.get("type", i.get("role")) for i in seen[-1][2]["input"]] == [
         "user", "function_call", "function_call_output", "assistant", "user"]
     assert a.view()["model"] == "openai:gpt" and a.view()["cost_known"] is False
+
+
+@pytest.fixture
+def files(tmp_path, monkeypatch):
+    """The project's real `secret` and `config`, in a folder of the test, without this computer's environment."""
+    monkeypatch.setattr(settings, "ROOT", tmp_path)
+    for name in settings.ENV.values():
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(llm, "USUAL", {"local": ("http://127.0.0.1:9/v1",), "ollama": ("http://127.0.0.1:9",)})
+    return lambda name: json.loads((tmp_path / name).read_text()) if (tmp_path / name).exists() else {}
+
+
+USED = chat(why="tool_calls", tool_calls=[{"id": "a", "function": {"name": "report_colour",
+                                                                   "arguments": '{"colour": "blue"}'}}])
+
+
+def test_a_key_is_kept_only_when_it_works(server, files, monkeypatch):
+    url, replies, seen = server
+    monkeypatch.setitem(llm.SERVICES, "gemini", dict(llm.SERVICES["gemini"], base=url))
+    replies["/chat/completions"] = (401, {"error": {"message": "bad key AIza-SECRET"}})
+    with pytest.raises(llm.Problem, match="did not accept the key") as e:
+        llm.attach("gemini", "AIza-SECRET")
+    assert "SECRET" not in str(e.value) and files("secret") == {} and files("config") == {}
+    replies["/chat/completions"] = (400, [{"error": {"code": 400, "message": "Please pass a valid API key"}}])
+    with pytest.raises(llm.Problem, match="did not accept the key"):       # Google's way to say it
+        llm.attach("gemini", "AIza-SECRET")
+    replies["/chat/completions"] = chat("Blue!")
+    with pytest.raises(llm.Problem, match="did not use the tool"):
+        llm.attach("gemini", "AIza-SECRET")
+    assert files("secret") == {}
+    replies["/chat/completions"] = USED
+    m, took = llm.attach("gemini", "  AIza-SECRET\n")
+    assert m.by == "gemini:gemini-3.8-flash" and took >= 0 and seen[-1][1]["Authorization"] == "Bearer AIza-SECRET"
+    assert files("secret")["gemini_api_key"] == "AIza-SECRET" and files("config")["assistant_model"] == m.by
+    assert llm.choose()[0].by == m.by                                      # the next start takes it
+    one = {s["id"]: s for s in llm.services()}
+    assert one["gemini"]["ready"] and not one["claude"]["ready"] and "SECRET" not in json.dumps(one)
+    llm.forget("gemini")
+    assert not files("secret")["gemini_api_key"] and not files("config")["assistant_model"]
+    for wrong in ("two words", "short", "ключ-ключ-ключ"):
+        with pytest.raises(llm.Problem, match="does not look like a key"):
+            llm.attach("openai", wrong)
+    with pytest.raises(llm.Problem, match="service is one of"):
+        llm.attach("skynet", "AIza-SECRET")
+
+
+def test_a_key_of_the_environment_is_left_alone(files, monkeypatch):
+    monkeypatch.setenv("COUPLED_CARLA_GEMINI_API_KEY", "from-the-environment")
+    for do in (lambda: llm.attach("gemini", "another-key"), lambda: llm.forget("gemini")):
+        with pytest.raises(llm.Problem, match="COUPLED_CARLA_GEMINI_API_KEY"):
+            do()
+    assert next(s for s in llm.services() if s["id"] == "gemini")["kept"] is False and files("secret") == {}
+
+
+def test_an_address_is_kept_and_a_servers_key_stays_with_it(server, files):
+    url, replies, seen = server
+    replies["/v1/models"] = {"data": [{"id": "org/big"}]}
+    replies["/v1/chat/completions"] = USED
+    with pytest.raises(llm.Problem, match="address of the server"):
+        llm.attach("local", "LAB-KEY-1")                                   # never to whatever is on a usual port
+    llm.attach("local", "LAB-KEY-1", url.removeprefix("http://"))
+    assert files("config") == {"assistant_server": url + "/v1", "assistant_model": "local:org/big"}
+    assert files("secret")["assistant_server_api_key"] == "LAB-KEY-1"
+    assert llm.connect("local").key == "LAB-KEY-1"
+    other = url.replace("127.0.0.1", "localhost")                          # another address: not with this key
+    m, _ = llm.attach("local", "", other)
+    assert m.key is None and "Authorization" not in seen[-1][1]
+    assert files("config")["assistant_server"] == other + "/v1" and not files("secret")["assistant_server_api_key"]
+    with pytest.raises(llm.Problem, match="does not answer"):
+        llm.attach("ollama", "", "127.0.0.1:9")
+    assert "assistant_ollama" not in files("config")
+    llm.forget("local")
+    assert files("config")["assistant_server"] == "" == files("config")["assistant_model"]

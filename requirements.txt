@@ -13,6 +13,7 @@ requests
 pyproj
 pillow
 matplotlib     # the map maker's preview pictures (coupledcarla/preview.py)
+anthropic>=2.25    # the scene assistant with Claude; the other language models need only requests
 # real-world data (optional: without them the maps fall back to OSM buildings and the AWS Terrain Tiles)
 duckdb          # Overture Maps buildings
 tifffile        # AHN elevation (Netherlands)
