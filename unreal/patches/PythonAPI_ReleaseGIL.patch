@@ -1,0 +1,551 @@
+diff --git a/PythonAPI/carla/include/PythonAPI.h b/PythonAPI/carla/include/PythonAPI.h
+index fa05751..f7e00e7 100644
+--- a/PythonAPI/carla/include/PythonAPI.h
++++ b/PythonAPI/carla/include/PythonAPI.h
+@@ -206,6 +206,38 @@ std::vector<T> PyListToVector(boost::python::list &input) {
+       return result; \
+     }
+ 
++// The same for requests that wait for the server: only the request runs without
++// the GIL, the Python objects are made when it is held again. A thread that
++// waits for the server with the GIL stops every other Python thread; and if a
++// sensor callback is one of them, the server can block sending to its stream
++// and never answer (#10233).
++#define CALL_RETURNING_LIST_WITHOUT_GIL(cls, fn) +[](const cls &self) { \
++      auto call = CONST_CALL_WITHOUT_GIL(cls, fn); \
++      boost::python::list result; \
++      for (auto &&item : call(self)) { \
++        result.append(item); \
++      } \
++      return result; \
++    }
++
++#define CALL_RETURNING_LIST_WITHOUT_GIL_1(cls, fn, T1_) +[](const cls &self, T1_ t1) { \
++      auto call = CONST_CALL_WITHOUT_GIL_1(cls, fn, T1_); \
++      boost::python::list result; \
++      for (auto &&item : call(self, std::forward<T1_>(t1))) { \
++        result.append(item); \
++      } \
++      return result; \
++    }
++
++#define CALL_RETURNING_LIST_WITHOUT_GIL_2(cls, fn, T1_, T2_) +[](const cls &self, T1_ t1, T2_ t2) { \
++      auto call = CONST_CALL_WITHOUT_GIL_2(cls, fn, T1_, T2_); \
++      boost::python::list result; \
++      for (auto &&item : call(self, std::forward<T1_>(t1), std::forward<T2_>(t2))) { \
++        result.append(item); \
++      } \
++      return result; \
++    }
++
+ #define CALL_RETURNING_OPTIONAL(cls, fn) +[](const cls &self) { \
+       auto optional = self.fn(); \
+       return OptionalToPyObject(optional); \
+@@ -232,6 +264,18 @@ std::vector<T> PyListToVector(boost::python::list &input) {
+       return optional.has_value() ? boost::python::object(*optional) : boost::python::object(); \
+     }
+ 
++#define CALL_RETURNING_OPTIONAL_WITHOUT_GIL_2(cls, fn, T1_, T2_) +[](const cls &self, T1_ t1, T2_ t2) { \
++      auto call = CONST_CALL_WITHOUT_GIL_2(cls, fn, T1_, T2_); \
++      auto optional = call(self, std::forward<T1_>(t1), std::forward<T2_>(t2)); \
++      return OptionalToPyObject(optional); \
++    }
++
++#define CALL_RETURNING_OPTIONAL_WITHOUT_GIL_3(cls, fn, T1_, T2_, T3_) +[](const cls &self, T1_ t1, T2_ t2, T3_ t3) { \
++      auto call = CONST_CALL_WITHOUT_GIL_3(cls, fn, T1_, T2_, T3_); \
++      auto optional = call(self, std::forward<T1_>(t1), std::forward<T2_>(t2), std::forward<T3_>(t3)); \
++      return OptionalToPyObject(optional); \
++    }
++
+ template <typename T>
+ void PrintListItem(std::ostream &out, const T &item) {
+   out << item;
+diff --git a/PythonAPI/carla/src/Actor.cpp b/PythonAPI/carla/src/Actor.cpp
+index e27246a..52361e5 100644
+--- a/PythonAPI/carla/src/Actor.cpp
++++ b/PythonAPI/carla/src/Actor.cpp
+@@ -47,7 +47,8 @@ self.AddForce(force, location);
+ }
+ 
+ static auto GetGroupTrafficLights(cc::TrafficLight &self) {
+-  auto values = self.GetGroupTrafficLights();
++  auto call = CALL_WITHOUT_GIL(cc::TrafficLight, GetGroupTrafficLights);
++  auto values = call(self);
+   return StdVectorToPyList(values);
+ }
+ 
+@@ -62,12 +63,18 @@ static void ApplyTexture(
+   const boost::python::object& Texture)
+ {
+   boost::python::extract<cr::TextureColor> ext(Texture);
+-  if (ext.check())
+-    return self.ApplyTexture(MaterialParameter, ext());
++  if (ext.check()) {
++    const cr::TextureColor texture = ext();
++    carla::PythonUtil::ReleaseGIL unlock;
++    return self.ApplyTexture(MaterialParameter, texture);
++  }
+ 
+   boost::python::extract<cr::TextureFloatColor> ext_float(Texture);
+-  if (ext_float.check())
+-    return self.ApplyTexture(MaterialParameter, ext_float());
++  if (ext_float.check()) {
++    const cr::TextureFloatColor texture = ext_float();
++    carla::PythonUtil::ReleaseGIL unlock;
++    return self.ApplyTexture(MaterialParameter, texture);
++  }
+ 
+   throw std::invalid_argument(
+     "Invalid texture passed to apply_texture. Expected either a TextureColor or TextureFloatColor.");
+@@ -75,7 +82,8 @@ static void ApplyTexture(
+ 
+ static auto GetLightBoxes(const cc::TrafficLight &self) {
+   boost::python::list result;
+-  for (const auto &bb : self.GetLightBoxes()) {
++  auto call = CONST_CALL_WITHOUT_GIL(cc::TrafficLight, GetLightBoxes);
++  for (const auto &bb : call(self)) {
+     result.append(bb);
+   }
+   return result;
+@@ -118,17 +126,17 @@ void export_actor() {
+       .def("get_velocity", &cc::Actor::GetVelocity)
+       .def("get_angular_velocity", &cc::Actor::GetAngularVelocity)
+       .def("get_acceleration", &cc::Actor::GetAcceleration)
+-      .def("get_component_world_transform", &cc::Actor::GetComponentWorldTransform, (arg("component_name")))
+-      .def("get_component_relative_transform", &cc::Actor::GetComponentRelativeTransform, (arg("component_name")))
+-      .def("get_bone_world_transforms", CALL_RETURNING_LIST(cc::Actor, GetBoneWorldTransforms))
+-      .def("get_bone_relative_transforms", CALL_RETURNING_LIST(cc::Actor, GetBoneRelativeTransforms))
+-      .def("get_component_names", CALL_RETURNING_LIST(cc::Actor, GetComponentNames))
+-      .def("get_bone_names", CALL_RETURNING_LIST(cc::Actor, GetBoneNames))
+-      .def("get_socket_world_transforms", CALL_RETURNING_LIST(cc::Actor, GetSocketWorldTransforms))
+-      .def("get_socket_relative_transforms", CALL_RETURNING_LIST(cc::Actor, GetSocketRelativeTransforms))
+-      .def("get_socket_names", CALL_RETURNING_LIST(cc::Actor, GetSocketNames))
+-      .def("get_actor_name", &cc::Actor::GetActorName)
+-      .def("get_actor_class_name", &cc::Actor::GetActorClassName)
++      .def("get_component_world_transform", CONST_CALL_WITHOUT_GIL_1(cc::Actor, GetComponentWorldTransform, const std::string &), (arg("component_name")))
++      .def("get_component_relative_transform", CONST_CALL_WITHOUT_GIL_1(cc::Actor, GetComponentRelativeTransform, const std::string &), (arg("component_name")))
++      .def("get_bone_world_transforms", CALL_RETURNING_LIST_WITHOUT_GIL(cc::Actor, GetBoneWorldTransforms))
++      .def("get_bone_relative_transforms", CALL_RETURNING_LIST_WITHOUT_GIL(cc::Actor, GetBoneRelativeTransforms))
++      .def("get_component_names", CALL_RETURNING_LIST_WITHOUT_GIL(cc::Actor, GetComponentNames))
++      .def("get_bone_names", CALL_RETURNING_LIST_WITHOUT_GIL(cc::Actor, GetBoneNames))
++      .def("get_socket_world_transforms", CALL_RETURNING_LIST_WITHOUT_GIL(cc::Actor, GetSocketWorldTransforms))
++      .def("get_socket_relative_transforms", CALL_RETURNING_LIST_WITHOUT_GIL(cc::Actor, GetSocketRelativeTransforms))
++      .def("get_socket_names", CALL_RETURNING_LIST_WITHOUT_GIL(cc::Actor, GetSocketNames))
++      .def("get_actor_name", CONST_CALL_WITHOUT_GIL(cc::Actor, GetActorName))
++      .def("get_actor_class_name", CONST_CALL_WITHOUT_GIL(cc::Actor, GetActorClassName))
+       .def("set_location", &cc::Actor::SetLocation, (arg("location")))
+       .def("set_transform", &cc::Actor::SetTransform, (arg("transform")))
+       .def("set_target_velocity", &cc::Actor::SetTargetVelocity, (arg("velocity")))
+@@ -143,8 +151,8 @@ void export_actor() {
+       .def("add_force_at_location", &AddActorForceAtLocation, (arg("force"), arg("location")))
+       .def("add_angular_impulse", &cc::Actor::AddAngularImpulse, (arg("angular_impulse")))
+       .def("add_torque", &cc::Actor::AddTorque, (arg("torque")))
+-      .def("set_simulate_physics", &cc::Actor::SetSimulatePhysics, (arg("enabled") = true))
+-      .def("set_collisions", &cc::Actor::SetCollisions, (arg("enabled") = true))
++      .def("set_simulate_physics", CALL_WITHOUT_GIL_1(cc::Actor, SetSimulatePhysics, bool), (arg("enabled") = true))
++      .def("set_collisions", CALL_WITHOUT_GIL_1(cc::Actor, SetCollisions, bool), (arg("enabled") = true))
+       .def("set_enable_gravity", &cc::Actor::SetEnableGravity, (arg("enabled") = true))
+       .def("apply_texture", &ApplyTexture, (arg("material_parameter"), arg("texture")))
+       .def("destroy", CALL_WITHOUT_GIL(cc::Actor, Destroy))
+@@ -202,13 +210,13 @@ void export_actor() {
+       .def("open_door", &cc::Vehicle::OpenDoor, (arg("door_idx")))
+       .def("close_door", &cc::Vehicle::CloseDoor, (arg("door_idx")))
+       .def("is_door_open", &cc::Vehicle::IsDoorOpen, (arg("door_idx")))
+-      .def("set_wheel_steer_direction", &cc::Vehicle::SetWheelSteerDirection, (arg("wheel_location")), (arg("angle_in_deg")))
+-      .def("get_wheel_steer_angle", &cc::Vehicle::GetWheelSteerAngle, (arg("wheel_location")))
+-      .def("set_wheel_pitch_angle", &cc::Vehicle::SetWheelPitchAngle, (arg("wheel_location")), (arg("angle_in_deg")))
+-      .def("get_wheel_pitch_angle", &cc::Vehicle::GetWheelPitchAngle, (arg("wheel_location")))
+-      .def("set_wheel_suspension_offset", &cc::Vehicle::SetWheelSuspensionOffset, (arg("wheel_location")), (arg("offset")))
+-      .def("get_wheel_suspension_offset", &cc::Vehicle::GetWheelSuspensionOffset, (arg("wheel_location")))
+-      .def("set_wheel_animation_override", &cc::Vehicle::SetWheelAnimationOverride, (arg("enabled")))
++      .def("set_wheel_steer_direction", CALL_WITHOUT_GIL_2(cc::Vehicle, SetWheelSteerDirection, cc::Vehicle::WheelLocation, float), (arg("wheel_location")), (arg("angle_in_deg")))
++      .def("get_wheel_steer_angle", CALL_WITHOUT_GIL_1(cc::Vehicle, GetWheelSteerAngle, cc::Vehicle::WheelLocation), (arg("wheel_location")))
++      .def("set_wheel_pitch_angle", CALL_WITHOUT_GIL_2(cc::Vehicle, SetWheelPitchAngle, cc::Vehicle::WheelLocation, float), (arg("wheel_location")), (arg("angle_in_deg")))
++      .def("get_wheel_pitch_angle", CALL_WITHOUT_GIL_1(cc::Vehicle, GetWheelPitchAngle, cc::Vehicle::WheelLocation), (arg("wheel_location")))
++      .def("set_wheel_suspension_offset", CALL_WITHOUT_GIL_2(cc::Vehicle, SetWheelSuspensionOffset, cc::Vehicle::WheelLocation, float), (arg("wheel_location")), (arg("offset")))
++      .def("get_wheel_suspension_offset", CALL_WITHOUT_GIL_1(cc::Vehicle, GetWheelSuspensionOffset, cc::Vehicle::WheelLocation), (arg("wheel_location")))
++      .def("set_wheel_animation_override", CALL_WITHOUT_GIL_1(cc::Vehicle, SetWheelAnimationOverride, bool), (arg("enabled")))
+       .def("get_light_state", CONST_CALL_WITHOUT_GIL(cc::Vehicle, GetLightState))
+       .def("apply_physics_control", &cc::Vehicle::ApplyPhysicsControl, (arg("physics_control")))
+       .def("get_physics_control", CONST_CALL_WITHOUT_GIL(cc::Vehicle, GetPhysicsControl))
+@@ -220,19 +228,19 @@ void export_actor() {
+       .def("get_speed_limit", &cc::Vehicle::GetSpeedLimit)
+       .def("get_traffic_light_state", &cc::Vehicle::GetTrafficLightState)
+       .def("is_at_traffic_light", &cc::Vehicle::IsAtTrafficLight)
+-      .def("get_traffic_light", &cc::Vehicle::GetTrafficLight)
++      .def("get_traffic_light", CONST_CALL_WITHOUT_GIL(cc::Vehicle, GetTrafficLight))
+       .def("enable_carsim", &cc::Vehicle::EnableCarSim, (arg("simfile_path") = ""))
+       .def("use_carsim_road", &cc::Vehicle::UseCarSimRoad, (arg("enabled")))
+       .def("enable_chrono_physics", &cc::Vehicle::EnableChronoPhysics, (arg("max_substeps")=30, arg("max_substep_delta_time")=0.002, arg("vehicle_json")="", arg("powertrain_json")="", arg("tire_json")="", arg("base_json_path")=""))
+       .def("get_failure_state", &cc::Vehicle::GetFailureState)
+-      .def("get_vehicle_bone_world_transforms", CALL_RETURNING_LIST(cc::Vehicle, GetVehicleBoneWorldTransforms))
++      .def("get_vehicle_bone_world_transforms", CALL_RETURNING_LIST_WITHOUT_GIL(cc::Vehicle, GetVehicleBoneWorldTransforms))
+       .def(self_ns::str(self_ns::self))
+   ;
+ 
+   class_<cc::Walker, bases<cc::Actor>, boost::noncopyable, std::shared_ptr<cc::Walker>>("Walker", no_init)
+       .def("apply_control", &ApplyControl<cr::WalkerControl>, (arg("control")))
+       .def("get_control", &cc::Walker::GetWalkerControl)
+-      .def("get_bones", &cc::Walker::GetBonesTransform)
++      .def("get_bones", CALL_WITHOUT_GIL(cc::Walker, GetBonesTransform))
+       .def("set_bones", &cc::Walker::SetBonesTransform, (arg("bones")))
+       .def("blend_pose", &cc::Walker::BlendPose, (arg("blend")))
+       .def("show_pose", &cc::Walker::ShowPose)
+@@ -242,10 +250,10 @@ void export_actor() {
+   ;
+ 
+   class_<cc::WalkerAIController, bases<cc::Actor>, boost::noncopyable, std::shared_ptr<cc::WalkerAIController>>("WalkerAIController", no_init)
+-    .def("start", &cc::WalkerAIController::Start)
+-    .def("stop", &cc::WalkerAIController::Stop)
+-    .def("go_to_location", &cc::WalkerAIController::GoToLocation, (arg("destination")))
+-    .def("set_max_speed", &cc::WalkerAIController::SetMaxSpeed, (arg("speed")))
++    .def("start", CALL_WITHOUT_GIL(cc::WalkerAIController, Start))
++    .def("stop", CALL_WITHOUT_GIL(cc::WalkerAIController, Stop))
++    .def("go_to_location", CALL_WITHOUT_GIL_1(cc::WalkerAIController, GoToLocation, const cg::Location &), (arg("destination")))
++    .def("set_max_speed", CALL_WITHOUT_GIL_1(cc::WalkerAIController, SetMaxSpeed, float), (arg("speed")))
+     .def(self_ns::str(self_ns::self))
+   ;
+ 
+@@ -253,8 +261,8 @@ void export_actor() {
+       "TrafficSign",
+       no_init)
+       .add_property("trigger_volume", CALL_RETURNING_COPY(cc::TrafficSign, GetTriggerVolume))
+-      .def("get_stop_waypoints", CALL_RETURNING_LIST(cc::TrafficSign, GetStopWaypoints))
+-      .def("get_affected_lane_waypoints", CALL_RETURNING_LIST(cc::TrafficSign, GetAffectedLaneWaypoints))
++      .def("get_stop_waypoints", CALL_RETURNING_LIST_WITHOUT_GIL(cc::TrafficSign, GetStopWaypoints))
++      .def("get_affected_lane_waypoints", CALL_RETURNING_LIST_WITHOUT_GIL(cc::TrafficSign, GetAffectedLaneWaypoints))
+       .def("get_opendrive_id", &cc::TrafficSign::GetSignId)
+   ;
+ 
+diff --git a/PythonAPI/carla/src/Client.cpp b/PythonAPI/carla/src/Client.cpp
+index b354273..552c291 100644
+--- a/PythonAPI/carla/src/Client.cpp
++++ b/PythonAPI/carla/src/Client.cpp
+@@ -294,14 +294,14 @@ void export_client() {
+     .def("set_timeout", &::SetTimeout, (arg("seconds")))
+     .def("get_client_version", &cc::Client::GetClientVersion)
+     .def("get_server_version", CONST_CALL_WITHOUT_GIL(cc::Client, GetServerVersion))
+-    .def("get_world", &cc::Client::GetWorld)
++    .def("get_world", CONST_CALL_WITHOUT_GIL(cc::Client, GetWorld))
+     .def("get_available_maps", &GetAvailableMaps)
+     .def("get_content_packs", &GetContentPacks)
+     .def("mount_content_pack", CONST_CALL_WITHOUT_GIL_1(cc::Client, MountContentPack, std::string), (arg("path")))
+     .def("unmount_content_pack", CONST_CALL_WITHOUT_GIL_1(cc::Client, UnmountContentPack, std::string), (arg("name")))
+     .def("set_files_base_folder", &cc::Client::SetFilesBaseFolder, (arg("path")))
+     .def("get_required_files", &GetRequiredFiles, (arg("folder")="", arg("download")=true))
+-    .def("request_file", &cc::Client::RequestFile, (arg("name")))
++    .def("request_file", CONST_CALL_WITHOUT_GIL_1(cc::Client, RequestFile, const std::string &), (arg("name")))
+     .def("reload_world", CONST_CALL_WITHOUT_GIL_1(cc::Client, ReloadWorld, bool), (arg("reset_settings")=true))
+     .def("load_world", CONST_CALL_WITHOUT_GIL_3(cc::Client, LoadWorld, std::string, bool, rpc::MapLayer), (arg("map_name"), arg("reset_settings")=true, arg("map_layers")=rpc::MapLayer::All))
+     .def("load_world_if_different", CONST_CALL_WITHOUT_GIL_3(cc::Client, LoadWorldIfDifferent, std::string, bool, rpc::MapLayer), (arg("map_name"), arg("reset_settings")=true, arg("map_layers")=rpc::MapLayer::All))
+diff --git a/PythonAPI/carla/src/LightManager.cpp b/PythonAPI/carla/src/LightManager.cpp
+index fa76600..ad0d4e2 100644
+--- a/PythonAPI/carla/src/LightManager.cpp
++++ b/PythonAPI/carla/src/LightManager.cpp
+@@ -23,6 +23,7 @@ static void LightManagerTurnOn(
+     boost::python::stl_input_iterator<cc::Light>()
+   };
+ 
++  carla::PythonUtil::ReleaseGIL unlock;
+   self.TurnOn(lights);
+ }
+ 
+@@ -35,6 +36,7 @@ static void LightManagerTurnOff(
+     boost::python::stl_input_iterator<cc::Light>()
+   };
+ 
++  carla::PythonUtil::ReleaseGIL unlock;
+   self.TurnOff(lights);
+ }
+ 
+@@ -53,6 +55,7 @@ static void LightManagerSetActive(
+     boost::python::stl_input_iterator<bool>()
+   };
+ 
++  carla::PythonUtil::ReleaseGIL unlock;
+   self.SetActive(lights, active);
+ }
+ 
+@@ -67,7 +70,11 @@ static boost::python::list LightManagerIsActive(
+     boost::python::stl_input_iterator<cc::Light>()
+   };
+ 
+-  for (auto &&item : self.IsActive(lights)) {
++  const auto values = [&]() {
++    carla::PythonUtil::ReleaseGIL unlock;
++    return self.IsActive(lights);
++  }();
++  for (auto &&item : values) {
+     // Avoiding bit_ref conversion
+     result.append(static_cast<bool>(item));
+   }
+@@ -89,6 +96,7 @@ static void LightManagerSetColor(
+     boost::python::stl_input_iterator<cc::Light>()
+   };
+ 
++  carla::PythonUtil::ReleaseGIL unlock;
+   self.SetColor(lights, color);
+ }
+ 
+@@ -107,6 +115,7 @@ static void LightManagerSetVectorColor(
+     boost::python::stl_input_iterator<csd::Color>()
+   };
+ 
++  carla::PythonUtil::ReleaseGIL unlock;
+   self.SetColor(lights, colors);
+ }
+ 
+@@ -121,7 +130,11 @@ static boost::python::list LightManagerGetColor(
+     boost::python::stl_input_iterator<cc::Light>()
+   };
+ 
+-  for (auto &&item : self.GetColor(lights)) {
++  const auto values = [&]() {
++    carla::PythonUtil::ReleaseGIL unlock;
++    return self.GetColor(lights);
++  }();
++  for (auto &&item : values) {
+     result.append(item);
+   }
+ 
+@@ -141,6 +154,7 @@ static void LightManagerSetIntensity(
+     boost::python::stl_input_iterator<cc::Light>()
+   };
+ 
++  carla::PythonUtil::ReleaseGIL unlock;
+   self.SetIntensity(lights, intensity);
+ }
+ 
+@@ -159,6 +173,7 @@ static void LightManagerSetVectorIntensity(
+     boost::python::stl_input_iterator<float>()
+   };
+ 
++  carla::PythonUtil::ReleaseGIL unlock;
+   self.SetIntensity(lights, intensities);
+ }
+ 
+@@ -173,7 +188,11 @@ static boost::python::list LightManagerGetIntensity(
+     boost::python::stl_input_iterator<cc::Light>()
+   };
+ 
+-  for (auto &&item : self.GetIntensity(lights)) {
++  const auto values = [&]() {
++    carla::PythonUtil::ReleaseGIL unlock;
++    return self.GetIntensity(lights);
++  }();
++  for (auto &&item : values) {
+     result.append(item);
+   }
+ 
+@@ -193,6 +212,7 @@ static void LightManagerSetLightGroup(
+     boost::python::stl_input_iterator<cc::Light>()
+   };
+ 
++  carla::PythonUtil::ReleaseGIL unlock;
+   self.SetLightGroup(lights, light_group);
+ }
+ 
+@@ -211,6 +231,7 @@ static void LightManagerSetVectorLightGroup(
+     boost::python::stl_input_iterator<cr::LightState::LightGroup>()
+   };
+ 
++  carla::PythonUtil::ReleaseGIL unlock;
+   self.SetLightGroup(lights, light_groups);
+ }
+ 
+@@ -225,7 +246,11 @@ static boost::python::list LightManagerGetLightGroup(
+     boost::python::stl_input_iterator<cc::Light>()
+   };
+ 
+-  for (auto &&item : self.GetLightGroup(lights)) {
++  const auto values = [&]() {
++    carla::PythonUtil::ReleaseGIL unlock;
++    return self.GetLightGroup(lights);
++  }();
++  for (auto &&item : values) {
+     result.append(item);
+   }
+ 
+@@ -245,6 +270,7 @@ static void LightManagerSetLightState(
+     boost::python::stl_input_iterator<cc::Light>()
+   };
+ 
++  carla::PythonUtil::ReleaseGIL unlock;
+   self.SetLightState(lights, light_state);
+ }
+ 
+@@ -263,6 +289,7 @@ static void LightManagerSetVectorLightState(
+     boost::python::stl_input_iterator<cc::LightState>()
+   };
+ 
++  carla::PythonUtil::ReleaseGIL unlock;
+   self.SetLightState(lights, light_states);
+ }
+ 
+@@ -277,7 +304,11 @@ static boost::python::list LightManagerGetLightState(
+     boost::python::stl_input_iterator<cc::Light>()
+   };
+ 
+-  for (auto &&item : self.GetLightState(lights)) {
++  const auto values = [&]() {
++    carla::PythonUtil::ReleaseGIL unlock;
++    return self.GetLightState(lights);
++  }();
++  for (auto &&item : values) {
+     result.append(item);
+   }
+ 
+@@ -287,6 +318,7 @@ static boost::python::list LightManagerGetLightState(
+ static void LightManagerSetDayNightCycle(
+   cc::LightManager& self,
+   const bool active) {
++  carla::PythonUtil::ReleaseGIL unlock;
+   self.SetDayNightCycle(active);
+ }
+ 
+@@ -328,13 +360,13 @@ void export_lightmanager() {
+     ;
+ 
+     class_<cc::LightManager, std::shared_ptr<cc::LightManager>>("LightManager", no_init)
+-      .def("get_all_lights", CALL_RETURNING_LIST_1(cc::LightManager, GetAllLights, cr::LightState::LightGroup), (args("light_group") = cr::LightState::LightGroup::None ))
++      .def("get_all_lights", CALL_RETURNING_LIST_WITHOUT_GIL_1(cc::LightManager, GetAllLights, cr::LightState::LightGroup), (args("light_group") = cr::LightState::LightGroup::None ))
+       .def("turn_on", &LightManagerTurnOn, (arg("lights")))
+       .def("turn_off", &LightManagerTurnOff, (arg("lights")))
+       .def("set_active", &LightManagerSetActive, (arg("lights"), arg("active")))
+       .def("is_active", &LightManagerIsActive, (arg("lights")))
+-      .def("get_turned_on_lights", CALL_RETURNING_LIST_1(cc::LightManager, GetTurnedOnLights, cr::LightState::LightGroup), (args("light_group") = cr::LightState::LightGroup::None ))
+-      .def("get_turned_off_lights", CALL_RETURNING_LIST_1(cc::LightManager, GetTurnedOffLights, cr::LightState::LightGroup), (args("light_group") = cr::LightState::LightGroup::None ))
++      .def("get_turned_on_lights", CALL_RETURNING_LIST_WITHOUT_GIL_1(cc::LightManager, GetTurnedOnLights, cr::LightState::LightGroup), (args("light_group") = cr::LightState::LightGroup::None ))
++      .def("get_turned_off_lights", CALL_RETURNING_LIST_WITHOUT_GIL_1(cc::LightManager, GetTurnedOffLights, cr::LightState::LightGroup), (args("light_group") = cr::LightState::LightGroup::None ))
+       .def("set_color", &LightManagerSetColor, (arg("lights"), arg("color")))
+       .def("set_colors", &LightManagerSetVectorColor, (arg("lights"), arg("colors")))
+       .def("get_color", &LightManagerGetColor, (arg("lights")))
+diff --git a/PythonAPI/carla/src/Sensor.cpp b/PythonAPI/carla/src/Sensor.cpp
+index dc00255..cc15453 100644
+--- a/PythonAPI/carla/src/Sensor.cpp
++++ b/PythonAPI/carla/src/Sensor.cpp
+@@ -7,14 +7,18 @@
+ #include <PythonAPI.h>
+ 
+ static void SubscribeToStream(carla::client::Sensor &self, boost::python::object callback) {
+-  self.Listen(MakeCallback(std::move(callback)));
++  auto function = MakeCallback(std::move(callback));
++  carla::PythonUtil::ReleaseGIL unlock;
++  self.Listen(function);
+ }
+ 
+ static void SubscribeToGBuffer(
+   carla::client::ServerSideSensor &self,
+   uint32_t GBufferId,
+   boost::python::object callback) {
+-  self.ListenToGBuffer(GBufferId, MakeCallback(std::move(callback)));
++  auto function = MakeCallback(std::move(callback));
++  carla::PythonUtil::ReleaseGIL unlock;
++  self.ListenToGBuffer(GBufferId, function);
+ }
+ 
+ void export_sensor() {
+@@ -35,10 +39,10 @@ void export_sensor() {
+       ("ServerSideSensor", no_init)
+     .def("listen_to_gbuffer", &SubscribeToGBuffer, (arg("gbuffer_id"), arg("callback")))
+     .def("is_listening_gbuffer", &cc::ServerSideSensor::IsListeningGBuffer, (arg("gbuffer_id")))
+-    .def("stop_gbuffer", &cc::ServerSideSensor::StopGBuffer, (arg("gbuffer_id")))
++    .def("stop_gbuffer", CALL_WITHOUT_GIL_1(cc::ServerSideSensor, StopGBuffer, uint32_t), (arg("gbuffer_id")))
+     .def("enable_for_ros", &cc::ServerSideSensor::EnableForROS)
+     .def("disable_for_ros", &cc::ServerSideSensor::DisableForROS)
+-    .def("is_enabled_for_ros", &cc::ServerSideSensor::IsEnabledForROS)
++    .def("is_enabled_for_ros", CALL_WITHOUT_GIL(cc::ServerSideSensor, IsEnabledForROS))
+     .def("send", &cc::ServerSideSensor::Send, (arg("message")))
+     .def(self_ns::str(self_ns::self))
+   ;
+diff --git a/PythonAPI/carla/src/World.cpp b/PythonAPI/carla/src/World.cpp
+index 84369e5..d9043f2 100644
+--- a/PythonAPI/carla/src/World.cpp
++++ b/PythonAPI/carla/src/World.cpp
+@@ -194,7 +194,8 @@ static void SetSkyLightMapTexture(
+ 
+ static auto GetVehiclesLightStates(carla::client::World &self) {
+   boost::python::dict dict;
+-  auto list = self.GetVehiclesLightStates();
++  auto call = CONST_CALL_WITHOUT_GIL(carla::client::World, GetVehiclesLightStates);
++  auto list = call(self);
+   for (auto &vehicle : list) {
+     dict[vehicle.first] = vehicle.second;
+   }
+@@ -203,7 +204,8 @@ static auto GetVehiclesLightStates(carla::client::World &self) {
+ 
+ static auto GetLevelBBs(const carla::client::World &self, uint8_t queried_tag) {
+   boost::python::list result;
+-  for (const auto &bb : self.GetLevelBBs(queried_tag)) {
++  auto call = CONST_CALL_WITHOUT_GIL_1(carla::client::World, GetLevelBBs, uint8_t);
++  for (const auto &bb : call(self, queried_tag)) {
+     result.append(bb);
+   }
+   return result;
+@@ -211,7 +213,8 @@ static auto GetLevelBBs(const carla::client::World &self, uint8_t queried_tag) {
+ 
+ static auto GetEnvironmentObjects(const carla::client::World &self, uint8_t queried_tag) {
+   boost::python::list result;
+-  for (const auto &object : self.GetEnvironmentObjects(queried_tag)) {
++  auto call = CONST_CALL_WITHOUT_GIL_1(carla::client::World, GetEnvironmentObjects, uint8_t);
++  for (const auto &object : call(self, queried_tag)) {
+     result.append(object);
+   }
+   return result;
+@@ -464,8 +467,8 @@ void export_world() {
+     .def("get_traffic_sign", CONST_CALL_WITHOUT_GIL_1(cc::World, GetTrafficSign, cc::Landmark), arg("landmark"))
+     .def("get_traffic_light", CONST_CALL_WITHOUT_GIL_1(cc::World, GetTrafficLight, cc::Landmark), arg("landmark"))
+     .def("get_traffic_light_from_opendrive_id", CONST_CALL_WITHOUT_GIL_1(cc::World, GetTrafficLightFromOpenDRIVE, const carla::road::SignId&), arg("traffic_light_id"))
+-    .def("get_traffic_lights_from_waypoint", CALL_RETURNING_LIST_2(cc::World, GetTrafficLightsFromWaypoint, const cc::Waypoint&, double), (arg("waypoint"), arg("distance")))
+-    .def("get_traffic_lights_in_junction", CALL_RETURNING_LIST_1(cc::World, GetTrafficLightsInJunction, carla::road::JuncId), (arg("junction_id")))
++    .def("get_traffic_lights_from_waypoint", CALL_RETURNING_LIST_WITHOUT_GIL_2(cc::World, GetTrafficLightsFromWaypoint, const cc::Waypoint&, double), (arg("waypoint"), arg("distance")))
++    .def("get_traffic_lights_in_junction", CALL_RETURNING_LIST_WITHOUT_GIL_1(cc::World, GetTrafficLightsInJunction, carla::road::JuncId), (arg("junction_id")))
+     .def("reset_all_traffic_lights", CALL_WITHOUT_GIL(cc::World, ResetAllTrafficLights))
+     .def("spawn_custom_mesh", &SpawnCustomMesh,
+         (arg("vertices"), arg("triangles"), arg("material")="grass"))
+@@ -473,27 +476,33 @@ void export_world() {
+     .def("get_level_bbs", &GetLevelBBs, (arg("bb_type")=cr::CityObjectLabel::Any))
+     .def("get_environment_objects", &GetEnvironmentObjects, (arg("object_type")=cr::CityObjectLabel::Any))
+     .def("enable_environment_objects", &EnableEnvironmentObjects, (arg("env_objects_ids"), arg("enable")))
+-    .def("cast_ray", CALL_RETURNING_LIST_2(cc::World, CastRay, cg::Location, cg::Location), (arg("initial_location"), arg("final_location")))
+-    .def("project_point", CALL_RETURNING_OPTIONAL_3(cc::World, ProjectPoint, cg::Location, cg::Vector3D, float), (arg("location"), arg("direction"), arg("search_distance")=10000.f))
+-    .def("ground_projection", CALL_RETURNING_OPTIONAL_2(cc::World, GroundProjection, cg::Location, float), (arg("location"), arg("search_distance")=10000.f))
+-    .def("get_names_of_all_objects", CALL_RETURNING_LIST(cc::World, GetNamesOfAllObjects))
+-    .def("get_publish_tf", &cc::World::GetPublishTF)
++    .def("cast_ray", CALL_RETURNING_LIST_WITHOUT_GIL_2(cc::World, CastRay, cg::Location, cg::Location), (arg("initial_location"), arg("final_location")))
++    .def("project_point", CALL_RETURNING_OPTIONAL_WITHOUT_GIL_3(cc::World, ProjectPoint, cg::Location, cg::Vector3D, float), (arg("location"), arg("direction"), arg("search_distance")=10000.f))
++    .def("ground_projection", CALL_RETURNING_OPTIONAL_WITHOUT_GIL_2(cc::World, GroundProjection, cg::Location, float), (arg("location"), arg("search_distance")=10000.f))
++    .def("get_names_of_all_objects", CALL_RETURNING_LIST_WITHOUT_GIL(cc::World, GetNamesOfAllObjects))
++    .def("get_publish_tf", CONST_CALL_WITHOUT_GIL(cc::World, GetPublishTF))
+     .def("set_publish_tf", &cc::World::SetPublishTF, (arg("publish_tf")))
+-    .def("get_ego_spawn_points", CALL_RETURNING_LIST(cc::World, GetEgoSpawnPoints))
++    .def("get_ego_spawn_points", CALL_RETURNING_LIST_WITHOUT_GIL(cc::World, GetEgoSpawnPoints))
+     .def("get_lightmanager", CONST_CALL_WITHOUT_GIL(cc::World, GetLightManager))
+     
+     // All of this is deprecated:
+-    .def("apply_color_texture_to_object", &cc::World::ApplyColorTextureToObject, (arg("object_name"), arg("material_parameter"), arg("texture")))
+-    .def("apply_float_color_texture_to_object", &cc::World::ApplyFloatColorTextureToObject, (arg("object_name"), arg("material_parameter"), arg("texture")))
+-    .def("apply_textures_to_object", &cc::World::ApplyTexturesToObject, (arg("object_name"), arg("diffuse_texture"), arg("emissive_texture"), arg("normal_texture"), arg("ao_roughness_metallic_emissive_texture")))
++    .def("apply_color_texture_to_object", CALL_WITHOUT_GIL_3(cc::World, ApplyColorTextureToObject, const std::string &, const cr::MaterialParameter &, const cr::TextureColor &), (arg("object_name"), arg("material_parameter"), arg("texture")))
++    .def("apply_float_color_texture_to_object", CALL_WITHOUT_GIL_3(cc::World, ApplyFloatColorTextureToObject, const std::string &, const cr::MaterialParameter &, const cr::TextureFloatColor &), (arg("object_name"), arg("material_parameter"), arg("texture")))
++    .def("apply_textures_to_object", CALL_WITHOUT_GIL_5(cc::World, ApplyTexturesToObject, const std::string &, const cr::TextureColor &, const cr::TextureFloatColor &, const cr::TextureFloatColor &, const cr::TextureFloatColor &), (arg("object_name"), arg("diffuse_texture"), arg("emissive_texture"), arg("normal_texture"), arg("ao_roughness_metallic_emissive_texture")))
+     .def("apply_color_texture_to_objects", +[](cc::World &self, boost::python::list &list, const cr::MaterialParameter& parameter, const cr::TextureColor& Texture) {
+-        self.ApplyColorTextureToObjects(PyListToVector<std::string>(list), parameter, Texture);
++        const auto names = PyListToVector<std::string>(list);
++        carla::PythonUtil::ReleaseGIL unlock;
++        self.ApplyColorTextureToObjects(names, parameter, Texture);
+       }, (arg("objects_name_list"), arg("material_parameter"), arg("texture")))
+     .def("apply_float_color_texture_to_objects", +[](cc::World &self, boost::python::list &list, const cr::MaterialParameter& parameter, const cr::TextureFloatColor& Texture) {
+-        self.ApplyFloatColorTextureToObjects(PyListToVector<std::string>(list), parameter, Texture);
++        const auto names = PyListToVector<std::string>(list);
++        carla::PythonUtil::ReleaseGIL unlock;
++        self.ApplyFloatColorTextureToObjects(names, parameter, Texture);
+       }, (arg("objects_name_list"), arg("material_parameter"), arg("texture")))
+     .def("apply_textures_to_objects", +[](cc::World &self, boost::python::list &list, const cr::TextureColor& diffuse_texture, const cr::TextureFloatColor& emissive_texture, const cr::TextureFloatColor& normal_texture, const cr::TextureFloatColor& ao_roughness_metallic_emissive_texture) {
+-        self.ApplyTexturesToObjects(PyListToVector<std::string>(list), diffuse_texture, emissive_texture, normal_texture, ao_roughness_metallic_emissive_texture);
++        const auto names = PyListToVector<std::string>(list);
++        carla::PythonUtil::ReleaseGIL unlock;
++        self.ApplyTexturesToObjects(names, diffuse_texture, emissive_texture, normal_texture, ao_roughness_metallic_emissive_texture);
+       }, (arg("objects_name_list"), arg("diffuse_texture"), arg("emissive_texture"), arg("normal_texture"), arg("ao_roughness_metallic_emissive_texture")))
+ 
+     .def(self_ns::str(self_ns::self))
