@@ -1,0 +1,29 @@
+# Apia, Samoa (Oceania, small, ~36,000 people, left-hand traffic). Generated from experiments/cities.yaml.
+name: apia
+city:
+  name: Apia
+  country: Samoa
+  continent: Oceania
+  size: small
+  population: 36000
+  lat: -13.834
+  lon: -171.765
+  drive: left
+map:
+  bbox:
+  - -13.84029
+  - -171.77148
+  - -13.82771
+  - -171.75852
+  lefthand: true
+traffic:
+  cars_per_hour: auto
+  bikes_per_hour: auto
+  buses_per_hour: 4
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

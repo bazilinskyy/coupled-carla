@@ -1,0 +1,29 @@
+# Dubai (Deira), United Arab Emirates (Asia, large, ~3,700,000 people, right-hand traffic). Generated from experiments/cities.yaml.
+name: dubai
+city:
+  name: Dubai (Deira)
+  country: United Arab Emirates
+  continent: Asia
+  size: large
+  population: 3700000
+  lat: 25.269
+  lon: 55.31
+  drive: right
+map:
+  bbox:
+  - 25.26271
+  - 55.30305
+  - 25.27529
+  - 55.31695
+  lefthand: false
+traffic:
+  cars_per_hour: auto
+  bikes_per_hour: auto
+  buses_per_hour: 20
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

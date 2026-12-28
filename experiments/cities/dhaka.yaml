@@ -1,0 +1,29 @@
+# Dhaka (Motijheel), Bangladesh (Asia, large, ~23,000,000 people, left-hand traffic). Generated from experiments/cities.yaml.
+name: dhaka
+city:
+  name: Dhaka (Motijheel)
+  country: Bangladesh
+  continent: Asia
+  size: large
+  population: 23000000
+  lat: 23.7315
+  lon: 90.4155
+  drive: left
+map:
+  bbox:
+  - 23.72521
+  - 90.40863
+  - 23.73779
+  - 90.42237
+  lefthand: true
+traffic:
+  cars_per_hour: auto
+  bikes_per_hour: auto
+  buses_per_hour: 20
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

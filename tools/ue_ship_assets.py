@@ -20,9 +20,11 @@ import sys
 import unreal
 
 DEST = "/Game/CoupledCarla/Ships"
+REMAKE = False            # --materials: the materials anew, also where they exist
 EAL = unreal.EditorAssetLibrary
 MEL = unreal.MaterialEditingLibrary
-HULLS = ("KVLCC2", "KCS", "ROPAX", "BARGE", "TUG", "FEEDER", "CRUISE", "TANKER")
+HULLS = ("KVLCC2", "KCS", "ROPAX", "BARGE", "TUG", "FEEDER", "CRUISE", "TANKER",
+         "MOTOR_YACHT", "WATER_TAXI", "RIB", "YACHT", "ROWING_BOAT", "WORKBOAT")          # those whose .glb is in --src
 # linear base colours (the preview's sRGB colours of tools/ship_mesh.py, squared about)
 LIT = {
     "Antifouling": ((0.30, 0.025, 0.015), 0.7, 0.0), "Boottop": ((0.010, 0.010, 0.012), 0.6, 0.0),
@@ -162,6 +164,9 @@ def mi(name, parent, vectors=None, scalars=None):
 
 
 def materials():
+    have = {k: "%s/MI_CCShip_%s" % (DEST, k) for k in (*LIT, *LIGHTS)}
+    if all(EAL.does_asset_exist(p) for p in have.values()) and not REMAKE:       # the other ships use them too
+        return {k: EAL.load_asset(p) for k, p in have.items()}
     lit, light = m_lit(), m_light()
     for mm in (lit, light):
         EAL.save_asset(mm.get_path_name().split(".")[0], only_if_is_dirty=False)
@@ -184,12 +189,17 @@ def assign(mesh, mats):
 def main(argv):
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", required=True)
+    ap.add_argument("--materials", action="store_true", help="make the materials anew")
     a = ap.parse_args(argv)
+    global REMAKE
+    REMAKE = a.materials
     if not EAL.does_directory_exist(DEST):
         EAL.make_directory(DEST)
     mats = materials()
     for hull in HULLS:
         name = "SM_CCShip_%s" % hull
+        if not os.path.exists(os.path.join(a.src, name + ".glb")):
+            continue
         mesh = import_glb(os.path.join(a.src, name + ".glb"), name)
         assign(mesh, mats)
         EAL.save_asset("%s/%s" % (DEST, name), only_if_is_dirty=False)

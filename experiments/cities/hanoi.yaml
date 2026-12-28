@@ -1,0 +1,29 @@
+# Hanoi (Hoàn Kiếm), Vietnam (Asia, large, ~8,400,000 people, right-hand traffic). Generated from experiments/cities.yaml.
+name: hanoi
+city:
+  name: Hanoi (Hoàn Kiếm)
+  country: Vietnam
+  continent: Asia
+  size: large
+  population: 8400000
+  lat: 21.0315
+  lon: 105.85
+  drive: right
+map:
+  bbox:
+  - 21.02521
+  - 105.84326
+  - 21.03779
+  - 105.85674
+  lefthand: false
+traffic:
+  cars_per_hour: auto
+  bikes_per_hour: auto
+  buses_per_hour: 20
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

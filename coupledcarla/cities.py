@@ -23,7 +23,10 @@ ISO2 = {"Argentina": "AR", "Australia": "AU", "Belgium": "BE", "Brazil": "BR", "
         "Spain": "ES", "Switzerland": "CH", "Finland": "FI", "Nigeria": "NG", "Kenya": "KE", "India": "IN",
         "Kazakhstan": "KZ", "Greece": "GR", "Malta": "MT", "Mexico": "MX", "Jamaica": "JM", "Colombia": "CO",
         "Guyana": "GY", "Papua New Guinea": "PG", "Fiji": "FJ", "Germany": "DE", "China": "CN", "South Korea": "KR",
-        "Senegal": "SN", "Canada": "CA", "Chile": "CL"}
+        "Senegal": "SN", "Canada": "CA", "Chile": "CL", "Ghana": "GH", "Ethiopia": "ET", "Morocco": "MA",
+        "Namibia": "NA", "Tanzania": "TZ", "Bangladesh": "BD", "Nepal": "NP", "United Arab Emirates": "AE",
+        "Singapore": "SG", "Vietnam": "VN", "Thailand": "TH", "Poland": "PL", "Romania": "RO", "Estonia": "EE",
+        "Bosnia and Herzegovina": "BA", "Panama": "PA", "Cuba": "CU", "Peru": "PE", "Bolivia": "BO", "Samoa": "WS"}
 
 
 def flag(country=None, code=None):

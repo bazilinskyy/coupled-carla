@@ -5,6 +5,9 @@ frames.csv, events.csv, ship_bridge.csv and config.yaml. In <trial>/analysis/:
   ship_voyages.csv     one row per participant's ship: the way, the orders, groundings and contacts (VOYAGE)
   ship_timeline.png    gap, CPA, speed, course and orders over time (when matplotlib is installed)
 
+The encounters also say whether she kept to the collision regulations (judge()). For a ship with automation that is judged
+from the moment the person took the helm, and not at all while nobody did.
+
 and for an experiment folder study_ship_encounters.csv and study_ship_voyages.csv, with each trial's participant,
 position and condition.
 
@@ -28,6 +31,9 @@ from . import colregs, smallcraft
 RADIUS_M = 1000.0
 RISK_CPA_M, RISK_TCPA_S = 500.0, 600.0
 ACTION_RUDDER_DEG, ACTION_HEADING_DEG = 5.0, 5.0
+ALTER_DEG, SLOWED = 10.0, 0.2            # judge(): an alteration that the other can see (rule 8), a share of speed lost
+OVERTAKING_DEG = 5.0                     # ... and when she overtakes, where a smaller one in good time keeps her clear
+LATE_S = {True: 20.0, False: 60.0}       # ... and what is late for a small craft and for a ship
 
 ENCOUNTER = ["trial", "role", "ship", "hull", "t_first", "t_last",
              "kind", "gives_way", "kind_at", "t_kind",       # head_on | crossing | overtaking | overtaken | stopped (as
@@ -39,7 +45,11 @@ ENCOUNTER = ["trial", "role", "ship", "hull", "t_first", "t_last",
              "action", "t_action", "tcpa_action_s",          # her first order from the risk on, how long before the CPA
              "course_change_deg", "speed_change_kn",         # largest from the risk to the least gap (+ starboard)
              "bow_cross_m",                                  # how far ahead of the other ship she crossed, if she did
-             "contact"]
+             "contact",
+             "rule", "conduct", "t_judged",                  # what the collision regulations asked of her (rule 13-18; 17: to
+                                                             # stand on), what she did (judge()), and from when it counts
+             "turn_deg", "tcpa_turn_s"]                      # her largest alteration of course up to the CPA (+ starboard), and how
+                                                             # long before the CPA it could first be seen
 VOYAGE = ["trial", "role", "hull", "duration_s", "sailed_m", "mean_sog_kn", "max_sog_kn", "min_shore_m",
           "rudder_orders", "max_rudder_order_deg", "telegraph_orders", "autopilot_share", "automated_share",
           "groundings", "contacts"]
@@ -130,6 +140,59 @@ def _action(br, t0, t1):
     return (min(found)[1], min(found)[0]) if found else ("", None)
 
 
+def _asked(own, ship, events, until):
+    """(when a person took the helm before `until`: None if she was never automated; the take-over request's words about
+    this ship: {kind, gives_way} or None). -1: automated all the time."""
+    taken, about, auto = None, None, False
+    for t, _, ev, _, d in events:
+        if t > until or d.split(" ")[0] != own:
+            continue
+        if ev == "takeover_request":
+            auto = True
+            said = dict(x.split("=", 1) for x in d.split(" ")[1:] if "=" in x)
+            if said.get("ship") == ship:
+                about = {"kind": said["kind"], "gives_way": said["gives_way"] == "1"}
+        elif ev == "takeover":
+            auto, taken = True, t
+        elif ev == "automation_engaged":
+            auto, taken = True, None
+    return (taken if taken is not None else -1.0) if auto else None, about
+
+
+def judge(kind, gives, turn, slowed, tcpa, late_s, wait_s, crossed_ahead, contact, side):
+    """(what she did, her largest alteration in deg, the time to the CPA when it began) against the collision regulations. turn, slowed, tcpa:
+    per moment from when she is judged to the CPA: heading against the first (deg, + starboard), share of the speed lost,
+    time to the CPA; side: the other's bearing (deg, + starboard).
+
+    Gives way: kept | no action | late (less than late_s before the CPA) | turned to port (head-on, rule 14) | crossed
+    ahead (rule 15). Stands on: kept (also when she acts at last, rule 17(a)(ii), (b)) | did not stand on (altered or
+    slowed with more than wait_s to go) | turned to port (for a ship on her port side, rule 17(c)). Either: contact.
+    A simple reading with thresholds of our own, no legal judgement."""
+    a, s = np.flatnonzero(np.abs(turn) >= (OVERTAKING_DEG if kind == "overtaking" else ALTER_DEG)), np.flatnonzero(slowed >= SLOWED)
+    deg = round(float(turn[a[0]]), 1) if len(a) else None                    # the first way she turned counts
+    most = round(float(turn[np.argmax(np.abs(turn))]), 1) if len(a) else None
+    left = round(float(tcpa[a[0]]), 1) if len(a) else None
+    first = min([x[0] for x in (a, s) if len(x)], default=None)
+    if contact:
+        return "contact", most, left
+    if gives:
+        if first is None:
+            what = "no action"
+        elif kind == "head_on" and deg is not None and deg < 0:
+            what = "turned to port"
+        elif kind == "crossing" and crossed_ahead:
+            what = "crossed ahead"
+        else:
+            what = "late" if tcpa[first] < late_s else "kept"
+    elif first is not None and tcpa[first] > wait_s:
+        what = "did not stand on"
+    elif kind == "crossing" and deg is not None and deg < 0 and side < 0:
+        what = "turned to port"
+    else:
+        what = "kept"
+    return what, most, left
+
+
 def encounter(own, ship, hulls, br, events):
     """The ENCOUNTER fields of one pair, or None when they stayed further apart than RADIUS_M."""
     from .shippilot import gap, outline
@@ -165,7 +228,9 @@ def encounter(own, ship, hulls, br, events):
     with np.errstate(divide="ignore", invalid="ignore"):
         tcpa = np.where(s2 > 1e-9, np.maximum(0.0, -(dn * du + de * dv) / s2), 0.0)
     cpa = np.hypot(dn + du * tcpa, de + dv * tcpa)
-    risk = (cpa < RISK_CPA_M) & (tcpa > 0.0) & (tcpa < RISK_TCPA_S)
+    craft = smallcraft.is_craft(ha)          # a small craft's risk begins nearer: 2.5 and 1.5 times her colregs defaults
+    near_m, soon_s = (2.5 * ha.colregs["cpa_m"], 1.5 * ha.colregs["tcpa_s"]) if craft else (RISK_CPA_M, RISK_TCPA_S)
+    risk = (cpa < near_m) & (tcpa > 0.0) & (tcpa < soon_s)
     i = int(np.argmax(risk)) if risk.any() else k
     kind, gives = colregs.encounter((n[i], e[i]), psi[i], (vn[i], ve[i]), (m[i], f[i]), chi[i], (wn[i], we[i]))
     # small craft: rule 18 (`narrow_channel` is not looked at)
@@ -202,6 +267,19 @@ def encounter(own, ship, hulls, br, events):
         out["bow_cross_m"] = round(float(fwd[cross[0] + 1]) - hb.lpp / 2.0, 1)
     out["contact"] = int(any(ev == "ship_contact" and d.startswith(f"{own.name} with {ship.name} ")
                              for _, _, ev, _, d in events) or gaps[k] <= 0.0)
+    end = max(int(np.argmin(rng)), 1)            # judged until they were nearest
+    taken, about = _asked(own.name, ship.name, events, float(t[end]))
+    if about:                                # what the request said, whether the person was shown it or not
+        kind, gives = out["kind"], out["gives_way"] = about["kind"], int(about["gives_way"])
+    if (risk.any() or about) and taken != -1.0:
+        b = min(end - 1, max(i, int(np.searchsorted(t, taken))) if taken is not None else i)
+        v = np.hypot(vn, ve)[b:end]
+        after = cross[cross >= b] if len(cross) else cross
+        out["conduct"], out["turn_deg"], out["tcpa_turn_s"] = judge(
+            kind, gives, np.degrees(np.unwrap(psi[b:end]) - psi[b]), 1.0 - v / max(float(v[0]), 0.1), tcpa[b:end],
+            LATE_S[craft], colregs.settings(True, ha)["stand_on_s"], len(after) > 0, out["contact"],
+            colregs.relative_bearing((n[b], e[b]), psi[b], (m[b], f[b])))
+        out["rule"], out["t_judged"] = colregs.rule(kind, gives), round(float(t[b]), 2)
     out["_series"] = (t, gaps, np.where(closing, cpa, np.nan), tcpa)
     return out
 
@@ -340,6 +418,8 @@ def lines(encs, voys):
             bits.append(f"PET {e['pet_s']} s ({e['first']} first)")
         if e.get("t_action") is not None:
             bits.append(f"first action {e['action']} at {e['t_action']} s, {e['tcpa_action_s']} s before the CPA")
+        if e.get("conduct"):
+            bits.append((f"rule {e['rule']}: " if e.get("rule") else "") + e["conduct"])
         if e.get("contact"):
             bits.append("CONTACT")
         out.append(f"{e['role']} / {e['ship']}: " + ", ".join(bits))

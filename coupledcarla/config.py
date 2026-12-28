@@ -565,7 +565,7 @@ DEFAULTS = {
                                      # track, no route; tools/ais_tracks.py)
                                      # or timetable: {berths: [{name, at, heading_deg, via, side}, ...], interval_s |
                                      # departures, first_s, dwell_s, double_ended, ...}: a ferry (ferry.py)
-                                     # small craft (smallcraft.py): hull water_taxi | rib | yacht | rowing_boat |
+                                     # small craft (smallcraft.py): hull water_taxi | rib | motor_yacht | yacht | rowing_boat |
                                      # workboat, or {craft: {type, lpp, beam, service_speed_kn, tack_m, ...}}
         "fleet_file": None,          # a YAML file whose ships.fleet is added to fleet (a replay from the AIS
                                      # recording, which stays out of git), relative to the current folder

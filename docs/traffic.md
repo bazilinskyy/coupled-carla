@@ -186,17 +186,18 @@ How SUMO's cars, buses and cyclists behave in Coupled CARLA, how many there are 
   class x the median daily flow per lane measured on the counted maps (primary 3,400, secondary and tertiary
   2,600, other 1,000 cars) x the hour's share / the mean trip length, capped at 5,000 cars/h (above that random
   trips jam SUMO's junctions). `auto` is the default everywhere: the config, the map maker, the twin maker and the
-  30 city files, scaled by the place's density from CROWD (next). Until 2026-12-26 the map maker and the city files
+  50 city files, scaled by the place's density from CROWD (next). Until 2026-12-26 the map maker and the city files
   wrote one number per size class (900, 2,000 or 3,000 cars an hour over the whole map), which left a small city's
   main avenue without a single car in view (Chernihiv, prospekt Myru). A number in an experiment still wins: the
   studies and the CARLA towns keep theirs, so that their trials stay comparable. On a weekday at
   17:00 (SUMO only, 300 s, 17 maps) the vehicles on the map at once went from 41 to 187 in Chernihiv, 35 to 178 in
   Stellenbosch, 107 to 238 in Cairo and 269 to 655 in Tokyo, at the same mean speed (no jam); maps with open counts
   (New York, London, Lyon, Burlington, Portland, Auckland, Montevideo) hardly change, their counts already set the cars.
-  After 10 minutes the 30 cities hold 131 (Mexico City) to 1,039 vehicles (Tokyo) at a mean trip speed of 15-34 km/h,
+  After 10 minutes the first 30 cities hold 131 (Mexico City) to 1,039 vehicles (Tokyo) at a mean trip speed of 15-34 km/h,
   with at most 9 teleports a run. The fullest keep filling after that, as more cars come in than their junctions clear:
   at 20 minutes Mumbai went from 504 to 1,025 vehicles and Athens from 389 to 624, with 40 and 16 teleports. A trial of
-  the city files lasts 5 minutes; for a long session there, give a number. With `auto` and no counts in reach,
+  the city files lasts 5 minutes; for a long session there, give a number. The 20 cities added on 2026-12-28 hold 195
+  (Casablanca) to 704 vehicles (Tallinn). With `auto` and no counts in reach,
   the main roads carry their class's typical flow (`traffic.class_flows`, `counts.class_flows`): every primary,
   secondary and tertiary edge gets the median daily flow per lane above at the hour's share (x the place's density)
   and SUMO's `routeSampler` routes the cars to match, as on the counted maps; random trips alone spread them evenly

@@ -3,6 +3,7 @@ the hulls of coupledcarla/shipmodel.py, as a tanker (KVLCC2, 320 m) or a contain
 40 ft containers on deck in mixed colours, four tiers, the accommodation aft).
 
     python -m tools.ship_mesh OUT_DIR          # writes SM_CCShip_<Hull>.glb and ship_meshes.json
+    python -m tools.ship_mesh OUT_DIR craft    # only the small craft (tools/craft_mesh.py)
 
 The hull is lofted from sections: a parallel middle body (KVLCC2 is full, C_b 0.81), a blunt bow with a bulb and a
 stern with a transom above the water; the sections are boxy amidships (a tight bilge) and rounder towards the ends.
@@ -22,6 +23,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from coupledcarla import shipmodel as sm                                  # noqa: E402
+from coupledcarla.smallcraft import CRAFT                                 # noqa: E402
+from tools.craft_mesh import build_craft                                  # noqa: E402
 from tools.drone_mesh import Mesh, box, superellipsoid, tube, write_glb  # noqa: E402
 
 COLOURS = {      # for previews (Unreal gets materials): sRGB 0-1
@@ -376,18 +379,22 @@ def build_ship(hull, style=None):
     return m, f, info
 
 
-def build(out_dir, hulls=("KVLCC2", "KCS", "ROPAX", "BARGE", "TUG", "FEEDER", "CRUISE", "TANKER")):
+SHIPS = ("KVLCC2", "KCS", "ROPAX", "BARGE", "TUG", "FEEDER", "CRUISE", "TANKER")
+SMALL = {c.name: c for c in CRAFT.values()}
+
+
+def build(out_dir, hulls=(*SHIPS, *SMALL)):
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     info = {}
     for name in hulls:
-        m, f, meta = build_ship(sm.preset(name))
+        m, f, meta = build_craft(SMALL[name]) if name in SMALL else build_ship(sm.preset(name))
         meta["triangles"] = write_glb(m, out / f"SM_CCShip_{name}.glb")
         info[name] = meta
-        print(f"{name}: {meta['triangles']} triangles, Loa {f.loa:.1f} m")
+        print(f"{name}: {meta['triangles']} triangles, Loa {meta['loa']:.1f} m")
     (out / "ship_meshes.json").write_text(json.dumps(info, indent=1))
     return info
 
 
 if __name__ == "__main__":
-    build(sys.argv[1] if len(sys.argv) > 1 else "build/ships")
+    build(sys.argv[1] if len(sys.argv) > 1 else "build/ships", *([tuple(SMALL)] if "craft" in sys.argv[2:] else []))

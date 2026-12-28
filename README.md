@@ -115,7 +115,7 @@ under CC0, CC BY 4.0, Licence Ouverte, ODbL or their open data terms). See
 |---|---|
 | **Any place** | `map.bbox: [south, west, north, east]` -> OSM download -> pruned road graph -> OpenDRIVE for CARLA + matching SUMO network, in seconds (2.6 s for 1.6 km of central Eindhoven, plus the download). Left- and right-hand traffic. |
 | **Real-world scenery** | Every map is filled from free open data: real terrain on the roads (AHN lidar in the Netherlands, AWS Terrain Tiles elsewhere), buildings at their real footprints and heights (3DBAG, IGN BD TOPO, NYC Open Data, PLATEAU, Overture Maps), OSM street trees by species and height (sized from Meta/WRI canopy heights where OSM has none), on CARLA 1.0 the ones among its trees whose crowns hang least over the road (4.5 m free) and the paths (2.5 m), the Dutch BGT's ground surfaces and street furniture, parks, water, lamps, benches, bus shelters, bollards and road signs, and the weather and sun of a real place and time (Open-Meteo) ([Real-world scenery](#real-world-scenery-terrain-and-weather)). |
-| **31 cities** | Eindhoven plus 30 cities in 28 more countries on six continents, from Tokyo and Lagos to Luang Prabang and Suva ([Cities](#cities)). |
+| **51 cities** | Eindhoven plus 50 cities in 48 more countries on six continents, from Tokyo and Dhaka to Luang Prabang and Apia ([Cities](#cities)). |
 | **CARLA's towns** | Town01-Town07 and Town10HD (CARLA 0.9.16; the 1.0 towns are not tested yet) with every feature: SUMO traffic that runs the towns' own traffic lights, parked cars, crowds and CARLA's AI walkers, stations, eHMIs, drones, sound, night lights (`map: {carla_town: Town10HD_Opt}`; [Standard CARLA maps](#standard-carla-maps)). |
 | **Traffic models** | SUMO drives everything that is not a participant: EIDM car following, the sublane lane-change model (cyclists and cars share and overtake), a Dutch-flavoured fleet with upright city bikes and buses, car demand fitted to open traffic counts where cities publish them (7 maps, SUMO's routeSampler), cyclists on the real cycle network at counted volumes. The participant's car is mirrored into SUMO, so traffic reacts to them. |
 | **Real public transport** | The bus lines of OpenStreetMap run on their real streets and stop at their real stops (16 of the 19 maps have OSM bus lines); where the city publishes a GTFS timetable (10 maps) they come as often as that timetable says for the trial's hour and day; at `time: now` the real buses start where they are at that moment (GTFS-Realtime, e.g. all of the Netherlands) ([Public transport](#public-transport)). |
@@ -403,7 +403,7 @@ command and the stations' frame rates and round trips.
 
 ![viewer: the crossing](docs/img/crossing_close_15.png)
 
-**All 19 maps** (drivable roads, cycleways, OSM buildings; 1.4 km squares, north up):
+**The 51 city maps** (drivable roads, cycleways, OSM buildings; 1.4 km squares, north up):
 
 ![All maps](docs/img/cities.png)
 
@@ -536,14 +536,14 @@ Command-line options of `coupledcarla.run`: `--trial N` (repeatable), `--input a
 
 ## Cities
 
-Five per inhabited continent, from megacity to small town, each a 1.4 km square around a central point
+Five or more per inhabited continent, from megacity to small town, each a 1.4 km square around a central point
 ([`experiments/cities.yaml`](experiments/cities.yaml); `python -m coupledcarla.cities` writes
-`experiments/cities/<slug>.yaml`): 30 cities in 28 countries, 12 of them with left-hand traffic. Their car traffic
+`experiments/cities/<slug>.yaml`): 50 cities in 48 countries, 19 of them with left-hand traffic (20 were added on 2026-12-28). Their car traffic
 is `cars_per_hour: auto`, as on every map the map maker makes: the map's own roads by class, the trial's hour and
 open counts where they exist ("Demand without counts" under [Traffic](#traffic)); the size class only sets the
 random buses where OSM has no lines. A city whose SUMO held 500 or more vehicles at once when it was measured
 (`vehicles` and `busy_from` in the catalogue, not a list of names; now Tokyo, Taipei, Auckland, Portland, Sydney,
-Georgetown, São Paulo, New York and Mumbai) runs SUMO every 5th tick, in a thread, asked only about the vehicles near
+Georgetown, São Paulo, New York, Mumbai, Tallinn, La Paz, Havana, Windhoek, Bangkok, Lima and Bucharest) runs SUMO every 5th tick, in a thread, asked only about the vehicles near
 the participants (the catalogue's `busy_sumo`: `simulation.sumo_step: 0.1`, `sumo_thread`, `sumo_near`; "Real time on a
 city-sized map" in [The Eindhoven digital twin](#the-eindhoven-digital-twin)).
 New York, 40 s at Epic on lin5080-2 (2026-12-24, still on the software Vulkan driver, see
@@ -551,12 +551,12 @@ New York, 40 s at Epic on lin5080-2 (2026-12-24, still on the software Vulkan dr
 
 | Continent | Large | Medium | Small |
 |---|---|---|---|
-| Africa | 🇪🇬&nbsp;Cairo (Tahrir), ~22 M<br>🇳🇬&nbsp;Lagos (Lagos Island), ~15 M<br>🇰🇪&nbsp;Nairobi (CBD), ~4.4 M (left-hand) | 🇷🇼&nbsp;Kigali, ~1.7 M | 🇿🇦&nbsp;Stellenbosch, ~0.2 M (left-hand) |
-| Asia | 🇯🇵&nbsp;Tokyo (Shibuya), ~37 M (left-hand)<br>🇮🇳&nbsp;Mumbai (Fort), ~21 M (left-hand) | 🇹🇼&nbsp;Taipei (Main Station), ~2.6 M<br>🇰🇿&nbsp;Almaty, ~2.2 M | 🇱🇦&nbsp;Luang Prabang, ~0.06 M |
-| Europe | 🇬🇧&nbsp;London (Westminster), ~9 M (left-hand)<br>🇬🇷&nbsp;Athens (Syntagma), ~3.6 M | 🇫🇷&nbsp;Lyon (Bellecour), ~0.52 M | 🇧🇪&nbsp;Leuven, ~0.1 M<br>🇲🇹&nbsp;Valletta, ~0.006 M (left-hand) |
-| North America | 🇲🇽&nbsp;Mexico City (Zócalo), ~22 M<br>🇺🇸&nbsp;New York (Midtown), ~8.3 M | 🇯🇲&nbsp;Kingston (Downtown), ~1.2 M (left-hand)<br>🇺🇸&nbsp;Portland, Oregon, ~0.65 M | 🇺🇸&nbsp;Burlington, Vermont, ~0.045 M |
-| South America | 🇧🇷&nbsp;São Paulo (Sé), ~12 M<br>🇨🇴&nbsp;Bogotá (La Candelaria), ~11 M | 🇺🇾&nbsp;Montevideo, ~1.3 M | 🇬🇾&nbsp;Georgetown, ~0.2 M (left-hand)<br>🇦🇷&nbsp;Ushuaia, ~0.08 M |
-| Oceania | 🇦🇺&nbsp;Sydney (CBD), ~5.3 M (left-hand) | 🇳🇿&nbsp;Auckland (CBD), ~1.7 M (left-hand)<br>🇵🇬&nbsp;Port Moresby (Town), ~0.4 M (left-hand) | 🇫🇯&nbsp;Suva, ~0.18 M (left-hand)<br>🇳🇨&nbsp;Nouméa, ~0.1 M |
+| Africa | 🇪🇬&nbsp;Cairo (Tahrir), ~22 M<br>🇳🇬&nbsp;Lagos (Lagos Island), ~15 M<br>🇰🇪&nbsp;Nairobi (CBD), ~4.4 M (left-hand)<br>🇹🇿&nbsp;Dar es Salaam (Kariakoo), ~7.4 M (left-hand)<br>🇪🇹&nbsp;Addis Ababa (Piassa), ~5.7 M<br>🇲🇦&nbsp;Casablanca (Centre), ~3.7 M | 🇷🇼&nbsp;Kigali, ~1.7 M<br>🇬🇭&nbsp;Accra (Makola), ~2.6 M<br>🇳🇦&nbsp;Windhoek, ~0.49 M (left-hand) | 🇿🇦&nbsp;Stellenbosch, ~0.2 M (left-hand) |
+| Asia | 🇯🇵&nbsp;Tokyo (Shibuya), ~37 M (left-hand)<br>🇮🇳&nbsp;Mumbai (Fort), ~21 M (left-hand)<br>🇧🇩&nbsp;Dhaka (Motijheel), ~23 M (left-hand)<br>🇹🇭&nbsp;Bangkok (Silom), ~11 M (left-hand)<br>🇻🇳&nbsp;Hanoi (Hoàn Kiếm), ~8.4 M<br>🇸🇬&nbsp;Singapore (Downtown Core), ~5.9 M (left-hand)<br>🇦🇪&nbsp;Dubai (Deira), ~3.7 M | 🇹🇼&nbsp;Taipei (Main Station), ~2.6 M<br>🇰🇿&nbsp;Almaty, ~2.2 M<br>🇳🇵&nbsp;Kathmandu (Ratna Park), ~1.6 M (left-hand) | 🇱🇦&nbsp;Luang Prabang, ~0.06 M |
+| Europe | 🇬🇧&nbsp;London (Westminster), ~9 M (left-hand)<br>🇬🇷&nbsp;Athens (Syntagma), ~3.6 M | 🇫🇷&nbsp;Lyon (Bellecour), ~0.52 M<br>🇵🇱&nbsp;Warsaw (Śródmieście), ~1.9 M<br>🇷🇴&nbsp;Bucharest (University Square), ~1.8 M<br>🇪🇪&nbsp;Tallinn (Old Town), ~0.45 M | 🇧🇪&nbsp;Leuven, ~0.1 M<br>🇲🇹&nbsp;Valletta, ~0.006 M (left-hand)<br>🇧🇦&nbsp;Sarajevo, ~0.28 M |
+| North America | 🇲🇽&nbsp;Mexico City (Zócalo), ~22 M<br>🇺🇸&nbsp;New York (Midtown), ~8.3 M | 🇯🇲&nbsp;Kingston (Downtown), ~1.2 M (left-hand)<br>🇺🇸&nbsp;Portland, Oregon, ~0.65 M<br>🇨🇺&nbsp;Havana (Centro), ~2.1 M<br>🇵🇦&nbsp;Panama City (Bella Vista), ~2 M | 🇺🇸&nbsp;Burlington, Vermont, ~0.045 M |
+| South America | 🇧🇷&nbsp;São Paulo (Sé), ~12 M<br>🇨🇴&nbsp;Bogotá (La Candelaria), ~11 M<br>🇵🇪&nbsp;Lima (Centre), ~11 M | 🇺🇾&nbsp;Montevideo, ~1.3 M<br>🇧🇴&nbsp;La Paz (San Francisco), ~0.8 M | 🇬🇾&nbsp;Georgetown, ~0.2 M (left-hand)<br>🇦🇷&nbsp;Ushuaia, ~0.08 M |
+| Oceania | 🇦🇺&nbsp;Sydney (CBD), ~5.3 M (left-hand) | 🇳🇿&nbsp;Auckland (CBD), ~1.7 M (left-hand)<br>🇵🇬&nbsp;Port Moresby (Town), ~0.4 M (left-hand) | 🇫🇯&nbsp;Suva, ~0.18 M (left-hand)<br>🇳🇨&nbsp;Nouméa, ~0.1 M<br>🇼🇸&nbsp;Apia, ~0.04 M (left-hand) |
 
 Plus **Eindhoven** (city centre, station to the TU/e campus edge, 1.6 km), the reference use case
 ([`experiments/eindhoven_centre.yaml`](experiments/eindhoven_centre.yaml)). Populations are approximate and
@@ -565,9 +565,9 @@ only order the cities by size.
 Left-hand traffic works end to end: the map builder passes `--lefthand` to netconvert, and in Stellenbosch the
 autopilot followed the left-hand OSM lanes' direction in 14 of 15 checked samples (the odd one at a junction).
 
-<details><summary><b>Smoke test of all 31 maps</b></summary>
+<details><summary><b>Smoke test of all 51 maps</b></summary>
 
-**Smoke test** of every map (40 s headless autopilot trial each, a view saved every 10 s; the same table in
+**Smoke test** of the first 31 maps (40 s headless autopilot trial each, a view saved every 10 s; the same table in
 [`docs/city_tests.md`](docs/city_tests.md)), the run of 2026-12-25 and 26:
 
 Smoke test, 2026-12-25 and 26: 40 s headless autopilot trial per map, CARLA 0.9.16 at Epic, 50 Hz, on lin5080-2 (RTX 5080), with the real-world scenery, terrain and bus lines; a view saved every 10 s by a light camera (--light-frames).
@@ -620,6 +620,36 @@ the GPU much during these trials. `traffic.fit_signals` and `traffic.bike_room` 
 the junctions cannot pass; before they existed (2026-12-25), the maps ran at 0.44-0.99 (median 0.90), with New York at
 0.45 and Eindhoven at 0.44. On 2026-11-14,
 with less scenery and traffic and on lin4080, the 19 maps then ran at 0.98-0.995; see [Performance](#performance).
+
+**The 20 maps added on 2026-12-28**, tested the same day in the same way:
+
+| Map | Continent | Size | Traffic | Lane links | Buildings | Building heights | Relief (m) | Scenery meshes | Bus lines (with timetable) | SUMO vehicles shown | Real-time factor | Left road | Stuck | Put back on lane | Collisions | Result |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 🇬🇭&nbsp;Accra&nbsp;(Makola) | Africa | medium | right | 1104 | 3477 | overture | 32 | 9054 | 46 (0) | 14 | 0.859 | 0 | 0 | 0 | 0 | ok |
+| 🇪🇹&nbsp;Addis&nbsp;Ababa&nbsp;(Piassa) | Africa | large | right | 2276 | 4930 | overture | 103 | 19622 | 94 (53) | 17 | 0.873 | 0 | 0 | 0 | 0 | ok |
+| 🇲🇦&nbsp;Casablanca&nbsp;(Centre) | Africa | large | right | 2947 | 1693 | overture | 40 | 7266 | 19 (0) | 7 | 0.822 | 0 | 0 | 0 | 0 | ok |
+| 🇳🇦&nbsp;Windhoek | Africa | medium | left | 1765 | 1943 | overture | 72 | 17227 | 7 (0) | 43 | 0.707 | 0 | 0 | 0 | 0 | ok |
+| 🇹🇿&nbsp;Dar&nbsp;es&nbsp;Salaam&nbsp;(Kariakoo) | Africa | large | left | 6831 | 3797 | overture | 20 | 11045 | 37 (0) | 15 | 0.779 | 0 | 0 | 0 | 0 | ok |
+| 🇧🇩&nbsp;Dhaka&nbsp;(Motijheel) | Asia | large | left | 4352 | 2671 | overture | 31 | 9080 | 1 (0) | 17 | 0.805 | 0 | 0 | 0 | 0 | ok |
+| 🇳🇵&nbsp;Kathmandu&nbsp;(Ratna&nbsp;Park) | Asia | medium | left | 1907 | 8079 | overture | 38 | 14671 | 9 (0) | 26 | 0.835 | 0 | 0 | 0 | 0 | ok |
+| 🇦🇪&nbsp;Dubai&nbsp;(Deira) | Asia | large | right | 1662 | 842 | overture | 40 | 5147 | 6 (0) | 12 | 0.918 | 0 | 0 | 0 | 0 | ok |
+| 🇸🇬&nbsp;Singapore&nbsp;(Downtown&nbsp;Core) | Asia | large | left | 2755 | 2113 | overture | 122 | 17115 | 76 (76) | 43 | 0.835 | 0 | 0 | 0 | 0 | ok |
+| 🇻🇳&nbsp;Hanoi&nbsp;(Hoàn&nbsp;Kiếm) | Asia | large | right | 2989 | 9709 | overture | 31 | 24321 | 35 (0) | 23 | 0.666 | 0 | 0 | 0 | 0 | ok |
+| 🇹🇭&nbsp;Bangkok&nbsp;(Silom) | Asia | large | left | 1840 | 3212 | overture | 50 | 12349 | 47 (5) | 2 | 0.899 | 0 | 0 | 0 | 0 | ok |
+| 🇵🇱&nbsp;Warsaw&nbsp;(Śródmieście) | Europe | medium | right | 1972 | 1069 | overture | 18 | 14612 | 59 (53) | 8 | 0.791 | 0 | 0 | 0 | 0 | ok |
+| 🇷🇴&nbsp;Bucharest&nbsp;(University&nbsp;Square) | Europe | medium | right | 2647 | 1878 | overture | 21 | 9807 | 25 (23) | 24 | 0.865 | 0 | 0 | 0 | 0 | ok |
+| 🇪🇪&nbsp;Tallinn&nbsp;(Old&nbsp;Town) | Europe | medium | right | 1759 | 1560 | overture | 53 | 16213 | 85 (30) | 44 | 0.889 | 0 | 0 | 0 | 0 | ok |
+| 🇧🇦&nbsp;Sarajevo | Europe | small | right | 1714 | 3010 | overture | 113 | 20532 | 11 (0) | 9 | 0.877 | 0 | 0 | 0 | 0 | ok |
+| 🇵🇦&nbsp;Panama&nbsp;City&nbsp;(Bella&nbsp;Vista) | North America | medium | right | 1376 | 1681 | overture | 67 | 15834 | 5 (0) | 5 | 0.88 | 0 | 0 | 0 | 0 | ok |
+| 🇨🇺&nbsp;Havana&nbsp;(Centro) | North America | medium | right | 4024 | 3415 | overture | 32 | 11487 | 30 (0) | 26 | 0.627 | 0 | 0 | 0 | 0 | ok |
+| 🇵🇪&nbsp;Lima&nbsp;(Centre) | South America | large | right | 2400 | 2627 | overture | 42 | 8678 | 95 (0) | 36 | 0.872 | 0 | 0 | 0 | 0 | ok |
+| 🇧🇴&nbsp;La&nbsp;Paz&nbsp;(San&nbsp;Francisco) | South America | medium | right | 2382 | 5447 | overture | 162 | 19207 | 64 (0) | 27 | 0.836 | 0 | 0 | 0 | 0 | ok |
+| 🇼🇸&nbsp;Apia | Oceania | small | left | 1031 | 1131 | overture | 52 | 14372 | – | 14 | 0.876 | 1 | 0 | 0 | 0 | ok |
+
+All 20 load and drive with their scenery, without collisions, stuck cars or hand edits. The autopilot left the road once, in Apia.
+The real-time factor is 0.63-0.92 (median 0.85). It is not comparable with the first table: other jobs used the machine's processor and
+graphics card, CARLA ran on the software Vulkan driver, and the busy cities' switches were not yet set (Havana, the slowest,
+has them now).
 
 </details>
 
@@ -1645,7 +1675,7 @@ Somebody who drives alone needs no station: they drive in the window that `run` 
 | self-driving cars at one speed that may stop for people, with message displays | cars that turn off at a junction or change speed on the way |
 | people who cross, walk or stand; participants on foot, driving, or as passengers | place single cyclists or objects |
 | ships along a harbour's fairway or across it, steered by a participant or not, by the collision rules or not, [sending their tracks](docs/connected.md#on-the-water-ships-that-send-their-tracks) or not; passengers on deck | know how deep the water is |
-| small boats (water taxi, rubber boat, yacht, rowing boat, uncrewed workboat), [delivery robots and e-scooters](#delivery-robots-e-scooters-and-small-craft) | give each robot a route of its own |
+| small boats (water taxi, rubber boat, motor yacht, sailing yacht, rowing boat, uncrewed workboat), [delivery robots and e-scooters](#delivery-robots-e-scooters-and-small-craft) | give each robot a route of its own |
 | drones that hover, patrol, deliver or fly as a swarm; a participant who flies one | plan a drone's route point by point |
 | surrounding traffic, weather, conditions, repeats and their order | start the simulator, or look at the scene in CARLA |
 
@@ -1885,7 +1915,7 @@ could hear and see it and how they reacted. All of it is off by default. Example
 
 Small road and water users can join a trial. Delivery robots drive on the pavements, wait at the kerb for a gap or a green
 light, let people pass and show their state on a small display. E-scooters ride among SUMO's cyclists, as a share of them or
-scripted; CARLA has no scooter mesh, so they look like bicycles. On the water there are a water taxi, a RIB, a sailing yacht
+scripted; CARLA has no scooter mesh, so they look like bicycles. On the water there are a water taxi, a RIB, a private motor yacht, a sailing yacht
 that tacks, a rowing boat and an uncrewed workboat, with the collision rules, lights, sound and logs like the ships. All are
 off by default. Examples: [`eindhoven_robots_scooters.yaml`](experiments/eindhoven_robots_scooters.yaml),
 [`hoek_van_holland_small_craft.yaml`](experiments/hoek_van_holland_small_craft.yaml).
@@ -3511,6 +3541,43 @@ of 30 s, half astern and the bot's 5 s are our choices.
 
 </details>
 
+<details><summary><b>Take-over by the collision regulations, also on a private motor yacht</b></summary>
+
+A request can say what it is about and what the collision regulations (COLREGs) ask of the person, and the analysis says
+whether they did it. [`experiments/hoek_van_holland_yacht_takeover.yaml`](experiments/hoek_van_holland_yacht_takeover.yaml) puts the
+participant at the helm of a 13 m private motor yacht that steers herself, with one encounter per trial:
+
+| Trial | The other vessel | What the rules ask |
+|---|---|---|
+| `crossing_from_starboard` | crosses from starboard | rule 15: give way, do not cross ahead of her |
+| `head_on` | comes on the opposite course | rule 14: alter course to starboard |
+| `crossing_from_port` | crosses from port and gives way | rule 17: keep course and speed |
+| `overtaking` | sails ahead, slower | rule 13: keep clear of her |
+
+```yaml
+  hull: motor_yacht            # or water_taxi, rib, workboat, or a ship (feeder, tanker, ...)
+  automation:
+    triggers:
+    - {cpa_m: 40, tcpa_s: 70, takeover: true}      # any vessel that would pass within 40 m in under 70 s
+    - {cpa_m: 40, tcpa_s: 70, meets: crossing, gives_way: true, takeover: true}    # only one that crosses and has priority
+    takeover: {budget_s: 15, explain: rule}        # none | situation | rule
+```
+
+- **`explain`** sets what stands under TAKE OVER: nothing (`none`, as before), what comes from where (`situation`: "Vessel
+  crossing, to starboard, 1.2 min"), or also the duty (`rule`: "Give way, do not cross ahead of her (rule 15)"). It can differ
+  per trial or condition. The encounter is logged in every case.
+- **`meets`** is `head_on`, `crossing`, `overtaking`, `overtaken`, `stopped`, `sail` or `oars`; **`gives_way`** is `true` or `false`.
+- **What the person did** is in `ship_encounters.csv`: `rule`, `conduct`, `turn_deg` (largest alteration, + to starboard) and `tcpa_turn_s` (how
+  long before the closest point it began), counted from the moment they took the helm. `conduct` is `kept`, `late`, `no action`, `turned to port`,
+  `crossed ahead`, `did not stand on` or `contact`.
+- **Without a person** the example's bot does what the rule asks; `bot: {from_takeover: true, rudder: [[0, 20], [6, 0], [40, auto]]}`
+  counts its orders from the take-over.
+
+The thresholds are ours, not the regulations': an alteration counts from 10° (5° when overtaking) or a fifth of the speed, and is late with less than
+60 s to the closest point (20 s for small craft). It is a simple reading of rules 13 to 18, not a legal judgement.
+
+</details>
+
 <details><summary><b>Ships that react, bridge displays, sound, lights and contact</b></summary>
 
 **Ships that react.** The AI ships keep their routes unless told otherwise. `ships.colregs: true`, or `colregs` on one
@@ -3691,6 +3758,11 @@ and past the 1.5 km; the guard passed the dike and air cameras and rejected the 
 80 % of the frame. Rendered a fourth time (2026-12-02 16:05) with the shore camera 1 m from the water's edge (water 44 %
 of its frame, grass 4 %): the guard passes all three cameras. Land beyond the roads' reach inside the map now gets
 ground tiles too (Hoek van Holland: 43), and a cut clip's sound follows its cameras. Any other server gets `shapes`: boxes a beam wide along the hull, a deckhouse and a funnel (CARLA's basic shapes scale only uniformly).
+CARLA sets a prop's scale back to 1 whenever it moves it, so on a ship under way these boxes shrink to 1 m: use the meshes.
+
+The small craft (motor yacht, water taxi, RIB, sailing yacht, rowing boat, workboat) have meshes too, from
+[`tools/craft_mesh.py`](tools/craft_mesh.py) (2026-12-28; 1,200 to 2,500 triangles each), built and imported by the same two
+commands: `python -m tools.ship_mesh OUT craft`, then `tools/ue_ship_assets.py --src OUT`.
 
 </details>
 
@@ -4414,6 +4486,9 @@ python tools/ship_intent.py run --out DIR --jobs 8
 # how many cars a yielding road passes in SUMO (the gaps in signaltiming.py are fitted to it)
 python tools/yield_capacity.py
 ```
+
+`experiments/cities/*.yaml` now also holds the 20 cities added on 2026-12-28; the results in these pages are of Eindhoven and the
+first 30 cities of [`experiments/cities.yaml`](experiments/cities.yaml).
 
 The conflicts are counted in simulated traffic. For 28 cities with an hour of footage or more, what virtual dashcams
 see follows the real order of the cities for pedestrians, bicycles and motorcycles, but not for motor vehicles, so

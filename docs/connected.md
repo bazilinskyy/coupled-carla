@@ -48,7 +48,8 @@ and buildings hide nobody.
 
 ### What it does in 31 cities
 
-SUMO only, no CARLA. The same pedestrian and the same AV in the streets of 31 places; what differs is the message:
+SUMO only, no CARLA. The same pedestrian and the same AV in the streets of 31 places (Eindhoven and the first 30 cities of
+`experiments/cities.yaml`, without the 20 added on 2026-12-28); what differs is the message:
 
 ```bash
 python tools/place_crossings.py run experiments/eindhoven_centre.yaml experiments/cities/*.yaml --out DIR --seeds 4 \

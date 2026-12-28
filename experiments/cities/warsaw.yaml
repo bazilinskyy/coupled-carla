@@ -1,0 +1,29 @@
+# Warsaw (Śródmieście), Poland (Europe, medium, ~1,860,000 people, right-hand traffic). Generated from experiments/cities.yaml.
+name: warsaw
+city:
+  name: Warsaw (Śródmieście)
+  country: Poland
+  continent: Europe
+  size: medium
+  population: 1860000
+  lat: 52.231
+  lon: 21.012
+  drive: right
+map:
+  bbox:
+  - 52.22471
+  - 21.00173
+  - 52.23729
+  - 21.02227
+  lefthand: false
+traffic:
+  cars_per_hour: auto
+  bikes_per_hour: auto
+  buses_per_hour: 10
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

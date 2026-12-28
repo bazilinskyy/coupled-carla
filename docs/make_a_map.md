@@ -58,7 +58,7 @@ You do this once per computer. If someone has set up Coupled CARLA for you, skip
 3. **Check the square.** A blue square shows what will be built. The panel tells you the country, which side
    traffic drives on and the size of the town. Choose the size:
    - **Small**, about 1 km across: a village centre, one neighbourhood, a single junction study. Fastest.
-   - **Medium**, 1.4 km: a town centre. This is the size of the 30 ready-made cities.
+   - **Medium**, 1.4 km: a town centre. This is the size of the 50 ready-made cities.
    - **Large**, 2 km: a city centre with more routes. Takes longer to build and to load.
 
    Click elsewhere on the map to move the square. You can give the map a name; otherwise it is named after the place.

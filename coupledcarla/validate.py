@@ -46,7 +46,7 @@ KINDS = {"driver", "pedestrian", "av_passenger", "drone", "ship", "ship_passenge
 INPUTS = {"keyboard", "wheel", "autopilot", "bot", "gamepad", "rc", "myosuite"}
 SPAWN_KEYS = {"lat", "lon", "heading", "x", "y"}      # x, y: CARLA coordinates (towns.resolve_xy)
 BOT_KEYS = {"path", "start_s", "start", "speed", "look", "crossing", "ehmi", "response", "sticks", "land", "absolute",
-            "after_crash", "engine", "rudder"}
+            "after_crash", "engine", "rudder", "from_takeover"}
 AGENT_KEYS = {"id", "kind", "vehicle", "color", "route", "speed_kmh", "accel", "yield_to_pedestrians", "ehmi",
               "ehmi_slots", "triggers", "at_end", "path", "speed", "start_s", "loop", "crossing", "ehmi_design",
               "ehmi_placement", "ehmi_offset", "yield_to_waiting", "yield_side_m", "ehmi_when_stopped",

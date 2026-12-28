@@ -1,0 +1,70 @@
+# A private motor yacht that steers herself and asks the person at her helm to take over when she meets another vessel, on
+# the Nieuwe Waterweg at Hoek van Holland (coupledcarla/takeover.py, colregs.py, docs/ships.md). Four encounters of the
+# collision regulations (COLREGs), one per trial: another motor yacht crosses from starboard (rule 15: give way), one comes
+# head-on (rule 14: both to starboard), one crosses from port (rule 17: stand on), and a slower one is overtaken (rule 13).
+# Under TAKE OVER the warning says what comes from where and what the rules ask (`explain`: none | situation | rule).
+# Afterwards the analysis says for each encounter whether the person kept to the rule.
+# Build the map once:  python -m coupledcarla.mapmaker "51.9755, 4.1250" --size medium --name hoek_van_holland
+# Take part:           python -m coupledcarla.run experiments/hoek_van_holland_yacht_takeover.yaml
+#                      (A/D: rudder, W/S: engine, H: hold the heading, Enter: hand her back)
+# Without a person:    ... --headless      (her bot takes over 3 s after the request and does what the rule asks)
+# Afterwards:          logs/hoek_van_holland_yacht_takeover/<trial>/takeover.csv and analysis/ship_encounters.csv
+name: hoek_van_holland_yacht_takeover
+city:
+  name: hoek_van_holland
+  country: Netherlands
+  continent: Europe
+  size: small
+  population: 10212
+  lat: 51.9755
+  lon: 4.125
+  drive: right
+  country_code: NL
+map:
+  name: hoek_van_holland
+  bbox: [51.96921, 4.11479, 51.98179, 4.13521]
+  lefthand: false
+traffic:
+  cars_per_hour: 300
+  bikes_per_hour: 150
+  buses_per_hour: 4
+participants:
+- role: helm
+  kind: ship
+  hull: motor_yacht                # 13 m, private; also rib, water_taxi, workboat, or a ship (feeder, tanker, ...)
+  input: keyboard
+  view: bridge
+  automation:
+    route: [[51.9717, 4.1325], [51.9738, 4.1240], [51.9750, 4.1200], [51.9762, 4.1155]]   # starts at the first point
+    speed_kn: 10
+    triggers:
+    - {cpa_m: 40, tcpa_s: 70, takeover: true}      # a vessel would pass within 40 m in under 70 s; `meets: crossing` and
+                                                   # `gives_way: true` would ask for certain encounters only
+    takeover: {budget_s: 15, no_reaction: stop, explain: rule, bot_reaction_s: 3}
+displays:
+  cluster: true
+  radar: {range_m: 500, vector_min: 1, cpa_alarm_m: 40}
+sound: {enabled: true}
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+    current_mps: 0.4
+    current_to_deg: 290
+trials:
+- name: crossing_from_starboard    # rule 15: she gives way, and does not cross ahead
+  duration_s: 130
+  ships: {fleet: [{id: other, hull: motor_yacht, speed_kn: 6, start_s: 6, route: [[51.97512, 4.12531], [51.97148, 4.12784]]}]}
+  patch: {participants: {helm: {bot: {from_takeover: true, rudder: [[0, 20], [6, 0], [40, auto]]}}}}
+- name: head_on                    # rule 14: both alter to starboard
+  duration_s: 130
+  ships: {fleet: [{id: other, hull: motor_yacht, speed_kn: 8, colregs: {cpa_m: 40, tcpa_s: 55}, route: [[51.97450, 4.12130], [51.97167, 4.13279]]}]}
+  patch: {participants: {helm: {bot: {from_takeover: true, rudder: [[0, 15], [4, 0], [35, auto]]}}}}
+- name: crossing_from_port         # rule 17: she stands on, the other gives way
+  duration_s: 130
+  ships: {fleet: [{id: other, hull: motor_yacht, speed_kn: 6, start_s: 6, colregs: {cpa_m: 40, tcpa_s: 55}, route: [[51.97229, 4.12348], [51.97384, 4.12936]]}]}
+  patch: {participants: {helm: {bot: {from_takeover: true, rudder: []}}}}
+- name: overtaking                 # rule 13: she keeps clear, on either side
+  duration_s: 180
+  ships: {fleet: [{id: other, hull: motor_yacht, speed_kn: 4, route: [[51.97263, 4.12874], [51.97380, 4.12400], [51.97500, 4.12000]]}]}
+  patch: {participants: {helm: {bot: {from_takeover: true, rudder: [[0, -10], [4, 0], [60, auto]]}}}}

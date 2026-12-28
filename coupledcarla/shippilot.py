@@ -38,7 +38,7 @@ from .ships import AIShip, ShipVisual, ShipWorld, TrackPlayer, available_mode, e
 
 PILOT_KEYS = {"hull", "speed_kn", "telegraph", "water_depth_m", "wing", "axes", "buttons", "joystick", "deadband"}
 PILOT_INPUTS = {"keyboard", "gamepad", "wheel", "bot", "autopilot"}
-BOT_KEYS = {"path", "engine", "rudder", "start_s"}
+BOT_KEYS = {"path", "engine", "rudder", "start_s", "from_takeover"}
 EYE_M = 1.8                      # the eye above the wheelhouse floor (a standing person and the floor's covering)
 CELL_M = 4.0                     # Shore.room: the cells of its map of distances
 NEAR_M = 500.0                   # hull-to-hull gaps are worked out for ships within this much of touching
@@ -574,7 +574,7 @@ class BridgeWorld(ShipWorld):
     def _bot_helm(self, cfg):
         bot = cfg.get("bot") or {}
         return BotHelm(route_points(self.geo, bot.get("path") or []), bot.get("engine"), bot.get("rudder"),
-                       bot.get("start_s", 0.0))
+                       bot.get("start_s", 0.0), bot.get("from_takeover", False))
 
     def local_input(self, s, window):
         """A keyboard or gamepad at the host's window, or without one (--headless) her bot."""
@@ -859,6 +859,8 @@ class BridgeWorld(ShipWorld):
         L = s.hull.lpp
         if s.view == "chase":
             fwd, up, look, pitch = -1.1 * L, 0.35 * L + 10.0, 0.0, -15.0
+            if L < 20.0:                              # a small craft: further off in lengths, lower, or she is below the picture
+                fwd, up, pitch = -2.2 * L, 0.35 * L + 2.0, -8.0
         elif s.view == "bridge_wing":
             fwd, side, pitch = fwd - 2.0, s.wing * (wing + 0.6), -8.0
         return fwd, side, up, look, pitch
@@ -1244,6 +1246,8 @@ def check_config(tc, where, duration, error, warn, points):
                 error(f"{w} bot path", "needs [lat, lon] points")
             else:
                 points(f"{w} bot path", path, "any")
+        if bot.get("from_takeover") and not p.get("automation"):
+            error(f"{w} bot from_takeover", "is for a ship with automation")
         for key in ("engine", "rudder"):
             for row in bot.get(key) or []:
                 try:
@@ -1272,6 +1276,8 @@ def check_automation(a, tk, where, error, points):
             error(f"{where} takeover stop_order", "must be astern")
     except (TypeError, ValueError) as err:
         error(f"{where} takeover stop_order", str(err))
+    if tk.get("explain", "none") not in ("none", "situation", "rule"):
+        error(f"{where} takeover explain", f"{tk['explain']!r} is not none, situation or rule")
     lim = tk.get("rudder_threshold_deg")
     if isinstance(lim, bool) or not isinstance(lim, (int, float)) or not 0 < lim < 5:
         error(f"{where} takeover rudder_threshold_deg", "must be above 0 and below 5 (one key press orders 5 deg)")

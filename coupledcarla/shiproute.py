@@ -10,6 +10,8 @@ A trigger, once: a condition (all that are given must hold) and what happens the
     - {at_s: 120, resume: true}                    # back to the route
     - {cpa_m: 200, tcpa_s: 300, ship: inbound, takeover: true}   # that ship (any, without `ship`) would pass within
                                                    # 200 m in less than 300 s: a take-over request (automation only)
+    - {cpa_m: 60, tcpa_s: 60, meets: crossing, gives_way: true, takeover: true}    # ... and only a ship that crosses and
+                                                   # to which she has to give way by the collision regulations
     - {at_s: 200, stop: true}                      # the engine stopped, the heading held
 """
 import copy
@@ -21,9 +23,10 @@ import numpy as np
 from . import shipintent
 from . import shipmodel as sm
 from . import smallcraft
-from .colregs import GiveWay, closest_approach
+from .colregs import GiveWay, closest_approach, meeting
 
-WHEN = ("at_m", "at", "at_s", "cpa_m", "tcpa_s", "ship")
+WHEN = ("at_m", "at", "at_s", "cpa_m", "tcpa_s", "ship", "meets", "gives_way")
+KINDS = ("head_on", "crossing", "overtaking", "overtaken", "stopped", "sail", "oars")       # colregs.encounter, smallcraft
 DO = ("speed_kn", "course_deg", "stop", "resume", "takeover")
 TRIGGER_KEYS = set(WHEN) | set(DO)
 WATCH_S = 1.0                     # how often she looks at the other ships
@@ -124,6 +127,7 @@ class Voyage:
         self.intent_s = None                     # shipintent.py: she is equipped and sends this many seconds of her track
         self.pilot = None
         self.requests = 0
+        self.about = None                        # the ship a trigger with cpa_m last fired for
         self.events = []
         self._watch = -1e9
         self._ordered = None
@@ -155,10 +159,20 @@ class Voyage:
         v = ship.velocity_ne()
         for o in others():
             if trg.get("ship") in (None, o.name):
+                if "meets" in trg or "gives_way" in trg:
+                    m = meeting(self._me(ship), [o], None, float(trg["cpa_m"]), float(trg.get("tcpa_s", math.inf)))
+                    if m and trg.get("meets") in (None, m["kind"]) and trg.get("gives_way") in (None, m["gives_way"]):
+                        self.about = o.name
+                        return True
+                    continue
                 cpa, tcpa = closest_approach((ship.x, ship.y), v, (o.x, o.y), o.vel)
                 if cpa < float(trg["cpa_m"]) and 0.0 < tcpa < float(trg.get("tcpa_s", math.inf)):
+                    self.about = o.name
                     return True
         return False
+
+    def _me(self, ship):
+        return seen(SimpleNamespace(name=self.name, hull=self.hull, ship=ship))
 
     def _fire(self, trg, ship):
         self.events.append(("trigger", f"{self.name} {({k: v for k, v in trg.items() if k != '_m'})}"))
@@ -334,6 +348,13 @@ class AutomatedShip:
         x, y, _, v = self.s.map_pose()
         return 3.6 * v, x, y
 
+    def meeting(self, source):
+        """The encounter a take-over request is about (colregs.meeting): the trigger's ship, else the soonest close one."""
+        me, others = self.voyage._me(self.s.ship), list(self.others())
+        far = {"cpa_m": math.inf, "tcpa_s": math.inf}
+        return (meeting(me, others, self.voyage.about, **far) if source == "trigger" and self.voyage.about else None) \
+            or meeting(me, others)
+
     def step(self, t, stopping):
         """Before the ships' step of this tick. stopping: nobody took over; `no_reaction` says what happens."""
         s, sh = self.s, self.s.ship
@@ -396,8 +417,12 @@ def check_triggers(triggers, where, error, points, takeover=False):
             v = trg.get(key)
             if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0):
                 error(w, f"{key} must be a number, 0 or more")
-        if ("tcpa_s" in trg or "ship" in trg) and "cpa_m" not in trg:
-            error(w, "tcpa_s and ship go with cpa_m")
+        if set(trg) & {"tcpa_s", "ship", "meets", "gives_way"} and "cpa_m" not in trg:
+            error(w, "tcpa_s, ship, meets and gives_way go with cpa_m")
+        if trg.get("meets") is not None and trg["meets"] not in KINDS:
+            error(w, f"meets {trg['meets']!r} is not one of {', '.join(KINDS)}")
+        if trg.get("gives_way") is not None and not isinstance(trg["gives_way"], bool):
+            error(w, "gives_way must be true or false")
         at = trg.get("at")
         if at is not None:
             if isinstance(at, (list, tuple)) and len(at) == 2:

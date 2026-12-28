@@ -1,5 +1,5 @@
-# Cities beyond Eindhoven: five per inhabited continent, from megacity to small town, each a ~1.4 km square
-# around a central point (three per continent until 2026-12-22; the two added per continent are in countries the
+# Cities beyond Eindhoven: five or more per inhabited continent, from megacity to small town, each a ~1.4 km square
+# around a central point (three per continent until 2026-12-22, five until 2026-12-28; the added ones are in countries the
 # others do not cover). Populations are approximate (city or metro area, as commonly cited) and only order
 # the cities by size. `python -m coupledcarla.cities` writes experiments/cities/<slug>.yaml for each and
 # builds their maps. drive: right- or left-hand traffic.
@@ -56,3 +56,30 @@ cities:
   - {slug: noumea, name: Nouméa, country: New Caledonia, continent: Oceania, size: small, population: 100000, lat: -22.2758, lon: 166.4580, drive: right, vehicles: 332}
   - {slug: port_moresby, name: "Port Moresby (Town)", country: Papua New Guinea, continent: Oceania, size: medium, population: 400000, lat: -9.4780, lon: 147.1500, drive: left, vehicles: 158}
   - {slug: suva, name: Suva, country: Fiji, continent: Oceania, size: small, population: 185000, lat: -18.1416, lon: 178.4419, drive: left, vehicles: 177}
+  # Added 2026-12-28: 20 cities in 20 more countries (the crossing results in docs/ are of the 30 above and Eindhoven)
+  # Africa
+  - {slug: accra, name: "Accra (Makola)", country: Ghana, continent: Africa, size: medium, population: 2600000, lat: 5.5480, lon: -0.2060, drive: right, vehicles: 352}
+  - {slug: addis_ababa, name: "Addis Ababa (Piassa)", country: Ethiopia, continent: Africa, size: large, population: 5700000, lat: 9.0350, lon: 38.7520, drive: right, vehicles: 365}
+  - {slug: casablanca, name: "Casablanca (Centre)", country: Morocco, continent: Africa, size: large, population: 3700000, lat: 33.5945, lon: -7.6180, drive: right, vehicles: 195}
+  - {slug: windhoek, name: Windhoek, country: Namibia, continent: Africa, size: medium, population: 490000, lat: -22.5690, lon: 17.0840, drive: left, vehicles: 610}
+  - {slug: dar_es_salaam, name: "Dar es Salaam (Kariakoo)", country: Tanzania, continent: Africa, size: large, population: 7400000, lat: -6.8185, lon: 39.2790, drive: left, vehicles: 484}
+  # Asia
+  - {slug: dhaka, name: "Dhaka (Motijheel)", country: Bangladesh, continent: Asia, size: large, population: 23000000, lat: 23.7315, lon: 90.4155, drive: left, vehicles: 421}
+  - {slug: kathmandu, name: "Kathmandu (Ratna Park)", country: Nepal, continent: Asia, size: medium, population: 1600000, lat: 27.7065, lon: 85.3145, drive: left, vehicles: 231}
+  - {slug: dubai, name: "Dubai (Deira)", country: United Arab Emirates, continent: Asia, size: large, population: 3700000, lat: 25.2690, lon: 55.3100, drive: right, vehicles: 387}
+  - {slug: singapore, name: "Singapore (Downtown Core)", country: Singapore, continent: Asia, size: large, population: 5900000, lat: 1.2835, lon: 103.8480, drive: left, vehicles: 386}
+  - {slug: hanoi, name: "Hanoi (Hoàn Kiếm)", country: Vietnam, continent: Asia, size: large, population: 8400000, lat: 21.0315, lon: 105.8500, drive: right, vehicles: 407}
+  - {slug: bangkok, name: "Bangkok (Silom)", country: Thailand, continent: Asia, size: large, population: 11000000, lat: 13.7275, lon: 100.5300, drive: left, vehicles: 586}
+  # Europe
+  - {slug: warsaw, name: "Warsaw (Śródmieście)", country: Poland, continent: Europe, size: medium, population: 1860000, lat: 52.2310, lon: 21.0120, drive: right, vehicles: 383}
+  - {slug: bucharest, name: "Bucharest (University Square)", country: Romania, continent: Europe, size: medium, population: 1800000, lat: 44.4355, lon: 26.1020, drive: right, vehicles: 513}
+  - {slug: tallinn, name: "Tallinn (Old Town)", country: Estonia, continent: Europe, size: medium, population: 450000, lat: 59.4360, lon: 24.7490, drive: right, vehicles: 704}
+  - {slug: sarajevo, name: Sarajevo, country: Bosnia and Herzegovina, continent: Europe, size: small, population: 275000, lat: 43.8585, lon: 18.4180, drive: right, vehicles: 380}
+  # North America
+  - {slug: panama_city, name: "Panama City (Bella Vista)", country: Panama, continent: North America, size: medium, population: 2000000, lat: 8.9830, lon: -79.5250, drive: right, vehicles: 381}
+  - {slug: havana, name: "Havana (Centro)", country: Cuba, continent: North America, size: medium, population: 2100000, lat: 23.1365, lon: -82.3620, drive: right, vehicles: 612}
+  # South America
+  - {slug: lima, name: "Lima (Centre)", country: Peru, continent: South America, size: large, population: 11000000, lat: -12.0500, lon: -77.0360, drive: right, vehicles: 524}
+  - {slug: la_paz, name: "La Paz (San Francisco)", country: Bolivia, continent: South America, size: medium, population: 800000, lat: -16.4965, lon: -68.1370, drive: right, vehicles: 613}
+  # Oceania
+  - {slug: apia, name: Apia, country: Samoa, continent: Oceania, size: small, population: 36000, lat: -13.8340, lon: -171.7650, drive: left, vehicles: 295}

@@ -1,0 +1,29 @@
+# Kathmandu (Ratna Park), Nepal (Asia, medium, ~1,600,000 people, left-hand traffic). Generated from experiments/cities.yaml.
+name: kathmandu
+city:
+  name: Kathmandu (Ratna Park)
+  country: Nepal
+  continent: Asia
+  size: medium
+  population: 1600000
+  lat: 27.7065
+  lon: 85.3145
+  drive: left
+map:
+  bbox:
+  - 27.70021
+  - 85.3074
+  - 27.71279
+  - 85.3216
+  lefthand: true
+traffic:
+  cars_per_hour: auto
+  bikes_per_hour: auto
+  buses_per_hour: 10
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

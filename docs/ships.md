@@ -272,6 +272,22 @@ What the car participant had and the ship did not, built on the car's own module
 - **Analysis** (`shipanalysis.py`): the encounter kinds come from the same function as the ships' conduct, so an AI
   ship and the table agree on who gives way.
 
+### Take-over by the rules (2026-12-28)
+
+- **What a request is about** (`colregs.meeting`): the ship of the trigger, else the one with the soonest close approach. The kind
+  of encounter and who gives way come from the same functions as the AI ships' conduct (`colregs.encounter`, `smallcraft.conduct`).
+  `colregs.says` words it for the warning, by `takeover.explain`; `TakeOver.message` carries the lines to a station and to the
+  host's window. `events.csv` has ship, kind, gives_way and rule in `takeover_request`; `summary.json` has them in `takeovers`.
+- **Triggers** take `meets` and `gives_way` besides `cpa_m`, `tcpa_s` and `ship`.
+- **Conduct** (`shipanalysis.judge`): from the later of the first risk and the take-over, up to the closest approach. The encounter's
+  kind is the one the request named. While nobody took over there is no conduct. Standing on counts as kept until
+  `stand_on_s` before the CPA (45 s for small craft): after that rule 17 lets her act, though not to port for a ship on her port side.
+- **Private motor yacht** (`smallcraft.CRAFT["motor_yacht"]`): 13 m, 18 kn, first-order model as the other craft, with our own round numbers.
+- **Checked** without CARLA on the map of Hoek van Holland (28 December 2026): 14 runs of the example, the four with the right conduct and ten
+  others (nothing, too late, the wrong way), were all judged as they were scripted.
+  The four of the example were then run in CARLA 1.0 on the Hoek van Holland twin (RTX 5090, Epic, not held to real time): all kept to
+  the rule, at 56.4, 41.8, 43.7 and 34.0 m between the hulls (57.3, 41.8, 43.1 and 34.6 m without CARLA), at 0.41 to 0.47 of real time.
+
 ### Displays and sound on the bridge (2026-12-26)
 
 - The host sends `ship_hud` every fifth tick with the conning values, the engine and the ships for the radar, and

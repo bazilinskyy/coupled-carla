@@ -1,6 +1,6 @@
 # Small craft on the Nieuwe Waterweg at Hoek van Holland (coupledcarla/smallcraft.py, docs/small_users.md): the
-# participant stands on the bridge of a container feeder, outbound, among a water taxi, a RIB, a yacht that beats against
-# the wind, a rowing boat near the shore, an uncrewed workboat and an inbound tanker. The small ones keep clear of the
+# participant stands on the bridge of a container feeder, outbound, among a water taxi, a RIB, a motor yacht, a sailing yacht
+# that beats against the wind, a rowing boat near the shore, an uncrewed workboat and an inbound tanker. The small ones keep clear of the
 # ships (narrow_channel), and of each other by the kind of vessel.
 # Build the map once:  python -m coupledcarla.mapmaker "51.9755, 4.1250" --size medium --name hoek_van_holland
 # Steer it yourself:   python -m coupledcarla.run experiments/hoek_van_holland_small_craft.yaml
@@ -27,7 +27,7 @@ traffic:
 participants:
 - role: helm
   kind: ship
-  hull: feeder                     # or a powered small craft: water_taxi, rib, workboat
+  hull: feeder                     # or a powered small craft: water_taxi, rib, motor_yacht, workboat
   spawn: {lat: 51.9717, lon: 4.1325, heading: 300}
   speed_kn: 6
   input: keyboard                  # keyboard | gamepad | bot
@@ -60,6 +60,11 @@ ships:
     speed_kn: 26
     start_s: 200
     route: [[51.9742, 4.1160], [51.9727, 4.1235], [51.9712, 4.1285], [51.9706, 4.1330]]
+  - id: motor                      # a private motor yacht, inbound behind the tanker's start
+    hull: motor_yacht
+    speed_kn: 14
+    start_s: 40
+    route: [[51.9748, 4.1160], [51.9736, 4.1215], [51.9717, 4.1285], [51.9706, 4.1330]]
   - id: sail                       # to the west-north-west, dead into the wind: she tacks
     hull: {craft: {type: yacht, tack_m: 45}}
     route: [[51.9712, 4.1310], [51.9735, 4.1220], [51.9752, 4.1165]]

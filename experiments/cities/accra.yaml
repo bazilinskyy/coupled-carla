@@ -1,0 +1,29 @@
+# Accra (Makola), Ghana (Africa, medium, ~2,600,000 people, right-hand traffic). Generated from experiments/cities.yaml.
+name: accra
+city:
+  name: Accra (Makola)
+  country: Ghana
+  continent: Africa
+  size: medium
+  population: 2600000
+  lat: 5.548
+  lon: -0.206
+  drive: right
+map:
+  bbox:
+  - 5.54171
+  - -0.21232
+  - 5.55429
+  - -0.19968
+  lefthand: false
+traffic:
+  cars_per_hour: auto
+  bikes_per_hour: auto
+  buses_per_hour: 10
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300
