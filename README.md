@@ -4086,6 +4086,11 @@ square on the waterfront, with a driver experiment and one with ships
 | Canals and rivers | 🇪🇬&nbsp;Suez Canal (El Qantara), 🇪🇬&nbsp;Port Said, 🇵🇦&nbsp;Panama Canal (Balboa), 🇩🇪&nbsp;Kiel Canal (Rendsburg), 🇳🇱&nbsp;Rotterdam (Nieuwe Maas) |
 
 `python -m coupledcarla.ports --only suez_canal` builds one; `suez_canal_ships.yaml` is the experiment with ships.
+Each was driven and sailed in CARLA 1.0, with the ships' distances, collisions and speed in
+[`docs/waterway_tests.md`](docs/waterway_tests.md). A map with much scenery runs well below real time there: see the
+real-time factors before you plan a study with a participant.
+Those factors are from a shared machine, not a controlled comparison: Istanbul, Port Said and Suez ran later than the
+rest, with newer bridge code and beside another job.
 
 <details><summary><b>Where water, terrain and buildings come from, and the smoke test</b></summary>
 

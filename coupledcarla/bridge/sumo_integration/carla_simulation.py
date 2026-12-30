@@ -57,6 +57,7 @@ class CarlaSimulation(object):
         self._side_tls = {}      # coupled-carla: the light actors on the side connection (use_side)
         self.spawned_actors = set()
         self.destroyed_actors = set()
+        self._n_scanned, self._since_scan = None, 0      # coupled-carla: _same_actors
         self.snapshot = None     # coupled-carla: the world snapshot after the last tick (poses of physics actors)
         self._physics = set()    # coupled-carla: SUMO vehicles moved with physics on (bridge/animate.py)
         self._teleports, self._unstable = {}, {}     # coupled-carla: recent follow teleports; placed-until frame
@@ -467,6 +468,22 @@ class CarlaSimulation(object):
         traffic_light.set_state(state)
         return True
 
+    SCAN_EVERY = 10     # ticks: the snapshot's actors are all read at least this often
+
+    def _same_actors(self):
+        """
+        coupled-carla: whether the snapshot need not be read actor by actor this tick: it holds as many actors as at the
+        last full reading, and every vehicle known then. A server that sends static props (a stock one) lists each
+        scenery mesh every tick, and reading 49,000 of them took some 0.12 s a tick (Port Said, 2026-12-30). What this
+        can miss, a vehicle that came in the very tick another actor left, is found within SCAN_EVERY ticks.
+        """
+        n, self._since_scan = len(self.snapshot), self._since_scan + 1
+        if n == self._n_scanned and self._since_scan < self.SCAN_EVERY and \
+                all(self.snapshot.has_actor(i) for i in self._active_actors):
+            return True
+        self._n_scanned, self._since_scan = n, 0
+        return False
+
     def tick(self):
         """
         Tick to carla simulation.
@@ -489,6 +506,9 @@ class CarlaSimulation(object):
         # Update data structures for the current frame. coupled-carla: from the local snapshot, asking the
         # server only about actors not seen before (get_actors() every tick was another bottleneck).
         self.snapshot = self.world.get_snapshot()
+        if self._same_actors():
+            self.spawned_actors, self.destroyed_actors = set(), set()
+            return
         ids = {a.id for a in self.snapshot}
         for new_id in ids - self._kinds.keys():
             actor = self.world.get_actor(new_id)
