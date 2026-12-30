@@ -595,5 +595,490 @@
    "tanker"
   ],
   "map": "ok"
+ },
+ "canakkale": {
+  "name": "Çanakkale (Dardanelles)",
+  "updated": "2026-12-28T04:18:57+0100",
+  "tile": {
+   "crs": "EPSG:32635",
+   "osm_port_objects": 13,
+   "bed": [
+    "emodnet",
+    "gebco"
+   ]
+  },
+  "water": {
+   "water_km2": 26.55,
+   "navigable_km2": 26.55,
+   "sea_km2": 26.5,
+   "navigable_by_bed_source_km2": {
+    "bed EMODnet DTM (LAT)": 20.363,
+    "bed GEBCO 2020": 3.998,
+    "bed estimated (from the measured beds round it)": 2.181,
+    "bed assumed (no measured bed reaches)": 0.006
+   },
+   "land_raised_to_floor_share": 0.0025
+  },
+  "fairway": {
+   "source": "channel_centreline",
+   "length_m": 1490.0,
+   "offset_m": 60.0,
+   "min_depth_m": 13.0
+  },
+  "ships": [
+   "kcs",
+   "tanker"
+  ],
+  "map": "ok"
+ },
+ "helsingor": {
+  "name": "Helsingør (Øresund)",
+  "updated": "2026-12-28T04:18:57+0100",
+  "tile": {
+   "crs": "EPSG:32633",
+   "osm_port_objects": 386,
+   "bed": [
+    "emodnet",
+    "gebco"
+   ]
+  },
+  "water": {
+   "water_km2": 47.75,
+   "navigable_km2": 47.28,
+   "sea_km2": 47.25,
+   "navigable_by_bed_source_km2": {
+    "bed EMODnet DTM (LAT)": 44.591,
+    "bed GEBCO 2020": 0.269,
+    "bed estimated (from the measured beds round it)": 2.42,
+    "bed assumed (no measured bed reaches)": 0.0
+   },
+   "land_raised_to_floor_share": 0.0029
+  },
+  "fairway": {
+   "source": "channel_centreline",
+   "length_m": 1450.0,
+   "offset_m": 55.0,
+   "min_depth_m": 7.7
+  },
+  "ships": [
+   "ropax",
+   "tug"
+  ],
+  "map": "ok"
+ },
+ "hong_kong_harbour": {
+  "name": "Hong Kong (Victoria Harbour)",
+  "updated": "2026-12-28T04:18:59+0100",
+  "tile": {
+   "crs": "EPSG:32650",
+   "osm_port_objects": 454,
+   "bed": [
+    "gebco"
+   ]
+  },
+  "water": {
+   "water_km2": 20.18,
+   "navigable_km2": 19.94,
+   "sea_km2": 19.87,
+   "navigable_by_bed_source_km2": {
+    "bed EMODnet DTM (LAT)": 0.0,
+    "bed GEBCO 2020": 15.521,
+    "bed estimated (from the measured beds round it)": 4.416,
+    "bed assumed (no measured bed reaches)": 0.0
+   },
+   "land_raised_to_floor_share": 0.0245
+  },
+  "fairway": {
+   "source": "channel_centreline",
+   "length_m": 1350.0,
+   "offset_m": 20.0,
+   "min_depth_m": 7.7
+  },
+  "ships": [
+   "ropax",
+   "tug"
+  ],
+  "map": "ok"
+ },
+ "hormuz_island": {
+  "name": "Hormuz Island (Strait of Hormuz)",
+  "updated": "2026-12-28T04:18:57+0100",
+  "tile": {
+   "crs": "EPSG:32640",
+   "osm_port_objects": 10,
+   "bed": [
+    "gebco"
+   ]
+  },
+  "water": {
+   "water_km2": 43.89,
+   "navigable_km2": 43.88,
+   "sea_km2": 43.86,
+   "navigable_by_bed_source_km2": {
+    "bed EMODnet DTM (LAT)": 0.0,
+    "bed GEBCO 2020": 30.432,
+    "bed estimated (from the measured beds round it)": 12.845,
+    "bed assumed (no measured bed reaches)": 0.603
+   },
+   "land_raised_to_floor_share": 0.0115
+  },
+  "fairway": {
+   "source": "channel_centreline",
+   "length_m": 830.0,
+   "offset_m": 25.0,
+   "min_depth_m": 5.4
+  },
+  "ships": [
+   "tug",
+   "tug"
+  ],
+  "map": "ok"
+ },
+ "istanbul_bosphorus": {
+  "name": "Istanbul (Bosphorus, Rumeli Hisarı)",
+  "updated": "2026-12-28T04:18:57+0100",
+  "tile": {
+   "crs": "EPSG:32635",
+   "osm_port_objects": 76,
+   "bed": [
+    "emodnet",
+    "gebco"
+   ]
+  },
+  "water": {
+   "water_km2": 10.9,
+   "navigable_km2": 10.83,
+   "sea_km2": 10.65,
+   "navigable_by_bed_source_km2": {
+    "bed EMODnet DTM (LAT)": 6.336,
+    "bed GEBCO 2020": 3.629,
+    "bed estimated (from the measured beds round it)": 0.774,
+    "bed assumed (no measured bed reaches)": 0.094
+   },
+   "land_raised_to_floor_share": 0.0034
+  },
+  "fairway": {
+   "source": "channel_centreline",
+   "length_m": 1200.0,
+   "offset_m": 20.0,
+   "min_depth_m": 13.0
+  },
+  "ships": [
+   "kcs",
+   "tanker"
+  ],
+  "map": "ok"
+ },
+ "kanmon": {
+  "name": "Shimonoseki (Kanmon Strait)",
+  "updated": "2026-12-28T04:18:59+0100",
+  "tile": {
+   "crs": "EPSG:32652",
+   "osm_port_objects": 41,
+   "bed": [
+    "gebco"
+   ]
+  },
+  "water": {
+   "water_km2": 17.76,
+   "navigable_km2": 17.74,
+   "sea_km2": 17.62,
+   "navigable_by_bed_source_km2": {
+    "bed EMODnet DTM (LAT)": 0.0,
+    "bed GEBCO 2020": 12.958,
+    "bed estimated (from the measured beds round it)": 4.636,
+    "bed assumed (no measured bed reaches)": 0.148
+   },
+   "land_raised_to_floor_share": 0.0117
+  },
+  "fairway": {
+   "source": "channel_centreline",
+   "length_m": 880.0,
+   "offset_m": 45.0,
+   "min_depth_m": 9.8
+  },
+  "ships": [
+   "feeder",
+   "tug"
+  ],
+  "map": "ok"
+ },
+ "kiel_canal": {
+  "name": "Kiel Canal (Rendsburg)",
+  "updated": "2026-12-28T04:18:57+0100",
+  "tile": {
+   "crs": "EPSG:32632",
+   "osm_port_objects": 229,
+   "bed": [
+    "emodnet",
+    "gebco"
+   ]
+  },
+  "water": {
+   "water_km2": 4.1,
+   "navigable_km2": 3.47,
+   "sea_km2": 0.0,
+   "navigable_by_bed_source_km2": {
+    "bed EMODnet DTM (LAT)": 0.095,
+    "bed GEBCO 2020": 0.037,
+    "bed estimated (from the measured beds round it)": 0.34,
+    "bed assumed (no measured bed reaches)": 3.0
+   },
+   "land_raised_to_floor_share": 0.0435
+  },
+  "fairway": {
+   "source": "channel_centreline",
+   "length_m": 600.0,
+   "offset_m": 15.0,
+   "min_depth_m": 9.8
+  },
+  "ships": [
+   "feeder",
+   "tug"
+  ],
+  "map": "ok"
+ },
+ "messina": {
+  "name": "Messina (Strait of Messina)",
+  "updated": "2026-12-28T04:19:13+0100",
+  "tile": {
+   "crs": "EPSG:32633",
+   "osm_port_objects": 159,
+   "bed": [
+    "emodnet",
+    "gebco"
+   ]
+  },
+  "water": {
+   "water_km2": 33.22,
+   "navigable_km2": 33.22,
+   "sea_km2": 33.18,
+   "navigable_by_bed_source_km2": {
+    "bed EMODnet DTM (LAT)": 31.908,
+    "bed GEBCO 2020": 0.736,
+    "bed estimated (from the measured beds round it)": 0.574,
+    "bed assumed (no measured bed reaches)": 0.0
+   },
+   "land_raised_to_floor_share": 0.0062
+  },
+  "fairway": {
+   "source": "channel_centreline",
+   "length_m": 1260.0,
+   "offset_m": 20.0,
+   "min_depth_m": 7.7
+  },
+  "ships": [
+   "ropax",
+   "tug"
+  ],
+  "map": "ok"
+ },
+ "panama_balboa": {
+  "name": "Panama Canal (Balboa, Pacific entrance)",
+  "updated": "2026-12-28T04:18:57+0100",
+  "tile": {
+   "crs": "EPSG:32617",
+   "osm_port_objects": 289,
+   "bed": [
+    "gebco"
+   ]
+  },
+  "water": {
+   "water_km2": 18.66,
+   "navigable_km2": 17.84,
+   "sea_km2": 17.56,
+   "navigable_by_bed_source_km2": {
+    "bed EMODnet DTM (LAT)": 0.0,
+    "bed GEBCO 2020": 10.252,
+    "bed estimated (from the measured beds round it)": 5.744,
+    "bed assumed (no measured bed reaches)": 1.847
+   },
+   "land_raised_to_floor_share": 0.005
+  },
+  "fairway": {
+   "source": "osm_seamark",
+   "length_m": 1005.2,
+   "offset_m": 15.0,
+   "min_depth_m": 13.0
+  },
+  "ships": [
+   "kcs",
+   "feeder"
+  ],
+  "map": "ok"
+ },
+ "port_said": {
+  "name": "Port Said (Suez Canal, north entrance)",
+  "updated": "2026-12-28T04:18:57+0100",
+  "tile": {
+   "crs": "EPSG:32636",
+   "osm_port_objects": 140,
+   "bed": [
+    "emodnet",
+    "gebco"
+   ]
+  },
+  "water": {
+   "water_km2": 36.03,
+   "navigable_km2": 33.79,
+   "sea_km2": 33.71,
+   "navigable_by_bed_source_km2": {
+    "bed EMODnet DTM (LAT)": 0.078,
+    "bed GEBCO 2020": 0.189,
+    "bed estimated (from the measured beds round it)": 0.152,
+    "bed assumed (no measured bed reaches)": 33.372
+   },
+   "land_raised_to_floor_share": 0.147
+  },
+  "fairway": {
+   "source": "osm_seamark",
+   "length_m": 1709.3,
+   "offset_m": 5.0,
+   "min_depth_m": 13.0
+  },
+  "ships": [
+   "kcs",
+   "tanker"
+  ],
+  "map": "ok"
+ },
+ "rotterdam_maas": {
+  "name": "Rotterdam (Nieuwe Maas, Erasmusbrug)",
+  "updated": "2026-12-28T04:18:59+0100",
+  "tile": {
+   "crs": "EPSG:32631",
+   "osm_port_objects": 1627,
+   "bed": [
+    "emodnet",
+    "gebco"
+   ]
+  },
+  "water": {
+   "water_km2": 12.64,
+   "navigable_km2": 8.91,
+   "sea_km2": 0.0,
+   "navigable_by_bed_source_km2": {
+    "bed EMODnet DTM (LAT)": 0.0,
+    "bed GEBCO 2020": 0.0,
+    "bed estimated (from the measured beds round it)": 0.0,
+    "bed assumed (no measured bed reaches)": 8.907
+   },
+   "land_raised_to_floor_share": 0.3749
+  },
+  "fairway": {
+   "source": "osm_seamark",
+   "length_m": 1307.9,
+   "offset_m": 0.0,
+   "min_depth_m": 4.2
+  },
+  "ships": [
+   "barge",
+   "barge"
+  ],
+  "map": "ok"
+ },
+ "singapore_strait": {
+  "name": "Singapore (Marina South, Singapore Strait)",
+  "updated": "2026-12-28T04:19:13+0100",
+  "tile": {
+   "crs": "EPSG:32648",
+   "osm_port_objects": 380,
+   "bed": [
+    "gebco"
+   ]
+  },
+  "water": {
+   "water_km2": 40.94,
+   "navigable_km2": 39.1,
+   "sea_km2": 38.44,
+   "navigable_by_bed_source_km2": {
+    "bed EMODnet DTM (LAT)": 0.0,
+    "bed GEBCO 2020": 37.106,
+    "bed estimated (from the measured beds round it)": 1.73,
+    "bed assumed (no measured bed reaches)": 0.265
+   },
+   "land_raised_to_floor_share": 0.0168
+  },
+  "fairway": {
+   "source": "channel_centreline",
+   "length_m": 1720.0,
+   "offset_m": 60.0,
+   "min_depth_m": 13.0
+  },
+  "ships": [
+   "kcs",
+   "feeder"
+  ],
+  "map": "ok"
+ },
+ "suez_canal": {
+  "name": "Suez Canal (El Qantara)",
+  "updated": "2026-12-28T04:19:13+0100",
+  "tile": {
+   "crs": "EPSG:32636",
+   "osm_port_objects": 7,
+   "bed": [
+    "emodnet",
+    "gebco"
+   ]
+  },
+  "water": {
+   "water_km2": 4.75,
+   "navigable_km2": 2.71,
+   "sea_km2": 2.67,
+   "navigable_by_bed_source_km2": {
+    "bed EMODnet DTM (LAT)": 0.0,
+    "bed GEBCO 2020": 0.267,
+    "bed estimated (from the measured beds round it)": 0.018,
+    "bed assumed (no measured bed reaches)": 2.429
+   },
+   "land_raised_to_floor_share": 0.5182
+  },
+  "fairway": {
+   "source": "channel_centreline",
+   "length_m": 1240.0,
+   "offset_m": 25.0,
+   "min_depth_m": 13.0
+  },
+  "ships": [
+   "kcs",
+   "tanker"
+  ],
+  "map": "ok"
+ },
+ "tarifa": {
+  "name": "Tarifa (Strait of Gibraltar)",
+  "updated": "2026-12-28T04:18:57+0100",
+  "tile": {
+   "crs": "EPSG:32630",
+   "osm_port_objects": 39,
+   "bed": [
+    "emodnet",
+    "gebco"
+   ]
+  },
+  "water": {
+   "water_km2": 44.48,
+   "navigable_km2": 44.48,
+   "sea_km2": 44.3,
+   "navigable_by_bed_source_km2": {
+    "bed EMODnet DTM (LAT)": 43.036,
+    "bed GEBCO 2020": 0.945,
+    "bed estimated (from the measured beds round it)": 0.499,
+    "bed assumed (no measured bed reaches)": 0.0
+   },
+   "land_raised_to_floor_share": 0.091
+  },
+  "fairway": {
+   "source": "channel_centreline",
+   "length_m": 810.0,
+   "offset_m": 35.0,
+   "min_depth_m": 7.7
+  },
+  "ships": [
+   "ropax",
+   "tug"
+  ],
+  "map": "ok"
  }
 }

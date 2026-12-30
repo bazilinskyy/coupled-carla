@@ -8,7 +8,8 @@ Each trial runs `python -m coupledcarla.run <experiment> --trial 0 --input autop
 tools/test_cities.py). A driver trial passes when the run ends normally after D simulated seconds; a ships trial when
 it also sails every ship of its fleet (summary.json "ships"). A ships trial lasts D, or longer when a ship of the fleet
 sets off late: until SAIL_S after the last one sets off. --reuse-drivers takes the driver trials (and their table
-values) from an earlier JSON of this tool instead of running them again, and says so in the table's heading. The tile's water and bed sources and the fairway come
+values) from an earlier JSON of this tool instead of running them again, and says so in the table's heading. --merge
+joins the result files of several runs (one per place, for example) into one table without running anything. The tile's water and bed sources and the fairway come
 from experiments/ports/ports.json (coupledcarla/ports.py), the map's counts from maps/<slug>/meta.json. Every row is
 also logged to stderr as it is measured; the JSON (same name, .json) holds every value of the table.
 """
@@ -96,6 +97,49 @@ def server_version(port):
         return None
 
 
+def table_row(rec):
+    """A record's row of the Markdown table (COLUMNS), from the values that the JSON holds."""
+    st, m, d, sh = rec.get("tile") or {}, rec["map"], rec["driver"], rec.get("ships")
+    ships_cell, ships_ok = "–", "–"
+    sexp = ROOT / "experiments" / "ports" / f"{rec['slug']}_ships.yaml"
+    if sh:
+        fleet = (yaml.safe_load(sexp.read_text()).get("ships") or {}).get("fleet") or []
+        sailed = sh.get("sailed_m") or {}
+        ships_cell = ", ".join(f"{f['hull']} {sailed.get(f.get('id'), 0):.0f}" for f in fleet) or "–"
+        ships_ok = "ok" if sh["ok"] else "FAILED"
+    elif not sexp.exists():
+        ships_cell = "no fairway"
+    fw, water = st.get("fairway") or {}, st.get("water") or {}
+
+    def val(key):
+        return "–" if d.get(key) is None else d[key]
+    return [(f"{flag(rec['country'])} {rec['name']}".strip()).replace(" ", "&nbsp;"), rec["continent"], rec["size"],
+            rec["drive"], rec["role"], f"{water.get('water_km2', '–')} ({water.get('navigable_km2', '–')})",
+            bed_shares(water), f"{fw['length_m']:.0f} ({fw['source'].replace('_', ' ')})" if fw else "–",
+            m["lane_links"] or "–", m["buildings"] or "–", m["scenery_meshes"], m["harbour_structures"],
+            val("sumo_vehicles_spawned"), val("rtf"), val("collisions"), "ok" if d["ok"] else "FAILED", ships_cell,
+            ships_ok]
+
+
+def merge_records(files, order):
+    """(records in the order of the slugs `order`, info) of result files of this tool; a later file's place replaces an
+    earlier one's. info: the values the files must share (host, server version, durations) and their first/last date."""
+    by, infos = {}, []
+    for f in files:
+        d = json.loads(Path(f).read_text())
+        infos.append(d)
+        by.update({r["slug"]: r for r in d["ports"]})
+    info = {}
+    for k in ("host", "server_version", "duration_s"):
+        vals = {i.get(k) for i in infos}
+        if len(vals) != 1:
+            raise SystemExit(f"--merge: the files differ in {k}: {sorted(map(str, vals))}")
+        info[k] = vals.pop()
+    dates = sorted(i["date"] for i in infos)
+    info["date"] = dates[0] if dates[0] == dates[-1] else f"{dates[0]} to {dates[-1]}"
+    return [by[s] for s in order if s in by], info
+
+
 COLUMNS = ["Port", "Continent", "Size", "Traffic", "Role", "Water in tile (km²)", "Bed of the navigable water",
            "Fairway (m)", "Lane links", "Buildings", "Scenery meshes", "Harbour structures", "SUMO vehicles shown",
            "Real-time factor", "Collisions", "Driver trial", "Ships (sailed m)", "Ships trial"]
@@ -111,6 +155,9 @@ def main():
     ap.add_argument("--ensure-server", help="shell command run before every trial (starts the server if it is down)")
     ap.add_argument("--out", default=str(ROOT / "docs" / "port_tests.md"))
     ap.add_argument("--reuse-drivers", metavar="JSON", help="take the driver trials from this earlier result file")
+    ap.add_argument("--merge", nargs="+", metavar="JSON", help="no trials: write --out from these result files of this "
+                    "tool (runs with --only); a later file's place replaces an earlier one's")
+    ap.add_argument("--host", help="name of the machine to write in the results (default: its host name)")
     args = ap.parse_args()
     reused = {r["slug"]: r for r in read_json(Path(args.reuse_drivers)).get("ports", [])} if args.reuse_drivers else {}
     reused_from = read_json(Path(args.reuse_drivers)) if args.reuse_drivers else {}
@@ -120,7 +167,11 @@ def main():
     status = read_json(ROOT / "experiments" / "ports" / "ports.json")
     (ROOT / "logs").mkdir(exist_ok=True)
     rows, records = [], []
-    for p in cat["ports"]:
+    if args.merge:
+        records, info = merge_records(args.merge, [p["slug"] for p in cat["ports"]])
+        rows = [table_row(r) for r in records]
+        args.duration = info["duration_s"]
+    for p in [] if args.merge else cat["ports"]:
         slug = p["slug"]
         if args.only and slug not in args.only:
             continue
@@ -142,7 +193,6 @@ def main():
         scen = meta.get("scenery") or {}
         if old:
             rec["driver"] = dict(old, reused_from=args.reuse_drivers)
-            ok, summary = old["ok"], old
         else:
             rec["driver"] = {"ok": ok, "rc": rc, "sim_s": summary.get("sim_s"), "rtf": summary.get("rtf"),
                              "sumo_vehicles_spawned": summary.get("sumo_vehicles_spawned"),
@@ -154,7 +204,6 @@ def main():
                           "building", "landmark", "tree", "bush", "lamp", "furniture", "sign", "ground", "water")),
                       "harbour_structures": sum(v for k, v in scen.items() if k.startswith("port_")
                                                 and isinstance(v, (int, float)))}
-        ships_cell, ships_ok = "–", "–"
         sexp = ROOT / "experiments" / "ports" / f"{slug}_ships.yaml"
         if not args.no_ships and sexp.exists():
             fleet = (yaml.safe_load(sexp.read_text()).get("ships") or {}).get("fleet") or []
@@ -174,29 +223,14 @@ def main():
                             "looks": sh.get("looks"), "sailed_m": sh.get("sailed_m"), "sim_s": ssum.get("sim_s"),
                             "duration_s": sdur,
                             "seconds": round(time.time() - t1)}
-            sailed = sh.get("sailed_m") or {}
-            ships_cell = (", ".join(f"{h} {sailed.get(i, 0):.0f}" for h, i in
-                                    zip(rec["ships"]["fleet"], (f.get("id") for f in fleet))) or "–")
-            ships_ok = "ok" if sok else "FAILED"
-        elif not sexp.exists():
-            ships_cell = "no fairway"
-        fw = st.get("fairway") or {}
-        water = st.get("water") or {}
-        rows.append([(f"{flag(p['country'])} {p['name']}".strip()).replace(" ", "&nbsp;"), p["continent"], p["size"],
-                     p["drive"], p["role"],
-                     f"{water.get('water_km2', '–')} ({water.get('navigable_km2', '–')})", bed_shares(water),
-                     f"{fw['length_m']:.0f} ({fw['source'].replace('_', ' ')})" if fw else "–",
-                     rec["map"]["lane_links"] or "–", rec["map"]["buildings"] or "–", rec["map"]["scenery_meshes"],
-                     rec["map"]["harbour_structures"], summary.get("sumo_vehicles_spawned", "–"),
-                     summary.get("rtf", "–"), summary.get("collisions", "–"), "ok" if ok else "FAILED", ships_cell,
-                     ships_ok])
+        rows.append(table_row(rec))
         records.append(rec)
-        print(f"{slug}: driver {rows[-1][15]}, ships {ships_ok} in {time.time() - t0:.0f} s | "
+        print(f"{slug}: driver {rows[-1][15]}, ships {rows[-1][17]} in {time.time() - t0:.0f} s | "
               f"{json.dumps(rec, ensure_ascii=False)}", file=sys.stderr, flush=True)
-    version = server_version(args.server_port or 2000)
-    host = socket.gethostname()
+    date, host, version = (info["date"], args.host or info["host"], info["server_version"]) if args.merge else \
+        (time.strftime("%Y-%m-%d"), args.host or socket.gethostname(), server_version(args.server_port or 2000))
     sdurs = sorted({r["ships"]["duration_s"] for r in records if "ships" in r})
-    lines = [f"Smoke test, {time.strftime('%Y-%m-%d')}: a {args.duration:.0f} s headless autopilot trial per port map "
+    lines = [f"Smoke test, {date}: a {args.duration:.0f} s headless autopilot trial per port map "
              f"and one with its ships" + (f" ({'/'.join(f'{d:.0f}' for d in sdurs)} s, until {SAIL_S:.0f} s after the "
                                           "last ship sets off)" if sdurs else "") + f", on {host}" +
              (f", CARLA server {version}" if version else "") +
@@ -215,7 +249,7 @@ def main():
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(lines) + "\n")
-    out.with_suffix(".json").write_text(json.dumps({"date": time.strftime("%Y-%m-%d"), "host": host,
+    out.with_suffix(".json").write_text(json.dumps({"date": date, "host": host,
                                                     "server_version": version, "duration_s": args.duration,
                                                     "ships_sail_s": SAIL_S, "drivers_reused_from": reused_from.get(
                                                         "date") and {"date": reused_from["date"],

@@ -1,0 +1,36 @@
+# Kiel Canal (Rendsburg), Germany (Europe, small, ~29,000 people, right-hand traffic, cargo port): a driver on the port map. Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: kiel_canal
+city:
+  name: Kiel Canal (Rendsburg)
+  country: Germany
+  continent: Europe
+  size: small
+  population: 29000
+  lat: 54.294
+  lon: 9.683
+  drive: right
+port:
+  role: cargo
+  tile: ~/port-twin/kiel_canal
+map:
+  name: kiel_canal
+  bbox:
+  - 54.28771
+  - 9.67223
+  - 54.30029
+  - 9.69377
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/kiel_canal
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 2
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

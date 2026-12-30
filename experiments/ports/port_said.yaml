@@ -1,0 +1,36 @@
+# Port Said (Suez Canal, north entrance), Egypt (Africa, medium, ~750,000 people, right-hand traffic, container port): a driver on the port map. Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: port_said
+city:
+  name: Port Said (Suez Canal, north entrance)
+  country: Egypt
+  continent: Africa
+  size: medium
+  population: 750000
+  lat: 31.259
+  lon: 32.311
+  drive: right
+port:
+  role: container
+  tile: ~/port-twin/port_said
+map:
+  name: port_said
+  bbox:
+  - 31.25271
+  - 32.30364
+  - 31.26529
+  - 32.31836
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/port_said
+traffic:
+  cars_per_hour: 1500
+  bikes_per_hour: auto
+  buses_per_hour: 6
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

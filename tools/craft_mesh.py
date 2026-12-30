@@ -107,9 +107,12 @@ def rail(m, f, x0, x1, h, n=7, inset=0.12, r=0.018):
                 tube(m, "Mast", top[k - 1], p, r, seg=6)
 
 
-def lights(m, f, x, z, top):
+def lights(m, f, x, z, top, y=None):
+    """Side lights at x, z and the white one at top. y: half the width of what carries them there (a cabin's or a
+    console's side), else the deck's edge."""
+    y = f.b * f.share(x) * 0.8 if y is None else y
     for side, mat in ((1, "NavRed"), (-1, "NavGreen")):
-        box(m, mat, (x, side * f.b * f.share(x) * 0.8, z), (0.12, 0.06, 0.08))
+        box(m, mat, (x, side * y, z), (0.12, 0.10, 0.08))
     sphere(m, "NavWhite", top, 0.05, nu=8, nv=6)
 
 
@@ -140,7 +143,7 @@ def motor_yacht(m, f):
     tube(m, "House", (-0.21 * L, 0, z + 1.84), (-0.21 * L, 0, z + 2.05), 0.28, seg=14)
     box(m, "Hatch", (-0.515 * L, 0, 0.28), (0.05 * L, 1.6 * b, 0.10))                                # the bathing platform
     rail(m, f, 0.10 * L, 0.485 * L, 0.62)
-    lights(m, f, 0.06 * L, z + 0.4, (-0.21 * L, 0, z + 2.5))
+    lights(m, f, 0.03 * L, z + 0.4, (-0.21 * L, 0, z + 2.5), y=0.80 * b)
 
 
 def water_taxi(m, f):
@@ -149,7 +152,7 @@ def water_taxi(m, f):
     box(m, "BoxOrange", (-0.09 * L, 0, d + 1.30), (0.40 * L, 1.45 * b, 0.10))
     tube(m, "Mast", (-0.12 * L, 0, d + 1.3), (-0.12 * L, 0, d + 2.1), 0.03, seg=6)
     rail(m, f, 0.24 * L, 0.47 * L, 0.5, n=4)
-    lights(m, f, 0.10 * L, d + 0.9, (-0.12 * L, 0, d + 2.15))
+    lights(m, f, 0.06 * L, d + 0.9, (-0.12 * L, 0, d + 2.15), y=0.74 * b)
 
 
 def rib(m, f):
@@ -163,7 +166,7 @@ def rib(m, f):
     box(m, "Hull", (-0.20 * L, 0, d + 0.2), (0.7, 0.5, 0.5))
     person(m, -0.13 * L, 0.0, d - 0.05, "Hull")
     box(m, "Hull", (-0.52 * L, 0, d + 0.25), (0.45, 0.45, 0.9))                                    # the outboard engine
-    lights(m, f, -0.05 * L, d + 0.6, (-0.42 * L, 0, d + 1.6))
+    lights(m, f, -0.04 * L, d + 0.6, (-0.42 * L, 0, d + 1.6), y=0.34)
     tube(m, "Mast", (-0.42 * L, 0, d), (-0.42 * L, 0, d + 1.55), 0.03, seg=6)
 
 
@@ -195,7 +198,7 @@ def workboat(m, f):
     sphere(m, "Glass", (-0.18 * L, 0, d + 2.2), 0.14, nu=10, nv=8)                                # the camera
     box(m, "BoxBlue", (0.15 * L, 0, d + 0.2), (1.2, 1.2 * b, 0.5))                                   # her load
     rail(m, f, 0.20 * L, 0.46 * L, 0.6, n=4)
-    lights(m, f, -0.10 * L, d + 0.7, (-0.18 * L, 0, d + 2.5))
+    lights(m, f, -0.12 * L, d + 0.7, (-0.18 * L, 0, d + 2.5), y=0.47 * b)
 
 
 def build_craft(c):

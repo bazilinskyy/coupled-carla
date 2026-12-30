@@ -1,0 +1,36 @@
+# Hong Kong (Victoria Harbour), China (Asia, large, ~7,500,000 people, left-hand traffic, ferry port): a driver on the port map. Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: hong_kong_harbour
+city:
+  name: Hong Kong (Victoria Harbour)
+  country: China
+  continent: Asia
+  size: large
+  population: 7500000
+  lat: 22.29
+  lon: 114.169
+  drive: left
+port:
+  role: ferry
+  tile: ~/port-twin/hong_kong_harbour
+map:
+  name: hong_kong_harbour
+  bbox:
+  - 22.28371
+  - 114.1622
+  - 22.29629
+  - 114.1758
+  lefthand: true
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/hong_kong_harbour
+traffic:
+  cars_per_hour: 2500
+  bikes_per_hour: auto
+  buses_per_hour: 12
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

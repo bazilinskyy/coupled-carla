@@ -1,0 +1,58 @@
+# Shimonoseki (Kanmon Strait), Japan (Asia, medium, ~250,000 people, left-hand traffic, cargo port): ships on the fairway (channel centreline, 880 m). Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: kanmon_ships
+city:
+  name: Shimonoseki (Kanmon Strait)
+  country: Japan
+  continent: Asia
+  size: medium
+  population: 250000
+  lat: 33.959
+  lon: 130.95
+  drive: left
+port:
+  role: cargo
+  tile: ~/port-twin/kanmon
+map:
+  name: kanmon
+  bbox:
+  - 33.95271
+  - 130.94242
+  - 33.96529
+  - 130.95758
+  lefthand: true
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/kanmon
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 6
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: first
+    hull: feeder
+    speed_kn: 7.0
+    route:
+    - - 33.953307
+      - 130.94798
+    - - 33.956522
+      - 130.956683
+  - id: second
+    hull: tug
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - 33.957264
+      - 130.956288
+    - - 33.954049
+      - 130.947585

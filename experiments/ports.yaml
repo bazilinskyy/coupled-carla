@@ -46,3 +46,21 @@ ports:
   - {slug: sydney_botany, name: "Sydney (Port Botany)", country: Australia, continent: Oceania, size: large, population: 5300000, lat: -33.9700, lon: 151.2130, drive: left, role: container}
   - {slug: auckland_port, name: "Auckland (Waitematā)", country: New Zealand, continent: Oceania, size: medium, population: 1700000, lat: -36.8420, lon: 174.7750, drive: left, role: container}
   - {slug: noumea_port, name: "Nouméa (Grande Rade)", country: New Caledonia, continent: Oceania, size: small, population: 100000, lat: -22.2690, lon: 166.4380, drive: right, role: cargo}
+  # Straits and canals: a waterfront on each, with roads, so that drivers, pedestrians and ships share the place. Their
+  # ships keep to water deep enough for them (ports.deep_fairway).
+  # one_way: ships pass in convoys. dredged_m: a canal's published depth, which the
+  # coarse open bed data cannot see: Suez 24 m (porteconomicsmanagement.org), Kiel 11 m (Kuehne+Nagel's transit guide).
+  - {slug: istanbul_bosphorus, name: "Istanbul (Bosphorus, Rumeli Hisarı)", country: Turkey, continent: Europe, size: large, population: 15700000, lat: 41.0850, lon: 29.0580, drive: right, role: cargo, waterway: strait, ships: [kcs, tanker, ropax]}
+  - {slug: canakkale, name: "Çanakkale (Dardanelles)", country: Turkey, continent: Asia, size: small, population: 200000, lat: 40.1500, lon: 26.3950, drive: right, role: cargo, waterway: strait, ships: [kcs, tanker, ropax]}
+  - {slug: suez_canal, name: "Suez Canal (El Qantara)", country: Egypt, continent: Africa, size: small, population: 50000, lat: 30.8560, lon: 32.3150, drive: right, role: container, waterway: canal, dredged_m: 24.0, one_way: true, ships: [kcs, tanker]}
+  - {slug: port_said, name: "Port Said (Suez Canal, north entrance)", country: Egypt, continent: Africa, size: medium, population: 750000, lat: 31.2590, lon: 32.3110, drive: right, role: container, waterway: canal, dredged_m: 24.0, one_way: true, ships: [kcs, tanker, tug]}
+  - {slug: hormuz_island, name: "Hormuz Island (Strait of Hormuz)", country: Iran, continent: Asia, size: small, population: 6000, lat: 27.0970, lon: 56.4520, drive: right, role: ferry, waterway: strait}
+  - {slug: panama_balboa, name: "Panama Canal (Balboa, Pacific entrance)", country: Panama, continent: North America, size: medium, population: 440000, lat: 8.9500, lon: -79.5660, drive: right, role: container, waterway: canal}
+  - {slug: singapore_strait, name: "Singapore (Marina South, Singapore Strait)", country: Singapore, continent: Asia, size: large, population: 5900000, lat: 1.2640, lon: 103.8640, drive: left, role: container, waterway: strait}
+  - {slug: kiel_canal, name: "Kiel Canal (Rendsburg)", country: Germany, continent: Europe, size: small, population: 29000, lat: 54.2940, lon: 9.6830, drive: right, role: cargo, waterway: canal, dredged_m: 11.0}
+  - {slug: helsingor, name: "Helsingør (Øresund)", country: Denmark, continent: Europe, size: small, population: 48000, lat: 56.0340, lon: 12.6200, drive: right, role: ferry, waterway: strait}
+  - {slug: messina, name: "Messina (Strait of Messina)", country: Italy, continent: Europe, size: medium, population: 220000, lat: 38.1950, lon: 15.5620, drive: right, role: ferry, waterway: strait}
+  - {slug: tarifa, name: "Tarifa (Strait of Gibraltar)", country: Spain, continent: Europe, size: small, population: 18000, lat: 36.0100, lon: -5.6030, drive: right, role: ferry, waterway: strait}
+  - {slug: kanmon, name: "Shimonoseki (Kanmon Strait)", country: Japan, continent: Asia, size: medium, population: 250000, lat: 33.9590, lon: 130.9500, drive: left, role: cargo, waterway: strait}
+  - {slug: hong_kong_harbour, name: "Hong Kong (Victoria Harbour)", country: China, continent: Asia, size: large, population: 7500000, lat: 22.2900, lon: 114.1690, drive: left, role: ferry, waterway: strait}
+  - {slug: rotterdam_maas, name: "Rotterdam (Nieuwe Maas, Erasmusbrug)", country: Netherlands, continent: Europe, size: medium, population: 670000, lat: 51.9090, lon: 4.4860, drive: right, role: cargo, waterway: river, ships: [barge, tug]}

@@ -4078,6 +4078,15 @@ square on the waterfront, with a driver experiment and one with ships
 | South America | 🇧🇷&nbsp;Santos (port) | 🇨🇱&nbsp;Valparaíso (port) | 🇦🇷&nbsp;Ushuaia (port) |
 | Oceania | 🇦🇺&nbsp;Sydney (Port Botany), left-hand | 🇳🇿&nbsp;Auckland (Waitematā), left-hand | 🇳🇨&nbsp;Nouméa (Grande Rade) |
 
+**Straits and canals.** Fourteen more waterfronts of the same kind, on the water that much of the world's shipping passes:
+
+| Kind | Places |
+|---|---|
+| Straits | 🇹🇷&nbsp;Istanbul (Bosphorus), 🇹🇷&nbsp;Çanakkale (Dardanelles), 🇮🇷&nbsp;Hormuz Island, 🇸🇬&nbsp;Singapore (Marina South), 🇭🇰&nbsp;Hong Kong (Victoria Harbour), 🇩🇰&nbsp;Helsingør (Øresund), 🇮🇹&nbsp;Messina, 🇪🇸&nbsp;Tarifa (Gibraltar), 🇯🇵&nbsp;Shimonoseki (Kanmon) |
+| Canals and rivers | 🇪🇬&nbsp;Suez Canal (El Qantara), 🇪🇬&nbsp;Port Said, 🇵🇦&nbsp;Panama Canal (Balboa), 🇩🇪&nbsp;Kiel Canal (Rendsburg), 🇳🇱&nbsp;Rotterdam (Nieuwe Maas) |
+
+`python -m coupledcarla.ports --only suez_canal` builds one; `suez_canal_ships.yaml` is the experiment with ships.
+
 <details><summary><b>Where water, terrain and buildings come from, and the smoke test</b></summary>
 
 The Dutch port tiles come from Dutch registers (BGT water, AHN terrain, Rijkswaterstaat bed levels); these come from
@@ -4101,6 +4110,12 @@ global open data ([`coupledcarla/worldport.py`](coupledcarla/worldport.py)), int
   tile's water for the trial's 300 s: where a lane's end lies too close to the shore for her she starts further on, 10 m
   clear, and where the lane is then too short for 7 knots she sails slower (4 knots at least). In a longer trial a ship that
   has reached her lane's end runs on, and in some ports onto the shore.
+- **depth**: in the straits and canals ships use only water at least 1.2 times their draught deep, and a smaller ship sails where
+  there is no such lane for the larger one. Two ships meet only with room between them; otherwise, and in the Suez Canal, they
+  sail as a convoy. The open bed data has cells of about 100 to 450 m and does not show dredged canals: Suez (24 m) and Kiel
+  (11 m) have their published depths (`dredged_m` in `ports.yaml`). The 18 ports above were made without this rule: in most
+  of them the ships cross water that is too shallow for them in that data. Hormuz Island has tugs only, as the sea by the
+  town is shallow and the tankers' route is out of the map.
 
 ```bash
 python -m coupledcarla.ports                       # tiles in ~/port-twin/<slug>, experiments, maps

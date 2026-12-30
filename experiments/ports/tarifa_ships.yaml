@@ -1,0 +1,58 @@
+# Tarifa (Strait of Gibraltar), Spain (Europe, small, ~18,000 people, right-hand traffic, ferry port): ships on the fairway (channel centreline, 810 m). Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: tarifa_ships
+city:
+  name: Tarifa (Strait of Gibraltar)
+  country: Spain
+  continent: Europe
+  size: small
+  population: 18000
+  lat: 36.01
+  lon: -5.603
+  drive: right
+port:
+  role: ferry
+  tile: ~/port-twin/tarifa
+map:
+  name: tarifa
+  bbox:
+  - 36.00371
+  - -5.61077
+  - 36.01629
+  - -5.59523
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/tarifa
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 2
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: first
+    hull: ropax
+    speed_kn: 7.0
+    route:
+    - - 36.004508
+      - -5.605139
+    - - 36.004703
+      - -5.596161
+  - id: second
+    hull: tug
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - 36.005333
+      - -5.596181
+    - - 36.005139
+      - -5.60516
