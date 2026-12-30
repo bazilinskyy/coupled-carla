@@ -778,3 +778,59 @@ def test_a_server_that_is_gone_is_not_asked_actor_by_actor(mods):
     sim.world = NS(get_settings=lambda: settings, apply_settings=lambda q: asked.append(q.synchronous_mode))
     s.close()
     assert asked == [1, 2, False]
+
+
+def test_a_snapshot_full_of_scenery_is_not_read_every_tick(mods):
+    """A stock server lists every static prop each tick: they are read when an actor came or went, a known vehicle is
+    gone, or every SCAN_EVERY ticks; the vehicles that come and go are the same as with a reading every tick."""
+    class Snap:
+        reads = 0
+
+        def __init__(self, ids):
+            self.ids = ids
+
+        def __len__(self):
+            return len(self.ids)
+
+        def has_actor(self, i):
+            return i in self.ids
+
+        def __iter__(self):
+            Snap.reads += 1
+            return iter([types.SimpleNamespace(id=i) for i in sorted(self.ids)])
+
+    class World:
+        ids = set(range(100, 200)) | {1, 2}         # a hundred props and two cars
+
+        def tick(self):
+            return 0
+
+        def get_snapshot(self):
+            return Snap(set(self.ids))
+
+        def get_actor(self, i):
+            return types.SimpleNamespace(type_id="vehicle.x" if i < 100 else "static.prop.mesh")
+    sim = object.__new__(mods.cs.CarlaSimulation)
+    sim.world, sim._pending, sim._kinds, sim._active_actors = World(), [], {}, set()
+    sim._lights, sim._physics, sim._teleports, sim._unstable, sim._still, sim._snapped_still = {}, set(), {}, {}, {}, set()
+    sim._n_scanned, sim._since_scan = None, 0
+    sim.tick()
+    assert sim.spawned_actors == {1, 2} and Snap.reads == 1
+    for _ in range(sim.SCAN_EVERY - 1):
+        sim.tick()
+        assert not sim.spawned_actors and not sim.destroyed_actors and sim._active_actors == {1, 2}
+    assert Snap.reads == 1
+    sim.tick()
+    assert Snap.reads == 2 and not sim.spawned_actors
+    sim.world.ids = sim.world.ids | {3}             # a car comes: seen in that tick
+    sim.tick()
+    assert sim.spawned_actors == {3} and Snap.reads == 3
+    sim.world.ids = (sim.world.ids - {1}) | {4}     # one goes as another comes: the number is the same
+    sim.tick()
+    assert sim.spawned_actors == {4} and sim.destroyed_actors == {1} and sim._active_actors == {2, 3, 4}
+    sim.world.ids = (sim.world.ids - {150}) | {5}   # a prop goes as a car comes: found within SCAN_EVERY ticks
+    seen = set()
+    for _ in range(sim.SCAN_EVERY):
+        sim.tick()
+        seen |= sim.spawned_actors
+    assert seen == {5} and sim._active_actors == {2, 3, 4, 5}

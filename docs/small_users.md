@@ -118,4 +118,8 @@ look-ahead runs.
 robot hit; 230 s of the water example, with three tacks by the yacht and the water taxi at her stop after 791 m, no collision
 or grounding. CARLA kept up with the clock on the water (0.99 of real time).
 
-Not yet seen by eye: the look of the robots and craft, and the display's legibility.
+**Seen by eye** (2026-12-28): the six craft side by side in CARLA 1.0 on the Hoek van Holland port twin. Shapes, sizes and
+waterlines are right. The side lights stood a little off the cabins; the mesh tool now sets them against the sides, and
+the meshes imported before that day still have the old place.
+
+Not yet seen by eye: the look of the robots, and the display's legibility.

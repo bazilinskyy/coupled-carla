@@ -1,0 +1,36 @@
+# Helsingør (Øresund), Denmark (Europe, small, ~48,000 people, right-hand traffic, ferry port): a driver on the port map. Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: helsingor
+city:
+  name: Helsingør (Øresund)
+  country: Denmark
+  continent: Europe
+  size: small
+  population: 48000
+  lat: 56.034
+  lon: 12.62
+  drive: right
+port:
+  role: ferry
+  tile: ~/port-twin/helsingor
+map:
+  name: helsingor
+  bbox:
+  - 56.02771
+  - 12.60874
+  - 56.04029
+  - 12.63126
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/helsingor
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 2
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

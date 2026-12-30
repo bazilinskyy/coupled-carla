@@ -1,0 +1,36 @@
+# Hormuz Island (Strait of Hormuz), Iran (Asia, small, ~6,000 people, right-hand traffic, ferry port): a driver on the port map. Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: hormuz_island
+city:
+  name: Hormuz Island (Strait of Hormuz)
+  country: Iran
+  continent: Asia
+  size: small
+  population: 6000
+  lat: 27.097
+  lon: 56.452
+  drive: right
+port:
+  role: ferry
+  tile: ~/port-twin/hormuz_island
+map:
+  name: hormuz_island
+  bbox:
+  - 27.09071
+  - 56.44494
+  - 27.10329
+  - 56.45906
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/hormuz_island
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 2
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

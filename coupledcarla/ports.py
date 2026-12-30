@@ -30,6 +30,7 @@ SHIP_SPEED_KN = 7.0
 SHIP_MIN_KN = 4.0           # a short lane is sailed slower, to last the trial, down to this; then a smaller hull
 TRIAL_S = 300
 SHIP_GAP_S = 45.0           # the second ship sets off this long after the first
+DEPTH_MARGIN = 1.2          # straits and canals: water at least this many times the ship's draught deep
 FIT_LENGTHS = 2.5           # a hull sails a fairway at least this many of its lengths long (else a smaller one)
 SMALLER = ["kvlcc2", "cruise", "kcs", "ropax", "feeder", "tanker", "barge", "tug"]     # largest first
 
@@ -71,15 +72,40 @@ def fit_hull(name, fairway_m):
     return "tug"
 
 
+def deep_fairway(p, cat, folder):
+    """(fairway, hulls) of a strait or canal: the largest of its ships with water DEPTH_MARGIN times her draught deep
+    over a line long enough for her (FIT_LENGTHS), else a smaller one; the hulls that draw no more sail it with her."""
+    from . import shipmodel, worldport
+    box = cities.bbox(p["lat"], p["lon"], cat["size_km"])
+    hulls = list(p.get("ships") or cat["role_ships"][p["role"]])
+    draught = {n: shipmodel.preset(n).draught for n in hulls + SMALLER}
+    for n in hulls + [x for x in SMALLER if x not in hulls]:
+        fw = worldport.fairway(folder, box, min_depth_m=DEPTH_MARGIN * draught[n])
+        if fw is not None and fw["length_m"] >= FIT_LENGTHS * hull_length(n):
+            fw["min_depth_m"] = round(DEPTH_MARGIN * draught[n], 1)
+            return fw, [n] + [x for x in hulls if x != n and draught[x] <= draught[n]]
+    return None, hulls
+
+
 def fleet(p, cat, fw):
     """Two ships of the port's role on the fairway, one each way on its own lane (keeping right, or left where the
     port drives left: a ship keeps to the starboard side of a channel everywhere, COLREG rule 9, so always the
-    right), the second SHIP_GAP_S later; on a fairway too narrow for two lanes both go the same way."""
+    right), the second SHIP_GAP_S later; on a fairway too narrow for two lanes both go the same way. In a strait or
+    canal they also go the same way (a convoy) where they would meet with less than half the wider ship's beam
+    between their sides, or with `one_way`; the second then sets off once the first is a ship's length clear of her."""
     hulls = list(p.get("ships") or cat["role_ships"][p["role"]])
     a, b = fit_hull(hulls[0], fw["length_m"]), fit_hull(hulls[1 if len(hulls) > 1 else 0], fw["length_m"])
     two_way = fw["offset_m"] > 0
+    gap = SHIP_GAP_S
+    if p.get("waterway"):
+        from . import shipmodel
+        beams = [float(shipmodel.preset(n).beam) for n in (a, b)]
+        two_way = 2 * fw["offset_m"] >= sum(beams) / 2 + max(beams) / 2 and not p.get("one_way")
+        if not two_way:
+            clear = (hull_length(a) + hull_length(b)) / 2 + max(hull_length(a), hull_length(b))
+            gap = float(math.ceil(clear / (SHIP_SPEED_KN * shipmodel.KNOT)))
     return [{"id": "first", "hull": a, "speed_kn": SHIP_SPEED_KN, "route": fw["a_to_b"]},
-            {"id": "second", "hull": b, "speed_kn": SHIP_SPEED_KN, "start_s": SHIP_GAP_S,
+            {"id": "second", "hull": b, "speed_kn": SHIP_SPEED_KN, "start_s": gap,
              "route": fw["b_to_a"] if two_way else fw["a_to_b"]}]
 
 
@@ -144,14 +170,19 @@ def main():
             if not args.no_fetch or not (tdir / "coverage.json").exists():
                 worldport.fetch(p["lat"], p["lon"], cat["tile_km"], tdir, p["slug"])
                 time.sleep(5)       # be gentle with the public Overpass servers
-            water = worldport.build_water(tdir)
+            water = worldport.build_water(tdir, dredged_m=p.get("dredged_m"))
             cov = json.loads((tdir / "coverage.json").read_text())
             st["tile"] = {"crs": cov["crs"], "osm_port_objects": cov["sources"].get("osm", {}).get("port_objects"),
                           "bed": [k for k in ("emodnet", "gebco") if k in cov["sources"]]}
             st["water"] = {k: water[k] for k in ("water_km2", "navigable_km2", "sea_km2", "navigable_by_bed_source_km2",
                                                  "land_raised_to_floor_share")}
-            fw = worldport.fairway(tdir, cities.bbox(p["lat"], p["lon"], cat["size_km"]))
-            st["fairway"] = None if fw is None else {k: fw[k] for k in ("source", "length_m", "offset_m")}
+            if p.get("waterway"):
+                fw, hulls = deep_fairway(p, cat, tdir)
+                p = {**p, "ships": hulls}
+            else:
+                fw = worldport.fairway(tdir, cities.bbox(p["lat"], p["lon"], cat["size_km"]))
+            st["fairway"] = None if fw is None else {k: fw[k] for k in ("source", "length_m", "offset_m", "min_depth_m")
+                                                     if k in fw}
         except Exception as err:  # noqa: BLE001 - one port failing should not stop the others
             traceback.print_exc()
             st["tile_error"] = f"{type(err).__name__}: {err}"

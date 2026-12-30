@@ -1,0 +1,36 @@
+# Singapore (Marina South, Singapore Strait), Singapore (Asia, large, ~5,900,000 people, left-hand traffic, container port): a driver on the port map. Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: singapore_strait
+city:
+  name: Singapore (Marina South, Singapore Strait)
+  country: Singapore
+  continent: Asia
+  size: large
+  population: 5900000
+  lat: 1.264
+  lon: 103.864
+  drive: left
+port:
+  role: container
+  tile: ~/port-twin/singapore_strait
+map:
+  name: singapore_strait
+  bbox:
+  - 1.25771
+  - 103.85771
+  - 1.27029
+  - 103.87029
+  lefthand: true
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/singapore_strait
+traffic:
+  cars_per_hour: 2500
+  bikes_per_hour: auto
+  buses_per_hour: 12
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

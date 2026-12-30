@@ -23,6 +23,7 @@ Data stay outside git.
 from __future__ import annotations
 
 import argparse
+import copy
 import io
 import json
 import math
@@ -39,6 +40,7 @@ LAND_FLOOR_M = 1.0          # land is at least this high above the sea (assumed:
                             # mean sea level; the terrain tiles carry the sea's coarse bed a few cells onto the shore)
 BED_MIN_DEPTH_M = 3.0       # a "bed" shallower than this in navigable water is a coarse cell over the shore
 BED_SMOOTH_M = 1000.0       # ... replaced by the deeper beds averaged over about this much round it (estimated)
+DREDGED_BANK_M = 5.0        # a dredged canal has its depth up to this far from the bank (assumed: the slopes are left out)
 BED_ASSUMED_M = -12.0       # where no bed reaches: an assumed harbour depth (m below mean sea level)
 NAVIGABLE_MIN_KM2 = 0.02    # an untyped natural=water this big that touches navigable water is a basin of the port
 NAVIGABLE_WATER = {"river", "canal", "harbour", "dock", "lock", "fairway", "tidal", "bay", "lagoon"}   # OSM water=*
@@ -407,10 +409,10 @@ def fetch(lat, lon, size_km, out, slug=None, log=print, skip=()):
     return cov
 
 
-def build_water(folder, log=print):
+def build_water(folder, log=print, dredged_m=None):
     """water_5m.npz (as tools/port_water.py writes it, plus `crs` and `sea_level`), water_map.geojson (the navigable
     water in lon/lat: the generated map's own water, scenery.py) and water.json (areas and shares by source) from
-    what fetch() pulled."""
+    what fetch() pulled. dredged_m: the known depth of a dredged canal, for its water clear of the banks."""
     import shapely
     from shapely.geometry import box as shp_box, mapping
     from . import realworld
@@ -461,6 +463,10 @@ def build_water(folder, log=print):
     height[took], src[took] = np.minimum(est[took], -BED_MIN_DEPTH_M), porttile.SRC_BED_ESTIMATED
     left = navigable & np.isnan(height)
     height[left], src[left] = BED_ASSUMED_M, porttile.SRC_BED_ASSUMED
+    if dredged_m:           # a dredged canal: the coarse beds (about 450 m cells) cannot see it
+        r = int(round(DREDGED_BANK_M / CELL_M))
+        cut = (_box(navigable.astype(float), r) >= (2 * r + 1) ** 2 - 0.5) & (height > -dredged_m)
+        height[cut], src[cut] = -dredged_m, porttile.SRC_BED_ASSUMED
     np.savez_compressed(d / "water_5m.npz", height=height.astype("float32"), source=src, water=water,
                         navigable=navigable, x0=x0, y1=y1, cell=CELL_M, crs=fr.crs, sea_level=0.0)
     # the navigable water in lon/lat for the map
@@ -482,7 +488,7 @@ def build_water(folder, log=print):
                                             for k in (porttile.SRC_BED_EMODNET, porttile.SRC_BED_GEBCO,
                                                       porttile.SRC_BED_ESTIMATED, porttile.SRC_BED_ASSUMED)},
              "assumed": {"bed_min_depth_m": BED_MIN_DEPTH_M, "bed_assumed_m": BED_ASSUMED_M,
-                         "bed_smooth_m": BED_SMOOTH_M},
+                         "bed_smooth_m": BED_SMOOTH_M, "dredged_m": dredged_m},
              "bed_range_m": ([round(float(np.nanmin(height[navigable])), 2), round(float(np.nanmax(height[navigable])), 2)]
                              if navigable.any() else None)}
     (d / "water.json").write_text(json.dumps(stats, indent=1))
@@ -653,12 +659,21 @@ def lane_in_water(folder, route, ring, speed_mps, seconds, min_speed_mps):
     return [start, *route[1:]], speed
 
 
-def fairway(folder, map_bbox, log=print):
+def deep_part(tile, min_depth_m):
+    """The tile with only its navigable water of min_depth_m or deeper: what a ship of that draught may use."""
+    deep = copy.copy(tile)
+    deep.navigable = tile.navigable & (-np.asarray(tile.height) >= min_depth_m)
+    return deep
+
+
+def fairway(folder, map_bbox, log=print, min_depth_m=None):
     """{"source", "length_m", "offset_m", "a_to_b": [[lat, lon], ...], "b_to_a": [...]} for the map's box (s, w, n,
     e): an OSM recommended track or navigation line where one crosses the map's water, else the channel's centreline
-    (channel_line); None where no water clear of the banks crosses the map."""
+    (channel_line); None where no water clear of the banks crosses the map. min_depth_m: only water this deep."""
     d = Path(folder).expanduser()
     tile = porttile.PortTile(d)
+    if min_depth_m:
+        tile = deep_part(tile, min_depth_m)
     fr = Frame(int(tile.crs.split(":")[1]))
     box_xy = inner_box(fr, map_bbox)
     search = inner_box(fr, map_bbox, 20.0 + LANE_MAX_OFF_M)     # the line leaves room for its lanes either side

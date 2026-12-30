@@ -1,0 +1,36 @@
+# Shimonoseki (Kanmon Strait), Japan (Asia, medium, ~250,000 people, left-hand traffic, cargo port): a driver on the port map. Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: kanmon
+city:
+  name: Shimonoseki (Kanmon Strait)
+  country: Japan
+  continent: Asia
+  size: medium
+  population: 250000
+  lat: 33.959
+  lon: 130.95
+  drive: left
+port:
+  role: cargo
+  tile: ~/port-twin/kanmon
+map:
+  name: kanmon
+  bbox:
+  - 33.95271
+  - 130.94242
+  - 33.96529
+  - 130.95758
+  lefthand: true
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/kanmon
+traffic:
+  cars_per_hour: 1500
+  bikes_per_hour: auto
+  buses_per_hour: 6
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

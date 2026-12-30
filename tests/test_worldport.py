@@ -205,16 +205,19 @@ def catalogue():
 def test_ports_three_per_continent_one_of_each_size():
     from coupledcarla.cities import ISO2
     cat = catalogue()
-    ps = cat["ports"]
-    assert len(ps) == 18 and len({p["slug"] for p in ps}) == 18
+    everything = cat["ports"]
+    assert len({p["slug"] for p in everything}) == len(everything)
+    ps = [p for p in everything if not p.get("waterway")]        # the straits and canals come on top of the 18 ports
+    assert len(ps) == 18 and all(p["waterway"] in ("strait", "canal", "river") for p in everything if p not in ps)
     for cont in ("Africa", "Asia", "Europe", "North America", "South America", "Oceania"):
         here = [p for p in ps if p["continent"] == cont]
         assert sorted(p["size"] for p in here) == ["large", "medium", "small"], cont
         big = {p["size"]: p["population"] for p in here}
         assert big["large"] > big["medium"] > big["small"], cont
     cities = {c["slug"] for c in yaml.safe_load((REPO / "experiments" / "cities.yaml").read_text())["cities"]}
-    assert not cities & {p["slug"] for p in ps}                  # a port's map is not a city's map
-    assert all(p["country"] in ISO2 and p["drive"] in ("left", "right") and p["role"] in cat["role_ships"] for p in ps)
+    assert not cities & {p["slug"] for p in everything}          # a port's map is not a city's map
+    assert all(p["country"] in ISO2 and p["drive"] in ("left", "right") and p["role"] in cat["role_ships"]
+               for p in everything)
 
 
 def test_generated_experiments_match_the_catalogue():
@@ -259,6 +262,59 @@ def lane_tile(folder, nav, cell=5.0):
         lon, lat = fr.lonlat(400000.0 + x, 3990000.0 - y)
         return [round(float(lat), 6), round(float(lon), 6)]
     return ll
+
+
+def test_a_straits_ships_keep_to_water_deep_enough(tmp_path, monkeypatch):
+    """The Bosphorus, 2026-12-28: the longest line ran over 3 m shoals; the largest ship takes the deep channel, and
+    where no deep line is long enough a smaller one sails."""
+    from coupledcarla import shipmodel
+    nav = np.zeros((300, 400), bool)
+    nav[50:250, 50:350] = True                                      # 1500 m x 1000 m of water ...
+    ll = lane_tile(tmp_path, nav)
+    z = dict(np.load(tmp_path / "water_5m.npz"))
+    h = np.where(nav, -7.0, 2.0)
+    h[130:170, 50:350] = -20.0                                      # ... 7 m deep, with a 200 m channel of 20 m
+    np.savez(tmp_path / "water_5m.npz", **{**z, "height": h.astype("float32")})
+    (s, w), (n, e) = ll(250, 1250), ll(1750, 250)
+    monkeypatch.setattr(ports.cities, "bbox", lambda *_: [s, w, n, e])
+    p, cat = {"lat": 0, "lon": 0, "role": "cargo", "ships": ["kcs", "tanker", "kvlcc2"]}, {"size_km": 1.4}
+    fw, hulls = ports.deep_fairway(p, cat, tmp_path)
+    assert hulls == ["kcs", "tanker"]                               # not the kvlcc2: she draws more than the lane allows
+    assert fw["min_depth_m"] == round(1.2 * shipmodel.preset("kcs").draught, 1)
+    fr = wp.Frame(32633)
+    for lat, lon in fw["a_to_b"] + fw["b_to_a"]:
+        assert 650 < 3990000.0 - fr.xy(lon, lat)[1] < 850           # both lanes in the channel
+    np.savez(tmp_path / "water_5m.npz", **{**z, "height": np.where(nav, -7.0, 2.0).astype("float32")})
+    fw, hulls = ports.deep_fairway(p, cat, tmp_path)
+    assert shipmodel.preset(hulls[0]).draught * 1.2 <= 7.0
+    np.savez(tmp_path / "water_5m.npz", **{**z, "height": np.where(nav, -2.0, 2.0).astype("float32")})
+    assert ports.deep_fairway(p, cat, tmp_path)[0] is None
+
+
+def test_a_canals_ships_meet_only_with_room_between_them():
+    """Port Said, 2026-12-28: a 32 m and a 24 m wide ship met head-on in lanes 10 m apart."""
+    from coupledcarla import shipmodel
+    cat = catalogue()
+    p = {"slug": "x", "role": "cargo", "waterway": "canal", "ships": ["kcs", "tanker"]}
+    fw = {"length_m": 1500.0, "offset_m": 5.0, "a_to_b": [[0, 0], [0, 0.013]], "b_to_a": [[0, 0.013], [0, 0]]}
+    first, second = ports.fleet(p, cat, fw)
+    assert second["route"] == first["route"]                        # a convoy, the first one clear when the next starts
+    apart = second["start_s"] * ports.SHIP_SPEED_KN * shipmodel.KNOT
+    assert apart >= (ports.hull_length("kcs") + ports.hull_length("tanker")) / 2 + ports.hull_length("kcs")
+    assert ports.fleet(p, cat, {**fw, "offset_m": 60.0})[1]["route"] == fw["b_to_a"]
+    assert ports.fleet({**p, "one_way": True}, cat, {**fw, "offset_m": 60.0})[1]["route"] == fw["a_to_b"]
+
+
+def test_a_dredged_canal_has_its_published_depth(tmp_path):
+    make_world_tile(tmp_path)
+    wp.build_water(tmp_path, log=lambda *_: None)
+    before = np.load(tmp_path / "water_5m.npz")["height"]
+    wp.build_water(tmp_path, log=lambda *_: None, dredged_m=24.0)
+    z = np.load(tmp_path / "water_5m.npz")
+    known = np.isfinite(before)
+    changed = known & (z["height"] != before)
+    assert changed.any() and (z["height"][changed] == -24.0).all() and z["navigable"][changed].all()
+    assert (z["height"][known] <= before[known]).all()              # only deeper, never shallower
 
 
 def test_a_ships_whole_outline_starts_and_sails_in_the_water(tmp_path):
@@ -334,3 +390,45 @@ def test_ships_trial_lasts_until_every_ship_has_sailed():
     last = max(float(f.get("start_s", 0)) for f in fleet)
     assert tool.ships_duration(fleet, 40) >= last + tool.SAIL_S
     assert tool.ships_duration([{"id": "a"}], 40) == 40
+
+
+def _ports_tool():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("test_ports_tool", Path(__file__).parent.parent / "tools" / "test_ports.py")
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    return tool
+
+
+def test_merged_results_give_the_table_of_the_run(tmp_path, monkeypatch, capsys):
+    """tools/test_ports.py --merge: one result file per place gives the rows of the run that held them all."""
+    tool, docs = _ports_tool(), Path(__file__).parent.parent / "docs"
+    whole = json.loads((docs / "port_tests.json").read_text())
+    files = []
+    for r in reversed(whole["ports"]):
+        files.append(tmp_path / f"{r['slug']}.json")
+        files[-1].write_text(json.dumps({**whole, "ports": [r]}))
+    out = tmp_path / "all.md"
+    monkeypatch.setattr("sys.argv", ["test_ports.py", "--out", str(out), "--merge", *map(str, files)])
+    tool.main()
+    table = lambda p: [x for x in p.read_text().splitlines() if x.startswith("|") or x.startswith("Driver trials")]  # noqa: E731
+    new, old = table(out), table(docs / "port_tests.md")
+    ships = tool.COLUMNS.index("Ships (sailed m)") + 1   # the fleets of ten ports changed after that run
+    cut = lambda rows: [x.split("|")[:ships] + x.split("|")[ships + 1:] for x in rows]  # noqa: E731
+    assert cut(new) == cut(old)
+    assert json.loads(out.with_suffix(".json").read_text())["ports"] == whole["ports"]
+
+
+def test_a_later_file_replaces_a_place_and_other_setups_are_refused(tmp_path):
+    tool = _ports_tool()
+
+    def f(name, slug, rtf, host="a", date="2026-01-01"):
+        (tmp_path / name).write_text(json.dumps({"date": date, "host": host, "server_version": "1", "duration_s": 40,
+                                                 "ports": [{"slug": slug, "driver": {"rtf": rtf}}]}))
+        return tmp_path / name
+    files = [f("1", "x", 0.1), f("2", "y", 0.2), f("3", "x", 0.3, date="2026-01-02")]
+    recs, info = tool.merge_records(files, ["y", "x"])
+    assert [(r["slug"], r["driver"]["rtf"]) for r in recs] == [("y", 0.2), ("x", 0.3)]
+    assert info["date"] == "2026-01-01 to 2026-01-02"
+    with pytest.raises(SystemExit):
+        tool.merge_records([*files, f("4", "z", 0.4, host="b")], ["x"])

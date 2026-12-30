@@ -1,0 +1,36 @@
+# Panama Canal (Balboa, Pacific entrance), Panama (North America, medium, ~440,000 people, right-hand traffic, container port): a driver on the port map. Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: panama_balboa
+city:
+  name: Panama Canal (Balboa, Pacific entrance)
+  country: Panama
+  continent: North America
+  size: medium
+  population: 440000
+  lat: 8.95
+  lon: -79.566
+  drive: right
+port:
+  role: container
+  tile: ~/port-twin/panama_balboa
+map:
+  name: panama_balboa
+  bbox:
+  - 8.94371
+  - -79.57237
+  - 8.95629
+  - -79.55963
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/panama_balboa
+traffic:
+  cars_per_hour: 1500
+  bikes_per_hour: auto
+  buses_per_hour: 6
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

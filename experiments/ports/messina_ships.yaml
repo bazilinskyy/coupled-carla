@@ -1,0 +1,58 @@
+# Messina (Strait of Messina), Italy (Europe, medium, ~220,000 people, right-hand traffic, ferry port): ships on the fairway (channel centreline, 1260 m). Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: messina_ships
+city:
+  name: Messina (Strait of Messina)
+  country: Italy
+  continent: Europe
+  size: medium
+  population: 220000
+  lat: 38.195
+  lon: 15.562
+  drive: right
+port:
+  role: ferry
+  tile: ~/port-twin/messina
+map:
+  name: messina
+  bbox:
+  - 38.18871
+  - 15.554
+  - 38.20129
+  - 15.57
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/messina
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 6
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: first
+    hull: ropax
+    speed_kn: 4.6
+    route:
+    - - 38.189643
+      - 15.559777
+    - - 38.200463
+      - 15.563541
+  - id: second
+    hull: tug
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - 38.200559
+      - 15.5631
+    - - 38.189608
+      - 15.559292

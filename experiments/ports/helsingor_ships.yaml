@@ -1,0 +1,58 @@
+# Helsingør (Øresund), Denmark (Europe, small, ~48,000 people, right-hand traffic, ferry port): ships on the fairway (channel centreline, 1450 m). Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: helsingor_ships
+city:
+  name: Helsingør (Øresund)
+  country: Denmark
+  continent: Europe
+  size: small
+  population: 48000
+  lat: 56.034
+  lon: 12.62
+  drive: right
+port:
+  role: ferry
+  tile: ~/port-twin/helsingor
+map:
+  name: helsingor
+  bbox:
+  - 56.02771
+  - 12.60874
+  - 56.04029
+  - 12.63126
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/helsingor
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 2
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: first
+    hull: ropax
+    speed_kn: 7.0
+    route:
+    - - 56.028247
+      - 12.615602
+    - - 56.038506
+      - 12.629933
+  - id: second
+    hull: tug
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - 56.039115
+      - 12.628543
+    - - 56.028855
+      - 12.614212

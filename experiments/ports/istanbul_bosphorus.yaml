@@ -1,0 +1,36 @@
+# Istanbul (Bosphorus, Rumeli Hisarı), Turkey (Europe, large, ~15,700,000 people, right-hand traffic, cargo port): a driver on the port map. Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: istanbul_bosphorus
+city:
+  name: Istanbul (Bosphorus, Rumeli Hisarı)
+  country: Turkey
+  continent: Europe
+  size: large
+  population: 15700000
+  lat: 41.085
+  lon: 29.058
+  drive: right
+port:
+  role: cargo
+  tile: ~/port-twin/istanbul_bosphorus
+map:
+  name: istanbul_bosphorus
+  bbox:
+  - 41.07871
+  - 29.04966
+  - 41.09129
+  - 29.06634
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/istanbul_bosphorus
+traffic:
+  cars_per_hour: 2500
+  bikes_per_hour: auto
+  buses_per_hour: 12
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

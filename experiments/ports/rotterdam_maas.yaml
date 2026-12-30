@@ -1,0 +1,36 @@
+# Rotterdam (Nieuwe Maas, Erasmusbrug), Netherlands (Europe, medium, ~670,000 people, right-hand traffic, cargo port): a driver on the port map. Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: rotterdam_maas
+city:
+  name: Rotterdam (Nieuwe Maas, Erasmusbrug)
+  country: Netherlands
+  continent: Europe
+  size: medium
+  population: 670000
+  lat: 51.909
+  lon: 4.486
+  drive: right
+port:
+  role: cargo
+  tile: ~/port-twin/rotterdam_maas
+map:
+  name: rotterdam_maas
+  bbox:
+  - 51.90271
+  - 4.47581
+  - 51.91529
+  - 4.49619
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/rotterdam_maas
+traffic:
+  cars_per_hour: 1500
+  bikes_per_hour: auto
+  buses_per_hour: 6
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300

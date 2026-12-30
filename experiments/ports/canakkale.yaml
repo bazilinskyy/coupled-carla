@@ -1,0 +1,36 @@
+# Çanakkale (Dardanelles), Turkey (Asia, small, ~200,000 people, right-hand traffic, cargo port): a driver on the port map. Generated from experiments/ports.yaml by coupledcarla/ports.py.
+name: canakkale
+city:
+  name: Çanakkale (Dardanelles)
+  country: Turkey
+  continent: Asia
+  size: small
+  population: 200000
+  lat: 40.15
+  lon: 26.395
+  drive: right
+port:
+  role: cargo
+  tile: ~/port-twin/canakkale
+map:
+  name: canakkale
+  bbox:
+  - 40.14371
+  - 26.38677
+  - 40.15629
+  - 26.40323
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/canakkale
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 2
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+trials:
+- duration_s: 300
