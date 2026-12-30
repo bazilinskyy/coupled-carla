@@ -895,6 +895,9 @@ def _street_part(p, args, fz, out, own_ok, perc, listed, align, lens=None):
             subprocess.run(cmd + ["--device", "cpu"], check=False)
     score = {}
     if not (out / "summary.json").exists():
+        if (out / "renders.csv").exists():
+            print(f"{p['name']}: NOT SCORED: compare gave nothing for the renders in {out}", flush=True)
+            args.unscored = getattr(args, "unscored", []) + [str(out)]
         return score
     s = json.loads((out / "summary.json").read_text())
     allv = s["views"]["all"]
@@ -923,6 +926,17 @@ def _street_part(p, args, fz, out, own_ok, perc, listed, align, lens=None):
     score["differences"] = dict(list(s["map"].get("differences", {}).items())[:8])
     score["pairs_scale"] = "own" if own_ok else args.pairs_ref
     return score
+
+
+def own_photos(fz, out):
+    """A round rendered on another machine names that machine's photo cache (run.json): when that folder is not here,
+    the one of the frozen set on this machine. (score81, 2026-12: no round had its photo views scored.)"""
+    src, run = fz / "run.json", out / "run.json"
+    if not src.exists() or not run.exists():
+        return
+    here, there = json.loads(src.read_text()), json.loads(run.read_text())
+    if there.get("photos") and not Path(there["photos"]).is_dir() and Path(here.get("photos") or "").is_dir():
+        run.write_text(json.dumps({**there, "photos": here["photos"], "map": here.get("map", there.get("map"))}, indent=1))
 
 
 def score_lens(args, align):
@@ -1046,6 +1060,7 @@ def cmd_score(args):
                 shutil.copy(own, d / "pairs_summary.json")
             elif ref_pairs.exists():      # too few panoramas here: Eindhoven's real-vs-real scale (100 pairs)
                 shutil.copy(ref_pairs, d / "pairs_summary.json")
+        own_photos(fz, out)
         for t in street_sets:      # the scoring machine's photo cache, as for the street views (frozen run.json)
             if (fz / t / "run.json").exists():
                 shutil.copy(fz / t / "run.json", out / t / "run.json")
@@ -1082,6 +1097,8 @@ def cmd_score(args):
               f"{score.get('street_index_mean', {}).get('spot_score')}; on {args.pairs_ref}'s scale "
               f"{sr.get('spot_score')}; scale: {score.get('scale', {}).get('kind')}), top veg IoU "
               f"{score['top'].get('render_veg_iou')} (random {score['top'].get('random_veg_iou')})", flush=True)
+    if getattr(args, "unscored", None):       # not a round without photos: renders that could not be compared
+        raise SystemExit(f"{len(args.unscored)} set(s) of renders NOT SCORED: " + ", ".join(args.unscored))
 
 
 def _random_base(p, args, perc, listed, views_csv=None):

@@ -150,3 +150,38 @@ def test_only_a_route_with_a_direction_of_travel_is_evidence(tmp_path):
     (tmp_path / "real" / "osm_transit.json").write_text(json.dumps({"elements": [
         rel(5), rel(6, **{"public_transport:version": "1"}), rel(7, **{"public_transport:version": "2"})]}))
     assert [i for _, _, i in B.route_lines(Net(), tmp_path, [51.48, 31.28, 51.50, 31.30])] == ["r7.0"]
+
+
+def test_a_line_without_a_known_direction_runs_the_way_the_street_allows():
+    # New York (2026-12-28): with the false bus lanes against the cars gone, six express lines (old relations, whose
+    # track runs whichever way _chain guessed) had no street left; the other way round they fit the one-way streets
+    class Edge:
+        def getID(self):
+            return "e"
+
+        def getLength(self):
+            return 500.0
+
+        def getShape(self):
+            return [(0.0, 0.0), (500.0, 0.0)]
+
+        def getLanes(self):
+            return [self]
+
+        def allows(self, vclass):
+            return True
+
+        def getOutgoing(self):
+            return []
+
+    class Net:
+        def convertLonLat2XY(self, lon, lat):
+            return lon, lat
+
+        def getNeighboringEdges(self, x, y, r):
+            return [(Edge.one, abs(y))] if 0 <= x <= 500 else []
+    Edge.one = Edge()
+    line = {"osm_id": 1, "ref": "QM5", "name": "", "from": "", "to": "", "route": "bus", "operator": "", "colour": "",
+            "interval_min": None, "pieces": [[(0.0, 500.0), (0.0, 0.0)]], "stops": []}      # (lat, lon): westward
+    assert transit.match([dict(line, directed=False)], Net())[0][0]["edges"] == ["e"]
+    assert transit.match([dict(line, directed=True)], Net())[0] == []      # a known direction is never turned round

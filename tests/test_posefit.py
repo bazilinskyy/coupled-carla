@@ -216,7 +216,8 @@ def test_score_takes_the_refined_alignment_file(tmp_path, monkeypatch):
     args = types.SimpleNamespace(pilot=str(pilot), root=str(tmp_path), round="rB", places=None, pairs_ref="ehv_centre",
                                  perceptual=False, device="cpu", again=False, align_from="rA", top_sets="top",
                                  model="m", random_pairs=True, align_csv="pose_align.csv")
-    S.cmd_score(args)
+    with pytest.raises(SystemExit, match="NOT SCORED"):      # the stand-in for compare writes no summary
+        S.cmd_score(args)
     assert ran and ran[0][ran[0].index("--align-from") + 1] == str(a / "pose_align.csv")
 
 

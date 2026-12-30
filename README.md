@@ -4664,6 +4664,16 @@ runs in real time. Map building takes 2-4 s per city plus the Overpass downloads
   timer. The host now asks for it (`compat.fine_timer`); a script of your own can call
   `ctypes.windll.winmm.timeBeginPeriod(1)`.
 
+**Client calls that stop Python while they wait (CARLA 1.0).**
+- **The cost.** Some calls of CARLA's Python client (`ground_projection`, `cast_ray`, `get_bones` and others) keep
+  Python's lock until the server answers. If a camera image arrives at that moment, the image waits for the lock, the
+  server waits for the image to be taken and the call waits for the server, until a 10 s limit ends it: a film loses
+  frames. Measured with every answer held back 0.4 s (2026-12-28): 23 of the 28 calls tried stopped every Python
+  thread for as long as they waited; with the patched client none did (at most 0.005 s).
+- **The change.** [`unreal/patches/PythonAPI_ReleaseGIL.patch`](unreal/patches/PythonAPI_ReleaseGIL.patch) frees the
+  lock in the calls that wait for the server. It is part of the client only: build a new wheel, no server or package.
+- **Check a client** with [`tools/gil_check.py`](tools/gil_check.py) (under a minute, needs a server but no renderer).
+
 **Static scenery and CARLA's per-tick world state (CARLA 1.0).**
 - **The cost.** Every scenery mesh is a CARLA actor, and a stock server sends every actor to every client on every
   tick. On TUeCampus, 7,971 actors within 400 m cost about 8 ms per tick, mostly in sending and parsing that state.
