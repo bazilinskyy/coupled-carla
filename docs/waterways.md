@@ -94,8 +94,7 @@ ground that covers most of it. Banks and quays are therefore stepped, and here a
 canal, as in Delft. The boats' routes keep to the mapped water, so they are not affected. The water is drawn flat, at one
 height for each mapped body.
 
-Hillsides are laid in the same square tiles, so a steep one looks faceted. Until 2026-12-31 its tiles did not meet, with up to a
-third of the steepest ground bare, and unmapped slopes were paved. A map built before then needs its scenery again:
-`python -m coupledcarla.mapbuild experiments/ports/juneau.yaml --scenery`. The scenery counts in the test pages
-([ports](port_tests.md), [straits and canals](waterway_tests.md)) are of the scenery that was driven on 2026-12-30, before this
-change; a steep map now has more meshes (Valparaíso the most: 18 % more).
+Hillsides are laid in the same square tiles, so a steep one looks faceted. Until 2026-12-31 its tiles did not meet, with more
+than a third of the steepest ground bare in the worst map, and unmapped slopes were paved. A few thin slits can still be seen
+from the water on the steepest hills, as behind Bergen's harbour. A map built before then needs its scenery again:
+`python -m coupledcarla.mapbuild experiments/ports/juneau.yaml --scenery`.

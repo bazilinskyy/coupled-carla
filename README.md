@@ -4143,7 +4143,8 @@ python tools/test_ports.py --duration 40           # smoke test: writes docs/por
 
 The smoke test runs a driver trial and a ships trial on every map; all 64 passed without collisions
 ([`docs/port_tests.md`](docs/port_tests.md), [`docs/waterway_tests.md`](docs/waterway_tests.md)). The ships trials are of
-2026-12-30, with today's lanes and the ships lying still, on a server that leaves static scenery out. The driver trials of the 18
+2026-12-30, those of the 16 hilliest maps of 2026-12-31 (after their hillsides were laid again), with the ships lying still
+too, on a server that leaves static scenery out. The driver trials were not repeated on those hillsides: those of the 18
 ports are of 2026-12-22, Shanghai's without its scenery, which was built later; those of the 14 straits and canals are of
 2026-12-30. The four canal cities each ran for 60 s with their boats.
 

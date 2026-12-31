@@ -1,5 +1,5 @@
 {
- "date": "2026-12-30",
+ "date": "2026-12-30 to 2026-12-31",
  "host": "win5090",
  "server_version": "1.0",
  "duration_s": 40.0,
@@ -76,7 +76,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.5091
     },
-    "scenery_meshes": 11428,
+    "scenery_meshes": 11751,
     "harbour_structures": 24
    },
    "ships": {
@@ -97,7 +97,7 @@
     },
     "sim_s": 135.02,
     "duration_s": 135.0,
-    "seconds": 323
+    "seconds": 225
    }
   },
   {
@@ -353,7 +353,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.235
     },
-    "scenery_meshes": 4696,
+    "scenery_meshes": 4698,
     "harbour_structures": 1586
    },
    "ships": {
@@ -381,7 +381,7 @@
     },
     "sim_s": 135.02,
     "duration_s": 135.0,
-    "seconds": 409
+    "seconds": 385
    }
   },
   {
@@ -551,7 +551,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.1327
     },
-    "scenery_meshes": 5950,
+    "scenery_meshes": 5955,
     "harbour_structures": 4044
    },
    "ships": {
@@ -582,7 +582,7 @@
     },
     "sim_s": 136.02,
     "duration_s": 136.0,
-    "seconds": 200
+    "seconds": 193
    }
   },
   {
@@ -957,7 +957,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.4939
     },
-    "scenery_meshes": 4177,
+    "scenery_meshes": 4189,
     "harbour_structures": 1252
    },
    "ships": {
@@ -984,7 +984,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 277
+    "seconds": 233
    }
   },
   {
@@ -1154,7 +1154,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.3173
     },
-    "scenery_meshes": 6880,
+    "scenery_meshes": 6932,
     "harbour_structures": 397
    },
    "ships": {
@@ -1181,7 +1181,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 238
+    "seconds": 220
    }
   },
   {
@@ -1254,7 +1254,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.4856
     },
-    "scenery_meshes": 3984,
+    "scenery_meshes": 4274,
     "harbour_structures": 1925
    },
    "ships": {
@@ -1285,7 +1285,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 222
+    "seconds": 194
    }
   },
   {
