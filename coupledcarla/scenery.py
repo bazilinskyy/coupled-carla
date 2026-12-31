@@ -820,6 +820,19 @@ def steep_square(zx, zy):
     return (math.degrees(pitch), -math.degrees(math.atan(zy * math.cos(pitch)))), math.sqrt(1.0 + zx * zx + zy * zy)
 
 
+def on_slope(flat, zx, zy):
+    """Meshes [((dx, dy), size, yaw)] that cover a flat square, on the plane with slopes zx, zy: [((dx, dy), size, yaw,
+    (pitch, roll))], the slope along each one's own axes and its size on it. At its flat size a 20 m square covers 14 m
+    of a 45 degree hillside, and the rows stood apart (Juneau, 2026-12-31)."""
+    out = []
+    for at, size, yaw in flat:
+        c, n = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+        tilt, grow = steep_square(zx * c + zy * n, zy * c - zx * n)
+        out.append((at, size * grow, yaw, tilt))
+    return out
+
+
+UNPAVED_SLOPE = 0.3         # ground steeper than this is grass unless a register says otherwise (a steep street is 0.2)
 NOTCHED = "SM_Square_60"    # CARLA's grass square has a curved notch cut out of its corner towards +x +y, 0.51 of its side
 NOTCH_DEPTH = 0.25          # long and 0.23 deep (seen from above, CARLA 1.0, 2026-12-30): a hole in every lawn
 
@@ -2236,7 +2249,9 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
 
         def lay_square(kind, x, y, T, z, zx, zy, keep):
             """The square's mesh, its plane and, when green, its place for grass."""
-            tilt = (math.degrees(math.atan(zx)), -math.degrees(math.atan(zy)))
+            if kind == "open" and surf is None and math.hypot(zx, zy) > UNPAVED_SLOPE:
+                kind = "green"      # nothing says this hillside is paved
+            tilt = steep_square(zx, zy)[0]
             mesh = (ground_over.get(kind) if ground_over.get(kind) in cat else None) or \
                 streetlook.ground_mesh(kind, T, cat, "NL" if paving_all else look.region) or \
                 ms.GROUND_MESH.get(kind, ms.PAVING)
@@ -2253,13 +2268,9 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
                         for d in ((dx + ex, dy + ey),)]
             else:
                 flat = [(d, s, 0.0) for d, s in cover(cat.size(mesh), T)]
-            for i, ((dx, dy), s, yaw) in enumerate(flat):
-                if keep or yaw:     # its slope along its own axes; the land around a port map can be steep
-                    c, n = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
-                    tilt, grow = steep_square(zx * c + zy * n, zy * c - zx * n)
-                    s *= grow if keep else 1.0
+            for i, ((dx, dy), s, yaw, lean) in enumerate(on_slope(flat, zx, zy)):
                 pl.add("water" if kind == "water" else "far_ground" if keep else "ground", mesh, x + dx, y + dy, yaw, s,
-                       z=z + zx * dx + zy * dy + dz - 0.01 * i, tilt=tilt, anchor="top", centre=True,
+                       z=z + zx * dx + zy * dy + dz - 0.01 * i, tilt=lean, anchor="top", centre=True,
                        prov=("register", "bgt") if surf is not None else None)
             kinds[kind] += 1
 

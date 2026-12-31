@@ -159,6 +159,28 @@ def test_a_steep_square_lies_on_its_plane_and_covers_its_ground():
         assert s * ex[0] >= 1.0 - 1e-9 and s * ey[1] >= 1.0 - 1e-9
 
 
+def _plate(x, y, s, yaw, tilt):
+    """A flat s x s mesh at (x, y), turned and tilted as CARLA does it, seen from above."""
+    from shapely.geometry import Polygon
+    w, p, r = (np.radians(v) for v in (yaw, *tilt))
+    ex = np.array([np.cos(p) * np.cos(w), np.cos(p) * np.sin(w)])
+    ey = np.array([np.sin(r) * np.sin(p) * np.cos(w) - np.cos(r) * np.sin(w),
+                   np.sin(r) * np.sin(p) * np.sin(w) + np.cos(r) * np.cos(w)])
+    return Polygon([np.array([x, y]) + a * ex * s / 2 + b * ey * s / 2 for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+
+
+def test_squares_on_a_steep_hillside_leave_no_gaps():
+    """Juneau's hillside, 20 m squares at up to 50 degrees: rows of gaps between them (2026-12-31)."""
+    from shapely import box, unary_union
+    from coupledcarla.scenery import on_slope
+    for zx, zy in ((0.0, 0.0), (1.0, 0.0), (0.0, -1.2), (0.6, 0.7), (-0.8, 0.5)):
+        for yaw in (0.0, 180.0):
+            plates = [_plate(20 * i + dx, 20 * j + dy, s, w, tilt) for i in range(5) for j in range(5)
+                      for (dx, dy), s, w, tilt in on_slope([((0.0, 0.0), 20.0, yaw)], zx, zy)]
+            assert box(10, 10, 70, 70).difference(unary_union(plates).buffer(1e-6)).area < 1e-3
+    assert on_slope([((1.0, 2.0), 20.0, 90.0)], 0.0, 0.0) == [((1.0, 2.0), 20.0, 90.0, (0.0, -0.0))]
+
+
 def test_whole_square_has_no_hole():
     """The grass mesh's notch (its corner towards +x +y) is covered or lies on land that may be covered, never on the rest."""
     from coupledcarla.scenery import whole_square
