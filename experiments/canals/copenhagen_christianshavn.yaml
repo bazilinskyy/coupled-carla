@@ -1,0 +1,34 @@
+# Copenhagen (Christianshavn), Denmark: a driver in the city. Generated from experiments/canals.yaml by coupledcarla/canals.py.
+name: copenhagen_christianshavn
+city:
+  name: Copenhagen (Christianshavn)
+  country: Denmark
+  continent: Europe
+  size: large
+  population: 660000
+  lat: 55.675
+  lon: 12.59
+  drive: right
+map:
+  bbox:
+  - 55.66871
+  - 12.57885
+  - 55.68129
+  - 12.60115
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/copenhagen_christianshavn
+traffic:
+  cars_per_hour: auto
+  bikes_per_hour: auto
+  buses_per_hour: 20
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+logging:
+  carla_recorder: false
+trials:
+- duration_s: 300

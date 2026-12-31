@@ -34,16 +34,16 @@ participants:
   kind: ship
   hull: cruise
   spawn:
-    lat: -54.814857
-    lon: -68.290198
+    lat: -54.815454
+    lon: -68.290424
     heading: 300.0
   speed_kn: 7.0
   input: keyboard
   view: bridge
   bot:
     path:
-    - - -54.809338
-      - -68.307138
+    - - -54.810244
+      - -68.306415
 ships:
   visual: auto
   environment:
@@ -52,11 +52,37 @@ ships:
   - id: second
     hull: ropax
     speed_kn: 7.0
-    start_s: 45.0
+    start_s: 143.0
     route:
-    - - -54.810042
-      - -68.307826
-    - - -54.816267
-      - -68.288717
+    - - -54.81616
+      - -68.288255
+    - - -54.810244
+      - -68.306415
+  - id: quay_1
+    hull: cruise
+    lies:
+      at:
+      - -54.81004
+      - -68.298015
+      heading_deg: 290.7
+      how: moored
+  - id: quay_2
+    hull: cruise
+    lies:
+      at:
+      - -54.810342
+      - -68.299594
+      heading_deg: 110.3
+      how: moored
+  - id: quay_3
+    hull: tug
+    lies:
+      at:
+      - -54.807971
+      - -68.302227
+      heading_deg: 306.2
+      how: moored
+logging:
+  carla_recorder: false
 trials:
 - duration_s: 300

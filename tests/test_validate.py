@@ -149,7 +149,7 @@ def test_automation_and_response_settings(tmp_path):
                          sorted((ROOT / "experiments" / "places").glob("*.yaml")) +
                          sorted((ROOT / "experiments" / "ports").glob("*.yaml")))
 def test_the_shipped_experiments_pass(path):
-    if path.name in ("cities.yaml", "ports.yaml"):
+    if path.name in ("cities.yaml", "ports.yaml", "canals.yaml"):
         pytest.skip("the city or port catalogue, not an experiment")
     raw, cfg = validate.load(path)
     rep, _ = validate.check(raw, cfg, roads=False, participants=[])

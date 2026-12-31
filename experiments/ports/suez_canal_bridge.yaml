@@ -1,0 +1,65 @@
+# Suez Canal (El Qantara), Egypt: a participant at the helm of a ship on the port's fairway,
+# from her bridge. Generated from suez_canal_ships.yaml by coupledcarla/shipport.py, which checked the start on the
+# map's water (bridge_starts.json). Keys: docs/ships.md. The other ship keeps her route.
+name: suez_canal_bridge
+city:
+  name: Suez Canal (El Qantara)
+  country: Egypt
+  continent: Africa
+  size: small
+  population: 50000
+  lat: 30.856
+  lon: 32.315
+  drive: right
+port:
+  role: container
+  tile: ~/port-twin/suez_canal
+  speed_limit_kmh: 16
+map:
+  name: suez_canal
+  bbox:
+  - 30.84971
+  - 32.30768
+  - 30.86229
+  - 32.32232
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/suez_canal
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 2
+participants:
+- role: helm
+  kind: ship
+  hull: kcs
+  spawn:
+    lat: 30.851791
+    lon: 32.317312
+    heading: 350.0
+  speed_kn: 7.0
+  input: keyboard
+  view: bridge
+  bot:
+    path:
+    - - 30.861555
+      - 32.315245
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: second
+    hull: tanker
+    speed_kn: 7.0
+    start_s: 115.0
+    route:
+    - - 30.850548
+      - 32.317575
+    - - 30.861555
+      - 32.315245
+logging:
+  carla_recorder: false
+trials:
+- duration_s: 295

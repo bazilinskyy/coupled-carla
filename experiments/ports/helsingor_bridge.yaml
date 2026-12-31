@@ -1,0 +1,88 @@
+# Helsingør (Øresund), Denmark: a participant at the helm of a ship on the port's fairway,
+# from her bridge. Generated from helsingor_ships.yaml by coupledcarla/shipport.py, which checked the start on the
+# map's water (bridge_starts.json). Keys: docs/ships.md. The other ship keeps her route.
+name: helsingor_bridge
+city:
+  name: Helsingør (Øresund)
+  country: Denmark
+  continent: Europe
+  size: small
+  population: 48000
+  lat: 56.034
+  lon: 12.62
+  drive: right
+port:
+  role: ferry
+  tile: ~/port-twin/helsingor
+map:
+  name: helsingor
+  bbox:
+  - 56.02771
+  - 12.60874
+  - 56.04029
+  - 12.63126
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/helsingor
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 2
+participants:
+- role: helm
+  kind: ship
+  hull: ropax
+  spawn:
+    lat: 56.029185
+    lon: 12.616911
+    heading: 40.0
+  speed_kn: 7.0
+  input: keyboard
+  view: bridge
+  bot:
+    path:
+    - - 56.038506
+      - 12.629933
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: second
+    hull: tug
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - 56.039115
+      - 12.628543
+    - - 56.028855
+      - 12.614212
+  - id: quay_1
+    hull: tug
+    lies:
+      at:
+      - 56.042692
+      - 12.611882
+      heading_deg: 51.7
+      how: moored
+  - id: quay_2
+    hull: tug
+    lies:
+      at:
+      - 56.041977
+      - 12.615067
+      heading_deg: 221.0
+      how: moored
+  - id: quay_3
+    hull: tug
+    lies:
+      at:
+      - 56.042163
+      - 12.614428
+      heading_deg: 220.5
+      how: moored
+logging:
+  carla_recorder: false
+trials:
+- duration_s: 300

@@ -1,0 +1,88 @@
+# Messina (Strait of Messina), Italy: a participant at the helm of a ship on the port's fairway,
+# from her bridge. Generated from messina_ships.yaml by coupledcarla/shipport.py, which checked the start on the
+# map's water (bridge_starts.json). Keys: docs/ships.md. The other ship keeps her route.
+name: messina_bridge
+city:
+  name: Messina (Strait of Messina)
+  country: Italy
+  continent: Europe
+  size: medium
+  population: 220000
+  lat: 38.195
+  lon: 15.562
+  drive: right
+port:
+  role: ferry
+  tile: ~/port-twin/messina
+map:
+  name: messina
+  bbox:
+  - 38.18871
+  - 15.554
+  - 38.20129
+  - 15.57
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/messina
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 6
+participants:
+- role: helm
+  kind: ship
+  hull: feeder
+  spawn:
+    lat: 38.190469
+    lon: 15.560064
+    heading: 15.0
+  speed_kn: 7.0
+  input: keyboard
+  view: bridge
+  bot:
+    path:
+    - - 38.200463
+      - 15.563541
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: second
+    hull: tug
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - 38.200559
+      - 15.5631
+    - - 38.189608
+      - 15.559292
+  - id: quay_1
+    hull: tug
+    lies:
+      at:
+      - 38.199326
+      - 15.559315
+      heading_deg: 18.2
+      how: moored
+  - id: quay_2
+    hull: tug
+    lies:
+      at:
+      - 38.194788
+      - 15.568484
+      heading_deg: 104.0
+      how: moored
+  - id: quay_3
+    hull: tug
+    lies:
+      at:
+      - 38.199726
+      - 15.558851
+      heading_deg: 105.1
+      how: moored
+logging:
+  carla_recorder: false
+trials:
+- duration_s: 300

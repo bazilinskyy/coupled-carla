@@ -1,7 +1,7 @@
 {
  "valletta_port": {
   "name": "Valletta (Grand Harbour)",
-  "updated": "2026-12-22T16:31:00+0100",
+  "updated": "2026-12-30T04:11:54+0100",
   "tile": {
    "crs": "EPSG:32633",
    "osm_port_objects": 253,
@@ -24,18 +24,22 @@
   },
   "fairway": {
    "source": "channel_centreline",
-   "length_m": 1410.0,
-   "offset_m": 20.0
+   "length_m": 1260.0,
+   "offset_m": 25.0,
+   "min_depth_m": 9.8
   },
   "ships": [
    "cruise",
-   "ropax"
+   "ropax",
+   "tug",
+   "tug",
+   "tug"
   ],
   "map": "ok"
  },
  "durban": {
   "name": "Durban (Victoria Embankment)",
-  "updated": "2026-12-22T17:11:07+0100",
+  "updated": "2026-12-30T04:11:38+0100",
   "tile": {
    "crs": "EPSG:32736",
    "osm_port_objects": 873,
@@ -57,18 +61,22 @@
   },
   "fairway": {
    "source": "channel_centreline",
-   "length_m": 1480.0,
-   "offset_m": 55.0
+   "length_m": 1090.0,
+   "offset_m": 20.0,
+   "min_depth_m": 13.0
   },
   "ships": [
    "kcs",
-   "feeder"
+   "feeder",
+   "kcs",
+   "kcs",
+   "tug"
   ],
   "map": "ok"
  },
  "mombasa": {
   "name": "Mombasa (Kilindini)",
-  "updated": "2026-12-22T15:36:35+0100",
+  "updated": "2026-12-30T04:11:40+0100",
   "tile": {
    "crs": "EPSG:32737",
    "osm_port_objects": 377,
@@ -91,17 +99,21 @@
   "fairway": {
    "source": "channel_centreline",
    "length_m": 1030.0,
-   "offset_m": 25.0
+   "offset_m": 25.0,
+   "min_depth_m": 15.0
   },
   "ships": [
    "kcs",
-   "feeder"
+   "feeder",
+   "tug",
+   "tug",
+   "tug"
   ],
   "map": "ok"
  },
  "dakar": {
   "name": "Dakar (port)",
-  "updated": "2026-12-22T15:40:59+0100",
+  "updated": "2026-12-30T04:11:42+0100",
   "tile": {
    "crs": "EPSG:32628",
    "osm_port_objects": 101,
@@ -124,17 +136,21 @@
   "fairway": {
    "source": "channel_centreline",
    "length_m": 1360.0,
-   "offset_m": 20.0
+   "offset_m": 20.0,
+   "min_depth_m": 13.0
   },
   "ships": [
    "feeder",
-   "tanker"
+   "tanker",
+   "feeder",
+   "feeder",
+   "feeder"
   ],
   "map": "ok"
  },
  "shanghai": {
   "name": "Shanghai (Huangpu, the Bund)",
-  "updated": "2026-12-22T15:54:27+0100",
+  "updated": "2026-12-30T04:11:45+0100",
   "tile": {
    "crs": "EPSG:32651",
    "osm_port_objects": 89,
@@ -157,17 +173,21 @@
   "fairway": {
    "source": "channel_centreline",
    "length_m": 1250.0,
-   "offset_m": 25.0
+   "offset_m": 25.0,
+   "min_depth_m": 9.8
   },
   "ships": [
    "feeder",
-   "tanker"
+   "tug",
+   "feeder",
+   "tug",
+   "tug"
   ],
   "map": "ok"
  },
  "busan": {
   "name": "Busan (North Port)",
-  "updated": "2026-12-22T16:02:01+0100",
+  "updated": "2026-12-30T04:11:46+0100",
   "tile": {
    "crs": "EPSG:32652",
    "osm_port_objects": 118,
@@ -189,18 +209,21 @@
   },
   "fairway": {
    "source": "channel_centreline",
-   "length_m": 1670.0,
-   "offset_m": 30.0
+   "length_m": 1560.0,
+   "offset_m": 25.0,
+   "min_depth_m": 7.7
   },
   "ships": [
    "ropax",
-   "feeder"
+   "tug",
+   "barge",
+   "tug"
   ],
   "map": "ok"
  },
  "kochi": {
   "name": "Kochi (Mattancherry)",
-  "updated": "2026-12-22T16:17:24+0100",
+  "updated": "2026-12-30T04:11:48+0100",
   "tile": {
    "crs": "EPSG:32643",
    "osm_port_objects": 270,
@@ -223,17 +246,21 @@
   "fairway": {
    "source": "channel_centreline",
    "length_m": 1620.0,
-   "offset_m": 20.0
+   "offset_m": 20.0,
+   "min_depth_m": 9.8
   },
   "ships": [
    "feeder",
-   "tanker"
+   "tug",
+   "tug",
+   "feeder",
+   "feeder"
   ],
   "map": "ok"
  },
  "hamburg": {
   "name": "Hamburg (Landungsbrücken)",
-  "updated": "2026-12-22T16:20:28+0100",
+  "updated": "2026-12-30T04:11:50+0100",
   "tile": {
    "crs": "EPSG:32632",
    "osm_port_objects": 2759,
@@ -257,17 +284,21 @@
   "fairway": {
    "source": "channel_centreline",
    "length_m": 1300.0,
-   "offset_m": 25.0
+   "offset_m": 25.0,
+   "min_depth_m": 13.1
   },
   "ships": [
    "kcs",
-   "feeder"
+   "feeder",
+   "kcs",
+   "barge",
+   "kcs"
   ],
   "map": "ok"
  },
  "antwerp": {
   "name": "Antwerp (Scheldt quays)",
-  "updated": "2026-12-22T16:27:45+0100",
+  "updated": "2026-12-30T04:11:52+0100",
   "tile": {
    "crs": "EPSG:32631",
    "osm_port_objects": 1527,
@@ -291,17 +322,23 @@
   "fairway": {
    "source": "channel_centreline",
    "length_m": 1280.0,
-   "offset_m": 60.0
+   "offset_m": 60.0,
+   "min_depth_m": 8.0
   },
   "ships": [
-   "feeder",
-   "tanker"
+   "ropax",
+   "barge",
+   "ropax",
+   "tug",
+   "ropax",
+   "barge",
+   "barge"
   ],
   "map": "ok"
  },
  "los_angeles": {
   "name": "Los Angeles (San Pedro)",
-  "updated": "2026-12-22T16:33:56+0100",
+  "updated": "2026-12-30T04:11:56+0100",
   "tile": {
    "crs": "EPSG:32611",
    "osm_port_objects": 766,
@@ -324,17 +361,21 @@
   "fairway": {
    "source": "channel_centreline",
    "length_m": 1210.0,
-   "offset_m": 15.0
+   "offset_m": 15.0,
+   "min_depth_m": 16.1
   },
   "ships": [
    "kcs",
+   "feeder",
+   "kcs",
+   "feeder",
    "feeder"
   ],
   "map": "ok"
  },
  "halifax": {
   "name": "Halifax (harbour)",
-  "updated": "2026-12-22T16:38:21+0100",
+  "updated": "2026-12-30T04:12:00+0100",
   "tile": {
    "crs": "EPSG:32620",
    "osm_port_objects": 501,
@@ -356,10 +397,14 @@
   },
   "fairway": {
    "source": "channel_centreline",
-   "length_m": 1590.0,
-   "offset_m": 45.0
+   "length_m": 1320.0,
+   "offset_m": 55.0,
+   "min_depth_m": 13.0
   },
   "ships": [
+   "kcs",
+   "feeder",
+   "kcs",
    "kcs",
    "feeder"
   ],
@@ -367,7 +412,7 @@
  },
  "juneau": {
   "name": "Juneau (cruise docks)",
-  "updated": "2026-12-22T16:41:05+0100",
+  "updated": "2026-12-30T04:12:14+0100",
   "tile": {
    "crs": "EPSG:32608",
    "osm_port_objects": 166,
@@ -390,17 +435,21 @@
   "fairway": {
    "source": "channel_centreline",
    "length_m": 1160.0,
-   "offset_m": 35.0
+   "offset_m": 35.0,
+   "min_depth_m": 9.8
   },
   "ships": [
    "cruise",
-   "ropax"
+   "ropax",
+   "tug",
+   "tug",
+   "tug"
   ],
   "map": "ok"
  },
  "santos": {
   "name": "Santos (port)",
-  "updated": "2026-12-22T16:45:44+0100",
+  "updated": "2026-12-30T04:12:18+0100",
   "tile": {
    "crs": "EPSG:32723",
    "osm_port_objects": 212,
@@ -423,17 +472,19 @@
   "fairway": {
    "source": "channel_centreline",
    "length_m": 1340.0,
-   "offset_m": 50.0
+   "offset_m": 50.0,
+   "min_depth_m": 15.0
   },
   "ships": [
    "kcs",
-   "feeder"
+   "feeder",
+   "tug"
   ],
   "map": "ok"
  },
  "valparaiso": {
   "name": "Valparaíso (port)",
-  "updated": "2026-12-22T16:52:09+0100",
+  "updated": "2026-12-30T04:12:20+0100",
   "tile": {
    "crs": "EPSG:32719",
    "osm_port_objects": 21,
@@ -455,18 +506,21 @@
   },
   "fairway": {
    "source": "channel_centreline",
-   "length_m": 1260.0,
-   "offset_m": 25.0
+   "length_m": 1000.0,
+   "offset_m": 35.0,
+   "min_depth_m": 13.0
   },
   "ships": [
    "kcs",
-   "feeder"
+   "feeder",
+   "feeder",
+   "tug"
   ],
   "map": "ok"
  },
  "ushuaia_port": {
   "name": "Ushuaia (port)",
-  "updated": "2026-12-22T16:53:47+0100",
+  "updated": "2026-12-30T04:12:24+0100",
   "tile": {
    "crs": "EPSG:32719",
    "osm_port_objects": 41,
@@ -488,18 +542,22 @@
   },
   "fairway": {
    "source": "channel_centreline",
-   "length_m": 1410.0,
-   "offset_m": 45.0
+   "length_m": 1340.0,
+   "offset_m": 20.0,
+   "min_depth_m": 9.8
   },
   "ships": [
    "cruise",
-   "ropax"
+   "ropax",
+   "cruise",
+   "cruise",
+   "tug"
   ],
   "map": "ok"
  },
  "sydney_botany": {
   "name": "Sydney (Port Botany)",
-  "updated": "2026-12-22T16:57:53+0100",
+  "updated": "2026-12-30T04:12:26+0100",
   "tile": {
    "crs": "EPSG:32756",
    "osm_port_objects": 509,
@@ -522,17 +580,23 @@
   "fairway": {
    "source": "channel_centreline",
    "length_m": 1350.0,
-   "offset_m": 20.0
+   "offset_m": 20.0,
+   "min_depth_m": 15.6
   },
   "ships": [
    "kcs",
-   "feeder"
+   "feeder",
+   "tug",
+   "tug",
+   "tug",
+   "tug",
+   "tug"
   ],
   "map": "ok"
  },
  "auckland_port": {
   "name": "Auckland (Waitematā)",
-  "updated": "2026-12-22T17:00:37+0100",
+  "updated": "2026-12-30T04:12:29+0100",
   "tile": {
    "crs": "EPSG:32760",
    "osm_port_objects": 2486,
@@ -555,17 +619,23 @@
   "fairway": {
    "source": "channel_centreline",
    "length_m": 1270.0,
-   "offset_m": 50.0
+   "offset_m": 50.0,
+   "min_depth_m": 12.5
   },
   "ships": [
-   "kcs",
-   "feeder"
+   "feeder",
+   "tug",
+   "feeder",
+   "tug",
+   "feeder",
+   "feeder",
+   "tug"
   ],
   "map": "ok"
  },
  "noumea_port": {
   "name": "Nouméa (Grande Rade)",
-  "updated": "2026-12-22T17:05:55+0100",
+  "updated": "2026-12-30T04:12:34+0100",
   "tile": {
    "crs": "EPSG:32758",
    "osm_port_objects": 326,
@@ -588,17 +658,21 @@
   "fairway": {
    "source": "channel_centreline",
    "length_m": 930.0,
-   "offset_m": 25.0
+   "offset_m": 25.0,
+   "min_depth_m": 10.5
   },
   "ships": [
    "feeder",
-   "tanker"
+   "tanker",
+   "feeder",
+   "tug",
+   "feeder"
   ],
   "map": "ok"
  },
  "canakkale": {
   "name": "Çanakkale (Dardanelles)",
-  "updated": "2026-12-28T04:18:57+0100",
+  "updated": "2026-12-30T04:12:39+0100",
   "tile": {
    "crs": "EPSG:32635",
    "osm_port_objects": 13,
@@ -608,13 +682,13 @@
    ]
   },
   "water": {
-   "water_km2": 26.55,
-   "navigable_km2": 26.55,
-   "sea_km2": 26.5,
+   "water_km2": 27.07,
+   "navigable_km2": 27.07,
+   "sea_km2": 27.02,
    "navigable_by_bed_source_km2": {
-    "bed EMODnet DTM (LAT)": 20.363,
-    "bed GEBCO 2020": 3.998,
-    "bed estimated (from the measured beds round it)": 2.181,
+    "bed EMODnet DTM (LAT)": 20.706,
+    "bed GEBCO 2020": 4.162,
+    "bed estimated (from the measured beds round it)": 2.194,
     "bed assumed (no measured bed reaches)": 0.006
    },
    "land_raised_to_floor_share": 0.0025
@@ -627,13 +701,14 @@
   },
   "ships": [
    "kcs",
-   "tanker"
+   "tanker",
+   "tug"
   ],
   "map": "ok"
  },
  "helsingor": {
   "name": "Helsingør (Øresund)",
-  "updated": "2026-12-28T04:18:57+0100",
+  "updated": "2026-12-30T04:12:52+0100",
   "tile": {
    "crs": "EPSG:32633",
    "osm_port_objects": 386,
@@ -662,13 +737,16 @@
   },
   "ships": [
    "ropax",
+   "tug",
+   "tug",
+   "tug",
    "tug"
   ],
   "map": "ok"
  },
  "hong_kong_harbour": {
   "name": "Hong Kong (Victoria Harbour)",
-  "updated": "2026-12-28T04:18:59+0100",
+  "updated": "2026-12-30T04:12:59+0100",
   "tile": {
    "crs": "EPSG:32650",
    "osm_port_objects": 454,
@@ -696,13 +774,18 @@
   },
   "ships": [
    "ropax",
+   "tug",
+   "ropax",
+   "ropax",
+   "ropax",
+   "ropax",
    "tug"
   ],
   "map": "ok"
  },
  "hormuz_island": {
   "name": "Hormuz Island (Strait of Hormuz)",
-  "updated": "2026-12-28T04:18:57+0100",
+  "updated": "2026-12-30T04:12:43+0100",
   "tile": {
    "crs": "EPSG:32640",
    "osm_port_objects": 10,
@@ -730,13 +813,16 @@
   },
   "ships": [
    "tug",
+   "tug",
+   "tug",
+   "tug",
    "tug"
   ],
   "map": "ok"
  },
  "istanbul_bosphorus": {
   "name": "Istanbul (Bosphorus, Rumeli Hisarı)",
-  "updated": "2026-12-28T04:18:57+0100",
+  "updated": "2026-12-30T04:12:38+0100",
   "tile": {
    "crs": "EPSG:32635",
    "osm_port_objects": 76,
@@ -771,7 +857,7 @@
  },
  "kanmon": {
   "name": "Shimonoseki (Kanmon Strait)",
-  "updated": "2026-12-28T04:18:59+0100",
+  "updated": "2026-12-30T04:12:57+0100",
   "tile": {
    "crs": "EPSG:32652",
    "osm_port_objects": 41,
@@ -799,13 +885,16 @@
   },
   "ships": [
    "feeder",
+   "tug",
+   "tug",
+   "tug",
    "tug"
   ],
   "map": "ok"
  },
  "kiel_canal": {
   "name": "Kiel Canal (Rendsburg)",
-  "updated": "2026-12-28T04:18:57+0100",
+  "updated": "2026-12-30T04:12:50+0100",
   "tile": {
    "crs": "EPSG:32632",
    "osm_port_objects": 229,
@@ -834,13 +923,16 @@
   },
   "ships": [
    "feeder",
+   "tug",
+   "tug",
+   "tug",
    "tug"
   ],
   "map": "ok"
  },
  "messina": {
   "name": "Messina (Strait of Messina)",
-  "updated": "2026-12-28T04:19:13+0100",
+  "updated": "2026-12-30T04:12:53+0100",
   "tile": {
    "crs": "EPSG:32633",
    "osm_port_objects": 159,
@@ -869,13 +961,16 @@
   },
   "ships": [
    "ropax",
+   "tug",
+   "tug",
+   "tug",
    "tug"
   ],
   "map": "ok"
  },
  "panama_balboa": {
   "name": "Panama Canal (Balboa, Pacific entrance)",
-  "updated": "2026-12-28T04:18:57+0100",
+  "updated": "2026-12-30T04:12:45+0100",
   "tile": {
    "crs": "EPSG:32617",
    "osm_port_objects": 289,
@@ -903,13 +998,18 @@
   },
   "ships": [
    "kcs",
+   "feeder",
+   "kcs",
+   "kcs",
+   "kcs",
+   "kcs",
    "feeder"
   ],
   "map": "ok"
  },
  "port_said": {
   "name": "Port Said (Suez Canal, north entrance)",
-  "updated": "2026-12-28T04:18:57+0100",
+  "updated": "2026-12-30T04:12:42+0100",
   "tile": {
    "crs": "EPSG:32636",
    "osm_port_objects": 140,
@@ -938,13 +1038,16 @@
   },
   "ships": [
    "kcs",
-   "tanker"
+   "tanker",
+   "tug",
+   "tug",
+   "tug"
   ],
   "map": "ok"
  },
  "rotterdam_maas": {
   "name": "Rotterdam (Nieuwe Maas, Erasmusbrug)",
-  "updated": "2026-12-28T04:18:59+0100",
+  "updated": "2026-12-30T04:13:03+0100",
   "tile": {
    "crs": "EPSG:32631",
    "osm_port_objects": 1627,
@@ -954,16 +1057,16 @@
    ]
   },
   "water": {
-   "water_km2": 12.64,
-   "navigable_km2": 8.91,
+   "water_km2": 12.63,
+   "navigable_km2": 8.9,
    "sea_km2": 0.0,
    "navigable_by_bed_source_km2": {
     "bed EMODnet DTM (LAT)": 0.0,
     "bed GEBCO 2020": 0.0,
     "bed estimated (from the measured beds round it)": 0.0,
-    "bed assumed (no measured bed reaches)": 8.907
+    "bed assumed (no measured bed reaches)": 8.901
    },
-   "land_raised_to_floor_share": 0.3749
+   "land_raised_to_floor_share": 0.375
   },
   "fairway": {
    "source": "osm_seamark",
@@ -973,13 +1076,16 @@
   },
   "ships": [
    "barge",
-   "barge"
+   "barge",
+   "barge",
+   "barge",
+   "tug"
   ],
   "map": "ok"
  },
  "singapore_strait": {
   "name": "Singapore (Marina South, Singapore Strait)",
-  "updated": "2026-12-28T04:19:13+0100",
+  "updated": "2026-12-30T04:12:48+0100",
   "tile": {
    "crs": "EPSG:32648",
    "osm_port_objects": 380,
@@ -1007,13 +1113,18 @@
   },
   "ships": [
    "kcs",
-   "feeder"
+   "feeder",
+   "kcs",
+   "kcs",
+   "kcs",
+   "kcs",
+   "tug"
   ],
   "map": "ok"
  },
  "suez_canal": {
   "name": "Suez Canal (El Qantara)",
-  "updated": "2026-12-28T04:19:13+0100",
+  "updated": "2026-12-30T04:12:41+0100",
   "tile": {
    "crs": "EPSG:32636",
    "osm_port_objects": 7,
@@ -1048,7 +1159,7 @@
  },
  "tarifa": {
   "name": "Tarifa (Strait of Gibraltar)",
-  "updated": "2026-12-28T04:18:57+0100",
+  "updated": "2026-12-30T04:12:55+0100",
   "tile": {
    "crs": "EPSG:32630",
    "osm_port_objects": 39,
@@ -1077,6 +1188,9 @@
   },
   "ships": [
    "ropax",
+   "tug",
+   "tug",
+   "tug",
    "tug"
   ],
   "map": "ok"

@@ -348,6 +348,7 @@ def test_the_ports_ships_keep_to_their_tiles_water():
         pytest.skip("no port tiles on this machine")
     for p in here:
         fleet = yaml.safe_load((REPO / "experiments" / "ports" / f"{p['slug']}_ships.yaml").read_text())["ships"]["fleet"]
+        fleet = [s for s in fleet if not s.get("lies")]
         assert ports.in_water(fleet, ports.tile_dir(p, cat)) == fleet, p["slug"]
 
 
@@ -432,3 +433,168 @@ def test_a_later_file_replaces_a_place_and_other_setups_are_refused(tmp_path):
     assert info["date"] == "2026-01-01 to 2026-01-02"
     with pytest.raises(SystemExit):
         tool.merge_records([*files, f("4", "z", 0.4, host="b")], ["x"])
+
+
+def test_merged_results_say_where_reused_driver_trials_come_from(tmp_path):
+    tool = _ports_tool()
+    run = {"date": "2026-01-01", "host": "a", "file": "docs/x_drivers.json"}
+
+    def f(name, reused):
+        d = {"date": "2026-01-02", "host": "a", "server_version": "1", "duration_s": 40.0,
+             "drivers_reused_from": reused, "ports": [{"slug": name}]}
+        (tmp_path / f"{name}.json").write_text(json.dumps(d))
+        return tmp_path / f"{name}.json"
+    a, b, c = f("a", run), f("b", run), f("c", dict(run, date="2026-01-03"))
+    assert tool.merge_records([a, b], ["a", "b"])[1]["drivers_reused_from"] == run
+    assert tool.merge_records([f("d", None)], ["d"])[1]["drivers_reused_from"] is None
+    with pytest.raises(SystemExit):
+        tool.merge_records([a, c], ["a", "c"])
+
+
+def test_a_harbours_channel_is_deepened_along_the_lanes_only(tmp_path):
+    nav = np.zeros((200, 500), bool)
+    nav[40:160, 50:450] = True
+    ll = lane_tile(tmp_path, nav)
+    z = dict(np.load(tmp_path / "water_5m.npz"))
+    np.savez(tmp_path / "water_5m.npz", **{**z, "height": np.where(nav, -4.0, 2.0).astype("float32"),
+                                           "source": np.full(nav.shape, 8, np.uint8)})
+    fw = {"a_to_b": [ll(700, 480), ll(1800, 480)], "b_to_a": [ll(1800, 520), ll(700, 520)]}
+    from coupledcarla import porttile, shipmodel
+    route, beam = fw["a_to_b"], shipmodel.preset("feeder").beam
+    assert wp.least_depth(porttile.PortTile(tmp_path), route, beam)[0] == 4.0
+    assert wp.deepen_channel(tmp_path, fw, 13.0) > 0.05
+    after = np.load(tmp_path / "water_5m.npz")
+    assert wp.least_depth(porttile.PortTile(tmp_path), route, beam)[0] == 13.0
+    assert (after["height"][~nav] == 2.0).all()                     # the land as it was
+    assert after["height"][100, 60] == -4.0 or after["height"][45, 250] == -4.0     # the water beside the channel too
+    assert (after["height"][45, 100:400] == -4.0).all()
+
+
+def test_ships_keep_the_waterways_speed_limit():
+    assert ports.speed_kn({"speed_limit_kmh": 12}) == 6.4            # 11.9 km/h
+    assert ports.speed_kn({"speed_limit_kmh": 16}) == ports.SHIP_SPEED_KN == ports.speed_kn({})
+    for p in catalogue()["ports"]:
+        if p.get("speed_limit_kmh"):
+            for f in ("ships", "bridge"):
+                path = REPO / "experiments" / "ports" / f"{p['slug']}_{f}.yaml"
+                if path.exists():
+                    e = yaml.safe_load(path.read_text())
+                    for s in e["ships"]["fleet"] + (e["participants"] if f == "bridge" else []):
+                        assert s.get("speed_kn", 0.0) * 1.852 <= p["speed_limit_kmh"], path.name
+
+
+def test_the_checker_warns_of_shallow_water_and_of_speeding(tmp_path):
+    from coupledcarla import validate
+    nav = np.zeros((200, 500), bool)
+    nav[40:160, 50:450] = True
+    ll = lane_tile(tmp_path, nav)
+    z = dict(np.load(tmp_path / "water_5m.npz"))
+    np.savez(tmp_path / "water_5m.npz", **{**z, "height": np.where(nav, -7.0, 2.0).astype("float32")})
+
+    def warned(hull, kn, **port):
+        rep = validate.Report()
+        validate.check_waterway(rep, {"port": port, "map": {"scenery": {"port_tile": str(tmp_path)}}, "ships": {
+            "fleet": [{"id": "a", "hull": hull, "speed_kn": kn, "route": [ll(700, 500), ll(1800, 500)]}]}}, "trial 0")
+        return " ".join(map(str, rep.items))
+    assert "7 m deep" in warned("kcs", 7.0) and warned("tug", 7.0) == ""
+    assert "faster" in warned("tug", 7.0, speed_limit_kmh=12) and warned("tug", 6.4, speed_limit_kmh=12) == ""
+
+
+def test_ships_come_at_the_passages_real_rate():
+    from coupledcarla import passages, shipmodel
+    fw = {"length_m": 1500.0, "offset_m": 60.0, "min_depth_m": 13.0, "a_to_b": [[0, 0], [0, 0.013]],
+          "b_to_a": [[0, 0.013], [0, 0]]}
+    rates = {"container": 20.0, "tanker": 60.0, "roro": 20.0}
+    p, day = {"slug": "x"}, 86400.0
+    n = [len(passages.fleet(p, fw, rates, day, s)) for s in range(12)]
+    assert abs(sum(n) / len(n) - 100) < 10                          # a mean of 100, its standard error about 3
+    ships = passages.fleet(p, fw, rates, day, 1)
+    assert ships == passages.fleet(p, fw, rates, day, 1) != passages.fleet(p, fw, rates, day, 2)
+    assert {s["hull"] for s in ships} == {"kcs", "tanker", "ropax"}
+    for way in ("a_to_b", "b_to_a"):
+        mine = [s for s in ships if s["route"] == fw[way]]
+        assert len(mine) > 30
+        for a, b in zip(mine, mine[1:]):
+            t0, t1 = (s.get("start_s", -s.get("advance_s", 0.0)) for s in (a, b))
+            assert (t1 - t0 + 1.0) * 7.0 * shipmodel.KNOT >= (ports.hull_length(a["hull"]) + ports.hull_length(b["hull"])) / 2
+    assert len({str(s["route"]) for s in passages.fleet({**p, "one_way": True}, fw, rates, day, 1)}) == 1
+    narrow = passages.fleet(p, {**fw, "offset_m": 5.0}, rates, day, 1)
+    assert len({str(s["route"]) for s in narrow}) == 1              # no room to meet: one way
+    small = passages.fleet(p, {**fw, "min_depth_m": 6.0}, rates, day, 1)
+    assert {s["hull"] for s in small} <= {"barge", "tug"}           # too shallow for the others
+    counts = {q["passage"] for q in catalogue()["ports"] if q.get("passage")}
+    for c in counts:
+        for y in passages.YEARS:
+            assert sum(passages.per_day(c, y).values()) > 10
+    with pytest.raises(ValueError, match="no counts"):
+        passages.per_day("Skagerrak", 2025)
+
+
+def quay_feature(fr, x0, y0, x1, y1, **props):
+    a, b = (fr.lonlat(x, y) for x, y in ((x0, y0), (x1, y1)))
+    return {"type": "Feature", "properties": props, "geometry": {"type": "LineString", "coordinates": [
+        [float(a[0]), float(a[1])], [float(b[0]), float(b[1])]]}}
+
+
+def test_ships_lie_alongside_long_enough_quays_and_at_anchor_where_that_is_mapped(tmp_path):
+    from coupledcarla import berths, shipmodel
+    from coupledcarla.shippilot import outline
+    nav = np.zeros((400, 400), bool)
+    nav[100:300, :] = True                                     # a harbour 1,000 m wide, east-west, 2,000 m long
+    lane_tile(tmp_path, nav)
+    fr = wp.Frame(int(porttile.PortTile(tmp_path).crs.split(":")[1]))
+    z = dict(np.load(tmp_path / "water_5m.npz"))
+    x0, y1 = float(z["x0"]), float(z["y1"])
+    z["height"] = np.where(nav, -15.0, 3.0).astype(z["height"].dtype)
+    np.savez_compressed(tmp_path / "water_5m.npz", **z)
+
+    def ll(x, y):
+        lon, lat = fr.lonlat(x0 + x, y1 - y)
+        return [float(lat), float(lon)]
+    top, bottom = 500.0, 1500.0                                # the banks, metres south of the tile's edge
+    quay = quay_feature(fr, x0 + 700, y1 - top, x0 + 1000, y1 - top, man_made="quay")
+    short = quay_feature(fr, x0 + 1200, y1 - bottom, x0 + 1210, y1 - bottom, man_made="quay")       # too short for any
+    c = [fr.lonlat(x0 + x, y1 - y) for x, y in ((1200, 1250), (1800, 1250), (1800, 1480), (1200, 1480), (1200, 1250))]
+    area = {"type": "Feature", "properties": {"seamark:type": "anchorage"}, "geometry": {
+        "type": "Polygon", "coordinates": [[[float(a), float(b)] for a, b in c]]}}
+    point = {"type": "Feature", "properties": {"seamark:type": "berth"}, "geometry": {
+        "type": "Point", "coordinates": quay["geometry"]["coordinates"][0]}}
+    sw, ne = ll(300, 1700), ll(1700, 300)
+    lanes = [[ll(400, 950), ll(1600, 950)], [ll(1600, 1050), ll(400, 1050)]]
+
+    def lying(*feats):
+        (tmp_path / "osm_port.geojson").write_text(json.dumps({"features": list(feats)}))
+        return berths.lying(tmp_path, [*sw, *ne], lanes, ["feeder"], 30.0)
+    assert lying(short, point) == []
+    got = lying(quay, short, area, point)
+    assert [s["lies"]["how"] for s in got].count("moored") >= 1 and "anchored" in [s["lies"]["how"] for s in got]
+    boxes = []
+    for s in got:
+        lat, lon = s["lies"]["at"]
+        x, y = fr.xy(lon, lat)
+        x, y = x - x0, y1 - y
+        h = shipmodel.preset(s["hull"])
+        assert abs(math.sin(math.radians(s["lies"]["heading_deg"] - 90.0))) < 0.03          # along the quay, or the fairway
+        assert np.ptp(outline(h)[:, 0]) == pytest.approx(h.lpp)
+        if s["lies"]["how"] == "moored":
+            assert y - h.beam / 2 == pytest.approx(top + berths.FENDER_M, abs=0.5)
+            assert 700 <= x - h.lpp / 2 + 1 and x + h.lpp / 2 - 1 <= 1000
+        else:
+            assert 1199 <= x <= 1801 and 1249 <= y <= 1481
+        for lane_y in (950, 1050):
+            assert abs(y - lane_y) > h.beam / 2 + 15.0 + berths.LANE_CLEAR_M - 1.0
+        boxes.append(box(x - h.lpp / 2, y - h.beam / 2, x + h.lpp / 2, y + h.beam / 2))
+    assert all(a.distance(b) > berths.APART_M - 1.0 for i, a in enumerate(boxes) for b in boxes[:i])
+    z["height"] = np.where(nav, -5.0, 3.0).astype(z["height"].dtype)                     # too shallow to anchor a feeder
+    np.savez_compressed(tmp_path / "water_5m.npz", **z)
+    assert all(s["hull"] != "feeder" for s in lying(area))
+
+
+def test_a_coast_that_stops_just_inside_the_edge_still_parts_land_from_sea():
+    from shapely.geometry import LineString, box
+    tile = box(0, 0, 1000, 1000)
+    coast = [LineString([(-50, 500), (400, 500)]), LineString([(400, 500), (993, 520)])]      # east: land north of it
+    sea = wp.sea_faces(coast, tile)
+    assert len(sea) == 1 and 490000 < sea[0].area < 520000 and sea[0].bounds[3] < 530
+    far = [LineString([(-50, 500), (400, 500)])]                                        # ends in the middle: not guessed
+    assert len(wp.to_the_edge(far, tile)) == 1

@@ -12,6 +12,7 @@ city:
 port:
   role: cargo
   tile: ~/port-twin/kiel_canal
+  speed_limit_kmh: 12
 map:
   name: kiel_canal
   bbox:
@@ -32,6 +33,8 @@ participants:
   vehicle: vehicle.lincoln.mkz_2020
   input: keyboard
   view: driver
+logging:
+  carla_recorder: false
 trials:
 - duration_s: 300
 ships:
@@ -41,7 +44,7 @@ ships:
   fleet:
   - id: first
     hull: feeder
-    speed_kn: 7.0
+    speed_kn: 6.4
     route:
     - - 54.291669
       - 9.673688
@@ -49,10 +52,34 @@ ships:
       - 9.68238
   - id: second
     hull: tug
-    speed_kn: 7.0
+    speed_kn: 6.4
     start_s: 45.0
     route:
     - - 54.293719
       - 9.682226
     - - 54.291924
       - 9.673534
+  - id: quay_1
+    hull: tug
+    lies:
+      at:
+      - 54.306449
+      - 9.671503
+      heading_deg: 60.2
+      how: moored
+  - id: quay_2
+    hull: tug
+    lies:
+      at:
+      - 54.306136
+      - 9.670432
+      heading_deg: 66.0
+      how: moored
+  - id: quay_3
+    hull: tug
+    lies:
+      at:
+      - 54.306117
+      - 9.668281
+      heading_deg: 75.1
+      how: moored

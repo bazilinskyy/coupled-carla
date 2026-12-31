@@ -12,7 +12,8 @@ the first ship's hull and then for smaller ones (SMALLER) until one passes:
 - her bot, sailed here with the ship model in calm water, follows the lane without touching the shore or the other ship
   for at least SAIL_S seconds.
 The limits are our choice. Every number goes to bridge_starts.json; a port without such a start gets no file, and the
-reason is there. No depths: a deep ship may start where the real water is too shallow for her.
+reason is there. The depth is not looked at here: the lanes of the ships experiment lie in water deep enough for its ships
+(ports.py). A published speed limit of the waterway (port: speed_limit_kmh) is her speed where it is below SPEED_KN.
 """
 import argparse
 import copy
@@ -62,10 +63,11 @@ def free_ahead(water, hull, n, e, psi, most=3000.0):
     return m
 
 
-def sail(water, hull, start, path, other=None, dt=0.5):
+def sail(water, hull, start, path, other=None, dt=0.5, speed_kn=SPEED_KN, stop=False):
     """Her bot from start (north, east, heading) along path in calm water, with the other ship (spec, hull, Track) on hers:
-    {sailed_s, sailed_m, least_shore_m, least_gap_m}, for a trial's time or until she leaves the map or touches something."""
-    ship = sm.Ship.at_speed(hull, SPEED_KN, *start)
+    {sailed_s, sailed_m, least_shore_m, least_gap_m}, for a trial's time or until she leaves the map or touches something; with
+    stop, until she comes within KEEP_M of the shore once she has sailed SAIL_S (a lane that ends at a quay)."""
+    ship = sm.Ship.at_speed(hull, speed_kn, *start)
     ship.autopilot = sm.Autopilot(waypoints=path, reach_m=0.5 * hull.lpp)
     o = None
     out = {"sailed_s": 0.0, "sailed_m": 0.0, "least_shore_m": None, "least_gap_m": None, "touched": None}
@@ -87,6 +89,8 @@ def sail(water, hull, start, path, other=None, dt=0.5):
         if r is None:
             out["touched"] = "the shore"
             break
+        if stop and r < KEEP_M and ship.t > SAIL_S:
+            break
         out["least_shore_m"] = r if out["least_shore_m"] is None else min(r, out["least_shore_m"])
         if o is not None:
             if water.shore.on_land(_ring(other[1], o.x, o.y, o.psi)):
@@ -101,7 +105,7 @@ def sail(water, hull, start, path, other=None, dt=0.5):
     return out
 
 
-def find_start(water, hulls, lane, other):
+def find_start(water, hulls, lane, other, speed_kn=SPEED_KN, stop=False):
     """(hull name, start, metres along the lane, the checks' numbers), or (None, why each hull failed)."""
     why = {}
     for name in hulls:
@@ -117,7 +121,7 @@ def find_start(water, hulls, lane, other):
             if free < need:
                 why[name] = f"no {need:.0f} m of water straight ahead"
                 continue
-            run = sail(water, hull, (n, e, psi), lane.ahead(m + 0.5 * hull.lpp), other)
+            run = sail(water, hull, (n, e, psi), lane.ahead(m + 0.5 * hull.lpp), other, speed_kn=speed_kn, stop=stop)
             if run["touched"] or run["sailed_s"] < SAIL_S or run["least_shore_m"] < KEEP_M or \
                     (run["least_gap_m"] is not None and run["least_gap_m"] < MEET_M):
                 why[name] = f"her bot touches {run['touched']}" if run["touched"] else \
@@ -142,12 +146,16 @@ def bridge(cfg, geo, mdir):
     level = max(bodies, key=lambda w: sum(len(r) for r in w.get("rings") or []))["level"]
     water = Water(Shore(bodies, level, ((x0, y0), (x1, y1))))
     fleet = cfg["ships"]["fleet"]
-    first, why = fleet[0], []
+    sails = [s for s in fleet if not s.get("lies")]
+    limit = (cfg.get("port") or {}).get("speed_limit_kmh")
+    kn = min(SPEED_KN, math.floor(limit / 3.6 / sm.KNOT * 10.0) / 10.0) if limit else SPEED_KN
+    first, why = sails[0], []
     k = SMALLER.index(first["hull"]) if first["hull"] in SMALLER else 0
-    for mine, others in ((fleet[0], fleet[1:2]), *([(fleet[1], fleet[:1])] if len(fleet) > 1 else [])):
+    ways = [(sails[0], sails[1:2]), *([(sails[1], sails[:1])] if len(sails) > 1 else [])]
+    for stop, (mine, others) in [(stop, way) for stop in (False, True) for way in ways]:
         lane = Track(route_points(geo, mine["route"]))
         other = (others[0], sm.preset(others[0]["hull"]), Track(route_points(geo, others[0]["route"]))) if others else None
-        found = find_start(water, SMALLER[k:], lane, other)
+        found = find_start(water, SMALLER[k:], lane, other, kn, stop)
         if found[0] is not None:
             break
         why.append({mine["id"]: found[1]})
@@ -163,10 +171,10 @@ def bridge(cfg, geo, mdir):
     out = {k: copy.deepcopy(v) for k, v in cfg.items() if k in ("city", "port", "map", "traffic")}
     out = {"name": f"{cfg['name'].removesuffix('_ships')}_bridge", **out,
            "participants": [{"role": "helm", "kind": "ship", "hull": name,
-                             "spawn": {"lat": lat, "lon": lon, "heading": heading}, "speed_kn": SPEED_KN,
+                             "spawn": {"lat": lat, "lon": lon, "heading": heading}, "speed_kn": kn,
                              "input": "keyboard", "view": "bridge",
                              "bot": {"path": [ll(p) for p in lane.ahead(m + 0.5 * sm.preset(name).lpp)]}}],
-           "ships": {"visual": "auto", "environment": {"wind_mps": "auto"}, "fleet": copy.deepcopy(others)},
+           "ships": {"visual": "auto", "environment": {"wind_mps": "auto"}, "fleet": copy.deepcopy(others + [s for s in fleet if s.get("lies")])},
            "trials": [{"duration_s": int(numbers["sailed_s"])}]}     # to where she was checked: the map's edge
     return out, {"start": [lat, lon, heading], "hull": name, "role_hull": first["hull"], "lane": mine["id"], **numbers}
 

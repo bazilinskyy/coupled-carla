@@ -1,0 +1,104 @@
+# Hong Kong (Victoria Harbour), China: a participant at the helm of a ship on the port's fairway,
+# from her bridge. Generated from hong_kong_harbour_ships.yaml by coupledcarla/shipport.py, which checked the start on the
+# map's water (bridge_starts.json). Keys: docs/ships.md. The other ship keeps her route.
+name: hong_kong_harbour_bridge
+city:
+  name: Hong Kong (Victoria Harbour)
+  country: China
+  continent: Asia
+  size: large
+  population: 7500000
+  lat: 22.29
+  lon: 114.169
+  drive: left
+port:
+  role: ferry
+  tile: ~/port-twin/hong_kong_harbour
+map:
+  name: hong_kong_harbour
+  bbox:
+  - 22.28371
+  - 114.1622
+  - 22.29629
+  - 114.1758
+  lefthand: true
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/hong_kong_harbour
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 12
+participants:
+- role: helm
+  kind: ship
+  hull: feeder
+  spawn:
+    lat: 22.286226
+    lon: 114.17387
+    heading: 300.0
+  speed_kn: 7.0
+  input: keyboard
+  view: bridge
+  bot:
+    path:
+    - - 22.291704
+      - 114.163218
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: second
+    hull: tug
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - 22.291388
+      - 114.16303
+    - - 22.285495
+      - 114.174489
+  - id: quay_1
+    hull: ropax
+    lies:
+      at:
+      - 22.294414
+      - 114.16661
+      heading_deg: 257.9
+      how: moored
+  - id: quay_2
+    hull: ropax
+    lies:
+      at:
+      - 22.29541
+      - 114.166385
+      heading_deg: 78.1
+      how: moored
+  - id: quay_3
+    hull: ropax
+    lies:
+      at:
+      - 22.297788
+      - 114.166625
+      heading_deg: 78.1
+      how: moored
+  - id: anchor_1
+    hull: ropax
+    lies:
+      at:
+      - 22.301635
+      - 114.150584
+      heading_deg: 299.1
+      how: anchored
+  - id: anchor_2
+    hull: tug
+    lies:
+      at:
+      - 22.300256
+      - 114.149157
+      heading_deg: 299.1
+      how: anchored
+logging:
+  carla_recorder: false
+trials:
+- duration_s: 300

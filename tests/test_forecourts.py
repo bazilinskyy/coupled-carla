@@ -317,7 +317,7 @@ def test_an_enclosed_bed_is_level_with_the_paving(tmp_path):
     ground, turf = _ground(sqs), _ground(level)
     assert bed.difference(ground.union(turf)).area < 0.01 and bed.difference(ground).area > 0.7 * bed.area
     top = 5.0 + P.KERB_HEIGHT_M - F.UNDER_KERB_M
-    assert all(0.0 <= top - F.LEVEL_UNDER_M - z <= 0.036 for _, _, _, z, *_ in level) and turf.intersection(LANES).area == 0.0
+    assert all(-1e-9 <= top - F.LEVEL_UNDER_M - z <= 0.036 for _, _, _, z, *_ in level) and turf.intersection(LANES).area == 0.0
     P._LAWNS[str(tmp_path)], P._FORECOURTS[str(tmp_path)] = [(94.0, 16.0, 10.0, 5.1, 0.0, 0.0, "lawn")], [(105.0, 16.0, 10.0, 5.12, 0.0, 0.0)]
     try:        # what grows there stands on it; no blades, as on CARLA's own lawn
         tree, blades = [0, 94.0, 16.0, 4.6, 0, 1, "tree"], [0, 93.0, 16.0, 4.6, 0, 1, "grass"]
@@ -351,6 +351,19 @@ def test_paving_slopes_down_to_a_sunk_square():
     assert top(19.99, 5.0) - 5.85 < 0.05 and top(12.0, 5.0) == pytest.approx(5.2, abs=0.01)
     paving, lawn = F.eased([sqs[2]], [(26.25, 5.0, 10.0, 3.98, 0.0, 0.0)])     # a bed beside it goes down with it
     assert paving == [sqs[2]] and min(z - abs(zx) * T / 2 for _, _, T, z, zx, _ in lawn) < 3.9 and _ground(lawn).area == pytest.approx(100.0)
+
+
+def test_the_ground_under_the_paving_is_polygons_only():
+    # a row of 2.5 m squares along a road: 2.5 m in from its open side is the row's edge at the road, a line
+    row = [(1.25 + 2.5 * k, 8.75, 2.5, 0.0, 0.0, 0.0) for k in range(4)]
+    road, big = box(-10, 10, 60, 20), (35.0, 5.0, 10.0, 0.0, 0.0, 0.0)
+    squares = unary_union([box(0, 7.5, 10, 10), box(30, 0, 40, 10)])
+    whole = unary_union([squares, road]).buffer(0.02, join_style=2).buffer(-2.52, join_style=2)
+    assert whole.intersection(squares).geom_type == "GeometryCollection"        # what shapely is slow with
+    got = F._within([*row, big], 2.5, [road])
+    assert got.geom_type == "MultiPolygon" and got.is_valid
+    assert got.area == pytest.approx(5.0 * 7.5) == pytest.approx(whole.intersection(squares).area)
+    assert F._within(row, 2.5, [road]).is_empty
 
 
 def test_the_level_lawn_is_carlas_own_raised():

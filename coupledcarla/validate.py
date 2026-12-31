@@ -31,7 +31,7 @@ from pathlib import Path
 
 import yaml
 
-from . import config, drones, emergency, micromobility, multigpu, photoreal, remotelog, responses, shipdisplay, \
+from . import config, drones, emergency, micromobility, multigpu, photoreal, remotelog, responses, shipdisplay, smallcraft, \
     shippilot, shiprider, ships, study, takeover, trams
 
 OVERRIDES = ("simulation", "traffic", "participants", "agents", "logging", "coupling", "ehmi", "eye_contact",
@@ -411,8 +411,38 @@ def check_trial_config(rep, tc, where, duration, geo_checks):
         rep.error(where, msg)
     ships.check_config(tc, where, rep.error, rep.warn,
                        lambda w, pts, kind: geo_checks.append((w, _points(rep, w, pts), kind, None)))
+    check_waterway(rep, tc, where)
     micromobility.check_config(tc, where, duration, rep.error, rep.warn,
                                lambda w, pts, kind: geo_checks.append((w, _points(rep, w, pts), kind, None)))
+
+
+def check_waterway(rep, tc, where):
+    """On a port tile (map.scenery.port_tile, where it is on this machine): a ship whose route crosses water shallower
+    than 1.2 times her draught (ports.DEPTH_MARGIN), and one ordered faster than the waterway's published limit."""
+    fleet = [s for s in _fleet(tc) if isinstance(s, dict) and s.get("route") and not smallcraft.mine(s.get("hull", "kvlcc2"))]
+    limit = (tc.get("port") or {}).get("speed_limit_kmh")
+    for s in _fleet(tc) if limit else []:
+        if isinstance(s, dict) and _num(s.get("speed_kn")) and s["speed_kn"] * 1.852 > limit + 0.05:
+            rep.warn(f"{where} ship {s.get('id')}", f"{s['speed_kn']} kn is {s['speed_kn'] * 1.852:.1f} km/h: faster than "
+                                                    f"the {limit:g} km/h allowed there")
+    folder = ((tc.get("map") or {}).get("scenery") or {}).get("port_tile")
+    if not (fleet and folder and (Path(folder).expanduser() / "water_5m.npz").exists()):
+        return
+    from . import porttile, ports, worldport
+    try:
+        tile = porttile.PortTile(folder)
+    except (OSError, ValueError, KeyError):
+        return
+    for s in fleet:
+        try:
+            hull = ships.hull_of(s)
+            got = worldport.least_depth(tile, s["route"], hull.beam)
+        except (TypeError, ValueError, KeyError, AttributeError):       # a wrong hull or route is said elsewhere
+            continue
+        need = ports.DEPTH_MARGIN * hull.draught
+        if got and got[0] < need - 0.05:
+            rep.warn(f"{where} ship {s.get('id')}", f"draws {hull.draught:g} m and crosses water {got[0]:g} m deep, "
+                     f"{got[1]} m along her route ({need:.1f} m wanted; the depth is coarse open data: worldport.py)")
 
 
 def _fleet(tc):
@@ -464,12 +494,15 @@ def check_automation(rep, pw, p, duration, geo_checks):
                                      "takeover: true); only the experimenter can request one")
 
 
-def check_geometry(rep, geo_checks, bbox, roads):
+def check_geometry(rep, geo_checks, bbox, roads, reach_m=0.0):
+    """reach_m: how far past the map's box its port tile's water is laid, where a ship can lie ("berth")."""
     if bbox:
         s, w, n, e = bbox
-        for where, pts, _, _ in geo_checks:
+        for where, pts, kind, _ in geo_checks:
             for lat, lon in pts:
-                if not (s <= lat <= n and w <= lon <= e):
+                up = reach_m / 111320.0 if kind == "berth" else 0.0
+                side = up / math.cos(math.radians(lat))
+                if not (s - up <= lat <= n + up and w - side <= lon <= e + side):
                     rep.error(where, f"{lat:.6f}, {lon:.6f} is outside the map's box [{s}, {w}, {n}, {e}]")
     starts = [(where, pts[0], name) for where, pts, kind, name in geo_checks if kind == "car" and name and pts]
     seen = set()
@@ -633,7 +666,9 @@ def check(raw, cfg, roads=True, participants=None, order=None):
         key = repr([(TRIAL_PREFIX.sub("", g[0]), g[1]) for g in geo_checks])
         if key not in seen_geo:            # trials that only change the weather share their geometry
             seen_geo.add(key)
-            check_geometry(rep, geo_checks, bbox, road_index)
+            sc = (tc.get("map") or {}).get("scenery") or {}
+            reach = float(sc.get("port_reach_m", 3000.0)) if isinstance(sc, dict) and sc.get("port_tile") else 0.0
+            check_geometry(rep, geo_checks, bbox, road_index, reach)
     # dedupe (the same problem in every trial)
     out, seen = [], set()
     for item in rep.items:

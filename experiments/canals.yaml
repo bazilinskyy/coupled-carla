@@ -1,0 +1,26 @@
+# Cities with boats on their canals or in their harbour: the four of these that show the most boats in CROWD's dashcam
+# footage and have no port here (coupledcarla/data/crowd_boats.json; tools/crowd_boats.py). As cities.yaml, with
+# boats_kmh: the speed the boats sail, the published limit where there is one:
+#   Amsterdam 6 km/h in the canals (iamsterdam.com, boating in Amsterdam); Copenhagen 4 knots in the canals (wonderfulcopenhagen.com,
+#   harbour safety); Delft 6 km/h (the city's water ordinance of 1996; not checked in that of 2024); Bergen: no limit
+#   found, 5 knots is our choice.
+# crafts: what sails there, and how often against the others (our choice: CROWD's class is "boat", without a kind).
+# `python -m coupledcarla.canals` writes experiments/canals/<slug>.yaml from the built maps.
+size_km: 1.4
+defaults:
+  traffic: {cars_per_hour: auto, bikes_per_hour: auto, buses_per_hour: 10}
+size_traffic:
+  large: {buses_per_hour: 20}
+  small: {buses_per_hour: 4}
+# sea: the water there is the sea, which the city maps leave out: a port tile (coupledcarla/worldport.py) as in ports.yaml
+tile_km: 8.0
+tile_root: ~/port-twin
+elevation_floor_m: 1.0
+busy_from: 500
+busy_sumo: {sumo_step: 0.1, sumo_thread: true, sumo_near: true}
+crafts: {water_taxi: 3, rib: 1, rowing_boat: 1}
+cities:
+  - {slug: delft, name: Delft, country: Netherlands, continent: Europe, size: small, population: 106000, lat: 52.0116, lon: 4.3600, drive: right, crowd: Delft, boats_kmh: 6.0, crafts: {rib: 2, rowing_boat: 1}}
+  - {slug: amsterdam_canals, name: "Amsterdam (canal belt)", country: Netherlands, continent: Europe, size: large, population: 930000, lat: 52.3690, lon: 4.8860, drive: right, crowd: Amsterdam, boats_kmh: 6.0}
+  - {slug: copenhagen_christianshavn, name: "Copenhagen (Christianshavn)", country: Denmark, continent: Europe, size: large, population: 660000, lat: 55.6750, lon: 12.5900, drive: right, crowd: Copenhagen, boats_kmh: 7.4, sea: true}
+  - {slug: bergen_vagen, name: "Bergen (Vågen)", country: Norway, continent: Europe, size: medium, population: 290000, lat: 60.3960, lon: 5.3200, drive: right, crowd: Bergen, boats_kmh: 9.2, sea: true, crafts: {water_taxi: 2, rib: 2, motor_yacht: 1}}

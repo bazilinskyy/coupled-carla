@@ -22,7 +22,8 @@ From the rules:
   sidelight is cut off between 1 and 3 deg outside its arc, here at 2, so that both show from dead ahead; the other
   arcs end sharply here (there: within 5 deg).
 Our choices: the after masthead light 4.5 m higher or more, the places within those limits, the size a light is drawn.
-Not here: the lights for anchoring, towing, fishing, pilots or a ship aground, the exemptions of inland rules (a barge
+A ship at anchor (`lies`, ships.py) shows rule 30's all-round white lights instead, a moored one none.
+Not here: the lights for towing, fishing, pilots or a ship aground, the exemptions of inland rules (a barge
 shows the lights of a sea-going ship of her length), and what hides a light besides other ships' hulls (buildings,
 quays, superstructures).
 """
@@ -58,6 +59,20 @@ def fit(length, beam, freeboard, bridge_x, bridge_up):
             ("red", bridge_x - 3.0, -0.47 * beam, side_up, RED, -112.5, SPILL_DEG, side_nm),
             ("stern", -0.5 * length, 0.0, freeboard + 1.5, WHITE, 112.5, 247.5, stern_nm)]
     return out
+
+
+def lying(length, beam, freeboard, how):
+    """The lights of a ship that lies still, rows as fit()'s. At anchor (rule 30): an all-round white light forward, and
+    from 50 m a second one aft, lower than the first (Annex I 2(k): the forward one 4.5 m higher and, from 50 m, at least
+    6 m above the hull); seen as far as rule 22's all-round lights. Moored to a quay: none, the rules ask for none there."""
+    if how != "anchored":
+        return []
+    nm = 3.0 if length >= 50.0 else 2.0
+    if length < 50.0:
+        return [("anchor", 0.3 * length, 0.0, freeboard + max(2.0, min(6.0, beam)), WHITE, -180.0, 180.0, nm)]
+    up = freeboard + max(10.5, min(12.0, beam))
+    return [("anchor", 0.465 * length, 0.0, up, WHITE, -180.0, 180.0, nm),
+            ("anchor aft", -0.45 * length, 0.0, up - 4.5, WHITE, -180.0, 180.0, nm)]
 
 
 def blue(length, freeboard, bridge_x, bridge_up, night):

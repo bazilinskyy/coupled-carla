@@ -1,0 +1,72 @@
+# Çanakkale (Dardanelles), Turkey: a participant at the helm of a ship on the port's fairway,
+# from her bridge. Generated from canakkale_ships.yaml by coupledcarla/shipport.py, which checked the start on the
+# map's water (bridge_starts.json). Keys: docs/ships.md. The other ship keeps her route.
+name: canakkale_bridge
+city:
+  name: Çanakkale (Dardanelles)
+  country: Turkey
+  continent: Asia
+  size: small
+  population: 200000
+  lat: 40.15
+  lon: 26.395
+  drive: right
+port:
+  role: cargo
+  tile: ~/port-twin/canakkale
+map:
+  name: canakkale
+  bbox:
+  - 40.14371
+  - 26.38677
+  - 40.15629
+  - 26.40323
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/canakkale
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 2
+participants:
+- role: helm
+  kind: ship
+  hull: kcs
+  spawn:
+    lat: 40.145174
+    lon: 26.389655
+    heading: 35.0
+  speed_kn: 7.0
+  input: keyboard
+  view: bridge
+  bot:
+    path:
+    - - 40.155185
+      - 26.398658
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: second
+    hull: tanker
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - 40.155799
+      - 26.397498
+    - - 40.14475
+      - 26.387562
+  - id: quay_1
+    hull: tug
+    lies:
+      at:
+      - 40.143151
+      - 26.380214
+      heading_deg: 315.3
+      how: moored
+logging:
+  carla_recorder: false
+trials:
+- duration_s: 300

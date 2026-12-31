@@ -164,7 +164,7 @@ def load_world(client, xodr, mc, slab=False, keep_lights=False, *, server=None):
     if bare:
         load_world.furniture = multigpu.furniture_left(world, say)
     if p["ground"]:
-        # A 3 km plane (with collision) 0.3 m under the road surface (roads dip a little in places): the
+        # A 3 km plane (with collision) 0.3 m under the road surface (roads dip a little in places) and the water: the
         # OpenDRIVE-only world has no terrain, so a car leaving the road mesh would otherwise fall out of it.
         bp = world.get_blueprint_library().find("static.prop.mesh")
         bounds = [w.transform.location for w in world.get_map().generate_waypoints(50.0)]
@@ -175,10 +175,11 @@ def load_world(client, xodr, mc, slab=False, keep_lights=False, *, server=None):
         # server may not have cooked the cube ("invalid actor description"): then the plane, then nothing.
         # The map's far landscape ring (farring.py: the real land to the horizon, cooked into the server) replaces both.
         ring = farring.spawn(world, Path(xodr).parent, carla) if slab else 0
-        choices = ([("/Game/Carla/Static/SideWalk/SideWalkCube.SideWalkCube", "20000", -0.45 - 10000.0)]
+        top = placement.slab_top(water)     # under the map's water too
+        choices = ([("/Game/Carla/Static/SideWalk/SideWalkCube.SideWalkCube", "20000", top - 10000.0)]
                    if slab and not ring else [])
         if not ring:
-            choices.append(("/Engine/BasicShapes/Plane.Plane", "3000", -0.3))
+            choices.append(("/Engine/BasicShapes/Plane.Plane", "3000", top + 0.15))
         for mesh, scale, z in choices:
             bp.set_attribute("mesh_path", mesh)
             bp.set_attribute("scale", scale)

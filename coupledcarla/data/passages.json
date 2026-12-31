@@ -1,0 +1,511 @@
+{
+ "fetched": "2026-12-30",
+ "passages": {
+  "Bab el-Mandeb Strait": {
+   "2019": {
+    "container": 16.78,
+    "days": 365,
+    "dry_bulk": 11.69,
+    "general_cargo": 4.18,
+    "roro": 3.1,
+    "tanker": 17.7
+   },
+   "2025": {
+    "container": 6.7,
+    "days": 365,
+    "dry_bulk": 9.96,
+    "general_cargo": 4.62,
+    "roro": 0.73,
+    "tanker": 11.47
+   }
+  },
+  "Balabac Strait": {
+   "2019": {
+    "container": 1.34,
+    "days": 365,
+    "dry_bulk": 5.18,
+    "general_cargo": 1.81,
+    "roro": 0.08,
+    "tanker": 3.85
+   },
+   "2025": {
+    "container": 0.74,
+    "days": 365,
+    "dry_bulk": 4.06,
+    "general_cargo": 1.5,
+    "roro": 0.03,
+    "tanker": 2.93
+   }
+  },
+  "Bering Strait": {
+   "2019": {
+    "container": 0.16,
+    "days": 365,
+    "dry_bulk": 0.29,
+    "general_cargo": 0.29,
+    "roro": 0.05,
+    "tanker": 0.34
+   },
+   "2025": {
+    "container": 0.1,
+    "days": 365,
+    "dry_bulk": 0.15,
+    "general_cargo": 0.33,
+    "roro": 0.0,
+    "tanker": 0.45
+   }
+  },
+  "Bohai Strait": {
+   "2019": {
+    "container": 21.45,
+    "days": 365,
+    "dry_bulk": 78.4,
+    "general_cargo": 15.67,
+    "roro": 3.0,
+    "tanker": 29.7
+   },
+   "2025": {
+    "container": 20.98,
+    "days": 365,
+    "dry_bulk": 92.26,
+    "general_cargo": 19.38,
+    "roro": 1.66,
+    "tanker": 36.12
+   }
+  },
+  "Bosporus Strait": {
+   "2019": {
+    "container": 8.39,
+    "days": 365,
+    "dry_bulk": 23.07,
+    "general_cargo": 47.64,
+    "roro": 0.96,
+    "tanker": 24.46
+   },
+   "2025": {
+    "container": 9.81,
+    "days": 365,
+    "dry_bulk": 20.23,
+    "general_cargo": 38.01,
+    "roro": 0.56,
+    "tanker": 23.77
+   }
+  },
+  "Cape of Good Hope": {
+   "2019": {
+    "container": 5.67,
+    "days": 365,
+    "dry_bulk": 26.75,
+    "general_cargo": 2.62,
+    "roro": 1.35,
+    "tanker": 11.73
+   },
+   "2025": {
+    "container": 20.24,
+    "days": 365,
+    "dry_bulk": 44.57,
+    "general_cargo": 4.26,
+    "roro": 3.5,
+    "tanker": 16.89
+   }
+  },
+  "Dover Strait": {
+   "2019": {
+    "container": 34.9,
+    "days": 365,
+    "dry_bulk": 19.13,
+    "general_cargo": 40.28,
+    "roro": 12.76,
+    "tanker": 52.77
+   },
+   "2025": {
+    "container": 36.26,
+    "days": 365,
+    "dry_bulk": 24.2,
+    "general_cargo": 41.83,
+    "roro": 10.64,
+    "tanker": 61.82
+   }
+  },
+  "Gibraltar Strait": {
+   "2019": {
+    "container": 28.64,
+    "days": 365,
+    "dry_bulk": 25.06,
+    "general_cargo": 20.65,
+    "roro": 5.41,
+    "tanker": 35.63
+   },
+   "2025": {
+    "container": 32.75,
+    "days": 365,
+    "dry_bulk": 27.11,
+    "general_cargo": 23.61,
+    "roro": 5.26,
+    "tanker": 46.64
+   }
+  },
+  "Kerch Strait": {
+   "2019": {
+    "container": 0.36,
+    "days": 365,
+    "dry_bulk": 1.9,
+    "general_cargo": 37.47,
+    "roro": 0.45,
+    "tanker": 12.95
+   },
+   "2025": {
+    "container": 0.13,
+    "days": 365,
+    "dry_bulk": 2.63,
+    "general_cargo": 7.05,
+    "roro": 0.03,
+    "tanker": 3.99
+   }
+  },
+  "Korea Strait": {
+   "2019": {
+    "container": 55.14,
+    "days": 365,
+    "dry_bulk": 41.29,
+    "general_cargo": 58.63,
+    "roro": 8.79,
+    "tanker": 66.16
+   },
+   "2025": {
+    "container": 56.08,
+    "days": 365,
+    "dry_bulk": 40.19,
+    "general_cargo": 54.62,
+    "roro": 8.91,
+    "tanker": 59.56
+   }
+  },
+  "Lombok Strait": {
+   "2019": {
+    "container": 0.27,
+    "days": 365,
+    "dry_bulk": 23.43,
+    "general_cargo": 1.8,
+    "roro": 0.31,
+    "tanker": 7.3
+   },
+   "2025": {
+    "container": 0.24,
+    "days": 365,
+    "dry_bulk": 26.27,
+    "general_cargo": 1.45,
+    "roro": 0.28,
+    "tanker": 7.6
+   }
+  },
+  "Luzon Strait": {
+   "2019": {
+    "container": 4.96,
+    "days": 365,
+    "dry_bulk": 27.73,
+    "general_cargo": 3.98,
+    "roro": 2.37,
+    "tanker": 21.78
+   },
+   "2025": {
+    "container": 8.29,
+    "days": 365,
+    "dry_bulk": 29.41,
+    "general_cargo": 4.68,
+    "roro": 2.44,
+    "tanker": 21.56
+   }
+  },
+  "Magellan Strait": {
+   "2019": {
+    "container": 0.31,
+    "days": 365,
+    "dry_bulk": 1.94,
+    "general_cargo": 0.27,
+    "roro": 0.22,
+    "tanker": 0.88
+   },
+   "2025": {
+    "container": 0.31,
+    "days": 365,
+    "dry_bulk": 2.14,
+    "general_cargo": 0.26,
+    "roro": 0.19,
+    "tanker": 1.11
+   }
+  },
+  "Makassar Strait": {
+   "2019": {
+    "container": 2.15,
+    "days": 365,
+    "dry_bulk": 40.66,
+    "general_cargo": 2.26,
+    "roro": 0.19,
+    "tanker": 5.03
+   },
+   "2025": {
+    "container": 1.66,
+    "days": 365,
+    "dry_bulk": 37.5,
+    "general_cargo": 2.25,
+    "roro": 0.1,
+    "tanker": 4.86
+   }
+  },
+  "Malacca Strait": {
+   "2019": {
+    "container": 42.5,
+    "days": 365,
+    "dry_bulk": 41.07,
+    "general_cargo": 13.13,
+    "roro": 5.97,
+    "tanker": 67.48
+   },
+   "2025": {
+    "container": 61.43,
+    "days": 365,
+    "dry_bulk": 64.32,
+    "general_cargo": 18.78,
+    "roro": 7.51,
+    "tanker": 82.45
+   }
+  },
+  "Mindoro Strait": {
+   "2019": {
+    "container": 1.48,
+    "days": 365,
+    "dry_bulk": 36.47,
+    "general_cargo": 2.93,
+    "roro": 0.19,
+    "tanker": 3.6
+   },
+   "2025": {
+    "container": 1.73,
+    "days": 365,
+    "dry_bulk": 26.48,
+    "general_cargo": 2.52,
+    "roro": 0.06,
+    "tanker": 2.68
+   }
+  },
+  "Mona Passage": {
+   "2019": {
+    "container": 3.73,
+    "days": 365,
+    "dry_bulk": 2.47,
+    "general_cargo": 1.73,
+    "roro": 0.55,
+    "tanker": 2.59
+   },
+   "2025": {
+    "container": 3.41,
+    "days": 365,
+    "dry_bulk": 2.85,
+    "general_cargo": 1.64,
+    "roro": 0.67,
+    "tanker": 2.47
+   }
+  },
+  "Ombai Strait": {
+   "2019": {
+    "container": 1.33,
+    "days": 365,
+    "dry_bulk": 6.42,
+    "general_cargo": 1.38,
+    "roro": 0.13,
+    "tanker": 3.44
+   },
+   "2025": {
+    "container": 1.15,
+    "days": 365,
+    "dry_bulk": 4.91,
+    "general_cargo": 0.72,
+    "roro": 0.1,
+    "tanker": 3.66
+   }
+  },
+  "Oresund Strait": {
+   "2019": {
+    "container": 6.85,
+    "days": 365,
+    "dry_bulk": 5.58,
+    "general_cargo": 24.73,
+    "roro": 4.3,
+    "tanker": 12.12
+   },
+   "2025": {
+    "container": 5.49,
+    "days": 365,
+    "dry_bulk": 6.45,
+    "general_cargo": 20.45,
+    "roro": 2.68,
+    "tanker": 12.0
+   }
+  },
+  "Panama Canal": {
+   "2019": {
+    "container": 7.09,
+    "days": 365,
+    "dry_bulk": 7.49,
+    "general_cargo": 2.7,
+    "roro": 2.31,
+    "tanker": 12.43
+   },
+   "2025": {
+    "container": 7.86,
+    "days": 365,
+    "dry_bulk": 5.88,
+    "general_cargo": 2.33,
+    "roro": 2.39,
+    "tanker": 12.65
+   }
+  },
+  "Strait of Hormuz": {
+   "2019": {
+    "container": 10.3,
+    "days": 365,
+    "dry_bulk": 12.11,
+    "general_cargo": 2.98,
+    "roro": 1.73,
+    "tanker": 41.99
+   },
+   "2025": {
+    "container": 16.54,
+    "days": 365,
+    "dry_bulk": 13.12,
+    "general_cargo": 4.68,
+    "roro": 3.01,
+    "tanker": 48.18
+   }
+  },
+  "Suez Canal": {
+   "2019": {
+    "container": 17.13,
+    "days": 365,
+    "dry_bulk": 11.4,
+    "general_cargo": 5.01,
+    "roro": 2.59,
+    "tanker": 16.34
+   },
+   "2025": {
+    "container": 9.18,
+    "days": 365,
+    "dry_bulk": 9.84,
+    "general_cargo": 4.17,
+    "roro": 0.73,
+    "tanker": 14.62
+   }
+  },
+  "Sunda Strait": {
+   "2019": {
+    "container": 3.29,
+    "days": 365,
+    "dry_bulk": 9.39,
+    "general_cargo": 2.74,
+    "roro": 0.58,
+    "tanker": 10.68
+   },
+   "2025": {
+    "container": 3.27,
+    "days": 365,
+    "dry_bulk": 12.08,
+    "general_cargo": 3.49,
+    "roro": 1.09,
+    "tanker": 12.01
+   }
+  },
+  "Taiwan Strait": {
+   "2019": {
+    "container": 85.78,
+    "days": 365,
+    "dry_bulk": 65.19,
+    "general_cargo": 31.01,
+    "roro": 7.05,
+    "tanker": 64.52
+   },
+   "2025": {
+    "container": 89.62,
+    "days": 365,
+    "dry_bulk": 62.56,
+    "general_cargo": 28.48,
+    "roro": 6.56,
+    "tanker": 51.61
+   }
+  },
+  "Torres Strait": {
+   "2019": {
+    "container": 1.6,
+    "days": 365,
+    "dry_bulk": 3.72,
+    "general_cargo": 1.41,
+    "roro": 0.34,
+    "tanker": 1.75
+   },
+   "2025": {
+    "container": 1.18,
+    "days": 365,
+    "dry_bulk": 4.87,
+    "general_cargo": 1.11,
+    "roro": 0.24,
+    "tanker": 2.14
+   }
+  },
+  "Tsugaru Strait": {
+   "2019": {
+    "container": 10.34,
+    "days": 365,
+    "dry_bulk": 13.68,
+    "general_cargo": 7.71,
+    "roro": 1.6,
+    "tanker": 12.53
+   },
+   "2025": {
+    "container": 10.58,
+    "days": 365,
+    "dry_bulk": 12.66,
+    "general_cargo": 7.18,
+    "roro": 2.39,
+    "tanker": 12.89
+   }
+  },
+  "Windward Passage": {
+   "2019": {
+    "container": 7.02,
+    "days": 365,
+    "dry_bulk": 2.18,
+    "general_cargo": 3.1,
+    "roro": 1.74,
+    "tanker": 2.51
+   },
+   "2025": {
+    "container": 7.93,
+    "days": 365,
+    "dry_bulk": 1.65,
+    "general_cargo": 2.48,
+    "roro": 1.91,
+    "tanker": 1.7
+   }
+  },
+  "Yucatan Channel": {
+   "2019": {
+    "container": 8.55,
+    "days": 365,
+    "dry_bulk": 7.58,
+    "general_cargo": 4.26,
+    "roro": 1.16,
+    "tanker": 21.19
+   },
+   "2025": {
+    "container": 9.99,
+    "days": 365,
+    "dry_bulk": 7.59,
+    "general_cargo": 4.15,
+    "roro": 0.93,
+    "tanker": 25.27
+   }
+  }
+ },
+ "source": "IMF PortWatch, Daily Chokepoint Transit Calls (portwatch.imf.org)",
+ "unit": "mean ships per day"
+}

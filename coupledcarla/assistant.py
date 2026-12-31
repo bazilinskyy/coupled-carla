@@ -67,8 +67,9 @@ How to work
   needs minutes, not seconds: trials with ships last about 300 seconds. ship_encounters tells how near two ships come when
   nobody acts; for a study in which somebody must act, let them come within about 100 m, 100 to 200 seconds from the start.
 - When no ready map is the place they want, look it up with find_place, ask which result they mean if it is not clear, and
-  call order_map. That only puts the order on the page: they start it with a button, it takes minutes, and you are told
-  when it is ready. Do not say that it is being built before you are told.
+  call order_map. Prefer a result marked prepared (our own ports, straits, canals and cities; ports, straits and canals come
+  with water of known depth and lanes for ships) when it is the place they mean. This only puts the
+  order on the page: they start it with a button, it takes minutes, and you are told when it is ready. Do not say that it is being built before you are told.
 - When a wish does not fit the street that was agreed on, say so and ask before you move the scene to another street.
 
 What this version can do: maps that are built and ordering new ones, self-driving cars that keep to one speed and may

@@ -1,0 +1,88 @@
+# Shimonoseki (Kanmon Strait), Japan: a participant at the helm of a ship on the port's fairway,
+# from her bridge. Generated from kanmon_ships.yaml by coupledcarla/shipport.py, which checked the start on the
+# map's water (bridge_starts.json). Keys: docs/ships.md. The other ship keeps her route.
+name: kanmon_bridge
+city:
+  name: Shimonoseki (Kanmon Strait)
+  country: Japan
+  continent: Asia
+  size: medium
+  population: 250000
+  lat: 33.959
+  lon: 130.95
+  drive: left
+port:
+  role: cargo
+  tile: ~/port-twin/kanmon
+map:
+  name: kanmon
+  bbox:
+  - 33.95271
+  - 130.94242
+  - 33.96529
+  - 130.95758
+  lefthand: true
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/kanmon
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 6
+participants:
+- role: helm
+  kind: ship
+  hull: feeder
+  spawn:
+    lat: 33.953654
+    lon: 130.94892
+    heading: 65.0
+  speed_kn: 7.0
+  input: keyboard
+  view: bridge
+  bot:
+    path:
+    - - 33.956522
+      - 130.956683
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: second
+    hull: tug
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - 33.957264
+      - 130.956288
+    - - 33.954049
+      - 130.947585
+  - id: quay_1
+    hull: tug
+    lies:
+      at:
+      - 33.955952
+      - 130.942993
+      heading_deg: 283.6
+      how: moored
+  - id: quay_2
+    hull: tug
+    lies:
+      at:
+      - 33.955559
+      - 130.942843
+      heading_deg: 285.3
+      how: moored
+  - id: quay_3
+    hull: tug
+    lies:
+      at:
+      - 33.954271
+      - 130.964608
+      heading_deg: 249.9
+      how: moored
+logging:
+  carla_recorder: false
+trials:
+- duration_s: 218

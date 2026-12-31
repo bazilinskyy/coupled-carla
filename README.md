@@ -3660,14 +3660,16 @@ does not rebound, there is no friction and no damage; an AI ship goes on with he
 
 <details><summary><b>Other ports, analysis and logs</b></summary>
 
-**Other ports.** [`experiments/ports`](experiments/ports) has a bridge experiment (`<port>_bridge.yaml`) for 16 of the 18
-[ports worldwide](#ports-worldwide), from Antwerp to Valparaíso. [`shipport.py`](coupledcarla/shipport.py) makes them from a
-port's ships experiment and its built map, and checks each start: the ship lies in the map's water, clear of the shore, with
-room ahead, and her bot sails on for at least two minutes without touching anything.
-[`bridge_starts.json`](experiments/ports/bridge_starts.json) has the numbers, and why Los Angeles and Valletta have none (no
-room ahead). Build a port's map first (`python -m coupledcarla.ports --only <port>`). No depths were checked. Only
-Busan's was run in CARLA (60 s, 2026-12-26, at 0.4 of real time); replayed without it, no ship of the 16 touched land or
-the other ship.
+**Other ports, straits and canals.** [`experiments/ports`](experiments/ports) has a bridge experiment (`<port>_bridge.yaml`)
+for all 32 [ports, straits and canals](#ports-worldwide), from Antwerp to the Suez Canal.
+[`shipport.py`](coupledcarla/shipport.py) makes them from a port's ships experiment and its built map, and checks each start:
+the ship lies in the map's water, clear of the shore, with room ahead, and her bot sails on without touching anything until
+the trial or her lane ends (in Durban, where the lane ends at a quay, until she would come close to it).
+[`bridge_starts.json`](experiments/ports/bridge_starts.json) has the numbers: replayed without CARLA for 191 to 300 s, no
+ship came within 10 m of the shore or 22 m of the other ship. In 9 of the 32 a smaller ship than the port's usual one is
+steered, as that one had no room. The lanes are those of the ships experiment, deep enough for its ships. Build a port's map
+first (`python -m coupledcarla.ports --only <port>`). Four were run in CARLA 1.0 for 60 s with the bot at the helm (Durban,
+Istanbul, the Kiel Canal, Los Angeles; 2026-12-30): no contact or grounding, at 0.96 to 1.00 of real time.
 
 **Analysis.** After the trial, and with `python -m coupledcarla.analysis`, [`shipanalysis.py`](coupledcarla/shipanalysis.py)
 writes `ship_encounters.csv` (per other ship: kind of encounter and who gives way, or `no risk`, least gap, CPA and time to it, PET, her
@@ -4085,12 +4087,25 @@ square on the waterfront, with a driver experiment and one with ships
 | Straits | 🇹🇷&nbsp;Istanbul (Bosphorus), 🇹🇷&nbsp;Çanakkale (Dardanelles), 🇮🇷&nbsp;Hormuz Island, 🇸🇬&nbsp;Singapore (Marina South), 🇭🇰&nbsp;Hong Kong (Victoria Harbour), 🇩🇰&nbsp;Helsingør (Øresund), 🇮🇹&nbsp;Messina, 🇪🇸&nbsp;Tarifa (Gibraltar), 🇯🇵&nbsp;Shimonoseki (Kanmon) |
 | Canals and rivers | 🇪🇬&nbsp;Suez Canal (El Qantara), 🇪🇬&nbsp;Port Said, 🇵🇦&nbsp;Panama Canal (Balboa), 🇩🇪&nbsp;Kiel Canal (Rendsburg), 🇳🇱&nbsp;Rotterdam (Nieuwe Maas) |
 
-`python -m coupledcarla.ports --only suez_canal` builds one; `suez_canal_ships.yaml` is the experiment with ships.
+![Twelve places on the water with a ship or boat under way: Istanbul, Çanakkale, the Suez Canal, the Kiel Canal, the Panama Canal, Singapore, Hong Kong, Rotterdam, Bergen, Delft, Amsterdam and Copenhagen](docs/img/waterways.jpg)
+
+*Frames from CARLA 1.0, each of a ship or boat of the place's own experiment (`tools/waterway_shots.py`).*
+
+`python -m coupledcarla.ports --only suez_canal` builds one. Each port, strait and canal comes with these experiments in
+`experiments/ports/`:
+
+| File | What happens |
+|---|---|
+| `<slug>.yaml` | you drive along the waterfront |
+| `<slug>_ships.yaml` | two ships pass, others lie at the quays or at anchor where the map has berths |
+| `<slug>_bridge.yaml` | you stand at the helm of the port's ship |
+| `<slug>_traffic.yaml` | an hour of ships at the real rate and mix of types (Istanbul, Suez, Port Said, Panama; IMF PortWatch) |
+
 Each was driven and sailed in CARLA 1.0, with the ships' distances, collisions and speed in
 [`docs/waterway_tests.md`](docs/waterway_tests.md). A map with much scenery runs well below real time there: see the
-real-time factors before you plan a study with a participant.
-Those factors are from a shared machine, not a controlled comparison: Istanbul, Port Said and Suez ran later than the
-rest, with newer bridge code and beside another job.
+real-time factors before you plan a study with a participant. They are from a shared machine and do not rank the places.
+`server.omit_static_actors: true` makes these maps two to three times faster to drive, where the server has it
+([docs/waterways.md](docs/waterways.md#speed)).
 
 <details><summary><b>Where water, terrain and buildings come from, and the smoke test</b></summary>
 
@@ -4115,25 +4130,31 @@ global open data ([`coupledcarla/worldport.py`](coupledcarla/worldport.py)), int
   tile's water for the trial's 300 s: where a lane's end lies too close to the shore for her she starts further on, 10 m
   clear, and where the lane is then too short for 7 knots she sails slower (4 knots at least). In a longer trial a ship that
   has reached her lane's end runs on, and in some ports onto the shore.
-- **depth**: in the straits and canals ships use only water at least 1.2 times their draught deep, and a smaller ship sails where
-  there is no such lane for the larger one. Two ships meet only with room between them; otherwise, and in the Suez Canal, they
-  sail as a convoy. The open bed data has cells of about 100 to 450 m and does not show dredged canals: Suez (24 m) and Kiel
-  (11 m) have their published depths (`dredged_m` in `ports.yaml`). The 18 ports above were made without this rule: in most
-  of them the ships cross water that is too shallow for them in that data. Hormuz Island has tugs only, as the sea by the
-  town is shallow and the tankers' route is out of the map.
+- **depth**: ships use only water at least 1.2 times their draught deep, and a smaller ship sails where there is no such lane
+  for the larger one. Two ships meet only with room between them; otherwise, and in the Suez Canal, they sail as a convoy.
+  The open bed data has cells of about 100 to 450 m and does not show dredged channels: nine ports, Suez and Kiel
+  have a published depth or largest draught (`channel_m` and `dredged_m` in `ports.yaml`, with the sources). Hormuz Island has tugs
+  only, as the sea by the town is shallow and the tankers' route is out of the map.
 
 ```bash
 python -m coupledcarla.ports                       # tiles in ~/port-twin/<slug>, experiments, maps
 python tools/test_ports.py --duration 40           # smoke test: writes docs/port_tests.md and docs/port_tests.json
 ```
 
-The smoke test runs a driver trial and a ships trial on every port map; its results are in
-[`docs/port_tests.md`](docs/port_tests.md). Shanghai was tested with its roads and ships only: the
-OpenStreetMap server did not answer when its scenery was built. The scenery has been built since (2026-12-26), but the smoke
-test was not repeated with it. Nor was it repeated after the ships of ten ports got new starts or speeds (2026-12-26): in
-the tested files nine ports had a ship that started or ended on land.
+The smoke test runs a driver trial and a ships trial on every map; all 64 passed without collisions
+([`docs/port_tests.md`](docs/port_tests.md), [`docs/waterway_tests.md`](docs/waterway_tests.md)). The ships trials are of
+2026-12-30, with today's lanes and the ships lying still, on a server that leaves static scenery out. The driver trials of the 18
+ports are of 2026-12-22, Shanghai's without its scenery, which was built later; those of the 14 straits and canals are of
+2026-12-30. The four canal cities each ran for 60 s with their boats.
 
 </details>
+
+**Cities with canals.** 🇳🇱&nbsp;Delft, 🇳🇱&nbsp;Amsterdam, 🇩🇰&nbsp;Copenhagen and 🇳🇴&nbsp;Bergen have boats on their canals or in
+their harbour, as many an hour as CROWD's dashcam footage shows there: `python -m coupledcarla.canals --only delft` builds the
+map, `experiments/canals/delft_boats.yaml` is the experiment.
+
+**All details: [docs/waterways.md](docs/waterways.md)** (depth, real rates, ships lying still, speed limits, canal cities, what is
+assumed).
 
 ## Traffic
 

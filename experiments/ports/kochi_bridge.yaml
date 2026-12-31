@@ -32,10 +32,10 @@ traffic:
 participants:
 - role: helm
   kind: ship
-  hull: barge
+  hull: feeder
   spawn:
-    lat: 9.961598
-    lon: 76.264014
+    lat: 9.961701
+    lon: 76.263912
     heading: 315.0
   speed_kn: 7.0
   input: keyboard
@@ -50,7 +50,7 @@ ships:
     wind_mps: auto
   fleet:
   - id: second
-    hull: tanker
+    hull: tug
     speed_kn: 7.0
     start_s: 45.0
     route:
@@ -58,5 +58,31 @@ ships:
       - 76.254272
     - - 9.96042
       - 76.264681
+  - id: quay_1
+    hull: tug
+    lies:
+      at:
+      - 9.966439
+      - 76.259843
+      heading_deg: 124.5
+      how: moored
+  - id: quay_2
+    hull: feeder
+    lies:
+      at:
+      - 9.973307
+      - 76.270225
+      heading_deg: 110.3
+      how: moored
+  - id: quay_3
+    hull: feeder
+    lies:
+      at:
+      - 9.965259
+      - 76.261465
+      heading_deg: 125.9
+      how: moored
+logging:
+  carla_recorder: false
 trials:
 - duration_s: 300

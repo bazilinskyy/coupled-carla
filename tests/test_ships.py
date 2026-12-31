@@ -319,3 +319,38 @@ def test_a_hull_estimated_from_its_particulars(carla_mod, tmp_path):
                        lambda w, m: errs.append(f"{w}: {m}"), None, lambda *a: None)
     text = " | ".join(errs)
     assert "unknown key 'colour'" in text and "needs beam" in text and "a preset's name or" in text
+
+
+def test_a_ship_that_lies_still_stays_there(tmp_path, carla_mod):  # noqa: F811
+    from coupledcarla import shiplights, ships
+    spec = [{"id": "q", "hull": "feeder", "lies": {"at": north_east(100.0, 50.0), "heading_deg": 30.0, "how": "moored"}},
+            {"id": "a", "hull": "feeder", "lies": {"at": north_east(300.0, 50.0), "heading_deg": 90.0}}]
+    tc = {"ships": {"fleet": spec, "visual": "shapes", "environment": {"wind_mps": 12.0, "current_mps": 1.0}},
+          "simulation": {"step": 0.1}}
+    sw = ships.ShipWorld(FakeWorld(carla_mod), None, GEO, tc, tmp_path, tmp_path, log=lambda m: None)
+    sw.start()
+    for k in range(100):
+        sw.step(0.1 * k, 0.1)
+    assert [(s.state, round(s.ship.x), round(s.ship.y), round(math.degrees(s.ship.psi))) for s in sw.ships] == \
+        [("moored", 100, 50, 30), ("anchored", 300, 50, 90)]
+    got = sw.summary()
+    assert got["sailed_m"] == {"q": 0.0, "a": 0.0} and got["arrived"] == []
+    sw.close()
+    # rule 30: a second, lower light aft from 50 m; none at a quay
+    big, small = shiplights.lying(150.0, 25.0, 8.0, "anchored"), shiplights.lying(30.0, 8.0, 2.0, "anchored")
+    assert len(big) == 2 and big[0][1] > 0 > big[1][1] and big[0][3] - big[1][3] >= 4.5 and big[0][3] - 8.0 >= 6.0
+    assert len(small) == 1 and shiplights.lying(150.0, 25.0, 8.0, "moored") == []
+
+
+def test_the_checks_of_a_ship_that_lies_still():
+    from coupledcarla import ships
+
+    def said(spec):
+        out = []
+        ships.check_config({"ships": {"fleet": [spec]}}, "t", lambda w, m: out.append(m), lambda w, m: None,
+                           lambda *a: None)
+        return out
+    ok = {"id": "q", "hull": "feeder", "lies": {"at": [51.0, 4.0], "heading_deg": 30, "how": "moored"}}
+    assert said(ok) == []
+    assert said({**ok, "lies": {"heading_deg": 3}}) and said({**ok, "lies": {"at": [51.0, 4.0], "how": "aground"}})
+    assert said({**ok, "route": [[51.0, 4.0], [51.1, 4.0]]})

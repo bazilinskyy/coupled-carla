@@ -1,0 +1,88 @@
+# Hormuz Island (Strait of Hormuz), Iran: a participant at the helm of a ship on the port's fairway,
+# from her bridge. Generated from hormuz_island_ships.yaml by coupledcarla/shipport.py, which checked the start on the
+# map's water (bridge_starts.json). Keys: docs/ships.md. The other ship keeps her route.
+name: hormuz_island_bridge
+city:
+  name: Hormuz Island (Strait of Hormuz)
+  country: Iran
+  continent: Asia
+  size: small
+  population: 6000
+  lat: 27.097
+  lon: 56.452
+  drive: right
+port:
+  role: ferry
+  tile: ~/port-twin/hormuz_island
+map:
+  name: hormuz_island
+  bbox:
+  - 27.09071
+  - 56.44494
+  - 27.10329
+  - 56.45906
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/hormuz_island
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 2
+participants:
+- role: helm
+  kind: ship
+  hull: tug
+  spawn:
+    lat: 27.095951
+    lon: 56.448518
+    heading: 25.0
+  speed_kn: 7.0
+  input: keyboard
+  view: bridge
+  bot:
+    path:
+    - - 27.102428
+      - 56.451854
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: second
+    hull: tug
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - 27.102617
+      - 56.451396
+    - - 27.095812
+      - 56.447891
+  - id: quay_1
+    hull: tug
+    lies:
+      at:
+      - 27.094205
+      - 56.444621
+      heading_deg: 118.5
+      how: moored
+  - id: quay_2
+    hull: tug
+    lies:
+      at:
+      - 27.093875
+      - 56.445473
+      heading_deg: 212.0
+      how: moored
+  - id: quay_3
+    hull: tug
+    lies:
+      at:
+      - 27.092597
+      - 56.445588
+      heading_deg: 102.0
+      how: moored
+logging:
+  carla_recorder: false
+trials:
+- duration_s: 243

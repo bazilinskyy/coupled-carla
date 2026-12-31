@@ -3,9 +3,9 @@
   "free_ahead_m": 1100.0,
   "hull": "feeder",
   "lane": "first",
-  "least_gap_m": 97.5,
+  "least_gap_m": 103.0,
   "least_shore_m": 28.3,
-  "role_hull": "feeder",
+  "role_hull": "ropax",
   "sailed_m": 1080.3,
   "sailed_s": 300.0,
   "shore_m": 142.9,
@@ -16,35 +16,51 @@
   ]
  },
  "auckland_port": {
-  "free_ahead_m": 1125.0,
-  "hull": "kcs",
+  "free_ahead_m": 1200.0,
+  "hull": "feeder",
   "lane": "first",
-  "least_gap_m": 72.7,
-  "least_shore_m": 104.7,
-  "role_hull": "kcs",
+  "least_gap_m": 82.6,
+  "least_shore_m": 109.6,
+  "role_hull": "feeder",
   "sailed_m": 1080.3,
   "sailed_s": 300.0,
-  "shore_m": 111.1,
+  "shore_m": 115.9,
   "start": [
-   -36.840008,
-   174.780457,
+   -36.840156,
+   174.780927,
    290.0
   ]
  },
  "busan": {
-  "free_ahead_m": 1500.0,
+  "free_ahead_m": 1400.0,
   "hull": "ropax",
   "lane": "first",
-  "least_gap_m": 32.7,
-  "least_shore_m": 64.1,
+  "least_gap_m": 27.7,
+  "least_shore_m": 85.7,
   "role_hull": "ropax",
   "sailed_m": 1080.3,
   "sailed_s": 300.0,
-  "shore_m": 64.3,
+  "shore_m": 84.8,
   "start": [
-   35.098105,
-   129.04005,
+   35.098838,
+   129.040865,
    45.0
+  ]
+ },
+ "canakkale": {
+  "free_ahead_m": 1375.0,
+  "hull": "kcs",
+  "lane": "first",
+  "least_gap_m": 92.7,
+  "least_shore_m": 366.2,
+  "role_hull": "kcs",
+  "sailed_m": 1080.3,
+  "sailed_s": 300.0,
+  "shore_m": 616.6,
+  "start": [
+   40.145174,
+   26.389655,
+   35.0
   ]
  },
  "dakar": {
@@ -64,35 +80,35 @@
   ]
  },
  "durban": {
-  "free_ahead_m": 1275.0,
+  "free_ahead_m": 825.0,
   "hull": "kcs",
   "lane": "first",
-  "least_gap_m": 82.7,
-  "least_shore_m": 113.8,
+  "least_gap_m": 372.7,
+  "least_shore_m": 11.6,
   "role_hull": "kcs",
-  "sailed_m": 1080.3,
-  "sailed_s": 300.0,
-  "shore_m": 613.7,
+  "sailed_m": 848.1,
+  "sailed_s": 235.5,
+  "shore_m": 553.3,
   "start": [
-   -29.870968,
-   31.020129,
-   55.0
+   -29.870251,
+   31.030165,
+   340.0
   ]
  },
  "halifax": {
-  "free_ahead_m": 1400.0,
+  "free_ahead_m": 1125.0,
   "hull": "kcs",
   "lane": "first",
-  "least_gap_m": 62.7,
-  "least_shore_m": 99.3,
+  "least_gap_m": 82.6,
+  "least_shore_m": 145.0,
   "role_hull": "kcs",
   "sailed_m": 1080.3,
   "sailed_s": 300.0,
-  "shore_m": 99.4,
+  "shore_m": 144.6,
   "start": [
-   44.643565,
-   -63.55906,
-   315.0
+   44.644084,
+   -63.558692,
+   325.0
   ]
  },
  "hamburg": {
@@ -111,6 +127,70 @@
    295.0
   ]
  },
+ "helsingor": {
+  "free_ahead_m": 1325.0,
+  "hull": "ropax",
+  "lane": "first",
+  "least_gap_m": 87.7,
+  "least_shore_m": 183.3,
+  "role_hull": "ropax",
+  "sailed_m": 1080.3,
+  "sailed_s": 300.0,
+  "shore_m": 278.0,
+  "start": [
+   56.029185,
+   12.616911,
+   40.0
+  ]
+ },
+ "hong_kong_harbour": {
+  "free_ahead_m": 1325.0,
+  "hull": "feeder",
+  "lane": "first",
+  "least_gap_m": 22.5,
+  "least_shore_m": 103.6,
+  "role_hull": "ropax",
+  "sailed_m": 1080.3,
+  "sailed_s": 300.0,
+  "shore_m": 102.7,
+  "start": [
+   22.286226,
+   114.17387,
+   300.0
+  ]
+ },
+ "hormuz_island": {
+  "free_ahead_m": 675.0,
+  "hull": "tug",
+  "lane": "first",
+  "least_gap_m": 37.5,
+  "least_shore_m": 10.8,
+  "role_hull": "tug",
+  "sailed_m": 876.9,
+  "sailed_s": 243.5,
+  "shore_m": 62.4,
+  "start": [
+   27.095951,
+   56.448518,
+   25.0
+  ]
+ },
+ "istanbul_bosphorus": {
+  "free_ahead_m": 1050.0,
+  "hull": "kcs",
+  "lane": "first",
+  "least_gap_m": 371.6,
+  "least_shore_m": 40.9,
+  "role_hull": "kcs",
+  "sailed_m": 1064.1,
+  "sailed_s": 295.5,
+  "shore_m": 98.6,
+  "start": [
+   41.080867,
+   29.057303,
+   5.0
+  ]
+ },
  "juneau": {
   "free_ahead_m": 800.0,
   "hull": "cruise",
@@ -127,45 +207,84 @@
    290.0
   ]
  },
- "kochi": {
-  "free_ahead_m": 1550.0,
+ "kanmon": {
+  "free_ahead_m": 775.0,
+  "hull": "feeder",
+  "lane": "first",
+  "least_gap_m": 72.5,
+  "least_shore_m": 346.7,
+  "role_hull": "feeder",
+  "sailed_m": 785.0,
+  "sailed_s": 218.0,
+  "shore_m": 346.2,
+  "start": [
+   33.953654,
+   130.94892,
+   65.0
+  ]
+ },
+ "kiel_canal": {
+  "free_ahead_m": 775.0,
   "hull": "barge",
   "lane": "first",
-  "least_gap_m": 23.0,
-  "least_shore_m": 33.1,
+  "least_gap_m": 22.4,
+  "least_shore_m": 40.7,
+  "role_hull": "feeder",
+  "sailed_m": 796.8,
+  "sailed_s": 242.0,
+  "shore_m": 46.1,
+  "start": [
+   54.293252,
+   9.681351,
+   70.0
+  ]
+ },
+ "kochi": {
+  "free_ahead_m": 1500.0,
+  "hull": "feeder",
+  "lane": "first",
+  "least_gap_m": 22.5,
+  "least_shore_m": 27.6,
   "role_hull": "feeder",
   "sailed_m": 1080.3,
   "sailed_s": 300.0,
-  "shore_m": 60.1,
+  "shore_m": 56.7,
   "start": [
-   9.961598,
-   76.264014,
+   9.961701,
+   76.263912,
    315.0
   ]
  },
  "los_angeles": {
-  "start": null,
-  "why": [
-   {
-    "first": {
-     "barge": "no 300 m of water straight ahead",
-     "feeder": "no 350 m of water straight ahead",
-     "kcs": "no 575 m of water straight ahead",
-     "ropax": "no 538 m of water straight ahead",
-     "tanker": "no 338 m of water straight ahead",
-     "tug": "no 300 m of water straight ahead"
-    }
-   },
-   {
-    "second": {
-     "barge": "no 300 m of water straight ahead",
-     "feeder": "no 350 m of water straight ahead",
-     "kcs": "no 575 m of water straight ahead",
-     "ropax": "no 538 m of water straight ahead",
-     "tanker": "no 338 m of water straight ahead",
-     "tug": "no 300 m of water straight ahead"
-    }
-   }
+  "free_ahead_m": 675.0,
+  "hull": "barge",
+  "lane": "first",
+  "least_gap_m": 407.8,
+  "least_shore_m": 12.4,
+  "role_hull": "kcs",
+  "sailed_m": 1080.3,
+  "sailed_s": 300.0,
+  "shore_m": 92.5,
+  "start": [
+   33.733559,
+   -118.275584,
+   5.0
+  ]
+ },
+ "messina": {
+  "free_ahead_m": 625.0,
+  "hull": "feeder",
+  "lane": "first",
+  "least_gap_m": 22.5,
+  "least_shore_m": 10.4,
+  "role_hull": "ropax",
+  "sailed_m": 1080.3,
+  "sailed_s": 300.0,
+  "shore_m": 140.6,
+  "start": [
+   38.190469,
+   15.560064,
+   15.0
   ]
  },
  "mombasa": {
@@ -200,6 +319,54 @@
    275.0
   ]
  },
+ "panama_balboa": {
+  "free_ahead_m": 750.0,
+  "hull": "kcs",
+  "lane": "first",
+  "least_gap_m": 372.7,
+  "least_shore_m": 124.9,
+  "role_hull": "kcs",
+  "sailed_m": 770.6,
+  "sailed_s": 214.0,
+  "shore_m": 124.4,
+  "start": [
+   8.94877,
+   -79.568611,
+   340.4
+  ]
+ },
+ "port_said": {
+  "free_ahead_m": 1000.0,
+  "hull": "kcs",
+  "lane": "first",
+  "least_gap_m": 371.6,
+  "least_shore_m": 16.6,
+  "role_hull": "kcs",
+  "sailed_m": 1080.3,
+  "sailed_s": 300.0,
+  "shore_m": 112.2,
+  "start": [
+   31.264102,
+   32.315941,
+   218.1
+  ]
+ },
+ "rotterdam_maas": {
+  "free_ahead_m": 550.0,
+  "hull": "barge",
+  "lane": "first",
+  "least_gap_m": 187.1,
+  "least_shore_m": 14.3,
+  "role_hull": "barge",
+  "sailed_m": 1080.3,
+  "sailed_s": 300.0,
+  "shore_m": 122.0,
+  "start": [
+   51.904937,
+   4.480949,
+   54.8
+  ]
+ },
  "santos": {
   "free_ahead_m": 1200.0,
   "hull": "kcs",
@@ -220,7 +387,7 @@
   "free_ahead_m": 1075.0,
   "hull": "feeder",
   "lane": "first",
-  "least_gap_m": 27.5,
+  "least_gap_m": 32.5,
   "least_shore_m": 25.1,
   "role_hull": "feeder",
   "sailed_m": 1080.3,
@@ -232,79 +399,116 @@
    340.0
   ]
  },
- "sydney_botany": {
-  "free_ahead_m": 1275.0,
-  "hull": "barge",
+ "singapore_strait": {
+  "free_ahead_m": 1525.0,
+  "hull": "kcs",
   "lane": "first",
-  "least_gap_m": 23.1,
-  "least_shore_m": 41.9,
+  "least_gap_m": 92.7,
+  "least_shore_m": 322.5,
   "role_hull": "kcs",
   "sailed_m": 1080.3,
   "sailed_s": 300.0,
-  "shore_m": 356.4,
+  "shore_m": 550.3,
   "start": [
-   -33.973454,
-   151.207267,
+   1.259034,
+   103.859744,
+   45.0
+  ]
+ },
+ "suez_canal": {
+  "free_ahead_m": 1050.0,
+  "hull": "kcs",
+  "lane": "first",
+  "least_gap_m": 371.6,
+  "least_shore_m": 44.8,
+  "role_hull": "kcs",
+  "sailed_m": 1062.3,
+  "sailed_s": 295.0,
+  "shore_m": 74.0,
+  "start": [
+   30.851791,
+   32.317312,
+   350.0
+  ]
+ },
+ "sydney_botany": {
+  "free_ahead_m": 1175.0,
+  "hull": "kcs",
+  "lane": "first",
+  "least_gap_m": 372.7,
+  "least_shore_m": 31.5,
+  "role_hull": "kcs",
+  "sailed_m": 1080.3,
+  "sailed_s": 300.0,
+  "shore_m": 247.1,
+  "start": [
+   -33.973187,
+   151.207844,
    60.0
   ]
  },
+ "tarifa": {
+  "free_ahead_m": 675.0,
+  "hull": "ropax",
+  "lane": "first",
+  "least_gap_m": 47.7,
+  "least_shore_m": 135.8,
+  "role_hull": "ropax",
+  "sailed_m": 687.8,
+  "sailed_s": 191.0,
+  "shore_m": 134.0,
+  "start": [
+   36.00454,
+   -5.60367,
+   90.0
+  ]
+ },
  "ushuaia_port": {
-  "free_ahead_m": 1050.0,
+  "free_ahead_m": 1200.0,
   "hull": "cruise",
   "lane": "first",
-  "least_gap_m": 57.9,
-  "least_shore_m": 13.2,
+  "least_gap_m": 432.5,
+  "least_shore_m": 81.1,
   "role_hull": "cruise",
   "sailed_m": 1080.3,
   "sailed_s": 300.0,
-  "shore_m": 347.4,
+  "shore_m": 405.6,
   "start": [
-   -54.814857,
-   -68.290198,
+   -54.815454,
+   -68.290424,
    300.0
   ]
  },
  "valletta_port": {
-  "start": null,
-  "why": [
-   {
-    "first": {
-     "barge": "no 300 m of water straight ahead",
-     "cruise": "no 675 m of water straight ahead",
-     "feeder": "no 350 m of water straight ahead",
-     "kcs": "no 575 m of water straight ahead",
-     "ropax": "no 538 m of water straight ahead",
-     "tanker": "no 338 m of water straight ahead",
-     "tug": "no 300 m of water straight ahead"
-    }
-   },
-   {
-    "second": {
-     "barge": "no 300 m of water straight ahead",
-     "cruise": "no 675 m of water straight ahead",
-     "feeder": "no 350 m of water straight ahead",
-     "kcs": "no 575 m of water straight ahead",
-     "ropax": "no 538 m of water straight ahead",
-     "tanker": "no 338 m of water straight ahead",
-     "tug": "no 300 m of water straight ahead"
-    }
-   }
+  "free_ahead_m": 400.0,
+  "hull": "feeder",
+  "lane": "first",
+  "least_gap_m": 22.8,
+  "least_shore_m": 12.5,
+  "role_hull": "cruise",
+  "sailed_m": 1080.3,
+  "sailed_s": 300.0,
+  "shore_m": 64.1,
+  "start": [
+   35.890426,
+   14.512292,
+   55.0
   ]
  },
  "valparaiso": {
-  "free_ahead_m": 1075.0,
+  "free_ahead_m": 850.0,
   "hull": "kcs",
   "lane": "first",
-  "least_gap_m": 22.7,
-  "least_shore_m": 71.7,
+  "least_gap_m": 42.6,
+  "least_shore_m": 70.9,
   "role_hull": "kcs",
-  "sailed_m": 1080.3,
-  "sailed_s": 300.0,
-  "shore_m": 89.9,
+  "sailed_m": 855.3,
+  "sailed_s": 237.5,
+  "shore_m": 217.0,
   "start": [
-   -33.039814,
-   -71.622461,
-   340.0
+   -33.037601,
+   -71.622432,
+   335.0
   ]
  }
 }

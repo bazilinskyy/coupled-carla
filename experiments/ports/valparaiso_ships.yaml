@@ -1,4 +1,4 @@
-# Valparaíso (port), Chile (South America, medium, ~300,000 people, right-hand traffic, container port): ships on the fairway (channel centreline, 1260 m). Generated from experiments/ports.yaml by coupledcarla/ports.py.
+# Valparaíso (port), Chile (South America, medium, ~300,000 people, right-hand traffic, container port): ships on the fairway (channel centreline, 1000 m). Generated from experiments/ports.yaml by coupledcarla/ports.py.
 name: valparaiso_ships
 city:
   name: Valparaíso (port)
@@ -32,6 +32,8 @@ participants:
   vehicle: vehicle.lincoln.mkz_2020
   input: keyboard
   view: driver
+logging:
+  carla_recorder: false
 trials:
 - duration_s: 300
 ships:
@@ -43,16 +45,32 @@ ships:
     hull: kcs
     speed_kn: 7.0
     route:
-    - - -33.04101
-      - -71.621984
-    - - -33.030628
-      - -71.626125
+    - - -33.038758
+      - -71.621833
+    - - -33.030496
+      - -71.626112
   - id: second
     hull: feeder
     speed_kn: 7.0
     start_s: 45.0
     route:
-    - - -33.030772
-      - -71.626632
-    - - -33.041538
-      - -71.622338
+    - - -33.030749
+      - -71.626798
+    - - -33.03901
+      - -71.62252
+  - id: anchor_1
+    hull: feeder
+    lies:
+      at:
+      - -33.034133
+      - -71.608105
+      heading_deg: 336.5
+      how: anchored
+  - id: anchor_2
+    hull: tug
+    lies:
+      at:
+      - -33.035518
+      - -71.60654
+      heading_deg: 336.5
+      how: anchored

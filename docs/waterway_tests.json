@@ -4,7 +4,11 @@
  "server_version": "1.0",
  "duration_s": 40.0,
  "ships_sail_s": 20.0,
- "drivers_reused_from": null,
+ "drivers_reused_from": {
+  "date": "2026-12-30",
+  "file": "docs/waterway_tests_drivers.json",
+  "host": "win5090"
+ },
  "ports": [
   {
    "slug": "istanbul_bosphorus",
@@ -16,7 +20,7 @@
    "role": "cargo",
    "tile": {
     "name": "Istanbul (Bosphorus, Rumeli Hisarı)",
-    "updated": "2026-12-28T04:18:57+0100",
+    "updated": "2026-12-30T04:12:38+0100",
     "tile": {
      "crs": "EPSG:32635",
      "osm_port_objects": 76,
@@ -58,7 +62,8 @@
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 374
+    "seconds": 374,
+    "reused_from": "docs/waterway_tests_drivers.json"
    },
    "map": {
     "lane_links": 550,
@@ -71,7 +76,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.5091
     },
-    "scenery_meshes": 10706,
+    "scenery_meshes": 11428,
     "harbour_structures": 24
    },
    "ships": {
@@ -92,7 +97,7 @@
     },
     "sim_s": 135.02,
     "duration_s": 135.0,
-    "seconds": 507
+    "seconds": 323
    }
   },
   {
@@ -105,7 +110,7 @@
    "role": "cargo",
    "tile": {
     "name": "Çanakkale (Dardanelles)",
-    "updated": "2026-12-28T04:18:57+0100",
+    "updated": "2026-12-30T04:12:39+0100",
     "tile": {
      "crs": "EPSG:32635",
      "osm_port_objects": 13,
@@ -115,13 +120,13 @@
      ]
     },
     "water": {
-     "water_km2": 26.55,
-     "navigable_km2": 26.55,
-     "sea_km2": 26.5,
+     "water_km2": 27.07,
+     "navigable_km2": 27.07,
+     "sea_km2": 27.02,
      "navigable_by_bed_source_km2": {
-      "bed EMODnet DTM (LAT)": 20.363,
-      "bed GEBCO 2020": 3.998,
-      "bed estimated (from the measured beds round it)": 2.181,
+      "bed EMODnet DTM (LAT)": 20.706,
+      "bed GEBCO 2020": 4.162,
+      "bed estimated (from the measured beds round it)": 2.194,
       "bed assumed (no measured bed reaches)": 0.006
      },
      "land_raised_to_floor_share": 0.0025
@@ -134,7 +139,8 @@
     },
     "ships": [
      "kcs",
-     "tanker"
+     "tanker",
+     "tug"
     ],
     "map": "ok"
    },
@@ -147,7 +153,8 @@
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 107
+    "seconds": 107,
+    "reused_from": "docs/waterway_tests_drivers.json"
    },
    "map": {
     "lane_links": 354,
@@ -160,7 +167,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.7367
     },
-    "scenery_meshes": 1534,
+    "scenery_meshes": 1541,
     "harbour_structures": 10
    },
    "ships": {
@@ -168,20 +175,23 @@
     "rc": 0,
     "fleet": [
      "kcs",
-     "tanker"
+     "tanker",
+     "tug"
     ],
-    "spawned": 2,
+    "spawned": 3,
     "looks": {
      "KCS": "mesh",
-     "TANKER": "mesh"
+     "TANKER": "mesh",
+     "TUG": "mesh"
     },
     "sailed_m": {
      "first": 234.1,
-     "second": 72.0
+     "second": 72.0,
+     "quay_1": 0.0
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 156
+    "seconds": 128
    }
   },
   {
@@ -194,7 +204,7 @@
    "role": "container",
    "tile": {
     "name": "Suez Canal (El Qantara)",
-    "updated": "2026-12-28T04:19:13+0100",
+    "updated": "2026-12-30T04:12:41+0100",
     "tile": {
      "crs": "EPSG:32636",
      "osm_port_objects": 7,
@@ -236,7 +246,8 @@
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 375
+    "seconds": 375,
+    "reused_from": "docs/waterway_tests_drivers.json"
    },
    "map": {
     "lane_links": 5126,
@@ -270,7 +281,7 @@
     },
     "sim_s": 135.02,
     "duration_s": 135.0,
-    "seconds": 643
+    "seconds": 319
    }
   },
   {
@@ -283,7 +294,7 @@
    "role": "container",
    "tile": {
     "name": "Port Said (Suez Canal, north entrance)",
-    "updated": "2026-12-28T04:18:57+0100",
+    "updated": "2026-12-30T04:12:42+0100",
     "tile": {
      "crs": "EPSG:32636",
      "osm_port_objects": 140,
@@ -312,7 +323,10 @@
     },
     "ships": [
      "kcs",
-     "tanker"
+     "tanker",
+     "tug",
+     "tug",
+     "tug"
     ],
     "map": "ok"
    },
@@ -325,7 +339,8 @@
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 438
+    "seconds": 438,
+    "reused_from": "docs/waterway_tests_drivers.json"
    },
    "map": {
     "lane_links": 2332,
@@ -338,7 +353,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.235
     },
-    "scenery_meshes": 4670,
+    "scenery_meshes": 4696,
     "harbour_structures": 1586
    },
    "ships": {
@@ -346,20 +361,27 @@
     "rc": 0,
     "fleet": [
      "kcs",
-     "tanker"
+     "tanker",
+     "tug",
+     "tug",
+     "tug"
     ],
-    "spawned": 2,
+    "spawned": 5,
     "looks": {
      "KCS": "mesh",
-     "TANKER": "mesh"
+     "TANKER": "mesh",
+     "TUG": "mesh"
     },
     "sailed_m": {
      "first": 485.7,
-     "second": 72.0
+     "second": 72.0,
+     "quay_1": 0.0,
+     "quay_2": 0.0,
+     "quay_3": 0.0
     },
     "sim_s": 135.02,
     "duration_s": 135.0,
-    "seconds": 1504
+    "seconds": 409
    }
   },
   {
@@ -372,7 +394,7 @@
    "role": "ferry",
    "tile": {
     "name": "Hormuz Island (Strait of Hormuz)",
-    "updated": "2026-12-28T04:18:57+0100",
+    "updated": "2026-12-30T04:12:43+0100",
     "tile": {
      "crs": "EPSG:32640",
      "osm_port_objects": 10,
@@ -400,6 +422,9 @@
     },
     "ships": [
      "tug",
+     "tug",
+     "tug",
+     "tug",
      "tug"
     ],
     "map": "ok"
@@ -413,7 +438,8 @@
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 178
+    "seconds": 178,
+    "reused_from": "docs/waterway_tests_drivers.json"
    },
    "map": {
     "lane_links": 3140,
@@ -426,7 +452,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.7209
     },
-    "scenery_meshes": 4452,
+    "scenery_meshes": 4466,
     "harbour_structures": 1015
    },
    "ships": {
@@ -434,19 +460,25 @@
     "rc": 0,
     "fleet": [
      "tug",
+     "tug",
+     "tug",
+     "tug",
      "tug"
     ],
-    "spawned": 2,
+    "spawned": 5,
     "looks": {
      "TUG": "mesh"
     },
     "sailed_m": {
      "first": 233.7,
-     "second": 71.9
+     "second": 71.9,
+     "quay_1": 0.0,
+     "quay_2": 0.0,
+     "quay_3": 0.0
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 160
+    "seconds": 123
    }
   },
   {
@@ -459,7 +491,7 @@
    "role": "container",
    "tile": {
     "name": "Panama Canal (Balboa, Pacific entrance)",
-    "updated": "2026-12-28T04:18:57+0100",
+    "updated": "2026-12-30T04:12:45+0100",
     "tile": {
      "crs": "EPSG:32617",
      "osm_port_objects": 289,
@@ -487,6 +519,11 @@
     },
     "ships": [
      "kcs",
+     "feeder",
+     "kcs",
+     "kcs",
+     "kcs",
+     "kcs",
      "feeder"
     ],
     "map": "ok"
@@ -500,7 +537,8 @@
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 149
+    "seconds": 149,
+    "reused_from": "docs/waterway_tests_drivers.json"
    },
    "map": {
     "lane_links": 184,
@@ -513,7 +551,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.1327
     },
-    "scenery_meshes": 5943,
+    "scenery_meshes": 5950,
     "harbour_structures": 4044
    },
    "ships": {
@@ -521,20 +559,30 @@
     "rc": 0,
     "fleet": [
      "kcs",
+     "feeder",
+     "kcs",
+     "kcs",
+     "kcs",
+     "kcs",
      "feeder"
     ],
-    "spawned": 2,
+    "spawned": 7,
     "looks": {
      "KCS": "mesh",
      "FEEDER": "mesh"
     },
     "sailed_m": {
      "first": 489.4,
-     "second": 72.0
+     "second": 72.0,
+     "quay_1": 0.0,
+     "quay_2": 0.0,
+     "quay_3": 0.0,
+     "anchor_1": 0.0,
+     "anchor_2": 0.0
     },
     "sim_s": 136.02,
     "duration_s": 136.0,
-    "seconds": 418
+    "seconds": 200
    }
   },
   {
@@ -547,7 +595,7 @@
    "role": "container",
    "tile": {
     "name": "Singapore (Marina South, Singapore Strait)",
-    "updated": "2026-12-28T04:19:13+0100",
+    "updated": "2026-12-30T04:12:48+0100",
     "tile": {
      "crs": "EPSG:32648",
      "osm_port_objects": 380,
@@ -575,7 +623,12 @@
     },
     "ships": [
      "kcs",
-     "feeder"
+     "feeder",
+     "kcs",
+     "kcs",
+     "kcs",
+     "kcs",
+     "tug"
     ],
     "map": "ok"
    },
@@ -588,7 +641,8 @@
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 168
+    "seconds": 168,
+    "reused_from": "docs/waterway_tests_drivers.json"
    },
    "map": {
     "lane_links": 83,
@@ -601,7 +655,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.8808
     },
-    "scenery_meshes": 1429,
+    "scenery_meshes": 1454,
     "harbour_structures": 1203
    },
    "ships": {
@@ -609,20 +663,31 @@
     "rc": 0,
     "fleet": [
      "kcs",
-     "feeder"
+     "feeder",
+     "kcs",
+     "kcs",
+     "kcs",
+     "kcs",
+     "tug"
     ],
-    "spawned": 2,
+    "spawned": 7,
     "looks": {
      "KCS": "mesh",
-     "FEEDER": "mesh"
+     "FEEDER": "mesh",
+     "TUG": "mesh"
     },
     "sailed_m": {
      "first": 234.2,
-     "second": 72.0
+     "second": 72.0,
+     "quay_1": 0.0,
+     "quay_2": 0.0,
+     "quay_3": 0.0,
+     "anchor_1": 0.0,
+     "anchor_2": 0.0
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 140
+    "seconds": 97
    }
   },
   {
@@ -635,7 +700,7 @@
    "role": "cargo",
    "tile": {
     "name": "Kiel Canal (Rendsburg)",
-    "updated": "2026-12-28T04:18:57+0100",
+    "updated": "2026-12-30T04:12:50+0100",
     "tile": {
      "crs": "EPSG:32632",
      "osm_port_objects": 229,
@@ -664,6 +729,9 @@
     },
     "ships": [
      "feeder",
+     "tug",
+     "tug",
+     "tug",
      "tug"
     ],
     "map": "ok"
@@ -677,7 +745,8 @@
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 135
+    "seconds": 135,
+    "reused_from": "docs/waterway_tests_drivers.json"
    },
    "map": {
     "lane_links": 405,
@@ -690,7 +759,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.1388
     },
-    "scenery_meshes": 10796,
+    "scenery_meshes": 10926,
     "harbour_structures": 465
    },
    "ships": {
@@ -698,20 +767,26 @@
     "rc": 0,
     "fleet": [
      "feeder",
+     "tug",
+     "tug",
+     "tug",
      "tug"
     ],
-    "spawned": 2,
+    "spawned": 5,
     "looks": {
      "FEEDER": "mesh",
      "TUG": "mesh"
     },
     "sailed_m": {
-     "first": 234.2,
-     "second": 71.9
+     "first": 214.1,
+     "second": 65.8,
+     "quay_1": 0.0,
+     "quay_2": 0.0,
+     "quay_3": 0.0
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 183
+    "seconds": 125
    }
   },
   {
@@ -724,7 +799,7 @@
    "role": "ferry",
    "tile": {
     "name": "Helsingør (Øresund)",
-    "updated": "2026-12-28T04:18:57+0100",
+    "updated": "2026-12-30T04:12:52+0100",
     "tile": {
      "crs": "EPSG:32633",
      "osm_port_objects": 386,
@@ -753,6 +828,9 @@
     },
     "ships": [
      "ropax",
+     "tug",
+     "tug",
+     "tug",
      "tug"
     ],
     "map": "ok"
@@ -766,7 +844,8 @@
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 223
+    "seconds": 223,
+    "reused_from": "docs/waterway_tests_drivers.json"
    },
    "map": {
     "lane_links": 345,
@@ -779,7 +858,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.5056
     },
-    "scenery_meshes": 3365,
+    "scenery_meshes": 3454,
     "harbour_structures": 3705
    },
    "ships": {
@@ -787,20 +866,26 @@
     "rc": 0,
     "fleet": [
      "ropax",
+     "tug",
+     "tug",
+     "tug",
      "tug"
     ],
-    "spawned": 2,
+    "spawned": 5,
     "looks": {
      "ROPAX": "mesh",
      "TUG": "mesh"
     },
     "sailed_m": {
      "first": 234.1,
-     "second": 71.9
+     "second": 71.9,
+     "quay_1": 0.0,
+     "quay_2": 0.0,
+     "quay_3": 0.0
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 267
+    "seconds": 155
    }
   },
   {
@@ -813,7 +898,7 @@
    "role": "ferry",
    "tile": {
     "name": "Messina (Strait of Messina)",
-    "updated": "2026-12-28T04:19:13+0100",
+    "updated": "2026-12-30T04:12:53+0100",
     "tile": {
      "crs": "EPSG:32633",
      "osm_port_objects": 159,
@@ -842,6 +927,9 @@
     },
     "ships": [
      "ropax",
+     "tug",
+     "tug",
+     "tug",
      "tug"
     ],
     "map": "ok"
@@ -855,7 +943,8 @@
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 331
+    "seconds": 331,
+    "reused_from": "docs/waterway_tests_drivers.json"
    },
    "map": {
     "lane_links": 1149,
@@ -868,7 +957,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.4939
     },
-    "scenery_meshes": 4164,
+    "scenery_meshes": 4177,
     "harbour_structures": 1252
    },
    "ships": {
@@ -876,20 +965,26 @@
     "rc": 0,
     "fleet": [
      "ropax",
+     "tug",
+     "tug",
+     "tug",
      "tug"
     ],
-    "spawned": 2,
+    "spawned": 5,
     "looks": {
      "ROPAX": "mesh",
      "TUG": "mesh"
     },
     "sailed_m": {
      "first": 153.8,
-     "second": 71.9
+     "second": 71.9,
+     "quay_1": 0.0,
+     "quay_2": 0.0,
+     "quay_3": 0.0
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 390
+    "seconds": 277
    }
   },
   {
@@ -902,7 +997,7 @@
    "role": "ferry",
    "tile": {
     "name": "Tarifa (Strait of Gibraltar)",
-    "updated": "2026-12-28T04:18:57+0100",
+    "updated": "2026-12-30T04:12:55+0100",
     "tile": {
      "crs": "EPSG:32630",
      "osm_port_objects": 39,
@@ -931,6 +1026,9 @@
     },
     "ships": [
      "ropax",
+     "tug",
+     "tug",
+     "tug",
      "tug"
     ],
     "map": "ok"
@@ -944,7 +1042,8 @@
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 305
+    "seconds": 305,
+    "reused_from": "docs/waterway_tests_drivers.json"
    },
    "map": {
     "lane_links": 1572,
@@ -957,7 +1056,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.5552
     },
-    "scenery_meshes": 6051,
+    "scenery_meshes": 6106,
     "harbour_structures": 1474
    },
    "ships": {
@@ -965,20 +1064,26 @@
     "rc": 0,
     "fleet": [
      "ropax",
+     "tug",
+     "tug",
+     "tug",
      "tug"
     ],
-    "spawned": 2,
+    "spawned": 5,
     "looks": {
      "ROPAX": "mesh",
      "TUG": "mesh"
     },
     "sailed_m": {
      "first": 234.1,
-     "second": 71.9
+     "second": 71.9,
+     "quay_1": 0.0,
+     "quay_2": 0.0,
+     "quay_3": 0.0
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 471
+    "seconds": 210
    }
   },
   {
@@ -991,7 +1096,7 @@
    "role": "cargo",
    "tile": {
     "name": "Shimonoseki (Kanmon Strait)",
-    "updated": "2026-12-28T04:18:59+0100",
+    "updated": "2026-12-30T04:12:57+0100",
     "tile": {
      "crs": "EPSG:32652",
      "osm_port_objects": 41,
@@ -1019,6 +1124,9 @@
     },
     "ships": [
      "feeder",
+     "tug",
+     "tug",
+     "tug",
      "tug"
     ],
     "map": "ok"
@@ -1032,7 +1140,8 @@
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 198
+    "seconds": 198,
+    "reused_from": "docs/waterway_tests_drivers.json"
    },
    "map": {
     "lane_links": 1234,
@@ -1045,7 +1154,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.3173
     },
-    "scenery_meshes": 6810,
+    "scenery_meshes": 6880,
     "harbour_structures": 397
    },
    "ships": {
@@ -1053,20 +1162,26 @@
     "rc": 0,
     "fleet": [
      "feeder",
+     "tug",
+     "tug",
+     "tug",
      "tug"
     ],
-    "spawned": 2,
+    "spawned": 5,
     "looks": {
      "FEEDER": "mesh",
      "TUG": "mesh"
     },
     "sailed_m": {
      "first": 234.2,
-     "second": 71.9
+     "second": 71.9,
+     "quay_1": 0.0,
+     "quay_2": 0.0,
+     "quay_3": 0.0
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 260
+    "seconds": 238
    }
   },
   {
@@ -1079,7 +1194,7 @@
    "role": "ferry",
    "tile": {
     "name": "Hong Kong (Victoria Harbour)",
-    "updated": "2026-12-28T04:18:59+0100",
+    "updated": "2026-12-30T04:12:59+0100",
     "tile": {
      "crs": "EPSG:32650",
      "osm_port_objects": 454,
@@ -1107,6 +1222,11 @@
     },
     "ships": [
      "ropax",
+     "tug",
+     "ropax",
+     "ropax",
+     "ropax",
+     "ropax",
      "tug"
     ],
     "map": "ok"
@@ -1120,7 +1240,8 @@
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 287
+    "seconds": 287,
+    "reused_from": "docs/waterway_tests_drivers.json"
    },
    "map": {
     "lane_links": 366,
@@ -1133,7 +1254,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.4856
     },
-    "scenery_meshes": 3881,
+    "scenery_meshes": 3984,
     "harbour_structures": 1925
    },
    "ships": {
@@ -1141,20 +1262,30 @@
     "rc": 0,
     "fleet": [
      "ropax",
+     "tug",
+     "ropax",
+     "ropax",
+     "ropax",
+     "ropax",
      "tug"
     ],
-    "spawned": 2,
+    "spawned": 7,
     "looks": {
      "ROPAX": "mesh",
      "TUG": "mesh"
     },
     "sailed_m": {
      "first": 233.9,
-     "second": 72.0
+     "second": 72.0,
+     "quay_1": 0.0,
+     "quay_2": 0.0,
+     "quay_3": 0.0,
+     "anchor_1": 0.0,
+     "anchor_2": 0.0
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 344
+    "seconds": 222
    }
   },
   {
@@ -1167,7 +1298,7 @@
    "role": "cargo",
    "tile": {
     "name": "Rotterdam (Nieuwe Maas, Erasmusbrug)",
-    "updated": "2026-12-28T04:18:59+0100",
+    "updated": "2026-12-30T04:13:03+0100",
     "tile": {
      "crs": "EPSG:32631",
      "osm_port_objects": 1627,
@@ -1177,16 +1308,16 @@
      ]
     },
     "water": {
-     "water_km2": 12.64,
-     "navigable_km2": 8.91,
+     "water_km2": 12.63,
+     "navigable_km2": 8.9,
      "sea_km2": 0.0,
      "navigable_by_bed_source_km2": {
       "bed EMODnet DTM (LAT)": 0.0,
       "bed GEBCO 2020": 0.0,
       "bed estimated (from the measured beds round it)": 0.0,
-      "bed assumed (no measured bed reaches)": 8.907
+      "bed assumed (no measured bed reaches)": 8.901
      },
-     "land_raised_to_floor_share": 0.3749
+     "land_raised_to_floor_share": 0.375
     },
     "fairway": {
      "source": "osm_seamark",
@@ -1196,7 +1327,10 @@
     },
     "ships": [
      "barge",
-     "barge"
+     "barge",
+     "barge",
+     "barge",
+     "tug"
     ],
     "map": "ok"
    },
@@ -1209,7 +1343,8 @@
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 350
+    "seconds": 350,
+    "reused_from": "docs/waterway_tests_drivers.json"
    },
    "map": {
     "lane_links": 983,
@@ -1222,7 +1357,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.2251
     },
-    "scenery_meshes": 14756,
+    "scenery_meshes": 15287,
     "harbour_structures": 3368
    },
    "ships": {
@@ -1230,19 +1365,26 @@
     "rc": 0,
     "fleet": [
      "barge",
-     "barge"
+     "barge",
+     "barge",
+     "barge",
+     "tug"
     ],
-    "spawned": 2,
+    "spawned": 5,
     "looks": {
-     "BARGE": "mesh"
+     "BARGE": "mesh",
+     "TUG": "mesh"
     },
     "sailed_m": {
      "first": 288.1,
-     "second": 72.0
+     "second": 72.0,
+     "quay_1": 0.0,
+     "quay_2": 0.0,
+     "quay_3": 0.0
     },
     "sim_s": 80.02,
     "duration_s": 80.0,
-    "seconds": 577
+    "seconds": 286
    }
   }
  ]

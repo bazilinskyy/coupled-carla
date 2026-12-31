@@ -1,0 +1,104 @@
+# Singapore (Marina South, Singapore Strait), Singapore: a participant at the helm of a ship on the port's fairway,
+# from her bridge. Generated from singapore_strait_ships.yaml by coupledcarla/shipport.py, which checked the start on the
+# map's water (bridge_starts.json). Keys: docs/ships.md. The other ship keeps her route.
+name: singapore_strait_bridge
+city:
+  name: Singapore (Marina South, Singapore Strait)
+  country: Singapore
+  continent: Asia
+  size: large
+  population: 5900000
+  lat: 1.264
+  lon: 103.864
+  drive: left
+port:
+  role: container
+  tile: ~/port-twin/singapore_strait
+map:
+  name: singapore_strait
+  bbox:
+  - 1.25771
+  - 103.85771
+  - 1.27029
+  - 103.87029
+  lefthand: true
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/singapore_strait
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 12
+participants:
+- role: helm
+  kind: ship
+  hull: kcs
+  spawn:
+    lat: 1.259034
+    lon: 103.859744
+    heading: 45.0
+  speed_kn: 7.0
+  input: keyboard
+  view: bridge
+  bot:
+    path:
+    - - 1.269145
+      - 103.869781
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: second
+    hull: feeder
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - 1.269912
+      - 103.869018
+    - - 1.258906
+      - 103.858092
+  - id: quay_1
+    hull: kcs
+    lies:
+      at:
+      - 1.267505
+      - 103.864408
+      heading_deg: 324.3
+      how: moored
+  - id: quay_2
+    hull: kcs
+    lies:
+      at:
+      - 1.264369
+      - 103.867127
+      heading_deg: 144.3
+      how: moored
+  - id: quay_3
+    hull: kcs
+    lies:
+      at:
+      - 1.26667
+      - 103.860968
+      heading_deg: 324.4
+      how: moored
+  - id: anchor_1
+    hull: kcs
+    lies:
+      at:
+      - 1.252807
+      - 103.867293
+      heading_deg: 44.8
+      how: anchored
+  - id: anchor_2
+    hull: tug
+    lies:
+      at:
+      - 1.25145
+      - 103.868642
+      heading_deg: 44.8
+      how: anchored
+logging:
+  carla_recorder: false
+trials:
+- duration_s: 300
