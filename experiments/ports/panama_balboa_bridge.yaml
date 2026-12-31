@@ -1,0 +1,104 @@
+# Panama Canal (Balboa, Pacific entrance), Panama: a participant at the helm of a ship on the port's fairway,
+# from her bridge. Generated from panama_balboa_ships.yaml by coupledcarla/shipport.py, which checked the start on the
+# map's water (bridge_starts.json). Keys: docs/ships.md. The other ship keeps her route.
+name: panama_balboa_bridge
+city:
+  name: Panama Canal (Balboa, Pacific entrance)
+  country: Panama
+  continent: North America
+  size: medium
+  population: 440000
+  lat: 8.95
+  lon: -79.566
+  drive: right
+port:
+  role: container
+  tile: ~/port-twin/panama_balboa
+map:
+  name: panama_balboa
+  bbox:
+  - 8.94371
+  - -79.57237
+  - 8.95629
+  - -79.55963
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/panama_balboa
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 6
+participants:
+- role: helm
+  kind: ship
+  hull: kcs
+  spawn:
+    lat: 8.94877
+    lon: -79.568611
+    heading: 340.4
+  speed_kn: 7.0
+  input: keyboard
+  view: bridge
+  bot:
+    path:
+    - - 8.956105
+      - -79.571207
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: second
+    hull: feeder
+    speed_kn: 7.0
+    start_s: 116.0
+    route:
+    - - 8.947576
+      - -79.568188
+    - - 8.956105
+      - -79.571207
+  - id: quay_1
+    hull: kcs
+    lies:
+      at:
+      - 8.951034
+      - -79.566368
+      heading_deg: 222.5
+      how: moored
+  - id: quay_2
+    hull: kcs
+    lies:
+      at:
+      - 8.952675
+      - -79.574077
+      heading_deg: 51.4
+      how: moored
+  - id: quay_3
+    hull: kcs
+    lies:
+      at:
+      - 8.953767
+      - -79.575204
+      heading_deg: 50.1
+      how: moored
+  - id: anchor_1
+    hull: kcs
+    lies:
+      at:
+      - 8.939889
+      - -79.559493
+      heading_deg: 340.7
+      how: anchored
+  - id: anchor_2
+    hull: feeder
+    lies:
+      at:
+      - 8.938522
+      - -79.556771
+      heading_deg: 340.7
+      how: anchored
+logging:
+  carla_recorder: false
+trials:
+- duration_s: 214

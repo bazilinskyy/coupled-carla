@@ -73,7 +73,9 @@ def trial_result(name, rc, duration, started, fleet=None):
     if fleet is not None:
         sh = summary.get("ships") or {}
         sailed = sh.get("sailed_m") or {}
-        ok = ok and sh.get("ships") == len(fleet) and len(sailed) == len(fleet) and all(v > 0 for v in sailed.values())
+        still = {f.get("id") for f in fleet if f.get("lies")}      # at a quay or at anchor (berths.py)
+        ok = ok and sh.get("ships") == len(fleet) and len(sailed) == len(fleet) and \
+            all((v == 0) if k in still else (v > 0) for k, v in sailed.items())
     return ok, summary, events
 
 
@@ -105,7 +107,7 @@ def table_row(rec):
     if sh:
         fleet = (yaml.safe_load(sexp.read_text()).get("ships") or {}).get("fleet") or []
         sailed = sh.get("sailed_m") or {}
-        ships_cell = ", ".join(f"{f['hull']} {sailed.get(f.get('id'), 0):.0f}" for f in fleet) or "–"
+        ships_cell = ", ".join(f"{f['hull']} {sailed.get(f.get('id'), 0):.0f}" for f in fleet if not f.get("lies")) or "–"
         ships_ok = "ok" if sh["ok"] else "FAILED"
     elif not sexp.exists():
         ships_cell = "no fairway"
@@ -137,6 +139,10 @@ def merge_records(files, order):
         info[k] = vals.pop()
     dates = sorted(i["date"] for i in infos)
     info["date"] = dates[0] if dates[0] == dates[-1] else f"{dates[0]} to {dates[-1]}"
+    reused = {json.dumps(i["drivers_reused_from"], sort_keys=True) for i in infos if i.get("drivers_reused_from")}
+    if len(reused) > 1:
+        raise SystemExit(f"--merge: the files take their driver trials from different runs: {sorted(reused)}")
+    info["drivers_reused_from"] = json.loads(reused.pop()) if reused else None
     return [by[s] for s in order if s in by], info
 
 
@@ -160,7 +166,10 @@ def main():
     ap.add_argument("--host", help="name of the machine to write in the results (default: its host name)")
     args = ap.parse_args()
     reused = {r["slug"]: r for r in read_json(Path(args.reuse_drivers)).get("ports", [])} if args.reuse_drivers else {}
-    reused_from = read_json(Path(args.reuse_drivers)) if args.reuse_drivers else {}
+    reused_from = None
+    if args.reuse_drivers:
+        d = read_json(Path(args.reuse_drivers))
+        reused_from = {"date": d.get("date"), "host": d.get("host"), "file": args.reuse_drivers}
     extra = (["--no-launch"] if args.no_launch else []) + \
         (["--server-port", str(args.server_port)] if args.server_port else [])
     cat = yaml.safe_load((ROOT / "experiments" / "ports.yaml").read_text())
@@ -171,6 +180,7 @@ def main():
         records, info = merge_records(args.merge, [p["slug"] for p in cat["ports"]])
         rows = [table_row(r) for r in records]
         args.duration = info["duration_s"]
+        reused_from = info["drivers_reused_from"]
     for p in [] if args.merge else cat["ports"]:
         slug = p["slug"]
         if args.only and slug not in args.only:
@@ -238,8 +248,8 @@ def main():
              "(coupledcarla/ports.py, coupledcarla/worldport.py). Water: the tile's water and, in brackets, its "
              "navigable part (sea, rivers, harbours), km² of the 8 km tile; the bed's sources over the navigable "
              "water; the fairway's length in the map and where it comes from." +
-             (f" The driver trials were not run again: they are taken from the run of {reused_from.get('date')} on "
-              f"{reused_from.get('host')} ({Path(args.reuse_drivers).name})." if reused else ""), "",
+             (f" The driver trials were not run again: they are taken from the run of {reused_from['date']} on "
+              f"{reused_from['host']} ({Path(reused_from['file']).name})." if reused_from else ""), "",
              "| " + " | ".join(COLUMNS) + " |", "|" + "---|" * len(COLUMNS)]
     lines += ["| " + " | ".join(str(x) for x in r) + " |" for r in rows]
     passed = sum(1 for r in records if r["driver"]["ok"])
@@ -251,10 +261,7 @@ def main():
     out.write_text("\n".join(lines) + "\n")
     out.with_suffix(".json").write_text(json.dumps({"date": date, "host": host,
                                                     "server_version": version, "duration_s": args.duration,
-                                                    "ships_sail_s": SAIL_S, "drivers_reused_from": reused_from.get(
-                                                        "date") and {"date": reused_from["date"],
-                                                                     "host": reused_from.get("host"),
-                                                                     "file": args.reuse_drivers},
+                                                    "ships_sail_s": SAIL_S, "drivers_reused_from": reused_from,
                                                     "ports": records}, indent=1, ensure_ascii=False))
     print("\n".join(lines))
     print(f"wrote {out} and {out.with_suffix('.json')}", file=sys.stderr)

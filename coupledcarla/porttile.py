@@ -43,6 +43,8 @@ SAMPLE_M = 5.0             # the tile's cell: squares are sampled about this den
 # neighbours meet; slopes are capped (a dike's 1:3 face over a 40 m square would tip it)
 SURFACE_WINDOW_M = 160.0
 SLOPE_MAX = 0.2
+HILL_SLOPE_MAX = 2.0       # ... on a tile without AHN (worldport.py's worldwide terrain): it has no dikes, but real hills
+                           # (capped at 0.2, Hong Kong's and Juneau's stood in steps with the sky between, 2026-12-30)
 PLANE_MISS_M = 0.5         # a land square whose plane misses the smoothed land by more along its edge is split
 EDGE_SAMPLE_M, EDGE_ALONG_M, EDGE_FADE_M = 10.0, 40.0, 160.0    # EdgeBlend: the land bent into the map's own ground
 
@@ -110,6 +112,7 @@ class PortTile:
         self.ny, self.nx = self.water.shape
         self.A = None       # CARLA (x, y, 1) -> RD (X, Y)
         self._surface = None
+        self._ahn = None
 
     # -- frames ------------------------------------------------------------------------------------------------
     def bind(self, to_latlon, box):
@@ -210,7 +213,8 @@ class PortTile:
 
     def land_plane(self, x, y, T, adjust=None):
         """(height m NAP at the centre, dz/dx, dz/dy in CARLA metres, the largest miss along its edge in m) of the
-        plane best fitting the smoothed land (surface) over the T x T square at (x, y), slopes at most SLOPE_MAX;
+        plane best fitting the smoothed land (surface) over the T x T square at (x, y), slopes at most SLOPE_MAX
+        (HILL_SLOPE_MAX on a tile without AHN);
         None where it has no land nearby. adjust(xs, ys) -> metres added to the land there (EdgeBlend)."""
         gx, gy = self._grid(x, y, T)
         i, j, inside = self._cells(gx, gy)
@@ -225,7 +229,10 @@ class PortTile:
         dx, dy = gx[ok] - x, gy[ok] - y
         M = np.column_stack([np.ones(ok.sum()), dx, dy])
         (a, b, c), *_ = np.linalg.lstsq(M, H[ok], rcond=None)
-        b, c = float(np.clip(b, -SLOPE_MAX, SLOPE_MAX)), float(np.clip(c, -SLOPE_MAX, SLOPE_MAX))
+        if self._ahn is None:
+            self._ahn = bool((self.source == SRC_AHN).any())
+        most = SLOPE_MAX if self._ahn else HILL_SLOPE_MAX
+        b, c = float(np.clip(b, -most, most)), float(np.clip(c, -most, most))
         a = float(np.clip(a, H[ok].min(), H[ok].max()))
         # how far the plane misses the land along the square's edge (where it meets its neighbours)
         rim = np.maximum(np.abs(dx), np.abs(dy)) > T / 2 - SAMPLE_M

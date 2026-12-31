@@ -1,0 +1,89 @@
+# Port Said (Suez Canal, north entrance), Egypt: a participant at the helm of a ship on the port's fairway,
+# from her bridge. Generated from port_said_ships.yaml by coupledcarla/shipport.py, which checked the start on the
+# map's water (bridge_starts.json). Keys: docs/ships.md. The other ship keeps her route.
+name: port_said_bridge
+city:
+  name: Port Said (Suez Canal, north entrance)
+  country: Egypt
+  continent: Africa
+  size: medium
+  population: 750000
+  lat: 31.259
+  lon: 32.311
+  drive: right
+port:
+  role: container
+  tile: ~/port-twin/port_said
+  speed_limit_kmh: 16
+map:
+  name: port_said
+  bbox:
+  - 31.25271
+  - 32.30364
+  - 31.26529
+  - 32.31836
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/port_said
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 6
+participants:
+- role: helm
+  kind: ship
+  hull: kcs
+  spawn:
+    lat: 31.264102
+    lon: 32.315941
+    heading: 218.1
+  speed_kn: 7.0
+  input: keyboard
+  view: bridge
+  bot:
+    path:
+    - - 31.25293
+      - 32.305882
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: second
+    hull: tanker
+    speed_kn: 7.0
+    start_s: 115.0
+    route:
+    - - 31.265101
+      - 32.316841
+    - - 31.25293
+      - 32.305882
+  - id: quay_1
+    hull: tug
+    lies:
+      at:
+      - 31.270056
+      - 32.31703
+      heading_deg: 299.8
+      how: moored
+  - id: quay_2
+    hull: tug
+    lies:
+      at:
+      - 31.270508
+      - 32.316918
+      heading_deg: 122.2
+      how: moored
+  - id: quay_3
+    hull: tug
+    lies:
+      at:
+      - 31.263148
+      - 32.313689
+      heading_deg: 31.9
+      how: moored
+logging:
+  carla_recorder: false
+trials:
+- duration_s: 300

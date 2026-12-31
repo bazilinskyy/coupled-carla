@@ -133,6 +133,57 @@ def test_land_planes_follow_a_slope_and_meet_their_neighbours(tmp_path):
     assert tile.land_plane(0.0, 600.0, 160.0) is not None        # over the water the land nearby still reaches
 
 
+def test_worldwide_terrain_keeps_its_hills(tmp_path):
+    """A hill of 1:2 on the worldwide terrain: its squares follow it and meet; AHN's keep the cap meant for dikes."""
+    tile, _ = make_tile(tmp_path)
+    Y = tile.y1 - (np.arange(tile.ny)[:, None] + 0.5) * tile.cell
+    land = ~tile.navigable
+    tile.height = np.where(land, 2.0 + 0.5 * (Y - 446000.0), tile.height).astype("float32")
+    steps = {}
+    for name, src in (("ahn", pt.SRC_AHN), ("hills", pt.SRC_LAND_TILES)):
+        tile.source, tile._surface, tile._ahn = np.where(land, src, 2).astype("uint8"), None, None
+        sq = [(0.0, y, 160.0) + tile.land_plane(0.0, y, 160.0)[:3] for y in (-500.0, -660.0)]
+        steps[name] = pt.edge_steps(sq, 40.0).max()
+    assert steps["ahn"] > 40.0 and steps["hills"] < 1.0
+
+
+def test_a_steep_square_lies_on_its_plane_and_covers_its_ground():
+    from coupledcarla.scenery import steep_square
+    for zx, zy in ((0.0, 0.0), (0.5, 0.0), (0.0, -0.6), (0.5, 0.7), (-1.0, 0.9)):
+        (pitch, roll), s = steep_square(zx, zy)
+        p, r = np.radians(pitch), np.radians(roll)
+        ex = np.array([np.cos(p), 0.0, np.sin(p)])                                  # CARLA's axes, pitched then rolled
+        ey = np.array([np.sin(r) * np.sin(p), np.cos(r), -np.sin(r) * np.cos(p)])
+        for e in (ex, ey):
+            assert e[2] == pytest.approx(zx * e[0] + zy * e[1], abs=1e-9)
+        assert s * ex[0] >= 1.0 - 1e-9 and s * ey[1] >= 1.0 - 1e-9
+
+
+def test_whole_square_has_no_hole():
+    """The grass mesh's notch (its corner towards +x +y) is covered or lies on land that may be covered, never on the rest."""
+    from coupledcarla.scenery import whole_square
+    n = (np.arange(200) + 0.5) / 200 - 0.5
+
+    def covered(parts, X, Y):
+        hit = np.zeros(X.shape, bool)
+        for (dx, dy), s, yaw in parts:
+            c, q = round(np.cos(np.radians(yaw))), round(np.sin(np.radians(yaw)))
+            u, v = (X - dx) * c + (Y - dy) * q, (Y - dy) * c - (X - dx) * q         # the mesh's own axes
+            hit |= (abs(u) <= s / 2) & (abs(v) <= s / 2) & ~((u > -0.01 * s) & (v > 0.25 * s))
+        return hit
+    X, Y = np.meshgrid(n * 160, n * 160)
+    inside = (abs(X) < 20) & (abs(Y) < 20)
+    for sides, n_parts in ((((1, 1),), 1), (((-1, 1),), 1), (((-1, -1),), 1), (((1, -1),), 1), ((), 2)):
+        free = np.zeros(X.shape, bool) | inside
+        for a, b in sides:
+            free |= (a * X > -20) & (b * Y > -20)
+        parts = whole_square(40.0, lambda x0, y0, x1, y1: bool(
+            free[(X > x0) & (X < x1) & (Y > y0) & (Y < y1)].all()))
+        hit = covered(parts, X, Y)
+        assert len(parts) == n_parts and hit[inside].all() and not hit[~free].any()
+    assert covered(whole_square(40.0), X, Y)[inside].all()
+
+
 def test_edge_steps_between_flat_squares():
     sq = [(20.0, 20.0, 40.0, 1.0, 0.0, 0.0), (60.0, 20.0, 40.0, 3.0, 0.0, 0.0),
           (40.0, 80.0, 80.0, 1.0, 0.0, 0.0)]                     # a big square under the two small ones

@@ -34,16 +34,16 @@ participants:
   kind: ship
   hull: kcs
   spawn:
-    lat: -29.870968
-    lon: 31.020129
-    heading: 55.0
+    lat: -29.870251
+    lon: 31.030165
+    heading: 340.0
   speed_kn: 7.0
   input: keyboard
   view: bridge
   bot:
     path:
-    - - -29.864205
-      - 31.031625
+    - - -29.862149
+      - 31.02696
 ships:
   visual: auto
   environment:
@@ -52,11 +52,37 @@ ships:
   - id: second
     hull: feeder
     speed_kn: 7.0
-    start_s: 45.0
+    start_s: 116.0
     route:
-    - - -29.863382
-      - 31.030988
-    - - -29.870851
-      - 31.018291
+    - - -29.871445
+      - 31.030637
+    - - -29.862149
+      - 31.02696
+  - id: quay_1
+    hull: kcs
+    lies:
+      at:
+      - -29.863918
+      - 31.023664
+      heading_deg: 119.6
+      how: moored
+  - id: quay_2
+    hull: kcs
+    lies:
+      at:
+      - -29.863236
+      - 31.024137
+      heading_deg: 118.4
+      how: moored
+  - id: quay_3
+    hull: tug
+    lies:
+      at:
+      - -29.862756
+      - 31.022577
+      heading_deg: 298.4
+      how: moored
+logging:
+  carla_recorder: false
 trials:
-- duration_s: 300
+- duration_s: 235

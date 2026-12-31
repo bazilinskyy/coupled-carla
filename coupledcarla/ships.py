@@ -33,10 +33,11 @@ MESH_PATH = "/Game/CoupledCarla/Ships/SM_CCShip_{0}.SM_CCShip_{0}"
 CUBE = "/Engine/BasicShapes/Cube.Cube"
 CYLINDER = "/Engine/BasicShapes/Cylinder.Cylinder"
 SHIP_KEYS = {"id", "hull", "route", "speed_kn", "start_s", "advance_s", "at_end", "track", "mmsi", "name", "triggers",
-             "colregs", "intent", "timetable", "mission", "make_way"}
+             "colregs", "intent", "timetable", "mission", "make_way", "lies"}
 ENV_KEYS = {"current_mps", "current_to_deg", "wind_mps", "wind_from_deg", "wave_hs", "wave_tp", "wave_from_deg",
             "gusts", "gust_seed", "gust_ti"}
 AT_END = {"stop", "loop", "remove"}
+LIES = {"anchored", "moored"}      # `lies: {at: [lat, lon], heading_deg, how}`: she stays there all trial
 ESTIMATE_KEYS = {"name", "lpp", "beam", "draught", "cb", "service_speed_kn", "d_prop", "a_rudder", "h_rudder", "x_g",
                  "depth"}
 ESTIMATE_NEEDS = {"lpp", "beam", "draught", "cb", "service_speed_kn", "d_prop", "a_rudder"}
@@ -290,6 +291,16 @@ class TrackPlayer:
         pass
 
 
+class LyingShip(TrackPlayer):
+    """A ship at anchor or alongside: her pose never changes (no swinging on her cable: a trial is minutes long)."""
+
+    def __init__(self, north, east, psi):
+        super().__init__([(0.0, north, east, psi, 0.0), (1.0, north, east, psi, 0.0)])
+
+    def step(self, dt):
+        self.t += dt
+
+
 def has_ships(tc):
     """Whether a trial sails ships: a `fleet`, a `fleet_file` or a participant's (run.py starts ShipWorld on this)."""
     cfg = tc.get("ships") or {}
@@ -339,7 +350,8 @@ class AIShip:
         self.voyage = None              # shiproute.Voyage: with triggers, colregs, a mission or make_way
         self.ferry = None               # ferry.Ferry: with a timetable
         self.way = None                 # shiprescue.MakeWay: gives rescue craft room
-        self.state = "waiting"          # waiting | sailing | stopping | removed
+        self.lies = (spec.get("lies") or {}).get("how", "anchored") if spec.get("lies") else None
+        self.state = "waiting"          # waiting | sailing | stopping | removed; anchored or moored (lies)
         self.sailed_m = 0.0
 
 
@@ -448,6 +460,9 @@ class ShipWorld:
         pts = []
         for spec in fleet_of(self.cfg):
             try:
+                if spec.get("lies"):
+                    pts += [(e, -n) for n, e in route_points(self.geo, [spec["lies"]["at"]])]
+                    continue
                 pts += [(e, -n) for n, e in route_points(self.geo, spec.get("route") or ferry_points(spec) or
                                                          [r[1:3] for r in (spec.get("track") or [])[::10]])]
             except (TypeError, ValueError, IndexError):
@@ -481,6 +496,15 @@ class ShipWorld:
 
     def _add(self, spec):
         hull = hull_of(spec)
+        if spec.get("lies"):
+            (n, e), = route_points(self.geo, [spec["lies"]["at"]])
+            s = AIShip(spec, hull, [(n, e)], LyingShip(n, e, math.radians(float(spec["lies"].get("heading_deg", 0.0)))),
+                       self.level)
+            s.speed_kn = 0.0
+            if hull.name not in self.modes:
+                self.modes[hull.name] = available_mode(self.world, self.cfg.get("visual", "auto"), hull.name, self.log)
+            self.ships.append(s)
+            return
         if spec.get("track"):                     # a replayed AIS track: no model, no route
             player = TrackPlayer(track_fixes(self.geo, spec["track"]))
             s = AIShip({**spec, "start_s": player.fixes[0][0],
@@ -584,7 +608,7 @@ class ShipWorld:
         mode = self.modes.get(s.hull.name, "none")
         s.visual = spawn_visual(self.world, mode, s.hull, (x, y, s.z), yaw, s.name, self.log) \
             if mode != "none" else ShipVisual("none", [])
-        s.state = "sailing"
+        s.state = s.lies or "sailing"
         self.events.append(("ship_spawn", self._aid(s),
                             f"{s.name} {s.hull.name} {s.visual.mode} at {x:.1f},{y:.1f},{s.z:.1f} "
                             f"{s.speed_kn:.1f} kn"))
@@ -751,6 +775,22 @@ class ShipWorld:
 
 # -- config checks (validate.py) ---------------------------------------------------------------------------------
 
+def check_lies(spec, ws, error, points):
+    at = spec["lies"]
+    if not isinstance(at, dict) or not at.get("at"):
+        error(f"{ws} lies", "needs {at: [lat, lon], heading_deg, how: anchored or moored}")
+        return
+    for k in sorted(set(at) - {"at", "heading_deg", "how"}):
+        error(f"{ws} lies", f"unknown key {k!r} (at, heading_deg, how)")
+    points(f"{ws} lies at", [at["at"]], "berth")
+    if at.get("how", "anchored") not in LIES:
+        error(f"{ws} lies how", f"{at['how']!r} is not {' or '.join(sorted(LIES))}")
+    if not isinstance(at.get("heading_deg", 0.0), (int, float)):
+        error(f"{ws} lies heading_deg", "is a number of degrees (0 north, 90 east)")
+    for k in sorted({"route", "track", "timetable", "mission", "triggers", "advance_s"} & set(spec)):
+        error(ws, f"she lies still (lies), so no {k}")
+
+
 def check_config(tc, where, error, warn, points):
     cfg = tc.get("ships") or {}
     if not cfg:
@@ -803,6 +843,9 @@ def check_config(tc, where, error, warn, points):
                 sm.preset(h)
             except ValueError as err:
                 error(f"{ws} hull", str(err))
+        if spec.get("lies") is not None:
+            check_lies(spec, ws, error, points)
+            continue
         if spec.get("timetable") is not None:
             colregs.check(spec.get("colregs"), f"{ws} colregs", error)
             ferry.check(spec, ws, error, warn, points, (tc.get("simulation") or {}).get("time"))

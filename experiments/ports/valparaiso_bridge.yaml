@@ -34,16 +34,16 @@ participants:
   kind: ship
   hull: kcs
   spawn:
-    lat: -33.039814
-    lon: -71.622461
-    heading: 340.0
+    lat: -33.037601
+    lon: -71.622432
+    heading: 335.0
   speed_kn: 7.0
   input: keyboard
   view: bridge
   bot:
     path:
-    - - -33.030628
-      - -71.626125
+    - - -33.030496
+      - -71.626112
 ships:
   visual: auto
   environment:
@@ -54,9 +54,27 @@ ships:
     speed_kn: 7.0
     start_s: 45.0
     route:
-    - - -33.030772
-      - -71.626632
-    - - -33.041538
-      - -71.622338
+    - - -33.030749
+      - -71.626798
+    - - -33.03901
+      - -71.62252
+  - id: anchor_1
+    hull: feeder
+    lies:
+      at:
+      - -33.034133
+      - -71.608105
+      heading_deg: 336.5
+      how: anchored
+  - id: anchor_2
+    hull: tug
+    lies:
+      at:
+      - -33.035518
+      - -71.60654
+      heading_deg: 336.5
+      how: anchored
+logging:
+  carla_recorder: false
 trials:
-- duration_s: 300
+- duration_s: 237

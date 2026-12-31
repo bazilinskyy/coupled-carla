@@ -1,4 +1,4 @@
-# Ushuaia (port), Argentina (South America, small, ~80,000 people, right-hand traffic, cruise port): ships on the fairway (channel centreline, 1410 m). Generated from experiments/ports.yaml by coupledcarla/ports.py.
+# Ushuaia (port), Argentina (South America, small, ~80,000 people, right-hand traffic, cruise port): ships on the fairway (channel centreline, 1340 m). Generated from experiments/ports.yaml by coupledcarla/ports.py.
 name: ushuaia_port_ships
 city:
   name: Ushuaia (port)
@@ -32,6 +32,8 @@ participants:
   vehicle: vehicle.lincoln.mkz_2020
   input: keyboard
   view: driver
+logging:
+  carla_recorder: false
 trials:
 - duration_s: 300
 ships:
@@ -42,17 +44,37 @@ ships:
   - id: first
     hull: cruise
     speed_kn: 7.0
-    route:
-    - - -54.815563
-      - -68.288029
-    - - -54.809338
-      - -68.307138
+    route: &id001
+    - - -54.81616
+      - -68.288255
+    - - -54.810244
+      - -68.306415
   - id: second
     hull: ropax
     speed_kn: 7.0
-    start_s: 45.0
-    route:
-    - - -54.810042
-      - -68.307826
-    - - -54.816267
-      - -68.288717
+    start_s: 143.0
+    route: *id001
+  - id: quay_1
+    hull: cruise
+    lies:
+      at:
+      - -54.81004
+      - -68.298015
+      heading_deg: 290.7
+      how: moored
+  - id: quay_2
+    hull: cruise
+    lies:
+      at:
+      - -54.810342
+      - -68.299594
+      heading_deg: 110.3
+      how: moored
+  - id: quay_3
+    hull: tug
+    lies:
+      at:
+      - -54.807971
+      - -68.302227
+      heading_deg: 306.2
+      how: moored

@@ -1,0 +1,378 @@
+{
+ "source": "CROWD dashcam dataset (detections of COCO class 8, boat), a random sample of its files within 20 km of each city's centre; tools/crowd_boats.py, seed 2",
+ "counted": "2026-12-28",
+ "rule": "a tracked boat counts when seen for half a second or longer with confidence 0.7 or more",
+ "places": {
+  "Alexandria": {
+   "footage_h": 3.6,
+   "files": 12,
+   "hours": 3.6,
+   "boats": 0,
+   "files_with_boats": 0
+  },
+  "Amsterdam": {
+   "footage_h": 124.9,
+   "files": 32,
+   "hours": 12.5,
+   "boats": 34,
+   "files_with_boats": 9
+  },
+  "Antwerp": {
+   "footage_h": 7.8,
+   "files": 29,
+   "hours": 7.8,
+   "boats": 9,
+   "files_with_boats": 1
+  },
+  "Auckland": {
+   "footage_h": 62.5,
+   "files": 31,
+   "hours": 9.2,
+   "boats": 61,
+   "files_with_boats": 4
+  },
+  "Bangkok": {
+   "footage_h": 284.9,
+   "files": 31,
+   "hours": 12.3,
+   "boats": 3,
+   "files_with_boats": 1
+  },
+  "Barcelona": {
+   "footage_h": 50.5,
+   "files": 32,
+   "hours": 11.5,
+   "boats": 1,
+   "files_with_boats": 1
+  },
+  "Bergen": {
+   "footage_h": 3.7,
+   "files": 14,
+   "hours": 3.7,
+   "boats": 30,
+   "files_with_boats": 4
+  },
+  "Buenos Aires": {
+   "footage_h": 207.9,
+   "files": 31,
+   "hours": 17.9,
+   "boats": 1,
+   "files_with_boats": 1
+  },
+  "Busan": {
+   "footage_h": 121.8,
+   "files": 31,
+   "hours": 15.2,
+   "boats": 7,
+   "files_with_boats": 5
+  },
+  "Cape Town": {
+   "footage_h": 92.6,
+   "files": 31,
+   "hours": 8.3,
+   "boats": 7,
+   "files_with_boats": 1
+  },
+  "Copenhagen": {
+   "footage_h": 238.2,
+   "files": 32,
+   "hours": 14.3,
+   "boats": 58,
+   "files_with_boats": 4
+  },
+  "Delft": {
+   "footage_h": 192.0,
+   "files": 32,
+   "hours": 11.2,
+   "boats": 60,
+   "files_with_boats": 7
+  },
+  "Denver": {
+   "footage_h": 78.8,
+   "files": 31,
+   "hours": 5.8,
+   "boats": 3,
+   "files_with_boats": 1
+  },
+  "Dubai": {
+   "footage_h": 342.2,
+   "files": 31,
+   "hours": 9.5,
+   "boats": 1,
+   "files_with_boats": 1
+  },
+  "Durban": {
+   "footage_h": 0.8,
+   "files": 4,
+   "hours": 0.8,
+   "boats": 0,
+   "files_with_boats": 0
+  },
+  "Eindhoven": {
+   "footage_h": 182.7,
+   "files": 31,
+   "hours": 10.2,
+   "boats": 0,
+   "files_with_boats": 0
+  },
+  "Genoa": {
+   "footage_h": 36.2,
+   "files": 32,
+   "hours": 12.5,
+   "boats": 2,
+   "files_with_boats": 1
+  },
+  "Gothenburg": {
+   "footage_h": 22.7,
+   "files": 32,
+   "hours": 8.2,
+   "boats": 9,
+   "files_with_boats": 3
+  },
+  "Halifax": {
+   "footage_h": 21.8,
+   "files": 31,
+   "hours": 6.5,
+   "boats": 1,
+   "files_with_boats": 1
+  },
+  "Hamburg": {
+   "footage_h": 14.5,
+   "files": 31,
+   "hours": 13.3,
+   "boats": 2,
+   "files_with_boats": 2
+  },
+  "Helsinki": {
+   "footage_h": 194.6,
+   "files": 32,
+   "hours": 11.8,
+   "boats": 21,
+   "files_with_boats": 9
+  },
+  "Ho Chi Minh": {
+   "footage_h": 75.0,
+   "files": 30,
+   "hours": 9.8,
+   "boats": 0,
+   "files_with_boats": 0
+  },
+  "Hong Kong": {
+   "footage_h": 63.8,
+   "files": 32,
+   "hours": 8.9,
+   "boats": 0,
+   "files_with_boats": 0
+  },
+  "Istanbul": {
+   "footage_h": 152.0,
+   "files": 32,
+   "hours": 13.0,
+   "boats": 0,
+   "files_with_boats": 0
+  },
+  "Juneau": {
+   "footage_h": 8.4,
+   "files": 23,
+   "hours": 8.4,
+   "boats": 44,
+   "files_with_boats": 9
+  },
+  "Kobe": {
+   "footage_h": 4.3,
+   "files": 9,
+   "hours": 4.3,
+   "boats": 0,
+   "files_with_boats": 0
+  },
+  "Lisbon": {
+   "footage_h": 38.9,
+   "files": 32,
+   "hours": 14.6,
+   "boats": 9,
+   "files_with_boats": 3
+  },
+  "Madrid": {
+   "footage_h": 38.2,
+   "files": 31,
+   "hours": 8.3,
+   "boats": 1,
+   "files_with_boats": 1
+  },
+  "Manila": {
+   "footage_h": 792.5,
+   "files": 31,
+   "hours": 9.6,
+   "boats": 1,
+   "files_with_boats": 1
+  },
+  "Marseille": {
+   "footage_h": 11.9,
+   "files": 32,
+   "hours": 8.0,
+   "boats": 2,
+   "files_with_boats": 1
+  },
+  "Melbourne": {
+   "footage_h": 351.6,
+   "files": 31,
+   "hours": 11.2,
+   "boats": 0,
+   "files_with_boats": 0
+  },
+  "Miami": {
+   "footage_h": 190.9,
+   "files": 32,
+   "hours": 11.0,
+   "boats": 20,
+   "files_with_boats": 5
+  },
+  "Mumbai": {
+   "footage_h": 106.7,
+   "files": 31,
+   "hours": 8.5,
+   "boats": 0,
+   "files_with_boats": 0
+  },
+  "Munich": {
+   "footage_h": 82.2,
+   "files": 30,
+   "hours": 11.5,
+   "boats": 2,
+   "files_with_boats": 2
+  },
+  "New Orleans": {
+   "footage_h": 22.7,
+   "files": 30,
+   "hours": 18.7,
+   "boats": 2,
+   "files_with_boats": 1
+  },
+  "New York": {
+   "footage_h": 2317.2,
+   "files": 32,
+   "hours": 15.0,
+   "boats": 1,
+   "files_with_boats": 1
+  },
+  "Oslo": {
+   "footage_h": 119.8,
+   "files": 32,
+   "hours": 8.7,
+   "boats": 0,
+   "files_with_boats": 0
+  },
+  "Piraeus": {
+   "footage_h": 20.8,
+   "files": 32,
+   "hours": 7.6,
+   "boats": 11,
+   "files_with_boats": 6
+  },
+  "Rio de Janeiro": {
+   "footage_h": 372.1,
+   "files": 32,
+   "hours": 8.2,
+   "boats": 0,
+   "files_with_boats": 0
+  },
+  "Rotterdam": {
+   "footage_h": 54.7,
+   "files": 32,
+   "hours": 6.7,
+   "boats": 16,
+   "files_with_boats": 6
+  },
+  "San Francisco": {
+   "footage_h": 145.5,
+   "files": 31,
+   "hours": 14.5,
+   "boats": 1,
+   "files_with_boats": 1
+  },
+  "Santos": {
+   "footage_h": 2.1,
+   "files": 8,
+   "hours": 2.1,
+   "boats": 0,
+   "files_with_boats": 0
+  },
+  "Seattle": {
+   "footage_h": 117.2,
+   "files": 32,
+   "hours": 11.6,
+   "boats": 0,
+   "files_with_boats": 0
+  },
+  "Shanghai": {
+   "footage_h": 46.0,
+   "files": 30,
+   "hours": 16.7,
+   "boats": 1,
+   "files_with_boats": 1
+  },
+  "Singapore": {
+   "footage_h": 159.0,
+   "files": 32,
+   "hours": 6.7,
+   "boats": 0,
+   "files_with_boats": 0
+  },
+  "Southampton": {
+   "footage_h": 1.3,
+   "files": 7,
+   "hours": 1.3,
+   "boats": 0,
+   "files_with_boats": 0
+  },
+  "Stockholm": {
+   "footage_h": 173.2,
+   "files": 32,
+   "hours": 9.2,
+   "boats": 3,
+   "files_with_boats": 2
+  },
+  "Valletta": {
+   "footage_h": 7.1,
+   "files": 31,
+   "hours": 3.0,
+   "boats": 3,
+   "files_with_boats": 2
+  },
+  "Valparaiso": {
+   "footage_h": 7.4,
+   "files": 15,
+   "hours": 6.3,
+   "boats": 0,
+   "files_with_boats": 0
+  },
+  "Vancouver": {
+   "footage_h": 80.7,
+   "files": 32,
+   "hours": 12.0,
+   "boats": 6,
+   "files_with_boats": 3
+  },
+  "Venice": {
+   "footage_h": 0.2,
+   "files": 2,
+   "hours": 0.2,
+   "boats": 0,
+   "files_with_boats": 0
+  },
+  "Wellington": {
+   "footage_h": 38.4,
+   "files": 31,
+   "hours": 8.2,
+   "boats": 2,
+   "files_with_boats": 2
+  },
+  "Yokohama": {
+   "footage_h": 4.2,
+   "files": 12,
+   "hours": 4.2,
+   "boats": 0,
+   "files_with_boats": 0
+  }
+ }
+}

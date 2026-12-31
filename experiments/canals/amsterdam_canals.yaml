@@ -1,0 +1,31 @@
+# Amsterdam (canal belt), Netherlands: a driver in the city. Generated from experiments/canals.yaml by coupledcarla/canals.py.
+name: amsterdam_canals
+city:
+  name: Amsterdam (canal belt)
+  country: Netherlands
+  continent: Europe
+  size: large
+  population: 930000
+  lat: 52.369
+  lon: 4.886
+  drive: right
+map:
+  bbox:
+  - 52.36271
+  - 4.8757
+  - 52.37529
+  - 4.8963
+  lefthand: false
+traffic:
+  cars_per_hour: auto
+  bikes_per_hour: auto
+  buses_per_hour: 20
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+logging:
+  carla_recorder: false
+trials:
+- duration_s: 300

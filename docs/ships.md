@@ -365,6 +365,10 @@ MarineCadastre for US waters) replayed as routes, as the buses replay GTFS, and 
 with a free key) for `time: now`, as the buses use GTFS-Realtime. (aiboatapp.com, suggested 2026-11-27, is a
 closed consumer app with nothing reusable; its AIS comes from aisstream.io.)
 
+A ship can also lie still, at anchor or made fast: `lies: {at: [lat, lon], heading_deg: 80, how: anchored}` (or `moored`) in
+place of a route. At anchor she shows the lights of rule 30; at a quay none, as the rules ask for none there. The generated ports use it:
+[waterways.md](waterways.md).
+
 ## Code changes (where)
 
 | File | Change |

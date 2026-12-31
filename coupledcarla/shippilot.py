@@ -904,7 +904,10 @@ class BridgeWorld(ShipWorld):
         fits, rows = self.__dict__.setdefault("_fits", {}), []
         for o in self._under_way():
             h = o.hull
-            if smallcraft.is_craft(h):               # a status lamp changes: not kept
+            lies = getattr(o, "lies", None)
+            if lies:
+                fits.setdefault(h.name + lies, shiplights.lying(h.lpp, h.beam, h.freeboard, lies))
+            elif smallcraft.is_craft(h):             # a status lamp changes: not kept
                 fits[h.name] = smallcraft.lights(h, smallcraft.status_of(o))
             elif h.name not in fits:
                 fwd, up, _ = bridge_eye(h)
@@ -914,7 +917,7 @@ class BridgeWorld(ShipWorld):
             vn, ve = o.ship.velocity_ne()
             rows.append({"id": o.name, "x": round(x, 2), "y": round(y, 2), "z": round(o.z, 2), "yaw": round(yaw, 2),
                          "vx": round(float(ve), 2), "vy": round(float(-vn), 2), "l": h.lpp, "b": h.beam,
-                         "fb": round(h.freeboard, 2), "lights": (fits[h.name] if self.shining else []) + (
+                         "fb": round(h.freeboard, 2), "lights": (fits[h.name + (lies or "")] if self.shining else []) + (
                              [shiplights.blue(h.lpp, h.freeboard, *bridge_eye(h)[:2], self.shining)]
                              if shiprescue.blue(o) else [])})
         return {"k": self.k, "own": own.name, "ships": rows}

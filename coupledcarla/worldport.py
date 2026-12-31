@@ -146,6 +146,27 @@ def area_of(el, fr):
     return outer.difference(inner) if inner is not None and not inner.is_empty else outer
 
 
+COAST_END_M = 300.0     # a coastline that stops this near the tile's edge goes on to it
+
+
+def to_the_edge(coast_lines, box):
+    """The coastline with its loose ends just inside the box carried on to its edge: the next OSM way lies wholly outside
+    the box asked for, so it is not in the answer, and a coast that stops 5 m short does not part land from sea (Bergen,
+    2026-12-30: the whole tile became sea)."""
+    import collections
+    from shapely.geometry import LineString, Point
+    ends = collections.Counter(q for ln in coast_lines for q in (ln.coords[0], ln.coords[-1]))
+    more = []
+    for ln in coast_lines:
+        for q, first in ((ln.coords[0], True), (ln.coords[-1], False)):
+            if ends[q] > 1 or not box.contains(Point(q)) or box.exterior.distance(Point(q)) > COAST_END_M:
+                continue
+            e = box.exterior.interpolate(box.exterior.project(Point(q)))
+            out = (e.x + (e.x - q[0]) * 0.01, e.y + (e.y - q[1]) * 0.01)       # just past the edge
+            more.append(LineString([out, q] if first else [q, out]))
+    return list(coast_lines) + more
+
+
 def sea_faces(coast_lines, box):
     """The parts of box (a shapely polygon) that are sea: the box split by the coastline pieces (OSM: land on the
     left of the way's direction, the sea on its right), each part judged on its coastline edges. Without a coastline
@@ -153,7 +174,7 @@ def sea_faces(coast_lines, box):
     from shapely.geometry import LineString, Point
     from shapely.ops import polygonize, unary_union
     pieces = []
-    for ln in coast_lines:
+    for ln in to_the_edge(coast_lines, box):
         g = ln.intersection(box)
         for p in getattr(g, "geoms", [g]):
             if p.geom_type == "LineString" and p.length > 0:
@@ -664,6 +685,61 @@ def deep_part(tile, min_depth_m):
     deep = copy.copy(tile)
     deep.navigable = tile.navigable & (-np.asarray(tile.height) >= min_depth_m)
     return deep
+
+
+CHANNEL_SIDE_M = 40.0       # a harbour's dredged channel reaches this far beyond the ships' lanes either side (assumed)
+CHANNEL_ON_M = 400.0        # ... and this far past the lanes' ends, where a ship sails on out of the map (assumed)
+
+
+def deepen_channel(folder, fw, depth_m):
+    """The published depth of a harbour's dredged channel, laid along the fairway's lanes in the tile's bed, which the
+    coarse open data cannot see (only deeper, only in navigable water; marked as assumed). Returns the area, km²."""
+    from shapely.geometry import LineString
+    from shapely.ops import unary_union
+    d = Path(folder).expanduser()
+    z = dict(np.load(d / "water_5m.npz"))
+    fr = Frame(int(str(z["crs"]).split(":")[1]))
+    strips = []
+    for route in (fw["a_to_b"], fw["b_to_a"]):
+        (xa, ya), (xb, yb) = (fr.xy(lon, lat) for lat, lon in (route[0], route[-1]))
+        k = CHANNEL_ON_M / max(1.0, math.hypot(xb - xa, yb - ya))
+        strips.append(LineString([(xa - k * (xb - xa), ya - k * (yb - ya)), (xb + k * (xb - xa), yb + k * (yb - ya))])
+                      .buffer(CHANNEL_SIDE_M, cap_style="flat"))
+    cut = rasterize(unary_union(strips), float(z["x0"]), float(z["y1"]), float(z["cell"]), z["height"].shape)
+    cut &= z["navigable"] & (z["height"] > -depth_m)
+    z["height"][cut], z["source"][cut] = -depth_m, porttile.SRC_BED_ASSUMED
+    np.savez_compressed(d / "water_5m.npz", **z)
+    km2 = round(float(cut.sum()) * float(z["cell"]) ** 2 / 1e6, 3)
+    stats = json.loads((d / "water.json").read_text()) if (d / "water.json").exists() else {}
+    stats["channel"] = {"depth_m": depth_m, "deepened_km2": km2, "side_m": CHANNEL_SIDE_M, "beyond_m": CHANNEL_ON_M}
+    (d / "water.json").write_text(json.dumps(stats, indent=1))
+    return km2
+
+
+def least_depth(tile, route, beam=0.0):
+    """(the least water depth on a route [[lat, lon], ...], metres along it) over a strip `beam` wide in a tile
+    (porttile.PortTile); None where no part of the route lies on the tile's navigable water with a known bed."""
+    fr = Frame(int(tile.crs.split(":")[1]))
+    pts = [fr.xy(lon, lat) for lat, lon in route]
+    least, at, done = None, 0.0, 0.0
+    for (xa, ya), (xb, yb) in zip(pts, pts[1:]):
+        length = math.hypot(xb - xa, yb - ya)
+        if length <= 0:
+            continue
+        ux, uy = (xb - xa) / length, (yb - ya) / length
+        s = np.linspace(0.0, length, int(length / tile.cell) + 2)
+        for off in ((-beam / 2, 0.0, beam / 2) if beam else (0.0,)):
+            j = np.floor((xa + s * ux + off * uy - tile.x0) / tile.cell).astype(int)
+            i = np.floor((tile.y1 - ya - s * uy + off * ux) / tile.cell).astype(int)
+            ok = (i >= 0) & (i < tile.ny) & (j >= 0) & (j < tile.nx)
+            depth = np.full(len(s), np.inf)
+            h = np.where(tile.navigable[i[ok], j[ok]], -np.asarray(tile.height)[i[ok], j[ok]], np.inf)
+            depth[ok] = np.where(np.isfinite(h), h, np.inf)
+            k = int(np.argmin(depth))
+            if np.isfinite(depth[k]) and (least is None or depth[k] < least):
+                least, at = float(depth[k]), done + float(s[k])
+        done += length
+    return None if least is None else (round(least, 1), round(at))
 
 
 def fairway(folder, map_bbox, log=print, min_depth_m=None):

@@ -75,3 +75,14 @@ def test_water_goes_on_beyond_the_map_edge():
     assert min(xs) == -650 and max(xs) == 1650                          # out to the reach on both sides
     assert all(x < 0 or x > 1000 for x, _, _ in sq)                     # nothing inside the map
     assert scenery.water_beyond_edge([lake], 0.0, 0.0, 1000.0, 1000.0) == []
+
+
+def test_the_ground_to_the_horizon_lies_under_the_maps_water():
+    """The 20 km slab's top was a fixed -0.45 m: over the harbour of Copenhagen, whose water lies at -1.0 m."""
+    from coupledcarla import placement
+    def body(level, side):
+        return {"level": level, "rings": [[[0, 0], [side, 0], [side, side], [0, side]]]}
+    assert placement.slab_top(None) == placement.slab_top([]) == -0.45
+    assert placement.slab_top([body(2.9, 500), body(0.0, 500)]) == -0.45          # as before
+    assert abs(placement.slab_top([body(0.0, 500), body(-1.0, 500)]) + 1.45) < 1e-9
+    assert placement.slab_top([body(-8.0, 20)]) == -0.45                          # a pond in a pit

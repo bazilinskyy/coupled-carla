@@ -32,10 +32,10 @@ traffic:
 participants:
 - role: helm
   kind: ship
-  hull: kcs
+  hull: feeder
   spawn:
-    lat: -36.840008
-    lon: 174.780457
+    lat: -36.840156
+    lon: 174.780927
     heading: 290.0
   speed_kn: 7.0
   input: keyboard
@@ -50,7 +50,7 @@ ships:
     wind_mps: auto
   fleet:
   - id: second
-    hull: feeder
+    hull: tug
     speed_kn: 7.0
     start_s: 45.0
     route:
@@ -58,5 +58,47 @@ ships:
       - 174.76825
     - - -36.841307
       - 174.781511
+  - id: quay_1
+    hull: feeder
+    lies:
+      at:
+      - -36.83196
+      - 174.784423
+      heading_deg: 283.8
+      how: moored
+  - id: quay_2
+    hull: tug
+    lies:
+      at:
+      - -36.83146
+      - 174.783526
+      heading_deg: 103.5
+      how: moored
+  - id: quay_3
+    hull: feeder
+    lies:
+      at:
+      - -36.830861
+      - 174.78449
+      heading_deg: 293.3
+      how: moored
+  - id: anchor_1
+    hull: feeder
+    lies:
+      at:
+      - -36.835458
+      - 174.775584
+      heading_deg: 291.4
+      how: anchored
+  - id: anchor_2
+    hull: tug
+    lies:
+      at:
+      - -36.834106
+      - 174.775623
+      heading_deg: 291.4
+      how: anchored
+logging:
+  carla_recorder: false
 trials:
 - duration_s: 300

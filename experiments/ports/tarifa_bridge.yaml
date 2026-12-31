@@ -1,0 +1,88 @@
+# Tarifa (Strait of Gibraltar), Spain: a participant at the helm of a ship on the port's fairway,
+# from her bridge. Generated from tarifa_ships.yaml by coupledcarla/shipport.py, which checked the start on the
+# map's water (bridge_starts.json). Keys: docs/ships.md. The other ship keeps her route.
+name: tarifa_bridge
+city:
+  name: Tarifa (Strait of Gibraltar)
+  country: Spain
+  continent: Europe
+  size: small
+  population: 18000
+  lat: 36.01
+  lon: -5.603
+  drive: right
+port:
+  role: ferry
+  tile: ~/port-twin/tarifa
+map:
+  name: tarifa
+  bbox:
+  - 36.00371
+  - -5.61077
+  - 36.01629
+  - -5.59523
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/tarifa
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 2
+participants:
+- role: helm
+  kind: ship
+  hull: ropax
+  spawn:
+    lat: 36.00454
+    lon: -5.60367
+    heading: 90.0
+  speed_kn: 7.0
+  input: keyboard
+  view: bridge
+  bot:
+    path:
+    - - 36.004703
+      - -5.596161
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: second
+    hull: tug
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - 36.005333
+      - -5.596181
+    - - 36.005139
+      - -5.60516
+  - id: quay_1
+    hull: tug
+    lies:
+      at:
+      - 36.008537
+      - -5.603749
+      heading_deg: 76.7
+      how: moored
+  - id: quay_2
+    hull: tug
+    lies:
+      at:
+      - 36.009916
+      - -5.604581
+      heading_deg: 339.5
+      how: moored
+  - id: quay_3
+    hull: tug
+    lies:
+      at:
+      - 36.010294
+      - -5.604997
+      heading_deg: 159.5
+      how: moored
+logging:
+  carla_recorder: false
+trials:
+- duration_s: 191

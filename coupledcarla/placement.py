@@ -49,6 +49,17 @@ def with_water(text, water):
 
 
 TERRAIN_WATER_M = 3.0   # how far the patched generator lowers its terrain under a <userData> body's level
+SLAB_M = 0.45           # how far the ground out to the horizon (run.load_world) lies under the roads' zero ...
+SLAB_WATER_M2 = 1e4     # ... and under the lowest water of at least this size: a pond in a pit does not take it down
+
+
+def slab_top(water):
+    """The top of the ground laid out to the horizon: under the map's water too. At a fixed -0.45 m it hid the whole
+    harbour of Copenhagen, Juneau and Santos, whose water lies at -1.0 m: the boats sailed over paving (2026-12-31)."""
+    def area(ring):
+        return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:] + ring[:1]))) / 2
+    low = [float(w["level"]) for w in water or [] if max(map(area, w["rings"]), default=0.0) >= SLAB_WATER_M2]
+    return min([0.0, *low]) - SLAB_M
 
 
 def carla_xodr(text, keep_lights=False, water=None):

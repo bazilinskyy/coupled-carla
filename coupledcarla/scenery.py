@@ -813,6 +813,31 @@ def port_tile_water(sc, mc, geo, Polygon, log=print):
     return out, level
 
 
+def steep_square(zx, zy):
+    """((pitch, roll) in degrees, scale) of a square lying on the plane with slopes zx, zy: rolled after it is pitched, its
+    roll is less than atan(zy), and tilted it covers less ground than flat, so it is scaled up to meet its neighbours."""
+    pitch = math.atan(zx)
+    return (math.degrees(pitch), -math.degrees(math.atan(zy * math.cos(pitch)))), math.sqrt(1.0 + zx * zx + zy * zy)
+
+
+NOTCHED = "SM_Square_60"    # CARLA's grass square has a curved notch cut out of its corner towards +x +y, 0.51 of its side
+NOTCH_DEPTH = 0.25          # long and 0.23 deep (seen from above, CARLA 1.0, 2026-12-30): a hole in every lawn
+
+
+def whole_square(T, land=None):
+    """[((dx, dy), size, yaw)] of the NOTCHED mesh that cover a T x T square without its hole. land(x0, y0, x1, y1) (from
+    the square's middle): whether that ground may be covered too. Where two sides that meet have such ground, one copy
+    does: larger, its notch beyond them. Else two copies, the second turned half round."""
+    s = T / (1.0 - NOTCH_DEPTH)
+    h, far = T / 2, s - T / 2
+    for yaw, (a, b) in ((0, (1, 1)), (90, (-1, 1)), (180, (-1, -1)), (270, (1, -1))) if land is not None else ():
+        x0, x1 = sorted((-a * h, a * far))
+        y0, y1 = sorted((-b * h, b * far))
+        if land(x0, y0, x1, y1):
+            return [((a * (s - T) / 2, b * (s - T) / 2), s, float(yaw))]
+    return [((0.0, 0.0), T, 0.0), ((0.0, 0.0), T, 180.0)]
+
+
 def lay_port_tile(tile, geo, lay, water_polys, body_level, base, map_box, grid_box, reach, T_grid, log=print,
                   surface=None):
     """Lay the water and the land around the roads' grid from a port twin tile (porttile.py): squares of
@@ -880,20 +905,31 @@ def lay_port_tile(tile, geo, lay, water_polys, body_level, base, map_box, grid_b
         if p[3] > PLANE_MISS_M and T / 2 >= PORT_TILE_MIN_M:
             return [q for a in (-T / 4, T / 4) for b in (-T / 4, T / 4) for q in land_planes(x + a, y + b, T / 2)]
         return [(x, y, T) + tuple(p[:3])]
-    for bx, by, T0 in todo:
-        for x, y, T, kind in squares(bx, by, T0, tile.classify, PORT_TILE_MIN_M):
-            if kind == "water":
-                k = nearest_body(x, y)
-                lev = body_level(k, x, y)
-                lay("water", x, y, T, level=lev)
-                h = T / 2
-                far_sq[k].append(box(x - h, y - h, x + h, y + h))
-                n_w += 1
-            else:
-                for p in land_planes(x, y, T):
-                    lay("green", p[0], p[1], p[2], top=p[3] - base, slope=p[4:6], keep=True)
-                    land.append(p[:6])
-                    n_l += 1
+    parts = [q for bx, by, T0 in todo for q in squares(bx, by, T0, tile.classify, PORT_TILE_MIN_M)]
+    key = lambda x, y: (int(math.floor((x - sx0) / T_grid)), int(math.floor((y - sy0) / T_grid)))  # noqa: E731
+    dry = {(i, j) for x, y, T, kind in parts if kind != "water"
+           for i in range(key(x - T / 2 + 0.1, 0)[0], key(x + T / 2 - 0.1, 0)[0] + 1)
+           for j in range(key(0, y - T / 2 + 0.1)[1], key(0, y + T / 2 - 0.1)[1] + 1)}
+
+    def on_land(x, y):
+        """land() of whole_square for the square at (x, y): the land squares laid here (not the water, not the grid)."""
+        def land(x0, y0, x1, y1):
+            (i0, j0), (i1, j1) = key(x + x0 + 0.1, y + y0 + 0.1), key(x + x1 - 0.1, y + y1 - 0.1)
+            return all((i, j) in dry for i in range(i0, i1 + 1) for j in range(j0, j1 + 1))
+        return land
+    for x, y, T, kind in parts:
+        if kind == "water":
+            k = nearest_body(x, y)
+            lev = body_level(k, x, y)
+            lay("water", x, y, T, level=lev)
+            h = T / 2
+            far_sq[k].append(box(x - h, y - h, x + h, y + h))
+            n_w += 1
+        else:
+            for p in land_planes(x, y, T):
+                lay("green", p[0], p[1], p[2], top=p[3] - base, slope=p[4:6], keep=on_land(p[0], p[1]))
+                land.append(p[:6])
+                n_l += 1
     log(f"scenery: port tile {tile.folder.name}: {n_w} water and {n_l} land squares ({PORT_TILE_MIN_M:.0f}-{big:.0f} m) "
         f"around the roads, {reach:.0f} m past the map's edge")
     st = edge_steps(land, PORT_TILE_MIN_M)
@@ -2211,8 +2247,18 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
             if kind == "green" and not keep:        # grass blades on the verges (streetlook.grass_mats)
                 green_sq.append((x, y, T, z + dz, zx, zy, tilt))
             cover = tile_grid if mesh == ground_over.get(kind) and sc.get("ground_grid", True) else tile_cover
-            for i, ((dx, dy), s) in enumerate(cover(cat.size(mesh), T)):
-                pl.add("water" if kind == "water" else "far_ground" if keep else "ground", mesh, x + dx, y + dy, 0.0, s,
+            if mesh == NOTCHED:
+                whole = whole_square(T, keep or None)
+                flat = [(d, s, yaw) for (dx, dy), Q, yaw in whole for (ex, ey), s in cover(cat.size(mesh), Q)
+                        for d in ((dx + ex, dy + ey),)]
+            else:
+                flat = [(d, s, 0.0) for d, s in cover(cat.size(mesh), T)]
+            for i, ((dx, dy), s, yaw) in enumerate(flat):
+                if keep or yaw:     # its slope along its own axes; the land around a port map can be steep
+                    c, n = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+                    tilt, grow = steep_square(zx * c + zy * n, zy * c - zx * n)
+                    s *= grow if keep else 1.0
+                pl.add("water" if kind == "water" else "far_ground" if keep else "ground", mesh, x + dx, y + dy, yaw, s,
                        z=z + zx * dx + zy * dy + dz - 0.01 * i, tilt=tilt, anchor="top", centre=True,
                        prov=("register", "bgt") if surf is not None else None)
             kinds[kind] += 1
@@ -2924,12 +2970,14 @@ class Scenery:
                     log(f"scenery: {n_flat} flat things given their road's slope (onslope.py)")
         except Exception as err:  # noqa: BLE001 - they stay level
             log(f"scenery: flat things not laid on their road's slope ({type(err).__name__}: {err})")
+        around = any(it is not None and it[6] == "far_ground" for it in items)      # the land round a port map
         for it in items:
             if it is None:
                 continue
             if it[6] == "landmark" and "building" in kinds or it[6] == "water" and "water" in kinds or \
-                    it[6] in ("far_ground", "harbour") and "ground" in kinds:
+                    (it[6] in ("far_ground", "harbour") or around and it[6] == "ground") and "ground" in kinds:
                 # (far_ground, harbour: the land and the structures around a port map, porttile.py, seen from afar)
+                # (... and the map's own ground between: without it Bergen's hills hung in the air, 2026-12-30)
                 # tall buildings (the skyline) and the water stay loaded all trial: water streamed by cell left
                 # the river beyond radius_m bare (Hoek van Holland 2026-11-30: ships sailed over the grey ground
                 # slab); a few hundred flat tiles

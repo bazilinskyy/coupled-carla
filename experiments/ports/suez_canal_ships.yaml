@@ -12,6 +12,7 @@ city:
 port:
   role: container
   tile: ~/port-twin/suez_canal
+  speed_limit_kmh: 16
 map:
   name: suez_canal
   bbox:
@@ -32,6 +33,8 @@ participants:
   vehicle: vehicle.lincoln.mkz_2020
   input: keyboard
   view: driver
+logging:
+  carla_recorder: false
 trials:
 - duration_s: 300
 ships:

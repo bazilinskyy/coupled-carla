@@ -58,5 +58,31 @@ ships:
       - 166.432681
     - - -22.264513
       - 166.441048
+  - id: quay_1
+    hull: feeder
+    lies:
+      at:
+      - -22.277392
+      - 166.438903
+      heading_deg: 327.1
+      how: moored
+  - id: quay_2
+    hull: tug
+    lies:
+      at:
+      - -22.276644
+      - 166.438177
+      heading_deg: 147.4
+      how: moored
+  - id: quay_3
+    hull: feeder
+    lies:
+      at:
+      - -22.277579
+      - 166.438113
+      heading_deg: 327.2
+      how: moored
+logging:
+  carla_recorder: false
 trials:
 - duration_s: 234

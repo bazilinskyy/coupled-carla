@@ -729,7 +729,7 @@ def _within(sqs, inside, roads=()):
     """The ground under the squares, at least `inside` from the open. Beside a road (polygons, CARLA x, y) is not: with
     that edge left out too, CARLA's lawn came through in strips and patches along the roads (Burlington, 2026-12-27)."""
     import numpy as np
-    from shapely import STRtree, box, unary_union
+    from shapely import STRtree, box, get_dimensions, get_parts, multipolygons, unary_union
     a = np.array([s[:3] for s in sqs], dtype=float)
     own = unary_union(box(a[:, 0] - a[:, 2] / 2, a[:, 1] - a[:, 2] / 2, a[:, 0] + a[:, 2] / 2, a[:, 1] + a[:, 2] / 2))
     whole, roads = own, [g for g in roads if not g.is_empty]
@@ -737,7 +737,12 @@ def _within(sqs, inside, roads=()):
         near = np.unique(STRtree(roads).query(own.buffer(0.1), predicate="intersects"))
         whole = unary_union([own, *(roads[int(k)] for k in near)])
     got = whole.buffer(0.02, join_style=2).buffer(-inside - 0.02, join_style=2)
-    return got.intersection(own) if roads else got
+    if not roads:
+        return got
+    # polygons only: with the lines and points where two edges just touch it is a collection, which shapely tests point by
+    # point against every part (Delft's first load took 43 minutes, 2026-12-30)
+    parts = get_parts(got.intersection(own))
+    return multipolygons(parts[get_dimensions(parts) == 2])
 
 
 def bodies(sqs, dip=DIP_M, inside=DIP_IN_M, roads=(), within=None):

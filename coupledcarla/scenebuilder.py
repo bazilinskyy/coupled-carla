@@ -220,8 +220,21 @@ class Builder:
         for k, v in st["ships"].items():
             f = next(x for x in self.waterways().describe() if x["id"] == v["fairway"])
             out.setdefault(f"{f['id']}: water of about {f['width_m']} m between the shores, {f['length_m']} m long, "
-                           f"{' to '.join(f['directions'][::-1])}; its depth is not known", []).append(k)
+                           f"{' to '.join(f['directions'][::-1])}; {self._depth_fact(k)}", []).append(k)
         return [f"{', '.join(ks)} on {t}" for t, ks in out.items()]
+
+    def _depth_fact(self, ship):
+        """The least depth on a ship's way and the speed limit there, where the place's tile (ports.py) knows them."""
+        src = self._map_sources().get(self.state["map"]) or {}
+        limit = (src.get("port") or {}).get("speed_limit_kmh")
+        say = f"; ships may sail {limit:g} km/h ({limit / 1.852:.1f} knots) there" if limit else ""
+        folder = Path(str(((src.get("map") or {}).get("scenery") or {}).get("port_tile") or "")).expanduser()
+        if not (folder / "water_5m.npz").exists():
+            return "its depth is not known" + say
+        from . import porttile, worldport
+        got = worldport.least_depth(porttile.PortTile(folder), [list(self.streets.latlon(*q)) for q in self.voyage(ship)])
+        return (f"at least {got[0]:g} m deep on the ship's way (coarse open data)" if got else
+                "its depth is not known") + say
 
     def need_map(self):
         if self.streets is None:
@@ -508,6 +521,8 @@ class Builder:
         doc = {"name": st["name"] or f"{st['map']}_scene", "map": mp}
         if isinstance(src.get("city"), dict):
             doc["city"] = copy.deepcopy(src["city"])
+        if isinstance(src.get("port"), dict) and st["ships"]:       # the waterway's speed limit, for the check
+            doc["port"] = copy.deepcopy(src["port"])
         tr = st["traffic"]
         doc["simulation"] = {"step": 0.02, "weather": copy.deepcopy(WEATHERS[st["weather"]])}
         doc["traffic"] = {k: tr[k] for k in ("cars_per_hour", "bikes_per_hour", "buses_per_hour")}

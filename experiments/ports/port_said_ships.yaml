@@ -12,6 +12,7 @@ city:
 port:
   role: container
   tile: ~/port-twin/port_said
+  speed_limit_kmh: 16
 map:
   name: port_said
   bbox:
@@ -32,6 +33,8 @@ participants:
   vehicle: vehicle.lincoln.mkz_2020
   input: keyboard
   view: driver
+logging:
+  carla_recorder: false
 trials:
 - duration_s: 300
 ships:
@@ -52,3 +55,27 @@ ships:
     speed_kn: 7.0
     start_s: 115.0
     route: *id001
+  - id: quay_1
+    hull: tug
+    lies:
+      at:
+      - 31.270056
+      - 32.31703
+      heading_deg: 299.8
+      how: moored
+  - id: quay_2
+    hull: tug
+    lies:
+      at:
+      - 31.270508
+      - 32.316918
+      heading_deg: 122.2
+      how: moored
+  - id: quay_3
+    hull: tug
+    lies:
+      at:
+      - 31.263148
+      - 32.313689
+      heading_deg: 31.9
+      how: moored

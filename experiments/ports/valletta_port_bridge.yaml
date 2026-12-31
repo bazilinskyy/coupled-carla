@@ -1,0 +1,88 @@
+# Valletta (Grand Harbour), Malta: a participant at the helm of a ship on the port's fairway,
+# from her bridge. Generated from valletta_port_ships.yaml by coupledcarla/shipport.py, which checked the start on the
+# map's water (bridge_starts.json). Keys: docs/ships.md. The other ship keeps her route.
+name: valletta_port_bridge
+city:
+  name: Valletta (Grand Harbour)
+  country: Malta
+  continent: Europe
+  size: small
+  population: 6000
+  lat: 35.893
+  lon: 14.518
+  drive: left
+port:
+  role: cruise
+  tile: ~/port-twin/valletta_port
+map:
+  name: valletta_port
+  bbox:
+  - 35.88671
+  - 14.51024
+  - 35.89929
+  - 14.52576
+  lefthand: true
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/valletta_port
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 2
+participants:
+- role: helm
+  kind: ship
+  hull: feeder
+  spawn:
+    lat: 35.890426
+    lon: 14.512292
+    heading: 55.0
+  speed_kn: 7.0
+  input: keyboard
+  view: bridge
+  bot:
+    path:
+    - - 35.896492
+      - 14.522829
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: second
+    hull: ropax
+    speed_kn: 7.0
+    start_s: 45.0
+    route:
+    - - 35.89686
+      - 14.522509
+    - - 35.890299
+      - 14.511113
+  - id: quay_1
+    hull: tug
+    lies:
+      at:
+      - 35.888743
+      - 14.519185
+      heading_deg: 67.7
+      how: moored
+  - id: quay_2
+    hull: tug
+    lies:
+      at:
+      - 35.887887
+      - 14.51968
+      heading_deg: 250.3
+      how: moored
+  - id: quay_3
+    hull: tug
+    lies:
+      at:
+      - 35.891091
+      - 14.523126
+      heading_deg: 50.7
+      how: moored
+logging:
+  carla_recorder: false
+trials:
+- duration_s: 300

@@ -32,6 +32,8 @@ participants:
   vehicle: vehicle.lincoln.mkz_2020
   input: keyboard
   view: driver
+logging:
+  carla_recorder: false
 trials:
 - duration_s: 300
 ships:
@@ -56,3 +58,27 @@ ships:
       - 12.628543
     - - 56.028855
       - 12.614212
+  - id: quay_1
+    hull: tug
+    lies:
+      at:
+      - 56.042692
+      - 12.611882
+      heading_deg: 51.7
+      how: moored
+  - id: quay_2
+    hull: tug
+    lies:
+      at:
+      - 56.041977
+      - 12.615067
+      heading_deg: 221.0
+      how: moored
+  - id: quay_3
+    hull: tug
+    lies:
+      at:
+      - 56.042163
+      - 12.614428
+      heading_deg: 220.5
+      how: moored

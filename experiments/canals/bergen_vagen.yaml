@@ -1,0 +1,34 @@
+# Bergen (Vågen), Norway: a driver in the city. Generated from experiments/canals.yaml by coupledcarla/canals.py.
+name: bergen_vagen
+city:
+  name: Bergen (Vågen)
+  country: Norway
+  continent: Europe
+  size: medium
+  population: 290000
+  lat: 60.396
+  lon: 5.32
+  drive: right
+map:
+  bbox:
+  - 60.38971
+  - 5.30727
+  - 60.40229
+  - 5.33273
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/bergen_vagen
+traffic:
+  cars_per_hour: auto
+  bikes_per_hour: auto
+  buses_per_hour: 10
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+logging:
+  carla_recorder: false
+trials:
+- duration_s: 300

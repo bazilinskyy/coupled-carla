@@ -1,0 +1,31 @@
+# Delft, Netherlands: a driver in the city. Generated from experiments/canals.yaml by coupledcarla/canals.py.
+name: delft
+city:
+  name: Delft
+  country: Netherlands
+  continent: Europe
+  size: small
+  population: 106000
+  lat: 52.0116
+  lon: 4.36
+  drive: right
+map:
+  bbox:
+  - 52.00531
+  - 4.34978
+  - 52.01789
+  - 4.37022
+  lefthand: false
+traffic:
+  cars_per_hour: auto
+  bikes_per_hour: auto
+  buses_per_hour: 4
+participants:
+- role: driver
+  vehicle: vehicle.lincoln.mkz_2020
+  input: keyboard
+  view: driver
+logging:
+  carla_recorder: false
+trials:
+- duration_s: 300

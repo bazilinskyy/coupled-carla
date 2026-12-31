@@ -12,6 +12,7 @@ city:
 port:
   role: container
   tile: ~/port-twin/port_said
+  speed_limit_kmh: 16
 map:
   name: port_said
   bbox:
@@ -32,5 +33,7 @@ participants:
   vehicle: vehicle.lincoln.mkz_2020
   input: keyboard
   view: driver
+logging:
+  carla_recorder: false
 trials:
 - duration_s: 300

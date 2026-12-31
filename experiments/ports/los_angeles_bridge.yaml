@@ -1,0 +1,88 @@
+# Los Angeles (San Pedro), USA: a participant at the helm of a ship on the port's fairway,
+# from her bridge. Generated from los_angeles_ships.yaml by coupledcarla/shipport.py, which checked the start on the
+# map's water (bridge_starts.json). Keys: docs/ships.md. The other ship keeps her route.
+name: los_angeles_bridge
+city:
+  name: Los Angeles (San Pedro)
+  country: USA
+  continent: North America
+  size: large
+  population: 3800000
+  lat: 33.738
+  lon: -118.273
+  drive: right
+port:
+  role: container
+  tile: ~/port-twin/los_angeles
+map:
+  name: los_angeles
+  bbox:
+  - 33.73171
+  - -118.28056
+  - 33.74429
+  - -118.26544
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/los_angeles
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 12
+participants:
+- role: helm
+  kind: ship
+  hull: barge
+  spawn:
+    lat: 33.733559
+    lon: -118.275584
+    heading: 5.0
+  speed_kn: 7.0
+  input: keyboard
+  view: bridge
+  bot:
+    path:
+    - - 33.743414
+      - -118.274699
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: second
+    hull: feeder
+    speed_kn: 7.0
+    start_s: 116.0
+    route:
+    - - 33.732534
+      - -118.275676
+    - - 33.743414
+      - -118.274699
+  - id: quay_1
+    hull: kcs
+    lies:
+      at:
+      - 33.73057
+      - -118.262632
+      heading_deg: 250.8
+      how: moored
+  - id: quay_2
+    hull: feeder
+    lies:
+      at:
+      - 33.736755
+      - -118.277894
+      heading_deg: 169.7
+      how: moored
+  - id: quay_3
+    hull: feeder
+    lies:
+      at:
+      - 33.734448
+      - -118.265877
+      heading_deg: 37.2
+      how: moored
+logging:
+  carla_recorder: false
+trials:
+- duration_s: 300

@@ -1,0 +1,64 @@
+# Istanbul (Bosphorus, Rumeli Hisarı), Turkey: a participant at the helm of a ship on the port's fairway,
+# from her bridge. Generated from istanbul_bosphorus_ships.yaml by coupledcarla/shipport.py, which checked the start on the
+# map's water (bridge_starts.json). Keys: docs/ships.md. The other ship keeps her route.
+name: istanbul_bosphorus_bridge
+city:
+  name: Istanbul (Bosphorus, Rumeli Hisarı)
+  country: Turkey
+  continent: Europe
+  size: large
+  population: 15700000
+  lat: 41.085
+  lon: 29.058
+  drive: right
+port:
+  role: cargo
+  tile: ~/port-twin/istanbul_bosphorus
+map:
+  name: istanbul_bosphorus
+  bbox:
+  - 41.07871
+  - 29.04966
+  - 41.09129
+  - 29.06634
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/istanbul_bosphorus
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 12
+participants:
+- role: helm
+  kind: ship
+  hull: kcs
+  spawn:
+    lat: 41.080867
+    lon: 29.057303
+    heading: 5.0
+  speed_kn: 7.0
+  input: keyboard
+  view: bridge
+  bot:
+    path:
+    - - 41.090353
+      - 29.058699
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: second
+    hull: tanker
+    speed_kn: 7.0
+    start_s: 115.0
+    route:
+    - - 41.079614
+      - 29.057119
+    - - 41.090353
+      - 29.058699
+logging:
+  carla_recorder: false
+trials:
+- duration_s: 295

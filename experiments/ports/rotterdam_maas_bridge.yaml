@@ -1,0 +1,88 @@
+# Rotterdam (Nieuwe Maas, Erasmusbrug), Netherlands: a participant at the helm of a ship on the port's fairway,
+# from her bridge. Generated from rotterdam_maas_ships.yaml by coupledcarla/shipport.py, which checked the start on the
+# map's water (bridge_starts.json). Keys: docs/ships.md. The other ship keeps her route.
+name: rotterdam_maas_bridge
+city:
+  name: Rotterdam (Nieuwe Maas, Erasmusbrug)
+  country: Netherlands
+  continent: Europe
+  size: medium
+  population: 670000
+  lat: 51.909
+  lon: 4.486
+  drive: right
+port:
+  role: cargo
+  tile: ~/port-twin/rotterdam_maas
+map:
+  name: rotterdam_maas
+  bbox:
+  - 51.90271
+  - 4.47581
+  - 51.91529
+  - 4.49619
+  lefthand: false
+  elevation_floor_m: 1.0
+  scenery:
+    port_tile: ~/port-twin/rotterdam_maas
+traffic:
+  cars_per_hour: 600
+  bikes_per_hour: auto
+  buses_per_hour: 6
+participants:
+- role: helm
+  kind: ship
+  hull: barge
+  spawn:
+    lat: 51.904937
+    lon: 4.480949
+    heading: 54.8
+  speed_kn: 7.0
+  input: keyboard
+  view: bridge
+  bot:
+    path:
+    - - 51.911111
+      - 4.49576
+ships:
+  visual: auto
+  environment:
+    wind_mps: auto
+  fleet:
+  - id: second
+    hull: barge
+    speed_kn: 7.0
+    start_s: 60.0
+    route:
+    - - 51.90454
+      - 4.479997
+    - - 51.911111
+      - 4.49576
+  - id: quay_1
+    hull: barge
+    lies:
+      at:
+      - 51.898989
+      - 4.487975
+      heading_deg: 251.2
+      how: moored
+  - id: quay_2
+    hull: barge
+    lies:
+      at:
+      - 51.898072
+      - 4.482789
+      heading_deg: 24.2
+      how: moored
+  - id: quay_3
+    hull: tug
+    lies:
+      at:
+      - 51.899942
+      - 4.492506
+      heading_deg: 250.5
+      how: moored
+logging:
+  carla_recorder: false
+trials:
+- duration_s: 300
