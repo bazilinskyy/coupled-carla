@@ -833,22 +833,73 @@ def on_slope(flat, zx, zy):
 
 
 UNPAVED_SLOPE = 0.3         # ground steeper than this is grass unless a register says otherwise (a steep street is 0.2)
+UNPAVED_OFF_ROAD = 0.15     # ... and off the roads already from here: single paved squares stood out on Bergen's hills
+
+
+def unpaved(slope, by_road):
+    """Whether ground of this slope that no map or register describes is grass; by_road: a road runs on or beside it."""
+    return slope > (UNPAVED_SLOPE if by_road else UNPAVED_OFF_ROAD)
+
+
 NOTCHED = "SM_Square_60"    # CARLA's grass square has a curved notch cut out of its corner towards +x +y, 0.51 of its side
 NOTCH_DEPTH = 0.25          # long and 0.23 deep (seen from above, CARLA 1.0, 2026-12-30): a hole in every lawn
 
 
-def whole_square(T, land=None):
+def whole_square(T, land=None, up=None, reach=(0.0, 0.0)):
     """[((dx, dy), size, yaw)] of the NOTCHED mesh that cover a T x T square without its hole. land(x0, y0, x1, y1) (from
     the square's middle): whether that ground may be covered too. Where two sides that meet have such ground, one copy
-    does: larger, its notch beyond them. Else two copies, the second turned half round."""
+    does: larger, its notch beyond them. Else two copies, the second turned half round. On a slope (up: the signs of its
+    slopes) the notch points uphill, and the second copy lies reach (m along x, y) further up (uphill_reach)."""
     s = T / (1.0 - NOTCH_DEPTH)
     h, far = T / 2, s - T / 2
-    for yaw, (a, b) in ((0, (1, 1)), (90, (-1, 1)), (180, (-1, -1)), (270, (1, -1))) if land is not None else ():
+    turns = [(0, (1, 1)), (90, (-1, 1)), (180, (-1, -1)), (270, (1, -1))]
+    if up is not None:
+        turns.sort(key=lambda t: -(t[1][0] * up[0] + t[1][1] * up[1]))
+    for yaw, (a, b) in turns if land is not None else ():
         x0, x1 = sorted((-a * h, a * far))
         y0, y1 = sorted((-b * h, b * far))
         if land(x0, y0, x1, y1):
             return [((a * (s - T) / 2, b * (s - T) / 2), s, float(yaw))]
-    return [((0.0, 0.0), T, 0.0), ((0.0, 0.0), T, 180.0)]
+    yaw = float(turns[0][0])
+    return [((0.0, 0.0), T, yaw), (tuple(reach), T, (yaw + 180.0) % 360.0)]
+
+
+REACH_SLOPE = 0.1           # ground steeper than this reaches under its uphill neighbours (uphill_reach)
+REACH_MAX = 0.45            # ... by at most this share of its side: the second copy still covers the first one's notch
+REACH_OVER_M = 0.05         # ... and nowhere rises more than this over them (a road lies 0.15 m over its squares)
+
+
+def uphill_reach(top, x, y, T, z, zx, zy):
+    """How far (m along x, y) a grass square reaches uphill under its neighbours, where they lie higher at the shared
+    edge: the grass has no thickness, so from below one looked in under them (Bergen's hills, 2026-12-31). top(x, y):
+    the ground's height, None where there is none."""
+    def over(dx, dy):               # the square's plane over the ground there; no ground: not to be covered
+        t = top(x + dx, y + dy)
+        return math.inf if t is None else z + zx * dx + zy * dy - t
+
+    out, along = [0.0, 0.0], [T * f for f in (-0.48, -0.24, 0.0, 0.24, 0.48)]
+    for k, slope in enumerate((zx, zy)):
+        if abs(slope) < REACH_SLOPE / 2:
+            continue
+        side, n = math.copysign(1.0, slope), 9
+
+        def row(e):
+            d = side * (T / 2 + e)
+            return [over(d, a) if k == 0 else over(a, d) for a in along]
+        first = row(0.3)
+        if max(first) > REACH_OVER_M or -min(first) < 0.1:
+            continue
+        want = min(REACH_MAX * T, 2.0 * -min(first) / abs(slope))
+        for i in range(1, n + 1):   # as far as it stays under them
+            e = max(0.3, want * i / n)
+            if max(row(e)) > REACH_OVER_M:
+                break
+            out[k] = side * want * i / n
+    if out[0] and out[1]:           # the corner between the two: under the ground there too, or only the longer one
+        cx, cy = (math.copysign(T / 2, v) for v in out)
+        if max(over(cx + out[0] * f, cy + out[1] * g) for f in (0.1, 0.5, 1.0) for g in (0.1, 0.5, 1.0)) > REACH_OVER_M:
+            out[0 if abs(out[0]) < abs(out[1]) else 1] = 0.0
+    return tuple(out)
 
 
 def lay_port_tile(tile, geo, lay, water_polys, body_level, base, map_box, grid_box, reach, T_grid, log=print,
@@ -2169,6 +2220,7 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
             h = T / 2
             return min(ground(x + a, y + b) for a, b in ((0, 0), (-h, -h), (-h, h), (h, -h), (h, h)))
 
+        steep_sq = []       # lay_mesh()'s arguments of the grass on slopes
         land_sq = []        # [(x, y, T)] every ground square but water laid by lay()
         green_sq = []       # [(x, y, T, z, zx, zy, tilt)] the green ones (grass on the verges)
         road_np, corner_z = {}, {}
@@ -2249,7 +2301,9 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
 
         def lay_square(kind, x, y, T, z, zx, zy, keep):
             """The square's mesh, its plane and, when green, its place for grass."""
-            if kind == "open" and surf is None and math.hypot(zx, zy) > UNPAVED_SLOPE:
+            i, j = int(x // TILE), int(y // TILE)
+            if kind == "open" and surf is None and unpaved(math.hypot(zx, zy), any(
+                    (i + a, j + b) in road for a in (-1, 0, 1) for b in (-1, 0, 1))):
                 kind = "green"      # nothing says this hillside is paved
             tilt = steep_square(zx, zy)[0]
             mesh = (ground_over.get(kind) if ground_over.get(kind) in cat else None) or \
@@ -2261,9 +2315,17 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
             surface.add(x, y, T, z + dz, zx, zy)
             if kind == "green" and not keep:        # grass blades on the verges (streetlook.grass_mats)
                 green_sq.append((x, y, T, z + dz, zx, zy, tilt))
+            kinds[kind] += 1
+            if mesh == NOTCHED and math.hypot(zx, zy) > REACH_SLOPE:
+                steep_sq.append((kind, mesh, x, y, T, z, dz, zx, zy, keep))     # laid when its neighbours are known
+            else:
+                lay_mesh(kind, mesh, x, y, T, z, dz, zx, zy, keep)
+
+        def lay_mesh(kind, mesh, x, y, T, z, dz, zx, zy, keep, up=None, reach=(0.0, 0.0)):
+            """The meshes of one square of ground."""
             cover = tile_grid if mesh == ground_over.get(kind) and sc.get("ground_grid", True) else tile_cover
             if mesh == NOTCHED:
-                whole = whole_square(T, keep or None)
+                whole = whole_square(T, keep or None, up, reach)
                 flat = [(d, s, yaw) for (dx, dy), Q, yaw in whole for (ex, ey), s in cover(cat.size(mesh), Q)
                         for d in ((dx + ex, dy + ey),)]
             else:
@@ -2272,7 +2334,17 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
                 pl.add("water" if kind == "water" else "far_ground" if keep else "ground", mesh, x + dx, y + dy, yaw, s,
                        z=z + zx * dx + zy * dy + dz - 0.01 * i, tilt=lean, anchor="top", centre=True,
                        prov=("register", "bgt") if surf is not None else None)
-            kinds[kind] += 1
+
+        def lay_steep():
+            """The grass on slopes, now that every square is known: each one's edge under its uphill neighbours."""
+            n = 0
+            for kind, mesh, x, y, T, z, dz, zx, zy, keep in steep_sq:
+                reach = uphill_reach(surface.z, x, y, T, z + dz, zx, zy)
+                n += any(reach)
+                lay_mesh(kind, mesh, x, y, T, z, dz, zx, zy, keep, (zx, zy), reach)
+            if steep_sq:
+                log(f"scenery: {len(steep_sq)} grass squares on slopes, {n} reach under their uphill neighbours")
+            steep_sq.clear()
 
         for x in np.arange(gx0 + TILE / 2, gx1, TILE):
             for y in np.arange(gy0 + TILE / 2, gy1, TILE):
@@ -2411,6 +2483,7 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
                         rings.append([[round(px, 1), round(py, 1)] for px, py in r.coords])
                 if rings:
                     water_out.append({"level": round(water_levels[k], 3), "rings": rings})
+            lay_steep()
             if tile is not None and sc.get("port_structures", True):
                 main_k = max(range(len(water_polys)), key=lambda k: water_polys[k].area)
                 pl.counts.update({f"port_{k}": v for k, v in place_port_structures(
@@ -2420,6 +2493,7 @@ def build(mdir, cfg, geo, dem=None, base=0.0, cmap=None, log=print, server_major
                 main_k = max(range(len(water_polys)), key=lambda k: water_polys[k].area)
                 pl.counts.update({f"port_{k}": v for k, v in place_port_objects(
                     tile, pl, cat, body_level(main_k, 0.0, 0.0), base, box_xy.bounds, log).items()})
+        lay_steep()         # (a map without water)
         if surf is not None:
             log(f"scenery: BGT chose {bgt_tiles} of {tiles} tiles ({changed} changed from OSM, {split} split in four)"
                 f": {', '.join(f'{k} {v}' for k, v in sorted(kinds.items()))}; squares changed "
