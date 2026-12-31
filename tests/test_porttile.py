@@ -181,6 +181,39 @@ def test_squares_on_a_steep_hillside_leave_no_gaps():
     assert on_slope([((1.0, 2.0), 20.0, 90.0)], 0.0, 0.0) == [((1.0, 2.0), 20.0, 90.0, (0.0, -0.0))]
 
 
+def test_grass_reaches_under_its_uphill_neighbours():
+    """A hillside of squares that step up 0.8 m at every edge: from below one looked in under each (Bergen, 2026-12-31)."""
+    from coupledcarla.placement import GroundSurface
+    from coupledcarla.scenery import uphill_reach, whole_square
+    for sx, sy in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1)):
+        zx, zy = 0.5 * sx, 0.5 * sy
+
+        def rows(step, slope=1.0):
+            return GroundSurface([(40.0 * i, 40.0 * j, 40.0, (20 * abs(sx) + step) * i * sx + (20 * abs(sy) + step) * j * sy
+                                   if i * sx + j * sy else 0.0, zx * slope if i or j else zx, zy * slope if i or j else zy)
+                                  for i in (-1, 0, 1) for j in (-1, 0, 1)])
+        ex, ey = uphill_reach(rows(0.8).z, 0.0, 0.0, 40.0, 0.0, zx, zy)
+        for e, s in ((ex, sx), (ey, sy)):
+            assert (e * s >= 0.8 / 0.5) if s else e == 0.0          # its edge is now as high as the one over it
+        assert max(abs(ex), abs(ey)) <= 18.0
+        assert uphill_reach(rows(0.0).z, 0.0, 0.0, 40.0, 0.0, zx, zy) == (0.0, 0.0)      # they meet
+        assert uphill_reach(rows(-1.0).z, 0.0, 0.0, 40.0, 0.0, zx, zy) == (0.0, 0.0)     # the neighbour lies lower: covered
+        only = GroundSurface([(0.0, 0.0, 40.0, 0.0, zx, zy)])
+        assert uphill_reach(only.z, 0.0, 0.0, 40.0, 0.0, zx, zy) == (0.0, 0.0)           # no ground there
+    level = GroundSurface([(0.0, 0.0, 40.0, 0.0, 0.5, 0.0), (40.0, 0.0, 40.0, 11.0, 0.0, 0.0)])    # flat, 1 m up
+    ex, _ = uphill_reach(level.z, 0.0, 0.0, 40.0, 0.0, 0.5, 0.0)
+    assert 1.0 < ex <= 2.2                                          # stops where it would come out of the flat ground
+    (_, _, a), (at, _, b) = whole_square(40.0, None, (-0.5, 0.1), (-3.0, 0.0))
+    assert (a, at, b) == (90.0, (-3.0, 0.0), 270.0)                 # the notch uphill, the other copy further up
+
+
+def test_unmapped_hillsides_are_grass():
+    """Paved squares at slopes of 0.26 to 0.29 stood out on Bergen's hills (2026-12-31); a steep street keeps its paving."""
+    from coupledcarla.scenery import unpaved
+    assert [unpaved(s, False) for s in (0.0, 0.1, 0.2, 0.28, 0.5)] == [False, False, True, True, True]
+    assert [unpaved(s, True) for s in (0.0, 0.1, 0.2, 0.28, 0.5)] == [False, False, False, False, True]
+
+
 def test_whole_square_has_no_hole():
     """The grass mesh's notch (its corner towards +x +y) is covered or lies on land that may be covered, never on the rest."""
     from coupledcarla.scenery import whole_square
@@ -204,6 +237,9 @@ def test_whole_square_has_no_hole():
         hit = covered(parts, X, Y)
         assert len(parts) == n_parts and hit[inside].all() and not hit[~free].any()
     assert covered(whole_square(40.0), X, Y)[inside].all()
+    for up in ((1, 1), (-1, 1), (-1, -1), (1, -1)):                 # ... as far uphill as the second copy goes
+        for ex, ey in ((18, 18), (18, 0), (0, 18), (5, 2)):
+            assert covered(whole_square(40.0, None, up, (up[0] * ex, up[1] * ey)), X, Y)[inside].all()
 
 
 def test_edge_steps_between_flat_squares():
