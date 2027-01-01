@@ -248,7 +248,7 @@ def main():
              "(coupledcarla/ports.py, coupledcarla/worldport.py). Water: the tile's water and, in brackets, its "
              "navigable part (sea, rivers, harbours), km² of the 8 km tile; the bed's sources over the navigable "
              "water; the fairway's length in the map and where it comes from." +
-             (f" The driver trials were not run again: they are taken from the run of {reused_from['date']} on "
+             (f" The driver trials are those of the run of {reused_from['date']} on "
               f"{reused_from['host']} ({Path(reused_from['file']).name})." if reused_from else ""), "",
              "| " + " | ".join(COLUMNS) + " |", "|" + "---|" * len(COLUMNS)]
     lines += ["| " + " | ".join(str(x) for x in r) + " |" for r in rows]

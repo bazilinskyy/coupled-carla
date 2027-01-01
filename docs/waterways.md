@@ -98,6 +98,5 @@ Hillsides are laid in the same square tiles, so a steep one looks faceted. Until
 than a third of the steepest ground bare in the worst map, and unmapped slopes were paved. Its squares also stood at
 different heights, so that one looked in under them from below, and single paved squares lay on slopes far from any road. Now
 the grass reaches under the square above it, except where it would come out above the ground there, so a few thin slits
-remain on the steepest hills. The scenery counts in the test pages are of the scenery that was driven on, before this last
-change; a hilly map now has up to 3 % more objects (Valparaíso the most). A map built before then needs its scenery again:
+remain on the steepest hills. A map built before then needs its scenery again:
 `python -m coupledcarla.mapbuild experiments/ports/juneau.yaml --scenery`.

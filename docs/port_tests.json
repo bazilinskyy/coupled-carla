@@ -1,13 +1,13 @@
 {
- "date": "2026-12-30 to 2026-12-31",
+ "date": "2027-01-01",
  "host": "win5090",
  "server_version": "1.0",
  "duration_s": 40.0,
  "ships_sail_s": 20.0,
  "drivers_reused_from": {
-  "date": "2026-12-22",
+  "date": "2026-12-31 to 2027-01-01",
   "file": "docs/port_tests_drivers.json",
-  "host": "lin5080-2"
+  "host": "win5090"
  },
  "ports": [
   {
@@ -59,12 +59,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.658,
-    "sumo_vehicles_spawned": 31,
+    "rtf": 0.268,
+    "sumo_vehicles_spawned": 14,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 138,
+    "seconds": 287,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -78,7 +78,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.5633
     },
-    "scenery_meshes": 3291,
+    "scenery_meshes": 3325,
     "harbour_structures": 2657
    },
    "ships": {
@@ -106,7 +106,7 @@
     },
     "sim_s": 136.02,
     "duration_s": 136.0,
-    "seconds": 302
+    "seconds": 352
    }
   },
   {
@@ -158,12 +158,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.485,
+    "rtf": 0.22,
     "sumo_vehicles_spawned": 25,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 184,
+    "seconds": 262,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -177,7 +177,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.1103
     },
-    "scenery_meshes": 7352,
+    "scenery_meshes": 7370,
     "harbour_structures": 258
    },
    "ships": {
@@ -205,7 +205,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 198
+    "seconds": 179
    }
   },
   {
@@ -257,12 +257,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.9,
-    "sumo_vehicles_spawned": 21,
+    "rtf": 0.553,
+    "sumo_vehicles_spawned": 19,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 64,
+    "seconds": 97,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -276,7 +276,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.4165
     },
-    "scenery_meshes": 1729,
+    "scenery_meshes": 1734,
     "harbour_structures": 823
    },
    "ships": {
@@ -303,7 +303,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 120
+    "seconds": 100
    }
   },
   {
@@ -355,12 +355,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.868,
-    "sumo_vehicles_spawned": 43,
+    "rtf": 0.272,
+    "sumo_vehicles_spawned": 19,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 296,
+    "seconds": 222,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -374,7 +374,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.1531
     },
-    "scenery_meshes": 5835,
+    "scenery_meshes": 5883,
     "harbour_structures": 404
    },
    "ships": {
@@ -401,7 +401,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 204
+    "seconds": 175
    }
   },
   {
@@ -452,12 +452,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.372,
-    "sumo_vehicles_spawned": 22,
+    "rtf": 0.314,
+    "sumo_vehicles_spawned": 8,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 237,
+    "seconds": 173,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -471,7 +471,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.3467
     },
-    "scenery_meshes": 2622,
+    "scenery_meshes": 2642,
     "harbour_structures": 1948
    },
    "ships": {
@@ -497,7 +497,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 133
+    "seconds": 131
    }
   },
   {
@@ -549,12 +549,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.705,
-    "sumo_vehicles_spawned": 12,
+    "rtf": 0.377,
+    "sumo_vehicles_spawned": 19,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 132,
+    "seconds": 147,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -595,7 +595,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 123
+    "seconds": 120
    }
   },
   {
@@ -648,12 +648,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.341,
-    "sumo_vehicles_spawned": 51,
+    "rtf": 0.236,
+    "sumo_vehicles_spawned": 15,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 262,
+    "seconds": 271,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -667,7 +667,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.26
     },
-    "scenery_meshes": 9091,
+    "scenery_meshes": 9095,
     "harbour_structures": 2164
    },
    "ships": {
@@ -695,7 +695,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 237
+    "seconds": 235
    }
   },
   {
@@ -750,12 +750,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.22,
-    "sumo_vehicles_spawned": 42,
+    "rtf": 0.204,
+    "sumo_vehicles_spawned": 14,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 362,
+    "seconds": 300,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -801,7 +801,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 241
+    "seconds": 220
    }
   },
   {
@@ -854,12 +854,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.399,
-    "sumo_vehicles_spawned": 32,
+    "rtf": 0.348,
+    "sumo_vehicles_spawned": 8,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 183,
+    "seconds": 173,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -873,7 +873,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.4435
     },
-    "scenery_meshes": 7339,
+    "scenery_meshes": 7667,
     "harbour_structures": 1614
    },
    "ships": {
@@ -901,7 +901,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 115
+    "seconds": 114
    }
   },
   {
@@ -953,12 +953,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.374,
-    "sumo_vehicles_spawned": 44,
+    "rtf": 0.321,
+    "sumo_vehicles_spawned": 31,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 216,
+    "seconds": 207,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -972,7 +972,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.1565
     },
-    "scenery_meshes": 2988,
+    "scenery_meshes": 3004,
     "harbour_structures": 8974
    },
    "ships": {
@@ -999,7 +999,7 @@
     },
     "sim_s": 136.02,
     "duration_s": 136.0,
-    "seconds": 274
+    "seconds": 253
    }
   },
   {
@@ -1051,12 +1051,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.313,
-    "sumo_vehicles_spawned": 44,
+    "rtf": 0.194,
+    "sumo_vehicles_spawned": 37,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 176,
+    "seconds": 456,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -1070,7 +1070,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.7221
     },
-    "scenery_meshes": 3975,
+    "scenery_meshes": 3991,
     "harbour_structures": 1632
    },
    "ships": {
@@ -1097,7 +1097,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 406
+    "seconds": 357
    }
   },
   {
@@ -1149,12 +1149,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.265,
-    "sumo_vehicles_spawned": 11,
+    "rtf": 0.219,
+    "sumo_vehicles_spawned": 6,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 602,
+    "seconds": 285,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -1168,7 +1168,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.0
     },
-    "scenery_meshes": 21083,
+    "scenery_meshes": 21221,
     "harbour_structures": 1462
    },
    "ships": {
@@ -1196,7 +1196,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 150
+    "seconds": 169
    }
   },
   {
@@ -1246,12 +1246,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.475,
-    "sumo_vehicles_spawned": 44,
+    "rtf": 0.221,
+    "sumo_vehicles_spawned": 10,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 607,
+    "seconds": 259,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -1265,7 +1265,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.002
     },
-    "scenery_meshes": 6831,
+    "scenery_meshes": 6849,
     "harbour_structures": 58
    },
    "ships": {
@@ -1289,7 +1289,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 190
+    "seconds": 197
    }
   },
   {
@@ -1340,12 +1340,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.339,
-    "sumo_vehicles_spawned": 13,
+    "rtf": 0.148,
+    "sumo_vehicles_spawned": 8,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 686,
+    "seconds": 373,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -1359,7 +1359,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.0582
     },
-    "scenery_meshes": 16589,
+    "scenery_meshes": 17953,
     "harbour_structures": 106
    },
    "ships": {
@@ -1385,7 +1385,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 228
+    "seconds": 221
    }
   },
   {
@@ -1437,12 +1437,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.453,
-    "sumo_vehicles_spawned": 16,
+    "rtf": 0.246,
+    "sumo_vehicles_spawned": 19,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 631,
+    "seconds": 211,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -1456,7 +1456,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.4686
     },
-    "scenery_meshes": 2765,
+    "scenery_meshes": 2800,
     "harbour_structures": 246
    },
    "ships": {
@@ -1484,7 +1484,7 @@
     },
     "sim_s": 163.02,
     "duration_s": 163.0,
-    "seconds": 267
+    "seconds": 266
    }
   },
   {
@@ -1538,12 +1538,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.655,
-    "sumo_vehicles_spawned": 59,
+    "rtf": 0.348,
+    "sumo_vehicles_spawned": 8,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 411,
+    "seconds": 144,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -1589,7 +1589,7 @@
     },
     "sim_s": 136.02,
     "duration_s": 136.0,
-    "seconds": 169
+    "seconds": 165
    }
   },
   {
@@ -1643,12 +1643,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.268,
-    "sumo_vehicles_spawned": 138,
+    "rtf": 0.075,
+    "sumo_vehicles_spawned": 72,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 349,
+    "seconds": 952,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -1662,7 +1662,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.281
     },
-    "scenery_meshes": 3689,
+    "scenery_meshes": 3697,
     "harbour_structures": 10370
    },
    "ships": {
@@ -1693,7 +1693,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 400
+    "seconds": 395
    }
   },
   {
@@ -1745,12 +1745,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.301,
-    "sumo_vehicles_spawned": 19,
+    "rtf": 0.16,
+    "sumo_vehicles_spawned": 13,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 654,
+    "seconds": 553,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -1764,7 +1764,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.3474
     },
-    "scenery_meshes": 7014,
+    "scenery_meshes": 7073,
     "harbour_structures": 2299
    },
    "ships": {
@@ -1792,7 +1792,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 318
+    "seconds": 323
    }
   }
  ]

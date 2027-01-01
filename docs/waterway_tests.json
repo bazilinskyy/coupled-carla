@@ -1,11 +1,11 @@
 {
- "date": "2026-12-30 to 2026-12-31",
+ "date": "2027-01-01",
  "host": "win5090",
  "server_version": "1.0",
  "duration_s": 40.0,
  "ships_sail_s": 20.0,
  "drivers_reused_from": {
-  "date": "2026-12-30",
+  "date": "2027-01-01",
   "file": "docs/waterway_tests_drivers.json",
   "host": "win5090"
  },
@@ -57,12 +57,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.141,
+    "rtf": 0.311,
     "sumo_vehicles_spawned": 6,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 374,
+    "seconds": 213,
     "reused_from": "docs/waterway_tests_drivers.json"
    },
    "map": {
@@ -76,7 +76,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.5091
     },
-    "scenery_meshes": 11751,
+    "scenery_meshes": 12489,
     "harbour_structures": 24
    },
    "ships": {
@@ -97,7 +97,7 @@
     },
     "sim_s": 135.02,
     "duration_s": 135.0,
-    "seconds": 225
+    "seconds": 204
    }
   },
   {
@@ -148,8 +148,8 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.57,
-    "sumo_vehicles_spawned": 13,
+    "rtf": 0.503,
+    "sumo_vehicles_spawned": 12,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
@@ -191,7 +191,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 128
+    "seconds": 101
    }
   },
   {
@@ -241,12 +241,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.237,
+    "rtf": 0.173,
     "sumo_vehicles_spawned": 9,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 375,
+    "seconds": 342,
     "reused_from": "docs/waterway_tests_drivers.json"
    },
    "map": {
@@ -260,7 +260,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.262
     },
-    "scenery_meshes": 6865,
+    "scenery_meshes": 6867,
     "harbour_structures": 0
    },
    "ships": {
@@ -281,7 +281,7 @@
     },
     "sim_s": 135.02,
     "duration_s": 135.0,
-    "seconds": 319
+    "seconds": 304
    }
   },
   {
@@ -334,12 +334,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.124,
-    "sumo_vehicles_spawned": 24,
+    "rtf": 0.13,
+    "sumo_vehicles_spawned": 9,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 438,
+    "seconds": 402,
     "reused_from": "docs/waterway_tests_drivers.json"
    },
    "map": {
@@ -353,7 +353,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.235
     },
-    "scenery_meshes": 4698,
+    "scenery_meshes": 4747,
     "harbour_structures": 1586
    },
    "ships": {
@@ -381,7 +381,7 @@
     },
     "sim_s": 135.02,
     "duration_s": 135.0,
-    "seconds": 385
+    "seconds": 402
    }
   },
   {
@@ -433,12 +433,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.635,
-    "sumo_vehicles_spawned": 7,
+    "rtf": 0.644,
+    "sumo_vehicles_spawned": 8,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 178,
+    "seconds": 129,
     "reused_from": "docs/waterway_tests_drivers.json"
    },
    "map": {
@@ -478,7 +478,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 123
+    "seconds": 139
    }
   },
   {
@@ -532,12 +532,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.359,
+    "rtf": 0.439,
     "sumo_vehicles_spawned": 14,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 149,
+    "seconds": 125,
     "reused_from": "docs/waterway_tests_drivers.json"
    },
    "map": {
@@ -551,7 +551,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.1327
     },
-    "scenery_meshes": 5955,
+    "scenery_meshes": 5972,
     "harbour_structures": 4044
    },
    "ships": {
@@ -636,12 +636,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.453,
+    "rtf": 0.543,
     "sumo_vehicles_spawned": 34,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 168,
+    "seconds": 102,
     "reused_from": "docs/waterway_tests_drivers.json"
    },
    "map": {
@@ -655,7 +655,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.8808
     },
-    "scenery_meshes": 1454,
+    "scenery_meshes": 1462,
     "harbour_structures": 1203
    },
    "ships": {
@@ -687,7 +687,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 97
+    "seconds": 94
    }
   },
   {
@@ -740,12 +740,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.525,
-    "sumo_vehicles_spawned": 21,
+    "rtf": 0.458,
+    "sumo_vehicles_spawned": 24,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 135,
+    "seconds": 125,
     "reused_from": "docs/waterway_tests_drivers.json"
    },
    "map": {
@@ -786,7 +786,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 125
+    "seconds": 123
    }
   },
   {
@@ -839,12 +839,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.477,
-    "sumo_vehicles_spawned": 12,
+    "rtf": 0.422,
+    "sumo_vehicles_spawned": 14,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 223,
+    "seconds": 161,
     "reused_from": "docs/waterway_tests_drivers.json"
    },
    "map": {
@@ -885,7 +885,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 155
+    "seconds": 150
    }
   },
   {
@@ -938,12 +938,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.266,
+    "rtf": 0.167,
     "sumo_vehicles_spawned": 8,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 331,
+    "seconds": 369,
     "reused_from": "docs/waterway_tests_drivers.json"
    },
    "map": {
@@ -957,7 +957,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.4939
     },
-    "scenery_meshes": 4189,
+    "scenery_meshes": 4283,
     "harbour_structures": 1252
    },
    "ships": {
@@ -984,7 +984,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 233
+    "seconds": 234
    }
   },
   {
@@ -1037,12 +1037,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.187,
-    "sumo_vehicles_spawned": 13,
+    "rtf": 0.171,
+    "sumo_vehicles_spawned": 4,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 305,
+    "seconds": 325,
     "reused_from": "docs/waterway_tests_drivers.json"
    },
    "map": {
@@ -1056,7 +1056,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.5552
     },
-    "scenery_meshes": 6106,
+    "scenery_meshes": 6125,
     "harbour_structures": 1474
    },
    "ships": {
@@ -1083,7 +1083,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 210
+    "seconds": 180
    }
   },
   {
@@ -1135,12 +1135,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.3,
-    "sumo_vehicles_spawned": 36,
+    "rtf": 0.258,
+    "sumo_vehicles_spawned": 32,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 198,
+    "seconds": 290,
     "reused_from": "docs/waterway_tests_drivers.json"
    },
    "map": {
@@ -1154,7 +1154,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.3173
     },
-    "scenery_meshes": 6932,
+    "scenery_meshes": 7012,
     "harbour_structures": 397
    },
    "ships": {
@@ -1181,7 +1181,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 220
+    "seconds": 232
    }
   },
   {
@@ -1235,12 +1235,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.237,
+    "rtf": 0.252,
     "sumo_vehicles_spawned": 41,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 287,
+    "seconds": 239,
     "reused_from": "docs/waterway_tests_drivers.json"
    },
    "map": {
@@ -1254,7 +1254,7 @@
      "floor_m": 1.0,
      "floor_raised_share": 0.4856
     },
-    "scenery_meshes": 4274,
+    "scenery_meshes": 4573,
     "harbour_structures": 1925
    },
    "ships": {
@@ -1285,7 +1285,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 194
+    "seconds": 186
    }
   },
   {
@@ -1338,12 +1338,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.21,
-    "sumo_vehicles_spawned": 13,
+    "rtf": 0.155,
+    "sumo_vehicles_spawned": 7,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 350,
+    "seconds": 384,
     "reused_from": "docs/waterway_tests_drivers.json"
    },
    "map": {
@@ -1384,7 +1384,7 @@
     },
     "sim_s": 80.02,
     "duration_s": 80.0,
-    "seconds": 286
+    "seconds": 254
    }
   }
  ]
