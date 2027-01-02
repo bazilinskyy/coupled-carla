@@ -37,7 +37,7 @@ import xml.etree.ElementTree as ET
 from functools import lru_cache
 from pathlib import Path
 
-from . import parking, walkerspace
+from . import parking, vehiclefinder, walkerspace
 from .geo import nearest_waypoint
 
 DATA = Path(__file__).resolve().parent / "data" / "crowd_pedestrians.json"
@@ -1959,6 +1959,7 @@ class CrowdSim:
         # beyond every participant's and camera's sight, or behind a bus or car); None: at once
         self.hidden = None
         self._ids = []           # actor ids of the vehicles of the last _vehicles()
+        self._finder = None      # the world's vehicles without listing every actor (vehiclefinder.py)
         self.crossings = None    # scramble.CrossingCrowd: crowds at busy and scramble crossings (start_crossings)
         self.extend = None       # prepare()'s extend: the map's kerbs, places and count sites
         import carla
@@ -2321,7 +2322,9 @@ class CrowdSim:
     def _vehicles(self):
         out, self._ids = [], []
         skip = self.crossings.not_vehicles if self.crossings is not None else ()
-        for v in self.world.get_actors().filter("vehicle.*"):
+        if self._finder is None or self._finder.world is not self.world:
+            self._finder = vehiclefinder.Finder(self.world)
+        for v in self._finder():
             if v.id in skip or parking.is_parked_actor(v.id):     # a bicycle pushed by a crossing walker, a parked car
                 continue
             try:

@@ -1,5 +1,5 @@
 {
- "date": "2026-12-31 to 2027-01-01",
+ "date": "2027-01-01",
  "host": "win5090",
  "server_version": "1.0",
  "duration_s": 40.0,
@@ -55,12 +55,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.268,
+    "rtf": 0.845,
     "sumo_vehicles_spawned": 14,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 287
+    "seconds": 140
    },
    "map": {
     "lane_links": 498,
@@ -126,12 +126,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.22,
+    "rtf": 0.732,
     "sumo_vehicles_spawned": 25,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 262
+    "seconds": 114
    },
    "map": {
     "lane_links": 1112,
@@ -197,12 +197,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.553,
+    "rtf": 0.86,
     "sumo_vehicles_spawned": 19,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 97
+    "seconds": 89
    },
    "map": {
     "lane_links": 32,
@@ -268,12 +268,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.272,
+    "rtf": 0.763,
     "sumo_vehicles_spawned": 19,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 222
+    "seconds": 118
    },
    "map": {
     "lane_links": 542,
@@ -338,12 +338,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.314,
+    "rtf": 0.924,
     "sumo_vehicles_spawned": 8,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 173
+    "seconds": 88
    },
    "map": {
     "lane_links": 138,
@@ -409,12 +409,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.377,
-    "sumo_vehicles_spawned": 19,
+    "rtf": 0.93,
+    "sumo_vehicles_spawned": 18,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 147
+    "seconds": 81
    },
    "map": {
     "lane_links": 392,
@@ -481,12 +481,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.236,
+    "rtf": 0.649,
     "sumo_vehicles_spawned": 15,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 271
+    "seconds": 151
    },
    "map": {
     "lane_links": 804,
@@ -555,12 +555,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.204,
+    "rtf": 0.673,
     "sumo_vehicles_spawned": 14,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 300
+    "seconds": 152
    },
    "map": {
     "lane_links": 748,
@@ -627,12 +627,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.348,
+    "rtf": 1.001,
     "sumo_vehicles_spawned": 8,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 173
+    "seconds": 77
    },
    "map": {
     "lane_links": 212,
@@ -698,12 +698,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.321,
+    "rtf": 0.811,
     "sumo_vehicles_spawned": 31,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 207
+    "seconds": 125
    },
    "map": {
     "lane_links": 291,
@@ -769,12 +769,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.194,
+    "rtf": 0.598,
     "sumo_vehicles_spawned": 37,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 456
+    "seconds": 297
    },
    "map": {
     "lane_links": 554,
@@ -840,12 +840,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.219,
+    "rtf": 0.944,
     "sumo_vehicles_spawned": 6,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 285
+    "seconds": 107
    },
    "map": {
     "lane_links": 1123,
@@ -909,12 +909,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.221,
+    "rtf": 0.814,
     "sumo_vehicles_spawned": 10,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 259
+    "seconds": 105
    },
    "map": {
     "lane_links": 587,
@@ -979,12 +979,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.148,
+    "rtf": 0.744,
     "sumo_vehicles_spawned": 8,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 373
+    "seconds": 124
    },
    "map": {
     "lane_links": 2255,
@@ -1050,12 +1050,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.246,
+    "rtf": 0.899,
     "sumo_vehicles_spawned": 19,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 211
+    "seconds": 79
    },
    "map": {
     "lane_links": 414,
@@ -1123,12 +1123,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.348,
+    "rtf": 0.982,
     "sumo_vehicles_spawned": 8,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 144
+    "seconds": 66
    },
    "map": {
     "lane_links": 44,
@@ -1196,12 +1196,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.075,
+    "rtf": 0.49,
     "sumo_vehicles_spawned": 72,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 952
+    "seconds": 274
    },
    "map": {
     "lane_links": 1126,
@@ -1267,12 +1267,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.16,
+    "rtf": 0.644,
     "sumo_vehicles_spawned": 13,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 553
+    "seconds": 238
    },
    "map": {
     "lane_links": 936,

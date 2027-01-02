@@ -4102,10 +4102,10 @@ square on the waterfront, with a driver experiment and one with ships
 | `<slug>_traffic.yaml` | an hour of ships at the real rate and mix of types (Istanbul, Suez, Port Said, Panama; IMF PortWatch) |
 
 Each was driven and sailed in CARLA 1.0, with the ships' distances, collisions and speed in
-[`docs/waterway_tests.md`](docs/waterway_tests.md). A map with much scenery runs well below real time there: see the
-real-time factors before you plan a study with a participant. They are from a shared machine and do not rank the places.
-`server.omit_static_actors: true` makes these maps two to three times faster to drive, where the server has it
-([docs/waterways.md](docs/waterways.md#speed)).
+[`docs/waterway_tests.md`](docs/waterway_tests.md). By car they ran at 0.60 to 0.99 of real time with
+`server.omit_static_actors: true`, which needs a server that has it, and at 0.13 to 0.64 before, without it
+([docs/waterways.md](docs/waterways.md#speed)). See the real-time factors before you plan a study with a participant;
+they are from a shared machine and do not rank the places.
 
 <details><summary><b>Where water, terrain and buildings come from, and the smoke test</b></summary>
 
@@ -4143,10 +4143,9 @@ python tools/test_ports.py --duration 40           # smoke test: writes docs/por
 
 The smoke test runs a driver trial and a ships trial on every map; all 64 passed without collisions
 ([`docs/port_tests.md`](docs/port_tests.md), [`docs/waterway_tests.md`](docs/waterway_tests.md)). All ran on the maps
-as they are now, on CARLA 1.0 on win5090 (RTX 5090) in the night of 2026-12-31: the driver trials on the server as it starts
-by default, then the ships trials, with the ships lying still too, on a server that leaves static scenery out. The real-time
-factors of the ports are lower than those shown here until then, which came from CARLA 0.9.16 on another machine. The four
-canal cities each ran for 60 s with their boats.
+as they are now, on CARLA 1.0 on win5090 (RTX 5090) in the night of 2027-01-01, on a server that leaves static scenery out
+(`server.omit_static_actors: true`), with the ships lying still too. By car the 32 maps ran at 0.49 to 1.00 of real time,
+half of them above 0.84. The four canal cities each ran for 60 s with their boats.
 
 </details>
 
