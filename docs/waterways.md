@@ -67,19 +67,27 @@ tick: 49,000 of them at Port Said. Start the server without them, with `server: 
 That needs the server and the client wheel of the `cc-static-snapshot` change, or CARLA's `ue58-dev` since 24 November 2026,
 which always works that way (README, *Static scenery and CARLA's per-tick world state*).
 
-Simulated over wall-clock time on win5090 (RTX 5090), 2026-12-30, a 30 s car trial
-on the autopilot, headless, from the same start:
+Simulated over wall-clock time on win5090 (RTX 5090), a 40 s car trial on the autopilot, headless, on each of the 32 maps
+([ports](port_tests.md), [waterways](waterway_tests.md)):
 
-| Place | Every tick (default) | Static scenery left out |
+| Place | Before: scenery sent every tick (2026-12-31) | Now: static scenery left out (2027-01-01) |
 |---|---|---|
-| Port Said | 0.11 | 0.30 |
-| Tarifa | 0.22 | 0.50 |
+| Auckland, the slowest | 0.08 | 0.49 |
+| Port Said | 0.13 | 0.60 |
+| Tarifa | 0.17 | 0.91 |
+| Hormuz Island, the fastest before | 0.64 | 0.97 |
+| Valletta, the fastest now | 0.35 | 1.00 |
+| Median of the 32 maps | 0.26 | 0.84 |
 
-One run each, on a machine shared with other work; the routes were nearly the same length (728 and 714 m at Port Said). With the
-scenery left out, a minute at the helm ran at 0.96 to 1.00 (Durban, Istanbul, the Kiel Canal, Los Angeles), and the canal cities, by
-car, at 0.25 to 0.33. So on this machine the ships are fast enough
-to steer and the streets are not yet fast enough to drive with a participant: try a lighter crowd and less traffic first. A
-station's own window costs more on top; these trials had none.
+One run each, on a machine shared with other work, with the same traffic (one vehicle fewer in Kochi). Two changes make the
+difference. One is the setting above. The other is always on: the crowd used to ask the server for every actor at each step to
+find the vehicles, and now asks only about the new ones (`coupledcarla/vehiclefinder.py`). With the scenery left out in both, in a
+30 s drive, that alone took Port Said from 0.35 to 0.48 and Tarifa from 0.56 to 0.69 (run under a profiler, which slows both).
+
+What remains at Port Said is mostly CARLA's own tick, about 24 ms where 50 Hz allows 20. A minute at the helm ran at 0.96 to
+1.00 (Durban, Istanbul, the Kiel Canal, Los Angeles; 2026-12-30), while the canal cities gained little by car: 0.30 to 0.37
+(0.25 to 0.33 before), too slow to drive with a participant. Ten of the 32 maps reach 0.90 by car; for a study on one of the
+others, try a lighter crowd and less traffic first. A station's own window costs more on top; these trials had none.
 
 The first load of a dense city takes a few minutes longer than later ones: the ground between the buildings is worked out then (Delft
 and Amsterdam: 3 to 4 minutes on a busy machine) and kept in `~/.cache/coupled-carla/pavements` until the map or the code changes.

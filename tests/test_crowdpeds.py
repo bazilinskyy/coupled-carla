@@ -364,9 +364,11 @@ class _World:
         self.walkers.append(a)
         return a
 
-    def get_actors(self):
-        import types
-        return types.SimpleNamespace(filter=lambda pat: list(self.vehicles))
+    def get_snapshot(self):
+        return list(self.vehicles)
+
+    def get_actors(self, ids):
+        return [v for v in self.vehicles if v.id in ids]
 
 
 def test_crowdsim_waits_for_a_gap_then_crosses_and_counts_as_on_the_road(monkeypatch):

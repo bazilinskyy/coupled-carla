@@ -1,11 +1,11 @@
 {
- "date": "2027-01-01",
+ "date": "2027-01-01 to 2027-01-02",
  "host": "win5090",
  "server_version": "1.0",
  "duration_s": 40.0,
  "ships_sail_s": 20.0,
  "drivers_reused_from": {
-  "date": "2026-12-31 to 2027-01-01",
+  "date": "2027-01-01",
   "file": "docs/port_tests_drivers.json",
   "host": "win5090"
  },
@@ -59,12 +59,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.268,
+    "rtf": 0.845,
     "sumo_vehicles_spawned": 14,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 287,
+    "seconds": 140,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -106,7 +106,7 @@
     },
     "sim_s": 136.02,
     "duration_s": 136.0,
-    "seconds": 352
+    "seconds": 305
    }
   },
   {
@@ -158,12 +158,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.22,
+    "rtf": 0.732,
     "sumo_vehicles_spawned": 25,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 262,
+    "seconds": 114,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -205,7 +205,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 179
+    "seconds": 178
    }
   },
   {
@@ -257,12 +257,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.553,
+    "rtf": 0.86,
     "sumo_vehicles_spawned": 19,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 97,
+    "seconds": 89,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -303,7 +303,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 100
+    "seconds": 98
    }
   },
   {
@@ -355,12 +355,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.272,
+    "rtf": 0.763,
     "sumo_vehicles_spawned": 19,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 222,
+    "seconds": 118,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -401,7 +401,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 175
+    "seconds": 165
    }
   },
   {
@@ -452,12 +452,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.314,
+    "rtf": 0.924,
     "sumo_vehicles_spawned": 8,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 173,
+    "seconds": 88,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -497,7 +497,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 131
+    "seconds": 118
    }
   },
   {
@@ -549,12 +549,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.377,
-    "sumo_vehicles_spawned": 19,
+    "rtf": 0.93,
+    "sumo_vehicles_spawned": 18,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 147,
+    "seconds": 81,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -595,7 +595,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 120
+    "seconds": 99
    }
   },
   {
@@ -648,12 +648,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.236,
+    "rtf": 0.649,
     "sumo_vehicles_spawned": 15,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 271,
+    "seconds": 151,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -695,7 +695,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 235
+    "seconds": 217
    }
   },
   {
@@ -750,12 +750,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.204,
+    "rtf": 0.673,
     "sumo_vehicles_spawned": 14,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 300,
+    "seconds": 152,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -801,7 +801,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 220
+    "seconds": 181
    }
   },
   {
@@ -854,12 +854,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.348,
+    "rtf": 1.001,
     "sumo_vehicles_spawned": 8,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 173,
+    "seconds": 77,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -901,7 +901,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 114
+    "seconds": 97
    }
   },
   {
@@ -953,12 +953,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.321,
+    "rtf": 0.811,
     "sumo_vehicles_spawned": 31,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 207,
+    "seconds": 125,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -999,7 +999,7 @@
     },
     "sim_s": 136.02,
     "duration_s": 136.0,
-    "seconds": 253
+    "seconds": 235
    }
   },
   {
@@ -1051,12 +1051,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.194,
+    "rtf": 0.598,
     "sumo_vehicles_spawned": 37,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 456,
+    "seconds": 297,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -1097,7 +1097,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 357
+    "seconds": 319
    }
   },
   {
@@ -1149,12 +1149,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.219,
+    "rtf": 0.944,
     "sumo_vehicles_spawned": 6,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 285,
+    "seconds": 107,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -1196,7 +1196,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 169
+    "seconds": 116
    }
   },
   {
@@ -1246,12 +1246,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.221,
+    "rtf": 0.814,
     "sumo_vehicles_spawned": 10,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 259,
+    "seconds": 105,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -1289,7 +1289,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 197
+    "seconds": 132
    }
   },
   {
@@ -1340,12 +1340,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.148,
+    "rtf": 0.744,
     "sumo_vehicles_spawned": 8,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 373,
+    "seconds": 124,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -1385,7 +1385,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 221
+    "seconds": 161
    }
   },
   {
@@ -1437,12 +1437,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.246,
+    "rtf": 0.899,
     "sumo_vehicles_spawned": 19,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 211,
+    "seconds": 79,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -1484,7 +1484,7 @@
     },
     "sim_s": 163.02,
     "duration_s": 163.0,
-    "seconds": 266
+    "seconds": 258
    }
   },
   {
@@ -1538,12 +1538,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.348,
+    "rtf": 0.982,
     "sumo_vehicles_spawned": 8,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 144,
+    "seconds": 66,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -1589,7 +1589,7 @@
     },
     "sim_s": 136.02,
     "duration_s": 136.0,
-    "seconds": 165
+    "seconds": 164
    }
   },
   {
@@ -1643,12 +1643,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.075,
+    "rtf": 0.49,
     "sumo_vehicles_spawned": 72,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 952,
+    "seconds": 274,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -1693,7 +1693,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 395
+    "seconds": 388
    }
   },
   {
@@ -1745,12 +1745,12 @@
     "ok": true,
     "rc": 0,
     "sim_s": 40.02,
-    "rtf": 0.16,
+    "rtf": 0.644,
     "sumo_vehicles_spawned": 13,
     "collisions": 0,
     "left_road": 0,
     "stuck": 0,
-    "seconds": 553,
+    "seconds": 238,
     "reused_from": "docs/port_tests_drivers.json"
    },
    "map": {
@@ -1792,7 +1792,7 @@
     },
     "sim_s": 65.02,
     "duration_s": 65.0,
-    "seconds": 323
+    "seconds": 274
    }
   }
  ]
